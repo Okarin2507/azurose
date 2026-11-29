@@ -3,6 +3,7 @@ package dev.okarin.rustygrade.media
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -968,12 +969,22 @@ class PlaybackCoordinator(
     /** The sink of the current USB direct [primary] (null otherwise). Main thread only. */
     private var currentUsbSink: UsbDirectAudioSink? = null
 
+    private val powerManager by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
+
+    /** Device power state for USB dropout logs. Called from the playback thread, only when a dropout is logged. */
+    private fun describePowerState(): String = runCatching {
+        "screen=${if (powerManager.isInteractive) "on" else "off"} " +
+            "saver=${if (powerManager.isPowerSaveMode) "on" else "off"} " +
+            "idle=${if (powerManager.isDeviceIdleMode) "on" else "off"}"
+    }.getOrDefault("power=unknown")
+
     /** Builds a [UsbDirectAudioSink] wired to our Rust UAC1/UAC2 USBFS driver. */
     private fun createUsbDirectSink(): UsbDirectAudioSink {
         lateinit var sink: UsbDirectAudioSink
         sink = UsbDirectAudioSink(
             driverProvider = { usb.activeDriver() },
             sourceBitsProvider = { currentTrackBits },
+            powerStateProvider = ::describePowerState,
             onStreamConfigured = { spec ->
                 val updated = usb.onStreamConfigured(spec)
                 if (updated != null) {

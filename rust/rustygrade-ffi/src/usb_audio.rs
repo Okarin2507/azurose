@@ -11,8 +11,8 @@ use rustygrade_usb::descriptors::UacVersion;
 use rustygrade_usb::format::InputPcmFormat;
 use rustygrade_usb::timing::UsbSpeed;
 use rustygrade_usb::{
-    ActiveStreamInfo, HardwareVolumeState, StreamTelemetry, UsbAudioError, UsbAudioSession, UsbDeviceCapabilities,
-    UsbDeviceControl, UsbStreamControl,
+    ActiveStreamInfo, HardwareVolumeState, StreamHealth, StreamTelemetry, UsbAudioError, UsbAudioSession,
+    UsbDeviceCapabilities, UsbDeviceControl, UsbStreamControl,
 };
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -158,6 +158,43 @@ impl From<ActiveStreamInfo> for UsbStreamSpecDto {
     }
 }
 
+/// Dropout diagnostics of the active stream (see [`StreamHealth`]). Counters survive pause and
+/// seek but restart from zero whenever the stream is reconfigured (new rate / format).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UsbStreamHealthDto {
+    /// Id of the stream these counters belong to; a new id means they restarted from zero.
+    pub stream_id: u64,
+    /// Bus time held by the full USB URB queue (µs).
+    pub queue_depth_us: u64,
+    /// Bus went silent because the iso thread was scheduled too late (CPU / power management).
+    pub bus_gaps: u64,
+    /// Ring ran short while the iso thread was on time (decoder fell behind).
+    pub ring_underruns: u64,
+    /// Smallest bus time still queued when the iso thread woke (µs); null until measured.
+    pub min_headroom_us: Option<u64>,
+    /// Longest interval between two wakeups of the iso thread (µs).
+    pub max_wake_interval_us: u64,
+    /// URB submissions the kernel rejected (each dropped that URB's audio).
+    pub submit_failures: u64,
+    /// Whether the iso thread got its audio priority; null before it first ran.
+    pub priority_elevated: Option<bool>,
+}
+
+impl From<StreamHealth> for UsbStreamHealthDto {
+    fn from(h: StreamHealth) -> Self {
+        Self {
+            stream_id: h.stream_id,
+            queue_depth_us: h.queue_depth_us,
+            bus_gaps: h.bus_gaps,
+            ring_underruns: h.ring_underruns,
+            min_headroom_us: h.min_headroom_us,
+            max_wake_interval_us: h.max_wake_interval_us,
+            submit_failures: h.submit_failures,
+            priority_elevated: h.priority_elevated,
+        }
+    }
+}
+
 /// Parses raw USB descriptors and returns the interface numbers (`AC` + `AS OUT`) that Android
 /// should exclusively claim with `UsbDeviceConnection.claimInterface(iface, true)`.
 #[uniffi::export]
@@ -289,6 +326,11 @@ impl UsbAudioDriver {
 
     pub fn is_disconnected(&self) -> bool {
         self.closed.load(Ordering::Acquire) || self.telemetry().as_ref().is_some_and(|t| t.is_disconnected())
+    }
+
+    /// Lock-free read of the stream's dropout counters (never waits on an EP0 transfer).
+    pub fn stream_health(&self) -> Option<UsbStreamHealthDto> {
+        self.telemetry().as_ref().map(|t| t.health().into())
     }
 
     pub fn hardware_volume(&self) -> Option<UsbHardwareVolumeDto> {

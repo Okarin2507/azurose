@@ -1,5 +1,6 @@
 package dev.okarin.rustygrade.media
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -13,6 +14,7 @@ import java.nio.ByteBuffer
 import uniffi.rustygrade_ffi.UsbAudioDriver
 import uniffi.rustygrade_ffi.UsbDriverException
 import uniffi.rustygrade_ffi.UsbPcmEncoding
+import uniffi.rustygrade_ffi.UsbStreamHealthDto
 import uniffi.rustygrade_ffi.UsbStreamSpecDto
 
 /**
@@ -24,6 +26,8 @@ import uniffi.rustygrade_ffi.UsbStreamSpecDto
  * - Reconfigures the DAC hardware clock on sample-rate changes without rebuilding ExoPlayer.
  * - Keeps gapless same-rate transitions unbroken.
  * - Never applies software volume scaling (bit-perfect PCM intact).
+ * - Logs dropouts split by cause (iso thread late vs decoder late) with the device power state,
+ *   so screen-off glitches can be traced from logcat.
  */
 @UnstableApi
 class UsbDirectAudioSink(
@@ -31,6 +35,8 @@ class UsbDirectAudioSink(
     private val sourceBitsProvider: () -> Int,
     private val onStreamConfigured: (UsbStreamSpecDto) -> Unit,
     private val onStreamError: (Throwable) -> Unit,
+    /** Short description of the device power state for dropout logs, e.g. `screen=off saver=on`. */
+    private val powerStateProvider: () -> String = { "" },
 ) : AudioSink {
 
     private var listener: AudioSink.Listener? = null
@@ -54,6 +60,9 @@ class UsbDirectAudioSink(
     private var lastReportedPositionUs: Long = 0L
 
     private var scratch = ByteArray(16_384)
+
+    private var lastHealth: UsbStreamHealthDto? = null
+    private var lastHealthCheckMs = 0L
 
     override fun setListener(listener: AudioSink.Listener) {
         this.listener = listener
@@ -221,8 +230,46 @@ class UsbDirectAudioSink(
 
         val consumed = driver.writePcm(slice).toInt()
         buffer.position(savedPos + consumed)
+        reportStreamHealth(driver)
         return !buffer.hasRemaining()
     }
+
+    /**
+     * Every [HEALTH_CHECK_INTERVAL_MS], logs new dropouts since the previous check. Counters restart
+     * when Rust builds a new stream (rate / format change), which carries a new `streamId`.
+     */
+    private fun reportStreamHealth(driver: UsbAudioDriver) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHealthCheckMs < HEALTH_CHECK_INTERVAL_MS) return
+        lastHealthCheckMs = now
+        // Diagnostics must never turn into a stream error (a driver destroyed mid-call throws).
+        val health = runCatching { driver.streamHealth() }.getOrNull() ?: return
+        val prev = lastHealth
+        lastHealth = health
+
+        val base = prev?.takeIf { it.streamId == health.streamId }
+        val newGaps = health.busGaps - (base?.busGaps ?: 0uL)
+        val newUnderruns = health.ringUnderruns - (base?.ringUnderruns ?: 0uL)
+        val newSubmitFailures = health.submitFailures - (base?.submitFailures ?: 0uL)
+        if (health.priorityElevated == false && base?.priorityElevated != false) {
+            Log.w(TAG, "USB iso thread could not raise its priority; dropouts are more likely")
+        }
+        if (newGaps == 0uL && newUnderruns == 0uL && newSubmitFailures == 0uL) return
+
+        Log.w(
+            TAG,
+            "USB dropout: $newGaps bus gap(s) [iso thread scheduled late], " +
+                "$newUnderruns ring underrun(s) [decoder behind], " +
+                "$newSubmitFailures rejected URB submit(s) [host controller] | ${powerStateProvider()} | " +
+                "queue=${health.queueDepthUs.toMs()}ms " +
+                "streamWorst(minHeadroom=${health.minHeadroomUs?.toMs()?.let { "${it}ms" } ?: "n/a"}, " +
+                "maxWake=${health.maxWakeIntervalUs.toMs()}ms) prio=${health.priorityElevated ?: "n/a"} " +
+                "totals(gaps=${health.busGaps}, underruns=${health.ringUnderruns}, " +
+                "submitFailures=${health.submitFailures})",
+        )
+    }
+
+    private fun ULong.toMs(): Long = (this / 1000uL).toLong()
 
     override fun playToEndOfStream() {
         inputEnded = true
@@ -325,6 +372,7 @@ class UsbDirectAudioSink(
     private companion object {
         const val TAG = "RustyUsbSink"
         const val MAX_WRITE_CHUNK_BYTES = 32_768
+        const val HEALTH_CHECK_INTERVAL_MS = 2_000L
     }
 }
 

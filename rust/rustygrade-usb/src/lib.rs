@@ -303,6 +303,49 @@ impl StreamTelemetry {
     pub fn is_disconnected(&self) -> bool {
         self.shared.disconnected.load(Ordering::Acquire)
     }
+
+    /// Dropout diagnostics of this stream (counters survive pause/seek, reset on reconfigure).
+    pub fn health(&self) -> StreamHealth {
+        let h = &self.shared.health;
+        let min_headroom = h.min_headroom_us.load(Ordering::Relaxed);
+        StreamHealth {
+            stream_id: self.shared.id,
+            queue_depth_us: h.queue_depth_us.load(Ordering::Relaxed),
+            bus_gaps: h.bus_gaps.load(Ordering::Relaxed),
+            ring_underruns: h.ring_underruns.load(Ordering::Relaxed),
+            min_headroom_us: (min_headroom != u64::MAX).then_some(min_headroom),
+            max_wake_interval_us: h.max_wake_interval_us.load(Ordering::Relaxed),
+            submit_failures: h.submit_failures.load(Ordering::Relaxed),
+            priority_elevated: match h.priority.load(Ordering::Relaxed) {
+                stream::PRIORITY_ELEVATED => Some(true),
+                stream::PRIORITY_DENIED => Some(false),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Snapshot of [`StreamTelemetry::health`]: why (and how close) the stream came to dropping out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamHealth {
+    /// Process-unique id of the stream these counters belong to (they restart with a new id).
+    pub stream_id: u64,
+    /// Bus time held by the full OUT URB queue (µs); 0 before the iso thread first ran.
+    pub queue_depth_us: u64,
+    /// Times the iso thread woke to find the whole URB queue completed: the USB bus went silent
+    /// because the thread was not scheduled in time (CPU throttling / power management).
+    pub bus_gaps: u64,
+    /// Episodes of the ring running short while the thread was on time: the decoder fell behind.
+    pub ring_underruns: u64,
+    /// Smallest bus time still queued when the thread woke (µs); `None` until measured.
+    pub min_headroom_us: Option<u64>,
+    /// Longest interval between two reaping wakeups of the iso thread (µs).
+    pub max_wake_interval_us: u64,
+    /// URB submissions rejected without a disconnect (each drops that URB's audio and caps the
+    /// queue depth for a while).
+    pub submit_failures: u64,
+    /// Whether the iso thread got its audio nice value; `None` before it first ran.
+    pub priority_elevated: Option<bool>,
 }
 
 /// PCM half of a USB DAC session: the configured stream, its ring buffer and the real-time
@@ -373,8 +416,9 @@ impl UsbStreamControl {
             && existing.in_channels == in_channels
             && existing.in_format == in_format
         {
-            existing.shared.eos.store(false, Ordering::Release);
-            existing.shared.drained.store(false, Ordering::Release);
+            // SeqCst and in this order: the iso thread's `publish_drained` relies on it.
+            existing.shared.eos.store(false, Ordering::SeqCst);
+            existing.shared.drained.store(false, Ordering::SeqCst);
             return Ok(active_info_of(&alt, control.parsed.uac_version, sample_rate));
         }
 
@@ -425,27 +469,34 @@ impl UsbStreamControl {
         if s.shared.disconnected.load(Ordering::Acquire) {
             return Err(UsbAudioError::Disconnected);
         }
-        if s.thread.is_some() {
+        if let Some(thread) = s.thread.as_ref() {
+            // Paused (draining or idle) thread: feed the bus again, seamlessly if it is still
+            // draining.
+            thread.resume();
             return Ok(());
         }
+        s.shared.paused.store(false, Ordering::Release);
         let params = Self::stream_params(self.fd, self.speed, s);
         s.thread = Some(IsoStreamThread::start(params, Arc::clone(&s.shared)));
         Ok(())
     }
 
-    /// Pauses the isochronous streaming thread while preserving buffered audio & frame clock.
+    /// Pauses without blocking: the thread stops pulling from the ring and lets the ~100 ms of
+    /// already-queued URBs play out, so no audio is dropped and the frame clock stays exact.
+    /// Buffered ring audio is preserved for [`Self::start`].
     pub fn pause(&mut self) {
-        if let Some(s) = self.stream.as_mut()
-            && let Some(thread) = s.thread.take()
+        if let Some(s) = self.stream.as_ref()
+            && let Some(thread) = s.thread.as_ref()
         {
-            thread.stop();
+            thread.pause();
         }
     }
 
     /// Flushes all buffered audio and resets the frame clock (called on seek / track reload).
+    /// Discards the queued URBs at once, even mid-drain, so a seek is not delayed by old audio.
     pub fn flush(&mut self) {
         if let Some(s) = self.stream.as_mut() {
-            let was_running = s.thread.is_some();
+            let was_running = s.thread.is_some() && !s.shared.paused.load(Ordering::Acquire);
             if let Some(thread) = s.thread.take() {
                 thread.stop();
             }
@@ -516,8 +567,12 @@ impl UsbStreamControl {
     /// Signals end-of-stream so the streaming thread drains all queued PCM cleanly.
     pub fn mark_end_of_stream(&mut self) {
         if let Some(s) = self.stream.as_mut() {
-            s.shared.eos.store(true, Ordering::Release);
-            if s.thread.is_none() && s.shared.ring.available_read() == 0 {
+            s.shared.eos.store(true, Ordering::SeqCst);
+            // Ring first, then parked: the thread only takes ring data after clearing `idle`, so an
+            // empty ring followed by a parked thread proves nothing is still queued on the bus.
+            let ring_empty = s.shared.ring.available_read() == 0;
+            let thread_idle = s.thread.is_none() || s.shared.is_parked();
+            if ring_empty && thread_idle {
                 s.shared.drained.store(true, Ordering::Release);
             }
         }
@@ -599,7 +654,7 @@ impl UsbAudioSession {
         self.stream.start()
     }
 
-    /// Pauses the isochronous streaming thread while preserving buffered audio & frame clock.
+    /// See [`UsbStreamControl::pause`]: non-blocking, the queued URBs play out first.
     pub fn pause(&mut self) {
         self.stream.pause();
     }
@@ -806,5 +861,46 @@ mod tests {
         assert_eq!(t.played_position_us(), 1_000_000);
         assert_eq!(t.buffer_duration_us(), (4096 / 4) * 1_000_000 / 48_000);
         assert!(UsbStreamControl { fd: -1, speed: UsbSpeed::High, stream: None }.telemetry().is_none());
+    }
+
+    #[test]
+    fn health_starts_unmeasured_and_reads_the_counters() {
+        let s = stream_with(InputPcmFormat::Pcm16Le, 2, 2, 2);
+        let t = s.telemetry().expect("configured");
+        assert_eq!(
+            t.health(),
+            StreamHealth {
+                stream_id: s.stream.as_ref().unwrap().shared.id,
+                queue_depth_us: 0,
+                bus_gaps: 0,
+                ring_underruns: 0,
+                min_headroom_us: None,
+                max_wake_interval_us: 0,
+                submit_failures: 0,
+                priority_elevated: None,
+            }
+        );
+        let h = &s.stream.as_ref().unwrap().shared.health;
+        h.bus_gaps.store(2, Ordering::Relaxed);
+        h.ring_underruns.store(3, Ordering::Relaxed);
+        h.min_headroom_us.store(8_000, Ordering::Relaxed);
+        h.priority.store(stream::PRIORITY_DENIED, Ordering::Relaxed);
+        let health = t.health();
+        assert_eq!((health.bus_gaps, health.ring_underruns), (2, 3));
+        assert_eq!(health.min_headroom_us, Some(8_000));
+        assert_eq!(health.priority_elevated, Some(false));
+    }
+
+    #[test]
+    fn end_of_stream_without_a_thread_drains_only_an_empty_ring() {
+        let mut s = stream_with(InputPcmFormat::Pcm16Le, 2, 2, 2);
+        // No thread and an empty ring: nothing left to play.
+        s.mark_end_of_stream();
+        assert!(s.telemetry().unwrap().is_drained());
+
+        let mut s = stream_with(InputPcmFormat::Pcm16Le, 2, 2, 2);
+        s.write_pcm(&[1, 0, 2, 0]).unwrap();
+        s.mark_end_of_stream();
+        assert!(!s.telemetry().unwrap().is_drained(), "queued PCM still has to play");
     }
 }
