@@ -9,9 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +42,10 @@ fun OrbitSlider(
     val fraction = ((clampedValue - valueRange.start) / span).coerceIn(0f, 1f)
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val isMaterial = Orbit.IsMaterial
+    val lineColor = Orbit.Line
+    val bgColor = Orbit.Void
+    val activeTrackBg = Orbit.ActiveContainer
 
     fun snapFraction(raw: Float): Float {
         val clamped = raw.coerceIn(0f, 1f)
@@ -103,28 +109,50 @@ fun OrbitSlider(
         val pad = Dimens.Stroke.toPx()
         val thumbW = Space.M.toPx()
         val thumbH = Dimens.IconL.toPx()
-        val trackH = Space.Xs.toPx()
+        val trackH = if (isMaterial) 4.dp.toPx() else Space.Xs.toPx()
         val usableW = (size.width - thumbW - pad * 2f).coerceAtLeast(1f)
         val trackLeft = pad + thumbW / 2f
         val trackTop = (size.height - trackH) / 2f
         val fillW = usableW * fraction
 
-        drawRect(Orbit.Line, Offset(trackLeft, trackTop), Size(usableW, trackH))
-        drawRect(accent, Offset(trackLeft, trackTop), Size(fillW, trackH))
-        if (steps in 1..24) {
-            val segments = steps + 1
-            val tickW = Dimens.Rule.toPx()
-            val tickH = Space.S.toPx()
-            val tickTop = (size.height - tickH) / 2f
-            for (i in 0..segments) {
-                val tx = trackLeft + usableW * (i / segments.toFloat()) - tickW / 2f
-                val active = i / segments.toFloat() <= fraction + 0.001f
-                drawRect(if (active) accent else Orbit.Line, Offset(tx, tickTop), Size(tickW, tickH))
+        if (isMaterial) {
+            val r = CornerRadius(trackH / 2f, trackH / 2f)
+            drawRoundRect(activeTrackBg, Offset(trackLeft, trackTop), Size(usableW, trackH), r)
+            if (fillW > 0.5f) {
+                drawRoundRect(accent, Offset(trackLeft, trackTop), Size(fillW, trackH), r)
             }
+            if (steps in 1..24) {
+                val segments = steps + 1
+                val dotR = 1.5.dp.toPx()
+                val cy = size.height / 2f
+                for (i in 0..segments) {
+                    val tx = trackLeft + usableW * (i / segments.toFloat())
+                    val active = i / segments.toFloat() <= fraction + 0.001f
+                    drawCircle(if (active) bgColor else lineColor, radius = dotR, center = Offset(tx, cy))
+                }
+            }
+            val thumbCx = trackLeft + fillW
+            val thumbCy = size.height / 2f
+            drawCircle(bgColor, radius = 9.dp.toPx(), center = Offset(thumbCx, thumbCy))
+            drawCircle(accent, radius = 7.dp.toPx(), center = Offset(thumbCx, thumbCy))
+        } else {
+            drawRect(lineColor, Offset(trackLeft, trackTop), Size(usableW, trackH))
+            drawRect(accent, Offset(trackLeft, trackTop), Size(fillW, trackH))
+            if (steps in 1..24) {
+                val segments = steps + 1
+                val tickW = Dimens.Rule.toPx()
+                val tickH = Space.S.toPx()
+                val tickTop = (size.height - tickH) / 2f
+                for (i in 0..segments) {
+                    val tx = trackLeft + usableW * (i / segments.toFloat()) - tickW / 2f
+                    val active = i / segments.toFloat() <= fraction + 0.001f
+                    drawRect(if (active) accent else lineColor, Offset(tx, tickTop), Size(tickW, tickH))
+                }
+            }
+            val thumbLeft = pad + fillW
+            val thumbTop = (size.height - thumbH) / 2f
+            drawRect(bgColor, Offset(thumbLeft - pad, thumbTop - pad), Size(thumbW + pad * 2f, thumbH + pad * 2f))
+            drawRect(accent, Offset(thumbLeft, thumbTop), Size(thumbW, thumbH))
         }
-        val thumbLeft = pad + fillW
-        val thumbTop = (size.height - thumbH) / 2f
-        drawRect(Orbit.Void, Offset(thumbLeft - pad, thumbTop - pad), Size(thumbW + pad * 2f, thumbH + pad * 2f))
-        drawRect(accent, Offset(thumbLeft, thumbTop), Size(thumbW, thumbH))
     }
 }

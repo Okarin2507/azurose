@@ -85,7 +85,9 @@ import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
+import dev.okarin.rustygrade.ui.theme.OverArtwork
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
@@ -119,61 +121,63 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tab = PlayerTab.entries[tabIndex.coerceIn(0, PlayerTab.entries.lastIndex)]
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .liquidReveal(reveal, { env.nav.playerOrigin }),
-    ) {
+    OverArtwork {
         Box(
             Modifier
                 .fillMaxSize()
-                .liquidContentAlpha(reveal)
-                .background(Orbit.Void)
-                // Swallow touches so nothing underneath the overlay reacts.
-                .pointerInput(Unit) { detectTapGestures { } },
+                .liquidReveal(reveal, { env.nav.playerOrigin }),
         ) {
-            if (track == null) return@Box
-            PlayerBackdrop(coverPath = track.thumbPath ?: track.fullPath, fullyOpen = fullyOpen)
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                val onTab: (PlayerTab) -> Unit = { tabIndex = it.ordinal }
-                val queueLen = state?.queueLen ?: 0u
-                if (maxWidth > maxHeight) {
-                    Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .liquidContentAlpha(reveal)
+                    .background(Orbit.Void)
+                    // Swallow touches so nothing underneath the overlay reacts.
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                if (track == null) return@Box
+                PlayerBackdrop(coverPath = track.thumbPath ?: track.fullPath, fullyOpen = fullyOpen)
+                BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    val onTab: (PlayerTab) -> Unit = { tabIndex = it.ordinal }
+                    val queueLen = state?.queueLen ?: 0u
+                    if (maxWidth > maxHeight) {
+                        Row(Modifier.fillMaxSize()) {
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                Box(
+                                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.S),
+                                    contentAlignment = Alignment.Center,
+                                ) { TabPanel(tab, track) }
+                                TabChips(
+                                    tab,
+                                    queueLen,
+                                    onTab,
+                                    Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.Xs),
+                                )
+                            }
+                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                                TopBar(track, onClose)
+                                Spacer(Modifier.height(Space.S))
+                                Controls(track, state?.shuffle == true, state?.repeat ?: 0, state?.crossfadeApplies == true, compact = false, onClose = onClose)
+                            }
+                        }
+                    } else {
+                        // Keep controls height stable across ART / LYRICS / QUEUE switches so changing tabs
+                        // never forces a full-screen relayout jank.
+                        val compactControls = maxHeight < ShortScreen
+                        Column(Modifier.fillMaxSize()) {
+                            TopBar(track, onClose)
                             Box(
-                                Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.S),
+                                Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.Xl, vertical = Space.Xs),
                                 contentAlignment = Alignment.Center,
                             ) { TabPanel(tab, track) }
                             TabChips(
                                 tab,
                                 queueLen,
                                 onTab,
-                                Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.Xs),
+                                Modifier.fillMaxWidth().padding(horizontal = Space.Xl),
                             )
+                            Controls(track, state?.shuffle == true, state?.repeat ?: 0, state?.crossfadeApplies == true, compact = compactControls, onClose = onClose)
                         }
-                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                            TopBar(track, onClose)
-                            Spacer(Modifier.height(Space.S))
-                            Controls(track, state?.shuffle == true, state?.repeat ?: 0, state?.crossfadeApplies == true, compact = false, onClose = onClose)
-                        }
-                    }
-                } else {
-                    // Keep controls height stable across ART / LYRICS / QUEUE switches so changing tabs
-                    // never forces a full-screen relayout jank.
-                    val compactControls = maxHeight < ShortScreen
-                    Column(Modifier.fillMaxSize()) {
-                        TopBar(track, onClose)
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.Xl, vertical = Space.Xs),
-                            contentAlignment = Alignment.Center,
-                        ) { TabPanel(tab, track) }
-                        TabChips(
-                            tab,
-                            queueLen,
-                            onTab,
-                            Modifier.fillMaxWidth().padding(horizontal = Space.Xl),
-                        )
-                        Controls(track, state?.shuffle == true, state?.repeat ?: 0, state?.crossfadeApplies == true, compact = compactControls, onClose = onClose)
                     }
                 }
             }
@@ -271,12 +275,15 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
         label = "art-swipe",
     )
 
+    val coverShape = Orbit.Shapes.card
+    val isMaterial = Orbit.IsMaterial
     Box(
         Modifier
             .aspectRatio(1f)
             .fillMaxSize()
             .graphicsLayer { translationX = animNudge }
-            .border(BorderStroke(Dimens.Stroke, Orbit.Line))
+            .clip(coverShape)
+            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape))
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction("Next track") { env.playback.next(); true },
@@ -310,7 +317,7 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
                 },
             ),
     ) {
-        Cover(track.fullPath ?: track.thumbPath, Modifier.fillMaxSize(), bordered = false)
+        Cover(track.fullPath ?: track.thumbPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
         CornerBrackets(Modifier.matchParentSize())
     }
 }
@@ -344,7 +351,7 @@ private fun TabChips(selected: PlayerTab, queueLen: UInt, onSelect: (PlayerTab) 
                     )
                 }
                 Text(
-                    label,
+                    hud(label),
                     color = if (active) Orbit.Text else Orbit.TextDim,
                     style = if (active) OrbitType.TabChipActive else OrbitType.TabChip,
                     maxLines = 1,
@@ -405,7 +412,7 @@ private fun TopBar(track: TrackInfo, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "NOW PLAYING",
+                hud("NOW PLAYING"),
                 color = Orbit.TextDim,
                 style = OrbitType.Section,
                 maxLines = 1,
@@ -494,11 +501,11 @@ private fun Controls(
                 if (usbActive != null) {
                     BitPerfectGlyph()
                 } else {
-                    Text("SHARED OUTPUT", color = Orbit.TextDim, style = OrbitType.Badge, maxLines = 1)
+                    Text(hud("SHARED OUTPUT"), color = Orbit.TextDim, style = OrbitType.Badge, maxLines = 1)
                 }
-                if (hiRes) Text("HI-RES", color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                if (hiRes) Text(hud("HI-RES"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
                 if (track.qualityLabel.isNotBlank()) QualityPill(track.qualityLabel, accent = true)
-                if (crossfade) Text("XFADE", color = Orbit.Teal, style = OrbitType.Badge, maxLines = 1)
+                if (crossfade) Text(if (Orbit.IsMaterial) "Crossfade" else "XFADE", color = Orbit.Teal, style = OrbitType.Badge, maxLines = 1)
             }
         }
         Spacer(Modifier.height(if (compact) Space.Xs else Space.S))

@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,6 +64,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
@@ -239,29 +241,31 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "QUEUE · ${currentIndex + 1} / $total",
+                    hud("QUEUE · ${currentIndex + 1} / $total"),
                     color = Orbit.TextDim,
                     style = OrbitType.Section,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (handLen > 0) {
-                    Text("$handLen QUEUED BY HAND", color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                    Text(hud("$handLen QUEUED BY HAND"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
                 }
             }
             IconTap(OrbitIcons.Trash, "Clear queue", Orbit.Danger, iconSize = Dimens.IconM) { showClear = true }
         }
 
+        val boxShape = Orbit.Shapes.card
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Orbit.Void.withAlpha(Alpha.Scrim))
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft)),
+                .clip(boxShape)
+                .background(Orbit.Void.withAlpha(Alpha.Scrim), boxShape)
+                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), boxShape),
         ) {
             if (w.items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("LOADING…", color = Orbit.TextDim, style = OrbitType.Section)
+                    Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
                 }
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().dragReorder(drag)) {
@@ -348,7 +352,14 @@ private fun QueueRow(
     pulse: Boolean = true,
 ) {
     // Only rows that draw the accent read it, so an accent fade does not recompose the whole queue.
+    val isMaterial = Orbit.IsMaterial
     val accent = if (isCurrent || ghost || indicator != 0) rememberReadableAccentOn(Orbit.Void) else Orbit.Text
+    val lineSoft = Orbit.LineSoft
+    val gold = Orbit.Gold
+    val currentBg = if (isMaterial) Orbit.ActiveContainer else accent.withAlpha(Alpha.Tint)
+    val rowShape = Orbit.Shapes.row
+    val currentTitleColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer else if (isCurrent) accent else Orbit.Text
+    val metaColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer.withAlpha(0.82f) else Orbit.TextDim
     Row(
         modifier
             .fillMaxWidth()
@@ -363,12 +374,12 @@ private fun QueueRow(
             )
             .height(RowHeight)
             .alpha(if (placeholder) Alpha.Faint else 1f)
-            .then(if (ghost) Modifier.background(Orbit.Raised).border(Dimens.Stroke, accent) else Modifier)
+            .then(if (ghost) Modifier.background(Orbit.Raised, rowShape).border(Dimens.Stroke, accent, rowShape) else Modifier)
             .drawBehind {
-                if (isCurrent) drawRect(accent.withAlpha(Alpha.Tint))
+                if (isCurrent) drawRect(currentBg)
                 val hair = Dimens.Stroke.toPx()
-                drawRect(Orbit.LineSoft, topLeft = Offset(0f, size.height - hair), size = Size(size.width, hair))
-                if (isHand) drawRect(Orbit.Gold, size = Size(Dimens.Rule.toPx(), size.height))
+                drawRect(lineSoft, topLeft = Offset(0f, size.height - hair), size = Size(size.width, hair))
+                if (isHand) drawRect(gold, size = Size(Dimens.Rule.toPx(), size.height))
                 val bar = Dimens.Rule.toPx()
                 if (indicator < 0) drawRect(accent, size = Size(size.width, bar))
                 else if (indicator > 0) drawRect(accent, topLeft = Offset(0f, size.height - bar), size = Size(size.width, bar))
@@ -390,7 +401,7 @@ private fun QueueRow(
                     Modifier.widthIn(min = Space.Xxl).semantics { contentDescription = "Now playing, ${position + 1}" },
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    PulseDot(accent, size = 5.dp, active = LocalIsPlaying.current && pulse && !ghost)
+                    PulseDot(if (isMaterial) Orbit.OnActiveContainer else accent, size = 5.dp, active = LocalIsPlaying.current && pulse && !ghost)
                 }
             } else {
                 Text(
@@ -406,27 +417,27 @@ private fun QueueRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     track.title,
-                    color = if (isCurrent) accent else Orbit.Text,
+                    color = currentTitleColor,
                     style = if (isCurrent) OrbitType.RowTitle else OrbitType.RowTitleSoft,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     track.artist,
-                    color = Orbit.TextDim,
+                    color = metaColor,
                     style = OrbitType.RowMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(formatDuration(track.durationSecs), color = Orbit.TextDim, style = OrbitType.Numeric, maxLines = 1)
+            Text(formatDuration(track.durationSecs), color = metaColor, style = OrbitType.Numeric, maxLines = 1)
         }
-        Icon(OrbitIcons.Grip, "Hold and drag to reorder", tint = Orbit.TextDim, modifier = Modifier.size(Space.Xxxl).padding(7.dp))
+        Icon(OrbitIcons.Grip, "Hold and drag to reorder", tint = metaColor, modifier = Modifier.size(Space.Xxxl).padding(7.dp))
         Box(
             Modifier.size(Dimens.Touch).clickable(enabled = !ghost, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(OrbitIcons.X, "Remove from queue", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
+            Icon(OrbitIcons.X, "Remove from queue", tint = metaColor, modifier = Modifier.size(Dimens.IconS))
         }
     }
 }

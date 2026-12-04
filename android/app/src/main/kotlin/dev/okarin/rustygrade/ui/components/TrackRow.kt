@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,15 +52,32 @@ fun TrackRow(
     showCover: Boolean = false,
 ) {
     val isCurrent = LocalNowPlayingId.current == track.id
+    val isMaterial = Orbit.IsMaterial
+    val bgColor = Orbit.Void
     // Only the playing row reads the accent, so an accent fade recomposes one row, not the list.
-    val accent = if (isCurrent) rememberReadableAccentOn(Orbit.Void, LocalAccent.current) else Orbit.Text
+    val accent = when {
+        !isCurrent -> Orbit.Text
+        isMaterial -> Orbit.OnActiveContainer
+        else -> rememberReadableAccentOn(bgColor, LocalAccent.current)
+    }
+    val metaColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer.withAlpha(0.82f) else Orbit.TextDim
     val isLiked = track.id in LocalLikedIds.current
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth()) {
-            if (isCurrent) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isMaterial && isCurrent) {
+                        Modifier.padding(horizontal = Space.S, vertical = Space.Hair).clip(Orbit.Shapes.row).background(Orbit.ActiveContainer)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (isCurrent && !isMaterial) {
                 // A faint accent wash fading out to the right, under an accent edge.
-                val wash = remember(accent) {
-                    Brush.horizontalGradient(listOf(accent.withAlpha(Alpha.Wash), Orbit.Void.withAlpha(0f)))
+                val wash = remember(accent, bgColor) {
+                    Brush.horizontalGradient(listOf(accent.withAlpha(Alpha.Wash), bgColor.withAlpha(0f)))
                 }
                 Box(Modifier.matchParentSize().background(wash))
                 Box(Modifier.align(Alignment.CenterStart).width(Dimens.Rule).height(28.dp).background(accent))
@@ -67,8 +85,14 @@ fun TrackRow(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .clip(Orbit.Shapes.row)
                     .pressable(pressedScale = 0.985f, onClick = onClick)
-                    .padding(start = Space.Gutter, end = Space.Xs, top = Dimens.RowPadV, bottom = Dimens.RowPadV),
+                    .padding(
+                        start = if (isMaterial && isCurrent) Space.S else Space.Gutter,
+                        end = if (isMaterial && isCurrent) Space.Hair else Space.Xs,
+                        top = Dimens.RowPadV,
+                        bottom = Dimens.RowPadV,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.M),
             ) {
@@ -104,19 +128,19 @@ fun TrackRow(
                     )
                     Text(
                         listOf(track.artist, track.qualityLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                        color = Orbit.TextDim,
+                        color = metaColor,
                         style = OrbitType.RowMeta,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (isLiked) Icon(OrbitIcons.Heartfilled, "Favorite", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconXs))
-                Text(formatDuration(track.durationSecs), color = Orbit.TextDim, style = OrbitType.Numeric, maxLines = 1)
+                Text(formatDuration(track.durationSecs), color = metaColor, style = OrbitType.Numeric, maxLines = 1)
                 Box(
                     Modifier.size(Dimens.Touch).clickable(onClick = onMore),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(OrbitIcons.More, "More", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconM))
+                    Icon(OrbitIcons.More, "More", tint = metaColor, modifier = Modifier.size(Dimens.IconM))
                 }
             }
         }

@@ -20,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.RectangleShape
 import dev.okarin.rustygrade.ui.components.CornerBrackets
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
@@ -32,6 +34,7 @@ import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.pluralCount
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.theme.Orbit
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import uniffi.rustygrade_ffi.AlbumSummary
 import uniffi.rustygrade_ffi.ArtistInfo
@@ -51,32 +54,41 @@ fun AlbumCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderStroke = if (selected) BorderStroke(Dimens.Rule, Orbit.Gold) else BorderStroke(Dimens.Stroke, Orbit.LineSoft)
+    val isMaterial = Orbit.IsMaterial
+    val cardShape = Orbit.Shapes.card
+    val borderStroke = when {
+        selected -> BorderStroke(Dimens.Rule, Orbit.Gold)
+        isMaterial -> null
+        else -> BorderStroke(Dimens.Stroke, Orbit.LineSoft)
+    }
     Column(
         modifier
             .fillMaxWidth()
+            .clip(cardShape)
             .pressable(onLongClick = onLongClick, onClick = onClick)
-            .background(Orbit.Card)
-            .border(borderStroke),
+            .background(Orbit.Card, cardShape)
+            .then(if (borderStroke != null) Modifier.border(borderStroke, cardShape) else Modifier),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            Cover(album.thumbPath, Modifier.fillMaxSize(), bordered = false)
+            Cover(album.thumbPath, Modifier.fillMaxSize(), bordered = false, shape = RectangleShape)
             CornerBrackets(Modifier.matchParentSize().padding(Space.S), topLeft = Orbit.Orange, bottomRight = null)
             if (selecting) {
+                val checkShape = Orbit.Shapes.tag
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(Space.S)
                         .size(Dimens.IconL)
-                        .background(if (selected) Orbit.Gold else Orbit.Void.withAlpha(Alpha.BackdropTop))
-                        .border(BorderStroke(Dimens.Stroke, if (selected) Orbit.Gold else Orbit.TextDim)),
+                        .clip(checkShape)
+                        .background(if (selected) Orbit.Gold else Orbit.Void.withAlpha(Alpha.BackdropTop), checkShape)
+                        .border(BorderStroke(Dimens.Stroke, if (selected) Orbit.Gold else Orbit.TextDim), checkShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) Icon(OrbitIcons.Checksquare, "Selected", tint = Orbit.Void, modifier = Modifier.size(Dimens.IconS))
+                    if (selected) Icon(OrbitIcons.Checksquare, "Selected", tint = Orbit.OnFill, modifier = Modifier.size(Dimens.IconS))
                 }
             }
         }
-        Divider()
+        if (!isMaterial) Divider()
         Column(
             Modifier.padding(horizontal = Dimens.RowPadV, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(Space.Hair),
@@ -98,7 +110,7 @@ fun AlbumCard(
             )
             val tracks = pluralCount(album.trackCount, "TRACK", "TRACKS")
             Text(
-                if (album.year > 0) "${album.year} · $tracks" else tracks,
+                hud(if (album.year > 0) "${album.year} · $tracks" else tracks),
                 color = Orbit.TextMute,
                 style = OrbitType.CardBadge,
                 maxLines = 1,
@@ -108,9 +120,14 @@ fun AlbumCard(
     }
 }
 
-/** One artist in the artists list: square cover, name and `N ALBUMS · M TRACKS`. */
+/** One artist in the artists list: artist portrait (or album thumb fallback), name and counts. */
 @Composable
-fun ArtistRow(artist: ArtistInfo, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ArtistRow(
+    artist: ArtistInfo,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    picturePath: String? = null,
+) {
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -121,7 +138,7 @@ fun ArtistRow(artist: ArtistInfo, onClick: () -> Unit, modifier: Modifier = Modi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
         ) {
-            Cover(artist.thumbPath, size = Dimens.SheetCover)
+            Cover(picturePath ?: artist.thumbPath, size = Dimens.SheetCover, shape = Orbit.Shapes.artist)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     artist.name,
@@ -131,7 +148,7 @@ fun ArtistRow(artist: ArtistInfo, onClick: () -> Unit, modifier: Modifier = Modi
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}",
+                    hud("${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}"),
                     color = Orbit.TextDim,
                     style = OrbitType.ArtistMeta,
                     maxLines = 1,

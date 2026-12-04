@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -33,23 +35,33 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /** The Lonetrail spectrum: orange → gold → teal, the desktop top rule and transport line. */
-val SpectrumBrush: Brush = Brush.horizontalGradient(
-    0.00f to Orbit.Orange,
-    0.50f to Orbit.Gold,
-    1.00f to Orbit.Teal,
-)
-
-/** The spectrum as a hairline rule across the top of the shell. */
 @Composable
-fun SpectrumBar(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(Dimens.Rule).background(SpectrumBrush))
+fun spectrumBrush(): Brush {
+    val orange = Orbit.Orange
+    val gold = Orbit.Gold
+    val teal = Orbit.Teal
+    return remember(orange, gold, teal) {
+        Brush.horizontalGradient(
+            0.00f to orange,
+            0.50f to gold,
+            1.00f to teal,
+        )
+    }
 }
 
-/** Desktop-style top-left and bottom-right L-bracket frame overlay (`corner_tick`). */
+/** The spectrum as a hairline rule across the top of the shell (hidden in Material). */
+@Composable
+fun SpectrumBar(modifier: Modifier = Modifier) {
+    if (Orbit.IsMaterial) return
+    Box(modifier.fillMaxWidth().height(Dimens.Rule).background(spectrumBrush()))
+}
+
+/** Desktop-style top-left and bottom-right L-bracket frame overlay (`corner_tick`; hidden in Material). */
 @Composable
 fun CornerBrackets(
     modifier: Modifier = Modifier,
@@ -58,6 +70,7 @@ fun CornerBrackets(
     topLeft: Color = Orbit.Orange,
     bottomRight: Color? = Orbit.Teal,
 ) {
+    if (Orbit.IsMaterial) return
     Canvas(modifier) {
         val len = length.toPx().coerceAtMost(minOf(size.width, size.height) * 0.45f)
         val thick = stroke.toPx()
@@ -81,11 +94,13 @@ fun CornerBrackets(
 @Composable
 fun BitPerfectGlyph(modifier: Modifier = Modifier, color: Color = Orbit.Teal) {
     // A 2x2 grid of bits, each digit centred in its own quadrant so they read as a chip, not text.
+    val shape = Orbit.Shapes.tag
     Column(
         modifier
             .size(Dimens.BitGlyph)
+            .clip(shape)
             .background(color.withAlpha(Alpha.Wash))
-            .border(Dimens.Stroke, color)
+            .border(Dimens.Stroke, color, shape)
             .padding(Space.Hair)
             .semantics { contentDescription = "Bit-perfect output" },
     ) {
@@ -120,18 +135,23 @@ fun QualityPill(text: String, modifier: Modifier = Modifier, accent: Boolean = f
 /** Crisp tracked section header such as `DISC 1`. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = Orbit.TextDim) {
-    Text(text.uppercase(), modifier = modifier, color = color, style = OrbitType.Section)
+    val shown = if (Orbit.IsMaterial) hud(text) else text.uppercase()
+    Text(shown, modifier = modifier, color = color, style = OrbitType.Section)
 }
 
 /**
  * The desktop sidebar kicker, `— SYSTEM_NAV`: a short teal dash and a tracked teal label, used
- * above grouped settings and section blocks.
+ * above grouped settings and section blocks. Material omits the dash and uses sentence case.
  */
 @Composable
 fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = Orbit.Teal) {
+    val material = Orbit.IsMaterial
+    val shown = if (material) hud(text) else text.uppercase()
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        Box(Modifier.width(Dimens.TickS).height(Dimens.Stroke).background(color))
-        Text(text.uppercase(), color = color, style = OrbitType.Kicker, maxLines = 1)
+        if (!material) {
+            Box(Modifier.width(Dimens.TickS).height(Dimens.Stroke).background(color))
+        }
+        Text(shown, color = color, style = OrbitType.Kicker, maxLines = 1)
     }
 }
 

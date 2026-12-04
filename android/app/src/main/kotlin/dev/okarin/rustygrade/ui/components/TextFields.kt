@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,10 +32,9 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 
-private val GoldCursor = SolidColor(Orbit.Gold)
-
-/** Dark, square single-line text field; the border turns gold while focused. */
+/** Single-line text field; the border highlights while focused. Set [secure] to mask API keys. */
 @Composable
 fun OrbitTextField(
     value: String,
@@ -41,42 +43,62 @@ fun OrbitTextField(
     placeholder: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     inputTransformation: InputTransformation? = null,
+    secure: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val state = rememberSyncedTextState(value, onValueChange)
-    BasicTextField(
-        state = state,
-        modifier = modifier,
-        lineLimits = TextFieldLineLimits.SingleLine,
-        inputTransformation = inputTransformation,
-        interactionSource = source,
-        textStyle = OrbitType.FieldText,
-        cursorBrush = GoldCursor,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        decorator = TextFieldDecorator { inner ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Dimens.FieldHeight)
-                    .background(Orbit.Void)
-                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line))
-                    .padding(horizontal = Space.M),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (state.text.isEmpty() && placeholder.isNotEmpty()) {
-                    Text(
-                        placeholder,
-                        color = Orbit.TextMute,
-                        style = OrbitType.Numeric,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                inner()
+    val cursor = SolidColor(Orbit.Gold)
+    val shape = Orbit.Shapes.field
+    val shownPlaceholder = hud(placeholder)
+    val decorator = TextFieldDecorator { inner ->
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Dimens.FieldHeight)
+                .clip(shape)
+                .background(Orbit.Field)
+                .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), shape)
+                .padding(horizontal = Space.M),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (state.text.isEmpty() && shownPlaceholder.isNotEmpty()) {
+                Text(
+                    shownPlaceholder,
+                    color = Orbit.TextMute,
+                    style = OrbitType.Numeric,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-        },
-    )
+            inner()
+        }
+    }
+    if (secure) {
+        BasicSecureTextField(
+            state = state,
+            modifier = modifier,
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            inputTransformation = inputTransformation,
+            interactionSource = source,
+            textStyle = OrbitType.FieldText,
+            cursorBrush = cursor,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            decorator = decorator,
+        )
+    } else {
+        BasicTextField(
+            state = state,
+            modifier = modifier,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            inputTransformation = inputTransformation,
+            interactionSource = source,
+            textStyle = OrbitType.FieldText,
+            cursorBrush = cursor,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            decorator = decorator,
+        )
+    }
 }
 
 /** Multi-line editable text box (used for synced/plain lyrics in the Tag Editor). */
@@ -90,26 +112,30 @@ fun OrbitMultilineTextField(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val state = rememberSyncedTextState(value, onValueChange)
+    val cursor = SolidColor(Orbit.Gold)
+    val shape = Orbit.Shapes.field
+    val shownPlaceholder = hud(placeholder)
     BasicTextField(
         state = state,
         modifier = modifier,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5, maxHeightInLines = 10),
         interactionSource = source,
         textStyle = OrbitType.FieldCode,
-        cursorBrush = GoldCursor,
+        cursorBrush = cursor,
         decorator = TextFieldDecorator { inner ->
             Box(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp)
-                    .background(Orbit.Void)
-                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line))
+                    .clip(shape)
+                    .background(Orbit.Field)
+                    .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), shape)
                     .padding(Space.M),
                 contentAlignment = Alignment.TopStart,
             ) {
-                if (state.text.isEmpty() && placeholder.isNotEmpty()) {
+                if (state.text.isEmpty() && shownPlaceholder.isNotEmpty()) {
                     Text(
-                        placeholder,
+                        shownPlaceholder,
                         color = Orbit.TextMute,
                         style = OrbitType.Numeric,
                     )

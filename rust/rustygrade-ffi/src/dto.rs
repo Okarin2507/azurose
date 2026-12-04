@@ -50,6 +50,8 @@ pub struct ArtistInfo {
     pub track_count: u32,
     pub newest_added_at: i64,
     pub thumb_path: Option<String>,
+    /// Key of the artist's online picture (see `artist_picture_path`).
+    pub picture_key: String,
 }
 
 impl ArtistInfo {
@@ -63,6 +65,7 @@ impl ArtistInfo {
             thumb_path: a
                 .albums(albums)
                 .find_map(|al| path_str(al.cover_thumb_path.as_deref())),
+            picture_key: crate::appearance_api::picture_key(&a.name),
         }
     }
 }
@@ -281,6 +284,10 @@ pub struct SettingsSnapshot {
     pub library_view: String,
     pub replay_gain: String,
     pub accent_from_cover: bool,
+    /// `"lonetrail"` or `"material"` (`UiTheme`).
+    pub ui_theme: String,
+    /// `"system"`, `"dark"` or `"light"` (`ColorScheme`); Lonetrail is always dark.
+    pub color_scheme: String,
     pub crossfade_seconds: i32,
     pub eq_enabled: bool,
     pub eq_preset: String,
@@ -304,4 +311,14 @@ pub struct SettingsSnapshot {
     pub artwork_deezer: bool,
     /// Enable MusicBrainz / Cover Art Archive lookup (`ArtworkMusicbrainz`).
     pub artwork_musicbrainz: bool,
+    /// Discogs Personal Access Token (`DiscogsToken`).
+    pub discogs_token: String,
+    /// Artist picture sources (`ArtistDeezer`, `ArtistNetease`, `ArtistTheaudiodb`, `ArtistFanart`, `ArtistDiscogs`).
+    pub artist_deezer: bool,
+    pub artist_netease: bool,
+    pub artist_theaudiodb: bool,
+    pub theaudiodb_key: String,
+    pub artist_fanart: bool,
+    pub fanart_key: String,
+    pub artist_discogs: bool,
 }

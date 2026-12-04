@@ -122,10 +122,20 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings) {
     dst.scan_on_startup = src.scan_on_startup;
     dst.auto_replay_gain = src.auto_replay_gain;
     dst.accent_from_cover = src.accent_from_cover;
+    dst.ui_theme = src.ui_theme;
+    dst.color_scheme = src.color_scheme;
     dst.library_view = normalize_library_view(&src.library_view).to_owned();
     dst.artwork_itunes = src.artwork_itunes;
     dst.artwork_deezer = src.artwork_deezer;
     dst.artwork_musicbrainz = src.artwork_musicbrainz;
+    dst.discogs_token = src.discogs_token;
+    dst.artist_deezer = src.artist_deezer;
+    dst.artist_netease = src.artist_netease;
+    dst.artist_theaudiodb = src.artist_theaudiodb;
+    dst.theaudiodb_key = src.theaudiodb_key;
+    dst.artist_fanart = src.artist_fanart;
+    dst.fanart_key = src.fanart_key;
+    dst.artist_discogs = src.artist_discogs;
 
     // Preserve Android device-local settings keys in `extra`; copy all other keys (desktop-only
     // settings such as the audio device, tray or Discord options live there untyped).

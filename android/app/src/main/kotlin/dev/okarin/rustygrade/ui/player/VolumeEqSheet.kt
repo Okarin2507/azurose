@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,8 +43,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.media.UsbStatus
-import dev.okarin.rustygrade.ui.AudioSettings
+import dev.okarin.rustygrade.ui.CrossfadeControl
+import dev.okarin.rustygrade.ui.EqQuickControls
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.ReplayGainControl
+import dev.okarin.rustygrade.ui.UsbDacControl
 import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.Kicker
 import dev.okarin.rustygrade.ui.components.OrbitSlider
@@ -55,6 +57,7 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -107,7 +110,7 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RectangleShape,
+        shape = Orbit.Shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -152,11 +155,13 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                     }
                     if (kotlin.math.abs(hw.replayGainDb) > 0.01f) {
                         Text(
-                            String.format(
-                                Locale.US,
-                                "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT",
-                                hw.replayGainDb,
-                                hw.currentDb,
+                            hud(
+                                String.format(
+                                    Locale.US,
+                                    "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT",
+                                    hw.replayGainDb,
+                                    hw.currentDb,
+                                ),
                             ),
                             color = Orbit.Gold,
                             style = OrbitType.Hud,
@@ -213,8 +218,20 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
             }
             Divider()
             Spacer(Modifier.height(Space.Hair))
+            Kicker("EQUALIZER")
+            EqQuickControls(
+                onOpenFullEditor = {
+                    onDismiss()
+                    env.nav.openEqualizer()
+                },
+            )
+            Divider()
             Kicker("AUDIO")
-            AudioSettings()
+            ReplayGainControl()
+            Divider()
+            CrossfadeControl()
+            Divider()
+            UsbDacControl()
         }
     }
 }

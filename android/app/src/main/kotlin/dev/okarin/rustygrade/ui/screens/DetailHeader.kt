@@ -29,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -46,10 +48,12 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.LocalGlow
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
+import dev.okarin.rustygrade.ui.theme.LocalTokens
 import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
@@ -100,18 +104,26 @@ internal fun DetailHero(
     subtitle: String? = null,
     onSubtitle: (() -> Unit)? = null,
     quality: String? = null,
+    coverShape: Shape = Orbit.Shapes.cover,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
     header: @Composable () -> Unit,
     actions: @Composable () -> Unit,
 ) {
     val glow = LocalGlow.current
+    val bg = Orbit.Void
+    val dark = LocalTokens.current.dark
+    val isMaterial = Orbit.IsMaterial
     val coverFile = remember(coverPath) { coverPath?.let(::File) }
-    // Glow tint at the top, fading into the void so the track list reads on a flat ground.
-    val tint = remember(glow) {
+    // Glow tint at the top, fading into the background so the track list reads on a flat ground.
+    // On a light surface, keep the blur and tint gentle so dark text stays crisp (desktop e98fec0).
+    val topGlowAlpha = if (dark) Alpha.HeroFade else 0.16f
+    val midBgAlpha = if (dark) Alpha.Muted else 0.72f
+    val coverScrimAlpha = if (dark) Alpha.HeroScrim else 0.16f
+    val tint = remember(glow, bg, topGlowAlpha, midBgAlpha) {
         Brush.verticalGradient(
-            0f to glow.withAlpha(Alpha.HeroFade),
-            0.45f to Orbit.Void.withAlpha(Alpha.Muted),
-            1f to Orbit.Void,
+            0f to glow.withAlpha(topGlowAlpha),
+            0.45f to bg.withAlpha(midBgAlpha),
+            1f to bg,
         )
     }
     val motion = LocalMotionEnabled.current
@@ -132,7 +144,7 @@ internal fun DetailHero(
                 modifier = Modifier
                     .matchParentSize()
                     .blur(Dimens.BackdropBlur)
-                    .graphicsLayer { alpha = Alpha.HeroScrim * reveal.value },
+                    .graphicsLayer { alpha = coverScrimAlpha * reveal.value },
                 contentScale = ContentScale.Crop,
             )
         }
@@ -150,9 +162,10 @@ internal fun DetailHero(
                         scaleX = s
                         scaleY = s
                     }
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Line)),
+                    .clip(coverShape)
+                    .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape)),
             ) {
-                Cover(coverPath, Modifier.fillMaxSize(), bordered = false)
+                Cover(coverPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
                 CornerBrackets(Modifier.matchParentSize().padding(Space.S))
                 coverOverlay()
             }
@@ -175,7 +188,7 @@ internal fun DetailHero(
                         .wrapContentHeight(Alignment.CenterVertically)
                         .padding(horizontal = Space.L, vertical = Space.Xs),
                     // Only a hero with a subtitle link reads the accent.
-                    color = rememberReadableAccentOn(Orbit.Void, LocalAccent.current),
+                    color = rememberReadableAccentOn(bg, LocalAccent.current),
                     style = OrbitType.RowTitle,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -183,7 +196,7 @@ internal fun DetailHero(
                 )
             }
             Text(
-                meta.uppercase(),
+                if (isMaterial) hud(meta) else meta.uppercase(),
                 modifier = Modifier.padding(horizontal = Space.L),
                 color = Orbit.TextDim,
                 style = OrbitType.HeroMeta,

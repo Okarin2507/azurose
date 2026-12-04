@@ -25,8 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,6 +40,8 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.caps
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.util.Locale
 
@@ -58,12 +60,15 @@ private fun TileTicks(size: Dp, modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun IconBlock(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier, ticks: Boolean = false) {
+    val shape = Orbit.Shapes.cover
+    val isMaterial = Orbit.IsMaterial
     Box(
         modifier
             .size(size)
-            .background(Orbit.Card)
-            .then(if (ticks) Modifier.background(tint.withAlpha(Alpha.Wash)) else Modifier)
-            .border(BorderStroke(Dimens.Stroke, Orbit.Line)),
+            .clip(shape)
+            .background(Orbit.Card, shape)
+            .then(if (ticks || isMaterial) Modifier.background(tint.withAlpha(Alpha.Wash), shape) else Modifier)
+            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), shape)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.4f))
@@ -74,13 +79,20 @@ internal fun IconBlock(icon: ImageVector, tint: Color, size: Dp, modifier: Modif
 /** Playlist cover in a row: hairline frame plus the corner ticks of the album cards. */
 @Composable
 internal fun FramedCover(path: String?, size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).border(BorderStroke(Dimens.Stroke, Orbit.Line))) {
-        Cover(path, Modifier.fillMaxSize(), bordered = false)
+    val shape = Orbit.Shapes.cover
+    val isMaterial = Orbit.IsMaterial
+    Box(
+        modifier
+            .size(size)
+            .clip(shape)
+            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), shape)),
+    ) {
+        Cover(path, Modifier.fillMaxSize(), bordered = false, shape = shape)
         TileTicks(size, Modifier.matchParentSize())
     }
 }
 
-/** Dropdown of `(key, label)` options styled like [OrbitTextField]; gold while open. */
+/** Dropdown of `(key, label)` options styled like [OrbitTextField]; highlights while open. */
 @Composable
 internal fun OrbitDropdown(
     options: List<Pair<String, String>>,
@@ -90,12 +102,14 @@ internal fun OrbitDropdown(
 ) {
     var open by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selectedKey }?.second ?: selectedKey
+    val shape = Orbit.Shapes.field
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(Orbit.Void)
-                .border(BorderStroke(Dimens.Stroke, if (open) Orbit.Gold else Orbit.Line))
+                .clip(shape)
+                .background(Orbit.Field, shape)
+                .border(BorderStroke(Dimens.Stroke, if (open) Orbit.Gold else Orbit.Line), shape)
                 .clickable { open = true }
                 .heightIn(min = Dimens.FieldHeight)
                 .padding(horizontal = Space.M),
@@ -103,7 +117,7 @@ internal fun OrbitDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                label.uppercase(),
+                caps(label),
                 modifier = Modifier.weight(1f),
                 color = if (open) Orbit.Gold else Orbit.Text,
                 style = OrbitType.Hud,
@@ -112,12 +126,17 @@ internal fun OrbitDropdown(
             )
             Icon(OrbitIcons.Chevrondown, null, tint = if (open) Orbit.Gold else Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Orbit.Raised) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = Orbit.Shapes.menu,
+            containerColor = Orbit.Raised,
+        ) {
             options.forEach { (key, text) ->
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text.uppercase(),
+                            caps(text),
                             color = if (key == selectedKey) Orbit.Gold else Orbit.Text,
                             style = if (key == selectedKey) OrbitType.HudBold else OrbitType.Hud,
                         )
@@ -142,13 +161,14 @@ internal fun NameDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(initial) }
+    val material = Orbit.IsMaterial
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RectangleShape,
+        shape = Orbit.Shapes.dialog,
         containerColor = Orbit.Raised,
         title = {
             Text(
-                title.uppercase(),
+                if (material) hud(title) else title.uppercase(),
                 color = Orbit.Gold,
                 style = OrbitType.ScreenTitle,
             )
@@ -157,11 +177,11 @@ internal fun NameDialog(
         confirmButton = {
             val ok = name.isNotBlank()
             TextButton(onClick = { onConfirm(name.trim()) }, enabled = ok) {
-                Text(confirmLabel, color = if (ok) Orbit.Gold else Orbit.TextMute, style = OrbitType.Button)
+                Text(hud(confirmLabel), color = if (ok) Orbit.Gold else Orbit.TextMute, style = OrbitType.Button)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("CANCEL", color = Orbit.TextDim, style = OrbitType.Button) }
+            TextButton(onClick = onDismiss) { Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button) }
         },
     )
 }
@@ -177,18 +197,20 @@ internal fun totalLabel(seconds: Double): String {
 /** Inline banner for playlist import/export status shared between [PlaylistsScreen] and [PlaylistDetailScreen]. */
 @Composable
 internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Unit)?) {
+    val shape = Orbit.Shapes.card
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.Gutter, vertical = Space.Xs)
-            .background(Orbit.Panel)
-            .border(BorderStroke(Dimens.Stroke, accent))
+            .clip(shape)
+            .background(Orbit.Panel, shape)
+            .border(BorderStroke(Dimens.Stroke, accent), shape)
             .padding(start = Space.M, top = Space.S, bottom = Space.S, end = if (onDismiss != null) Space.Xs else Space.M),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         Text(
-            message,
+            hud(message),
             modifier = Modifier.weight(1f),
             color = accent,
             style = OrbitType.Hud,

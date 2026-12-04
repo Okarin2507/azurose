@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,6 +75,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlin.coroutines.cancellation.CancellationException
@@ -231,7 +233,11 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     Column(Modifier.fillMaxSize()) {
         // Pinned rather than inside the hero, so DONE stays reachable while reordering a long list.
         // While reordering the hero is usually scrolled away: name the playlist in the bar then.
-        ScreenHeader(if (activeReordering) title else headerTitle, onBack = { env.nav.pop() }) {
+        ScreenHeader(
+            if (activeReordering) title else headerTitle,
+            onBack = { env.nav.pop() },
+            verbatimTitle = activeReordering,
+        ) {
             if (loaded && !missing) {
                 if (activeReordering) {
                     OrbitButton(
@@ -248,14 +254,19 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                     ) {
                         Icon(OrbitIcons.More, "More", tint = Orbit.Text, modifier = Modifier.size(Dimens.IconM))
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Orbit.Raised) {
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = Orbit.Shapes.menu,
+                        containerColor = Orbit.Raised,
+                    ) {
                         @Composable
                         fun item(label: String, icon: ImageVector? = null, danger: Boolean = false, onClick: () -> Unit) {
                             DropdownMenuItem(
                                 leadingIcon = icon?.let { ic ->
                                     { Icon(ic, null, tint = if (danger) Orbit.Danger else Orbit.Text, modifier = Modifier.size(Dimens.IconS)) }
                                 },
-                                text = { Text(label, color = if (danger) Orbit.Danger else Orbit.Text, style = OrbitType.Hud) },
+                                text = { Text(hud(label), color = if (danger) Orbit.Danger else Orbit.Text, style = OrbitType.Hud) },
                                 onClick = { menuOpen = false; onClick() },
                             )
                         }
@@ -355,7 +366,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                     if (kind is PlaylistKind.Custom) {
                                         Text(
-                                            if (coverPath == null) "TAP COVER TO CHOOSE AN IMAGE" else "TAP COVER TO CHANGE",
+                                            hud(if (coverPath == null) "TAP COVER TO CHOOSE AN IMAGE" else "TAP COVER TO CHANGE"),
                                             modifier = Modifier.padding(bottom = Space.M),
                                             color = Orbit.TextMute,
                                             style = OrbitType.Kicker,
@@ -435,12 +446,14 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                 if (drag.isDragging) {
                     val ghostTrack = remember(drag.draggedKey, list) { list.getOrNull(drag.fromIndex) }
                     if (ghostTrack != null) {
+                        val ghostShape = Orbit.Shapes.row
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .offset { IntOffset(0, drag.ghostTop.roundToInt()) }
-                                .background(Orbit.Raised)
-                                .border(Dimens.Stroke, insertionAccent),
+                                .clip(ghostShape)
+                                .background(Orbit.Raised, ghostShape)
+                                .border(Dimens.Stroke, insertionAccent, ghostShape),
                         ) {
                             TrackRow(track = ghostTrack, onClick = {}, onMore = {}, showCover = true)
                         }
@@ -465,7 +478,11 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = "DELETE \"$title\"? THIS CANNOT BE UNDONE.",
+            message = if (Orbit.IsMaterial) {
+                "Delete \"$title\"? This cannot be undone."
+            } else {
+                "DELETE \"$title\"? THIS CANNOT BE UNDONE."
+            },
             confirmLabel = "DELETE",
             onConfirm = {
                 confirmDelete = false

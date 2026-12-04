@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -27,27 +28,46 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlin.math.max
 
-/** Outlined square mode chip (ALBUMS / ARTISTS ...): gold when on. */
+/** Mode / selection chip: Lonetrail square gold outline, Material pill secondary container. */
 @Composable
 fun OrbitChip(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
+    val shape = Orbit.Shapes.control
+    val borderColor = when {
+        !enabled -> Orbit.LineSoft
+        active -> Orbit.ActiveBorder
+        else -> Orbit.Line
+    }
+    val bgColor = when {
+        !enabled -> Orbit.Panel.withAlpha(0.5f)
+        active -> Orbit.ActiveContainer
+        else -> Orbit.Panel
+    }
+    val fgColor = when {
+        !enabled -> Orbit.TextMute
+        active -> Orbit.OnActiveContainer
+        else -> Orbit.TextDim
+    }
     Text(
-        label,
+        hud(label),
         modifier = modifier
             // A 44 dp touch target; the drawn pill stays centered inside it.
-            .pressable(pressedScale = 0.95f, onClick = onClick)
+            .then(if (enabled) Modifier.pressable(pressedScale = 0.95f, onClick = onClick) else Modifier)
             .minimumTouchTarget()
-            .border(BorderStroke(Dimens.Stroke, if (active) Orbit.Gold else Orbit.Line))
-            .background(if (active) Orbit.Gold.withAlpha(Alpha.Tint) else Orbit.Panel)
+            .clip(shape)
+            .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
+            .background(bgColor, shape)
             .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-        color = if (active) Orbit.Gold else Orbit.TextDim,
+        color = fgColor,
         style = OrbitType.Chip,
         maxLines = 1,
     )
@@ -76,6 +96,7 @@ fun IconTap(
     Box(
         modifier
             .size(Dimens.Touch)
+            .clip(Orbit.Shapes.icon)
             .pressable(pressedScale = 0.9f, onClick = onClick)
             .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier),
         contentAlignment = Alignment.Center,
@@ -84,7 +105,7 @@ fun IconTap(
     }
 }
 
-/** Primary actions are an off-white block with dark text, like the desktop play button. */
+/** Primary actions use [Orbit.Primary]/[Orbit.OnPrimary] (off-white block in Lonetrail, M3 primary pill in Material). */
 @Composable
 fun OrbitButton(
     label: String,
@@ -95,20 +116,22 @@ fun OrbitButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val isMaterial = Orbit.IsMaterial
+    val shape = Orbit.Shapes.control
     val fg = when {
         !enabled -> Orbit.TextMute
-        primary -> Orbit.Void
+        primary -> Orbit.OnPrimary
         danger -> Orbit.Danger
         else -> Orbit.Text
     }
     val bg = when {
-        primary && enabled -> Orbit.Text
+        primary && enabled -> Orbit.Primary
         primary && !enabled -> Orbit.Card
         danger && enabled -> Orbit.Danger.withAlpha(Alpha.Wash)
         else -> Orbit.Panel
     }
     val borderColor = when {
-        primary && enabled -> Orbit.Text
+        primary && enabled -> if (isMaterial) Color.Transparent else Orbit.Primary
         primary && !enabled -> Orbit.LineSoft
         danger && enabled -> Orbit.Danger
         !enabled -> Orbit.LineSoft
@@ -117,8 +140,9 @@ fun OrbitButton(
     Row(
         modifier
             .heightIn(min = Dimens.Touch)
-            .background(bg)
-            .border(BorderStroke(Dimens.Stroke, borderColor))
+            .clip(shape)
+            .background(bg, shape)
+            .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
             .then(if (enabled) Modifier.pressable(onClick = onClick) else Modifier)
             .padding(horizontal = Dimens.RowGap, vertical = Dimens.RowPadV),
         horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.CenterHorizontally),
@@ -126,7 +150,7 @@ fun OrbitButton(
     ) {
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(Dimens.IconS))
         Text(
-            label,
+            hud(label),
             color = fg,
             style = OrbitType.Button,
             maxLines = 1,

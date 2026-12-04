@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import dev.okarin.rustygrade.ui.components.CornerBrackets
@@ -31,11 +32,12 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /**
- * A HUD console panel: a teal `— KICKER` [title] above an `Orbit.Panel` block with a hairline
- * border and the desktop orange corner tick in its top-left corner, holding [content].
+ * A settings group panel: a kicker [title] above a surface block holding [content].
+ * Lonetrail frames it with a hairline border and corner tick; Material uses a rounded card.
  */
 @Composable
 internal fun SettingsPanel(
@@ -43,14 +45,17 @@ internal fun SettingsPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isMaterial = Orbit.IsMaterial
+    val shape = Orbit.Shapes.card
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Kicker(title)
         Box(Modifier.fillMaxWidth()) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Orbit.Panel)
-                    .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft))
+                    .clip(shape)
+                    .background(if (isMaterial) Orbit.Card else Orbit.Panel, shape)
+                    .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape))
                     .padding(horizontal = Space.L, vertical = Space.M),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
                 content = content,
@@ -61,21 +66,32 @@ internal fun SettingsPanel(
     }
 }
 
-/** Material3 [Switch] in Orbit colors: teal when on. */
+/** Material3 [Switch] in theme colors. Pass null [onCheckedChange] when a parent owns the toggle gesture. */
 @Composable
-/** Pass a null [onCheckedChange] when a parent (e.g. [ToggleRow]) owns the toggle gesture. */
 internal fun OrbitSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
+    val isMaterial = Orbit.IsMaterial
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Orbit.Teal,
-            checkedTrackColor = Orbit.Teal.withAlpha(Alpha.Faint),
-            checkedBorderColor = Orbit.Teal,
-            uncheckedThumbColor = Orbit.TextDim,
-            uncheckedTrackColor = Orbit.Void,
-            uncheckedBorderColor = Orbit.Line,
-        ),
+        colors = if (isMaterial) {
+            SwitchDefaults.colors(
+                checkedThumbColor = Orbit.OnPrimary,
+                checkedTrackColor = Orbit.Primary,
+                checkedBorderColor = Orbit.Primary,
+                uncheckedThumbColor = Orbit.TextDim,
+                uncheckedTrackColor = Orbit.Field,
+                uncheckedBorderColor = Orbit.BorderStrong,
+            )
+        } else {
+            SwitchDefaults.colors(
+                checkedThumbColor = Orbit.Teal,
+                checkedTrackColor = Orbit.Teal.withAlpha(Alpha.Faint),
+                checkedBorderColor = Orbit.Teal,
+                uncheckedThumbColor = Orbit.TextDim,
+                uncheckedTrackColor = Orbit.Void,
+                uncheckedBorderColor = Orbit.Line,
+            )
+        },
     )
 }
 
@@ -117,7 +133,7 @@ internal fun ToggleRow(
 /** The bright tracked mono label of a setting row (`CROSSFADE`, `REPLAYGAIN`). */
 @Composable
 internal fun SettingLabel(text: String, modifier: Modifier = Modifier, color: Color = Orbit.Text) {
-    Text(text, modifier, color = color, style = OrbitType.Button)
+    Text(hud(text), modifier, color = color, style = OrbitType.Button)
 }
 
 /** A readable secondary caption line. */

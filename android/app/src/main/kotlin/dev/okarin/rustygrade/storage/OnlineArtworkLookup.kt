@@ -97,6 +97,40 @@ object OnlineArtworkLookup {
         return null
     }
 
+    /**
+     * Picture URLs (`picture_big` 500 px, then `picture_xl` 1000 px) of the first artist in
+     * Deezer's `data` array whose normalized name matches [artistName]. Only that first match
+     * counts: a less relevant namesake further down is ignored even if the first has no picture.
+     */
+    internal fun pickDeezerArtistPicture(root: JSONObject, artistName: String): List<String>? {
+        val want = LookupNormalize.normalizeForMatch(artistName)
+        if (want.isEmpty()) return null
+        val arr = root.optJSONArray("data") ?: return null
+        var matched: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val candName = item.optString("name", "")
+            if (LookupNormalize.normalizeForMatch(candName) == want) {
+                matched = item
+                break
+            }
+        }
+        val item = matched ?: return null
+        val noPicture = item.has("md5_image") && item.optString("md5_image", "").trim().isEmpty()
+        if (noPicture) return null
+        val urls = ArrayList<String>(2)
+        for (key in listOf("picture_big", "picture_xl")) {
+            val raw = item.optString(key, "").trim()
+            if (raw.isEmpty()) continue
+            val https = LookupNormalize.normalizeHttps(raw)
+            if (https.contains("/images/artist//")) continue
+            if (LookupNormalize.validateDownloadUrl(https) && https !in urls) {
+                urls += https
+            }
+        }
+        return urls.takeIf { it.isNotEmpty() }
+    }
+
     internal fun deduplicateAndRank(candidates: List<ArtworkCandidate>): List<ArtworkCandidate> {
         val seen = HashSet<String>()
         return candidates

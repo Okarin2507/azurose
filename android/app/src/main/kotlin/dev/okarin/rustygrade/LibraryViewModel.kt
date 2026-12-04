@@ -4,17 +4,18 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewModelScope
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.storage.BackupArchive
-import dev.okarin.rustygrade.ui.theme.Orbit
+import dev.okarin.rustygrade.ui.theme.CoverColors
 import dev.okarin.rustygrade.ui.theme.colorOfRgb
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import dev.okarin.rustygrade.media.PlaybackClient
+import dev.okarin.rustygrade.storage.ArtistPictureManager
+import dev.okarin.rustygrade.storage.ArtistSources
 import dev.okarin.rustygrade.storage.ArtworkProviders
 import dev.okarin.rustygrade.storage.ArtworkQuery
 import dev.okarin.rustygrade.storage.ContentResolverOpener
@@ -35,11 +36,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import uniffi.rustygrade_ffi.ArtistInfo
+import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
 import uniffi.rustygrade_ffi.BackupBundleDto
 import uniffi.rustygrade_ffi.BackupPreviewDto
 import uniffi.rustygrade_ffi.LibrarySnapshot
 import uniffi.rustygrade_ffi.ScanSummary
 import uniffi.rustygrade_ffi.SettingsSnapshot
+import uniffi.rustygrade_ffi.fanartProjectKey
 
 sealed interface ScanUi {
     data object Idle : ScanUi
@@ -77,9 +81,16 @@ data class PendingBackupImport(
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = (app as RustygradeApp).engine
     private val scanner = LibraryScanner(app, engine)
+    private val artistPictureManager = ArtistPictureManager(viewModelScope)
 
     /** Transport and queue commands to the media service (also binds, and so starts, it). */
     val playback = PlaybackClient(app).also { it.connect() }
+
+    /** Resolved `pictureKey -> absolute file path` for artist portraits cached on disk. */
+    val artistPictures: StateFlow<Map<String, String>> = artistPictureManager.paths
+
+    /** Compile-time fanart.tv project key baked in release builds (empty when absent). */
+    val builtinFanartKey: String = runCatching { fanartProjectKey() }.getOrDefault("")
 
     private val _library = MutableStateFlow<LibrarySnapshot?>(null)
     val library: StateFlow<LibrarySnapshot?> = _library
@@ -106,13 +117,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private var backupJob: Job? = null
     private var fetchJob: Job? = null
 
-    /** Accent and glow for the whole UI: the playing cover's palette, or Orbit orange. */
-    data class AccentColors(val accent: Color = Orbit.DefaultAccent, val glow: Color = Orbit.DefaultGlow)
-
-    private val _accent = MutableStateFlow(AccentColors())
-    val accent: StateFlow<AccentColors> = _accent
+    /**
+     * Cover colors for the whole UI: the playing cover's palette, or Orbit orange. Lonetrail uses
+     * them as accent and glow; Material generates its scheme from them.
+     */
+    private val _accent = MutableStateFlow(CoverColors())
+    val accent: StateFlow<CoverColors> = _accent
     // Cleared on the main thread (reload) while the palette collector fills it on IO.
-    private val paletteCache = ConcurrentHashMap<String, AccentColors>()
+    private val paletteCache = ConcurrentHashMap<String, CoverColors>()
 
     /**
      * Settings and library writes run one at a time, each followed by its own refresh, so a slow
@@ -143,10 +155,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 val cover = state?.current?.let { it.fullPath ?: it.thumbPath }
                 if (settings?.accentFromCover == false) null else cover
             }.distinctUntilChanged().collect { cover ->
-                _accent.value = if (cover == null) AccentColors() else withContext(Dispatchers.IO) {
+                _accent.value = if (cover == null) CoverColors() else withContext(Dispatchers.IO) {
                     paletteCache.getOrPut(cover) {
                         val p = uniffi.rustygrade_ffi.coverPalette(cover)
-                        AccentColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()))
+                        CoverColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()), p.vivid)
                     }
                 }
             }
@@ -201,6 +213,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAccentFromCover(enabled: Boolean) = mutate("Could not save the setting") { engine.setAccentFromCover(enabled) }
 
+    /** `UiThemes.LONETRAIL` or `UiThemes.MATERIAL`. */
+    fun setUiTheme(theme: String) = mutate("Could not save the theme") { engine.setUiTheme(theme) }
+
+    /** `ColorSchemes.SYSTEM`, `DARK` or `LIGHT` (Material only). */
+    fun setColorScheme(scheme: String) = mutate("Could not save the theme") { engine.setColorScheme(scheme) }
+
     fun setUseMediaStore(enabled: Boolean) = mutate("Could not save the setting") { engine.setUseMediaStore(enabled) }
 
     fun setScanOnStartup(enabled: Boolean) = mutate("Could not save the setting") { engine.setScanOnStartup(enabled) }
@@ -227,6 +245,33 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setArtworkSources(itunes: Boolean, deezer: Boolean, musicbrainz: Boolean) =
         mutate("Could not save artwork sources") { engine.setArtworkSources(itunes, deezer, musicbrainz) }
+
+    /** Saves multi-source artist picture toggles & keys; `reloadNow()` propagates widened sources. */
+    fun setArtistPictureSettings(input: ArtistPictureSettingsInput) =
+        mutate("Could not save artist picture settings") { engine.setArtistPictureSettings(input) }
+
+    /** Current artist picture source config resolved from settings + built-in fanart key. */
+    fun currentArtistSources(s: SettingsSnapshot? = _settings.value): ArtistSources =
+        if (s != null) ArtistSources.fromSettings(s, builtinFanartKey)
+        else ArtistSources(fanartProjectKey = builtinFanartKey)
+
+    /** Checks disk and fetches missing portraits for [artists] across enabled sources. */
+    fun ensureArtistPictures(artists: List<ArtistInfo>, prioritizeKeys: List<String> = emptyList()) {
+        artistPictureManager.ensureArtists(artists, currentArtistSources(), prioritizeKeys)
+    }
+
+    /** Ensures the portrait of a single opened artist is checked and prioritized first. */
+    fun ensureArtistPicture(pictureKey: String, name: String) {
+        artistPictureManager.ensureArtist(pictureKey, name, currentArtistSources())
+    }
+
+    /** Moves currently visible artist cards to the front of the fetch queue. */
+    fun prioritizeArtistPictures(keys: List<String>) = artistPictureManager.prioritize(keys)
+
+    /** Retries artist picture jobs that previously hit network errors. */
+    fun retryArtistPictures() {
+        artistPictureManager.retryFailed(currentArtistSources())
+    }
 
     /** One serialized write followed by a refresh of the settings and library snapshots. */
     private fun mutate(failure: String, write: () -> Unit) {
@@ -266,6 +311,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private fun reloadNow() {
         val s = engine.loadSettings()
         _settings.value = s
+        artistPictureManager.updateSources(ArtistSources.fromSettings(s, builtinFanartKey))
         _library.value = engine.loadLibrarySnapshot(s.librarySort)
     }
 
@@ -602,6 +648,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setEq(enabled: Boolean, preset: String) = changeAudio {
         val gains = uniffi.rustygrade_ffi.eqPresetGains(preset) ?: engine.loadSettings().eqGains
+        engine.setEq(enabled, preset, gains)
+    }
+
+    /** Saves custom 10-band EQ gains (in dB) and switches the active preset to `"CUSTOM"`. */
+    fun setEqGains(enabled: Boolean, gains: List<Double>, preset: String = "CUSTOM") = changeAudio {
         engine.setEq(enabled, preset, gains)
     }
 

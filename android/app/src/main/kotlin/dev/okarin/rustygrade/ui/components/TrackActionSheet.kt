@@ -24,7 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +39,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import uniffi.rustygrade_ffi.TrackInfo
 
 /** One row of an action sheet. */
@@ -66,7 +67,7 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RectangleShape,
+        shape = Orbit.Shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -154,6 +155,7 @@ fun ActionRow(action: SheetAction) {
     }
     Row(
         Modifier.fillMaxWidth()
+            .clip(Orbit.Shapes.row)
             .then(if (action.enabled) Modifier.pressable(pressedScale = 0.985f, onClick = action.onClick) else Modifier)
             .padding(horizontal = Space.Gutter, vertical = Dimens.RowGap),
         horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
@@ -161,7 +163,7 @@ fun ActionRow(action: SheetAction) {
     ) {
         Icon(action.icon, null, tint = tint, modifier = Modifier.size(Dimens.IconMd))
         Text(
-            action.label,
+            hud(action.label),
             color = tint,
             style = OrbitType.Button,
         )
@@ -205,7 +207,7 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                         Text(p.name, color = Orbit.Text, style = OrbitType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            pluralCount(count, "TRACK", "TRACKS"),
+                            hud(pluralCount(count, "TRACK", "TRACKS")),
                             color = Orbit.TextDim,
                             style = OrbitType.Badge,
                         )

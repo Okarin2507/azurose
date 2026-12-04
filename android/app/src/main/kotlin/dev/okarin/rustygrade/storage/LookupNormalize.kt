@@ -72,6 +72,10 @@ internal object LookupNormalize {
         "coverartarchive.org",
         "archive.org",
         "discogs.com",
+        // Artist pictures only.
+        "music.126.net",
+        "theaudiodb.com",
+        "fanart.tv",
     )
 
     private val MBID_REGEX = Regex(
@@ -194,6 +198,24 @@ internal object LookupNormalize {
 
     fun isValidMbid(mbid: String): Boolean = MBID_REGEX.matches(mbid.trim())
 
+    /** Upgrades `http://` image URLs to `https://` without altering other schemes. */
+    fun normalizeHttps(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring(7)
+        } else {
+            trimmed
+        }
+    }
+
+    /** Strips control characters and surrounding whitespace from an API key / token. */
+    fun sanitizeToken(raw: String): String =
+        raw.filter { !it.isISOControl() }.trim()
+
+    /** Strips Discogs trailing numeric disambiguation: `"Ado (3)"` -> `"Ado"`. */
+    fun stripDiscogsDisambig(name: String): String =
+        name.trim().replace(Regex("""\s*\(\d+\)\s*$"""), "").trim()
+
     /** Enforces HTTPS + trusted cover CDN domain allowlist (matching Linux `artwork_lookup`). */
     fun validateDownloadUrl(rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
@@ -307,6 +329,84 @@ internal object LookupNormalize {
 
     fun urlEncode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
+    /** Outcome of a JSON API request, preserving HTTP status classes for multi-source retry logic. */
+    sealed interface HttpTextResult {
+        data class Ok(val text: String) : HttpTextResult
+        data object NotFound : HttpTextResult
+        data object Unauthorized : HttpTextResult
+        data object Busy : HttpTextResult
+        data object NetworkError : HttpTextResult
+    }
+
+    /** Performs a bounded UTF-8 HTTP GET returning the status class (`404`, `401/403`, `429/503`, `200`). */
+    fun httpGetTextResult(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+        maxBytes: Int = MAX_TEXT_BYTES,
+    ): HttpTextResult {
+        val originUri = runCatching { URI(url) }.getOrNull() ?: return HttpTextResult.NetworkError
+        var currentUrl = url
+        var activeHeaders = headers
+        for (hop in 0 until 5) {
+            val conn = (runCatching { URL(currentUrl).openConnection() as? HttpURLConnection }.getOrNull())
+                ?: return HttpTextResult.NetworkError
+            try {
+                conn.requestMethod = "GET"
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
+                conn.setRequestProperty("User-Agent", USER_AGENT)
+                conn.setRequestProperty("Accept", "application/json, */*")
+                for ((k, v) in activeHeaders) conn.setRequestProperty(k, v)
+
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location")?.trim() ?: return HttpTextResult.NetworkError
+                    val nextUri = runCatching { URI(currentUrl).resolve(loc) }.getOrNull()
+                        ?: return HttpTextResult.NetworkError
+                    if (!nextUri.scheme.equals("https", ignoreCase = true)) {
+                        return HttpTextResult.NetworkError
+                    }
+                    if (!sameOrigin(originUri, nextUri)) {
+                        activeHeaders = activeHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
+                    }
+                    currentUrl = nextUri.toString()
+                    continue
+                }
+                return when (code) {
+                    200 -> {
+                        val contentLength = conn.contentLengthLong
+                        if (contentLength > maxBytes) return HttpTextResult.NetworkError
+                        val bytes = conn.inputStream.use { input ->
+                            val out = ByteArrayOutputStream(if (contentLength in 1..maxBytes) contentLength.toInt() else 16_384)
+                            val buf = ByteArray(8_192)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > maxBytes) return HttpTextResult.NetworkError
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
+                        HttpTextResult.Ok(bytes.toString(Charsets.UTF_8))
+                    }
+                    404 -> HttpTextResult.NotFound
+                    401, 403 -> HttpTextResult.Unauthorized
+                    429, 503 -> HttpTextResult.Busy
+                    else -> HttpTextResult.NetworkError
+                }
+            } catch (_: Exception) {
+                return HttpTextResult.NetworkError
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return HttpTextResult.NetworkError
+    }
+
     /**
      * Performs a bounded UTF-8 HTTP GET (follows up to 4 redirects, enforces [maxBytes]).
      * Returns `null` on non-2xx or network error.
@@ -321,6 +421,19 @@ internal object LookupNormalize {
         return bytes.toString(Charsets.UTF_8)
     }
 
+    private fun effectivePort(uri: URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        else -> -1
+    }
+
+    private fun sameOrigin(a: URI, b: URI): Boolean =
+        a.scheme.equals(b.scheme, ignoreCase = true) &&
+            a.host != null &&
+            a.host.equals(b.host, ignoreCase = true) &&
+            effectivePort(a) == effectivePort(b)
+
     /**
      * Performs a bounded HTTP GET with manual redirect following (so redirects are also checked
      * against [validateDownloadUrl] when [requireAllowedImageDomain] is true).
@@ -332,10 +445,12 @@ internal object LookupNormalize {
         maxBytes: Int = MAX_COVER_BYTES,
         requireAllowedImageDomain: Boolean = false,
     ): ByteArray? {
+        val originUri = runCatching { URI(url) }.getOrNull() ?: return null
         var currentUrl = url
+        var activeHeaders = headers
         for (hop in 0 until 5) {
             if (requireAllowedImageDomain && !validateDownloadUrl(currentUrl)) return null
-            val conn = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
+            val conn = (runCatching { URL(currentUrl).openConnection() as? HttpURLConnection }.getOrNull()) ?: return null
             try {
                 conn.requestMethod = "GET"
                 conn.instanceFollowRedirects = false
@@ -343,12 +458,16 @@ internal object LookupNormalize {
                 conn.readTimeout = timeoutMs
                 conn.setRequestProperty("User-Agent", USER_AGENT)
                 conn.setRequestProperty("Accept", "*/*")
-                for ((k, v) in headers) conn.setRequestProperty(k, v)
+                for ((k, v) in activeHeaders) conn.setRequestProperty(k, v)
 
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location")?.trim() ?: return null
-                    currentUrl = runCatching { URI(currentUrl).resolve(loc).toString() }.getOrNull() ?: return null
+                    val nextUri = runCatching { URI(currentUrl).resolve(loc) }.getOrNull() ?: return null
+                    if (!sameOrigin(originUri, nextUri)) {
+                        activeHeaders = activeHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
+                    }
+                    currentUrl = nextUri.toString()
                     continue
                 }
                 if (code !in 200..299) return null

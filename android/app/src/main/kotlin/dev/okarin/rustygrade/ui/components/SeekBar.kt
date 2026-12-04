@@ -77,6 +77,8 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
     val shownMs = if (held != null) (held!! * durationMs).toLong() else positionMs
     val filledColor = rememberReadableAccentOn(Orbit.Void)
     val trackColor = Orbit.Text.withAlpha(Alpha.Tint)
+    val dragKnobColor = Orbit.Text
+    val isMaterial = Orbit.IsMaterial
 
     Column(modifier.fillMaxWidth()) {
         Canvas(
@@ -135,7 +137,12 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                     )
                 },
         ) {
-            val trackH = if (dragging) 5.dp.toPx() else 3.dp.toPx()
+            val trackH = when {
+                isMaterial && dragging -> 6.dp.toPx()
+                isMaterial -> 4.dp.toPx()
+                dragging -> 5.dp.toPx()
+                else -> 3.dp.toPx()
+            }
             val trackY = (size.height - trackH) / 2f
             val radius = CornerRadius(trackH / 2f, trackH / 2f)
 
@@ -158,17 +165,27 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                 )
             }
 
-            // Crisp Lonetrail vertical cursor knob
-            val knobW = if (dragging) 5.dp.toPx() else 3.dp.toPx()
-            val knobH = if (dragging) Space.L.toPx() else Space.M.toPx()
-            val knobX = (fillW - knobW / 2f).coerceIn(0f, (size.width - knobW).coerceAtLeast(0f))
-            val knobY = (size.height - knobH) / 2f
-            drawRoundRect(
-                color = if (dragging) Orbit.Text else filledColor,
-                topLeft = Offset(knobX, knobY),
-                size = Size(knobW, knobH),
-                cornerRadius = CornerRadius(Dimens.Stroke.toPx(), Dimens.Stroke.toPx()),
-            )
+            if (isMaterial) {
+                val r = if (dragging) 7.dp.toPx() else 5.dp.toPx()
+                val cx = fillW.coerceIn(r, (size.width - r).coerceAtLeast(r))
+                drawCircle(
+                    color = if (dragging) dragKnobColor else filledColor,
+                    radius = r,
+                    center = Offset(cx, size.height / 2f),
+                )
+            } else {
+                // Crisp Lonetrail vertical cursor knob
+                val knobW = if (dragging) 5.dp.toPx() else 3.dp.toPx()
+                val knobH = if (dragging) Space.L.toPx() else Space.M.toPx()
+                val knobX = (fillW - knobW / 2f).coerceIn(0f, (size.width - knobW).coerceAtLeast(0f))
+                val knobY = (size.height - knobH) / 2f
+                drawRoundRect(
+                    color = if (dragging) dragKnobColor else filledColor,
+                    topLeft = Offset(knobX, knobY),
+                    size = Size(knobW, knobH),
+                    cornerRadius = CornerRadius(Dimens.Stroke.toPx(), Dimens.Stroke.toPx()),
+                )
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatDuration(shownMs / 1000.0), color = if (held != null) filledColor else Orbit.TextDim, style = OrbitType.Numeric)

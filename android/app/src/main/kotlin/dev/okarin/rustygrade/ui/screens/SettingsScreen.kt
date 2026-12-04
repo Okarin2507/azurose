@@ -29,17 +29,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -50,26 +51,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.BackupUi
 import dev.okarin.rustygrade.FetchUi
 import dev.okarin.rustygrade.ScanUi
-import dev.okarin.rustygrade.ui.AudioSettings
+import dev.okarin.rustygrade.ui.AudioOutputSettings
+import dev.okarin.rustygrade.ui.FullEqualizerEditor
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.OrbitButton
 import dev.okarin.rustygrade.ui.components.OrbitChip
-import dev.okarin.rustygrade.ui.components.OrbitSlider
 import dev.okarin.rustygrade.ui.components.OrbitTextField
 import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SpectrumBar
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.ColorSchemes
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.UiThemes
+import dev.okarin.rustygrade.ui.theme.hud
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
 import uniffi.rustygrade_ffi.coreVersion
-import kotlin.math.roundToInt
 
 /** Settings tab: library sources and scan, appearance, audio, system and about panels. */
 @Composable
@@ -82,9 +86,35 @@ fun SettingsScreen() {
     val appVersion = remember { appVersionName(context) }
 
     val status = "VER $appVersion"
+    val section = env.nav.settingsSection
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("SYSTEM_CONFIG", status = status)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.Gutter, vertical = Space.Xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            OrbitChip("GENERAL", active = section == 0, onClick = { env.nav.settingsSection = 0 })
+            OrbitChip("EQUALIZER", active = section == 1, onClick = { env.nav.settingsSection = 1 })
+        }
+        if (section == 1) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Space.Gutter, vertical = Space.S),
+                verticalArrangement = Arrangement.spacedBy(Space.Xxl),
+            ) {
+                SettingsPanel("EQUALIZER") {
+                    FullEqualizerEditor()
+                }
+                Spacer(Modifier.height(Space.S))
+            }
+            return@Column
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -115,7 +145,7 @@ fun SettingsScreen() {
                         caption = "Auto-scan EBU R128 on new tracks.",
                     )
                     if (s.safTrees.isEmpty()) {
-                        Caption("NO FOLDERS ADDED")
+                        Caption(hud("NO FOLDERS ADDED"))
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
                             s.safTrees.forEach { uri ->
@@ -148,6 +178,49 @@ fun SettingsScreen() {
             SettingsPanel("APPEARANCE") {
                 val s = settings
                 if (s != null) {
+                    val isMaterialTheme = s.uiTheme == UiThemes.MATERIAL
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                        SettingLabel("THEME")
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
+                            OrbitChip(
+                                "LONETRAIL",
+                                active = !isMaterialTheme,
+                                onClick = { env.library.setUiTheme(UiThemes.LONETRAIL) },
+                            )
+                            OrbitChip(
+                                "MATERIAL",
+                                active = isMaterialTheme,
+                                onClick = { env.library.setUiTheme(UiThemes.MATERIAL) },
+                            )
+                        }
+                        Caption("Lonetrail terminal HUD or Material 3 surfaces from the cover palette.")
+                    }
+                    Divider()
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                        SettingLabel("COLOR SCHEME", color = if (isMaterialTheme) Orbit.Text else Orbit.TextMute)
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
+                            listOf(
+                                ColorSchemes.SYSTEM to "SYSTEM",
+                                ColorSchemes.DARK to "DARK",
+                                ColorSchemes.LIGHT to "LIGHT",
+                            ).forEach { (key, label) ->
+                                OrbitChip(
+                                    label,
+                                    active = s.colorScheme == key,
+                                    onClick = { env.library.setColorScheme(key) },
+                                    enabled = isMaterialTheme,
+                                )
+                            }
+                        }
+                        Caption(
+                            if (isMaterialTheme) {
+                                "Follows Android or forces dark / light Material."
+                            } else {
+                                "Available when the Material theme is selected."
+                            },
+                        )
+                    }
+                    Divider()
                     ToggleRow(
                         "DYNAMIC COVER ACCENT",
                         s.accentFromCover,
@@ -158,12 +231,12 @@ fun SettingsScreen() {
             }
 
             SettingsPanel("AUDIO") {
-                AudioSettings()
-                if (settings != null) Divider()
-                CrossfadeRow()
+                AudioOutputSettings(onOpenEqualizer = { env.nav.settingsSection = 1 })
             }
 
             FetchAnalyzePanel()
+
+            ArtistPicturesPanel()
 
             BackupSyncPanel()
 
@@ -183,18 +256,25 @@ fun SettingsScreen() {
 
             SettingsPanel("ABOUT") {
                 val coreVer = remember { coreVersion() }
+                val material = Orbit.IsMaterial
                 Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                     Text(
                         buildAnnotatedString {
-                            withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) { append("RUSTYGRADE") }
-                            withStyle(SpanStyle(color = Orbit.TextMute)) { append(" // ") }
-                            withStyle(SpanStyle(color = Orbit.Teal)) { append("VER $coreVer") }
+                            withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) {
+                                append(if (material) "Rustygrade" else "RUSTYGRADE")
+                            }
+                            withStyle(SpanStyle(color = Orbit.TextMute)) {
+                                append(if (material) " · " else " // ")
+                            }
+                            withStyle(SpanStyle(color = Orbit.Teal)) {
+                                append(if (material) "v$coreVer" else "VER $coreVer")
+                            }
                         },
                         style = OrbitType.Hud,
                     )
                     SpectrumBar()
                 }
-                Caption("APP VERSION $appVersion")
+                Caption(hud("APP VERSION $appVersion"))
             }
             Spacer(Modifier.height(Space.S))
         }
@@ -276,11 +356,210 @@ private fun FetchAnalyzePanel() {
             is FetchUi.Running -> {
                 val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
                 val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
-                val detail = if (f.detail.isNotBlank()) " // ${f.detail}" else ""
-                Caption("${f.kind} // $progress$extra$detail", color = Orbit.Gold)
+                val head = hud("${f.kind} // $progress$extra")
+                val sep = if (Orbit.IsMaterial) " · " else " // "
+                val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
+                Caption("$head$detail", color = Orbit.Gold)
             }
-            is FetchUi.Done -> Caption("DONE // ${f.message}", color = Orbit.Teal)
-            is FetchUi.Failed -> Caption("FAILED // ${f.message}", color = Orbit.Danger)
+            is FetchUi.Done -> Caption(hud("DONE // ${f.message}"), color = Orbit.Teal)
+            is FetchUi.Failed -> Caption(hud("FAILED // ${f.message}"), color = Orbit.Danger)
+        }
+    }
+}
+
+/**
+ * Multi-source artist picture settings (mirrors Linux `540520e` `ARTIST_PICTURES`):
+ * toggles for Deezer, NetEase, TheAudioDB, fanart.tv and Discogs, plus debounced API key / token
+ * inputs with a Show/Hide toggle. Turning a source on or entering a new key re-queries misses.
+ */
+@Composable
+private fun ArtistPicturesPanel() {
+    val env = LocalEnv.current
+    val settings by env.library.settings.collectAsStateWithLifecycle()
+    val s = settings ?: return
+    val sources = env.library.currentArtistSources(s)
+
+    var showKeys by rememberSaveable { mutableStateOf(false) }
+    var audiodbKey by remember(s.theaudiodbKey) { mutableStateOf(s.theaudiodbKey) }
+    var fanartKey by remember(s.fanartKey) { mutableStateOf(s.fanartKey) }
+    var discogsToken by remember(s.discogsToken) { mutableStateOf(s.discogsToken) }
+    val latestSettings by rememberUpdatedState(s)
+    val latestAudiodbKey by rememberUpdatedState(audiodbKey)
+    val latestFanartKey by rememberUpdatedState(fanartKey)
+    val latestDiscogsToken by rememberUpdatedState(discogsToken)
+
+    fun saveNow(
+        deezer: Boolean = latestSettings.artistDeezer,
+        netease: Boolean = latestSettings.artistNetease,
+        theaudiodb: Boolean = latestSettings.artistTheaudiodb,
+        audiodbK: String = latestAudiodbKey,
+        fanart: Boolean = latestSettings.artistFanart,
+        fanartK: String = latestFanartKey,
+        discogs: Boolean = latestSettings.artistDiscogs,
+        discogsT: String = latestDiscogsToken,
+    ) {
+        env.library.setArtistPictureSettings(
+            ArtistPictureSettingsInput(
+                deezer = deezer,
+                netease = netease,
+                theaudiodb = theaudiodb,
+                theaudiodbKey = audiodbK,
+                fanart = fanart,
+                fanartKey = fanartK,
+                discogs = discogs,
+                discogsToken = discogsT,
+            ),
+        )
+    }
+
+    // Debounce key edits (400 ms) so typing does not rewrite settings or clear misses per keystroke.
+    LaunchedEffect(audiodbKey, fanartKey, discogsToken) {
+        val cur = latestSettings
+        if (audiodbKey == cur.theaudiodbKey && fanartKey == cur.fanartKey && discogsToken == cur.discogsToken) {
+            return@LaunchedEffect
+        }
+        delay(400)
+        saveNow()
+    }
+
+    // Flush any pending key edit if the user leaves General settings before the 400 ms debounce fires.
+    DisposableEffect(Unit) {
+        onDispose {
+            val cur = latestSettings
+            if (latestAudiodbKey != cur.theaudiodbKey ||
+                latestFanartKey != cur.fanartKey ||
+                latestDiscogsToken != cur.discogsToken
+            ) {
+                saveNow()
+            }
+        }
+    }
+
+    SettingsPanel("ARTIST_PICTURES") {
+        Caption("Services asked in order for artist portraits. Adding a source or key re-checks missed artists.")
+        ToggleRow(
+            "DEEZER",
+            s.artistDeezer,
+            { saveNow(deezer = it) },
+            caption = "Fast, no key required.",
+        )
+        ToggleRow(
+            "NETEASE",
+            s.artistNetease,
+            { saveNow(netease = it) },
+            caption = "Strong on Japanese & Chinese artists and aliases.",
+        )
+        Divider()
+        ArtistSourceRow(
+            label = "THEAUDIODB",
+            caption = "Uses free shared key 123 by default, or your supporter key.",
+            checked = s.artistTheaudiodb,
+            status = when {
+                !s.artistTheaudiodb -> "OFF" to Orbit.TextMute
+                sources.theaudiodbOwnKey -> "OWN KEY" to Orbit.Teal
+                else -> "FREE KEY" to Orbit.Teal
+            },
+            onCheckedChange = { saveNow(theaudiodb = it) },
+        )
+        if (s.artistTheaudiodb) {
+            KeyInputRow(
+                label = "THEAUDIODB KEY",
+                value = audiodbKey,
+                placeholder = "OPTIONAL — EMPTY USES FREE KEY",
+                showKeys = showKeys,
+                onToggleShow = { showKeys = !showKeys },
+                onValueChange = { audiodbKey = it },
+            )
+        }
+        Divider()
+        ArtistSourceRow(
+            label = "FANART.TV",
+            caption = "Curated artist portraits via MusicBrainz ID.",
+            checked = s.artistFanart,
+            status = when {
+                !s.artistFanart -> "OFF" to Orbit.TextMute
+                sources.fanartHasPersonalKey -> "READY" to Orbit.Teal
+                sources.hasBuiltinFanartKey -> "BUILT-IN KEY" to Orbit.Teal
+                else -> "NEEDS KEY" to Orbit.Gold
+            },
+            onCheckedChange = { saveNow(fanart = it) },
+        )
+        if (s.artistFanart) {
+            KeyInputRow(
+                label = "FANART.TV PERSONAL KEY",
+                value = fanartKey,
+                placeholder = if (sources.hasBuiltinFanartKey) "OPTIONAL — PERSONAL API KEY" else "PERSONAL API KEY…",
+                showKeys = showKeys,
+                onToggleShow = { showKeys = !showKeys },
+                onValueChange = { fanartKey = it },
+            )
+        }
+        Divider()
+        ArtistSourceRow(
+            label = "DISCOGS",
+            caption = "Strong on OST composers & indie labels; needs a free Personal Access Token.",
+            checked = s.artistDiscogs,
+            status = when {
+                !s.artistDiscogs -> "OFF" to Orbit.TextMute
+                sources.discogsReady -> "READY" to Orbit.Teal
+                else -> "NEEDS TOKEN" to Orbit.Gold
+            },
+            onCheckedChange = { saveNow(discogs = it) },
+        )
+        if (s.artistDiscogs) {
+            KeyInputRow(
+                label = "DISCOGS TOKEN",
+                value = discogsToken,
+                placeholder = "PERSONAL ACCESS TOKEN…",
+                showKeys = showKeys,
+                onToggleShow = { showKeys = !showKeys },
+                onValueChange = { discogsToken = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistSourceRow(
+    label: String,
+    caption: String,
+    checked: Boolean,
+    status: Pair<String, androidx.compose.ui.graphics.Color>,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+        ToggleRow(label, checked, onCheckedChange, caption = caption)
+        Text(hud(status.first), color = status.second, style = OrbitType.Badge)
+    }
+}
+
+@Composable
+private fun KeyInputRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    showKeys: Boolean,
+    onToggleShow: () -> Unit,
+    onValueChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
+        SettingLabel(label, color = Orbit.TextDim)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            OrbitTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.weight(1f),
+                placeholder = placeholder,
+                secure = !showKeys,
+            )
+            OrbitButton(
+                if (showKeys) "HIDE" else "SHOW",
+                onClick = onToggleShow,
+            )
         }
     }
 }
@@ -333,7 +612,7 @@ private fun BackupSyncPanel() {
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             Text(
-                "ADVANCED: DESKTOP MUSIC ROOT",
+                hud("ADVANCED: DESKTOP MUSIC ROOT"),
                 modifier = Modifier.weight(1f),
                 color = Orbit.TextDim,
                 style = OrbitType.Kicker,
@@ -378,18 +657,25 @@ private fun BackupSyncPanel() {
         }
         when (val b = backupUi) {
             BackupUi.Idle -> Unit
-            BackupUi.Busy -> Caption("PROCESSING BACKUP...", color = Orbit.Gold)
-            is BackupUi.Done -> Caption(b.message, color = Orbit.Teal)
-            is BackupUi.Failed -> Caption(b.message, color = Orbit.Danger)
+            BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Gold)
+            is BackupUi.Done -> Caption(hud(b.message), color = Orbit.Teal)
+            is BackupUi.Failed -> Caption(hud(b.message), color = Orbit.Danger)
         }
     }
 
     pendingReplace?.let { pending ->
         val p = pending.preview
-        val title = if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING"
+        val material = Orbit.IsMaterial
+        val title = hud(if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING")
         val message = if (p.isSinglePlaylistExport) {
-            "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"${p.singlePlaylistName ?: "PLAYLIST"}\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
-                "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS."
+            val plName = p.singlePlaylistName ?: if (material) "Playlist" else "PLAYLIST"
+            if (material) {
+                "This archive only exports one playlist (\"$plName\", 0 favorites, 0 smart playlists).\n\n" +
+                    "Replacing will wipe all existing playlists, favorites and custom smart playlists."
+            } else {
+                "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"$plName\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
+                    "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS."
+            }
         } else {
             val sections = buildList {
                 if (p.hasCollections) add("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART")
@@ -397,11 +683,11 @@ private fun BackupSyncPanel() {
                 if (p.hasSettings) add("SETTINGS")
                 if (p.coverCount > 0u) add("${p.coverCount} COVERS")
             }.joinToString(" · ")
-            "REPLACE CURRENT DATA WITH ARCHIVE ($sections)? THIS CANNOT BE UNDONE."
+            hud("REPLACE CURRENT DATA WITH ARCHIVE ($sections)? THIS CANNOT BE UNDONE.")
         }
         AlertDialog(
             onDismissRequest = { env.library.dismissPendingReplace() },
-            shape = RectangleShape,
+            shape = Orbit.Shapes.dialog,
             containerColor = Orbit.Raised,
             title = {
                 Text(title, color = Orbit.Danger, style = OrbitType.ScreenTitle)
@@ -411,65 +697,33 @@ private fun BackupSyncPanel() {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                     if (p.isSinglePlaylistExport) {
                         TextButton(onClick = { env.library.confirmPendingImport(replace = false, sourceRoot = sourceRoot) }) {
-                            Text("MERGE INSTEAD", color = Orbit.Teal, style = OrbitType.Button)
+                            Text(hud("MERGE INSTEAD"), color = Orbit.Teal, style = OrbitType.Button)
                         }
                     }
                     TextButton(onClick = { env.library.confirmPendingImport(replace = true, sourceRoot = sourceRoot) }) {
-                        Text(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE", color = Orbit.Danger, style = OrbitType.Button)
+                        Text(hud(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE"), color = Orbit.Danger, style = OrbitType.Button)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { env.library.dismissPendingReplace() }) {
-                    Text("CANCEL", color = Orbit.TextDim, style = OrbitType.Button)
+                    Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button)
                 }
             },
         )
     }
 }
 
-/** Crossfade length 0..12 s (0 = off); applied when the slider is released. */
-@Composable
-private fun CrossfadeRow() {
-    val env = LocalEnv.current
-    val settings by env.library.settings.collectAsStateWithLifecycle()
-    val s = settings ?: return
-    var seconds by remember(s.crossfadeSeconds) { mutableFloatStateOf(s.crossfadeSeconds.toFloat()) }
-    val value = seconds.roundToInt().coerceIn(0, 12)
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SettingLabel("CROSSFADE", Modifier.weight(1f))
-            Text(
-                if (value == 0) "OFF" else "$value S",
-                color = if (value == 0) Orbit.TextDim else Orbit.Teal,
-                style = OrbitType.Numeric,
-            )
-        }
-        OrbitSlider(
-            value = seconds,
-            valueRange = 0f..12f,
-            steps = 11,
-            accent = Orbit.Teal,
-            contentDescription = "Crossfade duration",
-            onValueChange = { seconds = it },
-            onValueChangeFinished = {
-                val chosen = seconds.roundToInt().coerceIn(0, 12)
-                env.library.setCrossfadeSeconds(chosen) // saves, refreshes the settings flow and the service
-            },
-        )
-        Caption("Gapless albums stay untouched; off in Direct USB.")
-    }
-}
-
 @Composable
 private fun FolderRow(name: String, onRemove: () -> Unit) {
+    val shape = Orbit.Shapes.row
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = Dimens.Touch)
-            .background(Orbit.PanelDeep)
-            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft))
+            .clip(shape)
+            .background(Orbit.PanelDeep, shape)
+            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape)
             .padding(start = Space.M, end = Space.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -501,18 +755,18 @@ private fun ScanStatus(scan: ScanUi) {
     when (scan) {
         ScanUi.Idle -> Unit
         is ScanUi.Running -> Caption(
-            "SCANNING // ${scan.phase.uppercase()} // ${scan.scanned}/${scan.total}",
+            hud("SCANNING // ${scan.phase.uppercase()} // ${scan.scanned}/${scan.total}"),
             color = Orbit.Gold,
         )
         is ScanUi.Done -> {
             val s = scan.summary
             val cov = if (s.covers > 0u) " // ${s.covers} COVERS" else ""
             Caption(
-                "DONE // +${s.addedTracks} ADDED // ${s.updatedTracks} UPDATED // -${s.removedTracks} REMOVED$cov",
+                hud("DONE // +${s.addedTracks} ADDED // ${s.updatedTracks} UPDATED // -${s.removedTracks} REMOVED$cov"),
                 color = Orbit.Teal,
             )
         }
-        is ScanUi.Failed -> Caption("FAILED // ${scan.message}", color = Orbit.Danger)
+        is ScanUi.Failed -> Caption(hud("FAILED // ${scan.message}"), color = Orbit.Danger)
     }
 }
 

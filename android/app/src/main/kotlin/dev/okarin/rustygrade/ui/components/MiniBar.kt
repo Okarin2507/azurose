@@ -90,6 +90,10 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
     )
     val track = state?.current ?: return
     val canNext = state?.canNext == true
+    val lineSoft = Orbit.LineSoft
+    val isMaterial = Orbit.IsMaterial
+    val progressAccent = LocalAccent.current
+    val spectrum = spectrumBrush()
 
     Box(
         modifier
@@ -97,12 +101,18 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
             .background(Orbit.Panel)
             .drawBehind {
                 val rule = Size(size.width, Dimens.Rule.toPx())
-                drawRect(Orbit.LineSoft, Offset.Zero, rule)
+                drawRect(lineSoft, Offset.Zero, rule)
                 if (env.nav.playerOpen) return@drawBehind
                 val d = durationMs.value
                 val f = if (d > 0) (positionMs.value.toFloat() / d).coerceIn(0f, 1f) else 0f
-                // The full-width spectrum, revealed up to the elapsed fraction.
-                if (f > 0f) clipRect(right = size.width * f) { drawRect(SpectrumBrush, Offset.Zero, rule) }
+                if (f > 0f) {
+                    if (isMaterial) {
+                        drawRect(progressAccent, Offset.Zero, Size(size.width * f, rule.height))
+                    } else {
+                        // The full-width spectrum, revealed up to the elapsed fraction.
+                        clipRect(right = size.width * f) { drawRect(spectrum, Offset.Zero, rule) }
+                    }
+                }
             }
             .semantics {
                 // Swipe gestures have no TalkBack equivalent: expose them as actions.

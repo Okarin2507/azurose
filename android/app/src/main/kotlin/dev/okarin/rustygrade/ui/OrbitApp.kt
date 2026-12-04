@@ -92,10 +92,15 @@ import dev.okarin.rustygrade.ui.screens.SearchScreen
 import dev.okarin.rustygrade.ui.screens.SettingsScreen
 import dev.okarin.rustygrade.ui.screens.SmartPlaylistEditorScreen
 import dev.okarin.rustygrade.ui.screens.TagEditorScreen
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitTheme
 import dev.okarin.rustygrade.ui.theme.animatedAccent
+import dev.okarin.rustygrade.ui.theme.animatedTheme
+import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.resolveTheme
 import uniffi.rustygrade_ffi.RustygradeEngine
 
 /** The app shell: current screen, persistent mini-bar, bottom navigation, full-screen player overlay. */
@@ -134,8 +139,15 @@ fun OrbitApp(
     LaunchedEffect(settings?.scanOnStartup) {
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
     }
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val wantedTheme = remember(settings?.uiTheme, settings?.colorScheme, systemDark, target) {
+        resolveTheme(settings?.uiTheme, settings?.colorScheme, systemDark, target)
+    }
+    val theme = animatedTheme(wantedTheme, motionEnabled)
+    // The full-screen player is drawn over artwork: light icons there in every theme.
+    SystemBarAppearance(lightBars = !theme.tokens.dark && !nav.playerOpen)
 
-    OrbitTheme(accent, glow) {
+    OrbitTheme(theme, accent, glow) {
         CompositionLocalProvider(
             LocalEnv provides env,
             dev.okarin.rustygrade.ui.components.LocalNowPlayingId provides nowPlayingId,
@@ -250,7 +262,8 @@ private data class ScreenKey(val route: Route?, val tab: Tab, val depth: Int) {
 @Composable
 private fun BottomNav(nav: NavState) {
     val accent = LocalAccent.current
-    val activeIconTint = rememberReadableAccentOn(Orbit.PanelDeep, accent)
+    val isMaterial = Orbit.IsMaterial
+    val activeIconTint = if (isMaterial) Orbit.OnActiveContainer else rememberReadableAccentOn(Orbit.PanelDeep, accent)
     val motion = LocalMotionEnabled.current
     val tabs = Tab.entries
     // One accent bar that slides to the selected tab (the desktop nav marker), instead of four
@@ -262,24 +275,26 @@ private fun BottomNav(nav: NavState) {
     )
     Column(Modifier.fillMaxWidth().background(Orbit.PanelDeep).navigationBarsPadding()) {
         Divider()
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        BoxWithConstraints(Modifier.fillMaxWidth().height(Dimens.Rule)) {
-            val slot = maxWidth / tabs.size
-            Box(
-                Modifier
-                    // Read in the layout phase: the slide does not recompose the nav every frame.
-                    .offset {
-                        val x = (slot.toPx() * indicator).roundToInt()
-                        IntOffset(if (rtl) -x else x, 0)
-                    }
-                    .width(slot)
-                    .fillMaxHeight()
-                    .padding(horizontal = Space.Xl)
-                    .background(accent),
-            )
+        if (!isMaterial) {
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            BoxWithConstraints(Modifier.fillMaxWidth().height(Dimens.Rule)) {
+                val slot = maxWidth / tabs.size
+                Box(
+                    Modifier
+                        // Read in the layout phase: the slide does not recompose the nav every frame.
+                        .offset {
+                            val x = (slot.toPx() * indicator).roundToInt()
+                            IntOffset(if (rtl) -x else x, 0)
+                        }
+                        .width(slot)
+                        .fillMaxHeight()
+                        .padding(horizontal = Space.Xl)
+                        .background(accent),
+                )
+            }
         }
         Row(
-            Modifier.fillMaxWidth().height(Dimens.NavBarHeight - Dimens.Rule).selectableGroup(),
+            Modifier.fillMaxWidth().height(Dimens.NavBarHeight - if (isMaterial) 0.dp else Dimens.Rule).selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
@@ -300,6 +315,11 @@ private fun BottomNav(nav: NavState) {
                     orbitTween(Motion.HoverMs, motion),
                     label = "tab-label",
                 )
+                val pillBg by animateColorAsState(
+                    if (active && isMaterial) Orbit.ActiveContainer else Orbit.PanelDeep.copy(alpha = 0f),
+                    orbitTween(Motion.HoverMs, motion),
+                    label = "tab-pill",
+                )
                 val lift by animateFloatAsState(if (active) 1f else 0f, orbitTween(Motion.ScreenMs, motion), label = "tab-lift")
                 Column(
                     Modifier.weight(1f).fillMaxSize().selectable(
@@ -308,24 +328,36 @@ private fun BottomNav(nav: NavState) {
                         onClick = { nav.selectTab(tab) },
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Space.Xs, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(if (isMaterial) Space.Hair else Space.Xs, Alignment.CenterVertically),
                 ) {
-                    // The label right below names the tab; a second description would be read twice.
-                    Icon(
-                        icon,
-                        null,
-                        tint = tint,
-                        modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                val s = 1f + 0.08f * lift
-                                scaleX = s
-                                scaleY = s
-                                translationY = -Space.Hair.toPx() * lift
-                            },
-                    )
+                    Box(
+                        Modifier
+                            .then(
+                                if (isMaterial) {
+                                    Modifier.width(56.dp).height(28.dp).clip(CircleShape).background(pillBg)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // The label right below names the tab; a second description would be read twice.
+                        Icon(
+                            icon,
+                            null,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    val s = 1f + 0.08f * lift
+                                    scaleX = s
+                                    scaleY = s
+                                    if (!isMaterial) translationY = -Space.Hair.toPx() * lift
+                                },
+                        )
+                    }
                     Text(
-                        tab.label,
+                        hud(tab.label),
                         color = labelColor,
                         style = if (active) OrbitType.NavLabelActive else OrbitType.NavLabel,
                         maxLines = 1,
@@ -334,6 +366,19 @@ private fun BottomNav(nav: NavState) {
                 }
             }
         }
+    }
+}
+
+/** Dark status / navigation bar icons over light Material surfaces, light ones otherwise. */
+@Composable
+private fun SystemBarAppearance(lightBars: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (view.isInEditMode) return
+    androidx.compose.runtime.SideEffect {
+        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        if (controller.isAppearanceLightStatusBars != lightBars) controller.isAppearanceLightStatusBars = lightBars
+        if (controller.isAppearanceLightNavigationBars != lightBars) controller.isAppearanceLightNavigationBars = lightBars
     }
 }
 

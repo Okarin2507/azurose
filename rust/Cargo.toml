@@ -24,6 +24,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 fast_image_resize = { version = "6.2", features = ["image"] }
 urlencoding = "2.1"
 indexmap = { version = "2", features = ["serde"] }
+material-colors = { version = "0.4", default-features = false, features = ["std"] }
 uniffi = "0.32"
 
 [profile.release]

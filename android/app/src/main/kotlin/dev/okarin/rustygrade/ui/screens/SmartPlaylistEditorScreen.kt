@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +48,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import uniffi.rustygrade_ffi.SmartFieldInfo
@@ -128,7 +130,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
                     OrbitChip("ALL", current.matchAll, { draft = current.copy(matchAll = true) })
                     OrbitChip("ANY", !current.matchAll, { draft = current.copy(matchAll = false) })
                     Text(
-                        "OF THE RULES BELOW",
+                        hud("OF THE RULES BELOW"),
                         color = Orbit.TextDim,
                         style = OrbitType.Status,
                         modifier = Modifier.padding(start = Space.Xs),
@@ -222,7 +224,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = "DELETE THIS SMART PLAYLIST? THIS CANNOT BE UNDONE.",
+            message = hud("DELETE THIS SMART PLAYLIST? THIS CANNOT BE UNDONE."),
             confirmLabel = "DELETE",
             onConfirm = {
                 confirmDelete = false
@@ -248,8 +250,14 @@ private fun RuleCard(
     val opOptions = remember(field) { field?.ops.orEmpty().map { it.key to it.label } }
     val opsByKey = remember(field) { field?.ops.orEmpty().associateBy { it.key } }
     val op = opsByKey[rule.op]
+    val cardShape = Orbit.Shapes.card
     Column(
-        Modifier.fillMaxWidth().background(Orbit.Panel).border(BorderStroke(Dimens.Stroke, Orbit.Line)).padding(Space.M),
+        Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(Orbit.Panel, cardShape)
+            .border(BorderStroke(Dimens.Stroke, Orbit.Line), cardShape)
+            .padding(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
@@ -289,21 +297,27 @@ private fun RuleCard(
 /** `N TRACKS MATCH` in gold plus the first few matches inside a framed panel. */
 @Composable
 private fun PreviewBlock(preview: SmartPreview?, failed: Boolean) {
+    val cardShape = Orbit.Shapes.card
     Column(Modifier.fillMaxWidth().padding(top = Space.Compact), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         SectionTitle("PREVIEW")
         Column(
-            Modifier.fillMaxWidth().background(Orbit.Panel).border(BorderStroke(Dimens.Stroke, Orbit.LineSoft)).padding(Space.M),
+            Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(Orbit.Panel, cardShape)
+                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), cardShape)
+                .padding(Space.M),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             when {
                 preview == null -> Text(
-                    if (failed) "CHECK THE RULES · NO PREVIEW" else "LOADING…",
+                    hud(if (failed) "CHECK THE RULES · NO PREVIEW" else "LOADING…"),
                     color = Orbit.TextDim, style = OrbitType.Status,
                 )
                 else -> {
                     val count = preview.count.toInt()
                     Text(
-                        if (failed) "CHECK THE RULES · SHOWING LAST RESULT" else "${pluralCount(count, "TRACK", "TRACKS")} MATCH",
+                        hud(if (failed) "CHECK THE RULES · SHOWING LAST RESULT" else "${pluralCount(count, "TRACK", "TRACKS")} MATCH"),
                         color = if (failed) Orbit.TextDim else Orbit.Gold,
                         style = OrbitType.CountBold,
                     )
@@ -330,7 +344,7 @@ private fun PreviewBlock(preview: SmartPreview?, failed: Boolean) {
                         }
                     }
                     if (count > PreviewRows) {
-                        Text("+ ${count - PreviewRows} MORE", color = Orbit.TextMute, style = OrbitType.Status)
+                        Text(hud("+ ${count - PreviewRows} MORE"), color = Orbit.TextMute, style = OrbitType.Status)
                     }
                 }
             }

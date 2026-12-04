@@ -28,9 +28,9 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalGlow
+import dev.okarin.rustygrade.ui.theme.LocalMediaTokens
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.Orbit
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -214,7 +214,7 @@ private class LiquidRevealNode(
             else -> {
                 val o = origin()?.minus(state.rootInWindow) ?: Offset(size.width / 2f, size.height - Dimens.SheetCover.toPx())
                 val blot = state.outline(o, size.width, size.height, p)
-                drawPath(blot, lerp(Orbit.Void, currentValueOf(LocalGlow), BLOT_GLOW))
+                drawPath(blot, lerp(currentValueOf(LocalMediaTokens).background, currentValueOf(LocalGlow), BLOT_GLOW))
                 clipPath(blot) { this@draw.drawContent() }
             }
         }

@@ -9,6 +9,61 @@ use crate::paths::CoverPaths;
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
+/// The look of the whole UI (same keys and values as the desktop build).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiTheme {
+    /// The Orbit Terminal look: always dark, hard edges.
+    #[default]
+    Lonetrail,
+    /// Material 3, colored from the cover accent.
+    Material,
+}
+
+impl UiTheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UiTheme::Lonetrail => "lonetrail",
+            UiTheme::Material => "material",
+        }
+    }
+
+    /// `"material"` is Material; anything else is the default Lonetrail.
+    pub fn parse(s: &str) -> Self {
+        if s.eq_ignore_ascii_case("material") { UiTheme::Material } else { UiTheme::Lonetrail }
+    }
+}
+
+/// Dark or light, for themes that have both (Lonetrail ignores it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ColorSchemePref {
+    /// Follow the system preference.
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl ColorSchemePref {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ColorSchemePref::System => "system",
+            ColorSchemePref::Dark => "dark",
+            ColorSchemePref::Light => "light",
+        }
+    }
+
+    /// `"dark"` / `"light"`; anything else follows the system.
+    pub fn parse(s: &str) -> Self {
+        match s.to_ascii_lowercase().as_str() {
+            "dark" => ColorSchemePref::Dark,
+            "light" => ColorSchemePref::Light,
+            _ => ColorSchemePref::System,
+        }
+    }
+}
+
 /// Persistent settings stored in `~/.rustygrade/native-settings.json` (PascalCase for C# parity).
 ///
 /// Only keys the Android app reads are typed. Desktop-only keys (audio device, tray, window
@@ -28,10 +83,26 @@ pub struct AppSettings {
     pub scan_on_startup: bool,
     pub auto_replay_gain: bool,
     pub accent_from_cover: bool,
+    pub ui_theme: UiTheme,
+    pub color_scheme: ColorSchemePref,
     pub library_view: String,
     pub artwork_itunes: bool,
     pub artwork_deezer: bool,
     pub artwork_musicbrainz: bool,
+    /// Discogs Personal Access Token (shared with desktop `DiscogsToken`).
+    pub discogs_token: String,
+    /// Artist pictures (Artists tab): enabled services and optional keys (mirrors desktop `540520e`).
+    pub artist_deezer: bool,
+    pub artist_netease: bool,
+    pub artist_theaudiodb: bool,
+    /// Optional supporter TheAudioDB key; empty uses the free shared key `123`.
+    pub theaudiodb_key: String,
+    /// fanart.tv: on by default; uses the build's project key and/or the user's personal key.
+    pub artist_fanart: bool,
+    /// Optional personal fanart.tv API key.
+    pub fanart_key: String,
+    /// Discogs artist pictures (uses `discogs_token`).
+    pub artist_discogs: bool,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -51,10 +122,20 @@ impl Default for AppSettings {
             scan_on_startup: false,
             auto_replay_gain: false,
             accent_from_cover: true,
+            ui_theme: UiTheme::Lonetrail,
+            color_scheme: ColorSchemePref::System,
             library_view: "albums".to_owned(),
             artwork_itunes: true,
             artwork_deezer: true,
             artwork_musicbrainz: true,
+            discogs_token: String::new(),
+            artist_deezer: true,
+            artist_netease: true,
+            artist_theaudiodb: true,
+            theaudiodb_key: String::new(),
+            artist_fanart: true,
+            fanart_key: String::new(),
+            artist_discogs: false,
             extra: Map::new(),
         }
     }
@@ -207,6 +288,68 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_settings_round_trip_and_default_when_missing_or_unknown() {
+        let old = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
+        assert_eq!(old.ui_theme, UiTheme::Lonetrail);
+        assert_eq!(old.color_scheme, ColorSchemePref::System);
+
+        let set = AppSettings {
+            ui_theme: UiTheme::Material,
+            color_scheme: ColorSchemePref::Light,
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_string(&set).unwrap();
+        assert!(json.contains(r#""UiTheme":"material""#));
+        assert!(json.contains(r#""ColorScheme":"light""#));
+        let back = AppSettings::parse_lenient(&json).unwrap();
+        assert_eq!(back.ui_theme, UiTheme::Material);
+        assert_eq!(back.color_scheme, ColorSchemePref::Light);
+
+        let odd =
+            AppSettings::parse_lenient(r#"{"UiTheme":"neon","ColorScheme":"sepia","Volume":0.4}"#)
+                .unwrap();
+        assert_eq!(odd.ui_theme, UiTheme::Lonetrail);
+        assert_eq!(odd.color_scheme, ColorSchemePref::System);
+        assert_eq!(odd.volume, 0.4);
+    }
+
+    #[test]
+    fn artist_picture_settings_round_trip_with_pascal_case_keys() {
+        let set = AppSettings {
+            artist_netease: false,
+            theaudiodb_key: "adb123".to_owned(),
+            fanart_key: "fan456".to_owned(),
+            artist_discogs: true,
+            discogs_token: "pat_test_123".to_owned(),
+            ..AppSettings::default()
+        };
+        let raw = serde_json::to_string_pretty(&set).unwrap();
+        assert!(raw.contains("\"ArtistNetease\": false"));
+        assert!(raw.contains("\"TheaudiodbKey\": \"adb123\""));
+        assert!(raw.contains("\"FanartKey\": \"fan456\""));
+        assert!(raw.contains("\"ArtistDiscogs\": true"));
+        assert!(raw.contains("\"DiscogsToken\": \"pat_test_123\""));
+        let back = AppSettings::parse_lenient(&raw).unwrap();
+        assert!(back.artist_deezer && !back.artist_netease && back.artist_theaudiodb);
+        assert!(back.artist_fanart && back.artist_discogs);
+        assert_eq!(back.theaudiodb_key, "adb123");
+        assert_eq!(back.fanart_key, "fan456");
+        assert_eq!(back.discogs_token, "pat_test_123");
+    }
+
+    #[test]
+    fn theme_names_parse_like_they_serialize() {
+        for t in [UiTheme::Lonetrail, UiTheme::Material] {
+            assert_eq!(UiTheme::parse(t.as_str()), t);
+        }
+        for c in [ColorSchemePref::System, ColorSchemePref::Dark, ColorSchemePref::Light] {
+            assert_eq!(ColorSchemePref::parse(c.as_str()), c);
+        }
+        assert_eq!(UiTheme::parse("neon"), UiTheme::Lonetrail);
+        assert_eq!(ColorSchemePref::parse("sepia"), ColorSchemePref::System);
+    }
 
     #[test]
     fn one_bad_field_falls_back_without_resetting_the_rest() {

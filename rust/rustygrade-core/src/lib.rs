@@ -1,3 +1,4 @@
+pub mod artist_images;
 pub mod backup;
 pub mod collections;
 pub mod covers;
@@ -17,6 +18,7 @@ pub mod settings;
 pub mod smart;
 pub mod stats;
 pub mod tag_writer;
+pub mod ui_scheme;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod testing;
@@ -60,8 +62,9 @@ pub use scanner::{
 };
 pub use session::{SessionState, SessionStore};
 pub use settings::{
-    AppSettings, LIBRARY_SORT_KEYS, canonical_library_sort,
+    AppSettings, ColorSchemePref, LIBRARY_SORT_KEYS, UiTheme, canonical_library_sort,
 };
 pub use smart::{Codecs, SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
 pub use tag_writer::{TagEdit, TagWriter};
+pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};

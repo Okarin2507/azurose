@@ -70,6 +70,7 @@ jobs:
       - name: Build Rust (.so) and generate UniFFI Kotlin bindings
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          RUSTYGRADE_FANART_KEY: ${{ secrets.FANART_KEY }}
         run: ./scripts/build-rust.sh
 
       - name: assembleDebug

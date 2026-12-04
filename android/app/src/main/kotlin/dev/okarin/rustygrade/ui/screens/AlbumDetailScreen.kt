@@ -30,7 +30,6 @@ import dev.okarin.rustygrade.ui.theme.Space
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -178,7 +177,7 @@ fun AlbumDetailScreen(key: String) {
     if (albumMenu) {
         ModalBottomSheet(
             onDismissRequest = { albumMenu = false },
-            shape = RectangleShape,
+            shape = Orbit.Shapes.sheet,
             containerColor = Orbit.PanelDeep,
             contentColor = Orbit.Text,
             dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
@@ -271,7 +270,11 @@ fun AlbumDetailScreen(key: String) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = "REMOVE \"${album.name}\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED.",
+            message = if (Orbit.IsMaterial) {
+                "Remove \"${album.name}\" from the library? The music files are not deleted."
+            } else {
+                "REMOVE \"${album.name}\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."
+            },
             confirmLabel = "DELETE",
             onConfirm = {
                 confirmDelete = false

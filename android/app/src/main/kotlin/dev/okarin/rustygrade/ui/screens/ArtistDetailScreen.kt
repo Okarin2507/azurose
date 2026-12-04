@@ -17,11 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.ArtistDetail
 
@@ -72,6 +75,11 @@ fun ArtistDetailScreen(name: String) {
 
     val artist = detail.artist
     val albums = detail.albums
+    val artistPictures by env.library.artistPictures.collectAsStateWithLifecycle()
+    LaunchedEffect(artist.pictureKey) {
+        env.library.ensureArtistPicture(artist.pictureKey, artist.name)
+    }
+    val portraitPath = artistPictures[artist.pictureKey] ?: artist.thumbPath
 
     /** Collects every track id of the artist off the main thread, then hands them to [then]. */
     fun withAllTrackIds(then: (List<String>) -> Unit) {
@@ -88,12 +96,13 @@ fun ArtistDetailScreen(name: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.L)) {
         item(key = "header", contentType = "header") {
             DetailHero(
-                coverPath = artist.thumbPath,
+                coverPath = portraitPath,
+                coverShape = Orbit.Shapes.artist,
                 title = artist.name,
                 meta = "${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}",
                 coverOverlay = {
                     // No portrait: a person glyph instead of the album disc the hero would draw.
-                    if (artist.thumbPath == null) {
+                    if (portraitPath == null) {
                         Box(Modifier.matchParentSize().background(Orbit.Card), contentAlignment = Alignment.Center) {
                             Icon(OrbitIcons.User, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))
                             CornerBrackets(Modifier.matchParentSize().padding(Space.S))
@@ -128,8 +137,15 @@ fun ArtistDetailScreen(name: String) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
                 ) {
-                    Box(Modifier.size(64.dp).border(BorderStroke(Dimens.Stroke, Orbit.Line))) {
-                        Cover(album.thumbPath, Modifier.fillMaxSize(), bordered = false)
+                    val coverShape = Orbit.Shapes.cover
+                    val isMaterial = Orbit.IsMaterial
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(coverShape)
+                            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape)),
+                    ) {
+                        Cover(album.thumbPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
                         CornerBrackets(Modifier.matchParentSize().padding(Space.Xs), length = Space.M)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
@@ -141,10 +157,12 @@ fun ArtistDetailScreen(name: String) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            buildList {
-                                if (album.year > 0) add(album.year.toString())
-                                add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
-                            }.joinToString(" · "),
+                            hud(
+                                buildList {
+                                    if (album.year > 0) add(album.year.toString())
+                                    add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
+                                }.joinToString(" · "),
+                            ),
                             color = Orbit.TextDim,
                             style = OrbitType.Badge,
                         )

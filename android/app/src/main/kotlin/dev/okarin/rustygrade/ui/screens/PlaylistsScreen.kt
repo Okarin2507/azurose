@@ -51,6 +51,7 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.PlaylistInfo
 import uniffi.rustygrade_ffi.SmartPlaylistInfo
@@ -201,7 +202,11 @@ fun PlaylistsScreen() {
 
     deletingCustom?.let { pl ->
         ConfirmDialog(
-            message = "DELETE \"${pl.name}\"? THIS CANNOT BE UNDONE.",
+            message = if (Orbit.IsMaterial) {
+                "Delete \"${pl.name}\"? This cannot be undone."
+            } else {
+                "DELETE \"${pl.name}\"? THIS CANNOT BE UNDONE."
+            },
             confirmLabel = "DELETE",
             onConfirm = {
                 deletingCustom = null
@@ -213,7 +218,11 @@ fun PlaylistsScreen() {
 
     deletingSmart?.let { sm ->
         ConfirmDialog(
-            message = "DELETE \"${sm.name}\"? THIS CANNOT BE UNDONE.",
+            message = if (Orbit.IsMaterial) {
+                "Delete \"${sm.name}\"? This cannot be undone."
+            } else {
+                "DELETE \"${sm.name}\"? THIS CANNOT BE UNDONE."
+            },
             confirmLabel = "DELETE",
             onConfirm = {
                 deletingSmart = null
@@ -238,7 +247,7 @@ private fun SectionHeader(title: String, onNew: () -> Unit) {
 @Composable
 private fun Hint(text: String) {
     Text(
-        text,
+        hud(text),
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.M),
         color = Orbit.TextDim,
         style = OrbitType.Body,
@@ -336,7 +345,7 @@ private fun ListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    subtitle,
+                    hud(subtitle),
                     color = Orbit.TextDim,
                     style = OrbitType.Badge,
                     maxLines = 1,
@@ -363,7 +372,12 @@ private fun PlaylistOverflow(
         ) {
             Icon(OrbitIcons.More, "Playlist actions", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = Orbit.Raised) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            shape = Orbit.Shapes.menu,
+            containerColor = Orbit.Raised,
+        ) {
             content()
         }
     }
@@ -374,7 +388,7 @@ private fun MenuItem(label: String, enabled: Boolean = true, danger: Boolean = f
     DropdownMenuItem(
         text = {
             Text(
-                label,
+                hud(label),
                 color = when {
                     !enabled -> Orbit.TextMute
                     danger -> Orbit.Danger

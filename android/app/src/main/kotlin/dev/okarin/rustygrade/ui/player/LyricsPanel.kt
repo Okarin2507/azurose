@@ -1,5 +1,8 @@
 package dev.okarin.rustygrade.ui.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,11 +34,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -55,9 +65,13 @@ import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
+import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
+import dev.okarin.rustygrade.ui.theme.Motion
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
+import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
@@ -113,7 +127,7 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
     Box(modifier.fillMaxSize()) {
         when (val l = load) {
             LyricsLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("LOADING…", color = Orbit.TextDim, style = OrbitType.Section)
+                Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
             }
             LyricsLoad.None -> Column(
                 Modifier.fillMaxSize().padding(horizontal = Space.Xxl),
@@ -141,14 +155,14 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                     horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
                     Text(
-                        "SRC: ${l.source.uppercase()}",
+                        hud("SRC: ${l.source.uppercase()}"),
                         color = Orbit.TextDim,
                         style = OrbitType.Hud,
                     )
                     Spacer(Modifier.weight(1f))
                     if (l.source.equals("CACHE", ignoreCase = true)) {
                         Text(
-                            "RESET",
+                            hud("RESET"),
                             modifier = Modifier
                                 .pressable(pressedScale = 0.94f) {
                                     scope.launch {
@@ -162,7 +176,7 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                         )
                     }
                     Text(
-                        "FETCH",
+                        hud("FETCH"),
                         modifier = Modifier
                             .pressable(pressedScale = 0.94f) { showPicker = true }
                             .touchLabel(),
@@ -326,19 +340,109 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
     }
 
     val activeColor = rememberReadableAccentOn(Orbit.Void)
+    val motion = LocalMotionEnabled.current
+    val isMaterial = Orbit.IsMaterial
+    val pillBaseColor = Orbit.Text.withAlpha(0.08f)
+
+    // Instrumental gaps (before first line or blank LRC lines) have no active marker so it fades out.
+    val markedIndex = if (current in lines.indices && lines[current].text.isNotBlank()) current else -1
+    var displayIndex by remember { mutableIntStateOf(markedIndex) }
+    val markerAlpha = remember { Animatable(if (markedIndex >= 0) 1f else 0f) }
+    val glideOffsetY = remember { Animatable(0f) }
+    val markerHeight = remember { Animatable(0f) }
+
+    LaunchedEffect(markedIndex, motion) {
+        if (markedIndex < 0) {
+            markerAlpha.animateTo(0f, orbitTween(Motion.ScreenMs, motion))
+            return@LaunchedEffect
+        }
+        val prevIdx = displayIndex
+        val visibleItems = listState.layoutInfo.visibleItemsInfo
+        val prevItem = visibleItems.firstOrNull { it.index == prevIdx }
+        val nextItem = visibleItems.firstOrNull { it.index == markedIndex }
+        val canGlide = motion && markerAlpha.value > 0.05f && prevItem != null && nextItem != null && prevIdx != markedIndex
+        displayIndex = markedIndex
+        if (canGlide) {
+            val deltaY = (prevItem.offset - nextItem.offset).toFloat()
+            val startH = if (markerHeight.value > 1f) markerHeight.value else prevItem.size.toFloat()
+            glideOffsetY.snapTo(deltaY)
+            markerHeight.snapTo(startH)
+            launch { glideOffsetY.animateTo(0f, tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
+            launch { markerHeight.animateTo(nextItem.size.toFloat(), tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
+            launch { markerAlpha.animateTo(1f, tween(Motion.HoverMs, easing = Motion.Ease.CubicOut)) }
+        } else {
+            glideOffsetY.snapTo(0f)
+            markerHeight.snapTo(nextItem?.size?.toFloat() ?: 0f)
+            markerAlpha.animateTo(1f, orbitTween(Motion.ScreenMs, motion))
+        }
+    }
+
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().softVerticalFade(),
+        modifier = Modifier
+            .fillMaxSize()
+            .softVerticalFade()
+            .drawBehind {
+                val a = markerAlpha.value
+                if (a <= 0.005f) return@drawBehind
+                val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == displayIndex } ?: return@drawBehind
+                val topY = (item.offset + listState.layoutInfo.beforeContentPadding).toFloat() + glideOffsetY.value
+                val h = if (markerHeight.value > 1f) markerHeight.value else item.size.toFloat()
+                val corner = if (isMaterial) 8.dp.toPx() else 0f
+                clipRect {
+                    drawRoundRect(
+                        color = pillBaseColor.copy(alpha = pillBaseColor.alpha * a),
+                        topLeft = Offset(0f, topY),
+                        size = Size(size.width, h),
+                        cornerRadius = CornerRadius(corner, corner),
+                    )
+                    // Gliding musical note mark (desktop 0e2b3cd).
+                    val noteColor = activeColor.copy(alpha = a)
+                    val cx = 11.dp.toPx()
+                    val cy = topY + h / 2f
+                    val headW = 6.dp.toPx()
+                    val headH = 4.5.dp.toPx()
+                    val stemX = cx + headW * 0.36f
+                    val stemTop = cy - 7.dp.toPx()
+                    rotate(-22f, pivot = Offset(cx, cy + 2.dp.toPx())) {
+                        drawOval(
+                            color = noteColor,
+                            topLeft = Offset(cx - headW / 2f, cy + 2.dp.toPx() - headH / 2f),
+                            size = Size(headW, headH),
+                        )
+                    }
+                    drawLine(
+                        color = noteColor,
+                        start = Offset(stemX, cy + 1.5.dp.toPx()),
+                        end = Offset(stemX, stemTop),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = noteColor,
+                        start = Offset(stemX, stemTop),
+                        end = Offset(stemX + 3.5.dp.toPx(), stemTop + 2.5.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            },
         contentPadding = PaddingValues(top = Space.Xl, bottom = 180.dp),
     ) {
         itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "lyric" }) { i, line ->
             val cur = current
-            val color = when {
-                i == cur -> activeColor
+            val isMarked = i == markedIndex
+            val targetColor = when {
+                isMarked -> activeColor
                 // Sung lines stay at Muted: still WCAG AA on the void.
                 i < cur -> Orbit.Text.withAlpha(Alpha.Muted)
                 else -> Orbit.Text.withAlpha(Alpha.LyricUpcoming)
             }
+            val color by animateColorAsState(
+                targetValue = targetColor,
+                animationSpec = orbitTween(Motion.ScreenMs, motion),
+                label = "lyric-color",
+            )
             Text(
                 line.text.ifBlank { "·" },
                 modifier = Modifier
@@ -348,10 +452,10 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
                         following = true
                         env.playback.seekTo((line.timeS * 1000).toLong())
                     }
-                    .padding(vertical = Dimens.RowPadV),
+                    .padding(start = 24.dp, end = Space.S, top = Dimens.RowPadV, bottom = Dimens.RowPadV),
                 color = color,
                 style = when {
-                    i == cur -> OrbitType.LyricActive
+                    isMarked -> OrbitType.LyricActive
                     i > cur -> OrbitType.LyricMid
                     else -> OrbitType.LyricLine
                 },

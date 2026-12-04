@@ -1,10 +1,12 @@
 # Rustygrade Android ↔ Rustygrade Linux: parity audit
 
-Audit date: 2026-11-28. Linux reference: `rustygrade` 1.0.2 (iced, `crates/rustygrade-*`).
+Audit date: 2026-12-04. Linux reference: `rustygrade` (iced, `crates/rustygrade-*`, up to `540520e`).
 Android: this repo, 1.0.0 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
 
-Both ports share the Lonetrail / Orbit Terminal look (void palette, mono tracked HUD chrome,
-orange → gold → teal spectrum, hex play button, cover accent). Keep it when changing either.
+Both ports default to the Lonetrail / Orbit Terminal look (void palette, mono tracked HUD chrome,
+orange → gold → teal spectrum, hex play button, cover accent) and now also offer a full **Material 3**
+theme option (System / Dark / Light, dynamic tonal scheme generated from the playing cover's accent,
+sentence-case labels, rounded shapes, no Lonetrail ornaments). Keep both themes in parity when changing either port.
 
 ## 1. Done in this pass
 
@@ -37,6 +39,24 @@ Completed in the latest pass:
    `storage/ReplayGainScanner.kt`):** Decodes local & SAF tracks via `MediaExtractor`+`MediaCodec`
    into pure-Rust ITU-R BS.1770-4 loudness analysis (`-18.0 LUFS` target), saving per-track and
    pooled album gain/peak directly into `library.json`.
+5. **Material 3 theme (`rust/rustygrade-core/src/ui_scheme.rs`, `ui/theme/`):** Theme setting
+   (`Lonetrail` default / `Material`), Color scheme (`System` / `Dark` / `Light`, Material only),
+   shared Tonal Spot scheme generation from the cover accent, animated 400 ms cross-fade,
+   `OverArtwork` media tokens for the full-screen player, sentence-case `hud()` / `caps()` labels,
+   and Material shapes/controls across all screens, sheets, and dialogs.
+6. **Multi-source artist pictures (`rust/rustygrade-core/src/artist_images.rs`,
+   `storage/ArtistPictureLookup.kt`, `storage/ArtistPictureManager.kt`):**
+   5-service lookup chain (**Deezer → NetEase → TheAudioDB → fanart.tv → Discogs**) with per-service
+   rate limits, MusicBrainz ID resolution, key validation, optional compile-time `RUSTYGRADE_FANART_KEY`
+   in CI releases, Settings → Artist pictures toggles and debounced key inputs (re-querying misses when
+   sources widen), 2 background workers with visible/opened artist priority, 3-error backoff, 30-day
+   `misses.json` cache, and face-biased square ≤600 px JPEG crop — shown in the Artists list, artist
+   search results, and artist detail hero.
+7. **EQ restructure & lyrics marker (`ui/AudioPanel.kt`, `ui/player/VolumeEqSheet.kt`,
+   `ui/screens/SettingsScreen.kt`, `ui/player/LyricsPanel.kt`):** Player sound sheet shows volume,
+   quick EQ controls (preset chips + live response curve preview), ReplayGain, crossfade, and Direct
+   USB status; full 10-band graphic EQ editor lives in Settings → Equalizer. Synced lyrics now draw
+   a single gliding highlight pill + note mark that fades out over instrumental gaps.
 
 Remaining backlog:
 1. **Folder watcher** (`core/watcher.rs`). Android relies on MediaStore / manual rescans; a

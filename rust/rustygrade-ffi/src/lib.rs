@@ -4,6 +4,7 @@
 //! stats, settings, backup, lyrics, tags) and `PlayerEngine` (queue, play counting, session) return
 //! whole snapshots, so Compose never crosses the FFI once per row.
 
+mod appearance_api;
 mod audio_fx;
 mod backup_api;
 mod collections_api;
@@ -15,6 +16,7 @@ mod player;
 mod usb_audio;
 
 pub use dto::*;
+pub use appearance_api::*;
 pub use audio_fx::*;
 pub use backup_api::*;
 pub use collections_api::*;

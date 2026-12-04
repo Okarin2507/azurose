@@ -34,6 +34,9 @@ object Motion {
     /** `AccentAnimator::FADE_DURATION`: cover accent cross-fade. */
     const val AccentFadeMs = 400
 
+    /** Cross-fade of the whole token set (theme switch, light / dark, a new cover in Material). */
+    const val ThemeFadeMs = 400
+
     /** `HEX_HOVER` / `HEX_PRESS`: press feedback in and out. */
     const val HoverMs = 180
     const val PressMs = 90

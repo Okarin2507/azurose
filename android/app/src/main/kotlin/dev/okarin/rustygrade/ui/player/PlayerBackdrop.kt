@@ -61,9 +61,18 @@ half4 main(float2 fragCoord) {
 @Composable
 fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = Modifier) {
     val glow = LocalGlow.current
-    val tint = remember(glow) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to Orbit.Void) }
+    val bg = Orbit.Void
+    val tint = remember(glow, bg) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to bg) }
+    val scrim = remember(bg) {
+        Brush.verticalGradient(
+            0f to bg.withAlpha(Alpha.BackdropTop),
+            0.45f to bg.withAlpha(Alpha.ScrimMid),
+            0.82f to bg.withAlpha(Alpha.ScrimDeep),
+            1f to bg,
+        )
+    }
     val coverFile = remember(coverPath) { coverPath?.let(::File) }
-    Box(modifier.fillMaxSize().background(Orbit.Void)) {
+    Box(modifier.fillMaxSize().background(bg)) {
         // Tint underneath, so a track without a cover still gets the accent colour.
         Box(Modifier.fillMaxSize().background(tint))
         if (coverPath != null && coverFile != null) {
@@ -73,18 +82,10 @@ fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = 
                 LegacyBlurredCover(coverPath)
             }
         }
-        Box(Modifier.fillMaxSize().background(BackdropScrim))
+        Box(Modifier.fillMaxSize().background(scrim))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MovingGlow(fullyOpen)
     }
 }
-
-/** Darkens the cover blur towards the void; the title bar chrome sits on its top. */
-private val BackdropScrim = Brush.verticalGradient(
-    0f to Orbit.Void.withAlpha(Alpha.BackdropTop),
-    0.45f to Orbit.Void.withAlpha(Alpha.ScrimMid),
-    0.82f to Orbit.Void.withAlpha(Alpha.ScrimDeep),
-    1f to Orbit.Void,
-)
 
 @Composable
 private fun LegacyBlurredCover(coverPath: String) {

@@ -3,6 +3,7 @@ package dev.okarin.rustygrade.ui.nav
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,6 +63,9 @@ class NavState(initial: Tab = Tab.Library) {
     /** Where the full-screen player grows from (window position of the mini-bar's play button). */
     var playerOrigin: androidx.compose.ui.geometry.Offset? by mutableStateOf(null)
 
+    /** Active Settings section: `0` = General, `1` = Equalizer (desktop `SettingsSection`). */
+    var settingsSection: Int by mutableIntStateOf(0)
+
     /** One-shot request to reset Library scroll to top when the Home (LIBRARY) tab is selected. */
     var libraryScrollToTopPending: Boolean by mutableStateOf(false)
         private set
@@ -76,6 +80,13 @@ class NavState(initial: Tab = Tab.Library) {
         if (t == Tab.Library) libraryScrollToTopPending = true
         tab = t
         stack.clear()
+    }
+
+    /** Closes the player and opens Settings → Equalizer directly. */
+    fun openEqualizer() {
+        playerOpen = false
+        settingsSection = 1
+        selectTab(Tab.Settings)
     }
 
     fun push(route: Route) {
@@ -103,16 +114,20 @@ class NavState(initial: Tab = Tab.Library) {
     fun routes(): List<Route> = stack.toList()
 
     companion object {
-        /** Keeps the tab, the detail stack and overlay flags across rotation and process death. */
+        /** Keeps the tab, the detail stack and overlay/section flags across rotation and process death. */
         val Saver: Saver<NavState, List<String>> = Saver(
             save = { nav ->
-                listOf(nav.tab.name, nav.playerOpen.toString()) + nav.routes().map(::encodeRoute)
+                listOf(nav.tab.name, nav.playerOpen.toString(), nav.settingsSection.toString()) +
+                    nav.routes().map(::encodeRoute)
             },
             restore = { saved ->
                 val tab = Tab.entries.firstOrNull { it.name == saved.getOrNull(0) } ?: Tab.Library
+                val section = saved.getOrNull(2)?.toIntOrNull()
+                val routesDrop = if (section != null) 3 else 2
                 NavState(tab).also { nav ->
-                    saved.drop(2).mapNotNull(::decodeRoute).forEach(nav::push)
                     nav.playerOpen = saved.getOrNull(1) == "true"
+                    nav.settingsSection = (section ?: 0).coerceIn(0, 1)
+                    saved.drop(routesDrop).mapNotNull(::decodeRoute).forEach(nav::push)
                 }
             },
         )

@@ -450,6 +450,8 @@ impl RustygradeEngine {
             library_view: s.library_view,
             replay_gain: s.replay_gain,
             accent_from_cover: s.accent_from_cover,
+            ui_theme: s.ui_theme.as_str().to_owned(),
+            color_scheme: s.color_scheme.as_str().to_owned(),
             crossfade_seconds: s.crossfade_seconds,
             eq_enabled: s.eq_enabled,
             eq_preset: s.eq_preset,
@@ -463,6 +465,14 @@ impl RustygradeEngine {
             artwork_itunes: s.artwork_itunes,
             artwork_deezer: s.artwork_deezer,
             artwork_musicbrainz: s.artwork_musicbrainz,
+            discogs_token: s.discogs_token,
+            artist_deezer: s.artist_deezer,
+            artist_netease: s.artist_netease,
+            artist_theaudiodb: s.artist_theaudiodb,
+            theaudiodb_key: s.theaudiodb_key,
+            artist_fanart: s.artist_fanart,
+            fanart_key: s.fanart_key,
+            artist_discogs: s.artist_discogs,
         }
     }
 
@@ -543,6 +553,8 @@ impl RustygradeEngine {
         s.library_view = rustygrade_core::settings::normalize_library_view(&settings.library_view).to_owned();
         s.replay_gain = normalize_replay_gain(&settings.replay_gain).to_owned();
         s.accent_from_cover = settings.accent_from_cover;
+        s.ui_theme = rustygrade_core::UiTheme::parse(&settings.ui_theme);
+        s.color_scheme = rustygrade_core::ColorSchemePref::parse(&settings.color_scheme);
         s.crossfade_seconds = settings.crossfade_seconds.clamp(0, 12);
         s.eq_enabled = settings.eq_enabled;
         s.eq_preset = settings.eq_preset;
@@ -553,6 +565,14 @@ impl RustygradeEngine {
         s.artwork_itunes = settings.artwork_itunes;
         s.artwork_deezer = settings.artwork_deezer;
         s.artwork_musicbrainz = settings.artwork_musicbrainz;
+        s.discogs_token = settings.discogs_token;
+        s.artist_deezer = settings.artist_deezer;
+        s.artist_netease = settings.artist_netease;
+        s.artist_theaudiodb = settings.artist_theaudiodb;
+        s.theaudiodb_key = settings.theaudiodb_key;
+        s.artist_fanart = settings.artist_fanart;
+        s.fanart_key = settings.fanart_key;
+        s.artist_discogs = settings.artist_discogs;
         s.extra.insert(
             KEY_SAF_TREES.to_owned(),
             Value::Array(settings.saf_trees.into_iter().map(Value::String).collect()),
