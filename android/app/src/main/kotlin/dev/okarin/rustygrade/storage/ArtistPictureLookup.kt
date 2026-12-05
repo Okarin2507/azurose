@@ -2,11 +2,10 @@ package dev.okarin.rustygrade.storage
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.rustygrade_ffi.SettingsSnapshot
+import uniffi.rustygrade_ffi.splitArtists
 
 /** TheAudioDB's free shared key, used when the user has none of their own. */
 const val THEAUDIODB_FREE_KEY: String = "123"
@@ -120,7 +119,8 @@ data class ArtistSources(
 
 /**
  * Multi-source artist portrait lookup ported from Rustygrade Linux (`artwork_lookup/artist.rs`):
- * **Deezer → NetEase Cloud Music → TheAudioDB → fanart.tv (via MusicBrainz ID) → Discogs**.
+ * **NetEase Cloud Music → TheAudioDB → fanart.tv (via MusicBrainz ID) → Discogs → Deezer**.
+ * Deezer is deliberately last: it substitutes release covers when an artist has no profile photo.
  */
 object ArtistPictureLookup {
     private const val NETEASE_UA =
@@ -134,25 +134,11 @@ object ArtistPictureLookup {
     private const val DISCOGS_GAP_MS = 1_050L
     private const val MUSICBRAINZ_GAP_MS = 1_100L
 
-    private class RateLimiter {
-        private val mutex = Mutex()
-        private var lastMs = 0L
-
-        suspend fun acquire(gapMs: Long) {
-            mutex.withLock {
-                val now = System.currentTimeMillis()
-                val wait = (lastMs + gapMs) - now
-                if (wait > 0L) delay(wait)
-                lastMs = System.currentTimeMillis()
-            }
-        }
-    }
-
-    private val neteaseLimiter = RateLimiter()
-    private val audiodbLimiter = RateLimiter()
-    private val fanartLimiter = RateLimiter()
-    private val discogsLimiter = RateLimiter()
-    private val mbLimiter = RateLimiter()
+    private val neteaseLimiter = LookupNormalize.RateLimiter()
+    private val audiodbLimiter = LookupNormalize.RateLimiter()
+    private val fanartLimiter = LookupNormalize.RateLimiter()
+    private val discogsLimiter = LookupNormalize.RateLimiter()
+    private val mbLimiter = LookupNormalize.RateLimiter()
 
     private data class LookupHit(val urls: List<String>, val mbid: String? = null)
 
@@ -163,27 +149,34 @@ object ArtistPictureLookup {
         data object Failed : ServiceOutcome
     }
 
+    /** One service in the query order. */
+    private enum class Provider { NETEASE, THEAUDIODB, FANART, DISCOGS, DEEZER }
+
+    /** NetEase and human-curated sources first; Deezer last (see the class doc). */
+    private val PROVIDER_ORDER = listOf(
+        Provider.NETEASE,
+        Provider.THEAUDIODB,
+        Provider.FANART,
+        Provider.DISCOGS,
+        Provider.DEEZER,
+    )
+
     /**
-     * Downloads a picture of [artist] from the enabled [sources], in order. Asks for the whole
-     * credit first, then the primary artist for `feat.` / `,` / `/` collaborations.
+     * Downloads a picture of [artist] from the enabled [sources], in provider order. Multi-artist
+     * credits are split into individual names before querying (Linux `artist_lookup_names`), and
+     * `(CV: ...)` voice-actor credits are tried as a fallback.
      */
     suspend fun fetchArtistPicture(artist: String, sources: ArtistSources): ArtistPictureResult =
         withContext(Dispatchers.IO) {
             if (!sources.anyReady()) return@withContext ArtistPictureResult.Unavailable
             val name = LookupNormalize.collapseSpaces(artist)
-            if (LookupNormalize.isGenericArtist(name)) return@withContext ArtistPictureResult.NotFound
-            val primary = LookupNormalize.primaryArtist(name)
-            val names = buildList {
-                add(name)
-                if (primary.isNotEmpty() && primary != name && !LookupNormalize.isGenericArtist(primary)) {
-                    add(primary)
-                }
-            }
+            val names = artistLookupNames(name)
+            if (names.isEmpty()) return@withContext ArtistPictureResult.NotFound
 
             var errored = false
             var mbid: String? = null
 
-            fun downloadFirst(urls: List<String>): ArtistPictureResult.Found? {
+            suspend fun downloadFirst(urls: List<String>): ArtistPictureResult.Found? {
                 for (u in urls) {
                     val bytes = LookupNormalize.httpGetBytes(
                         url = u,
@@ -207,64 +200,58 @@ object ArtistPictureLookup {
                 }
             }
 
-            // 1. Deezer
-            if (sources.deezer) {
-                for (n in names) {
-                    val hit = unwrap(queryDeezer(n))
-                    if (hit != null) {
-                        downloadFirst(hit.urls)?.let { return@withContext it }
-                        break
-                    }
-                }
-            }
-
-            // 2. NetEase Cloud Music
-            if (sources.netease) {
-                for (n in names) {
-                    val hit = unwrap(queryNetease(n))
-                    if (hit != null) {
-                        downloadFirst(hit.urls)?.let { return@withContext it }
-                        break
-                    }
-                }
-            }
-
-            // 3. TheAudioDB
-            sources.theaudiodbConfig()?.let { (key, ownKey) ->
-                for (n in names) {
-                    val hit = unwrap(queryAudiodb(n, key, ownKey))
-                    if (hit != null) {
-                        if (mbid == null && hit.mbid != null) mbid = hit.mbid
-                        if (hit.urls.isNotEmpty()) {
+            for (provider in PROVIDER_ORDER) {
+                when (provider) {
+                    Provider.NETEASE -> {
+                        if (!sources.netease) continue
+                        for (n in names) {
+                            val hit = unwrap(queryNetease(n)) ?: continue
                             downloadFirst(hit.urls)?.let { return@withContext it }
+                            break
                         }
-                        break
                     }
-                }
-            }
-
-            // 4. fanart.tv (via MBID from TheAudioDB or MusicBrainz artist search)
-            sources.fanartConfig()?.let { (apiKey, clientKey) ->
-                for (n in names) {
-                    if (mbid == null) {
-                        mbid = unwrap(queryMusicBrainzArtistId(n))?.mbid
+                    Provider.THEAUDIODB -> {
+                        val config = sources.theaudiodbConfig() ?: continue
+                        val (key, ownKey) = config
+                        for (n in names) {
+                            val hit = unwrap(queryAudiodb(n, key, ownKey)) ?: continue
+                            if (mbid == null && hit.mbid != null) mbid = hit.mbid
+                            if (hit.urls.isNotEmpty()) {
+                                downloadFirst(hit.urls)?.let { return@withContext it }
+                            }
+                            break
+                        }
                     }
-                    val id = mbid ?: continue
-                    val hit = unwrap(queryFanart(id, apiKey, clientKey))
-                    if (hit != null && hit.urls.isNotEmpty()) {
-                        downloadFirst(hit.urls)?.let { return@withContext it }
+                    Provider.FANART -> {
+                        val config = sources.fanartConfig() ?: continue
+                        val (apiKey, clientKey) = config
+                        for (n in names) {
+                            if (mbid == null) {
+                                mbid = unwrap(queryMusicBrainzArtistId(n))?.mbid
+                            }
+                            val id = mbid ?: continue
+                            val hit = unwrap(queryFanart(id, apiKey, clientKey))
+                            if (hit != null && hit.urls.isNotEmpty()) {
+                                downloadFirst(hit.urls)?.let { return@withContext it }
+                            }
+                            break
+                        }
                     }
-                    break
-                }
-            }
-
-            // 5. Discogs
-            sources.discogsConfig()?.let { token ->
-                for (n in names) {
-                    val hit = unwrap(queryDiscogs(n, token))
-                    if (hit != null) {
-                        downloadFirst(hit.urls)?.let { return@withContext it }
-                        break
+                    Provider.DISCOGS -> {
+                        val token = sources.discogsConfig() ?: continue
+                        for (n in names) {
+                            val hit = unwrap(queryDiscogs(n, token)) ?: continue
+                            downloadFirst(hit.urls)?.let { return@withContext it }
+                            break
+                        }
+                    }
+                    Provider.DEEZER -> {
+                        if (!sources.deezer) continue
+                        for (n in names) {
+                            val hit = unwrap(queryDeezer(n)) ?: continue
+                            downloadFirst(hit.urls)?.let { return@withContext it }
+                            break
+                        }
                     }
                 }
             }
@@ -272,9 +259,68 @@ object ArtistPictureLookup {
             if (errored) ArtistPictureResult.Transient else ArtistPictureResult.NotFound
         }
 
+    /**
+     * Individual non-generic names for [name] (Linux `artist_lookup_names`): split the credit,
+     * then append voice-actor names from `(CV:...)` / `（CV：...）` / `[CV:...]` brackets.
+     */
+    internal fun artistLookupNames(name: String): List<String> {
+        if (LookupNormalize.isGenericArtist(name)) return emptyList()
+        val out = ArrayList<String>(4)
+        for (part in splitArtists(name)) {
+            val clean = LookupNormalize.collapseSpaces(part)
+            if (clean.isNotEmpty() && !LookupNormalize.isGenericArtist(clean)) out += clean
+        }
+        val extras = ArrayList<String>(2)
+        for (part in out.toList()) {
+            for (rawCv in extractCvInner(part)) {
+                for (cvPart in splitArtists(rawCv)) {
+                    val cv = LookupNormalize.collapseSpaces(cvPart)
+                    if (cv.isEmpty() || LookupNormalize.isGenericArtist(cv)) continue
+                    if (out.any { it.equals(cv, ignoreCase = true) }) continue
+                    if (extras.any { it.equals(cv, ignoreCase = true) }) continue
+                    extras += cv
+                }
+            }
+        }
+        out += extras
+        return out
+    }
+
+    /** Extracts the voice-actor credit inside `(CV:...)`, `（CV：...）`, or `[CV:...]` brackets. */
+    internal fun extractCvInner(s: String): List<String> {
+        val out = ArrayList<String>(2)
+        var rest = s
+        while (true) {
+            val openIdx = rest.indexOfFirst { it == '(' || it == '（' || it == '[' }
+            if (openIdx < 0) break
+            val open = rest[openIdx]
+            val close = when (open) {
+                '(' -> ')'
+                '（' -> '）'
+                else -> ']'
+            }
+            val body = rest.substring(openIdx + 1)
+            val closeIdx = body.indexOf(close)
+            if (closeIdx < 0) break
+            val inner = body.substring(0, closeIdx).trim()
+            if (inner.length >= 3 && inner.substring(0, 2).equals("cv", ignoreCase = true)) {
+                val afterCv = inner.substring(2).trimStart()
+                val value = when {
+                    afterCv.startsWith(":") -> afterCv.substring(1)
+                    afterCv.startsWith("：") -> afterCv.substring(1)
+                    afterCv.startsWith(".") -> afterCv.substring(1)
+                    else -> null
+                }?.trim()
+                if (!value.isNullOrEmpty()) out += value
+            }
+            rest = body.substring(closeIdx + 1)
+        }
+        return out
+    }
+
     // ---- Service queries ----------------------------------------------------------------------
 
-    private fun queryDeezer(name: String): ServiceOutcome {
+    private suspend fun queryDeezer(name: String): ServiceOutcome {
         val url = "https://api.deezer.com/search/artist?q=${LookupNormalize.urlEncode(name)}&limit=10"
         return when (val res = LookupNormalize.httpGetTextResult(url)) {
             is LookupNormalize.HttpTextResult.Ok -> {
@@ -304,6 +350,7 @@ object ArtistPictureLookup {
                         val urls = pickNetease(root, name) ?: return ServiceOutcome.Miss
                         ServiceOutcome.Hit(LookupHit(urls))
                     }
+                    // Throttling/anti-bot codes come back as HTTP 200.
                     -460, 405, 406, 429, 509 -> ServiceOutcome.Failed
                     else -> ServiceOutcome.Failed
                 }
@@ -335,7 +382,8 @@ object ArtistPictureLookup {
     }
 
     private suspend fun queryMusicBrainzArtistId(name: String): ServiceOutcome {
-        val lucene = "artist:\"${LookupNormalize.escapeLucene(name)}\""
+        val escaped = LookupNormalize.escapeLucene(name)
+        val lucene = "artist:\"$escaped\" OR alias:\"$escaped\""
         val url = "https://musicbrainz.org/ws/2/artist/?query=${LookupNormalize.urlEncode(lucene)}&fmt=json&limit=5"
         var attempt = 0
         while (true) {
@@ -447,22 +495,36 @@ object ArtistPictureLookup {
         return urls.takeIf { it.isNotEmpty() }
     }
 
+    /** `strArtistAlternate` is only split on comma/semicolon-style separators, never `/`. */
+    private fun audiodbAlternateMatches(alt: String, want: String): Boolean =
+        sameName(alt, want) ||
+            alt.split(',', '，', '、', ';', '；').any { sameName(it, want) }
+
     private fun pickAudiodb(body: JSONObject, name: String): LookupHit? {
         val want = LookupNormalize.normalizeForMatch(name)
         val artists = body.optJSONArray("artists") ?: return null
-        var matched: JSONObject? = null
+        var item: JSONObject? = null
         for (i in 0 until artists.length()) {
             val a = artists.optJSONObject(i) ?: continue
             if (sameName(a.optString("strArtist", ""), want)) {
-                matched = a
+                item = a
                 break
             }
         }
-        val item = matched ?: return null
-        val thumbRaw = item.optString("strArtistThumb", "").trim()
+        if (item == null) {
+            for (i in 0 until artists.length()) {
+                val a = artists.optJSONObject(i) ?: continue
+                if (audiodbAlternateMatches(a.optString("strArtistAlternate", ""), want)) {
+                    item = a
+                    break
+                }
+            }
+        }
+        val matched = item ?: return null
+        val thumbRaw = matched.optString("strArtistThumb", "").trim()
         val thumb = if (thumbRaw.isNotEmpty()) LookupNormalize.normalizeHttps(thumbRaw) else ""
         val urls = if (thumb.isNotEmpty() && LookupNormalize.validateDownloadUrl(thumb)) listOf(thumb) else emptyList()
-        val mbidRaw = item.optString("strMusicBrainzID", "").trim()
+        val mbidRaw = matched.optString("strMusicBrainzID", "").trim()
         val mbid = if (LookupNormalize.isValidMbid(mbidRaw)) mbidRaw else null
         return LookupHit(urls = urls, mbid = mbid)
     }
@@ -508,16 +570,23 @@ object ArtistPictureLookup {
         return urls.takeIf { it.isNotEmpty() }
     }
 
+    /** First confident MusicBrainz artist matching the canonical name, then an alias. */
     internal fun pickMusicBrainzArtist(body: JSONObject, name: String): String? {
         val want = LookupNormalize.normalizeForMatch(name)
         val artists = body.optJSONArray("artists") ?: return null
+        val confident = ArrayList<JSONObject>(artists.length())
         for (i in 0 until artists.length()) {
             val a = artists.optJSONObject(i) ?: continue
-            if (a.optInt("score", 0) < 90) continue
-            if (!sameName(a.optString("name", ""), want)) continue
-            val id = a.optString("id", "").trim()
-            if (LookupNormalize.isValidMbid(id)) return id
+            if (a.optInt("score", 0) >= 90) confident += a
         }
-        return null
+        val exact = confident.firstOrNull { sameName(it.optString("name", ""), want) }
+        val byAlias = confident.firstOrNull { a ->
+            val aliases = a.optJSONArray("aliases") ?: return@firstOrNull false
+            (0 until aliases.length()).any { i ->
+                aliases.optJSONObject(i)?.let { sameName(it.optString("name", ""), want) } == true
+            }
+        }
+        val id = (exact ?: byAlias)?.optString("id", "")?.trim().orEmpty()
+        return if (LookupNormalize.isValidMbid(id)) id else null
     }
 }

@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/PLATFORM-ANDROID%209%2B%20%7C%20COMPOSE%20%2B%20RUST-4FD6BE?style=for-the-badge&logo=android&logoColor=white)
 ![Audio](https://img.shields.io/badge/AUDIO-MEDIA3%20%7C%20EXOPLAYER-E8C060?style=for-the-badge)
-![Version](https://img.shields.io/badge/VERSION-1.0.0-FF6B35?style=for-the-badge)
+![Version](https://img.shields.io/badge/VERSION-1.1.0-FF6B35?style=for-the-badge)
 ![License](https://img.shields.io/badge/LICENSE-MIT-white?style=for-the-badge)
 
 <p align="center">
@@ -107,10 +107,10 @@ rustygrade-mobile/
 
 ```bash
 # ABI-split APKs (arm64-v8a, x86_64, universal). versionCode = base * 10 + {universal 0, x86_64 1, arm64-v8a 2}
-./gradlew assembleRelease -PsplitApks=true -PversionName=1.0.0 -PversionCode=1
+./gradlew assembleRelease -PsplitApks=true -PversionName=1.1.0 -PversionCode=2
 
 # Play Store bundle (versionCode stays exactly the base value)
-./gradlew bundleRelease -PversionName=1.0.0 -PversionCode=1
+./gradlew bundleRelease -PversionName=1.1.0 -PversionCode=2
 ```
 
 Release signing reads `RUSTYGRADE_KEYSTORE_PATH`, `RUSTYGRADE_KEYSTORE_PASSWORD`, `RUSTYGRADE_KEY_ALIAS` and `RUSTYGRADE_KEY_PASSWORD` from the environment (all four, or the build stays unsigned). Pushing a `v*` tag runs `release.yml` (release title `Rustygrade X.Y.Z`, files `rustygrade-<abi>-release.apk`), which requires the four matching `ANDROID_KEYSTORE_*` secrets, verifies every signature, uploads the R8 `mapping.txt` as a private workflow artifact, and publishes the GitHub Release (hyphenated versions such as `1.1.0-rc.1` are marked pre-release).

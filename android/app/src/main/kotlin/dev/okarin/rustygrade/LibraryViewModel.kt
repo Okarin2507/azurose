@@ -22,6 +22,7 @@ import dev.okarin.rustygrade.storage.ArtworkQuery
 import dev.okarin.rustygrade.storage.ContentResolverOpener
 import dev.okarin.rustygrade.storage.LibraryScanner
 import dev.okarin.rustygrade.storage.LyricQuery
+import dev.okarin.rustygrade.storage.LyricsProviders
 import dev.okarin.rustygrade.storage.OnlineArtworkLookup
 import dev.okarin.rustygrade.storage.OnlineLyricsLookup
 import dev.okarin.rustygrade.storage.ReplayGainScanner
@@ -35,16 +36,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import java.io.ByteArrayOutputStream
+import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.rustygrade_ffi.ArtistInfo
+import uniffi.rustygrade_ffi.ArtistLinkInfo
 import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
 import uniffi.rustygrade_ffi.BackupBundleDto
 import uniffi.rustygrade_ffi.BackupPreviewDto
 import uniffi.rustygrade_ffi.LibrarySnapshot
+import uniffi.rustygrade_ffi.RustygradeEngine
 import uniffi.rustygrade_ffi.ScanSummary
 import uniffi.rustygrade_ffi.SettingsSnapshot
 import uniffi.rustygrade_ffi.fanartProjectKey
+
+/** The per-detail hero tint type (same accent/glow/vivid triple as the app theme). */
+typealias CoverPalette = CoverColors
 
 sealed interface ScanUi {
     data object Idle : ScanUi
@@ -90,11 +97,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Resolved `pictureKey -> absolute file path` for artist portraits cached on disk. */
     val artistPictures: StateFlow<Map<String, String>> = artistPictureManager.paths
 
+    /** Artist picture keys the user picked themselves (`c_*.jpg`); auto-fetch never overwrites them. */
+    val artistCustomPictureKeys: StateFlow<Set<String>> = artistPictureManager.customKeys
+
     /** Compile-time fanart.tv project key baked in release builds (empty when absent). */
     val builtinFanartKey: String = runCatching { fanartProjectKey() }.getOrDefault("")
 
     private val _library = MutableStateFlow<LibrarySnapshot?>(null)
     val library: StateFlow<LibrarySnapshot?> = _library
+
+    /** Bumped every time the whole library snapshot is (re)read; UI can key derived state off it. */
+    private val _libraryRevision = MutableStateFlow(0L)
+    val libraryRevision: StateFlow<Long> = _libraryRevision
 
     private val _scan = MutableStateFlow<ScanUi>(ScanUi.Idle)
     val scan: StateFlow<ScanUi> = _scan
@@ -124,8 +138,21 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _accent = MutableStateFlow(CoverColors())
     val accent: StateFlow<CoverColors> = _accent
-    // Cleared on the main thread (reload) while the palette collector fills it on IO.
-    private val paletteCache = ConcurrentHashMap<String, CoverColors>()
+
+    /**
+     * Bounded LRU of cover palettes (main-thread writes are just cache hits). Resolution of a new
+     * cover happens on IO; invalidation is posted to IO so a scan never stalls a frame.
+     */
+    private val paletteLock = Any()
+    private val paletteCache = object : LinkedHashMap<String, CoverPalette>(PALETTE_CACHE_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverPalette>): Boolean =
+            size > PALETTE_CACHE_SIZE
+    }
+
+    private val _artistPictureNotice = MutableStateFlow<Notice?>(null)
+
+    /** One-shot failure notice for a user-picked / reset artist picture (null when none). */
+    val artistPictureNotice: StateFlow<Notice?> = _artistPictureNotice
 
     /**
      * Settings and library writes run one at a time, each followed by its own refresh, so a slow
@@ -141,6 +168,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         autoClear(_scan, SCAN_RESULT_MS, ScanUi.Idle) { it is ScanUi.Done || it is ScanUi.Failed }
         autoClear(_fetchUi, NOTICE_MS, FetchUi.Idle) { it is FetchUi.Done || it is FetchUi.Failed }
         autoClear(_backupUi, NOTICE_MS, BackupUi.Idle) { it is BackupUi.Done || it is BackupUi.Failed }
+        autoClear(_artistPictureNotice, NOTICE_MS, null) { it != null }
         if (startupSweepDone.compareAndSet(false, true)) {
             viewModelScope.launch(Dispatchers.IO) {
                 val res = runCatching { engine.deduplicateAndSweepCovers() }.getOrNull()
@@ -157,10 +185,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 if (settings?.accentFromCover == false) null else cover
             }.distinctUntilChanged().collect { cover ->
                 _accent.value = if (cover == null) CoverColors() else withContext(Dispatchers.IO) {
-                    paletteCache.getOrPut(cover) {
-                        val p = uniffi.rustygrade_ffi.coverPalette(cover)
-                        CoverColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()), p.vivid)
-                    }
+                    paletteFor(cover)
                 }
             }
         }
@@ -168,15 +193,40 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Re-reads settings and the sorted library snapshot (cheap: one FFI call each). */
     fun reload() {
-        // A cover that was rewritten keeps its path: its cached palette would be stale.
-        paletteCache.clear()
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { stateLock.withLock { reloadNow() } }
+                withContext(Dispatchers.IO) {
+                    // A cover that was rewritten keeps its path: its cached palette would be stale.
+                    synchronized(paletteLock) { paletteCache.clear() }
+                    stateLock.withLock { reloadNow() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 reportFailure(e, "Could not load the library")
+            }
+        }
+    }
+
+    /** Cached cover tint, resolved on IO and evicted least-recently-used after 64 covers. */
+    private fun paletteFor(coverPath: String): CoverPalette {
+        synchronized(paletteLock) { paletteCache[coverPath] }?.let { return it }
+        val p = uniffi.rustygrade_ffi.coverPalette(coverPath)
+        val colors = CoverColors(colorOfRgb(p.accent.toLong()), colorOfRgb(p.glow.toLong()), p.vivid)
+        synchronized(paletteLock) { paletteCache[coverPath] = colors }
+        return colors
+    }
+
+    /** Palette for a detail screen's hero tint (null when the item has no cover or it is unreadable). */
+    suspend fun detailPalette(coverPath: String?): CoverPalette? {
+        if (coverPath.isNullOrBlank()) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                paletteFor(coverPath)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
         }
     }
@@ -208,21 +258,24 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _scan.value = ScanUi.Failed(message)
     }
 
-    fun setSort(sort: String) = mutate("Could not change the sort order") { engine.setLibrarySort(sort) }
+    fun setSort(sort: String) = mutateLibrary("Could not change the sort order") { engine.setLibrarySort(sort) }
 
-    fun setView(view: String) = mutate("Could not change the view") { engine.setLibraryView(view) }
+    fun setView(view: String) = mutateLibrary("Could not change the view") { engine.setLibraryView(view) }
 
-    fun setAccentFromCover(enabled: Boolean) = mutate("Could not save the setting") { engine.setAccentFromCover(enabled) }
+    fun setAccentFromCover(enabled: Boolean) =
+        mutateSettings("Could not save the setting") { engine.setAccentFromCover(enabled) }
 
     /** `UiThemes.LONETRAIL` or `UiThemes.MATERIAL`. */
-    fun setUiTheme(theme: String) = mutate("Could not save the theme") { engine.setUiTheme(theme) }
+    fun setUiTheme(theme: String) = mutateSettings("Could not save the theme") { engine.setUiTheme(theme) }
 
     /** `ColorSchemes.SYSTEM`, `DARK` or `LIGHT` (Material only). */
-    fun setColorScheme(scheme: String) = mutate("Could not save the theme") { engine.setColorScheme(scheme) }
+    fun setColorScheme(scheme: String) = mutateSettings("Could not save the theme") { engine.setColorScheme(scheme) }
 
-    fun setUseMediaStore(enabled: Boolean) = mutate("Could not save the setting") { engine.setUseMediaStore(enabled) }
+    fun setUseMediaStore(enabled: Boolean) =
+        mutateSettings("Could not save the setting") { engine.setUseMediaStore(enabled) }
 
-    fun setScanOnStartup(enabled: Boolean) = mutate("Could not save the setting") { engine.setScanOnStartup(enabled) }
+    fun setScanOnStartup(enabled: Boolean) =
+        mutateSettings("Could not save the setting") { engine.setScanOnStartup(enabled) }
 
     fun setAutoReplayGain(enabled: Boolean) {
         val wasEnabled = _settings.value?.autoReplayGain == true
@@ -230,7 +283,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 stateLock.withLock {
                     engine.setAutoReplayGain(enabled)
-                    reloadNow()
+                    reloadSettingsNow()
                 }
                 if (!wasEnabled && enabled) {
                     // `fetchJob` is main-thread state: start the scan from there.
@@ -245,11 +298,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setArtworkSources(itunes: Boolean, deezer: Boolean, musicbrainz: Boolean) =
-        mutate("Could not save artwork sources") { engine.setArtworkSources(itunes, deezer, musicbrainz) }
+        mutateSettings("Could not save artwork sources") { engine.setArtworkSources(itunes, deezer, musicbrainz) }
 
-    /** Saves multi-source artist picture toggles & keys; `reloadNow()` propagates widened sources. */
+    /** Saves multi-source artist picture toggles & keys; source widening is propagated at once. */
     fun setArtistPictureSettings(input: ArtistPictureSettingsInput) =
-        mutate("Could not save artist picture settings") { engine.setArtistPictureSettings(input) }
+        mutateSettings("Could not save artist picture settings") { engine.setArtistPictureSettings(input) }
+
+    /** Enables/disables the four online lyrics providers in one settings write. */
+    fun setLyricsProviders(lrclib: Boolean, netease: Boolean, kugou: Boolean, ovh: Boolean) =
+        mutateSettings("Could not save lyrics providers") {
+            engine.setLyricsProviders(lrclib, netease, kugou, ovh)
+        }
 
     /** Current artist picture source config resolved from settings + built-in fanart key. */
     fun currentArtistSources(s: SettingsSnapshot? = _settings.value): ArtistSources =
@@ -274,12 +333,69 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         artistPictureManager.retryFailed(currentArtistSources())
     }
 
-    /** One serialized write followed by a refresh of the settings and library snapshots. */
-    private fun mutate(failure: String, write: () -> Unit) {
+    /** Drops every auto-fetched artist picture and starts a fresh lookup for all known artists. */
+    fun refreshArtistPictures() = artistPictureManager.refreshAll()
+
+    /** Stores [uri]'s image as the artist's custom picture (20 MiB cap, decoded/cropped by Rust). */
+    fun setCustomArtistPicture(key: String, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { readPickedImage(uri, MAX_ARTIST_PICTURE_BYTES) }
+                artistPictureManager.setCustomPicture(key, bytes)
+                    .onFailure { reportArtistPictureFailure(it, "COULD NOT SET ARTIST PICTURE") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportArtistPictureFailure(e, "COULD NOT SET ARTIST PICTURE")
+            }
+        }
+    }
+
+    /** Removes the artist's custom picture: falls back to the auto-fetched one or fetches a fresh one. */
+    fun resetCustomArtistPicture(key: String, artistName: String) {
+        viewModelScope.launch {
+            artistPictureManager.resetCustomPicture(key, artistName)
+                .onFailure { reportArtistPictureFailure(it, "COULD NOT RESET ARTIST PICTURE") }
+        }
+    }
+
+    /** Clears a shown custom-picture failure notice. */
+    fun dismissArtistPictureNotice() {
+        _artistPictureNotice.value = null
+    }
+
+    /** Every track id of the artist, across albums, in artist-page order (one FFI call). */
+    suspend fun getArtistTrackIds(name: String): List<String> = withContext(Dispatchers.IO) {
+        engine.getArtistTrackIds(name)
+    }
+
+    /** The artist page to open for a track (album credit first, then track credit), if any. */
+    suspend fun resolveArtistForTrack(trackId: String): ArtistLinkInfo? = withContext(Dispatchers.IO) {
+        engine.resolveArtistForTrack(trackId)
+    }
+
+    /** One serialized settings-only write: no library reload and no list re-sort. */
+    private fun mutateSettings(failure: String, write: (RustygradeEngine) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 stateLock.withLock {
-                    write()
+                    write(engine)
+                    reloadSettingsNow()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportFailure(e, failure)
+            }
+        }
+    }
+
+    /** One serialized write that changes the library, followed by a full snapshot reload. */
+    private fun mutateLibrary(failure: String, write: (RustygradeEngine) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                stateLock.withLock {
+                    write(engine)
                     reloadNow()
                 }
             } catch (e: CancellationException) {
@@ -287,6 +403,29 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 reportFailure(e, failure)
             }
+        }
+    }
+
+    private fun reportArtistPictureFailure(e: Throwable, fallback: String) {
+        val exception = e as? Exception ?: Exception(e)
+        _artistPictureNotice.value = Notice.failure(exception, fallback)
+    }
+
+    private fun readPickedImage(uri: Uri, maxBytes: Int): ByteArray {
+        val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+            ?: error("Could not open the selected image")
+        return stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) error("Image is larger than 20 MB")
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
         }
     }
 
@@ -313,7 +452,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val s = engine.loadSettings()
         _settings.value = s
         artistPictureManager.updateSources(ArtistSources.fromSettings(s, builtinFanartKey))
-        _library.value = engine.loadLibrarySnapshot(s.librarySort)
+        val snapshot = engine.loadLibrarySnapshot(s.librarySort)
+        _library.value = snapshot
+        _libraryRevision.value += 1
+        artistPictureManager.pruneKnownArtists(snapshot.artists.mapTo(HashSet()) { it.pictureKey })
+    }
+
+    /** Re-reads only settings (and propagates artist source changes); no library list re-sort. */
+    private fun reloadSettingsNow() {
+        val s = engine.loadSettings()
+        _settings.value = s
+        artistPictureManager.updateSources(ArtistSources.fromSettings(s, builtinFanartKey))
     }
 
     /** Stops the running scan: cancels the coroutine (during the Kotlin-side walk) and the Rust scan. */
@@ -462,9 +611,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (_fetchUi.value is FetchUi.Running) _fetchUi.value = FetchUi.Idle
     }
 
-    /** Batch-fetches lyrics from LRCLIB / NetEase / KuGou / Lyrics.ovh for tracks lacking lyrics. */
+    /** Batch-fetches lyrics from the enabled providers for tracks lacking lyrics. */
     fun fetchMissingLyrics() {
         if (fetchJob?.isActive == true) return
+        val providers = _settings.value?.let { LyricsProviders.fromSettings(it) } ?: LyricsProviders()
+        if (!providers.anyEnabled) {
+            _fetchUi.value = FetchUi.Failed(Notice.hud("ENABLE AT LEAST ONE LYRICS PROVIDER IN SETTINGS"))
+            return
+        }
         val app = getApplication<Application>()
         _fetchUi.value = FetchUi.Running("LYRICS", 0, 0, 0, "INSPECTING LIBRARY…")
         fetchJob = viewModelScope.launch {
@@ -485,7 +639,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 for ((idx, track) in missing.withIndex()) {
                     ensureActive()
                     _fetchUi.value = FetchUi.Running("LYRICS", idx, missing.size, found, track.title)
-                    val best = OnlineLyricsLookup.fetchBest(LyricQuery.fromTrack(track))
+                    val best = OnlineLyricsLookup.fetchBest(LyricQuery.fromTrack(track), providers)
                     if (best != null) {
                         val saved = withContext(Dispatchers.IO) {
                             runCatching { engine.saveTrackLyrics(track.id, best.text) != null }.getOrDefault(false)
@@ -676,7 +830,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 stateLock.withLock {
                     write()
-                    _settings.value = engine.loadSettings()
+                    reloadSettingsNow()
                 }
                 playback.refreshFx()
             } catch (e: CancellationException) {
@@ -718,5 +872,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
         private const val SCAN_RESULT_MS = 10_000L
         private const val NOTICE_MS = 5_000L
+        private const val PALETTE_CACHE_SIZE = 64
+        private const val MAX_ARTIST_PICTURE_BYTES = 20 * 1024 * 1024
     }
 }

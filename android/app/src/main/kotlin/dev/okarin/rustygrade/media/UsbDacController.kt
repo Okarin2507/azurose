@@ -17,6 +17,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import dev.okarin.rustygrade.media.dsd.Dsd
 import uniffi.rustygrade_ffi.UsbAudioDriver
 import uniffi.rustygrade_ffi.UsbDsdTransport
@@ -121,6 +124,14 @@ class UsbDacController(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
     /**
+     * Serial executor for USB work that can block: EP0 volume transfers, closing the driver and
+     * reattaching `snd-usb-audio`. Shared with [PlaybackCoordinator] so those operations never
+     * interleave. A detach broadcast closes the session here, never on the main thread.
+     */
+    internal val usbControl: ExecutorService =
+        Executors.newSingleThreadExecutor { r -> Thread(r, "RustyUsbControl") }
+
+    /**
      * Until when (elapsedRealtime) a missing permission must not be asked for yet. The attach
      * broadcast reaches us before Android grants a remembered ("Always open") USB permission, so
      * prompting right away would show a dialog the user already answered.
@@ -162,6 +173,7 @@ class UsbDacController(private val context: Context) {
         runCatching { driver.setWarmupMs(warmupMs.toUInt()) }
     }
     private var lastStreamSpec: UsbStreamSpecDto? = null
+    @Volatile
     private var permissionRequestedForDeviceId: Int = -1
     private var receiverRegistered = false
 
@@ -222,31 +234,53 @@ class UsbDacController(private val context: Context) {
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val detached = usbDeviceExtra(intent)
-                    val wasOwned = synchronized(lock) {
-                        val s = session
-                        if (s != null && (detached == null || s.device.deviceId == detached.deviceId)) {
-                            closeSessionLocked(reconnectKernel = false)
-                            true
-                        } else {
-                            false
-                        }
-                    }
                     if (detached != null && detached.deviceId == permissionRequestedForDeviceId) {
                         permissionRequestedForDeviceId = -1
                     }
-                    if (wasOwned) {
-                        onActiveDetached?.invoke()
-                    } else {
-                        if (detached == null || hasAudioStreamingInterface(detached)) onAudioDetached?.invoke()
-                        onUsbEvent?.invoke()
+                    // Capture the active session at broadcast time: when [detached] is null, a
+                    // fast replug must not let this queued task close the newly opened session.
+                    val targetSession = synchronized(lock) { session }
+                    // Closing waits for the iso thread and the kernel driver reattach: keep it off
+                    // the main thread. The callbacks are posted back to [main] afterwards.
+                    val submitted = try {
+                        usbControl.execute { closeDetachedSession(detached, targetSession) }
+                        true
+                    } catch (_: RejectedExecutionException) {
+                        false
                     }
+                    if (!submitted) closeDetachedSession(detached, targetSession)
                 }
             }
         }
     }
 
-    /** Registers USB attach/detach and permission broadcasts. Call once on service startup. */
+    /** Runs on [usbControl]: closes the detached session, then reports on the main thread. */
+    private fun closeDetachedSession(detached: UsbDevice?, targetSession: OpenSession?) {
+        val wasOwned = synchronized(lock) {
+            val s = session
+            val matches = s != null && (
+                if (detached != null) s.device.deviceId == detached.deviceId else s === targetSession
+                )
+            if (matches) {
+                closeSessionLocked(reconnectKernel = false)
+                true
+            } else {
+                false
+            }
+        }
+        main.post {
+            if (wasOwned) {
+                onActiveDetached?.invoke()
+            } else {
+                if (detached == null || hasAudioStreamingInterface(detached)) onAudioDetached?.invoke()
+                onUsbEvent?.invoke()
+            }
+        }
+    }
+
     /**
+     * Registers USB attach/detach and permission broadcasts. Call once on service startup.
+     *
      * [onAudioDeviceAttached] / [onAudioDeviceDetached]: a USB audio device was physically plugged
      * in / unplugged (the latter only when it was not our open session: that is [onDetachedWhileActive]).
      */
@@ -516,11 +550,18 @@ class UsbDacController(private val context: Context) {
             runCatching { context.unregisterReceiver(usbReceiver) }
         }
         main.removeCallbacks(settledUsbEvent)
-        closeSession(reconnectKernel = true)
         onUsbEvent = null
         onActiveDetached = null
         onAudioAttached = null
         onAudioDetached = null
+        val submitted = try {
+            usbControl.execute { closeSession(reconnectKernel = true) }
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
+        if (!submitted) closeSession(reconnectKernel = true)
+        usbControl.shutdown()
     }
 
     private sealed interface OpenResult {

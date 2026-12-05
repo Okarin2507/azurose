@@ -59,7 +59,6 @@ object Orbit {
     val PanelDeep: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.surfaceDeep
     val Card: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.card
     val Raised: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.raised
-    val Hover: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.hover
     val Line: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.line
     val LineSoft: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.lineSoft
     val BorderStrong: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.lineStrong
@@ -76,10 +75,7 @@ object Orbit {
     /** Selection, focus and "on" states. */
     val Gold: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.active
 
-    /** Attention without an error (pending, degraded). */
-    val Caution: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.caution
     val Text: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.text
-    val TextSoft: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.textSoft
     val TextDim: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.textDim
     val TextMute: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.textMute
     val Danger: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.danger
@@ -96,7 +92,6 @@ object Orbit {
     val OnActiveContainer: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.onActiveContainer
     val ActiveBorder: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.activeBorder
     val Field: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.field
-    val Scrim: Color @Composable @ReadOnlyComposable get() = LocalTokens.current.scrim
 
     /** Corner shapes of the active theme. */
     val Shapes: Radii @Composable @ReadOnlyComposable get() = LocalTokens.current.radius

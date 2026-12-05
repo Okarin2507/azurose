@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::fsutil::{JsonLoad, load_json_with_backup_locked};
 use crate::paths::CoverPaths;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -88,32 +89,20 @@ impl CollectionsStore {
         CoverPaths::app_dir().join("native-collections.json.bak")
     }
 
+    pub fn corrupt_path() -> PathBuf {
+        CoverPaths::app_dir().join("native-collections.json.corrupt")
+    }
+
     pub fn load() -> CollectionsData {
-        Self::load_existing().unwrap_or_default()
-    }
-
-    /// The saved file, else its `.bak` when the file is unreadable; `None` when neither reads.
-    fn load_existing() -> Option<CollectionsData> {
-        let path = Self::file_path();
-        if !path.exists() {
-            return None;
+        match load_json_with_backup_locked::<CollectionsData>(
+            &Self::file_path(),
+            &Self::backup_path(),
+            &Self::corrupt_path(),
+            &WRITE_LOCK,
+        ) {
+            JsonLoad::Loaded(data) | JsonLoad::Restored(data) => data,
+            JsonLoad::Missing | JsonLoad::Corrupt => CollectionsData::default(),
         }
-        if let Some(data) = Self::try_read(&path) {
-            return Some(data);
-        }
-        // Damaged: recovery writes files, so take the write lock (as `try_save` does) and look again.
-        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(data) = Self::try_read(&path) {
-            return Some(data);
-        }
-        let corrupt = CoverPaths::app_dir().join("native-collections.json.corrupt");
-        let _ = fs::copy(&path, corrupt);
-        Self::try_read(&Self::backup_path())
-    }
-
-    fn try_read(path: &std::path::Path) -> Option<CollectionsData> {
-        let text = fs::read_to_string(path).ok()?;
-        serde_json::from_str::<CollectionsData>(&text).ok()
     }
 
     pub fn save(data: &CollectionsData) {

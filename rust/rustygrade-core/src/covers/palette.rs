@@ -46,7 +46,7 @@ pub fn extract_cover_palette(path: &Path) -> Option<CoverPalette> {
     ))
 }
 
-pub fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: u32) -> CoverPalette {
+pub(crate) fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: u32) -> CoverPalette {
     const BINS: usize = 24;
     if width == 0 || height == 0 || pixels.len() < 3 {
         return CoverPalette::ORBIT_DEFAULT;
@@ -153,7 +153,7 @@ pub fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: u32) ->
 pub const MIN_ACCENT_LUMINANCE: f64 = 0.30;
 
 /// WCAG 2.x relative luminance of an sRGB color (0.0 = black, 1.0 = white).
-pub fn relative_luminance(rgb: [u8; 3]) -> f64 {
+pub(crate) fn relative_luminance(rgb: [u8; 3]) -> f64 {
     fn lin(c: u8) -> f64 {
         let c = c as f64 / 255.0;
         if c <= 0.04045 {

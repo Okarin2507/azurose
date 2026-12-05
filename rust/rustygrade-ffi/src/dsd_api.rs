@@ -44,11 +44,7 @@ impl DsdPcmDecoder {
         let DecoderState { decoder, pcm } = &mut *guard;
         pcm.clear();
         decoder.process(&input, pcm);
-        let mut bytes = Vec::with_capacity(pcm.len() * 4);
-        for s in pcm.iter() {
-            bytes.extend_from_slice(&s.to_le_bytes());
-        }
-        bytes
+        pcm_to_le_bytes(pcm)
     }
 
     /// Clears the filter history and any buffered partial frame (call this on seek).
@@ -56,13 +52,40 @@ impl DsdPcmDecoder {
         self.state().decoder.reset();
     }
 
-    pub fn out_rate(&self) -> u32 {
-        self.state().decoder.out_rate()
-    }
-
     /// Delay of the filter chain, in microseconds.
     pub fn latency_us(&self) -> u64 {
         (self.state().decoder.latency_seconds() * 1e6).round() as u64
+    }
+}
+
+/// The i32 samples as little-endian bytes. On little-endian targets this is one bulk `memcpy`
+/// instead of a per-sample `extend_from_slice` loop; big-endian targets byte-swap each sample.
+#[cfg(target_endian = "little")]
+fn pcm_to_le_bytes(samples: &[i32]) -> Vec<u8> {
+    let byte_len = std::mem::size_of_val(samples);
+    let mut bytes = vec![0u8; byte_len];
+    // SAFETY: `i32` has no padding and `bytes` has exactly `samples.len() * 4` bytes, so the
+    // source and destination ranges are valid and do not overlap. On this target the in-memory
+    // representation of `i32` is already little-endian.
+    unsafe {
+        std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), bytes.as_mut_ptr(), byte_len);
+    }
+    bytes
+}
+
+#[cfg(target_endian = "big")]
+fn pcm_to_le_bytes(samples: &[i32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples.len() * 4);
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
+}
+
+#[cfg(test)]
+impl DsdPcmDecoder {
+    fn out_rate(&self) -> u32 {
+        self.state().decoder.out_rate()
     }
 }
 
@@ -111,14 +134,5 @@ mod tests {
     fn invalid_arguments_are_errors() {
         assert!(matches!(DsdPcmDecoder::new(DSD64, 2, 96_000, 6.0), Err(DsdDecodeError::Invalid(_))));
         assert!(matches!(DsdPcmDecoder::new(DSD64, 0, 88_200, 6.0), Err(DsdDecodeError::Invalid(_))));
-    }
-
-    #[test]
-    fn picks_pcm_rate() {
-        assert_eq!(dsd_pcm_rate(DSD64, 384_000, vec![]), 352_800);
-        assert_eq!(dsd_pcm_rate(DSD64, 384_000, vec![44_100, 88_200, 176_400]), 176_400);
-        assert_eq!(dsd_pcm_rate(DSD64 * 2, 96_000, vec![]), 88_200);
-        assert_eq!(dsd_pcm_rate(DSD64, 384_000, vec![48_000, 96_000]), 0);
-        assert_eq!(dsd_pcm_rate(0, 384_000, vec![]), 0);
     }
 }

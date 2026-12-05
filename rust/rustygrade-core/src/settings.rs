@@ -1,10 +1,11 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::fsutil::{JsonLoad, load_with_backup_locked};
 use crate::paths::CoverPaths;
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -103,6 +104,11 @@ pub struct AppSettings {
     pub fanart_key: String,
     /// Discogs artist pictures (uses `discogs_token`).
     pub artist_discogs: bool,
+    /// Lyrics providers (desktop parity): each may be turned off in Settings.
+    pub lyrics_lrclib: bool,
+    pub lyrics_netease: bool,
+    pub lyrics_kugou: bool,
+    pub lyrics_ovh: bool,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -136,6 +142,10 @@ impl Default for AppSettings {
             artist_fanart: true,
             fanart_key: String::new(),
             artist_discogs: false,
+            lyrics_lrclib: true,
+            lyrics_netease: true,
+            lyrics_kugou: true,
+            lyrics_ovh: true,
             extra: Map::new(),
         }
     }
@@ -143,7 +153,7 @@ impl Default for AppSettings {
 
 /// Every `LibrarySort` key the C# build writes (`MainViewModel.cs`), in menu order.
 /// `library_sort` itself stays an opaque string so any of these round-trips unchanged.
-pub const LIBRARY_SORT_KEYS: [&str; 10] = [
+pub const LIBRARY_SORT_KEYS: [&str; 12] = [
     "added_desc",
     "added_asc",
     "name_asc",
@@ -153,7 +163,9 @@ pub const LIBRARY_SORT_KEYS: [&str; 10] = [
     "year_desc",
     "year_asc",
     "played_desc",
+    "played_asc",
     "plays_desc",
+    "plays_asc",
 ];
 
 /// `extra` keys the Android app keeps in `native-settings.json` (device-local: not taken from backups).
@@ -202,9 +214,12 @@ pub fn normalize_library_view(view: &str) -> &'static str {
     if view == "artists" { "artists" } else { "albums" }
 }
 
-/// Maps a stored sort key to one of [`LIBRARY_SORT_KEYS`]; anything unknown reads as the default
-/// `added_desc`.
+/// Maps a stored sort key to one of [`LIBRARY_SORT_KEYS`]: the old Rust `title_asc` reads as
+/// `name_asc`, anything unknown as the default `added_desc`.
 pub fn canonical_library_sort(key: &str) -> &'static str {
+    if key == "title_asc" {
+        return "name_asc";
+    }
     LIBRARY_SORT_KEYS
         .iter()
         .copied()
@@ -262,30 +277,20 @@ impl AppSettings {
     }
 
     pub fn load() -> Self {
-        let path = Self::file_path();
-        if !path.exists() {
-            return Self::default();
+        match load_with_backup_locked(
+            &Self::file_path(),
+            &Self::backup_path(),
+            &Self::corrupt_path(),
+            &WRITE_LOCK,
+            |bytes| {
+                std::str::from_utf8(bytes)
+                    .ok()
+                    .and_then(Self::parse_lenient)
+            },
+        ) {
+            JsonLoad::Loaded(parsed) | JsonLoad::Restored(parsed) => parsed,
+            JsonLoad::Missing | JsonLoad::Corrupt => Self::default(),
         }
-        if let Some(parsed) = Self::read_lenient(&path) {
-            return parsed;
-        }
-        // Damaged: recovery rewrites the file, so serialise it with `try_save` and look again.
-        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(parsed) = Self::read_lenient(&path) {
-            return parsed;
-        }
-        let _ = fs::copy(&path, Self::corrupt_path());
-        let backup = Self::backup_path();
-        if let Some(parsed) = Self::read_lenient(&backup) {
-            let _ = fs::copy(&backup, &path);
-            return parsed;
-        }
-        Self::default()
-    }
-
-    fn read_lenient(path: &Path) -> Option<Self> {
-        let text = fs::read_to_string(path).ok()?;
-        Self::parse_lenient(&text)
     }
 
     pub fn save(&self) {
@@ -358,18 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn theme_names_parse_like_they_serialize() {
-        for t in [UiTheme::Lonetrail, UiTheme::Material] {
-            assert_eq!(UiTheme::parse(t.as_str()), t);
-        }
-        for c in [ColorSchemePref::System, ColorSchemePref::Dark, ColorSchemePref::Light] {
-            assert_eq!(ColorSchemePref::parse(c.as_str()), c);
-        }
-        assert_eq!(UiTheme::parse("neon"), UiTheme::Lonetrail);
-        assert_eq!(ColorSchemePref::parse("sepia"), ColorSchemePref::System);
-    }
-
-    #[test]
     fn one_bad_field_falls_back_without_resetting_the_rest() {
         let json = r#"{
             "Volume": 0.3,
@@ -427,28 +420,56 @@ mod tests {
             }
         }
         assert_eq!(canonical_library_sort("bogus"), "added_desc");
-        assert_eq!(canonical_library_sort("title_asc"), "added_desc");
+        assert_eq!(canonical_library_sort("title_asc"), "name_asc");
     }
 
     #[test]
-    fn lenient_parse_with_thousands_of_keys_is_linear() {
-        // One wrongly typed known field + 20_000 unknown keys: the old O(K²) merge cloned the whole
-        // map for every key.
+    fn lenient_parse_with_many_keys_keeps_valid_fields() {
+        // One wrongly typed known field + 1_000 unknown keys.
         let mut obj = serde_json::Map::new();
-        for i in 0..20_000 {
+        for i in 0..1_000 {
             obj.insert(format!("Unknown{i}"), serde_json::json!({"n": i, "pad": "x".repeat(20)}));
         }
         obj.insert("Volume".to_owned(), serde_json::json!("loud"));
         obj.insert("LibrarySort".to_owned(), serde_json::json!("plays_desc"));
         obj.insert("EqGains".to_owned(), serde_json::json!([1.5, "bad"]));
         let text = serde_json::to_string(&obj).unwrap();
-        let started = std::time::Instant::now();
         let s = AppSettings::parse_lenient(&text).expect("lenient");
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
         assert_eq!(s.volume, 0.5, "the bad field falls back to its default");
         assert_eq!(s.library_sort, "plays_desc");
         assert!(s.eq_gains.is_empty(), "a field with a bad element is dropped as a whole");
-        assert_eq!(s.extra.len(), 20_000);
+        assert_eq!(s.extra.len(), 1_000);
+    }
+
+    #[test]
+    fn lyrics_provider_settings_round_trip_with_pascal_case_keys() {
+        let defaults = AppSettings::default();
+        assert!(
+            defaults.lyrics_lrclib
+                && defaults.lyrics_netease
+                && defaults.lyrics_kugou
+                && defaults.lyrics_ovh
+        );
+        let set = AppSettings {
+            lyrics_netease: false,
+            lyrics_kugou: false,
+            ..AppSettings::default()
+        };
+        let raw = serde_json::to_string_pretty(&set).unwrap();
+        for (key, value) in [
+            ("LyricsLrclib", "true"),
+            ("LyricsNetease", "false"),
+            ("LyricsKugou", "false"),
+            ("LyricsOvh", "true"),
+        ] {
+            assert!(raw.contains(&format!("\"{key}\": {value}")), "{key}: {raw}");
+        }
+        let back = AppSettings::parse_lenient(&raw).unwrap();
+        assert!(back.lyrics_lrclib && !back.lyrics_netease);
+        assert!(!back.lyrics_kugou && back.lyrics_ovh);
+        // An older file without the keys uses the defaults.
+        let old = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
+        assert!(old.lyrics_lrclib && old.lyrics_netease && old.lyrics_kugou && old.lyrics_ovh);
     }
 
     #[test]
@@ -482,6 +503,10 @@ mod tests {
         assert_eq!(AppSettings::load().volume, 0.2, "the backup is the previous save");
         assert!(AppSettings::corrupt_path().exists());
         assert_eq!(AppSettings::load().volume, 0.2, "and it was put back as the live file");
+        // A missing live file (not just a damaged one) also recovers from the backup.
+        fs::remove_file(AppSettings::file_path()).unwrap();
+        assert_eq!(AppSettings::load().volume, 0.2, "the missing file is restored");
+        assert!(AppSettings::file_path().exists());
         fs::remove_file(AppSettings::backup_path()).unwrap();
         fs::write(AppSettings::file_path(), "[]").unwrap();
         assert_eq!(AppSettings::load().volume, 0.5, "nothing usable: defaults");

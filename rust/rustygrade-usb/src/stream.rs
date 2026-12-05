@@ -238,6 +238,17 @@ fn out_urb_count(urb_us: u64) -> usize {
     usize::try_from(wanted).unwrap_or(MAX_OUT_URBS).clamp(MIN_OUT_URBS, MAX_OUT_URBS)
 }
 
+/// Packet count of one OUT URB and the largest data buffer it can ever carry for this endpoint
+/// geometry (~4 ms of bus time). Shared by the configure path (scratch pre-allocation) and the
+/// iso thread (URB allocation) so both always agree.
+pub(crate) fn out_urb_geometry(speed: UsbSpeed, ep: &IsoEndpoint, frame_bytes: usize) -> (usize, usize) {
+    let pps = packets_per_sec(speed, ep.interval);
+    // 32 packets on HS (8000/s) or 4 packets on FS (1000/s).
+    let packets_per_urb = ((pps / 250).clamp(2, 32)) as usize;
+    let max_pkt = usize::from(ep.max_packet_size).max(frame_bytes);
+    (packets_per_urb, packets_per_urb * max_pkt)
+}
+
 /// Frames of `rate` that last `us` microseconds.
 fn frames_for_us(rate: u32, us: u64) -> u64 {
     (u64::from(rate) * us) / 1_000_000
@@ -251,9 +262,23 @@ impl IsoStreamThread {
         shared.drained.store(false, Ordering::Release);
         shared.flush_req.store(false, Ordering::Release);
         let thread_shared = Arc::clone(&shared);
+        let panic_shared = Arc::clone(&shared);
         let handle = thread::Builder::new()
             .name("rustygrade-usb-iso".into())
-            .spawn(move || run_iso_loop(params, thread_shared))
+            .spawn(move || {
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run_iso_loop(params, thread_shared);
+                }));
+                if outcome.is_err() {
+                    // A panicking iso thread must look like a disconnect: the producer and
+                    // ExoPlayer check this flag, instead of waiting forever for audio that no
+                    // thread can ever queue any more.
+                    panic_shared.disconnected.store(true, Ordering::Release);
+                    panic_shared.warming_up.store(false, Ordering::Relaxed);
+                    panic_shared.standby.store(false, Ordering::Relaxed);
+                    panic_shared.flush_req.store(false, Ordering::SeqCst);
+                }
+            })
             .expect("spawn USB iso thread");
         Self {
             shared,
@@ -266,6 +291,11 @@ impl IsoStreamThread {
         self.shared.paused.store(true, Ordering::Release);
     }
 
+    /// True once the thread exited: a disconnect, a hard stop, or a caught panic.
+    pub fn is_finished(&self) -> bool {
+        self.handle.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Resumes feeding the bus (also cancels a pause whose drain is still in progress).
     pub fn resume(&self) {
         self.shared.paused.store(false, Ordering::Release);
@@ -276,20 +306,20 @@ impl IsoStreamThread {
     /// keeping the bus alive. Returns false if the thread did not do it in time (or has exited):
     /// the caller then restarts it.
     pub fn flush(&self) -> bool {
-        if self.handle.as_ref().is_none_or(JoinHandle::is_finished) {
+        if self.is_finished() {
             return false;
         }
         self.shared.flush_req.store(true, Ordering::SeqCst);
         self.unpark();
         let deadline = Instant::now() + FLUSH_WAIT;
         while self.shared.flush_req.load(Ordering::SeqCst) {
-            if Instant::now() >= deadline || self.handle.as_ref().is_none_or(JoinHandle::is_finished) {
+            if Instant::now() >= deadline || self.is_finished() {
                 return false;
             }
             thread::sleep(Duration::from_micros(500));
         }
         // An exiting thread clears the request too: only a live thread actually flushed.
-        !self.handle.as_ref().is_none_or(JoinHandle::is_finished)
+        !self.is_finished()
     }
 
     fn unpark(&self) {
@@ -497,8 +527,9 @@ impl FillState {
         let data = &mut urb.data_mut()[..total_bytes];
         let real_bytes = if real {
             let count = counts_underruns(shared);
-            let n = shared.ring.read_or_silence(data, count);
+            let n = shared.ring.read_available(data);
             if n < total_bytes {
+                // Format-correct silence (0x00 PCM, 0x69 DSD/DoP) in one pass over the tail.
                 fill_silence(self.wire, &mut data[n..]);
                 // Ran dry: wait for a full prebuffer again instead of trickling scraps.
                 self.gate_open = false;
@@ -551,6 +582,20 @@ struct OutPool {
     pending: Option<usize>,
 }
 
+impl Drop for OutPool {
+    fn drop(&mut self) {
+        // Unwinding must not free DMA buffers the kernel may still reference. Normal teardown
+        // already forgets in-flight URBs; on panic, leak the whole pool instead.
+        if std::thread::panicking() {
+            for slot in &mut self.urbs {
+                if let Some(urb) = slot.take() {
+                    std::mem::forget(urb);
+                }
+            }
+        }
+    }
+}
+
 impl OutPool {
     fn in_flight_count(&self) -> usize {
         self.in_flight.iter().filter(|&&f| f).count()
@@ -577,6 +622,41 @@ enum Submit {
     Ok,
     Rejected,
     Disconnected,
+}
+
+/// Guard for state that must not be freed while unwinding: in-flight URBs may still be referenced
+/// by `usbdevfs`, and dropping their buffers would let the kernel DMA into freed memory. On panic
+/// the whole value is leaked instead; on normal paths it drops as usual.
+struct LeakOnPanic<T>(Option<T>);
+
+impl<T> LeakOnPanic<T> {
+    fn new(value: T) -> Self {
+        Self(Some(value))
+    }
+}
+
+impl<T> std::ops::Deref for LeakOnPanic<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("LeakOnPanic value is only taken on unwind")
+    }
+}
+
+impl<T> std::ops::DerefMut for LeakOnPanic<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.as_mut().expect("LeakOnPanic value is only taken on unwind")
+    }
+}
+
+impl<T> Drop for LeakOnPanic<T> {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(value) = self.0.take()
+        {
+            std::mem::forget(value);
+        }
+    }
 }
 
 fn submit(fd: RawFd, urb: &mut IsoUrb) -> Submit {
@@ -688,10 +768,7 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
 
     let fd = params.fd;
     let pps = packets_per_sec(params.speed, params.out_ep.interval);
-    // ~4 ms per URB: 32 packets on HS (8000/s) or 4 packets on FS (1000/s).
-    let packets_per_urb = ((pps / 250).clamp(2, 32)) as usize;
-    let max_pkt = usize::from(params.out_ep.max_packet_size).max(params.frame_bytes);
-    let max_urb_bytes = packets_per_urb * max_pkt;
+    let (packets_per_urb, max_urb_bytes) = out_urb_geometry(params.speed, &params.out_ep, params.frame_bytes);
     let urb_us = (packets_per_urb as u64 * 1_000_000) / u64::from(pps.max(1));
     // Ring bytes one URB consumes at the nominal rate, plus ~3% for async feedback running fast.
     let urb_nominal_frames = (u64::from(params.sample_rate) * packets_per_urb as u64).div_ceil(u64::from(pps.max(1)));
@@ -715,7 +792,8 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
 
     let generation = next_thread_gen();
     // URBs live in `Option`s so teardown can deliberately leak (`mem::forget`) any URB the kernel
-    // may still reference instead of freeing DMA memory out from under `usbdevfs`.
+    // may still reference instead of freeing DMA memory out from under `usbdevfs`. Additionally,
+    // `OutPool::drop` and `LeakOnPanic` leak them wholesale if unwinding interrupts the loop.
     let mut out = OutPool {
         urbs: (0..out_count)
             .map(|i| {
@@ -735,14 +813,14 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
         pending: None,
     };
 
-    let mut fb_urbs: Vec<Option<IsoUrb>> = if let Some(fb) = params.fb_ep {
+    let mut fb_urbs: LeakOnPanic<Vec<Option<IsoUrb>>> = LeakOnPanic::new(if let Some(fb) = params.fb_ep {
         let fb_pkt_len = usize::from(fb.max_packet_size).clamp(3, 8);
         (0..FB_URB_COUNT)
             .map(|i| Some(IsoUrb::new(fb.address, 1, fb_pkt_len, make_tag(generation, FB_TAG_OFFSET + i))))
             .collect()
     } else {
         Vec::new()
-    };
+    });
     let mut fb_in_flight = [false; FB_URB_COUNT];
     let mut fb_since: [Option<Instant>; FB_URB_COUNT] = [None; FB_URB_COUNT];
     shared.health.feedback.store(
@@ -1272,11 +1350,6 @@ mod tests {
         shared.eos.store(false, Ordering::SeqCst); // next track configured meanwhile
         shared.publish_drained();
         assert!(!shared.drained.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn every_stream_gets_a_distinct_id() {
-        assert_ne!(StreamShared::new(4096).id, StreamShared::new(4096).id);
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub enum TagWriteError {
 }
 
 /// Largest cover image embedded into a tag: bigger ones bloat every file and every scan of it.
-pub const MAX_TAG_COVER_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_TAG_COVER_BYTES: u64 = 20 * 1024 * 1024;
 
 use crate::models::ReplayGain;
 

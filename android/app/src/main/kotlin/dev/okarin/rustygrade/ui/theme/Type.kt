@@ -187,9 +187,6 @@ object OrbitType {
     val PreviewMeta: TextStyle @Composable @ReadOnlyComposable get() = set.previewMeta
     val Input: TextStyle @Composable @ReadOnlyComposable get() = set.input
 
-    /** Mono body for multi-line editors (synced lyrics). */
-    val Code: TextStyle @Composable @ReadOnlyComposable get() = set.code
-
     /** Text inside a `BasicTextField`, which takes its color from the style. */
     val FieldText: TextStyle @Composable @ReadOnlyComposable get() = set.input.copy(color = Orbit.Text)
     val FieldCode: TextStyle @Composable @ReadOnlyComposable get() = set.code.copy(color = Orbit.Text)

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::{
     Album, ArtistSummary, CollectionsData, LIBRARY_SORT_KEYS, PlayStats, SmartPlaylists,
-    canonical_library_sort,
+    UNKNOWN_ARTIST, canonical_library_sort, split_artists,
 };
 
 /// The library sort of the original (`MainViewModel.SortOptions`): the key it stores and the menu label.
@@ -19,12 +19,14 @@ pub enum LibrarySort {
     YearDesc,
     YearAsc,
     PlayedDesc,
+    PlayedAsc,
     PlaysDesc,
+    PlaysAsc,
 }
 
 impl LibrarySort {
-    /// Menu order, as the C# build lists them.
-    pub const ALL: [Self; 10] = [
+    /// Menu order, as the C# build lists them (plus ascending played/plays).
+    pub const ALL: [Self; 12] = [
         Self::AddedDesc,
         Self::AddedAsc,
         Self::NameAsc,
@@ -34,7 +36,9 @@ impl LibrarySort {
         Self::YearDesc,
         Self::YearAsc,
         Self::PlayedDesc,
+        Self::PlayedAsc,
         Self::PlaysDesc,
+        Self::PlaysAsc,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -62,12 +66,17 @@ impl LibrarySort {
             Self::YearDesc => "NEWEST",
             Self::YearAsc => "OLDEST",
             Self::PlayedDesc => "RECENTLY PLAYED",
+            Self::PlayedAsc => "LEAST RECENTLY PLAYED",
             Self::PlaysDesc => "MOST PLAYED",
+            Self::PlaysAsc => "LEAST PLAYED",
         }
     }
 
     pub fn uses_stats(self) -> bool {
-        matches!(self, Self::PlayedDesc | Self::PlaysDesc)
+        matches!(
+            self,
+            Self::PlayedDesc | Self::PlayedAsc | Self::PlaysDesc | Self::PlaysAsc
+        )
     }
 }
 
@@ -90,10 +99,13 @@ pub fn contains_folded(haystack: &str, folded_needle: &str) -> bool {
 }
 
 /// The artist key an artist page is opened with.
-#[cfg(test)]
 pub fn artist_key(name: &str) -> String {
     let trimmed = name.trim();
-    fold(if trimmed.is_empty() { "Unknown Artist" } else { trimmed })
+    fold(if trimmed.is_empty() {
+        UNKNOWN_ARTIST
+    } else {
+        trimmed
+    })
 }
 
 /// Last play time and total plays of an album's tracks.
@@ -117,7 +129,7 @@ fn plays_table(albums: &[Album], stats: &PlayStats) -> Vec<(i64, i64)> {
 /// The library grid order: every album, sorted like the original's `RebuildLibrary`. The sort is stable, so
 /// albums that tie keep the order they were loaded in.
 #[cfg(test)]
-pub fn sort_albums(albums: &[Album], sort: LibrarySort, stats: &PlayStats) -> Vec<usize> {
+fn sort_albums(albums: &[Album], sort: LibrarySort, stats: &PlayStats) -> Vec<usize> {
     let plays = sort.uses_stats().then(|| plays_table(albums, stats));
     sort_albums_by(albums, sort, plays.as_deref())
 }
@@ -140,9 +152,20 @@ fn sort_albums_by(albums: &[Album], sort: LibrarySort, plays: Option<&[(i64, i64
             let (last, _) = played(i);
             (Reverse(last), Reverse(albums[i].added_at))
         }),
+        LibrarySort::PlayedAsc => idx.sort_by_cached_key(|&i| {
+            let (last, _) = played(i);
+            (
+                if last > 0 { last } else { i64::MAX },
+                albums[i].added_at,
+            )
+        }),
         LibrarySort::PlaysDesc => idx.sort_by_cached_key(|&i| {
             let (last, count) = played(i);
             (Reverse(count), Reverse(last), Reverse(albums[i].added_at))
+        }),
+        LibrarySort::PlaysAsc => idx.sort_by_cached_key(|&i| {
+            let (last, count) = played(i);
+            (count, last, albums[i].added_at)
         }),
     }
     idx
@@ -151,7 +174,7 @@ fn sort_albums_by(albums: &[Album], sort: LibrarySort, plays: Option<&[(i64, i64
 /// The artists in the library sort (`SortedArtists` of the original): names alphabetically, dates by the
 /// artist's newest album. `albums` is the slice the artists were grouped from.
 #[cfg(test)]
-pub fn sort_artists(artists: &[ArtistSummary], albums: &[Album], sort: LibrarySort, stats: &PlayStats) -> Vec<usize> {
+fn sort_artists(artists: &[ArtistSummary], albums: &[Album], sort: LibrarySort, stats: &PlayStats) -> Vec<usize> {
     let plays = sort.uses_stats().then(|| plays_table(albums, stats));
     sort_artists_by(artists, albums, sort, plays.as_deref())
 }
@@ -187,9 +210,20 @@ fn sort_artists_by(
         LibrarySort::PlayedDesc => {
             idx.sort_by_cached_key(|&i| (Reverse(plays_of(&artists[i]).0), fold(&artists[i].name)))
         }
+        LibrarySort::PlayedAsc => idx.sort_by_cached_key(|&i| {
+            let last = plays_of(&artists[i]).0;
+            (
+                if last > 0 { last } else { i64::MAX },
+                fold(&artists[i].name),
+            )
+        }),
         LibrarySort::PlaysDesc => {
             idx.sort_by_cached_key(|&i| (Reverse(plays_of(&artists[i]).1), fold(&artists[i].name)))
         }
+        LibrarySort::PlaysAsc => idx.sort_by_cached_key(|&i| {
+            let (last, count) = plays_of(&artists[i]);
+            (count, last, fold(&artists[i].name))
+        }),
         LibrarySort::AddedDesc => idx.sort_by_key(|&i| Reverse(artists[i].newest_added_at)),
     }
     idx
@@ -210,30 +244,34 @@ pub fn sort_library(
     )
 }
 
-/// Groups the albums by album artist, in the order the artists first appear in the library. Each artist's
-/// albums (as indices into `albums`: nothing is copied) are newest first (year, then added).
+/// Groups the albums by individual album artist (splitting multi-artist credits on separators
+/// such as `;`, `/`, `、`, `feat.`, ` × `), in the order the artists first appear in the library.
+/// Each artist's albums (as indices into `albums`: nothing is copied) are newest first (year, then added).
 pub fn group_artists(albums: &[Album]) -> Vec<ArtistSummary> {
     let mut by_key: HashMap<String, usize> = HashMap::new();
     let mut artists: Vec<ArtistSummary> = Vec::new();
-    for (ai, album) in albums.iter().enumerate() {
-        let display_name = if album.artist.trim().is_empty() {
-            "Unknown Artist".to_owned()
+    for (album_idx, album) in albums.iter().enumerate() {
+        let split = split_artists(&album.artist);
+        let names: Vec<&str> = if split.is_empty() {
+            vec![UNKNOWN_ARTIST]
         } else {
-            album.artist.trim().to_owned()
+            split
         };
-        let i = *by_key.entry(fold(&display_name)).or_insert_with(|| {
-            artists.push(ArtistSummary {
-                name: display_name,
-                album_indices: Vec::new(),
-                track_count: 0,
-                newest_added_at: 0,
+        for name in names {
+            let i = *by_key.entry(fold(name)).or_insert_with(|| {
+                artists.push(ArtistSummary {
+                    name: name.to_owned(),
+                    album_indices: Vec::new(),
+                    track_count: 0,
+                    newest_added_at: 0,
+                });
+                artists.len() - 1
             });
-            artists.len() - 1
-        });
-        let entry = &mut artists[i];
-        entry.track_count += album.tracks.len();
-        entry.newest_added_at = entry.newest_added_at.max(album.added_at);
-        entry.album_indices.push(ai);
+            let entry = &mut artists[i];
+            entry.track_count += album.tracks.len();
+            entry.newest_added_at = entry.newest_added_at.max(album.added_at);
+            entry.album_indices.push(album_idx);
+        }
     }
     for artist in &mut artists {
         artist
@@ -357,7 +395,7 @@ mod tests {
         for s in LibrarySort::ALL {
             assert_eq!(LibrarySort::from_key(s.as_str()), s);
         }
-        assert_eq!(LibrarySort::from_key("title_asc"), LibrarySort::AddedDesc, "no legacy alias");
+        assert_eq!(LibrarySort::from_key("title_asc"), LibrarySort::NameAsc);
         assert_eq!(LibrarySort::from_key("bogus"), LibrarySort::AddedDesc);
     }
 
@@ -370,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn stats_sorts_share_one_pass_and_agree_with_the_single_sorts() {
+    fn stats_sorts_have_concrete_orders_including_ascending_variants() {
         let albums = vec![
             mk_album("One", "A1", 2000, 1, "t1"),
             mk_album("Two", "A2", 2001, 2, "t2"),
@@ -381,28 +419,74 @@ mod tests {
         stats.record_at("/m/Two/01.flac", 600);
         stats.record_at("/m/Three/01.flac", 900);
         let artists = group_artists(&albums);
-        for sort in LibrarySort::ALL {
-            let (al, ar) = sort_library(&albums, &artists, sort, &stats);
-            assert_eq!(al, sort_albums(&albums, sort, &stats), "{sort:?}");
-            assert_eq!(ar, sort_artists(&artists, &albums, sort, &stats), "{sort:?}");
+
+        // (sort, expected album order, expected artist order).
+        let cases: [(LibrarySort, &[usize], &[usize]); 12] = [
+            (LibrarySort::AddedDesc, &[2, 1, 0], &[0, 1]),
+            (LibrarySort::AddedAsc, &[0, 1, 2], &[0, 1]),
+            (LibrarySort::NameAsc, &[0, 2, 1], &[0, 1]),
+            (LibrarySort::NameDesc, &[1, 2, 0], &[1, 0]),
+            (LibrarySort::ArtistAsc, &[0, 2, 1], &[0, 1]),
+            (LibrarySort::ArtistDesc, &[1, 0, 2], &[1, 0]),
+            (LibrarySort::YearDesc, &[2, 1, 0], &[0, 1]),
+            (LibrarySort::YearAsc, &[0, 1, 2], &[0, 1]),
+            (LibrarySort::PlayedDesc, &[2, 1, 0], &[0, 1]),
+            // Ascending played puts unplayed albums last.
+            (LibrarySort::PlayedAsc, &[1, 2, 0], &[1, 0]),
+            (LibrarySort::PlaysDesc, &[1, 2, 0], &[1, 0]),
+            (LibrarySort::PlaysAsc, &[0, 2, 1], &[0, 1]),
+        ];
+        for (sort, albums_expected, artists_expected) in cases {
+            let (albums_order, artists_order) = sort_library(&albums, &artists, sort, &stats);
+            assert_eq!(albums_order, albums_expected, "{sort:?} albums");
+            assert_eq!(albums_order, sort_albums(&albums, sort, &stats), "{sort:?}");
+            assert_eq!(artists_order, artists_expected, "{sort:?} artists");
+            assert_eq!(
+                artists_order,
+                sort_artists(&artists, &albums, sort, &stats),
+                "{sort:?}"
+            );
         }
-        let (al, ar) = sort_library(&albums, &artists, LibrarySort::PlaysDesc, &stats);
-        assert_eq!(al, vec![1, 2, 0]);
-        assert_eq!(ar, vec![1, 0], "A2: 2 plays; A1: 1 play");
-        let (al, _) = sort_library(&albums, &artists, LibrarySort::PlayedDesc, &stats);
-        assert_eq!(al, vec![2, 1, 0]);
     }
 
     #[test]
-    fn grouping_a_huge_album_copies_no_tracks() {
-        let mut big = mk_album("Big", "VA", 2020, 1, "t");
-        let first = big.tracks[0].clone();
-        big.tracks = (0..5_000).map(|i| Track { id: format!("/b/{i}"), ..first.clone() }).collect();
-        let albums = vec![big];
+    fn group_artists_splits_collaborations_and_merges_shared_artists() {
+        let albums = vec![
+            mk_album("SMT III", "アトラスサウンドチーム; ATLUS GAME MUSIC", 2003, 10, "Fierce Battle"),
+            mk_album("PGR 1", "战双帕弥什/GhostFinal", 2022, 20, "Lamia"),
+            mk_album(
+                "PGR 2",
+                "战双帕弥什/Kinoko蘑菇/GhostFinal/Vanguard Sound",
+                2023,
+                30,
+                "Hikari",
+            ),
+            mk_album("Back in Black", "AC/DC", 1980, 5, "Hells Bells"),
+            mk_album("Empty", "   ", 0, 1, "Track"),
+        ];
         let artists = group_artists(&albums);
-        assert_eq!(artists[0].track_count, 5_000);
-        assert_eq!(artists[0].albums(&albums).count(), 1);
-        assert_eq!(artists[0].albums(&albums).next().unwrap().tracks.len(), 5_000);
+        let names: Vec<&str> = artists.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "アトラスサウンドチーム",
+                "ATLUS GAME MUSIC",
+                "战双帕弥什",
+                "GhostFinal",
+                "Kinoko蘑菇",
+                "Vanguard Sound",
+                "AC/DC",
+                UNKNOWN_ARTIST,
+            ]
+        );
+        // Shared artists collect both albums, newest first.
+        let pgr = artists.iter().find(|a| a.name == "战双帕弥什").unwrap();
+        assert_eq!(pgr.album_indices, vec![2, 1]);
+        assert_eq!(pgr.track_count, 2);
+        assert_eq!(pgr.newest_added_at, 30);
+        let gf = artists.iter().find(|a| a.name == "GhostFinal").unwrap();
+        assert_eq!(gf.album_indices, vec![2, 1]);
+        assert_eq!(gf.track_count, 2);
     }
 
     #[test]

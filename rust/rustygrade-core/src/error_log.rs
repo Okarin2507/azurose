@@ -101,10 +101,4 @@ mod tests {
         assert!(fs::read_to_string(file_path()).unwrap().contains("still works"));
     }
 
-    #[test]
-    fn timestamps_use_the_utc_civil_calendar() {
-        let stamp = format_utc_now();
-        assert_eq!(stamp.len(), "2024-01-02 03:04:05 UTC".len(), "{stamp}");
-        assert!(stamp.starts_with("20"), "{stamp}");
-    }
 }

@@ -14,9 +14,24 @@ class PlaybackClient(private val context: Context) {
     private val lock = Any()
     private var future: ListenableFuture<MediaController>? = null
 
+    /**
+     * Commands issued while the controller is still connecting. One listener drains this list on
+     * connection (instead of attaching a new listener per command, which used to pile up while the
+     * service was stopped). Bounded: a disconnected UI cannot queue forever.
+     */
+    private val pending = ArrayDeque<(MediaController) -> Unit>()
+    private var draining = false
+
+    @Volatile
+    private var released = false
+
+    private val mainExecutor by lazy { ContextCompat.getMainExecutor(context) }
+
     /** Binds (and thereby starts) the media service. */
     fun connect() {
-        synchronized(lock) { connectLocked() }
+        synchronized(lock) {
+            if (!released) connectLocked()
+        }
     }
 
     private fun connectLocked(): ListenableFuture<MediaController> =
@@ -27,6 +42,9 @@ class PlaybackClient(private val context: Context) {
 
     fun release() {
         synchronized(lock) {
+            released = true
+            pending.clear()
+            draining = false
             future?.let { MediaController.releaseFuture(it) }
             future = null
         }
@@ -84,26 +102,79 @@ class PlaybackClient(private val context: Context) {
     }
 
     private fun withController(block: (MediaController) -> Unit) {
-        val f = synchronized(lock) { future } ?: return
-        f.addListener({
-            if (f.isCancelled) return@addListener
-            val controller = runCatching { f.get() }.getOrNull()
-            if (controller != null && controller.isConnected) {
-                block(controller)
-                return@addListener
-            }
-            // The service was stopped (or killed) while the UI lived on: connect again. Only the
-            // first command to notice does it; the others attach to the new connection.
-            val retry = synchronized(lock) {
+        synchronized(lock) {
+            if (released) return
+            if (pending.size >= MAX_PENDING_ACTIONS) pending.removeFirst()
+            pending.addLast(block)
+            if (draining) return
+            draining = true
+            attachDrain(future ?: connectLocked())
+        }
+    }
+
+    private fun attachDrain(f: ListenableFuture<MediaController>) {
+        f.addListener({ drain(f) }, mainExecutor)
+    }
+
+    /** The single connection listener: runs everything queued, or reconnects once and retries. */
+    private fun drain(f: ListenableFuture<MediaController>) {
+        val controller = runCatching { if (f.isCancelled) null else f.get() }.getOrNull()
+        if (controller != null && controller.isConnected) {
+            drainPending(controller)
+            return
+        }
+        val retry = synchronized(lock) {
+            if (released) {
+                draining = false
+                pending.clear()
+                null
+            } else {
                 if (future === f) {
                     MediaController.releaseFuture(f)
                     future = null
                 }
                 connectLocked()
             }
-            retry.addListener({
-                runCatching { retry.get() }.getOrNull()?.takeIf { it.isConnected }?.let(block)
-            }, ContextCompat.getMainExecutor(context))
-        }, ContextCompat.getMainExecutor(context))
+        } ?: return
+        retry.addListener({
+            val retried = runCatching { retry.get() }.getOrNull()
+            if (retried != null && retried.isConnected) {
+                drainPending(retried)
+            } else {
+                // Still down: drop the backlog and let the next command try a fresh connection.
+                synchronized(lock) {
+                    draining = false
+                    pending.clear()
+                    if (future === retry) {
+                        MediaController.releaseFuture(retry)
+                        future = null
+                    }
+                }
+            }
+        }, mainExecutor)
+    }
+
+    private fun drainPending(controller: MediaController) {
+        while (true) {
+            val action = synchronized(lock) {
+                if (released) {
+                    draining = false
+                    pending.clear()
+                    return
+                }
+                val next = pending.removeFirstOrNull()
+                if (next == null) {
+                    draining = false
+                    return
+                }
+                next
+            }
+            runCatching { action(controller) }
+        }
+    }
+
+    private companion object {
+        /** Enough for a burst of transport taps, small enough that a dead service cannot grow it. */
+        const val MAX_PENDING_ACTIONS = 32
     }
 }

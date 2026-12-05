@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.RectangleShape
 import dev.okarin.rustygrade.ui.components.CornerBrackets
+import dev.okarin.rustygrade.ui.components.ArtistAvatar
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
@@ -40,10 +41,9 @@ import uniffi.rustygrade_ffi.AlbumSummary
 import uniffi.rustygrade_ffi.ArtistInfo
 
 /**
- * Album grid card: framed square cover with the desktop corner ticks, an `ALB` badge, title,
- * artist and `year · N TRACKS`. The playing album gets the accent frame, a pulsing dot and the
- * accent rule under its cover. In select mode the card shows a gold border and a check mark
- * while [selected].
+ * Album grid card: framed square cover with the desktop corner ticks, title, artist and
+ * `year · N TRACKS`. The playing album gets the accent frame, a pulsing dot and the accent rule
+ * under its cover. In select mode the card shows a gold border and a check mark while [selected].
  */
 @Composable
 fun AlbumCard(
@@ -120,7 +120,7 @@ fun AlbumCard(
     }
 }
 
-/** One artist in the artists list: artist portrait (or album thumb fallback), name and counts. */
+/** One artist in the artists list: portrait or the generic person glyph, name and counts. */
 @Composable
 fun ArtistRow(
     artist: ArtistInfo,
@@ -138,7 +138,7 @@ fun ArtistRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
         ) {
-            Cover(picturePath ?: artist.thumbPath, size = Dimens.SheetCover, shape = Orbit.Shapes.artist)
+            ArtistAvatar(picturePath, size = Dimens.SheetCover, shape = Orbit.Shapes.artist)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     artist.name,

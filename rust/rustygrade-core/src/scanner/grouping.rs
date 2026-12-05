@@ -6,13 +6,10 @@ use regex::Regex;
 
 use super::Parsed;
 use crate::library::{AlbumDto, LibraryMap, collect_album_cover_candidates};
+use crate::models::{VARIOUS_ARTISTS, split_artists};
 
 static DISC_FOLDER_RX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(cd|disc|disk|dvd|vol|volume)[\s._-]*\d+").unwrap());
-static ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\s*(?:/|&|,|;|、|，|＆|\s+feat\.?\s+|\s+ft\.?\s+|\s+x\s+|\s+with\s+)\s*")
-        .unwrap()
-});
 static SPLIT_ALBUM_RX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?P<base>.+) \((?P<who>[^()]+)\)(?: \d+)?$").unwrap());
 
@@ -94,28 +91,36 @@ pub(super) fn normalize_artist(s: &str) -> String {
         .collect()
 }
 
-pub fn common_artist<'a>(track_artists: impl IntoIterator<Item = Option<&'a str>>) -> String {
-    let mut common: Option<Vec<String>> = None;
-    for artist in track_artists {
-        let names: Vec<String> = ARTIST_SEP_RX
-            .split(artist.unwrap_or(""))
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .collect();
-        match &mut common {
-            None => common = Some(names),
-            Some(prev) => {
-                let keys: HashSet<String> = names.iter().map(|n| normalize_artist(n)).collect();
-                prev.retain(|n| keys.contains(&normalize_artist(n)));
-                if prev.is_empty() {
-                    break;
-                }
-            }
+pub(crate) fn common_artist<'a>(
+    track_artists: impl IntoIterator<Item = Option<&'a str>>,
+) -> String {
+    let mut artists = track_artists.into_iter();
+    let Some(first) = artists.next() else {
+        return VARIOUS_ARTISTS.to_owned();
+    };
+    // Keep each display spelling next to its folded key, so later intersections are O(1) per
+    // artist instead of re-normalizing the surviving names again for every track.
+    let mut common: Vec<(&str, String)> = split_artists(first.unwrap_or(""))
+        .into_iter()
+        .map(|name| (name, normalize_artist(name)))
+        .collect();
+    if common.is_empty() {
+        return VARIOUS_ARTISTS.to_owned();
+    }
+    for artist in artists {
+        if common.is_empty() {
+            break;
         }
+        let keys: HashSet<String> = split_artists(artist.unwrap_or(""))
+            .into_iter()
+            .map(normalize_artist)
+            .collect();
+        common.retain(|(_, key)| keys.contains(key));
     }
     common
-        .and_then(|c| c.into_iter().next())
-        .unwrap_or_else(|| "Various Artists".to_owned())
+        .first()
+        .map(|(name, _)| (*name).to_owned())
+        .unwrap_or_else(|| VARIOUS_ARTISTS.to_owned())
 }
 
 pub(super) fn merge_split_albums(

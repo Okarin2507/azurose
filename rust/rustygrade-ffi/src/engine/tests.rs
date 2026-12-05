@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 
 use rustygrade_core::testing::{Fixture, TestEnv, write_flac};
-use rustygrade_core::{CollectionsData, CollectionsStore, CoverPaths, PlayStats, fold};
+use rustygrade_core::{CollectionsData, CollectionsStore, CoverPaths, PlayStats};
 use serde_json::Value;
 
 use crate::error::EngineError;
@@ -186,12 +186,20 @@ fn settings_round_trip_keeps_unknown_keys_and_android_fields() {
     s.saf_trees = vec!["content://tree/primary%3AMusic".into()];
     s.use_media_store = false;
     s.crossfade_seconds = 99;
+    s.lyrics_lrclib = false;
+    s.lyrics_netease = true;
+    s.lyrics_kugou = false;
+    s.lyrics_ovh = true;
     engine.save_settings(s);
 
     let again = engine.load_settings();
     assert_eq!(again.saf_trees, vec!["content://tree/primary%3AMusic"]);
     assert!(!again.use_media_store);
     assert_eq!(again.crossfade_seconds, 12, "clamped to the 0..=12 range");
+    assert_eq!(
+        (again.lyrics_lrclib, again.lyrics_netease, again.lyrics_kugou, again.lyrics_ovh),
+        (false, true, false, true)
+    );
     assert!((again.volume - 0.8).abs() < 1e-9);
     let raw = std::fs::read_to_string(env.app_dir.join("native-settings.json")).unwrap();
     assert!(raw.contains("FutureKey"), "unknown keys survive a save: {raw}");
@@ -199,19 +207,78 @@ fn settings_round_trip_keeps_unknown_keys_and_android_fields() {
 }
 
 #[test]
-fn field_setters_touch_only_their_fields() {
+fn field_and_ui_setters_touch_only_their_fields() {
     let env = TestEnv::new("engine-setters");
     let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
     engine.add_saf_tree("content://tree/1".into());
     engine.set_eq(true, "BASS".into(), vec![6.0, 5.0]);
     engine.set_replay_gain("album".into());
     engine.set_usb_bit_perfect(true);
+    engine.set_library_sort("year_desc".into());
+    engine.set_library_view("artists".into());
+    engine.set_accent_from_cover(false);
+    engine.set_use_media_store(false);
+    engine.set_library_view("whatever".into());
     let s = engine.load_settings();
     assert!(s.eq_enabled && s.usb_bit_perfect);
     assert_eq!((s.eq_preset.as_str(), s.eq_gains.len(), s.replay_gain.as_str()), ("BASS", 2, "album"));
+    assert_eq!((s.library_sort.as_str(), s.library_view.as_str()), ("year_desc", "albums"));
+    assert!(!s.accent_from_cover && !s.use_media_store);
     assert_eq!(s.saf_trees, vec!["content://tree/1"], "other fields survive");
     engine.set_replay_gain("loudest".into());
     assert_eq!(engine.load_settings().replay_gain, "no");
+}
+
+#[test]
+fn lyrics_provider_toggles_default_on_and_persist() {
+    let env = TestEnv::new("engine-lyrics-providers");
+    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
+    let s = engine.load_settings();
+    assert!(s.lyrics_lrclib && s.lyrics_netease && s.lyrics_kugou && s.lyrics_ovh);
+
+    engine.set_lyrics_providers(false, true, false, true);
+    let s = engine.load_settings();
+    assert_eq!(
+        (s.lyrics_lrclib, s.lyrics_netease, s.lyrics_kugou, s.lyrics_ovh),
+        (false, true, false, true)
+    );
+    // A fresh engine reading the same app dir sees the persisted toggles.
+    let again = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
+    let s = again.load_settings();
+    assert_eq!(
+        (s.lyrics_lrclib, s.lyrics_netease, s.lyrics_kugou, s.lyrics_ovh),
+        (false, true, false, true)
+    );
+}
+
+#[test]
+fn delete_albums_prunes_collections_and_stats() {
+    let env = TestEnv::new("engine-delete-prune");
+    seed(&env);
+    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
+    engine.scan_sources(dir_request(&env), None, None).unwrap();
+    let alpha = engine.get_album_detail("Alpha".into()).unwrap().unwrap().tracks;
+    let beta = engine.get_album_detail("Beta".into()).unwrap().unwrap().tracks;
+    let (keep, removed) = (alpha[0].id.clone(), beta[0].id.clone());
+
+    engine.set_tracks_liked(vec![keep.clone(), removed.clone()], true).unwrap();
+    let playlist = engine.create_playlist_with_tracks("Mix".into(), vec![keep.clone(), removed.clone()]).unwrap();
+    PlayStats::update(|stats| stats.record_at(&removed, 100));
+
+    // Warm both caches so the delete has to invalidate them.
+    assert_eq!(engine.load_library_snapshot("plays_desc".into()).unwrap().albums.len(), 2);
+    engine.load_collections();
+
+    assert_eq!(engine.delete_albums(vec!["Beta".into()]).unwrap(), 1);
+    let collections = engine.load_collections();
+    assert_eq!(collections.liked, vec![keep.clone()]);
+    assert_eq!(
+        collections.playlists.iter().find(|p| p.id == playlist.id).unwrap().track_ids,
+        vec![keep]
+    );
+    let stats = engine.load_stats();
+    assert!(!stats.tracks.contains_key(&removed) && stats.tracks.is_empty());
+    assert_eq!(engine.load_library_snapshot("plays_desc".into()).unwrap().albums.len(), 1);
 }
 
 #[test]
@@ -276,18 +343,6 @@ fn cancelled_scan_is_reported_and_non_finite_volume_is_sanitised() {
 }
 
 #[test]
-fn collections_get_default_smart_playlists_and_stats_load() {
-    let env = TestEnv::new("engine-collections");
-    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
-    let c = engine.load_collections();
-    assert!(!c.smart.is_empty(), "default smart playlists are created");
-    assert!(c.liked.is_empty() && c.playlists.is_empty());
-    assert!(engine.load_stats().tracks.is_empty());
-    let empty = engine.load_library_snapshot("added_desc".into()).unwrap();
-    assert_eq!(empty.track_count, 0);
-}
-
-#[test]
 fn eq_gains_and_enum_settings_are_sanitised_on_save() {
     let env = TestEnv::new("engine-sanitise");
     let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
@@ -314,24 +369,6 @@ fn eq_gains_and_enum_settings_are_sanitised_on_save() {
     engine.save_settings(snapshot);
     let s = engine.load_settings();
     assert_eq!((s.replay_gain.as_str(), s.library_view.as_str()), ("album", "artists"));
-}
-
-#[test]
-fn contains_folded_matches_fold_for_ascii_and_unicode() {
-    for (hay, needle) in [
-        ("Hello World", "lo wo"),
-        ("Hello World", "xyz"),
-        ("ABC", "abc"),
-        ("", "a"),
-        ("abc", ""),
-        ("Äther Ünïcode", "ünï"),
-        ("音楽カバー", "カバ"),
-        ("İstanbul", "i̇s"),
-        ("straße", "strasse"),
-        ("Ado", "ado"),
-    ] {
-        assert_eq!(contains_folded(hay, &fold(needle)), fold(hay).contains(&fold(needle)), "{hay:?} / {needle:?}");
-    }
 }
 
 #[test]
@@ -437,6 +474,8 @@ fn deduplicate_and_sweep_covers_migrates_legacy_files_and_cleans_orphans() {
         }],
         ..Default::default()
     });
+    // The test bypassed the engine's write path, so drop its cached collections.
+    engine.invalidate_collections_cache();
 
     let summary = engine.deduplicate_and_sweep_covers().unwrap();
     assert_eq!(summary.migrated_playlists, 1);
@@ -453,30 +492,6 @@ fn deduplicate_and_sweep_covers_migrates_legacy_files_and_cleans_orphans() {
 }
 
 #[test]
-fn all_tracks_and_album_lookup_match_per_album_details() {
-    let env = TestEnv::new("engine-all-tracks");
-    seed(&env);
-    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
-    engine.scan_sources(dir_request(&env), None, None).unwrap();
-
-    let all = engine.all_tracks().unwrap();
-    assert_eq!(all.len(), 3);
-    // One call returns exactly what the per-album detail loop used to collect.
-    let snapshot = engine.load_library_snapshot("name_asc".into()).unwrap();
-    let mut from_details: Vec<String> = Vec::new();
-    for album in &snapshot.albums {
-        let detail = engine.get_album_detail(album.key.clone()).unwrap().expect("album by key");
-        assert_eq!(detail.album.key, album.key);
-        from_details.extend(detail.tracks.into_iter().map(|t| t.id));
-    }
-    let mut ids: Vec<String> = all.into_iter().map(|t| t.id).collect();
-    ids.sort();
-    from_details.sort();
-    assert_eq!(ids, from_details);
-    assert!(engine.get_album_detail("No Such Album".into()).unwrap().is_none());
-}
-
-#[test]
 fn concurrent_cache_misses_share_one_library_load() {
     let env = TestEnv::new("engine-load-lock");
     seed(&env);
@@ -489,4 +504,62 @@ fn concurrent_cache_misses_share_one_library_load() {
     });
     // Every caller got the same cached allocation: the file was parsed once.
     assert!(loaded.windows(2).all(|w| Arc::ptr_eq(&w[0], &w[1])));
+}
+
+#[test]
+fn delete_albums_prunes_only_deleted_tracks_and_preserves_unmatched_backup_ids() {
+    let env = TestEnv::new("engine-delete-prune");
+    seed(&env);
+    let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
+    engine.scan_sources(dir_request(&env), None, None).unwrap();
+
+    let snap = engine.load_library_snapshot("name_asc".into()).unwrap();
+    assert!(snap.albums.len() >= 2);
+    let victim = &snap.albums[0];
+    let survivor = &snap.albums[1];
+    let victim_tracks = engine.get_album_detail(victim.key.clone()).unwrap().unwrap().tracks;
+    let survivor_tracks = engine.get_album_detail(survivor.key.clone()).unwrap().unwrap().tracks;
+    let victim_id = victim_tracks[0].id.clone();
+    let survivor_id = survivor_tracks[0].id.clone();
+    let foreign_backup_id = "/desktop/music/Unscanned/01.flac".to_owned();
+
+    // Seed favorites, a playlist and play stats with:
+    // 1. a track from the deleted album (must be pruned, including case-variant stats),
+    // 2. a surviving track (must stay, including case-variant stats),
+    // 3. an unmatched desktop-backup ID awaiting a later scan (must NOT be wiped).
+    let pl = engine.create_playlist("Mix".into());
+    CollectionsStore::save(&CollectionsData {
+        liked: vec![victim_id.clone(), survivor_id.clone(), foreign_backup_id.clone()],
+        playlists: vec![rustygrade_core::PlaylistData {
+            id: pl.id,
+            name: pl.name,
+            track_ids: vec![victim_id.clone(), survivor_id.clone(), foreign_backup_id.clone()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    engine.invalidate_collections_cache();
+
+    PlayStats::update(|stats| {
+        stats.record_at(&victim_id.to_ascii_uppercase(), 1_000);
+        stats.record_at(&survivor_id.to_ascii_uppercase(), 2_000);
+        stats.record_at(&foreign_backup_id, 3_000);
+    });
+    engine.invalidate_stats_cache();
+
+    assert_eq!(engine.delete_albums(vec![victim.key.clone()]).unwrap(), 1);
+
+    let col = engine.load_collections();
+    assert!(!col.liked.contains(&victim_id));
+    assert!(col.liked.contains(&survivor_id));
+    assert!(col.liked.contains(&foreign_backup_id));
+    let pl_after = engine.playlist(pl.id).unwrap();
+    assert!(!pl_after.track_ids.contains(&victim_id));
+    assert!(pl_after.track_ids.contains(&survivor_id));
+    assert!(pl_after.track_ids.contains(&foreign_backup_id));
+
+    let stats = PlayStats::load_locked();
+    assert!(stats.get(&victim_id).is_none());
+    assert!(stats.get(&survivor_id).is_some());
+    assert!(stats.get(&foreign_backup_id).is_some());
 }

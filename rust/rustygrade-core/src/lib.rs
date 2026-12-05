@@ -13,6 +13,7 @@ pub mod m3u;
 pub mod models;
 pub mod paths;
 pub mod playback;
+pub mod playlist_import;
 pub mod r128;
 pub mod scanner;
 pub mod session;
@@ -40,22 +41,24 @@ pub use covers::{
     CoverDedupResult, CoverPalette, ImageLimits, MIN_ACCENT_LUMINANCE, PlaylistCovers,
     PreparedCover, SavedCover, blurred_backdrop, collect_playlist_cover_paths,
     deduplicate_and_sweep_covers, delete_unreferenced_covers, delete_unreferenced_covers_with_extra,
-    extract_cover_palette, extract_cover_palette_from_rgb, migrate_playlist_covers,
-    prepare_cover_bytes, referenced_cover_paths, relative_luminance, save_cover_bytes,
-    write_prepared_cover,
+    extract_cover_palette, migrate_playlist_covers, prepare_cover_bytes, referenced_cover_paths,
+    save_cover_bytes, write_prepared_cover,
 };
 pub use fsutil::now_ms;
 pub use library::{AlbumDto, LibraryStore, TrackDto, TrackIndex, TrackLookup, build_track_index};
 pub use library_view::{
-    LibrarySort, contains_folded, ensure_default_smart_playlists, fold, group_artists, search_albums,
-    search_artists, sort_library,
+    LibrarySort, artist_key, contains_folded, ensure_default_smart_playlists, fold, group_artists,
+    search_albums, search_artists, sort_library,
 };
 pub use lyrics::{LyricLine, LyricsDoc, LyricsLoader};
 pub use m3u::{
     MAX_M3U_BYTES, M3uEntry, M3uError, M3uMatchResult, ParsedM3u, export_m3u8, match_m3u_playlist,
     parse_m3u, sanitize_export_filename,
 };
-pub use models::{Album, ArtistSummary, ReplayGain, Track};
+pub use models::{
+    Album, ArtistSummary, ReplayGain, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST, VARIOUS_ARTISTS,
+    split_artists,
+};
 pub use paths::CoverPaths;
 pub use playback::{CrossfadeMath, PlayTracker, PlaybackQueue, PlayerAdvance, RepeatMode};
 pub use scanner::{

@@ -75,6 +75,11 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
     val liveFraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val fraction = held ?: liveFraction
     val shownMs = if (held != null) (held!! * durationMs).toLong() else positionMs
+    // Formatting only changes once a second; position ticks keep repainting the bar, not re-laying text.
+    val shownSeconds = (shownMs / 1000).coerceAtLeast(0)
+    val durationSeconds = (durationMs / 1000).coerceAtLeast(0)
+    val shownLabel = remember(shownSeconds) { formatDuration(shownSeconds.toDouble()) }
+    val durationLabel = remember(durationSeconds) { formatDuration(durationSeconds.toDouble()) }
     val filledColor = rememberReadableAccentOn(Orbit.Void)
     val trackColor = Orbit.Text.withAlpha(Alpha.Tint)
     val dragKnobColor = Orbit.Text
@@ -188,8 +193,8 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatDuration(shownMs / 1000.0), color = if (held != null) filledColor else Orbit.TextDim, style = OrbitType.Numeric)
-            Text(formatDuration(durationMs / 1000.0), color = Orbit.TextDim, style = OrbitType.Numeric)
+            Text(shownLabel, color = if (held != null) filledColor else Orbit.TextDim, style = OrbitType.Numeric)
+            Text(durationLabel, color = Orbit.TextDim, style = OrbitType.Numeric)
         }
     }
 }

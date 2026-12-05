@@ -62,8 +62,8 @@ impl CoverPaths {
         Self::cover_dir().join(format!("c_{hash_hex}.{ext}"))
     }
 
-    pub fn is_blur_cache_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+    pub fn is_blur_cache_file(cover_dir: &Path, path: &Path) -> bool {
+        if path.parent() != Some(cover_dir) {
             return false;
         }
         path.file_name()
@@ -93,11 +93,11 @@ impl CoverPaths {
             })
     }
 
-    pub fn is_managed_cover_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+    pub fn is_managed_cover_file(cover_dir: &Path, path: &Path) -> bool {
+        if path.parent() != Some(cover_dir) {
             return false;
         }
-        if Self::is_blur_cache_file(path) {
+        if Self::is_blur_cache_file(cover_dir, path) {
             return false;
         }
         path.file_name()

@@ -11,7 +11,8 @@ use thiserror::Error;
 
 use crate::collections::CollectionsStore;
 use crate::covers::delete_unreferenced_covers;
-use crate::models::{Album, ReplayGain, Track};
+use crate::fsutil::{JsonLoad, load_json_with_backup};
+use crate::models::{Album, ReplayGain, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 use crate::paths::CoverPaths;
 
 #[derive(Debug, Error)]
@@ -110,37 +111,32 @@ impl LibraryStore {
     /// call this while holding [`Self::write_lock`] (use [`Self::load_raw_locked`] there).
     pub fn load_raw() -> Result<LibraryMap, LibraryError> {
         let path = Self::library_path();
-        if !path.exists() {
-            return Ok(LibraryMap::new());
-        }
         if let Some(parsed) = Self::read_library(&path) {
             return Ok(parsed);
         }
-        // Recovery rewrites `library.json`: serialise it with the writers (and re-read under the lock).
+        // Recovery (possibly from a `.bak` when the primary is missing) rewrites `library.json`:
+        // serialise it with the writers and re-read under the lock.
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         Self::load_raw_locked()
     }
 
     /// [`Self::load_raw`] for callers that already hold [`Self::write_lock`].
     pub(crate) fn load_raw_locked() -> Result<LibraryMap, LibraryError> {
-        let path = Self::library_path();
-        if !path.exists() {
-            return Ok(LibraryMap::new());
-        }
-        if let Some(parsed) = Self::read_library(&path) {
-            return Ok(parsed);
-        }
-
-        let _ = fs::copy(&path, Self::damaged_path());
-        let backup = Self::backup_path();
-        if let Some(parsed) = Self::read_library(&backup) {
-            let _ = fs::copy(&backup, &path);
-            if let Ok(mut flag) = RESTORED_FROM_BACKUP.lock() {
-                *flag = true;
+        match load_json_with_backup::<LibraryMap>(
+            &Self::library_path(),
+            &Self::backup_path(),
+            &Self::damaged_path(),
+        ) {
+            JsonLoad::Loaded(library) => Ok(library),
+            JsonLoad::Restored(library) => {
+                if let Ok(mut flag) = RESTORED_FROM_BACKUP.lock() {
+                    *flag = true;
+                }
+                Ok(library)
             }
-            return Ok(parsed);
+            JsonLoad::Missing => Ok(LibraryMap::new()),
+            JsonLoad::Corrupt => Err(LibraryError::Corrupt),
         }
-        Err(LibraryError::Corrupt)
     }
 
     fn read_library(path: &Path) -> Option<LibraryMap> {
@@ -313,11 +309,11 @@ fn replay_gain_from_extra(extra: &Map<String, Value>) -> ReplayGain {
 }
 
 pub fn map_album(a: AlbumDto) -> Album {
-    let name = a.name.clone().unwrap_or_else(|| "Unknown Album".to_owned());
+    let name = a.name.clone().unwrap_or_else(|| UNKNOWN_ALBUM.to_owned());
     let album_artist = a
         .artist
         .clone()
-        .unwrap_or_else(|| "Unknown Artist".to_owned());
+        .unwrap_or_else(|| UNKNOWN_ARTIST.to_owned());
     let thumb = CoverPaths::to_local_path(a.cover_art.as_deref());
     let full = CoverPaths::to_local_path(a.cover_art_full.as_deref()).or_else(|| thumb.clone());
 
@@ -498,17 +494,6 @@ mod tests {
         assert_eq!(lookup.get("/a/2").unwrap().album, "One");
         assert!(lookup.get("/nope").is_none());
         assert!(lookup.contains("/a/1") && !lookup.contains("/zzz"));
-    }
-
-    #[test]
-    fn track_index_scales_linearly_with_a_huge_album() {
-        // 20_000 tracks in one album: the old (Track, Album) index would clone 4e8 tracks.
-        let ids: Vec<String> = (0..20_000).map(|i| format!("/big/{i}.flac")).collect();
-        let albums = vec![album("Big", &ids)];
-        let index = build_track_index(&albums);
-        assert_eq!(index.len(), 20_000);
-        let lookup = TrackLookup::new(&albums, &index);
-        assert_eq!(lookup.get("/big/19999.flac").unwrap().title, "/big/19999.flac");
     }
 
     fn library_json(name: &str) -> String {

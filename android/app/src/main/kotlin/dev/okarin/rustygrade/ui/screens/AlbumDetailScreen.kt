@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,6 +31,7 @@ import dev.okarin.rustygrade.ui.theme.Space
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,7 @@ import dev.okarin.rustygrade.ui.components.CoverPickerSheet
 import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.IconTap
+import dev.okarin.rustygrade.ui.components.LocalLikedIds
 import dev.okarin.rustygrade.ui.components.PlaylistPicker
 import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SectionTitle
@@ -83,8 +86,8 @@ private fun albumRows(tracks: List<TrackInfo>): List<AlbumListRow> {
 fun AlbumDetailScreen(key: String) {
     val env = LocalEnv.current
     val context = LocalContext.current
-    val snapshot by env.library.library.collectAsStateWithLifecycle()
-    val load by produceState<DetailLoad<AlbumDetail>?>(null, key, snapshot) {
+    val revision by env.library.libraryRevision.collectAsStateWithLifecycle()
+    val load by produceState<DetailLoad<AlbumDetail>?>(null, key, revision) {
         value = DetailLoad(io { runCatching { env.engine.getAlbumDetail(key) }.getOrNull() })
     }
     val detail = load?.value
@@ -110,11 +113,20 @@ fun AlbumDetailScreen(key: String) {
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     val coverPath = album.fullPath ?: album.thumbPath
+    val heroGlow by produceState<Color?>(null, coverPath) {
+        value = env.library.detailPalette(coverPath)?.glow
+    }
+    val likedIds = LocalLikedIds.current
+    val allLiked by remember(trackIds, likedIds) {
+        derivedStateOf { trackIds.isNotEmpty() && trackIds.all { it in likedIds.value } }
+    }
     val meta = buildList {
         if (album.year > 0) add(album.year.toString())
         add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
         add(formatDuration(album.durationSecs))
     }.joinToString(" · ")
+    // Old libraries may still carry a single unsplit credit: keep it as the subtitle link.
+    val fallbackArtist = album.artist.takeIf { detail.artistLinks.isEmpty() && it.isNotBlank() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.L)) {
         item(key = "header", contentType = "header") {
@@ -122,11 +134,24 @@ fun AlbumDetailScreen(key: String) {
                 coverPath = coverPath,
                 title = album.name,
                 meta = meta,
-                subtitle = album.artist,
-                onSubtitle = { env.nav.push(Route.Artist(album.artist)) },
+                artistLinks = detail.artistLinks,
+                onArtistClick = { env.nav.push(Route.Artist(it)) },
+                subtitle = fallbackArtist,
+                onSubtitle = fallbackArtist?.let { name -> { env.nav.push(Route.Artist(name)) } },
                 quality = album.qualityLabel,
+                heroGlow = heroGlow,
+                tintFromDetail = true,
                 header = {
                     ScreenHeader("ALBUM", onBack = { env.nav.pop() }) {
+                        if (trackIds.isNotEmpty()) {
+                            IconTap(
+                                if (allLiked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                                if (allLiked) "Unlike album" else "Like album",
+                                if (allLiked) Orbit.Danger else Orbit.Text,
+                            ) {
+                                env.collections.setTracksLiked(trackIds, !allLiked)
+                            }
+                        }
                         IconTap(OrbitIcons.More, "Album actions", Orbit.Text, iconSize = Dimens.IconM) {
                             pickingPlaylist = false
                             albumMenu = true

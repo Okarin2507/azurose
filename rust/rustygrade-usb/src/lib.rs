@@ -64,16 +64,10 @@ pub struct UsbDeviceCapabilities {
     pub product_id: u16,
     pub uac_version: UacVersion,
     pub speed: UsbSpeed,
-    pub ac_interface: u8,
-    pub as_interface: u8,
-    /// Interfaces that must be claimed exclusively by Android `UsbDeviceConnection`.
-    pub required_interfaces: Vec<u8>,
     /// All hardware sample rates supported natively by this DAC (sorted, deduplicated).
     pub supported_rates: Vec<u32>,
     /// All PCM bit depths supported natively by this DAC (e.g. `[16, 24, 32]`).
     pub supported_bit_depths: Vec<u8>,
-    /// Maximum PCM channels supported on the chosen playback interface.
-    pub max_channels: u8,
     pub has_async_feedback: bool,
     pub hardware_volume: Option<HardwareVolumeState>,
     /// The DAC exposes native DSD (`RAW_DATA`) alternate settings.
@@ -209,15 +203,125 @@ struct ConfiguredStream {
     warmup: Duration,
 }
 
+/// Immutable facts about an opened USB DAC: parsed descriptors, probed clock routes, bus speed and
+/// the capabilities derived once at open time.
+///
+/// Cheap to share behind an `Arc` and free of locks: callers can query capabilities, sample rates
+/// and DSD support without taking the EP0 / hardware-volume mutex.
+#[derive(Debug)]
+pub struct UsbDeviceProfile {
+    parsed: ParsedUsbAudio,
+    probed_clocks: Vec<ProbedClockRoute>,
+    speed: UsbSpeed,
+    supported_rates: Vec<u32>,
+    supported_bit_depths: Vec<u8>,
+    has_async_feedback: bool,
+    native_dsd: bool,
+}
+
+impl UsbDeviceProfile {
+    fn from_probe(
+        parsed: ParsedUsbAudio,
+        probed_clocks: Vec<ProbedClockRoute>,
+        speed: UsbSpeed,
+        supported_rates: Vec<u32>,
+    ) -> Self {
+        let mut bit_depths: Vec<u8> = parsed
+            .alt_settings
+            .iter()
+            .filter(|a| a.is_pcm())
+            .map(|a| a.bit_resolution)
+            .collect();
+        bit_depths.sort_unstable();
+        bit_depths.dedup();
+        let has_async_feedback = parsed.alt_settings.iter().any(|a| a.feedback_endpoint.is_some());
+        let native_dsd = parsed.alt_settings.iter().any(StreamAltSetting::is_raw_dsd);
+        Self {
+            parsed,
+            probed_clocks,
+            speed,
+            supported_rates,
+            supported_bit_depths: bit_depths,
+            has_async_feedback,
+            native_dsd,
+        }
+    }
+
+    /// Static capabilities derived at open time. `hardware_volume` is `None` here because the
+    /// Feature Unit volume is mutable state owned by [`UsbDeviceControl`]: use
+    /// [`UsbDeviceControl::capabilities`] or [`UsbDeviceControl::hardware_volume`] for the live
+    /// value.
+    pub fn capabilities(&self) -> UsbDeviceCapabilities {
+        UsbDeviceCapabilities {
+            vendor_id: self.parsed.vendor_id,
+            product_id: self.parsed.product_id,
+            uac_version: self.parsed.uac_version,
+            speed: self.speed,
+            supported_rates: self.supported_rates.clone(),
+            supported_bit_depths: self.supported_bit_depths.clone(),
+            has_async_feedback: self.has_async_feedback,
+            hardware_volume: None,
+            native_dsd: self.native_dsd,
+        }
+    }
+
+    /// Negotiated USB bus speed.
+    pub fn speed(&self) -> UsbSpeed {
+        self.speed
+    }
+
+    /// USB Audio Class version of the DAC.
+    pub fn uac_version(&self) -> UacVersion {
+        self.parsed.uac_version
+    }
+
+    /// All hardware sample rates supported natively by this DAC (sorted, deduplicated).
+    pub fn supported_rates(&self) -> &[u32] {
+        &self.supported_rates
+    }
+
+    /// Whether `dsd_rate` / `channels` can be sent via `transport` (no data is touched).
+    pub fn supports_dsd(&self, dsd_rate: u32, channels: u8, transport: DsdTransport) -> bool {
+        select_dsd_alt_setting(&self.parsed.alt_settings, transport, self.speed, dsd_rate, channels, |a, r| {
+            self.alt_runs_rate(a, r)
+        })
+        .is_some()
+    }
+
+    /// Whether the DAC clock runs `rate` for `alt` (UAC2: any probed clock route; UAC1: the alt's
+    /// own rate list).
+    fn alt_runs_rate(&self, alt: &StreamAltSetting, rate: u32) -> bool {
+        match self.parsed.uac_version {
+            UacVersion::Uac2 => self.probed_clocks.iter().any(|c| c.supports(rate)),
+            UacVersion::Uac1 => alt.uac1_rates.as_ref().is_some_and(|r| r.supports(rate)),
+        }
+    }
+
+    /// Returns true if this DAC natively supports `sample_rate` with zero resampling.
+    pub fn supports_sample_rate(&self, sample_rate: u32) -> bool {
+        match self.parsed.uac_version {
+            UacVersion::Uac2 => {
+                if self.probed_clocks.is_empty() {
+                    return false;
+                }
+                self.probed_clocks.iter().any(|c| c.supports(sample_rate))
+            }
+            UacVersion::Uac1 => self
+                .parsed
+                .alt_settings
+                .iter()
+                .any(|a| a.is_pcm() && a.uac1_rates.as_ref().is_some_and(|r| r.supports(sample_rate))),
+        }
+    }
+}
+
 /// EP0 / descriptor half of a USB DAC session: probed capabilities, clock routing and the UAC
 /// Feature Unit hardware volume. Every method that issues a (potentially slow, 500–1000 ms)
 /// control transfer lives here, so callers can guard it with a lock separate from the PCM path.
 pub struct UsbDeviceControl {
     fd: RawFd,
-    parsed: ParsedUsbAudio,
-    speed: UsbSpeed,
-    probed_clocks: Vec<ProbedClockRoute>,
-    supported_rates: Vec<u32>,
+    /// Immutable descriptor / clock / capability snapshot, shareable without this lock.
+    profile: Arc<UsbDeviceProfile>,
     volume: Option<VolumeControlInfo>,
 }
 
@@ -243,112 +347,66 @@ impl UsbDeviceControl {
             .feature_unit
             .as_ref()
             .and_then(|fu| uac::probe_hardware_volume(fd, parsed.ac_interface, parsed.uac_version, fu));
+        let profile = Arc::new(UsbDeviceProfile::from_probe(parsed, probed_clocks, speed, supported_rates));
 
-        Ok(Self {
-            fd,
-            parsed,
-            speed,
-            probed_clocks,
-            supported_rates,
-            volume,
-        })
+        Ok(Self { fd, profile, volume })
+    }
+
+    /// Immutable descriptor / clock / capability snapshot. Clone the `Arc` and query
+    /// [`UsbDeviceProfile::supports_sample_rate`] / [`UsbDeviceProfile::supports_dsd`] /
+    /// [`UsbDeviceProfile::capabilities`] without taking the EP0 control lock.
+    pub fn profile(&self) -> Arc<UsbDeviceProfile> {
+        Arc::clone(&self.profile)
     }
 
     pub fn capabilities(&self) -> UsbDeviceCapabilities {
-        let mut bit_depths: Vec<u8> = self
-            .parsed
-            .alt_settings
-            .iter()
-            .filter(|a| a.is_pcm())
-            .map(|a| a.bit_resolution)
-            .collect();
-        bit_depths.sort_unstable();
-        bit_depths.dedup();
-
-        UsbDeviceCapabilities {
-            vendor_id: self.parsed.vendor_id,
-            product_id: self.parsed.product_id,
-            uac_version: self.parsed.uac_version,
-            speed: self.speed,
-            ac_interface: self.parsed.ac_interface,
-            as_interface: self.parsed.as_interface(),
-            required_interfaces: self.parsed.required_interfaces(),
-            supported_rates: self.supported_rates.clone(),
-            supported_bit_depths: bit_depths,
-            max_channels: self
-                .parsed
-                .alt_settings
-                .iter()
-                .map(|a| a.channels)
-                .max()
-                .unwrap_or(2),
-            has_async_feedback: self
-                .parsed
-                .alt_settings
-                .iter()
-                .any(|a| a.feedback_endpoint.is_some()),
-            hardware_volume: self.volume.map(HardwareVolumeState::from),
-            native_dsd: self.parsed.alt_settings.iter().any(StreamAltSetting::is_raw_dsd),
-        }
-    }
-
-    /// Whether the DAC clock runs `rate` for `alt` (UAC2: any probed clock route; UAC1: the alt's
-    /// own rate list).
-    fn alt_runs_rate(&self, alt: &StreamAltSetting, rate: u32) -> bool {
-        match self.parsed.uac_version {
-            UacVersion::Uac2 => self.probed_clocks.iter().any(|c| c.supports(rate)),
-            UacVersion::Uac1 => alt.uac1_rates.as_ref().is_some_and(|r| r.supports(rate)),
-        }
+        let mut capabilities = self.profile.capabilities();
+        capabilities.hardware_volume = self.volume.map(HardwareVolumeState::from);
+        capabilities
     }
 
     /// Whether `dsd_rate` / `channels` can be sent via `transport` (no data is touched).
     pub fn supports_dsd(&self, dsd_rate: u32, channels: u8, transport: DsdTransport) -> bool {
-        select_dsd_alt_setting(&self.parsed.alt_settings, transport, self.speed, dsd_rate, channels, |a, r| {
-            self.alt_runs_rate(a, r)
-        })
-        .is_some()
+        self.profile.supports_dsd(dsd_rate, channels, transport)
     }
 
     /// Mutes or unmutes the playback Feature Unit (verified by read-back). False when the DAC has
     /// no mute control or it did not take.
     pub fn set_mute(&self, muted: bool) -> bool {
-        match self.parsed.feature_unit.as_ref() {
-            Some(fu) if fu.has_mute() => {
-                uac::set_feature_mute_verified(self.fd, self.parsed.ac_interface, self.parsed.uac_version, fu, muted)
-            }
+        match self.profile.parsed.feature_unit.as_ref() {
+            Some(fu) if fu.has_mute() => uac::set_feature_mute_verified(
+                self.fd,
+                self.profile.parsed.ac_interface,
+                self.profile.parsed.uac_version,
+                fu,
+                muted,
+            ),
             _ => false,
         }
     }
 
     /// Single unverified mute write (for the transition mute, which runs on the audio path).
     fn set_mute_fast(&self, muted: bool) -> bool {
-        match self.parsed.feature_unit.as_ref() {
-            Some(fu) if fu.has_mute() => {
-                uac::set_feature_mute(self.fd, self.parsed.ac_interface, self.parsed.uac_version, fu, muted).is_ok()
-            }
+        match self.profile.parsed.feature_unit.as_ref() {
+            Some(fu) if fu.has_mute() => uac::set_feature_mute(
+                self.fd,
+                self.profile.parsed.ac_interface,
+                self.profile.parsed.uac_version,
+                fu,
+                muted,
+            )
+            .is_ok(),
             _ => false,
         }
     }
 
     fn has_mute(&self) -> bool {
-        self.parsed.feature_unit.as_ref().is_some_and(descriptors::FeatureUnit::has_mute)
+        self.profile.parsed.feature_unit.as_ref().is_some_and(descriptors::FeatureUnit::has_mute)
     }
 
     /// Returns true if this DAC natively supports `sample_rate` with zero resampling.
     pub fn supports_sample_rate(&self, sample_rate: u32) -> bool {
-        match self.parsed.uac_version {
-            UacVersion::Uac2 => {
-                if self.probed_clocks.is_empty() {
-                    return false;
-                }
-                self.probed_clocks.iter().any(|c| c.supports(sample_rate))
-            }
-            UacVersion::Uac1 => self
-                .parsed
-                .alt_settings
-                .iter()
-                .any(|a| a.is_pcm() && a.uac1_rates.as_ref().is_some_and(|r| r.supports(sample_rate))),
-        }
+        self.profile.supports_sample_rate(sample_rate)
     }
 
     /// Current hardware DAC volume state (if the DAC exposes a UAC Feature Unit).
@@ -388,7 +446,7 @@ impl UsbDeviceControl {
     /// Call this AFTER Kotlin calls `UsbDeviceConnection.releaseInterface(...)` and BEFORE
     /// `UsbDeviceConnection.close()`.
     pub fn reconnect_kernel_drivers(&self) {
-        for iface in self.parsed.required_interfaces() {
+        for iface in self.profile.parsed.required_interfaces() {
             usbfs::reconnect_kernel_driver(self.fd, iface);
         }
     }
@@ -396,7 +454,7 @@ impl UsbDeviceControl {
     /// Parks the AS interface in zero-bandwidth alt 0 and re-allows USB autosuspend. The stream
     /// thread must already be stopped.
     pub fn park(&self) {
-        let _ = usbfs::set_interface(self.fd, self.parsed.as_interface(), 0);
+        let _ = usbfs::set_interface(self.fd, self.profile.parsed.as_interface(), 0);
         usbfs::allow_suspend(self.fd);
     }
 }
@@ -429,10 +487,6 @@ impl StreamTelemetry {
     pub fn buffer_duration_us(&self) -> u64 {
         let frames = (self.shared.ring.capacity() / self.frame_bytes.max(1)) as u64;
         (frames.saturating_mul(1_000_000)) / u64::from(self.sample_rate.max(1))
-    }
-
-    pub fn underrun_count(&self) -> u64 {
-        self.shared.ring.underruns()
     }
 
     pub fn is_disconnected(&self) -> bool {
@@ -535,7 +589,7 @@ impl UsbStreamControl {
     pub fn new(control: &UsbDeviceControl) -> Self {
         Self {
             fd: control.fd,
-            speed: control.speed,
+            speed: control.profile.speed,
             stream: None,
             depth_limit: Arc::new(AtomicUsize::new(0)),
             warmup: WarmupConfig::default(),
@@ -603,7 +657,7 @@ impl UsbStreamControl {
         if !control.supports_sample_rate(sample_rate) {
             return Err(UsbAudioError::UnsupportedSampleRate {
                 requested: sample_rate,
-                supported: control.supported_rates.clone(),
+                supported: control.profile.supported_rates.clone(),
             });
         }
         let wanted_bits = if source_bits > 0 {
@@ -612,9 +666,9 @@ impl UsbStreamControl {
             in_format.default_bits()
         };
         let alt = select_alt_setting(
-            &control.parsed.alt_settings,
-            control.parsed.uac_version,
-            control.speed,
+            &control.profile.parsed.alt_settings,
+            control.profile.parsed.uac_version,
+            control.profile.speed,
             sample_rate,
             in_channels,
             wanted_bits,
@@ -634,12 +688,12 @@ impl UsbStreamControl {
         transport: DsdTransport,
     ) -> Result<ActiveStreamInfo, UsbAudioError> {
         let (alt, wire_rate) = select_dsd_alt_setting(
-            &control.parsed.alt_settings,
+            &control.profile.parsed.alt_settings,
             transport,
-            control.speed,
+            control.profile.speed,
             dsd_rate,
             channels,
-            |a, r| control.alt_runs_rate(a, r),
+            |a, r| control.profile.alt_runs_rate(a, r),
         )
         .map(|(a, r)| (a.clone(), r))
         .ok_or(UsbAudioError::UnsupportedDsd { dsd_rate, transport })?;
@@ -665,7 +719,7 @@ impl UsbStreamControl {
             // SeqCst and in this order: the iso thread's `publish_drained` relies on it.
             existing.shared.eos.store(false, Ordering::SeqCst);
             existing.shared.drained.store(false, Ordering::SeqCst);
-            return Ok(active_info_of(&alt, control.parsed.uac_version, wire_rate, input));
+            return Ok(active_info_of(&alt, control.profile.parsed.uac_version, wire_rate, input));
         }
 
         // Clock and altsetting changes click on many DACs: mute the Feature Unit (when it has a
@@ -687,8 +741,8 @@ impl UsbStreamControl {
 
         let confirmed_rate = match uac::configure_hardware_stream(
             control.fd,
-            &control.parsed,
-            &control.probed_clocks,
+            &control.profile.parsed,
+            &control.profile.probed_clocks,
             &alt,
             wire_rate,
         ) {
@@ -703,6 +757,9 @@ impl UsbStreamControl {
         // ~350 ms ring buffer (rounded to power of two) — resilient against Android screen-off jitter.
         let target_ring_bytes = (usize::try_from(confirmed_rate).unwrap_or(48_000) * frame_bytes * 350) / 1000;
         let shared = Arc::new(StreamShared::new(target_ring_bytes.max(32_768)));
+        // Pre-reserve the packing scratch so the first non-passthrough write never reallocates on
+        // the audio path (capped to that capacity when slicing, see `write_pcm`).
+        let (_, max_urb_bytes) = stream::out_urb_geometry(self.speed, &alt.out_endpoint, frame_bytes);
 
         self.stream = Some(ConfiguredStream {
             wire: input.wire_kind(&alt),
@@ -713,11 +770,11 @@ impl UsbStreamControl {
             frame_bytes,
             shared,
             thread: None,
-            pack_scratch: Vec::with_capacity(16_384),
+            pack_scratch: Vec::with_capacity(max_urb_bytes.max(128 * 1024)),
             warmup,
         });
 
-        Ok(active_info_of(&alt, control.parsed.uac_version, confirmed_rate, input))
+        Ok(active_info_of(&alt, control.profile.parsed.uac_version, confirmed_rate, input))
     }
 
     fn stream_params(&self, s: &ConfiguredStream, warmup: Duration) -> IsoStreamParams {
@@ -752,6 +809,12 @@ impl UsbStreamControl {
             return Err(UsbAudioError::Disconnected);
         }
         if let Some(thread) = s.thread.as_ref() {
+            // A thread that exited while still configured means a panic or a fatal USB error:
+            // report a disconnect instead of resuming a corpse that can never queue audio.
+            if thread.is_finished() {
+                s.shared.disconnected.store(true, Ordering::Release);
+                return Err(UsbAudioError::Disconnected);
+            }
             // Paused (draining or in standby) thread: feed the bus again, seamlessly.
             thread.resume();
             return Ok(None);
@@ -766,11 +829,6 @@ impl UsbStreamControl {
         });
         s.warmup = Duration::ZERO;
         Ok(unmute)
-    }
-
-    /// True while the DAC is muted for a stream transition.
-    pub fn dac_muted(&self) -> bool {
-        self.dac_muted
     }
 
     /// Pauses without blocking: the thread stops taking audio from the ring, lets the queued URBs
@@ -822,6 +880,12 @@ impl UsbStreamControl {
         if s.shared.disconnected.load(Ordering::Acquire) {
             return Err(UsbAudioError::Disconnected);
         }
+        if s.thread.as_ref().is_some_and(IsoStreamThread::is_finished) {
+            // The iso thread is gone (panic or fatal USB error) while the stream is still
+            // configured: without this, the ring fills up and `write_pcm` would return 0 forever.
+            s.shared.disconnected.store(true, Ordering::Release);
+            return Err(UsbAudioError::Disconnected);
+        }
         let in_unit = s.input.bytes_per_wire_frame(s.in_channels, &s.alt);
         if in_unit == 0 || pcm.len() < in_unit {
             return Ok(0);
@@ -832,8 +896,8 @@ impl UsbStreamControl {
             return Ok(0);
         }
         // Only whole wire frames are ever consumed; a trailing partial one stays with the caller.
-        let take_frames = (pcm.len() / in_unit).min(max_frames);
-        let take_in_bytes = take_frames * in_unit;
+        let mut take_frames = (pcm.len() / in_unit).min(max_frames);
+        let mut take_in_bytes = take_frames * in_unit;
 
         let channels_match = s.in_channels == s.alt.channels;
         let passthrough = channels_match
@@ -849,6 +913,16 @@ impl UsbStreamControl {
             // (the single producer already checked that `take_frames` fit).
             let written = s.shared.ring.write(&pcm[..take_in_bytes]);
             return Ok((written / in_unit) * in_unit);
+        }
+
+        // Never grow the pre-reserved scratch on the audio path: pack at most what already fits.
+        let scratch_frames = s.pack_scratch.capacity() / s.frame_bytes.max(1);
+        if take_frames > scratch_frames {
+            take_frames = scratch_frames;
+            if take_frames == 0 {
+                return Ok(0);
+            }
+            take_in_bytes = take_frames * in_unit;
         }
 
         s.pack_scratch.clear();
@@ -902,182 +976,20 @@ impl UsbStreamControl {
     }
 }
 
-/// Live session owning one opened USB DAC file descriptor (the caller keeps `UsbDeviceConnection`
-/// alive for the entire lifetime of this struct and closes it only after `close()` / `Drop`).
-///
-/// Single-owner convenience composite of [`UsbDeviceControl`] + [`UsbStreamControl`]; callers that
-/// need the PCM path to stay unblocked by EP0 transfers hold the two halves behind separate locks.
-pub struct UsbAudioSession {
-    control: UsbDeviceControl,
-    stream: UsbStreamControl,
-    closed: bool,
+/// Parses raw USB descriptors without touching a file descriptor and returns the interface numbers
+/// (AudioControl + AudioStreaming OUT) that Android must claim exclusively before opening the DAC.
+pub fn inspect_interfaces(raw_descriptors: &[u8]) -> Result<Vec<u8>, UsbAudioError> {
+    inspect_interfaces_with_config(raw_descriptors, None)
 }
 
-impl UsbAudioSession {
-    /// Parses the DAC's descriptors without touching `fd` (used by Android to learn which
-    /// interfaces to `claimInterface(iface, true)` before calling [`Self::open`]).
-    pub fn inspect_interfaces(raw_descriptors: &[u8], preferred_config: Option<u8>) -> Result<Vec<u8>, UsbAudioError> {
-        let parsed = parse_raw_descriptors(raw_descriptors, preferred_config)?;
-        Ok(parsed.required_interfaces())
-    }
-
-    /// Opens a bit-perfect USB audio session on an already-claimed `usbdevfs` file descriptor.
-    pub fn open(
-        fd: RawFd,
-        raw_descriptors: &[u8],
-        preferred_config: Option<u8>,
-    ) -> Result<Self, UsbAudioError> {
-        let control = UsbDeviceControl::open(fd, raw_descriptors, preferred_config)?;
-        let stream = UsbStreamControl::new(&control);
-        Ok(Self {
-            control,
-            stream,
-            closed: false,
-        })
-    }
-
-    pub fn capabilities(&self) -> UsbDeviceCapabilities {
-        self.control.capabilities()
-    }
-
-    /// Returns true if this DAC natively supports `sample_rate` with zero resampling.
-    pub fn supports_sample_rate(&self, sample_rate: u32) -> bool {
-        self.control.supports_sample_rate(sample_rate)
-    }
-
-    /// See [`UsbStreamControl::configure`].
-    pub fn configure(
-        &mut self,
-        sample_rate: u32,
-        in_channels: u8,
-        in_format: InputPcmFormat,
-        source_bits: u8,
-    ) -> Result<ActiveStreamInfo, UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        self.stream
-            .configure(&self.control, sample_rate, in_channels, in_format, source_bits)
-    }
-
-    /// See [`UsbStreamControl::configure_dsd`].
-    pub fn configure_dsd(
-        &mut self,
-        dsd_rate: u32,
-        channels: u8,
-        transport: DsdTransport,
-    ) -> Result<ActiveStreamInfo, UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        self.stream.configure_dsd(&self.control, dsd_rate, channels, transport)
-    }
-
-    /// Starts (or resumes) the real-time isochronous streaming thread. A DAC muted for the
-    /// transition is unmuted here after the returned wait (this convenience type has no worker).
-    pub fn start(&mut self) -> Result<(), UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        if let Some(unmute) = self.stream.start()? {
-            std::thread::sleep(unmute.after);
-            self.stream.unmute_if_needed(&self.control, Some(unmute.stream_id));
-        }
-        Ok(())
-    }
-
-    /// See [`UsbStreamControl::pause`]: non-blocking, the queued URBs play out first.
-    pub fn pause(&mut self) {
-        self.stream.pause();
-    }
-
-    /// Flushes all buffered audio and resets the frame clock (called on seek / track reload).
-    pub fn flush(&mut self) {
-        self.stream.flush();
-    }
-
-    /// See [`UsbStreamControl::write_pcm`].
-    pub fn write_pcm(&mut self, pcm: &[u8]) -> Result<usize, UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        self.stream.write_pcm(pcm)
-    }
-
-    /// Signals end-of-stream so the streaming thread drains all queued PCM cleanly.
-    pub fn mark_end_of_stream(&mut self) {
-        self.stream.mark_end_of_stream();
-    }
-
-    pub fn is_drained(&self) -> bool {
-        self.stream.telemetry().is_none_or(|t| t.is_drained())
-    }
-
-    pub fn has_pending_data(&self) -> bool {
-        self.stream.telemetry().is_some_and(|t| t.has_pending_data())
-    }
-
-    /// Exact playback position in microseconds driven by the USB DAC's completed URB frame counter.
-    pub fn played_position_us(&self) -> u64 {
-        self.stream.telemetry().map_or(0, |t| t.played_position_us())
-    }
-
-    /// Configured ring buffer duration in microseconds (reported to ExoPlayer).
-    pub fn buffer_duration_us(&self) -> u64 {
-        self.stream.telemetry().map_or(0, |t| t.buffer_duration_us())
-    }
-
-    pub fn underrun_count(&self) -> u64 {
-        self.stream.telemetry().map_or(0, |t| t.underrun_count())
-    }
-
-    pub fn is_disconnected(&self) -> bool {
-        self.closed || self.stream.telemetry().is_some_and(|t| t.is_disconnected())
-    }
-
-    /// Current hardware DAC volume state (if the DAC exposes a UAC Feature Unit).
-    pub fn hardware_volume(&self) -> Option<HardwareVolumeState> {
-        self.control.hardware_volume()
-    }
-
-    /// See [`UsbDeviceControl::set_hardware_volume`].
-    pub fn set_hardware_volume(&mut self, normalized: f32) -> Result<Option<HardwareVolumeState>, UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        self.control.set_hardware_volume(normalized)
-    }
-
-    /// See [`UsbDeviceControl::set_replay_gain_db`].
-    pub fn set_replay_gain_db(&mut self, gain_db: f32) -> Result<Option<HardwareVolumeState>, UsbAudioError> {
-        if self.closed {
-            return Err(UsbAudioError::Disconnected);
-        }
-        self.control.set_replay_gain_db(gain_db)
-    }
-
-    /// Stops streaming, parks AS altsetting 0, re-allows USB autosuspend, and marks the session closed.
-    /// Does NOT close `fd` (Android's `UsbDeviceConnection` owns the fd).
-    pub fn close(&mut self) {
-        if self.closed {
-            return;
-        }
-        self.stream.stop();
-        self.stream.unmute_if_needed(&self.control, None);
-        self.control.park();
-        self.closed = true;
-    }
-
-    /// Asks the Linux kernel to re-attach `snd-usb-audio` to the AC & AS interfaces.
-    pub fn reconnect_kernel_drivers(&self) {
-        self.control.reconnect_kernel_drivers();
-    }
-}
-
-impl Drop for UsbAudioSession {
-    fn drop(&mut self) {
-        self.close();
-    }
+/// [`inspect_interfaces`] with an explicit preferred USB configuration value (when the device
+/// exposes more than one configuration and the caller has already picked one).
+pub fn inspect_interfaces_with_config(
+    raw_descriptors: &[u8],
+    preferred_config: Option<u8>,
+) -> Result<Vec<u8>, UsbAudioError> {
+    let parsed = parse_raw_descriptors(raw_descriptors, preferred_config)?;
+    Ok(parsed.required_interfaces())
 }
 
 fn active_info_of(alt: &StreamAltSetting, uac_version: UacVersion, sample_rate: u32, input: StreamInput) -> ActiveStreamInfo {
@@ -1158,7 +1070,7 @@ mod tests {
                 frame_bytes,
                 shared: Arc::new(StreamShared::new(4096)),
                 thread: None,
-                pack_scratch: Vec::new(),
+                pack_scratch: Vec::with_capacity(128 * 1024),
                 warmup: Duration::ZERO,
             }),
         }
@@ -1169,9 +1081,9 @@ mod tests {
     }
 
     fn drain(s: &UsbStreamControl) -> Vec<u8> {
-        let shared = &s.stream.as_ref().unwrap().shared;
-        let mut out = vec![0u8; shared.ring.available_read()];
-        shared.ring.read_or_silence(&mut out, false);
+        let ring = &s.stream.as_ref().unwrap().shared.ring;
+        let mut out = vec![0u8; ring.available_read()];
+        ring.read_available(&mut out);
         out
     }
 
@@ -1290,11 +1202,10 @@ mod tests {
     }
 
     #[test]
-    fn warmup_config_scales_dsd() {
-        let w = WarmupConfig::from_pcm_ms(150);
-        assert_eq!((w.pcm, w.dsd), (Duration::from_millis(150), Duration::from_millis(400)));
-        let w = WarmupConfig::from_pcm_ms(500);
-        assert_eq!(w.dsd, Duration::from_millis(1000));
-        assert_eq!(WarmupConfig::from_pcm_ms(0).dsd, Duration::ZERO);
+    fn inspect_interfaces_returns_the_ac_and_as_out_interfaces() {
+        let raw = descriptors::tests::sample_uac2_dac_descriptors();
+        assert_eq!(inspect_interfaces(&raw).unwrap(), vec![0, 1]);
+        assert_eq!(inspect_interfaces_with_config(&raw, Some(1)).unwrap(), vec![0, 1]);
+        assert!(inspect_interfaces(&raw[..8]).is_err(), "truncated descriptors fail cleanly");
     }
 }

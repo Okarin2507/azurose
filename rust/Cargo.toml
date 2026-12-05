@@ -36,3 +36,6 @@ panic = "unwind"
 
 [profile.release.package.rustygrade-usb]
 opt-level = 3
+
+[profile.release.package.rustygrade-core]
+opt-level = 3

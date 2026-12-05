@@ -6,8 +6,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okarin.rustygrade.BackupUi
 import dev.okarin.rustygrade.FetchUi
 import dev.okarin.rustygrade.ScanUi
 import dev.okarin.rustygrade.ui.AudioOutputSettings
@@ -69,9 +64,6 @@ import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.UiThemes
 import dev.okarin.rustygrade.ui.theme.hud
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
 import uniffi.rustygrade_ffi.coreVersion
 
@@ -81,7 +73,6 @@ fun SettingsScreen() {
     val env = LocalEnv.current
     val context = LocalContext.current
     val settings by env.library.settings.collectAsStateWithLifecycle()
-    val library by env.library.library.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val appVersion = remember { appVersionName(context) }
 
@@ -138,12 +129,6 @@ fun SettingsScreen() {
                         { env.library.setScanOnStartup(it) },
                         caption = "Scan library on launch.",
                     )
-                    ToggleRow(
-                        "AUTO-SCAN REPLAYGAIN",
-                        s.autoReplayGain,
-                        { env.library.setAutoReplayGain(it) },
-                        caption = "Auto-scan EBU R128 on new tracks.",
-                    )
                     if (s.safTrees.isEmpty()) {
                         Caption(hud("NO FOLDERS ADDED"))
                     } else {
@@ -165,13 +150,6 @@ fun SettingsScreen() {
                         OrbitButton("RESCAN", onClick = { env.scan() }, modifier = Modifier.weight(1f), primary = true)
                     }
                 }
-                OrbitButton(
-                    "RESYNC COVERS",
-                    onClick = { env.library.resyncCovers() },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = OrbitIcons.Refresh,
-                    enabled = !running,
-                )
                 ScanStatus(scan)
             }
 
@@ -234,11 +212,13 @@ fun SettingsScreen() {
                 AudioOutputSettings(onOpenEqualizer = { env.nav.settingsSection = 1 })
             }
 
-            FetchAnalyzePanel()
+            ReplayGainPanel()
+
+            ArtworkSourcesPanel()
+
+            LyricsProvidersPanel()
 
             ArtistPicturesPanel()
-
-            BackupSyncPanel()
 
             SettingsPanel("SYSTEM") {
                 Row(
@@ -281,49 +261,28 @@ fun SettingsScreen() {
     }
 }
 
-/** Batch online lyrics/cover lookup and in-process EBU R128 ReplayGain scanner. */
+/** EBU R128 ReplayGain: the auto-analyze toggle and the manual scans live together. */
 @Composable
-private fun FetchAnalyzePanel() {
+private fun ReplayGainPanel() {
     val env = LocalEnv.current
-    val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
-    val scan by env.library.scan.collectAsStateWithLifecycle()
-    val library by env.library.library.collectAsStateWithLifecycle()
     val settings by env.library.settings.collectAsStateWithLifecycle()
-    val running = fetchUi is FetchUi.Running
-    val canStart = !running && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
+    val scan by env.library.scan.collectAsStateWithLifecycle()
+    val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
+    val library by env.library.library.collectAsStateWithLifecycle()
+    val runningFetch = fetchUi as? FetchUi.Running
+    val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
+    val s = settings
 
-    SettingsPanel("FETCH_&_ANALYZE") {
-        Caption("Fetch missing lyrics/covers or scan EBU R128 ReplayGain.")
-        settings?.let { s ->
-            SettingLabel("ARTWORK SOURCES")
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-                OrbitChip("ITUNES", s.artworkItunes, {
-                    env.library.setArtworkSources(!s.artworkItunes, s.artworkDeezer, s.artworkMusicbrainz)
-                })
-                OrbitChip("DEEZER", s.artworkDeezer, {
-                    env.library.setArtworkSources(s.artworkItunes, !s.artworkDeezer, s.artworkMusicbrainz)
-                })
-                OrbitChip("MUSICBRAINZ", s.artworkMusicbrainz, {
-                    env.library.setArtworkSources(s.artworkItunes, s.artworkDeezer, !s.artworkMusicbrainz)
-                })
-            }
+    SettingsPanel("REPLAYGAIN") {
+        Caption("EBU R128 loudness for consistent album and track levels.")
+        if (s != null) {
+            ToggleRow(
+                "AUTO-SCAN REPLAYGAIN",
+                s.autoReplayGain,
+                { env.library.setAutoReplayGain(it) },
+                caption = "Analyze newly added tracks in the background.",
+            )
             Divider()
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "FETCH LYRICS",
-                onClick = { env.library.fetchMissingLyrics() },
-                modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Download,
-                enabled = canStart,
-            )
-            OrbitButton(
-                "FETCH COVERS",
-                onClick = { env.library.fetchMissingCovers() },
-                modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Image,
-                enabled = canStart,
-            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
             OrbitButton(
@@ -334,7 +293,7 @@ private fun FetchAnalyzePanel() {
                 primary = true,
                 enabled = canStart,
             )
-            if (running) {
+            if (runningFetch?.kind == "REPLAYGAIN") {
                 OrbitButton(
                     "CANCEL",
                     onClick = { env.library.cancelFetch() },
@@ -351,26 +310,150 @@ private fun FetchAnalyzePanel() {
                 )
             }
         }
-        val sep = if (Orbit.IsMaterial) " · " else " // "
-        when (val f = fetchUi) {
-            FetchUi.Idle -> Unit
-            is FetchUi.Running -> {
-                val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
-                val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
-                val head = hud("${f.kind} // $progress$extra")
-                val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
-                Caption("$head$detail", color = Orbit.Gold)
+        FetchStatusLine("REPLAYGAIN")
+    }
+}
+
+/** Cover providers and the batch cover fetch / resync actions. */
+@Composable
+private fun ArtworkSourcesPanel() {
+    val env = LocalEnv.current
+    val settings by env.library.settings.collectAsStateWithLifecycle()
+    val scan by env.library.scan.collectAsStateWithLifecycle()
+    val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
+    val library by env.library.library.collectAsStateWithLifecycle()
+    val runningFetch = fetchUi as? FetchUi.Running
+    val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
+
+    SettingsPanel("ONLINE ARTWORK") {
+        Caption("Services asked in order for missing covers.")
+        settings?.let { s ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
+                OrbitChip("ITUNES", s.artworkItunes, {
+                    env.library.setArtworkSources(!s.artworkItunes, s.artworkDeezer, s.artworkMusicbrainz)
+                })
+                OrbitChip("DEEZER", s.artworkDeezer, {
+                    env.library.setArtworkSources(s.artworkItunes, !s.artworkDeezer, s.artworkMusicbrainz)
+                })
+                OrbitChip("MUSICBRAINZ", s.artworkMusicbrainz, {
+                    env.library.setArtworkSources(s.artworkItunes, s.artworkDeezer, !s.artworkMusicbrainz)
+                })
             }
-            is FetchUi.Done -> Caption("${hud("DONE")}$sep${f.message.text}", color = Orbit.Teal)
-            is FetchUi.Failed -> Caption("${hud("FAILED")}$sep${f.message.text}", color = Orbit.Danger)
+            Divider()
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+            OrbitButton(
+                "FETCH COVERS",
+                onClick = { env.library.fetchMissingCovers() },
+                modifier = Modifier.weight(1f),
+                icon = OrbitIcons.Image,
+                enabled = canStart,
+            )
+            OrbitButton(
+                "RESYNC COVERS",
+                onClick = { env.library.resyncCovers() },
+                modifier = Modifier.weight(1f),
+                icon = OrbitIcons.Refresh,
+                enabled = canStart,
+            )
+        }
+        FetchStatusLine("COVERS")
+    }
+}
+
+/** Persisted online lyrics provider toggles; FETCH LYRICS sits right beside them. */
+@Composable
+private fun LyricsProvidersPanel() {
+    val env = LocalEnv.current
+    val settings by env.library.settings.collectAsStateWithLifecycle()
+    val scan by env.library.scan.collectAsStateWithLifecycle()
+    val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
+    val library by env.library.library.collectAsStateWithLifecycle()
+    val runningFetch = fetchUi as? FetchUi.Running
+    val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
+    val s = settings ?: return
+
+    SettingsPanel("LYRICS_PROVIDERS") {
+        Caption("Online providers searched for missing lyrics. Disabled providers are never queried.")
+        ToggleRow(
+            "LRCLIB",
+            s.lyricsLrclib,
+            { env.library.setLyricsProviders(!s.lyricsLrclib, s.lyricsNetease, s.lyricsKugou, s.lyricsOvh) },
+            caption = "Synced LRC, no key required.",
+        )
+        ToggleRow(
+            "NETEASE",
+            s.lyricsNetease,
+            { env.library.setLyricsProviders(s.lyricsLrclib, !s.lyricsNetease, s.lyricsKugou, s.lyricsOvh) },
+            caption = "Strong CJK catalogue.",
+        )
+        ToggleRow(
+            "KUGOU",
+            s.lyricsKugou,
+            { env.library.setLyricsProviders(s.lyricsLrclib, s.lyricsNetease, !s.lyricsKugou, s.lyricsOvh) },
+            caption = "Chinese catalogue and synced lyrics.",
+        )
+        ToggleRow(
+            "LYRICS.OVH",
+            s.lyricsOvh,
+            { env.library.setLyricsProviders(s.lyricsLrclib, s.lyricsNetease, s.lyricsKugou, !s.lyricsOvh) },
+            caption = "Plain fallback.",
+        )
+        if (!(s.lyricsLrclib || s.lyricsNetease || s.lyricsKugou || s.lyricsOvh)) {
+            Caption("All providers are off: online lyrics are unavailable.", color = Orbit.Gold)
+        }
+        Divider()
+        OrbitButton(
+            "FETCH LYRICS",
+            onClick = { env.library.fetchMissingLyrics() },
+            modifier = Modifier.fillMaxWidth(),
+            icon = OrbitIcons.Download,
+            primary = true,
+            enabled = canStart,
+        )
+        FetchStatusLine("LYRICS")
+    }
+}
+
+/** One line of fetch progress / result, shown only in the panel that owns that kind. */
+@Composable
+private fun FetchStatusLine(kind: String) {
+    val env = LocalEnv.current
+    val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
+    val sep = if (Orbit.IsMaterial) " · " else " // "
+    when (val f = fetchUi) {
+        FetchUi.Idle -> Unit
+        is FetchUi.Running -> {
+            if (f.kind != kind) return
+            val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
+            val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
+            val head = hud("${f.kind} // $progress$extra")
+            val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
+            Caption("$head$detail", color = Orbit.Gold)
+        }
+        is FetchUi.Done -> {
+            if (messageKind(f.message.text) != kind) return
+            Caption("${hud("DONE")}$sep${f.message.text}", color = Orbit.Teal)
+        }
+        is FetchUi.Failed -> {
+            if (messageKind(f.message.text) != kind) return
+            Caption("${hud("FAILED")}$sep${f.message.text}", color = Orbit.Danger)
         }
     }
 }
 
+/** Best-effort kind of a finished fetch, so its result lands in the matching settings panel. */
+private fun messageKind(message: String): String = when {
+    message.contains("LYRIC", ignoreCase = true) -> "LYRICS"
+    message.contains("COVER", ignoreCase = true) -> "COVERS"
+    message.contains("REPLAYGAIN", ignoreCase = true) || message.contains("R128", ignoreCase = true) -> "REPLAYGAIN"
+    else -> ""
+}
+
 /**
- * Multi-source artist picture settings (mirrors Linux `540520e` `ARTIST_PICTURES`):
- * toggles for Deezer, NetEase, TheAudioDB, fanart.tv and Discogs, plus debounced API key / token
- * inputs with a Show/Hide toggle. Turning a source on or entering a new key re-queries misses.
+ * Multi-source artist picture settings (mirrors Linux `de8daec` `ARTIST_PICTURES`): the lookup chain
+ * is **NetEase → TheAudioDB → fanart.tv → Discogs → Deezer**, in that order, with debounced API key
+ * / token inputs, a refresh action, and misses re-queried when sources widen.
  */
 @Composable
 private fun ArtistPicturesPanel() {
@@ -380,6 +463,7 @@ private fun ArtistPicturesPanel() {
     val sources = env.library.currentArtistSources(s)
 
     var showKeys by rememberSaveable { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var audiodbKey by remember(s.theaudiodbKey) { mutableStateOf(s.theaudiodbKey) }
     var fanartKey by remember(s.fanartKey) { mutableStateOf(s.fanartKey) }
     var discogsToken by remember(s.discogsToken) { mutableStateOf(s.discogsToken) }
@@ -412,6 +496,14 @@ private fun ArtistPicturesPanel() {
         )
     }
 
+    // The refresh feedback is a short acknowledgement; the work itself runs in the background.
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            delay(2_500)
+            refreshing = false
+        }
+    }
+
     // Debounce key edits (400 ms) so typing does not rewrite settings or clear misses per keystroke.
     LaunchedEffect(audiodbKey, fanartKey, discogsToken) {
         val cur = latestSettings
@@ -438,16 +530,10 @@ private fun ArtistPicturesPanel() {
     SettingsPanel("ARTIST_PICTURES") {
         Caption("Services asked in order for artist portraits. Adding a source or key re-checks missed artists.")
         ToggleRow(
-            "DEEZER",
-            s.artistDeezer,
-            { saveNow(deezer = it) },
-            caption = "Fast, no key required.",
-        )
-        ToggleRow(
             "NETEASE",
             s.artistNetease,
             { saveNow(netease = it) },
-            caption = "Strong on Japanese & Chinese artists and aliases.",
+            caption = "First choice: strong on Japanese & Chinese artists and aliases.",
         )
         Divider()
         ArtistSourceRow(
@@ -516,6 +602,27 @@ private fun ArtistPicturesPanel() {
                 onValueChange = { discogsToken = it },
             )
         }
+        Divider()
+        ToggleRow(
+            "DEEZER",
+            s.artistDeezer,
+            { saveNow(deezer = it) },
+            caption = "Last resort: fast and keyless.",
+        )
+        Divider()
+        OrbitButton(
+            "REFRESH ARTIST PICTURES",
+            onClick = {
+                env.library.refreshArtistPictures()
+                refreshing = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+            icon = OrbitIcons.Refresh,
+            enabled = !refreshing,
+        )
+        if (refreshing) {
+            Caption("Refreshing portraits from the enabled sources in the background…", color = Orbit.Gold)
+        }
     }
 }
 
@@ -561,156 +668,6 @@ private fun KeyInputRow(
                 onClick = onToggleShow,
             )
         }
-    }
-}
-
-/** Backup & sync panel: ZIP export/import compatible with `~/.rustygrade`. */
-@Composable
-private fun BackupSyncPanel() {
-    val env = LocalEnv.current
-    val backupUi by env.library.backupUi.collectAsStateWithLifecycle()
-    val pendingReplace by env.library.pendingReplace.collectAsStateWithLifecycle()
-    val library by env.library.library.collectAsStateWithLifecycle()
-    var replaceMode by rememberSaveable { mutableStateOf(false) }
-    var sourceRoot by rememberSaveable { mutableStateOf("") }
-    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
-    val showSourceRoot = advancedExpanded || sourceRoot.isNotEmpty()
-    val busy = backupUi is BackupUi.Busy
-
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
-        if (uri != null && !busy) env.library.exportBackup(uri)
-    }
-
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null || busy) return@rememberLauncherForActivityResult
-        if (replaceMode) {
-            env.library.inspectBackupForReplace(uri)
-        } else {
-            env.library.importBackup(uri, replace = false, sourceRoot = sourceRoot)
-        }
-    }
-
-    SettingsPanel("BACKUP_&_SYNC") {
-        Caption("Export or import playlists, stats, and settings (.zip).")
-        if (library?.trackCount == 0u) {
-            Caption("Imported paths remap automatically after scanning.", color = Orbit.Gold)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitChip("MERGE", !replaceMode, { if (!busy) replaceMode = false })
-            OrbitChip("REPLACE", replaceMode, { if (!busy) replaceMode = true })
-        }
-        Caption(
-            if (replaceMode) "Overwrites existing data." else "Adds new items, keeps higher play counts.",
-        )
-        Divider()
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.Touch)
-                .pressable(pressedScale = 0.985f) { advancedExpanded = !showSourceRoot },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            Text(
-                hud("ADVANCED: DESKTOP MUSIC ROOT"),
-                modifier = Modifier.weight(1f),
-                color = Orbit.TextDim,
-                style = OrbitType.Kicker,
-            )
-            Text(
-                if (showSourceRoot) "−" else "+",
-                color = Orbit.Gold,
-                style = OrbitType.ScreenTitle,
-            )
-        }
-        if (showSourceRoot) {
-            OrbitTextField(
-                value = sourceRoot,
-                onValueChange = { sourceRoot = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "AUTO-DETECT (E.G. /HOME/USER/MUSIC)",
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "EXPORT ZIP",
-                onClick = {
-                    val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                    exportLauncher.launch("rustygrade-backup-$stamp.zip")
-                },
-                modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Download,
-                enabled = !busy,
-            )
-            OrbitButton(
-                "IMPORT ZIP",
-                onClick = {
-                    importLauncher.launch(
-                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
-                    )
-                },
-                modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Upload,
-                primary = true,
-                enabled = !busy,
-            )
-        }
-        when (val b = backupUi) {
-            BackupUi.Idle -> Unit
-            BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Gold)
-            is BackupUi.Done -> Caption(b.message.text, color = Orbit.Teal)
-            is BackupUi.Failed -> Caption(b.message.text, color = Orbit.Danger)
-        }
-    }
-
-    pendingReplace?.let { pending ->
-        val p = pending.preview
-        val material = Orbit.IsMaterial
-        val title = hud(if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING")
-        val message = if (p.isSinglePlaylistExport) {
-            val plName = p.singlePlaylistName ?: if (material) "Playlist" else "PLAYLIST"
-            if (material) {
-                "This archive only exports one playlist (\"$plName\", 0 favorites, 0 smart playlists).\n\n" +
-                    "Replacing will wipe all existing playlists, favorites and custom smart playlists."
-            } else {
-                "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"$plName\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
-                    "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS."
-            }
-        } else {
-            val sections = buildList {
-                if (p.hasCollections) add("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART")
-                if (p.hasStats) add("PLAY STATS")
-                if (p.hasSettings) add("SETTINGS")
-                if (p.coverCount > 0u) add("${p.coverCount} COVERS")
-            }.joinToString(" · ")
-            hud("REPLACE CURRENT DATA WITH ARCHIVE ($sections)? THIS CANNOT BE UNDONE.")
-        }
-        AlertDialog(
-            onDismissRequest = { env.library.dismissPendingReplace() },
-            shape = Orbit.Shapes.dialog,
-            containerColor = Orbit.Raised,
-            title = {
-                Text(title, color = Orbit.Danger, style = OrbitType.ScreenTitle)
-            },
-            text = { Text(message, color = Orbit.Text, style = OrbitType.Body) },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    if (p.isSinglePlaylistExport) {
-                        TextButton(onClick = { env.library.confirmPendingImport(replace = false, sourceRoot = sourceRoot) }) {
-                            Text(hud("MERGE INSTEAD"), color = Orbit.Teal, style = OrbitType.Button)
-                        }
-                    }
-                    TextButton(onClick = { env.library.confirmPendingImport(replace = true, sourceRoot = sourceRoot) }) {
-                        Text(hud(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE"), color = Orbit.Danger, style = OrbitType.Button)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { env.library.dismissPendingReplace() }) {
-                    Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button)
-                }
-            },
-        )
     }
 }
 

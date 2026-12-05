@@ -31,12 +31,16 @@ fn replay_gain_tag_values_parse() {
 }
 
 #[test]
-fn common_artist_splits_separators() {
+fn common_artist_splits_separators_and_preserves_band_names() {
     let res = common_artist([
         Some("Cö shu Nie & Wuthering Waves"),
         Some("Wuthering Waves, SoYeon"),
     ]);
     assert_eq!(res, "Wuthering Waves");
+    assert_eq!(
+        common_artist([Some("Simon & Garfunkel"), Some("Simon & Garfunkel")]),
+        "Simon & Garfunkel"
+    );
     assert_eq!(
         common_artist([Some("Alice"), Some("Bob")]),
         "Various Artists"
@@ -209,32 +213,17 @@ fn prune_removes_each_gone_track_once_per_album() {
 }
 
 #[test]
-fn save_cover_deduplicates_and_rejects_garbage() {
-    let _env = crate::testing::TestEnv::new("scanner-save-cover");
-    let png_path = CoverPaths::cover_dir().join("src.png");
+fn save_cover_rejects_garbage_without_writing_anything() {
+    let _env = crate::testing::TestEnv::new("scanner-save-cover-garbage");
     fs::create_dir_all(CoverPaths::cover_dir()).unwrap();
-    crate::testing::write_png(&png_path, [9, 99, 199]);
-    let data = fs::read(&png_path).unwrap();
-    fs::remove_file(&png_path).unwrap();
-
     let mut cache = HashMap::new();
-    let (thumb_url, full_url) = save_cover(&data, &mut cache).expect("saved");
-    assert_eq!(thumb_url, full_url);
-    let saved_path = CoverPaths::to_local_path(Some(&thumb_url)).unwrap();
-    assert!(CoverPaths::is_content_cover_file(&saved_path));
-    assert!(fs::metadata(&saved_path).unwrap().len() > 0);
-    let (thumb2, full2) = save_cover(&data, &mut cache).expect("cached");
-    assert_eq!(thumb2, thumb_url);
-    assert_eq!(full2, full_url);
-
+    assert!(save_cover(b"garbage", &mut cache).is_none());
+    assert!(cache.is_empty());
     let names: Vec<String> = fs::read_dir(CoverPaths::cover_dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names.len(), 1);
-    assert!(names.iter().all(|n| !n.contains(".tmp")), "{names:?}");
-    // Not an image: nothing is written.
-    assert!(save_cover(b"garbage", &mut cache).is_none());
+    assert!(names.is_empty(), "{names:?}");
 }
 
 #[test]

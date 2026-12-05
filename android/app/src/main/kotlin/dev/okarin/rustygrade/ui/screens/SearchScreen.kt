@@ -40,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -52,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.ArtistAvatar
 import dev.okarin.rustygrade.ui.components.CornerBrackets
 import dev.okarin.rustygrade.ui.components.Cover
 import dev.okarin.rustygrade.ui.components.Divider
@@ -61,6 +61,7 @@ import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.TrackRow
 import dev.okarin.rustygrade.ui.components.TrackActionSheet
 import dev.okarin.rustygrade.ui.components.pluralCount
+import dev.okarin.rustygrade.ui.components.stableKeys
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.enterOnce
@@ -102,14 +103,14 @@ fun SearchScreen() {
     var sheetTrack by remember { mutableStateOf<TrackInfo?>(null) }
 
     // A rescan, delete, or playlist edit changes what exists: refresh the results of the current query too.
-    val libraryVersion by env.library.library.collectAsStateWithLifecycle()
-    val collectionsVersion by env.collections.collections.collectAsStateWithLifecycle()
+    val libraryRevision by env.library.libraryRevision.collectAsStateWithLifecycle()
+    val collectionsRevision by env.collections.collectionsRevision.collectAsStateWithLifecycle()
     val artistPictures by env.library.artistPictures.collectAsStateWithLifecycle()
     LaunchedEffect(results?.artists) {
         val artists = results?.artists.orEmpty()
         if (artists.isNotEmpty()) env.library.ensureArtistPictures(artists, artists.map { it.pictureKey })
     }
-    LaunchedEffect(query, libraryVersion, collectionsVersion) {
+    LaunchedEffect(query, libraryRevision, collectionsRevision) {
         if (query.isBlank()) {
             results = null
             return@LaunchedEffect
@@ -185,6 +186,7 @@ fun SearchScreen() {
                     IdlePanel("NO_MATCH", "NO RESULTS IN ${filter.label}")
                 } else {
                     val trackIds = remember(r) { r.tracks.map { it.id } }
+                    val trackKeys = remember(r) { stableKeys(r.tracks.map { "t:${it.id}" }) }
                     // A fresh cascade per query; a refresh of the same query (rescan, playlist edit) keeps
                     // the scope, so rows whose key survives it do not replay.
                     val enter = rememberEnterScope(query)
@@ -209,8 +211,7 @@ fun SearchScreen() {
                             item(key = "h-artists", contentType = "section") { Kicker("ARTISTS", headerPad) }
                             items(r.artists, key = { "r:${it.name}" }, contentType = { "result" }) { artist ->
                                 ResultRow(
-                                    thumb = artistPictures[artist.pictureKey] ?: artist.thumbPath,
-                                    coverShape = Orbit.Shapes.artist,
+                                    lead = { ArtistAvatar(artistPictures[artist.pictureKey], size = Dimens.SheetCover) },
                                     title = artist.name,
                                     subtitle = hud("${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}"),
                                     onClick = { env.nav.push(Route.Artist(artist.name)) },
@@ -242,13 +243,13 @@ fun SearchScreen() {
                         }
                         if (showTracks) {
                             item(key = "h-tracks", contentType = "section") { Kicker("TRACKS", headerPad) }
-                            itemsIndexed(r.tracks, key = { index, t -> "t:$index:${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                            itemsIndexed(r.tracks, key = { index, _ -> trackKeys[index] }, contentType = { _, _ -> "track" }) { index, track ->
                                 TrackRow(
                                     track = track,
                                     showCover = true,
                                     onClick = { env.playback.playTracks(trackIds, index) },
                                     onMore = { sheetTrack = track },
-                                    modifier = Modifier.enterOnce(enter, "t:$index:${track.id}"),
+                                    modifier = Modifier.enterOnce(enter, trackKeys[index]),
                                 )
                             }
                         }
@@ -342,7 +343,6 @@ private fun ResultRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     thumb: String? = null,
-    coverShape: Shape = Orbit.Shapes.cover,
     lead: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -355,7 +355,7 @@ private fun ResultRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.M),
         ) {
-            if (lead != null) lead() else Cover(thumb, size = Dimens.SheetCover, shape = coverShape)
+            if (lead != null) lead() else Cover(thumb, size = Dimens.SheetCover)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     title,

@@ -23,12 +23,6 @@ pub enum WireKind {
     Dop { subslot_bytes: u8, channels: u8 },
 }
 
-impl WireKind {
-    pub fn is_dsd(self) -> bool {
-        !matches!(self, Self::Pcm)
-    }
-}
-
 /// Fills `buf` (a whole number of wire frames) with format-correct silence. DoP markers are left
 /// for [`DopStamper::stamp`].
 pub fn fill_silence(kind: WireKind, buf: &mut [u8]) {

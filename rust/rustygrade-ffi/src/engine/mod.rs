@@ -1,7 +1,7 @@
 //! `RustygradeEngine`: the single object Kotlin talks to for library, scanning, collections,
 //! stats and settings. Every call returns a coarse snapshot so Compose never crosses the FFI per row.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -12,12 +12,11 @@ use rustygrade_core::settings::{
     DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode, sanitize_eq_gains,
 };
 use rustygrade_core::{
-    Album, AppSettings, ArtistSummary, CollectionsStore, CoverPaths, FileOpener, LibrarySort,
-    PlayStats, PlaylistCovers, SafFile, ScanOptions, ScanProgress, ScanSources, Scanner,
-    TrackIndex, TrackLookup, build_track_index, canonical_library_sort, contains_folded,
+    Album, AppSettings, ArtistSummary, CollectionsData, CollectionsStore, CoverPaths, FileOpener,
+    LibrarySort, PlayStats, PlaylistCovers, SafFile, ScanOptions, ScanProgress, ScanSources, Scanner,
+    TrackIndex, TrackLookup, artist_key, build_track_index, canonical_library_sort, contains_folded,
     deduplicate_and_sweep_covers as core_deduplicate_and_sweep_covers, delete_unreferenced_covers,
-    ensure_default_smart_playlists, fold, migrate_playlist_covers, search_albums, search_artists,
-    sort_library,
+    fold, group_artists, migrate_playlist_covers, search_albums, search_artists, sort_library,
 };
 use serde_json::Value;
 
@@ -32,6 +31,8 @@ mod tests;
 pub(crate) use fd_opener::FdOpener;
 
 const MAX_TRACK_HITS: usize = 200;
+const MAX_ALBUM_HITS: usize = 60;
+const MAX_ARTIST_HITS: usize = 60;
 
 /// Receives scan progress. Called from a worker thread (not the caller's thread).
 #[uniffi::export(with_foreign)]
@@ -53,7 +54,11 @@ pub(crate) struct LibraryData {
     pub(crate) albums: Vec<Album>,
     /// Album key -> index into `albums` (the first album with that key, like a linear `find`).
     album_index: HashMap<String, usize>,
-    artists: Vec<ArtistSummary>,
+    /// Artist groups are only built when the UI actually asks for an artist view/search: opening
+    /// the album grid no longer splits every credit.
+    artists: OnceLock<Vec<ArtistSummary>>,
+    /// Folded artist key -> index into `artists`, built once with the artist list.
+    artist_index: OnceLock<HashMap<String, usize>>,
     restored_from_backup: bool,
     track_index: OnceLock<TrackIndex>,
 }
@@ -75,7 +80,28 @@ impl LibraryData {
         self.album_index.get(key).map(|&i| &self.albums[i])
     }
 
-    pub(super) fn new(generation: u64, albums: Vec<Album>, artists: Vec<ArtistSummary>, restored_from_backup: bool) -> Self {
+    /// Grouped artists, built lazily on the first artist view / search.
+    pub(crate) fn artists(&self) -> &[ArtistSummary] {
+        self.artists.get_or_init(|| group_artists(&self.albums))
+    }
+
+    fn artist_index(&self) -> &HashMap<String, usize> {
+        self.artist_index.get_or_init(|| {
+            self.artists()
+                .iter()
+                .enumerate()
+                .map(|(i, artist)| (artist_key(&artist.name), i))
+                .collect()
+        })
+    }
+
+    /// The artist whose folded name is `key` (see [`rustygrade_core::artist_key`]), in O(1).
+    pub(crate) fn artist(&self, key: &str) -> Option<&ArtistSummary> {
+        let index = self.artist_index().get(key)?;
+        self.artists().get(*index)
+    }
+
+    pub(super) fn new(generation: u64, albums: Vec<Album>, restored_from_backup: bool) -> Self {
         let mut album_index = HashMap::with_capacity(albums.len());
         for (i, a) in albums.iter().enumerate() {
             album_index.entry(a.name.clone()).or_insert(i);
@@ -84,7 +110,8 @@ impl LibraryData {
             generation,
             albums,
             album_index,
-            artists,
+            artists: OnceLock::new(),
+            artist_index: OnceLock::new(),
             restored_from_backup,
             track_index: OnceLock::new(),
         }
@@ -108,6 +135,11 @@ pub struct RustygradeEngine {
     load_lock: Mutex<()>,
     /// Bumped by every invalidation so a load that raced a scan never caches stale data.
     generation: AtomicU64,
+    /// Parsed once per stats generation instead of on every sort/smart-playlist evaluation.
+    stats_cache: RwLock<Option<Arc<PlayStats>>>,
+    stats_generation: AtomicU64,
+    /// Parsed once until a collections write invalidates it.
+    collections_cache: RwLock<Option<Arc<CollectionsData>>>,
     /// Serialises settings read-modify-write cycles.
     pub(crate) settings_lock: Mutex<()>,
     /// Serialises read-modify-write cycles of `native-collections.json`.
@@ -128,6 +160,9 @@ impl RustygradeEngine {
             cache: RwLock::new(None),
             load_lock: Mutex::new(()),
             generation: AtomicU64::new(0),
+            stats_cache: RwLock::new(None),
+            stats_generation: AtomicU64::new(0),
+            collections_cache: RwLock::new(None),
             settings_lock: Mutex::new(()),
             collections_lock: Mutex::new(()),
         })
@@ -139,13 +174,14 @@ impl RustygradeEngine {
         let data = self.library()?;
         let canonical = canonical_library_sort(&sort);
         let sort = LibrarySort::from_key(canonical);
-        let stats = if sort.uses_stats() { PlayStats::load_locked() } else { PlayStats::default() };
+        let artists = data.artists();
+        let stats = if sort.uses_stats() { self.play_stats() } else { Arc::new(PlayStats::default()) };
         // One pass over the play stats serves both orders.
-        let (album_order, artist_order) = sort_library(&data.albums, &data.artists, sort, &stats);
+        let (album_order, artist_order) = sort_library(&data.albums, artists, sort, &stats);
         let albums = album_order.into_iter().map(|i| AlbumSummary::from(&data.albums[i])).collect();
         let artists = artist_order
             .into_iter()
-            .map(|i| ArtistInfo::new(&data.artists[i], &data.albums))
+            .map(|i| ArtistInfo::new(&artists[i]))
             .collect();
         Ok(LibrarySnapshot {
             albums,
@@ -160,15 +196,15 @@ impl RustygradeEngine {
         let data = self.library()?;
         Ok(data.album(&key).map(|a| AlbumDetail {
             album: AlbumSummary::from(a),
+            artist_links: crate::artist_api::artist_links(&a.artist),
             tracks: a.tracks.iter().map(TrackInfo::from).collect(),
         }))
     }
 
     pub fn get_artist_detail(&self, name: String) -> Result<Option<ArtistDetail>, EngineError> {
         let data = self.library()?;
-        let wanted = fold(name.trim());
-        Ok(data.artists.iter().find(|a| fold(&a.name) == wanted).map(|a| ArtistDetail {
-            artist: ArtistInfo::new(a, &data.albums),
+        Ok(data.artist(&artist_key(&name)).map(|a| ArtistDetail {
+            artist: ArtistInfo::new(a),
             albums: a.albums(&data.albums).map(AlbumSummary::from).collect(),
         }))
     }
@@ -200,13 +236,16 @@ impl RustygradeEngine {
             });
         }
         let data = self.library()?;
+        let artists_data = data.artists();
         let albums = search_albums(&data.albums, &q)
             .into_iter()
+            .take(MAX_ALBUM_HITS)
             .map(|i| AlbumSummary::from(&data.albums[i]))
             .collect();
-        let artists = search_artists(&data.artists, &q)
+        let artists = search_artists(artists_data, &q)
             .into_iter()
-            .map(|i| ArtistInfo::new(&data.artists[i], &data.albums))
+            .take(MAX_ARTIST_HITS)
+            .map(|i| ArtistInfo::new(&artists_data[i]))
             .collect();
         let tracks = data
             .albums
@@ -216,48 +255,62 @@ impl RustygradeEngine {
             .take(MAX_TRACK_HITS)
             .map(TrackInfo::from)
             .collect();
-        let mut col = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
-            CollectionsStore::load()
-        };
-        ensure_default_smart_playlists(&mut col);
+        let col = self.collections();
         let playlists = col
             .playlists
-            .into_iter()
+            .iter()
             .filter(|p| contains_folded(&p.name, &q))
             .map(|p| PlaylistInfo {
                 id: p.id,
-                name: p.name,
+                name: p.name.clone(),
                 cover_path: CoverPaths::to_local_path(p.cover_art.as_deref())
                     .map(|path| path.to_string_lossy().into_owned()),
-                track_ids: p.track_ids,
+                track_ids: p.track_ids.clone(),
             })
             .collect();
         let smart_playlists = col
             .smart
+            .as_deref()
             .unwrap_or_default()
-            .into_iter()
+            .iter()
             .filter(|s| contains_folded(&s.name, &q))
             .map(|s| SmartPlaylistInfo {
                 id: s.id,
-                name: s.name,
+                name: s.name.clone(),
                 match_all: s.match_all,
                 rules: s
                     .rules
-                    .into_iter()
-                    .map(|r| SmartRuleInfo { field: r.field, op: r.op, value: r.value })
+                    .iter()
+                    .map(|r| SmartRuleInfo { field: r.field.clone(), op: r.op.clone(), value: r.value.clone() })
                     .collect(),
-                sort: s.sort,
+                sort: s.sort.clone(),
                 limit: s.limit as u32,
             })
             .collect();
         Ok(SearchResults { albums, artists, tracks, playlists, smart_playlists })
     }
 
-    /// Removes whole albums (and their cached covers). Returns how many were removed.
+    /// Removes whole albums (and their cached covers), then prunes only the deleted albums'
+    /// tracks from favorites, playlists and play stats (preserving any unrelated desktop-backup
+    /// IDs awaiting post-scan remap). Returns how many albums were removed.
     pub fn delete_albums(&self, keys: Vec<String>) -> Result<u32, EngineError> {
+        if self.scan_running() {
+            return Err(EngineError::ScanInProgress);
+        }
+        let deleted_ids: HashSet<String> = self
+            .library()
+            .map(|data| {
+                keys.iter()
+                    .filter_map(|k| data.album(k))
+                    .flat_map(|album| album.tracks.iter().map(|t| t.id.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let removed = LibraryStore::delete_albums(&keys)?;
         self.invalidate();
+        if removed > 0 && !deleted_ids.is_empty() {
+            self.prune_deleted_track_ids(&deleted_ids);
+        }
         Ok(removed as u32)
     }
 
@@ -305,7 +358,7 @@ impl RustygradeEngine {
                 extra_removed = candidates.iter().filter(|p| !p.exists()).count() as u32;
             }
         }
-        if res.migrated_albums > 0 || !res.changed_paths.is_empty() {
+        if res.migrated_albums > 0 || !res.changed_paths.is_empty() || migrated_playlists > 0 {
             self.invalidate();
         }
         Ok(CoverDedupSummary {
@@ -360,7 +413,6 @@ impl RustygradeEngine {
                     phase: p.phase.to_owned(),
                     scanned: p.scanned as u32,
                     total: p.total as u32,
-                    current_file: p.current_file,
                 });
             }
         };
@@ -396,39 +448,35 @@ impl RustygradeEngine {
     // ---- collections / stats / settings ---------------------------------------------------
 
     pub fn load_collections(&self) -> CollectionsSnapshot {
-        // Creating the default smart playlists is a write: hold the same lock as every other edit.
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
-        let mut data = CollectionsStore::load();
-        if ensure_default_smart_playlists(&mut data) {
-            CollectionsStore::save(&data);
-        }
+        let data = self.collections();
         CollectionsSnapshot {
-            liked: data.liked,
+            liked: data.liked.clone(),
             playlists: data
                 .playlists
-                .into_iter()
+                .iter()
                 .map(|p| PlaylistInfo {
                     id: p.id,
-                    name: p.name,
+                    name: p.name.clone(),
                     cover_path: CoverPaths::to_local_path(p.cover_art.as_deref())
                         .map(|p| p.to_string_lossy().into_owned()),
-                    track_ids: p.track_ids,
+                    track_ids: p.track_ids.clone(),
                 })
                 .collect(),
             smart: data
                 .smart
+                .as_deref()
                 .unwrap_or_default()
-                .into_iter()
+                .iter()
                 .map(|s| SmartPlaylistInfo {
                     id: s.id,
-                    name: s.name,
+                    name: s.name.clone(),
                     match_all: s.match_all,
                     rules: s
                         .rules
-                        .into_iter()
-                        .map(|r| SmartRuleInfo { field: r.field, op: r.op, value: r.value })
+                        .iter()
+                        .map(|r| SmartRuleInfo { field: r.field.clone(), op: r.op.clone(), value: r.value.clone() })
                         .collect(),
-                    sort: s.sort,
+                    sort: s.sort.clone(),
                     limit: s.limit as u32,
                 })
                 .collect(),
@@ -481,7 +529,21 @@ impl RustygradeEngine {
             artist_fanart: s.artist_fanart,
             fanart_key: s.fanart_key,
             artist_discogs: s.artist_discogs,
+            lyrics_lrclib: s.lyrics_lrclib,
+            lyrics_netease: s.lyrics_netease,
+            lyrics_kugou: s.lyrics_kugou,
+            lyrics_ovh: s.lyrics_ovh,
         }
+    }
+
+    /// Enables/disables the four online lyrics providers in one settings write.
+    pub fn set_lyrics_providers(&self, lrclib: bool, netease: bool, kugou: bool, ovh: bool) {
+        self.update_settings(|settings| {
+            settings.lyrics_lrclib = lrclib;
+            settings.lyrics_netease = netease;
+            settings.lyrics_kugou = kugou;
+            settings.lyrics_ovh = ovh;
+        });
     }
 
     /// Remembers a SAF tree URI. Atomic with respect to other settings writes.
@@ -564,14 +626,8 @@ impl RustygradeEngine {
         self.scanning.load(Ordering::SeqCst)
     }
 
-    pub fn load_stats(&self) -> StatsSnapshot {
-        StatsSnapshot {
-            tracks: PlayStats::load_locked()
-                .tracks
-                .into_iter()
-                .map(|(id, s)| PlayStatInfo { track_id: id, count: s.count, last_played_ms: s.last })
-                .collect(),
-        }
+    pub fn load_stats(&self) -> PlayStats {
+        PlayStats::load_locked()
     }
 
     /// Writes the snapshot over the stored settings; keys this app does not know are preserved.
@@ -603,6 +659,10 @@ impl RustygradeEngine {
         s.artist_fanart = settings.artist_fanart;
         s.fanart_key = settings.fanart_key;
         s.artist_discogs = settings.artist_discogs;
+        s.lyrics_lrclib = settings.lyrics_lrclib;
+        s.lyrics_netease = settings.lyrics_netease;
+        s.lyrics_kugou = settings.lyrics_kugou;
+        s.lyrics_ovh = settings.lyrics_ovh;
         s.extra.insert(
             KEY_SAF_TREES.to_owned(),
             Value::Array(settings.saf_trees.into_iter().map(Value::String).collect()),

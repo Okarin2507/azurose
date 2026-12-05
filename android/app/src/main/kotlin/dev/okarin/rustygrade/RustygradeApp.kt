@@ -49,8 +49,15 @@ class RustygradeApp : Application() {
         Thread(
             {
                 val cutoffMs = System.currentTimeMillis() - 86_400_000L
-                dir.listFiles { f -> f.isFile && f.name.startsWith("tag-cover-") }
-                    ?.forEach { if (it.lastModified() < cutoffMs) it.delete() }
+                // Tag covers, online cover picks, playlist cover picks and half-written *.tmp copies.
+                dir.listFiles { f ->
+                    f.isFile && (
+                        f.name.startsWith("tag-cover-") ||
+                            f.name.startsWith("online-cover-") ||
+                            f.name.startsWith("playlist-cover-") ||
+                            f.name.endsWith(".tmp")
+                        )
+                }?.forEach { if (it.lastModified() < cutoffMs) it.delete() }
                 java.io.File(dir, "tag-edit").listFiles()
                     ?.forEach { if (it.lastModified() < cutoffMs) it.deleteRecursively() }
             },

@@ -15,7 +15,8 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-pub use grouping::common_artist;
+#[cfg(test)]
+pub(crate) use grouping::common_artist;
 
 use discovery::discover_sources;
 #[cfg(test)]
@@ -149,6 +150,8 @@ struct Discovery {
 #[derive(Debug, Clone)]
 struct Parsed {
     file_path: String,
+    /// `file_path` in Unicode lowercase: the scanner's identity for a track across scans.
+    path_lower: String,
     title: String,
     artist: String,
     album_artist: Option<String>,

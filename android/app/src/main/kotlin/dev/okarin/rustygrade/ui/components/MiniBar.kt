@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,8 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
         label = "minibar-nudge",
     )
     val track = state?.current ?: return
+    val likedState = LocalLikedIds.current
+    val liked by remember(track.id, likedState) { derivedStateOf { track.id in likedState.value } }
     val canNext = state?.canNext == true
     val lineSoft = Orbit.LineSoft
     val isMaterial = Orbit.IsMaterial
@@ -199,6 +202,19 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                     maxLines = 1,
                     softWrap = false,
                     overflow = if (marqueeActive) TextOverflow.Clip else TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) {
+                    env.collections.setLiked(track.id, !liked)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (liked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                    if (liked) "Unlike" else "Like",
+                    tint = if (liked) Orbit.Danger else Orbit.TextDim,
+                    modifier = Modifier.size(Dimens.IconMd),
                 )
             }
             Box(

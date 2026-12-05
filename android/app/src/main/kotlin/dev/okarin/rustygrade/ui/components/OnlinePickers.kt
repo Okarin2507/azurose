@@ -23,7 +23,8 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import dev.okarin.rustygrade.storage.ArtworkProviders
 import dev.okarin.rustygrade.storage.ArtworkQuery
 import dev.okarin.rustygrade.storage.LyricCandidate
 import dev.okarin.rustygrade.storage.LyricQuery
+import dev.okarin.rustygrade.storage.LyricsProviders
 import dev.okarin.rustygrade.storage.OnlineArtworkLookup
 import dev.okarin.rustygrade.storage.OnlineLyricsLookup
 import dev.okarin.rustygrade.ui.LocalEnv
@@ -80,6 +82,8 @@ fun LyricPickerSheet(
 ) {
     val env = LocalEnv.current
     val scope = rememberCoroutineScope()
+    val settings by env.library.settings.collectAsStateWithLifecycle()
+    val providers = remember(settings) { settings?.let(LyricsProviders::fromSettings) ?: LyricsProviders() }
 
     var titleQuery by remember(track.id) { mutableStateOf(track.title) }
     var artistQuery by remember(track.id) { mutableStateOf(track.artist) }
@@ -90,9 +94,15 @@ fun LyricPickerSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<LyricCandidate>>(emptyList()) }
 
-    LaunchedEffect(track.id, searchTick) {
+    LaunchedEffect(track.id, searchTick, providers) {
         loading = true
         error = null
+        if (!providers.anyEnabled) {
+            results = emptyList()
+            error = "ALL LYRICS PROVIDERS ARE DISABLED. ENABLE ONE IN SETTINGS → LYRICS PROVIDERS."
+            loading = false
+            return@LaunchedEffect
+        }
         results = try {
             OnlineLyricsLookup.searchAll(
                 LyricQuery(
@@ -101,6 +111,7 @@ fun LyricPickerSheet(
                     album = track.album,
                     durationSecs = track.durationSecs,
                 ),
+                providers,
             )
         } catch (e: CancellationException) {
             throw e
@@ -114,7 +125,10 @@ fun LyricPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         shape = Orbit.Shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
@@ -149,7 +163,7 @@ fun LyricPickerSheet(
                 onClick = { if (!loading && !saving) searchTick++ },
                 modifier = Modifier.fillMaxWidth(),
                 icon = OrbitIcons.Search,
-                enabled = !loading && !saving && titleQuery.isNotBlank(),
+                enabled = !loading && !saving && titleQuery.isNotBlank() && providers.anyEnabled,
             )
             error?.let {
                 Text(hud(it), color = Orbit.Danger, style = OrbitType.Hud)
@@ -161,13 +175,23 @@ fun LyricPickerSheet(
                     Text(hud("QUERYING LRCLIB // NETEASE // KUGOU // OVH…"), color = Orbit.Gold, style = OrbitType.Hud)
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    EmptyMessage("NO LYRICS FOUND — TRY EDITING THE QUERY")
+                    EmptyMessage(
+                        if (!providers.anyEnabled) {
+                            "ALL LYRICS PROVIDERS ARE DISABLED · ENABLE ONE IN SETTINGS"
+                        } else {
+                            "NO LYRICS FOUND — TRY EDITING THE QUERY"
+                        },
+                    )
                 }
-                else -> LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Space.S),
-                ) {
-                    itemsIndexed(results, key = { i, c -> "$i:${c.source}" }, contentType = { _, _ -> "lyric" }) { _, cand ->
+                else -> {
+                    val candidateKeys = remember(results) {
+                        stableKeys(results.map { "${it.source}|${it.title}|${it.artist}|${it.synced}|${it.text.hashCode()}" })
+                    }
+                    LazyColumn(
+                        Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
+                    ) {
+                        itemsIndexed(results, key = { i, _ -> candidateKeys[i] }, contentType = { _, _ -> "lyric" }) { _, cand ->
                         LyricCandidateCard(
                             candidate = cand,
                             enabled = !saving,
@@ -195,6 +219,7 @@ fun LyricPickerSheet(
                             },
                         )
                     }
+                }
                 }
             }
         }
@@ -324,7 +349,10 @@ fun CoverPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = { if (!downloading) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         shape = Orbit.Shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
@@ -378,11 +406,12 @@ fun CoverPickerSheet(
                 }
                 else -> {
                     val rows = remember(results) { results.chunked(2) }
+                    val rowKeys = remember(rows) { stableKeys(rows.map { row -> row.joinToString("|") { it.thumbUrl } }) }
                     LazyColumn(
                         Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(Space.S),
                     ) {
-                        itemsIndexed(rows, key = { i, pair -> "$i:" + pair.joinToString("|") { it.thumbUrl } }, contentType = { _, _ -> "cover-row" }) { _, pair ->
+                        itemsIndexed(rows, key = { i, _ -> rowKeys[i] }, contentType = { _, _ -> "cover-row" }) { _, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                                 pair.forEach { cand ->
                                     val isBest = rows.firstOrNull()?.firstOrNull() == cand && cand.score >= 65

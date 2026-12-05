@@ -16,7 +16,7 @@ object Labels {
         "OPUS", "OST", "OVH", "PCM", "PEQ", "Q", "R128", "ReplayGain", "RG", "SAF", "UAC", "UAC1",
         "UAC2", "URL", "USB", "WAV", "WMA", "ZIP", "Deezer", "Discogs", "TheAudioDB", "fanart",
         "tv", "Rustygrade", "Lonetrail", "Material", "Android", "Auto", "MediaStore", "24BIT",
-        "16BIT", "32BIT",
+        "16BIT", "32BIT", "Spotify", "YouTube", "YT",
     )
 
     /** `"GRAPHICS_&_DISPLAY"` → `"Graphics & display"`; `"SCAN_COMPLETE // 3 NEW"` → `"Scan complete · 3 new"`. */

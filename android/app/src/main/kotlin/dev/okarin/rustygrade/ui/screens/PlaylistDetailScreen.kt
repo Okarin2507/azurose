@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -27,8 +28,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.PlaylistIoUi
@@ -57,12 +61,16 @@ import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
 import dev.okarin.rustygrade.ui.components.CornerBrackets
 import dev.okarin.rustygrade.ui.components.EmptyMessage
+import dev.okarin.rustygrade.ui.components.IconTap
+import dev.okarin.rustygrade.ui.components.LocalLikedIds
 import dev.okarin.rustygrade.ui.components.OrbitButton
+import dev.okarin.rustygrade.ui.components.OrbitTextField
 import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SheetAction
 import dev.okarin.rustygrade.ui.components.TrackActionSheet
 import dev.okarin.rustygrade.ui.components.TrackRow
 import dev.okarin.rustygrade.ui.components.pluralCount
+import dev.okarin.rustygrade.ui.components.stableKeys
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.pressable
@@ -85,7 +93,7 @@ import uniffi.rustygrade_ffi.TrackInfo
 
 /**
  * Favorites, a custom playlist, or a smart playlist: header block with PLAY / SHUFFLE, an overflow
- * menu (rename, cover, edit, delete) and the track list. Reloads whenever the collections change.
+ * menu (cover, edit, delete) and the track list. Reloads whenever the collections change.
  */
 @Composable
 fun PlaylistDetailScreen(kind: PlaylistKind) {
@@ -93,22 +101,16 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snapshot by env.collections.collections.collectAsStateWithLifecycle()
+    val collectionsRevision by env.collections.collectionsRevision.collectAsStateWithLifecycle()
+    val libraryRevision by env.library.libraryRevision.collectAsStateWithLifecycle()
 
-    val libraryVersion by env.library.library.collectAsStateWithLifecycle()
     val custom = (kind as? PlaylistKind.Custom)?.let { k -> snapshot?.playlists?.firstOrNull { it.id == k.id } }
     val smart = (kind as? PlaylistKind.Smart)?.let { k -> snapshot?.smart?.firstOrNull { it.id == k.id } }
     val loaded = snapshot != null
     val missing = loaded && kind !is PlaylistKind.Favorites && custom == null && smart == null
 
-    // What the track list depends on; a change reloads it.
-    val sourceKey: Any? = when (kind) {
-        PlaylistKind.Favorites -> snapshot?.liked
-        is PlaylistKind.Custom -> custom?.trackIds
-        is PlaylistKind.Smart -> Triple(smart, snapshot?.liked, libraryVersion)
-    }
-
     var tracks by remember(kind) { mutableStateOf<List<TrackInfo>?>(null) }
-    LaunchedEffect(kind, loaded, sourceKey) {
+    LaunchedEffect(kind, loaded, collectionsRevision, libraryRevision) {
         if (!loaded) return@LaunchedEffect
         val loadedTracks = try {
             io {
@@ -139,7 +141,8 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     }
 
     var menuOpen by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+    var editingName by remember(kind) { mutableStateOf(false) }
+    var nameDraft by remember(kind) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var reordering by remember(kind) { mutableStateOf(false) }
     var sheetTrack by remember { mutableStateOf<TrackInfo?>(null) }
@@ -147,6 +150,23 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
 
     val list = tracks
     val ids = remember(list) { list.orEmpty().map { it.id } }
+    val trackKeys = remember(ids) { stableKeys(ids.map { "p:$it" }) }
+    val likedState = LocalLikedIds.current
+    val allLiked by remember(ids, likedState) {
+        derivedStateOf { ids.isNotEmpty() && ids.all { it in likedState.value } }
+    }
+    val heroCover = custom?.coverPath ?: list?.firstOrNull()?.thumbPath
+    val heroGlow by produceState<Color?>(null, heroCover) {
+        value = env.library.detailPalette(heroCover)?.glow
+    }
+    fun commitRename() {
+        val pl = custom ?: return
+        val trimmed = nameDraft.trim()
+        // A blank name is not a rename: keep the old one and stay in the field.
+        if (trimmed.isEmpty()) return
+        env.collections.renamePlaylist(pl.id, trimmed)
+        editingName = false
+    }
     val canReorder = (kind is PlaylistKind.Custom || kind is PlaylistKind.Favorites) && ids.size > 1
     // Derived, not written back during composition; the flag itself is reset in an effect.
     val activeReordering = reordering && canReorder
@@ -182,7 +202,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
         canDragKey = { it != "header" && it != "empty" },
         onCommit = { from, to -> commitMove(from, to) },
     )
-    LaunchedEffect(sourceKey) {
+    LaunchedEffect(collectionsRevision, libraryRevision) {
         if (drag.isDragging) drag.cancel()
     }
 
@@ -247,6 +267,15 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                         primary = true,
                     )
                 }
+                if (kind is PlaylistKind.Custom && ids.isNotEmpty()) {
+                    IconTap(
+                        if (allLiked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                        if (allLiked) "Unlike playlist" else "Like playlist",
+                        if (allLiked) Orbit.Danger else Orbit.Text,
+                    ) {
+                        env.collections.setTracksLiked(ids, !allLiked)
+                    }
+                }
                 Box {
                     Box(
                         Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f) { menuOpen = true },
@@ -292,7 +321,6 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                 }
                             }
                             is PlaylistKind.Custom -> {
-                                item("RENAME") { renaming = true }
                                 item("PICK COVER") { pickCover() }
                                 if (custom?.coverPath != null) {
                                     item("REMOVE COVER") {
@@ -340,21 +368,74 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                     contentPadding = PaddingValues(bottom = Space.L),
                 ) {
                     item(key = "header", contentType = "header") {
-                        val coverPath = custom?.coverPath
                         DetailHero(
-                            coverPath = coverPath,
+                            coverPath = heroCover,
                             title = title,
                             meta = "${pluralCount(list.size, "TRACK", "TRACKS")} · ${totalLabel(totalSecs)}",
+                            heroGlow = heroGlow,
+                            tintFromDetail = true,
+                            titleContent = if (kind is PlaylistKind.Custom && custom != null) {
+                                {
+                                    if (editingName) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = Space.Xxl),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            OrbitTextField(
+                                                nameDraft,
+                                                { nameDraft = it },
+                                                Modifier.fillMaxWidth(),
+                                                placeholder = "PLAYLIST NAME",
+                                            )
+                                            Row(
+                                                Modifier.padding(top = Space.S),
+                                                horizontalArrangement = Arrangement.spacedBy(Space.S),
+                                            ) {
+                                                OrbitButton(
+                                                    "SAVE",
+                                                    onClick = ::commitRename,
+                                                    primary = true,
+                                                    enabled = nameDraft.isNotBlank(),
+                                                )
+                                                OrbitButton("CANCEL", onClick = { editingName = false })
+                                            }
+                                        }
+                                    } else {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = Space.Xxl),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                title,
+                                                color = Orbit.Text,
+                                                style = OrbitType.HeroTitle,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            IconTap(OrbitIcons.Pencil, "Rename playlist", Orbit.TextDim, iconSize = Dimens.IconS) {
+                                                nameDraft = custom.name
+                                                editingName = true
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             coverOverlay = {
                                 when (kind) {
-                                    PlaylistKind.Favorites -> HeroIconTile(OrbitIcons.Heartfilled, Orbit.Danger)
-                                    is PlaylistKind.Smart -> HeroIconTile(OrbitIcons.Filter, Orbit.Gold)
+                                    PlaylistKind.Favorites ->
+                                        if (heroCover == null) HeroIconTile(OrbitIcons.Heartfilled, Orbit.Danger)
+                                    is PlaylistKind.Smart ->
+                                        if (heroCover == null) HeroIconTile(OrbitIcons.Filter, Orbit.Gold)
                                     is PlaylistKind.Custom -> Box(
                                         Modifier
                                             .matchParentSize()
                                             .clip(Orbit.Shapes.cover)
                                             .clickable(
-                                                onClickLabel = if (coverPath == null) "Choose cover" else "Change cover",
+                                                onClickLabel = if (heroCover == null) "Choose cover" else "Change cover",
                                                 role = Role.Button,
                                                 onClick = ::pickCover,
                                             )
@@ -367,7 +448,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                     if (kind is PlaylistKind.Custom) {
                                         Text(
-                                            hud(if (coverPath == null) "TAP COVER TO CHOOSE AN IMAGE" else "TAP COVER TO CHANGE"),
+                                            hud(if (heroCover == null) "TAP COVER TO CHOOSE AN IMAGE" else "TAP COVER TO CHANGE"),
                                             modifier = Modifier.padding(bottom = Space.M),
                                             color = Orbit.TextMute,
                                             style = OrbitType.Kicker,
@@ -393,8 +474,8 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                             )
                         }
                     } else {
-                        itemsIndexed(list, key = { index, track -> "$index:${track.id}" }, contentType = { _, _ -> "track" }) { index, track ->
-                            val rowKey = "$index:${track.id}"
+                        itemsIndexed(list, key = { index, _ -> trackKeys[index] }, contentType = { _, _ -> "track" }) { index, track ->
+                            val rowKey = trackKeys[index]
                             val dragging = drag.isDragging
                             val indicator = when {
                                 !dragging || index != drag.targetIndex || index == drag.fromIndex -> 0
@@ -462,19 +543,6 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                 }
             }
         }
-    }
-
-    if (renaming && custom != null) {
-        NameDialog(
-            title = "RENAME PLAYLIST",
-            initial = custom.name,
-            confirmLabel = "RENAME",
-            onConfirm = { name ->
-                renaming = false
-                env.collections.renamePlaylist(custom.id, name)
-            },
-            onDismiss = { renaming = false },
-        )
     }
 
     if (confirmDelete) {

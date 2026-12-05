@@ -114,16 +114,17 @@ impl PlaybackQueue {
         let removed = Arc::make_mut(&mut self.tracks).remove(idx);
         if let Some(back) = self.unshuffled.as_mut() {
             // The queue from before keeps no more copies of this track than the play order still
-            // has, so a duplicate id elsewhere is never dropped by mistake.
+            // has, so a duplicate id elsewhere is never dropped by mistake. One pass keeps the
+            // first `left` copies (the old loop removed from the end, which was O(n²)).
             let left = self.tracks.iter().filter(|t| t.id == removed.id).count();
-            while back.iter().filter(|t| t.id == removed.id).count() > left {
-                match back.iter().rposition(|t| t.id == removed.id) {
-                    Some(at) => {
-                        back.remove(at);
-                    }
-                    None => break,
+            let mut kept = 0usize;
+            back.retain(|t| {
+                if t.id != removed.id {
+                    return true;
                 }
-            }
+                kept += 1;
+                kept <= left
+            });
         }
         self.index = match self.index {
             None => None,

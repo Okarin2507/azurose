@@ -4,8 +4,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rustygrade_core::artist_images::{ArtistImageMisses, artist_image_path, save_artist_image};
-use rustygrade_core::{ColorSchemePref, UiTheme, fold, material_scheme};
+use rustygrade_core::artist_images::{
+    ArtistImageMisses, clear_artist_images, remove_custom_artist_image, resolve_artist_image_path,
+    save_artist_image, save_custom_artist_image,
+};
+use rustygrade_core::{ColorSchemePref, UiTheme, material_scheme};
 
 use crate::RustygradeEngine;
 use crate::error::EngineError;
@@ -96,30 +99,84 @@ pub fn material_scheme_of(accent: u32, vivid: bool, dark: bool) -> MaterialSchem
     }
 }
 
-/// The key an artist's page and picture are stored under (the folded, trimmed name, like the
-/// desktop `artist_key`).
-pub(crate) fn picture_key(name: &str) -> String {
-    let trimmed = name.trim();
-    fold(if trimmed.is_empty() { "Unknown Artist" } else { trimmed })
+/// The active picture of an artist: custom pictures win over auto-fetched ones.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ArtistPictureState {
+    /// `None` when neither a custom nor an auto-fetched picture exists.
+    pub path: Option<String>,
+    /// The user picked this picture; it survives cache refreshes and rescans.
+    pub is_custom: bool,
 }
 
+/// The stored custom picture and the re-encoded JPEG bytes, so the UI can refresh its texture
+/// cache without reading the file back.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SavedCustomArtistPicture {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The active picture of the artist with this key (custom first), when one exists.
 #[uniffi::export]
-pub fn artist_picture_key(name: String) -> String {
-    picture_key(&name)
+pub fn artist_picture_state(key: String) -> ArtistPictureState {
+    let resolved = resolve_artist_image_path(&key);
+    ArtistPictureState {
+        path: resolved.as_ref().map(|(path, _)| path.to_string_lossy().into_owned()),
+        is_custom: resolved.is_some_and(|(_, custom)| custom),
+    }
 }
 
-/// Where the picture of the artist with this key lives, whether or not it exists yet.
+/// [`artist_picture_state`] for a whole list, in the same order (one disk check per key).
 #[uniffi::export]
-pub fn artist_picture_path(key: String) -> String {
-    artist_image_path(&key).to_string_lossy().into_owned()
+pub fn artist_picture_states(keys: Vec<String>) -> Vec<ArtistPictureState> {
+    keys.into_iter().map(artist_picture_state).collect()
 }
 
-/// Decodes downloaded picture bytes, crops them square, caps them at 600 px and stores them.
-/// Returns the saved file's path.
+/// The path of the active picture (custom first), or `None` when the artist has no picture yet.
+#[uniffi::export]
+pub fn artist_picture_path(key: String) -> Option<String> {
+    artist_picture_state(key).path
+}
+
+/// Decodes downloaded picture bytes, crops them square, caps them at 600 px and stores them as
+/// the artist's auto-fetched picture. Returns the saved file's path.
 #[uniffi::export]
 pub fn save_artist_picture(key: String, bytes: Vec<u8>) -> Result<String, EngineError> {
     save_artist_image(&key, &bytes)
         .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| EngineError::Library(e.to_string()))
+}
+
+/// Stores a user-picked artist picture as `c_<hash>.jpg` (it wins over auto-fetched pictures and
+/// survives cache refreshes), and forgets this artist's recorded miss.
+#[uniffi::export]
+pub fn save_custom_artist_picture(key: String, bytes: Vec<u8>) -> Result<SavedCustomArtistPicture, EngineError> {
+    let (path, bytes) = save_custom_artist_image(&key, &bytes).map_err(|e| EngineError::Library(e.to_string()))?;
+    let mut misses = ArtistImageMisses::load();
+    if misses.misses.remove(&key).is_some()
+        && let Err(e) = misses.save()
+    {
+        rustygrade_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
+    }
+    Ok(SavedCustomArtistPicture {
+        path: path.to_string_lossy().into_owned(),
+        bytes,
+    })
+}
+
+/// Deletes the user-customized picture of `key`; the next resolution falls back to the
+/// auto-fetched picture. Returns whether a file was removed.
+#[uniffi::export]
+pub fn remove_custom_artist_picture(key: String) -> Result<bool, EngineError> {
+    remove_custom_artist_image(&key).map_err(|e| EngineError::Library(e.to_string()))
+}
+
+/// Clears every auto-fetched artist picture and recorded miss (`c_*.jpg` custom pictures are
+/// preserved). Returns how many files were removed.
+#[uniffi::export]
+pub fn clear_artist_pictures() -> Result<u32, EngineError> {
+    clear_artist_images()
+        .map(|removed| removed as u32)
         .map_err(|e| EngineError::Library(e.to_string()))
 }
 
@@ -139,6 +196,14 @@ pub fn artist_picture_recent_misses(keys: Vec<String>) -> Vec<String> {
 #[uniffi::export]
 pub fn record_artist_picture_miss(key: String) {
     if let Err(e) = ArtistImageMisses::record(&key, now_secs()) {
+        rustygrade_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
+    }
+}
+
+/// [`record_artist_picture_miss`] for a batch of artists in one `misses.json` write.
+#[uniffi::export]
+pub fn record_artist_picture_misses(keys: Vec<String>) {
+    if let Err(e) = ArtistImageMisses::record_many(&keys, now_secs()) {
         rustygrade_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
     }
 }
@@ -213,37 +278,70 @@ impl RustygradeEngine {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use rustygrade_core::testing::{TestEnv, write_png};
+
     use super::*;
-    use rustygrade_core::testing::TestEnv;
 
-    #[test]
-    fn scheme_matches_the_core_golden_values() {
-        let dark = material_scheme_of(0xFF6B35, true, true);
-        assert!(dark.dark);
-        assert_eq!(dark.primary, 0xFFB59D);
-        assert_eq!(dark.surface, 0x1A110F);
-        let light = material_scheme_of(0x3F8CFF, true, false);
-        assert_eq!(light.primary, 0x425E91);
-        assert_eq!(light.on_surface, 0x1A1C20);
-        // A colorless cover uses the Orbit seed.
-        assert_eq!(material_scheme_of(0x808080, false, true), material_scheme_of(0xFF6B35, true, true));
+    fn png(env: &TestEnv) -> Vec<u8> {
+        let path = env.root.join("artist.png");
+        write_png(&path, [40, 120, 200]);
+        std::fs::read(path).unwrap()
     }
 
     #[test]
-    fn artist_keys_fold_like_artist_pages() {
-        assert_eq!(artist_picture_key("  Daft Punk ".into()), artist_picture_key("daft punk".into()));
-        assert_eq!(artist_picture_key("   ".into()), artist_picture_key("Unknown Artist".into()));
-    }
+    fn custom_pictures_win_survive_clear_and_fall_back_when_removed() {
+        let env = TestEnv::new("api-artist-custom");
+        let key = "daft punk".to_owned();
+        let bytes = png(&env);
 
-    #[test]
-    fn misses_are_recorded_and_reported() {
-        let _env = TestEnv::new("api-artist-misses");
-        assert!(artist_picture_recent_misses(vec!["a".into()]).is_empty());
-        record_artist_picture_miss("a".into());
-        assert_eq!(artist_picture_recent_misses(vec!["a".into(), "b".into()]), vec!["a".to_owned()]);
-        clear_artist_picture_misses();
-        assert!(artist_picture_recent_misses(vec!["a".into()]).is_empty());
-        assert!(artist_picture_path("a".into()).ends_with(".jpg"));
-        assert!(save_artist_picture("a".into(), b"nope".to_vec()).is_err());
+        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState { path: None, is_custom: false });
+        assert!(artist_picture_path(key.clone()).is_none());
+
+        // An auto-fetched picture is the active one until the user picks a custom one.
+        let auto = save_artist_picture(key.clone(), bytes.clone()).unwrap();
+        let state = artist_picture_state(key.clone());
+        assert_eq!(state.path.as_deref(), Some(auto.as_str()));
+        assert!(!state.is_custom);
+        assert_eq!(artist_picture_path(key.clone()).as_deref(), Some(auto.as_str()));
+
+        record_artist_picture_misses(vec![key.clone(), "other".into()]);
+        assert!(artist_picture_recent_misses(vec![key.clone()]).contains(&key));
+        let saved = save_custom_artist_picture(key.clone(), bytes).unwrap();
+        assert!(saved.path.ends_with(".jpg") && !saved.bytes.is_empty());
+        assert!(Path::new(&saved.path).is_file());
+        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState {
+            path: Some(saved.path.clone()),
+            is_custom: true,
+        });
+        assert!(
+            !artist_picture_recent_misses(vec![key.clone()]).contains(&key),
+            "saving a custom picture forgets the miss"
+        );
+
+        // Clearing the cache preserves the custom picture; removing it falls back to the auto one.
+        let removed = clear_artist_pictures().unwrap();
+        assert!(removed >= 1);
+        assert!(!Path::new(&auto).exists());
+        assert_eq!(artist_picture_state(key.clone()).path.as_deref(), Some(saved.path.as_str()));
+        let auto = save_artist_picture(key.clone(), std::fs::read(&saved.path).unwrap()).unwrap();
+        assert!(remove_custom_artist_picture(key.clone()).unwrap());
+        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState {
+            path: Some(auto.clone()),
+            is_custom: false,
+        });
+        assert!(!remove_custom_artist_picture(key.clone()).unwrap());
+
+        // Batch state preserves order and reports both artists.
+        assert_eq!(
+            artist_picture_states(vec![key.clone(), "nobody".into()]),
+            vec![
+                ArtistPictureState { path: Some(auto), is_custom: false },
+                ArtistPictureState { path: None, is_custom: false },
+            ]
+        );
+        assert!(save_custom_artist_picture("broken".into(), b"not an image".to_vec()).is_err());
+        assert!(save_artist_picture("broken".into(), b"not an image".to_vec()).is_err());
     }
 }

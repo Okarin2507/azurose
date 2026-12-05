@@ -1,7 +1,7 @@
 # Rustygrade Android ↔ Rustygrade Linux: parity audit
 
-Audit date: 2026-12-04. Linux reference: `rustygrade` (iced, `crates/rustygrade-*`, up to `540520e`).
-Android: this repo, 1.0.0 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
+Audit date: 2026-12-05. Linux reference: `rustygrade` (iced, `crates/rustygrade-*`, up to `de8daec` on
+`origin/main`). Android: this repo, 1.1.0 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
 
 Both ports default to the Lonetrail / Orbit Terminal look (void palette, mono tracked HUD chrome,
 orange → gold → teal spectrum, hex play button, cover accent) and now also offer a full **Material 3**
@@ -13,11 +13,12 @@ sentence-case labels, rounded shapes, no Lonetrail ornaments). Keep both themes 
 | Area | Change |
 |---|---|
 | Direct USB | Userspace UAC1/UAC2 driver (`rust/rustygrade-usb`, see §2) replaces the AudioFlinger mixer-attribute path: the DAC is driven directly at the track's native rate and bit depth. |
-| Theme tokens | `ui/theme/Tokens.kt` (`Space`, `Dimens`, `Alpha`), `Type.kt` (`OrbitType` roles), `Motion.kt` (durations/easings named after the desktop `motion` module), `Orbit.TextSoft` / `BorderStrong` from the desktop palette. |
+| Theme tokens | `ui/theme/Tokens.kt` (`Space`, `Dimens`, `Alpha`), `Type.kt` (`OrbitType` roles), `Motion.kt` (durations/easings named after the desktop `motion` module), the text tiers and `BorderStrong` from the desktop palette. |
 | Motion | `ui/motion/`: `pressable` (desktop `HEX_PRESS`/`HEX_HOVER`), `enterOnce` cascade (`EnterSpec` 300 ms cubic-out, 8 dp rise; once per screen, like `ABSENCE`), `PulseDot` (`pulse_dot`), directional push/pop/tab transitions, sliding nav indicator. All gated by `LocalMotionEnabled` (off in Battery Saver or with system animations off). |
-| Components | `Common.kt` (704 lines) split into `Locals`, `Format`, `Decor`, `OrbitSlider`, `Controls`, `Cover`, `ScreenHeader`, `Dialogs`, `TextFields`, `TrackRow`. New: `SpectrumBrush` gradient, `KindBadge` (`ALB`/`PL`), `Kicker` (`— SYSTEM_NAV`), `DetailHero`. |
-| Screens | `LIBRARY_DATA` / `DATA_BANK` / `SYSTEM_CONFIG` headings with teal status lines, corner-ticked album cards with `ALB` badges and a pulsing now-playing mark, detail hero (blurred cover backdrop), HUD-panel settings, idle/no-match search panels, spectrum transport line on the mini bar. |
-| Rust core | `backup`, `scanner`, `playback`, `covers` split into module directories like Linux 1.0.2 (public paths unchanged). |
+| Components | `Common.kt` split into `Locals`, `Format`, `Decor`, `OrbitSlider`, `Controls`, `Cover`, `ScreenHeader`, `Dialogs`, `TextFields`, `TrackRow`. New: `SpectrumBrush` gradient, `Kicker` (`— SYSTEM_NAV`), `DetailHero`, and the shared `ArtistAvatar` generic portrait placeholder. |
+| Screens | `LIBRARY_DATA` / `DATA_BANK` / `SYSTEM_CONFIG` headings with teal status lines, corner-ticked album cards and a pulsing now-playing mark, detail hero (blurred cover backdrop tinted from that detail's own cover), HUD-panel settings, idle/no-match search panels, spectrum transport line on the mini bar. |
+| Stage 4B (Linux `de8daec`) | Multi-artist credits split per artist and linked in the album hero; generic artist placeholder (never album art); custom artist pictures with reset and a refresh action; persisted lyrics-provider toggles; Settings / Playlists reorganization with backup moved to Playlists; inline playlist rename; filled hearts on albums, playlists and the mini bar; public Spotify / YouTube Music playlist import. |
+| Rust core | `backup`, `scanner`, `playback`, `covers` split into module directories like Linux `de8daec` (public paths unchanged). |
 | Naming | All internal identifiers unified on `rustygrade` (`dev.okarin.rustygrade`, `rustygrade-*` crates, `RUSTYGRADE_KEYSTORE_*`); see §3. |
 | Dev loop | Debug builds use `applicationIdSuffix ".dev"` (`dev.okarin.rustygrade.dev`) so they install beside a release build; `scripts/device-test.sh` follows. |
 
@@ -46,17 +47,35 @@ Completed in the latest pass:
    and Material shapes/controls across all screens, sheets, and dialogs.
 6. **Multi-source artist pictures (`rust/rustygrade-core/src/artist_images.rs`,
    `storage/ArtistPictureLookup.kt`, `storage/ArtistPictureManager.kt`):**
-   5-service lookup chain (**Deezer → NetEase → TheAudioDB → fanart.tv → Discogs**) with per-service
+   5-service lookup chain (**NetEase → TheAudioDB → fanart.tv → Discogs → Deezer**) with per-service
    rate limits, MusicBrainz ID resolution, key validation, optional compile-time `RUSTYGRADE_FANART_KEY`
    in CI releases, Settings → Artist pictures toggles and debounced key inputs (re-querying misses when
    sources widen), 2 background workers with visible/opened artist priority, 3-error backoff, 30-day
    `misses.json` cache, and face-biased square ≤600 px JPEG crop — shown in the Artists list, artist
-   search results, and artist detail hero.
+   search results, and artist detail hero. Custom user pictures (`c_<hash>.jpg`) are never overwritten
+   by auto-fetch, can be reset from the artist page, and `REFRESH ARTIST PICTURES` re-runs the chain
+   for every known artist. A portrait-less artist draws the generic person glyph on `Orbit.Card`
+   instead of falling back to an album cover.
 7. **EQ restructure & lyrics marker (`ui/AudioPanel.kt`, `ui/player/VolumeEqSheet.kt`,
    `ui/screens/SettingsScreen.kt`, `ui/player/LyricsPanel.kt`):** Player sound sheet shows volume,
    quick EQ controls (preset chips + live response curve preview), ReplayGain, crossfade, and Direct
    USB status; full 10-band graphic EQ editor lives in Settings → Equalizer. Synced lyrics now draw
-   a single gliding highlight pill + note mark that fades out over instrumental gaps.
+   a single gliding highlight pill + note mark that fades out over instrumental gaps. Band sliders
+   and the EQ curve are isolated/cached so a drag does not recompose all ten bands, and volume writes
+   are throttled to one per 60 ms with a commit on release.
+8. **Multi-artist UI & detail-tinted heroes:** `AlbumDetail.artistLinks` (split in Rust) renders as
+   wrapped per-artist links with a `+N` overflow in `DetailHero`; `resolveArtistForTrack` resolves
+   the artist page from the album credit first, then the track credit. The hero backdrop uses the
+   opened album / artist / playlist cover palette instead of the playing track's glow.
+9. **Settings / Playlists parity (`9397769`, `a336161`, `de8daec`):** Artist-picture chain order
+   NetEase → TheAudioDB → fanart.tv → Discogs → Deezer plus refresh; persisted ONLINE LYRICS provider
+   toggles (LRCLIB, NetEase, KuGou, Lyrics.ovh) with FETCH LYRICS beside them; Resync covers grouped
+   under Online Artwork; auto-scan ReplayGain grouped with its scan buttons; Backup ZIP actions moved
+   from Settings to a sheet launched by the Playlists tab; inline playlist rename (blank names are
+   ignored); filled-heart toggles for albums, custom playlists and the mini bar; and public Spotify /
+   YouTube Music playlist import with match preview and unmatched list.
+10. **Library sorts:** the two Linux additions `played_asc` (least recently played) and `plays_asc`
+    (least played) are exposed by `librarySorts()` and shown in the Library sort menu.
 
 Remaining backlog:
 1. **Folder watcher** (`core/watcher.rs`). Android relies on MediaStore / manual rescans; a

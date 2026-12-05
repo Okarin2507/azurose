@@ -1,13 +1,28 @@
 package dev.okarin.rustygrade.storage
 
+import android.os.SystemClock
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import uniffi.rustygrade_ffi.splitArtists
 
 /**
  * Text normalization, matching/scoring heuristics, and safe HTTP helpers shared by the online
@@ -15,10 +30,25 @@ import kotlin.math.abs
  */
 internal object LookupNormalize {
     const val USER_AGENT = "Rustygrade/1.0.0 (Android; +https://github.com/Okarin2507/rustygrade-mobile)"
+
+    /** Browser identity for public playlist pages (Spotify embed, YouTube Music innertube). */
+    const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
     const val DEFAULT_TIMEOUT_MS = 8_000
+    const val REMOTE_TIMEOUT_MS = 15_000
     const val MAX_TEXT_BYTES = 2 * 1024 * 1024
     const val MAX_COVER_BYTES = 8 * 1024 * 1024
     const val MAX_THUMB_BYTES = 2 * 1024 * 1024
+
+    /** Linux `lyrics_lookup::MIN_AUTO_SCORE`: the score a batch fetch accepts without asking. */
+    const val MIN_AUTO_SCORE = 45
+
+    /** Linux `lyrics_lookup::SYNCED_SCORE_BONUS`: synced LRC is worth this much over plain text. */
+    const val SYNCED_SCORE_BONUS = 25
+
+    private const val MAX_REDIRECTS = 3
+    private const val MAX_DRAIN_BYTES = 64 * 1024
 
     private val GENERIC_ALBUMS = setOf(
         "unknown album",
@@ -45,22 +75,6 @@ internal object LookupNormalize {
         "compilation",
     )
 
-    private val FEATURE_SPLITS = listOf(
-        " feat. ",
-        " feat ",
-        " ft. ",
-        " ft ",
-        " featuring ",
-        " & ",
-        " x ",
-        " × ",
-        ", ",
-        "; ",
-        " / ",
-        "、",
-        "・",
-    )
-
     private val ALBUM_NOISE_PATTERNS = listOf(
         Regex("""\s*[\(\[]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|deluxe|expanded|special|anniversary|collector'?s|bonus|explicit|clean|single|ep|version|edition|limited|standard|digital|hi-?res|flac|mp3|disc\s*\d+|cd\s*\d+|ost|original\s+soundtrack)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE),
         Regex("""\s*[-–—]\s*(?:single|ep|remaster(?:ed)?(?:\s+\d{4})?|deluxe(?:\s+edition)?|disc\s*\d+|cd\s*\d+)$""", RegexOption.IGNORE_CASE),
@@ -82,6 +96,24 @@ internal object LookupNormalize {
         "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
     )
 
+    /**
+     * Monotonic per-service gate (Linux `wait_rate_limit`): wall-clock changes must never shorten
+     * a pause, and a suspended device must not stall the next request for hours.
+     */
+    class RateLimiter {
+        private val mutex = Mutex()
+        private var lastMs = 0L
+
+        suspend fun acquire(gapMs: Long) {
+            mutex.withLock {
+                val now = SystemClock.elapsedRealtime()
+                val wait = (lastMs + gapMs) - now
+                if (wait > 0L) delay(wait)
+                lastMs = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+
     fun collapseSpaces(s: String): String =
         s.trim().replace(Regex("\\s+"), " ")
 
@@ -95,18 +127,13 @@ internal object LookupNormalize {
         return c.isEmpty() || c in GENERIC_ARTISTS
     }
 
-    /** Extracts the primary artist before `feat.`, `ft.`, `&`, `,`, `/`, etc. */
+    /**
+     * The first artist of a multi-artist credit (Linux `split_artists`): `"Alice; Bob"` -> `"Alice"`,
+     * `"B'z"` -> `"B'z"`. Falls back to the collapsed credit when nothing can be split.
+     */
     fun primaryArtist(artist: String): String {
-        var s = collapseSpaces(artist)
-        // Strip parenthesized featuring credit: "Artist (feat. Guest)" -> "Artist"
-        s = s.replace(Regex("""\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\b[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
-        val lower = s.lowercase(Locale.ROOT)
-        var cut = s.length
-        for (sep in FEATURE_SPLITS) {
-            val idx = lower.indexOf(sep)
-            if (idx in 1 until cut) cut = idx
-        }
-        return collapseSpaces(s.substring(0, cut))
+        val first = runCatching { splitArtists(artist).firstOrNull() }.getOrNull()
+        return if (!first.isNullOrBlank()) collapseSpaces(first) else collapseSpaces(artist)
     }
 
     /** Strips edition/remaster/disc suffixes from an album title for broader search recall. */
@@ -149,12 +176,16 @@ internal object LookupNormalize {
         return false
     }
 
-    /** NFKC + lowercase + keep letters/digits/spaces for fuzzy comparison. */
+    /**
+     * NFKC + lowercase + keep letters/digits/spaces for fuzzy comparison. Apostrophes are dropped
+     * rather than turned into spaces, matching Linux `normalize_for_match` (so `B'z` -> `bz`).
+     */
     fun normalizeForMatch(s: String): String {
         val nfkc = Normalizer.normalize(s, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         val out = StringBuilder(nfkc.length)
         var prevSpace = true
         for (ch in nfkc) {
+            if (ch == '\'' || ch == '\u2018' || ch == '\u2019') continue
             if (ch.isLetterOrDigit()) {
                 out.append(ch)
                 prevSpace = false
@@ -323,8 +354,8 @@ internal object LookupNormalize {
             }
         }
 
-        if (synced) score += 16
-        return score.coerceIn(0, 150)
+        if (synced) score += SYNCED_SCORE_BONUS
+        return score.coerceIn(0, 200)
     }
 
     fun urlEncode(s: String): String = URLEncoder.encode(s, "UTF-8")
@@ -338,87 +369,81 @@ internal object LookupNormalize {
         data object NetworkError : HttpTextResult
     }
 
+    /** Internal outcome of one bounded request: bytes, a non-2xx status, or a transport failure. */
+    private sealed interface HttpFetch {
+        data class Ok(val bytes: ByteArray) : HttpFetch
+        data class Status(val code: Int) : HttpFetch
+        data object NetworkError : HttpFetch
+    }
+
     /** Performs a bounded UTF-8 HTTP GET returning the status class (`404`, `401/403`, `429/503`, `200`). */
-    fun httpGetTextResult(
+    suspend fun httpGetTextResult(
         url: String,
         headers: Map<String, String> = emptyMap(),
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         maxBytes: Int = MAX_TEXT_BYTES,
-    ): HttpTextResult {
-        val originUri = runCatching { URI(url) }.getOrNull() ?: return HttpTextResult.NetworkError
-        var currentUrl = url
-        var activeHeaders = headers
-        for (hop in 0 until 5) {
-            val conn = (runCatching { URL(currentUrl).openConnection() as? HttpURLConnection }.getOrNull())
-                ?: return HttpTextResult.NetworkError
-            try {
-                conn.requestMethod = "GET"
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
-                conn.setRequestProperty("User-Agent", USER_AGENT)
-                conn.setRequestProperty("Accept", "application/json, */*")
-                for ((k, v) in activeHeaders) conn.setRequestProperty(k, v)
-
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location")?.trim() ?: return HttpTextResult.NetworkError
-                    val nextUri = runCatching { URI(currentUrl).resolve(loc) }.getOrNull()
-                        ?: return HttpTextResult.NetworkError
-                    if (!nextUri.scheme.equals("https", ignoreCase = true)) {
-                        return HttpTextResult.NetworkError
-                    }
-                    if (!sameOrigin(originUri, nextUri)) {
-                        activeHeaders = activeHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
-                    }
-                    currentUrl = nextUri.toString()
-                    continue
-                }
-                return when (code) {
-                    200 -> {
-                        val contentLength = conn.contentLengthLong
-                        if (contentLength > maxBytes) return HttpTextResult.NetworkError
-                        val bytes = conn.inputStream.use { input ->
-                            val out = ByteArrayOutputStream(if (contentLength in 1..maxBytes) contentLength.toInt() else 16_384)
-                            val buf = ByteArray(8_192)
-                            var total = 0
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n <= 0) break
-                                total += n
-                                if (total > maxBytes) return HttpTextResult.NetworkError
-                                out.write(buf, 0, n)
-                            }
-                            out.toByteArray()
-                        }
-                        HttpTextResult.Ok(bytes.toString(Charsets.UTF_8))
-                    }
-                    404 -> HttpTextResult.NotFound
-                    401, 403 -> HttpTextResult.Unauthorized
-                    429, 503 -> HttpTextResult.Busy
-                    else -> HttpTextResult.NetworkError
-                }
-            } catch (_: Exception) {
-                return HttpTextResult.NetworkError
-            } finally {
-                conn.disconnect()
-            }
-        }
-        return HttpTextResult.NetworkError
-    }
+        userAgent: String = USER_AGENT,
+        accept: String = "application/json, */*",
+    ): HttpTextResult = httpFetch(
+        url = url,
+        method = "GET",
+        headers = headers,
+        body = null,
+        timeoutMs = timeoutMs,
+        maxBytes = maxBytes,
+        userAgent = userAgent,
+        accept = accept,
+        requireAllowedImageDomain = false,
+    ).toTextResult()
 
     /**
-     * Performs a bounded UTF-8 HTTP GET (follows up to 4 redirects, enforces [maxBytes]).
+     * Performs a bounded UTF-8 HTTP GET (follows up to 3 redirects, enforces [maxBytes]).
      * Returns `null` on non-2xx or network error.
      */
-    fun httpGetText(
+    suspend fun httpGetText(
         url: String,
         headers: Map<String, String> = emptyMap(),
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         maxBytes: Int = MAX_TEXT_BYTES,
     ): String? {
-        val bytes = httpGetBytes(url, headers, timeoutMs, maxBytes, requireAllowedImageDomain = false) ?: return null
+        val bytes = httpGetBytes(
+            url = url,
+            headers = headers,
+            timeoutMs = timeoutMs,
+            maxBytes = maxBytes,
+            requireAllowedImageDomain = false,
+        ) ?: return null
         return bytes.toString(Charsets.UTF_8)
+    }
+
+    /** HTTPS JSON POST with a bounded response body (YouTube Music / YouTube innertube browse). */
+    suspend fun httpPostJson(
+        url: String,
+        jsonBody: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMs: Int = REMOTE_TIMEOUT_MS,
+        maxBytes: Int = MAX_COVER_BYTES,
+    ): HttpTextResult = httpFetch(
+        url = url,
+        method = "POST",
+        headers = headers,
+        body = jsonBody.toByteArray(Charsets.UTF_8),
+        timeoutMs = timeoutMs,
+        maxBytes = maxBytes,
+        userAgent = BROWSER_USER_AGENT,
+        accept = "application/json",
+        requireAllowedImageDomain = false,
+    ).toTextResult()
+
+    private fun HttpFetch.toTextResult(): HttpTextResult = when (this) {
+        is HttpFetch.Ok -> HttpTextResult.Ok(bytes.toString(Charsets.UTF_8))
+        is HttpFetch.Status -> when (code) {
+            404 -> HttpTextResult.NotFound
+            401, 403 -> HttpTextResult.Unauthorized
+            429, 503 -> HttpTextResult.Busy
+            else -> HttpTextResult.NetworkError
+        }
+        HttpFetch.NetworkError -> HttpTextResult.NetworkError
     }
 
     private fun effectivePort(uri: URI): Int = when {
@@ -438,61 +463,186 @@ internal object LookupNormalize {
      * Performs a bounded HTTP GET with manual redirect following (so redirects are also checked
      * against [validateDownloadUrl] when [requireAllowedImageDomain] is true).
      */
-    fun httpGetBytes(
+    suspend fun httpGetBytes(
         url: String,
         headers: Map<String, String> = emptyMap(),
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         maxBytes: Int = MAX_COVER_BYTES,
         requireAllowedImageDomain: Boolean = false,
     ): ByteArray? {
-        val originUri = runCatching { URI(url) }.getOrNull() ?: return null
+        val result = httpFetch(
+            url = url,
+            method = "GET",
+            headers = headers,
+            body = null,
+            timeoutMs = timeoutMs,
+            maxBytes = maxBytes,
+            userAgent = USER_AGENT,
+            accept = "*/*",
+            requireAllowedImageDomain = requireAllowedImageDomain,
+        )
+        return (result as? HttpFetch.Ok)?.bytes
+    }
+
+    /**
+     * The single bounded request implementation behind every helper: manual HTTPS-only redirects
+     * (up to [MAX_REDIRECTS]), stream/body caps, and coroutine cancellation that tears down the
+     * socket. Normal completion only closes the streams so Android's OkHttp-backed connection pool
+     * can keep the TLS/TCP socket alive for the next request.
+     */
+    private suspend fun httpFetch(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+        timeoutMs: Int,
+        maxBytes: Int,
+        userAgent: String,
+        accept: String,
+        requireAllowedImageDomain: Boolean,
+    ): HttpFetch {
         var currentUrl = url
         var activeHeaders = headers
-        for (hop in 0 until 5) {
-            if (requireAllowedImageDomain && !validateDownloadUrl(currentUrl)) return null
-            val conn = (runCatching { URL(currentUrl).openConnection() as? HttpURLConnection }.getOrNull()) ?: return null
-            try {
-                conn.requestMethod = "GET"
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
-                conn.setRequestProperty("User-Agent", USER_AGENT)
-                conn.setRequestProperty("Accept", "*/*")
-                for ((k, v) in activeHeaders) conn.setRequestProperty(k, v)
+        var redirects = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val uri = runCatching { URI(currentUrl) }.getOrNull() ?: return HttpFetch.NetworkError
+            if (!uri.scheme.equals("https", ignoreCase = true)) return HttpFetch.NetworkError
+            if (requireAllowedImageDomain && !validateDownloadUrl(currentUrl)) return HttpFetch.NetworkError
 
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location")?.trim() ?: return null
-                    val nextUri = runCatching { URI(currentUrl).resolve(loc) }.getOrNull() ?: return null
-                    if (!sameOrigin(originUri, nextUri)) {
-                        activeHeaders = activeHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
+            val conn = runCatching { URL(currentUrl).openConnection() as? HttpURLConnection }.getOrNull()
+                ?: return HttpFetch.NetworkError
+            var completed = false
+            try {
+                val hopResult = withCancellableConnection(conn) {
+                    conn.requestMethod = method
+                    conn.instanceFollowRedirects = false
+                    conn.connectTimeout = timeoutMs
+                    conn.readTimeout = timeoutMs
+                    conn.setRequestProperty("User-Agent", userAgent)
+                    conn.setRequestProperty("Accept", accept)
+                    for ((k, v) in activeHeaders) conn.setRequestProperty(k, v)
+
+                    if (body != null) {
+                        conn.doOutput = true
+                        if (activeHeaders.keys.none { it.equals("Content-Type", ignoreCase = true) }) {
+                            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        }
+                        conn.outputStream.use { it.write(body) }
                     }
-                    currentUrl = nextUri.toString()
-                    continue
-                }
-                if (code !in 200..299) return null
-                val contentLength = conn.contentLengthLong
-                if (contentLength > maxBytes) return null
-                return conn.inputStream.use { input ->
-                    val out = ByteArrayOutputStream(if (contentLength in 1..maxBytes) contentLength.toInt() else 16_384)
-                    val buf = ByteArray(8_192)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > maxBytes) return null
-                        out.write(buf, 0, n)
+
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")?.trim()
+                        closeResponse(conn)
+                        completed = true
+                        return@withCancellableConnection HopOutcome.Redirect(loc)
                     }
-                    out.toByteArray()
+                    if (code !in 200..299) {
+                        closeResponse(conn)
+                        completed = true
+                        return@withCancellableConnection HopOutcome.Done(HttpFetch.Status(code))
+                    }
+
+                    val contentLength = conn.contentLengthLong
+                    if (contentLength > maxBytes) {
+                        return@withCancellableConnection HopOutcome.Done(HttpFetch.NetworkError)
+                    }
+                    val bytes = conn.inputStream.use { readBounded(it, maxBytes, contentLength) }
+                        ?: return@withCancellableConnection HopOutcome.Done(HttpFetch.NetworkError)
+                    completed = true
+                    HopOutcome.Done(HttpFetch.Ok(bytes))
                 }
+                when (hopResult) {
+                    is HopOutcome.Done -> return hopResult.result
+                    is HopOutcome.Redirect -> {
+                        val loc = hopResult.location
+                        if (loc.isNullOrEmpty()) return HttpFetch.NetworkError
+                        val next = runCatching { uri.resolve(loc) }.getOrNull() ?: return HttpFetch.NetworkError
+                        if (!next.scheme.equals("https", ignoreCase = true)) return HttpFetch.NetworkError
+                        if (++redirects > MAX_REDIRECTS) return HttpFetch.NetworkError
+                        if (!sameOrigin(uri, next)) {
+                            activeHeaders = activeHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
+                        }
+                        currentUrl = next.toString()
+                        continue
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                return null
+                // If disconnect() fired from cancellation, rethrow CancellationException instead of NetworkError.
+                currentCoroutineContext().ensureActive()
+                return HttpFetch.NetworkError
             } finally {
-                conn.disconnect()
+                // Aborted request (network error, oversized body, cancellation): drop the socket.
+                if (!completed) runCatching { conn.disconnect() }
             }
         }
-        return null
+    }
+
+    private sealed interface HopOutcome {
+        data class Done(val result: HttpFetch) : HopOutcome
+        data class Redirect(val location: String?) : HopOutcome
+    }
+
+    /**
+     * Runs blocking [HttpURLConnection] I/O while a lightweight undispatched watcher waits on
+     * cancellation: if the parent coroutine cancels while blocked in `responseCode` or stream
+     * reads, `conn.disconnect()` runs immediately on the cancelling thread instead of waiting for
+     * `readTimeout`. Normal completion flips [finished] first so the socket stays in the keep-alive
+     * pool.
+     */
+    private suspend fun <T> withCancellableConnection(
+        conn: HttpURLConnection,
+        block: () -> T,
+    ): T = coroutineScope {
+        val finished = AtomicBoolean(false)
+        val watcher = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!finished.get()) runCatching { conn.disconnect() }
+            }
+        }
+        try {
+            block()
+        } finally {
+            finished.set(true)
+            watcher.cancel()
+        }
+    }
+
+    /** Reads at most [maxBytes], returning null when the response is larger. */
+    private fun readBounded(input: InputStream, maxBytes: Int, contentLength: Long): ByteArray? {
+        if (contentLength > maxBytes) return null
+        val out = ByteArrayOutputStream(if (contentLength in 1..maxBytes) contentLength.toInt() else 16_384)
+        val buf = ByteArray(8_192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** Drains a small redirect/error body so the connection returns to the pool (no disconnect). */
+    private fun closeResponse(conn: HttpURLConnection) {
+        val stream = runCatching { conn.errorStream ?: conn.inputStream }.getOrNull() ?: return
+        runCatching {
+            stream.use {
+                val buf = ByteArray(2_048)
+                var total = 0
+                while (total < MAX_DRAIN_BYTES) {
+                    val n = it.read(buf)
+                    if (n <= 0) break
+                    total += n
+                }
+            }
+        }
     }
 
     /** Sniffs JPEG/PNG/WebP magic bytes and returns the matching extension, or `null` if invalid. */

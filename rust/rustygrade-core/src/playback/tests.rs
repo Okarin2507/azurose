@@ -500,7 +500,7 @@ fn gapless_wrap_of_a_repeating_shuffled_queue_deals_a_new_round() {
     };
     let before = all_ids(&q);
     let last = q.tracks().len() - 1;
-    q.set_index_for_test(last);
+    q.jump_to(last).expect("last track");
     let first_path = q.tracks()[0].file_path.clone();
     // mpv wrapped into the slot-0 file it was handed: that track keeps playing, the rest is re-dealt.
     match q.on_player_advanced(&first_path, q.auto_next_index()) {

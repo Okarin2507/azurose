@@ -8,8 +8,8 @@ use rustygrade_core::{
     CollectionsData, CollectionsStore, PlayStats, PlaylistData, SmartPlaylists, Track,
     TrackPathMapper, backup::{MAX_BACKUP_COVER_COUNT, MAX_BACKUP_JSON_BYTES},
     export_backup_bundle, export_m3u8, export_playlist_backup_bundle, match_m3u_playlist, now_ms,
-    remap_stored_collections, remap_stored_stats, sanitize_export_filename,
-    saved_backup_source_roots, validate_and_prepare_import,
+    remap_stored_collections, remap_stored_stats, saved_backup_source_roots,
+    validate_and_prepare_import,
 };
 
 use crate::engine::RustygradeEngine;
@@ -59,7 +59,6 @@ pub struct BackupPreviewDto {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ExportedM3uDto {
-    pub suggested_filename: String,
     pub content: String,
     pub track_count: u32,
 }
@@ -98,7 +97,6 @@ fn build_exported_m3u<'a>(name: &str, tracks: impl IntoIterator<Item = &'a Track
     let collected: Vec<&Track> = tracks.into_iter().collect();
     let content = export_m3u8(name, collected.iter().copied());
     ExportedM3uDto {
-        suggested_filename: sanitize_export_filename(name, "m3u8"),
         content,
         track_count: collected.len() as u32,
     }
@@ -227,6 +225,7 @@ impl RustygradeEngine {
         let playlist_id = {
             let _col_guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
             let mut col = CollectionsStore::load();
+            rustygrade_core::ensure_default_smart_playlists(&mut col);
             let id = crate::collections_api::fresh_id(&col);
             col.playlists.push(PlaylistData {
                 id,
@@ -237,6 +236,7 @@ impl RustygradeEngine {
             });
             CollectionsStore::try_save(&col)
                 .map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
+            self.store_collections(&col);
             id
         };
 
@@ -379,6 +379,7 @@ impl RustygradeEngine {
             let imported = prepared
                 .apply_collections(&mut collections, &restored_names)
                 .map_err(map_backup_err)?;
+            self.invalidate_collections_cache();
             (
                 imported,
                 collections.liked.len(),
@@ -388,11 +389,13 @@ impl RustygradeEngine {
         };
 
         let (stats_imported, stats_track_count) = if prepared.has_stats() {
-            PlayStats::with_lock(|stats| {
+            let out = PlayStats::with_lock(|stats| {
                 let imported = prepared.apply_stats(stats)?;
                 Ok::<(bool, usize), BackupError>((imported, stats.tracks.len()))
             })
-            .map_err(map_backup_err)?
+            .map_err(map_backup_err)?;
+            self.invalidate_stats_cache();
+            out
         } else {
             (false, PlayStats::load_locked().tracks.len())
         };
@@ -462,12 +465,13 @@ impl RustygradeEngine {
             let n = remap_stored_collections(&mut col, &mapper);
             if n > 0 {
                 CollectionsStore::try_save(&col).map_err(|e| EngineError::Library(e.to_string()))?;
+                self.invalidate_collections_cache();
                 total += n;
             }
         }
 
         if has_foreign_stats {
-            total += PlayStats::with_lock(|stats| -> Result<usize, EngineError> {
+            let remapped = PlayStats::with_lock(|stats| -> Result<usize, EngineError> {
                 let n = remap_stored_stats(stats, &mapper);
                 if n > 0 {
                     stats
@@ -476,6 +480,10 @@ impl RustygradeEngine {
                 }
                 Ok(n)
             })?;
+            if remapped > 0 {
+                self.invalidate_stats_cache();
+                total += remapped;
+            }
         }
 
         Ok(total as u32)
@@ -548,8 +556,7 @@ mod tests {
         assert_eq!(col.liked, vec![local_track_id.clone()]);
         assert_eq!(col.playlists[0].track_ids, vec![local_track_id.clone()]);
         let stats = engine.load_stats();
-        assert_eq!(stats.tracks[0].track_id, local_track_id);
-        assert_eq!(stats.tracks[0].count, 12);
+        assert_eq!(stats.tracks[&local_track_id].count, 12);
 
         let s = engine.load_settings();
         assert_eq!(s.crossfade_seconds, 5);
@@ -623,8 +630,7 @@ mod tests {
         assert_eq!(col.playlists[0].track_ids, vec![local_id.clone()]);
         let stats = engine.load_stats();
         assert_eq!(stats.tracks.len(), 1);
-        assert_eq!(stats.tracks[0].track_id, local_id);
-        assert_eq!(stats.tracks[0].count, 4);
+        assert_eq!(stats.tracks[&local_id].count, 4);
     }
 
     #[test]
@@ -652,13 +658,11 @@ mod tests {
         let smart_id = engine.load_collections().smart[0].id;
 
         let fav_m3u = engine.export_favorites_m3u8().unwrap();
-        assert_eq!(fav_m3u.suggested_filename, "Favorites.m3u8");
         assert_eq!(fav_m3u.track_count, 1);
         assert!(fav_m3u.content.contains("#PLAYLIST:Favorites\n"));
         assert!(fav_m3u.content.contains(&tracks[0].file_path));
 
         let custom_m3u = engine.export_playlist_m3u8(custom.id).unwrap();
-        assert_eq!(custom_m3u.suggested_filename, "My _ Mix.m3u8");
         assert_eq!(custom_m3u.track_count, 2);
         assert!(custom_m3u.content.contains("#EXTALB:Album\n"));
 

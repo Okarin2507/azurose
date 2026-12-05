@@ -37,6 +37,10 @@ data class ArtworkCandidate(
  * **MusicBrainz + Cover Art Archive**.
  */
 object OnlineArtworkLookup {
+    /** MusicBrainz asks clients for ~1 request/s; shared by the release-group and artist searches. */
+    private val musicBrainzLimiter = LookupNormalize.RateLimiter()
+    private const val MUSICBRAINZ_GAP_MS = 1_100L
+
     /** Queries all providers in parallel and returns ranked, deduplicated cover candidates. */
     suspend fun searchAll(query: ArtworkQuery): List<ArtworkCandidate> = coroutineScope {
         val hasAlbum = !LookupNormalize.isGenericAlbum(query.album)
@@ -116,6 +120,8 @@ object OnlineArtworkLookup {
             }
         }
         val item = matched ?: return null
+        // Deezer returns zero-album stub artists for near-name searches; they never have a photo.
+        if (item.optInt("nb_album", -1) == 0) return null
         val noPicture = item.has("md5_image") && item.optString("md5_image", "").trim().isEmpty()
         if (noPicture) return null
         val urls = ArrayList<String>(2)
@@ -141,7 +147,7 @@ object OnlineArtworkLookup {
 
     // ---- iTunes Search API --------------------------------------------------------------------
 
-    private fun searchItunes(query: ArtworkQuery): List<ArtworkCandidate> {
+    private suspend fun searchItunes(query: ArtworkQuery): List<ArtworkCandidate> {
         val albumClean = LookupNormalize.cleanAlbumTitle(query.album)
         val artistClean = if (LookupNormalize.isGenericArtist(query.artist)) "" else LookupNormalize.primaryArtist(query.artist)
         val searchSubject = if (!LookupNormalize.isGenericAlbum(query.album)) albumClean else LookupNormalize.cleanTrackTitle(query.trackTitle)
@@ -203,7 +209,7 @@ object OnlineArtworkLookup {
 
     // ---- Deezer API ---------------------------------------------------------------------------
 
-    private fun searchDeezer(query: ArtworkQuery): List<ArtworkCandidate> {
+    private suspend fun searchDeezer(query: ArtworkQuery): List<ArtworkCandidate> {
         val albumClean = LookupNormalize.cleanAlbumTitle(query.album)
         val artistClean = if (LookupNormalize.isGenericArtist(query.artist)) "" else LookupNormalize.primaryArtist(query.artist)
         val subject = if (!LookupNormalize.isGenericAlbum(query.album)) albumClean else LookupNormalize.cleanTrackTitle(query.trackTitle)
@@ -262,7 +268,7 @@ object OnlineArtworkLookup {
 
     // ---- MusicBrainz + Cover Art Archive ------------------------------------------------------
 
-    private fun searchMusicBrainz(query: ArtworkQuery): List<ArtworkCandidate> {
+    private suspend fun searchMusicBrainz(query: ArtworkQuery): List<ArtworkCandidate> {
         if (LookupNormalize.isGenericAlbum(query.album)) return emptyList()
         val alb = LookupNormalize.escapeLucene(LookupNormalize.cleanAlbumTitle(query.album))
         val art = if (LookupNormalize.isGenericArtist(query.artist)) {
@@ -276,6 +282,7 @@ object OnlineArtworkLookup {
             "releasegroup:\"$alb\""
         }
         val url = "https://musicbrainz.org/ws/2/release-group/?query=${LookupNormalize.urlEncode(lucene)}&fmt=json&limit=5"
+        musicBrainzLimiter.acquire(MUSICBRAINZ_GAP_MS)
         val body = LookupNormalize.httpGetText(
             url,
             headers = mapOf("Accept" to "application/json"),

@@ -11,6 +11,20 @@ fun formatDuration(seconds: Double): String {
     return if (h > 0) "%d:%02d:%02d".format(Locale.US, h, m, s) else "%d:%02d".format(Locale.US, m, s)
 }
 
+/**
+ * Stable Lazy-list keys for [items]: the item itself, plus an occurrence suffix only when the same
+ * identity appears again (`t:abc`, `t:abc#2`). Reordering then keeps every row's key, unlike a
+ * list index in the key.
+ */
+fun stableKeys(items: List<String>): List<String> {
+    val seen = HashMap<String, Int>(items.size)
+    return items.map { item ->
+        val occurrence = seen[item] ?: 0
+        seen[item] = occurrence + 1
+        if (occurrence == 0) item else "$item#$occurrence"
+    }
+}
+
 /** Formats a singular or plural count label, e.g. `1 TRACK` vs `3 TRACKS`. */
 fun pluralCount(n: Int, one: String, many: String): String = if (n == 1) "$n $one" else "$n $many"
 

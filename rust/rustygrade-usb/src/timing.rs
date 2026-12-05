@@ -50,6 +50,10 @@ pub struct IsoPacer {
     recent: [u32; FB_MEDIAN_LEN],
     recent_len: usize,
     recent_next: usize,
+    /// Consecutive rejected reports agreeing within the outlier tolerance: lets the pacer re-lock
+    /// if a DAC settles or switches clocks mid-stream while still ignoring isolated spikes.
+    outlier_streak: u8,
+    outlier_anchor: u32,
 }
 
 /// Feedback values kept for the median filter.
@@ -59,6 +63,8 @@ const FB_MEDIAN_LEN: usize = 5;
 const FB_EMA_SHIFT: u32 = 3;
 /// A report further than nominal/500 (0.2%) from the recent median is a spike and ignored.
 const FB_OUTLIER_DIV: i64 = 500;
+/// Consistent rejected reports needed before treating a step change as a real DAC clock re-lock.
+const FB_RELOCK_STREAK: u8 = 12;
 
 impl IsoPacer {
     pub fn new(
@@ -85,6 +91,8 @@ impl IsoPacer {
             recent: [0; FB_MEDIAN_LEN],
             recent_len: 0,
             recent_next: 0,
+            outlier_streak: 0,
+            outlier_anchor: 0,
         }
     }
 
@@ -127,30 +135,55 @@ impl IsoPacer {
         let Some(candidate) = self.decode_feedback(data) else {
             return false;
         };
+        if self.feedback_locked() {
+            // Validate against the existing median BEFORE inserting: isolated or erratic spikes
+            // must not pollute the median window, while a genuinely sustained clock re-lock
+            // (FB_RELOCK_STREAK agreeing reports in a row) resets the window and pulls in cleanly.
+            let mut window = self.recent;
+            window.sort_unstable();
+            let median = window[FB_MEDIAN_LEN / 2];
+            let tol = (i64::from(self.nominal_fp16) / FB_OUTLIER_DIV).max(16);
+            if (i64::from(candidate) - i64::from(median)).abs() > tol {
+                if self.outlier_streak > 0
+                    && (i64::from(candidate) - i64::from(self.outlier_anchor)).abs() <= tol
+                {
+                    self.outlier_streak = self.outlier_streak.saturating_add(1);
+                } else {
+                    self.outlier_streak = 1;
+                    self.outlier_anchor = candidate;
+                }
+                if self.outlier_streak >= FB_RELOCK_STREAK {
+                    self.recent = [0; FB_MEDIAN_LEN];
+                    self.recent[0] = candidate;
+                    self.recent_len = 1;
+                    self.recent_next = 1;
+                    self.current_fp16 = candidate;
+                    self.outlier_streak = 0;
+                    return true;
+                }
+                return false;
+            }
+            self.outlier_streak = 0;
+            self.recent[self.recent_next] = candidate;
+            self.recent_next = (self.recent_next + 1) % FB_MEDIAN_LEN;
+            // The median only rejects outliers: averaging the raw reports keeps the true mean of a
+            // DAC that alternates between two values to express a fractional rate (a median would
+            // lock onto the majority value instead).
+            let cur = i64::from(self.current_fp16);
+            let diff = i64::from(candidate) - cur;
+            let step = diff >> FB_EMA_SHIFT;
+            let step = if step == 0 { diff.signum() } else { step };
+            self.current_fp16 = (cur + step) as u32;
+            return true;
+        }
+        // Pull-in: collect the first full window, then run on the DAC's own clock.
         self.recent[self.recent_next] = candidate;
         self.recent_next = (self.recent_next + 1) % FB_MEDIAN_LEN;
         self.recent_len = (self.recent_len + 1).min(FB_MEDIAN_LEN);
         let mut window = self.recent;
         let window = &mut window[..self.recent_len];
         window.sort_unstable();
-        let median = window[window.len() / 2];
-        if self.feedback_locked() {
-            // The median only rejects outliers: averaging the raw reports keeps the true mean of a
-            // DAC that alternates between two values to express a fractional rate (a median would
-            // lock onto the majority value instead).
-            let nom = i64::from(self.nominal_fp16);
-            if (i64::from(candidate) - i64::from(median)).abs() > (nom / FB_OUTLIER_DIV).max(16) {
-                return false;
-            }
-            let cur = i64::from(self.current_fp16);
-            let diff = i64::from(candidate) - cur;
-            let step = diff >> FB_EMA_SHIFT;
-            let step = if step == 0 { diff.signum() } else { step };
-            self.current_fp16 = (cur + step) as u32;
-        } else {
-            // Pull-in: run on the DAC's own clock as soon as it reports one.
-            self.current_fp16 = median;
-        }
+        self.current_fp16 = window[window.len() / 2];
         true
     }
 
@@ -268,6 +301,48 @@ mod tests {
             p.apply_feedback(&moved.to_le_bytes());
         }
         assert!((i64::from(p.current_fp16()) - i64::from(moved)).abs() <= 1);
+    }
+
+    #[test]
+    fn short_burst_and_erratic_spikes_are_rejected_but_sustained_clock_relock_recovers() {
+        let mut p = IsoPacer::new(48_000, UsbSpeed::High, 1, 512, 8);
+        let nominal = 6u32 << 16;
+        let steady = nominal + 100;
+        for _ in 0..FB_MEDIAN_LEN {
+            assert!(p.apply_feedback(&steady.to_le_bytes()));
+        }
+        assert!(p.feedback_locked());
+        assert_eq!(p.current_fp16(), steady);
+
+        // +1.5% / -1.5%: inside the decoder's ±2% acceptance band, but far off the locked median.
+        let spike_hi = nominal + (nominal / 66);
+        let spike_lo = nominal - (nominal / 66);
+        // Alternating erratic spikes never build a consistent streak and never move the clock.
+        for i in 0..40 {
+            let v = if i % 2 == 0 { spike_hi } else { spike_lo };
+            assert!(!p.apply_feedback(&v.to_le_bytes()), "erratic spike must be rejected");
+        }
+        assert_eq!(p.current_fp16(), steady);
+
+        // A short burst of identical spikes (< FB_RELOCK_STREAK) is also rejected without polluting the median.
+        for _ in 0..(FB_RELOCK_STREAK - 1) {
+            assert!(!p.apply_feedback(&spike_hi.to_le_bytes()));
+        }
+        assert_eq!(p.current_fp16(), steady);
+        // Normal report resets the streak and is accepted immediately.
+        assert!(p.apply_feedback(&(steady + 8).to_le_bytes()));
+
+        // A genuine sustained clock shift (e.g. DAC PLL settling) re-locks after FB_RELOCK_STREAK agreeing reports.
+        let shifted = nominal + (nominal / 80); // +1.25%
+        for _ in 0..(FB_RELOCK_STREAK - 1) {
+            assert!(!p.apply_feedback(&shifted.to_le_bytes()));
+        }
+        assert!(p.apply_feedback(&shifted.to_le_bytes()), "sustained shift must re-lock");
+        for _ in 0..FB_MEDIAN_LEN {
+            assert!(p.apply_feedback(&shifted.to_le_bytes()));
+        }
+        assert!(p.feedback_locked());
+        assert_eq!(p.current_fp16(), shifted);
     }
 
     #[test]

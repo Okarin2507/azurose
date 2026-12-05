@@ -1,11 +1,11 @@
 package dev.okarin.rustygrade.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,15 +16,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -96,74 +97,73 @@ fun EqCurvePreview(
     val fillTop = curveColor.withAlpha(if (enabled) 0.24f else 0.08f)
     val fillBottom = curveColor.withAlpha(0f)
 
-    Canvas(
+    Box(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(bg, shape)
             .border(BorderStroke(Dimens.Stroke, grid), shape)
-            .padding(horizontal = Space.M, vertical = Space.S),
-    ) {
-        val w = size.width
-        val h = size.height
-        if (w <= 2f || h <= 2f) return@Canvas
-        val midY = h / 2f
-        val strokeW = 2.dp.toPx()
-        val hair = Dimens.Stroke.toPx()
-
-        clipRect {
-            // Subtle horizontal guide lines (+6, 0, -6 dB) and vertical band columns.
-            drawLine(grid, Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = hair)
-            drawLine(zeroLine, Offset(0f, midY), Offset(w, midY), strokeWidth = hair)
-            drawLine(grid, Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = hair)
-
-            val count = EQ_BAND_COUNT
-            val pts = Array(count) { i ->
-                val x = w * (i / (count - 1).toFloat())
-                val g = if (enabled) gainsDb.getOrElse(i) { 0f }.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
-                val y = midY - (g / EQ_MAX_DB) * (h * 0.44f)
-                Offset(x, y)
-            }
-            for (i in 1 until count - 1) {
-                drawLine(grid.withAlpha(0.55f), Offset(pts[i].x, 0f), Offset(pts[i].x, h), strokeWidth = hair)
-            }
-
-            // Smooth Catmull-Rom cubic Bezier curve through the 10 band points.
-            val curve = Path().apply {
-                moveTo(pts[0].x, pts[0].y)
-                for (i in 0 until count - 1) {
-                    val p0 = pts[(i - 1).coerceAtLeast(0)]
-                    val p1 = pts[i]
-                    val p2 = pts[i + 1]
-                    val p3 = pts[(i + 2).coerceAtMost(count - 1)]
-                    val c1x = p1.x + (p2.x - p0.x) / 6f
-                    val c1y = (p1.y + (p2.y - p0.y) / 6f).coerceIn(0f, h)
-                    val c2x = p2.x - (p3.x - p1.x) / 6f
-                    val c2y = (p2.y - (p3.y - p1.y) / 6f).coerceIn(0f, h)
-                    cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y)
+            .padding(horizontal = Space.M, vertical = Space.S)
+            // The curve geometry is cached: only a gain, color or size change rebuilds it.
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                if (w <= 2f || h <= 2f) return@drawWithCache onDrawBehind {}
+                val midY = h / 2f
+                val strokeW = 2.dp.toPx()
+                val hair = Dimens.Stroke.toPx()
+                val count = EQ_BAND_COUNT
+                val pts = Array(count) { i ->
+                    val x = w * (i / (count - 1).toFloat())
+                    val g = if (enabled) gainsDb.getOrElse(i) { 0f }.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
+                    val y = midY - (g / EQ_MAX_DB) * (h * 0.44f)
+                    Offset(x, y)
                 }
-            }
-            val fill = Path().apply {
-                addPath(curve)
-                lineTo(pts.last().x, midY)
-                lineTo(pts.first().x, midY)
-                close()
-            }
-            drawPath(
-                fill,
-                Brush.verticalGradient(listOf(fillTop, fillBottom), startY = 0f, endY = h),
-            )
-            drawPath(
-                curve,
-                curveColor,
-                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-            val nodeR = 2.5.dp.toPx()
-            for (p in pts) {
-                drawCircle(curveColor, radius = nodeR, center = p)
-            }
-        }
-    }
+                val curve = Path().apply {
+                    moveTo(pts[0].x, pts[0].y)
+                    for (i in 0 until count - 1) {
+                        val p0 = pts[(i - 1).coerceAtLeast(0)]
+                        val p1 = pts[i]
+                        val p2 = pts[i + 1]
+                        val p3 = pts[(i + 2).coerceAtMost(count - 1)]
+                        val c1x = p1.x + (p2.x - p0.x) / 6f
+                        val c1y = (p1.y + (p2.y - p0.y) / 6f).coerceIn(0f, h)
+                        val c2x = p2.x - (p3.x - p1.x) / 6f
+                        val c2y = (p2.y - (p3.y - p1.y) / 6f).coerceIn(0f, h)
+                        cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y)
+                    }
+                }
+                val fill = Path().apply {
+                    addPath(curve)
+                    lineTo(pts.last().x, midY)
+                    lineTo(pts.first().x, midY)
+                    close()
+                }
+                val fillBrush = Brush.verticalGradient(listOf(fillTop, fillBottom), startY = 0f, endY = h)
+                val nodeR = 2.5.dp.toPx()
+                onDrawBehind {
+                    clipRect {
+                        // Subtle horizontal guide lines (+6, 0, -6 dB) and vertical band columns.
+                        drawLine(grid, Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = hair)
+                        drawLine(zeroLine, Offset(0f, midY), Offset(w, midY), strokeWidth = hair)
+                        drawLine(grid, Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = hair)
+                        for (i in 1 until count - 1) {
+                            drawLine(grid.withAlpha(0.55f), Offset(pts[i].x, 0f), Offset(pts[i].x, h), strokeWidth = hair)
+                        }
+                        drawPath(fill, fillBrush)
+                        drawPath(
+                            curve,
+                            curveColor,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                        for (p in pts) {
+                            drawCircle(curveColor, radius = nodeR, center = p)
+                        }
+                    }
+                }
+            },
+    )
+
 }
 
 /**
@@ -231,15 +231,13 @@ fun FullEqualizerEditor() {
     val s = settings ?: return
     val bitPerfectActive = usb is UsbStatus.Active
 
-    // Local draft tracks live slider drags without spamming FFI on every pixel; commits on release.
-    val draft = remember(s.eqGains, s.eqPreset) {
-        mutableStateListOf<Float>().apply { addAll(normalizedGains(s.eqGains)) }
-    }
-    val gainsList = draft.toList()
-    val plan = remember(s.eqEnabled, bitPerfectActive, gainsList) {
-        eqPlan(s.eqEnabled, bitPerfectActive, gainsList.map { it.toDouble() })
+    // One state per band: dragging a slider touches only that band's row, the curve and the preamp.
+    val bandStates = remember(s.eqGains, s.eqPreset) {
+        val initial = normalizedGains(s.eqGains)
+        List(EQ_BAND_COUNT) { mutableFloatStateOf(initial[it]) }
     }
     val active = s.eqEnabled && !bitPerfectActive
+    fun commitGains() = env.library.setEqGains(true, bandStates.map { it.floatValue.toDouble() }, "CUSTOM")
     val isCustom = s.eqPreset.equals("CUSTOM", ignoreCase = true)
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
@@ -253,11 +251,7 @@ fun FullEqualizerEditor() {
                 "10-band graphic EQ (±12 dB) with automatic headroom preamp."
             },
         )
-        EqCurvePreview(
-            gainsDb = gainsList,
-            enabled = active,
-            modifier = Modifier.height(112.dp),
-        )
+        EqCurveSection(bandStates, active)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -268,11 +262,7 @@ fun FullEqualizerEditor() {
                 color = if (active) Orbit.Teal else Orbit.TextDim,
                 style = OrbitType.Hud,
             )
-            Text(
-                String.format(Locale.US, "%s %+.1f dB", hud("PREAMP"), plan.preampDb),
-                color = if (plan.preampDb < -0.05f) Orbit.Gold else Orbit.TextDim,
-                style = OrbitType.Numeric,
-            )
+            EqPreampText(bandStates, s.eqEnabled, bitPerfectActive)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
             presets.forEach { preset ->
@@ -289,44 +279,7 @@ fun FullEqualizerEditor() {
         Divider()
         Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
             for (band in 0 until EQ_BAND_COUNT) {
-                val gain = draft[band]
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.S),
-                ) {
-                    Text(
-                        EQ_BAND_LABELS[band],
-                        modifier = Modifier.width(50.dp),
-                        color = Orbit.TextDim,
-                        style = OrbitType.Numeric,
-                    )
-                    OrbitSlider(
-                        value = gain,
-                        valueRange = -EQ_MAX_DB..EQ_MAX_DB,
-                        accent = if (active) Orbit.Teal else Orbit.TextMute,
-                        contentDescription = "${EQ_BAND_LABELS[band]} band gain",
-                        onValueChange = { raw ->
-                            val snapped = (round(raw * 2f) / 2f).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
-                            draft[band] = snapped
-                        },
-                        onValueChangeFinished = {
-                            env.library.setEqGains(true, draft.map { it.toDouble() }, "CUSTOM")
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        String.format(Locale.US, "%+.1f", gain),
-                        modifier = Modifier.widthIn(min = 44.dp),
-                        color = when {
-                            !active -> Orbit.TextMute
-                            abs(gain) > 0.05f -> Orbit.Teal
-                            else -> Orbit.TextDim
-                        },
-                        style = OrbitType.Numeric,
-                        textAlign = TextAlign.End,
-                    )
-                }
+                EqBandRow(band, bandStates[band], active, onCommit = ::commitGains)
             }
         }
         OrbitButton(
@@ -334,6 +287,76 @@ fun FullEqualizerEditor() {
             onClick = { env.library.setEq(s.eqEnabled, "FLAT") },
             modifier = Modifier.fillMaxWidth(),
             icon = OrbitIcons.Refresh,
+        )
+    }
+}
+
+/** The live response curve: the only reader of every band state besides the preamp line. */
+@Composable
+private fun EqCurveSection(states: List<MutableFloatState>, active: Boolean) {
+    val gains = states.map { it.floatValue }
+    EqCurvePreview(
+        gainsDb = gains,
+        enabled = active,
+        modifier = Modifier.height(112.dp),
+    )
+}
+
+/** Headroom preamp readout, isolated from the band rows so only it recomposes on a drag. */
+@Composable
+private fun EqPreampText(states: List<MutableFloatState>, eqEnabled: Boolean, bitPerfectActive: Boolean) {
+    val gains = states.map { it.floatValue.toDouble() }
+    val plan = remember(eqEnabled, bitPerfectActive, gains) {
+        eqPlan(eqEnabled, bitPerfectActive, gains)
+    }
+    Text(
+        String.format(Locale.US, "%s %+.1f dB", hud("PREAMP"), plan.preampDb),
+        color = if (plan.preampDb < -0.05f) Orbit.Gold else Orbit.TextDim,
+        style = OrbitType.Numeric,
+    )
+}
+
+/** One band slider; it reads and writes only its own state, so other bands never recompose. */
+@Composable
+private fun EqBandRow(
+    band: Int,
+    state: MutableFloatState,
+    active: Boolean,
+    onCommit: () -> Unit,
+) {
+    val gain = state.floatValue
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.S),
+    ) {
+        Text(
+            EQ_BAND_LABELS[band],
+            modifier = Modifier.width(50.dp),
+            color = Orbit.TextDim,
+            style = OrbitType.Numeric,
+        )
+        OrbitSlider(
+            value = gain,
+            valueRange = -EQ_MAX_DB..EQ_MAX_DB,
+            accent = if (active) Orbit.Teal else Orbit.TextMute,
+            contentDescription = "${EQ_BAND_LABELS[band]} band gain",
+            onValueChange = { raw ->
+                state.floatValue = (round(raw * 2f) / 2f).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
+            },
+            onValueChangeFinished = onCommit,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            String.format(Locale.US, "%+.1f", gain),
+            modifier = Modifier.widthIn(min = 44.dp),
+            color = when {
+                !active -> Orbit.TextMute
+                abs(gain) > 0.05f -> Orbit.Teal
+                else -> Orbit.TextDim
+            },
+            style = OrbitType.Numeric,
+            textAlign = TextAlign.End,
         )
     }
 }

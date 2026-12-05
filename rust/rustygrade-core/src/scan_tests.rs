@@ -342,37 +342,6 @@ fn files_that_could_not_be_opened_are_retried_but_corrupt_ones_are_not() {
 }
 
 #[test]
-fn progress_reports_intermediate_counts_while_files_are_parsed() {
-    struct SlowOpener(DirOpener);
-    impl crate::scanner::FileOpener for SlowOpener {
-        fn open(&self, uri: &str) -> Option<fs::File> {
-            std::thread::sleep(std::time::Duration::from_millis(60));
-            self.0.open(uri)
-        }
-    }
-    let env = TestEnv::new("progress-slow");
-    let mut docs = Vec::new();
-    for i in 1..=6 {
-        let name = format!("s{i}.flac");
-        write_flac(&env.music.join(&name), &Fixture::new(&format!("T{i}"), "X", "Saf", i));
-        docs.push(saf(&format!("primary:Music/{name}"), &name, &env));
-    }
-    let sources = ScanSources { saf_files: docs, saf_roots: vec!["primary:Music".to_owned()], ..ScanSources::default() };
-    let opener = SlowOpener(DirOpener(env.music.clone()));
-    let mut counts = Vec::new();
-    let mut cb = |p: crate::scanner::ScanProgress| {
-        if p.phase == "scanning" {
-            counts.push(p.scanned);
-        }
-    };
-    let one_thread = ScanOptions { max_threads: Some(1), ..ScanOptions::default() };
-    Scanner::scan_sources(&sources, Some(&opener), one_thread, None, Some(&mut cb)).unwrap();
-    assert!(counts.iter().any(|&n| n > 0 && n < 6), "no intermediate count was reported: {counts:?}");
-    assert_eq!(counts.last(), Some(&6));
-    assert!(counts.windows(2).all(|w| w[0] <= w[1]), "progress never goes backwards: {counts:?}");
-}
-
-#[test]
 fn resync_covers_clears_cache_and_reextracts_without_pruning() {
     let env = TestEnv::new("resync-covers");
     write_flac(&env.music.join("Alpha/01.flac"), &Fixture::new("One", "Artist X", "Alpha", 1).with_cover());

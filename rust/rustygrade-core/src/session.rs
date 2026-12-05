@@ -99,13 +99,6 @@ mod tests {
     use crate::testing::TestEnv;
 
     #[test]
-    fn nothing_saved_loads_as_none() {
-        let _env = TestEnv::new("session-empty");
-        assert!(SessionStore::load().is_none());
-        assert!(SessionStore::load_original_queue().is_none());
-    }
-
-    #[test]
     fn state_and_queues_round_trip() {
         let _env = TestEnv::new("session-roundtrip");
         let state = SessionState {
@@ -136,6 +129,9 @@ mod tests {
     #[test]
     fn a_damaged_session_file_loads_as_none() {
         let _env = TestEnv::new("session-damaged");
+        // Nothing saved at all loads as `None` too.
+        assert!(SessionStore::load().is_none());
+        assert!(SessionStore::load_original_queue().is_none());
         SessionStore::save_state(&SessionState::default());
         SessionStore::save_queue(&["/a".to_owned()]);
         fs::write(SessionStore::queue_path(), "{oops").unwrap();

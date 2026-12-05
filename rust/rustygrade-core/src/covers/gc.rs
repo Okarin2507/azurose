@@ -60,8 +60,9 @@ pub fn delete_unreferenced_covers_with_extra(
         .iter()
         .filter_map(|p| blur_path_for(p))
         .collect();
+    let cover_dir = CoverPaths::cover_dir();
     for p in candidates {
-        if CoverPaths::is_managed_cover_file(p) && !referenced.contains(p) {
+        if CoverPaths::is_managed_cover_file(&cover_dir, p) && !referenced.contains(p) {
             try_delete(p);
             if let Some(blur) = blur_path_for(p)
                 && !referenced_blurs.contains(&blur)
@@ -217,11 +218,15 @@ pub fn deduplicate_and_sweep_covers(
         .collect();
 
     let cutoff = sweep_started.checked_sub(Duration::from_secs(5));
-    if let Ok(entries) = fs::read_dir(CoverPaths::cover_dir()) {
+    // One `cover_dir` clone per sweep instead of a lock + `PathBuf` per file.
+    let cover_dir = CoverPaths::cover_dir();
+    if let Ok(entries) = fs::read_dir(&cover_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
-            let sweep_cover = CoverPaths::is_managed_cover_file(&p) && !referenced.contains(&p);
-            let sweep_blur = CoverPaths::is_blur_cache_file(&p) && !referenced_blurs.contains(&p);
+            let sweep_cover =
+                CoverPaths::is_managed_cover_file(&cover_dir, &p) && !referenced.contains(&p);
+            let sweep_blur =
+                CoverPaths::is_blur_cache_file(&cover_dir, &p) && !referenced_blurs.contains(&p);
             if (sweep_cover || sweep_blur) && entry.file_type().is_ok_and(|t| t.is_file()) {
                 let old_enough = entry
                     .metadata()

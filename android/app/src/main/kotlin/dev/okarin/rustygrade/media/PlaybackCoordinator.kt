@@ -19,7 +19,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dev.okarin.rustygrade.media.dsd.Dsd
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicReference
 import uniffi.rustygrade_ffi.AdvanceKind
@@ -62,9 +61,10 @@ class PlaybackCoordinator(
 
     /**
      * DAC hardware volume / ReplayGain writes are EP0 control transfers (up to ~1 s on some DACs):
-     * they run here, in order, never on the main thread.
+     * they run on the USB controller's serial executor, in order, never on the main thread.
+     * [UsbDacController] owns it (and shuts it down in its own [UsbDacController.release]).
      */
-    private val usbControl: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "RustyUsbControl") }
+    private val usbControl: ExecutorService get() = usb.usbControl
     /** The one volume target still to send: a set replaces it, a step moves it (see [stepUsbHardwareVolume]). */
     private val pendingUsbVolume = AtomicReference<Float?>(null)
     /** The volume target a transfer on [usbControl] is sending right now. */
@@ -192,7 +192,7 @@ class PlaybackCoordinator(
 
     fun release() {
         released = true
-        keepAlive.stop()
+        keepAlive.release()
         routes.stop()
         main.removeCallbacksAndMessages(null)
         saveSession(force = true) // queued before the service shuts the executor down
@@ -202,7 +202,6 @@ class PlaybackCoordinator(
         spare?.exo?.release()
         primary.exo.release()
         equalizer.release()
-        usbControl.shutdown()
         usb.release()
         PlaybackHub.setPlaying(false)
     }
@@ -232,6 +231,11 @@ class PlaybackCoordinator(
      * so a call whose target an earlier task already took (or a newer one replaced) still completes
      * after that transfer, and the newest target is always sent last.
      */
+    // The CAS target is the exact boxed Float read back from the reference: identity is intentional.
+    @Suppress(
+        "ATOMIC_REF_WITHOUT_CONSISTENT_IDENTITY",
+        "ATOMIC_REF_CALL_ARGUMENT_WITHOUT_CONSISTENT_IDENTITY",
+    )
     private fun drainUsbVolume(): ListenableFuture<*> = onUsbControl {
         val target = pendingUsbVolume.get() ?: return@onUsbControl false
         inFlightUsbVolume = target
