@@ -294,7 +294,8 @@ impl DsdToPcm {
 
     /// Total group delay of the filter chain in output frames, rounded. Output frame `m` shows
     /// the input as it was `latency` frames earlier.
-    pub fn latency_frames(&self) -> u32 {
+    #[cfg(test)]
+    pub(crate) fn latency_frames(&self) -> u32 {
         self.latency.round() as u32
     }
 

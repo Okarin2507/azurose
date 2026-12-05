@@ -136,6 +136,10 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings) {
     dst.artist_fanart = src.artist_fanart;
     dst.fanart_key = src.fanart_key;
     dst.artist_discogs = src.artist_discogs;
+    dst.lyrics_lrclib = src.lyrics_lrclib;
+    dst.lyrics_netease = src.lyrics_netease;
+    dst.lyrics_kugou = src.lyrics_kugou;
+    dst.lyrics_ovh = src.lyrics_ovh;
 
     // Preserve Android device-local settings keys in `extra`; copy all other keys (desktop-only
     // settings such as the audio device, tray or Discord options live there untyped).

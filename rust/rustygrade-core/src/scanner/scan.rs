@@ -198,7 +198,9 @@ pub(super) fn scan_locked(
             let stamp = stamps.get(low).copied();
             let Some(tracks) = library.get_mut(album_key).and_then(|a| a.tracks.as_mut()) else { continue };
             for t in tracks.iter_mut().filter(|t| {
-                t.file_path.as_ref().is_some_and(|fp| fp.to_lowercase() == *low)
+                t.file_path.as_ref().is_some_and(|fp| {
+                    fp == low || fp.to_lowercase() == *low
+                })
             }) {
                 t.extra.insert(SCAN_SCHEMA_KEY.to_owned(), serde_json::Value::from(SCAN_SCHEMA));
                 if let Some((m, s)) = stamp {
@@ -210,7 +212,7 @@ pub(super) fn scan_locked(
         }
     }
 
-    parsed_results.sort_by_cached_key(|a| a.file_path.to_lowercase());
+    parsed_results.sort_by_cached_key(|a| a.path_lower.clone());
 
     let mut folder_cache: HashMap<String, AlbumFolders> = HashMap::new();
     let mut picture_source: HashMap<String, String> = HashMap::new();
@@ -224,11 +226,14 @@ pub(super) fn scan_locked(
     // the folders of their siblings that are being re-added.
     let mut reparsed_by_album: HashMap<String, HashSet<String>> = HashMap::new();
     for r in &parsed_results {
-        let low = r.file_path.to_lowercase();
-        if changed.contains(&low)
-            && let Some((old_key, _)) = by_path.get(&low)
+        let low = &r.path_lower;
+        if changed.contains(low)
+            && let Some((old_key, _)) = by_path.get(low)
         {
-            reparsed_by_album.entry(old_key.clone()).or_default().insert(low);
+            reparsed_by_album
+                .entry(old_key.clone())
+                .or_default()
+                .insert(low.clone());
         }
     }
     // Lowercased paths pulled out above: re-added below and counted as updates.
@@ -240,7 +245,11 @@ pub(super) fn scan_locked(
         }
         folder_cache.insert(old_key.clone(), AlbumFolders::from_album(old_album));
         if let Some(tracks) = &mut old_album.tracks {
-            tracks.retain(|t| t.file_path.as_ref().is_none_or(|fp| !lows.contains(&fp.to_lowercase())));
+            tracks.retain(|t| {
+                t.file_path.as_ref().is_none_or(|fp| {
+                    !lows.contains(fp) && !lows.contains(&fp.to_lowercase())
+                })
+            });
         }
         touched.insert(old_key);
         updated_paths.extend(lows);
@@ -250,7 +259,7 @@ pub(super) fn scan_locked(
     let mut added_paths: HashSet<String> = HashSet::new();
 
     for r in parsed_results {
-        let low = r.file_path.to_lowercase();
+        let low = r.path_lower.clone();
         let is_update = updated_paths.contains(&low);
 
         let (key, created) = resolve_album(&mut library, &mut folder_cache, &r, now_ms);

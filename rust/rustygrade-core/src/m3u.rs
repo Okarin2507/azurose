@@ -286,12 +286,14 @@ fn is_http_url(raw: &str) -> bool {
 }
 
 fn normalize_meta(s: &str) -> String {
-    let mut out = String::new();
-    for word in s.split_whitespace() {
+    // One lowercase pass, then one whitespace-collapse pass (no per-word allocation).
+    let lower = s.to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    for word in lower.split_whitespace() {
         if !out.is_empty() {
             out.push(' ');
         }
-        out.push_str(&word.to_lowercase());
+        out.push_str(word);
     }
     out
 }

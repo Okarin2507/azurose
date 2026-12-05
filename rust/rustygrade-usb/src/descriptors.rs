@@ -122,7 +122,6 @@ pub struct IsoEndpoint {
 pub struct FeedbackEndpoint {
     pub address: u8,
     pub max_packet_size: u16,
-    pub interval: u8,
 }
 
 /// What an alternate setting carries on the wire.
@@ -171,7 +170,6 @@ impl StreamAltSetting {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClockSource {
     pub id: u8,
-    pub attributes: u8,
     pub controls: u8,
 }
 
@@ -197,7 +195,6 @@ impl ClockSource {
 pub struct ClockSelector {
     pub id: u8,
     pub source_ids: Vec<u8>,
-    pub controls: u8,
 }
 
 /// UAC2 Clock Multiplier entity.
@@ -269,7 +266,6 @@ pub struct ParsedUsbAudio {
     pub vendor_id: u16,
     pub product_id: u16,
     pub bcd_usb: u16,
-    pub config_value: u8,
     pub uac_version: UacVersion,
     pub ac_interface: u8,
     /// All playable PCM and native-DSD alternate settings (grouped on the chosen playback AS
@@ -363,8 +359,8 @@ pub fn parse_raw_descriptors(
     }
 
     let mut last_err = UsbAudioError::NoAudioStreamingInterface;
-    for (config_value, blob) in ordered {
-        match parse_configuration(blob, vendor_id, product_id, bcd_usb, config_value) {
+    for (_, blob) in ordered {
+        match parse_configuration(blob, vendor_id, product_id, bcd_usb) {
             Ok(parsed) => return Ok(parsed),
             Err(e) => last_err = e,
         }
@@ -441,7 +437,6 @@ fn parse_configuration(
     vendor_id: u16,
     product_id: u16,
     bcd_usb: u16,
-    config_value: u8,
 ) -> Result<ParsedUsbAudio, UsbAudioError> {
     let mut ac_interface: Option<u8> = None;
     let mut uac_version: Option<UacVersion> = None;
@@ -563,7 +558,6 @@ fn parse_configuration(
                                 FeedbackEndpoint {
                                     address: addr,
                                     max_packet_size,
-                                    interval,
                                 },
                                 is_explicit_fb,
                             ));
@@ -594,7 +588,9 @@ fn parse_configuration(
 
     let ac_if = ac_interface.ok_or(UsbAudioError::NoAudioControlInterface)?;
     let ver = uac_version.unwrap_or(UacVersion::Uac1);
-    if !all_alts.iter().any(StreamAltSetting::is_pcm) {
+    // A DAC may expose only native-DSD (`RAW_DATA`) alts (no PCM at all); PCM configuration then
+    // fails cleanly later in `select_alt_setting`.
+    if !all_alts.iter().any(|a| a.is_pcm() || a.is_raw_dsd()) {
         return Err(UsbAudioError::NoAudioStreamingInterface);
     }
 
@@ -618,7 +614,6 @@ fn parse_configuration(
         vendor_id,
         product_id,
         bcd_usb,
-        config_value,
         uac_version: ver,
         ac_interface: ac_if,
         alt_settings,
@@ -751,7 +746,6 @@ fn parse_ac_descriptor(d: &[u8], ver: UacVersion, t: &mut AudioTopology) {
         AC_CLOCK_SOURCE if ver == UacVersion::Uac2 && d.len() >= 8 => {
             t.clock_sources.push(ClockSource {
                 id: d[3],
-                attributes: d[4],
                 controls: d[5],
             });
         }
@@ -762,7 +756,6 @@ fn parse_ac_descriptor(d: &[u8], ver: UacVersion, t: &mut AudioTopology) {
                 t.clock_selectors.push(ClockSelector {
                     id,
                     source_ids: d[5..5 + nr_pins].to_vec(),
-                    controls: d[5 + nr_pins],
                 });
             }
         }
@@ -835,7 +828,11 @@ fn parse_as_descriptor(d: &[u8], ver: UacVersion, alt: &mut PendingAlt) {
 }
 
 fn pick_best_as_interface(alts: &[StreamAltSetting], topology: &AudioTopology) -> u8 {
-    let mut best_if = alts.iter().find(|a| a.is_pcm()).unwrap_or(&alts[0]).interface_number;
+    // Prefer a PCM-capable interface whenever the device has one, exactly as before. Only a DAC
+    // with no PCM alternate setting at all (pure native DSD) falls back to `RAW_DATA` groups.
+    let any_pcm = alts.iter().any(StreamAltSetting::is_pcm);
+    let playable = |a: &StreamAltSetting| a.is_pcm() || (!any_pcm && a.is_raw_dsd());
+    let mut best_if = alts.iter().find(|a| playable(a)).unwrap_or(&alts[0]).interface_number;
     let mut best_score = (0u8, 0u8, 0u8);
 
     let mut seen: Vec<u8> = Vec::new();
@@ -846,7 +843,7 @@ fn pick_best_as_interface(alts: &[StreamAltSetting], topology: &AudioTopology) -
         seen.push(a.interface_number);
         let group: Vec<&StreamAltSetting> = alts
             .iter()
-            .filter(|x| x.interface_number == a.interface_number && x.is_pcm())
+            .filter(|x| x.interface_number == a.interface_number && playable(x))
             .collect();
         if group.is_empty() {
             continue;
@@ -1010,6 +1007,41 @@ pub(crate) mod tests {
     /// XMOS DACs) on the same interface and endpoints.
     pub(crate) fn sample_uac2_dsd_dac_descriptors() -> Vec<u8> {
         build_uac2_dac_descriptors(true)
+    }
+
+    /// A UAC2 DAC that exposes *only* a native-DSD (`RAW_DATA`) playback alternate setting.
+    pub(crate) fn sample_uac2_pure_dsd_dac_descriptors() -> Vec<u8> {
+        let mut dev = vec![
+            18, DESC_DEVICE, 0x00, 0x02, // bcdUSB 2.00
+            0xEF, 0x02, 0x01, 64,        // IAD misc class, ep0 64B
+            0x34, 0x12, 0x78, 0x56,      // VID 0x1234, PID 0x5678
+            0x00, 0x01, 1, 2, 3, 1,      // bNumConfigurations = 1
+        ];
+        let mut cfg = Vec::new();
+        // AC interface 0 (UAC2) with one programmable Clock Source and a USB Streaming terminal.
+        cfg.extend_from_slice(&[9, DESC_INTERFACE, 0, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOCONTROL, PROTO_UAC2, 0]);
+        cfg.extend_from_slice(&[9, DESC_CS_INTERFACE, 0x01, 0x00, 0x02, 0x01, 64, 0, 0]);
+        cfg.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SOURCE, 41, 0x03, 0x07, 0, 0]);
+        cfg.extend_from_slice(&[
+            17, DESC_CS_INTERFACE, AC_INPUT_TERMINAL, 1, 0x01, 0x01, 0, 41, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        cfg.extend_from_slice(&[12, DESC_CS_INTERFACE, AC_OUTPUT_TERMINAL, 2, 0x02, 0x03, 0, 1, 41, 0, 0, 0]);
+        // AS interface 1: alt 0 (idle) and alt 1 (native DSD, RAW_DATA, 4-byte subslot).
+        cfg.extend_from_slice(&[9, DESC_INTERFACE, 1, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
+        cfg.extend_from_slice(&[9, DESC_INTERFACE, 1, 1, 1, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
+        let raw = UAC2_FORMAT_RAW_DATA_BIT.to_le_bytes();
+        cfg.extend_from_slice(&[
+            16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, raw[0], raw[1], raw[2], raw[3], 2, 4, 0, 0, 0, 0,
+        ]);
+        cfg.extend_from_slice(&[6, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, 4, 32]);
+        cfg.extend_from_slice(&[7, DESC_ENDPOINT, 0x01, 0x05, 0x00, 0x04, 1]);
+        cfg.extend_from_slice(&[7, DESC_ENDPOINT, 0x81, 0x11, 4, 0, 4]);
+
+        let total = (9 + cfg.len()) as u16;
+        let [lo, hi] = total.to_le_bytes();
+        dev.extend_from_slice(&[9, DESC_CONFIGURATION, lo, hi, 2, 1, 0, 0x80, 50]);
+        dev.extend_from_slice(&cfg);
+        dev
     }
 
     fn build_uac2_dac_descriptors(with_dsd: bool) -> Vec<u8> {
@@ -1179,6 +1211,36 @@ pub(crate) mod tests {
         assert_eq!(fu.unit_id, 2);
         assert!(fu.master_mute);
         assert!(fu.master_volume);
+    }
+
+    #[test]
+    fn parses_pure_raw_data_dac_without_any_pcm_alt() {
+        let raw = sample_uac2_pure_dsd_dac_descriptors();
+        let parsed = parse_raw_descriptors(&raw, None).expect("RAW_DATA-only DAC must still parse");
+        assert_eq!(parsed.uac_version, UacVersion::Uac2);
+        assert_eq!(parsed.as_interface(), 1);
+        assert_eq!(parsed.alt_settings.len(), 1);
+        let alt = &parsed.alt_settings[0];
+        assert!(alt.is_raw_dsd());
+        assert!(!alt.is_pcm());
+        assert_eq!((alt.alt_setting, alt.channels, alt.subslot_bytes), (1, 2, 4));
+        assert_eq!(alt.feedback_endpoint.unwrap().address, 0x81);
+    }
+
+    #[test]
+    fn every_truncation_of_the_sample_descriptors_parses_without_panicking() {
+        for raw in [
+            sample_uac1_dac_descriptors(),
+            sample_uac2_dac_descriptors(),
+            sample_uac2_dsd_dac_descriptors(),
+            sample_uac2_pure_dsd_dac_descriptors(),
+        ] {
+            for len in 0..=raw.len() {
+                for preferred in [None, Some(1), Some(2)] {
+                    let _ = parse_raw_descriptors(&raw[..len], preferred);
+                }
+            }
+        }
     }
 
     #[test]

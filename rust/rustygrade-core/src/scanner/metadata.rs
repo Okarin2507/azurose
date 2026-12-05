@@ -13,7 +13,7 @@ use super::{Parsed, ScanCtx};
 use crate::dsd_file::{self, DsdFileInfo};
 use crate::error_log;
 use crate::library::{REPLAY_GAIN_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY};
-use crate::models::ReplayGain;
+use crate::models::{ReplayGain, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 
 /// Opens `path` (real file or SAF document) and reads its tags. Mirrors `Probe::open`: the type is
 /// taken from the extension when known, otherwise guessed from the content.
@@ -114,6 +114,7 @@ fn parse_file(path: &Path, ctx: &ScanCtx<'_>) -> Result<Parsed, ParseFailure> {
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
 
     let file_path = path.to_string_lossy().into_owned();
+    let path_lower = file_path.to_lowercase();
     let album_artist = tag
         .and_then(|t| t.get_string(ItemKey::AlbumArtist))
         .map(str::trim)
@@ -124,7 +125,7 @@ fn parse_file(path: &Path, ctx: &ScanCtx<'_>) -> Result<Parsed, ParseFailure> {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .or_else(|| album_artist.clone())
-        .unwrap_or_else(|| "Unknown Artist".to_owned());
+        .unwrap_or_else(|| UNKNOWN_ARTIST.to_owned());
     let title = tag
         .and_then(|t| t.title())
         .map(|s| s.trim().to_owned())
@@ -139,7 +140,7 @@ fn parse_file(path: &Path, ctx: &ScanCtx<'_>) -> Result<Parsed, ParseFailure> {
         .and_then(|t| t.album())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Unknown Album".to_owned());
+        .unwrap_or_else(|| UNKNOWN_ALBUM.to_owned());
 
     let track_number = tag.and_then(|t| t.track()).unwrap_or(0) as i32;
     let disc_number = tag.and_then(|t| t.disk()).filter(|&d| d > 0).unwrap_or(1) as i32;
@@ -172,6 +173,7 @@ fn parse_file(path: &Path, ctx: &ScanCtx<'_>) -> Result<Parsed, ParseFailure> {
 
     Ok(Parsed {
         file_path,
+        path_lower,
         title,
         artist,
         album_artist,

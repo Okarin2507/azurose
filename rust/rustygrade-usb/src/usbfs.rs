@@ -9,6 +9,7 @@ use std::io;
 use std::mem::{align_of, size_of};
 use std::os::unix::io::RawFd;
 use std::ptr::NonNull;
+use std::time::{Duration, Instant};
 
 use crate::timing::UsbSpeed;
 
@@ -190,21 +191,42 @@ pub fn reconnect_kernel_driver(fd: RawFd, interface: u8) {
 }
 
 /// Waits up to `timeout_ms` for any URB completion (`POLLOUT`) or device disconnect (`POLLERR`/`POLLHUP`).
+///
+/// `EINTR` is retried internally against the original deadline (recomputing the remaining time),
+/// so a signal never shortens the wait and never leaks out as a spurious `Ok(0)`.
 pub fn poll_urb_ready(fd: RawFd, timeout_ms: i32) -> io::Result<i16> {
-    let mut pfd = libc::pollfd {
-        fd,
-        events: libc::POLLOUT | libc::POLLERR | libc::POLLHUP,
-        revents: 0,
-    };
-    let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
-    if rc < 0 {
-        let err = io::Error::last_os_error();
-        if err.kind() == io::ErrorKind::Interrupted {
-            return Ok(0);
+    let deadline = (timeout_ms >= 0).then(|| Instant::now() + Duration::from_millis(timeout_ms as u64));
+    loop {
+        let remaining = match deadline {
+            Some(deadline) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    0
+                } else {
+                    let micros = deadline.duration_since(now).as_micros();
+                    i32::try_from(micros.div_ceil(1000).min(i32::MAX as u128)).unwrap_or(i32::MAX)
+                }
+            }
+            None => -1,
+        };
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLOUT | libc::POLLERR | libc::POLLHUP,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, remaining) };
+        if rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                    return Ok(0);
+                }
+                continue;
+            }
+            return Err(err);
         }
-        return Err(err);
+        return Ok(pfd.revents);
     }
-    Ok(pfd.revents)
 }
 
 /// Heap-allocated `usbdevfs_urb` with trailing `iso_frame_desc[num_packets]` and owned DMA data buffer.
@@ -275,7 +297,13 @@ impl IsoUrb {
     }
 
     pub fn set_buffer_length(&mut self, len: usize) {
-        debug_assert!(len <= self.data.len());
+        // Hard check, not `debug_assert!`: allowing `len > data.len()` in a release build would
+        // let the host controller DMA past the end of this URB's heap buffer.
+        assert!(
+            len <= self.data.len(),
+            "URB buffer length {len} exceeds allocated {} bytes",
+            self.data.len()
+        );
         unsafe {
             let urb = self.raw_ptr();
             (*urb).buffer = self.data.as_mut_ptr().cast();
@@ -348,5 +376,12 @@ mod tests {
         assert_eq!(USBDEVFS_GET_SPEED, 0x0000_551F);
         assert_eq!(USBDEVFS_DISCARDURB, 0x0000_550B);
         assert_eq!(USBDEVFS_SETINTERFACE, 0x8008_5504);
+    }
+
+    #[test]
+    #[should_panic(expected = "URB buffer length 65 exceeds allocated 64 bytes")]
+    fn set_buffer_length_rejects_a_buffer_overrun() {
+        let mut urb = IsoUrb::new(0x01, 1, 64, 0);
+        urb.set_buffer_length(65);
     }
 }

@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fsutil::{JsonLoad, load_json_with_backup_locked};
 use crate::paths::CoverPaths;
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -43,31 +44,15 @@ impl PlayStats {
     }
 
     pub fn load() -> Self {
-        let path = Self::file_path();
-        if !path.exists() {
-            return Self::default();
+        match load_json_with_backup_locked::<Self>(
+            &Self::file_path(),
+            &Self::backup_path(),
+            &Self::corrupt_path(),
+            &WRITE_LOCK,
+        ) {
+            JsonLoad::Loaded(stats) | JsonLoad::Restored(stats) => stats,
+            JsonLoad::Missing | JsonLoad::Corrupt => Self::default(),
         }
-        if let Some(stats) = Self::read_valid(&path) {
-            return stats;
-        }
-        // The file is damaged: recovery rewrites it, so take the write lock (as `try_save` does) and
-        // look again, in case a writer replaced the file while we were deciding.
-        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(stats) = Self::read_valid(&path) {
-            return stats;
-        }
-        let _ = fs::copy(&path, Self::corrupt_path());
-        let backup = Self::backup_path();
-        if let Some(stats) = Self::read_valid(&backup) {
-            let _ = fs::copy(&backup, &path);
-            return stats;
-        }
-        Self::default()
-    }
-
-    fn read_valid(path: &Path) -> Option<Self> {
-        let text = fs::read_to_string(path).ok()?;
-        serde_json::from_str::<Self>(&text).ok()
     }
 
     /// Forgets the case-insensitive index; call after editing `tracks` in a way that replaces keys.
@@ -183,25 +168,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn threshold_handles_short_and_long_durations() {
-        assert_eq!(PlayStats::threshold(0.0), 30.0);
-        assert_eq!(PlayStats::threshold(-1.0), 30.0);
-        // Short tracks must be heard in full, up to 15 s (C# formula).
-        assert_eq!(PlayStats::threshold(2.0), 2.0);
-        assert_eq!(PlayStats::threshold(10.0), 10.0);
-        assert_eq!(PlayStats::threshold(14.0), 14.0);
-        assert_eq!(PlayStats::threshold(20.0), 15.0);
-        assert_eq!(PlayStats::threshold(30.0), 15.0);
-        assert_eq!(PlayStats::threshold(180.0), 90.0);
-        assert_eq!(PlayStats::threshold(480.0), 240.0);
-        assert_eq!(PlayStats::threshold(600.0), 240.0);
-    }
-
-    #[test]
-    fn threshold_ignores_non_finite_durations() {
-        assert_eq!(PlayStats::threshold(f64::NAN), 30.0);
-        assert_eq!(PlayStats::threshold(f64::INFINITY), 30.0);
-        assert_eq!(PlayStats::threshold(f64::NEG_INFINITY), 30.0);
+    fn threshold_follows_the_csharp_formula_and_ignores_non_finite_durations() {
+        // Short tracks must be heard in full, up to 15 s; long ones at most four minutes.
+        let cases = [
+            (f64::NAN, 30.0),
+            (f64::INFINITY, 30.0),
+            (f64::NEG_INFINITY, 30.0),
+            (0.0, 30.0),
+            (-1.0, 30.0),
+            (2.0, 2.0),
+            (10.0, 10.0),
+            (14.0, 14.0),
+            (20.0, 15.0),
+            (30.0, 15.0),
+            (180.0, 90.0),
+            (480.0, 240.0),
+            (600.0, 240.0),
+        ];
+        for (duration, expected) in cases {
+            assert_eq!(PlayStats::threshold(duration), expected, "{duration}");
+        }
     }
 
     #[test]

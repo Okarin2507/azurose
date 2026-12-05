@@ -5,7 +5,7 @@ use std::fs;
 
 use serde_json::Value;
 
-use super::merge::{claim_id, merge_playlists, merge_smart_playlists};
+use super::merge::{merge_playlists, merge_settings, merge_smart_playlists};
 use crate::collections::{CollectionsData, CollectionsStore, PlaylistData, SmartPlaylistData};
 use crate::covers::PlaylistCovers;
 use crate::library::LibraryStore;
@@ -665,15 +665,6 @@ fn oversized_json_payloads_and_cover_counts_are_rejected_cleanly() {
 }
 
 #[test]
-fn claimed_ids_never_overflow() {
-    let mut used: HashSet<i64> = [i64::MAX, 1].into_iter().collect();
-    assert_eq!(claim_id(&mut used, i64::MAX), 2, "wraps past 1, which is taken");
-    assert_eq!(claim_id(&mut used, 0), 3, "ids below 1 start at 1");
-    assert_eq!(claim_id(&mut used, 50), 50);
-    assert_eq!(claim_id(&mut used, 50), 51);
-}
-
-#[test]
 fn merging_playlists_with_the_largest_id_does_not_panic() {
     let mk = |id: i64, name: &str| PlaylistData { id, name: name.to_owned(), ..Default::default() };
     let mut existing = vec![mk(i64::MAX, "max")];
@@ -684,6 +675,23 @@ fn merging_playlists_with_the_largest_id_does_not_panic() {
     let mut smart = vec![SmartPlaylistData { id: i64::MAX, ..Default::default() }];
     merge_smart_playlists(&mut smart, vec![SmartPlaylistData { id: 0, ..Default::default() }]);
     assert_eq!(smart.len(), 2);
+}
+
+#[test]
+fn merge_settings_carries_lyrics_providers() {
+    let mut dst = AppSettings::default();
+    let src = AppSettings {
+        lyrics_lrclib: false,
+        lyrics_netease: false,
+        lyrics_kugou: true,
+        lyrics_ovh: false,
+        ..AppSettings::default()
+    };
+    merge_settings(&mut dst, src);
+    assert!(!dst.lyrics_lrclib);
+    assert!(!dst.lyrics_netease);
+    assert!(dst.lyrics_kugou);
+    assert!(!dst.lyrics_ovh);
 }
 
 #[test]

@@ -64,11 +64,6 @@ impl PlaybackQueue {
         self.index = Some(new_index);
     }
 
-    #[cfg(test)]
-    pub(super) fn set_index_for_test(&mut self, i: usize) {
-        self.index = Some(i);
-    }
-
     /// Sets the active queue from an album or playlist. When shuffle is enabled:
     /// - `Some(idx)` keeps that track first and shuffles the remaining tracks in `tracks`.
     /// - `None` shuffles all tracks in `tracks` and starts from a random track at index `0`.

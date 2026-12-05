@@ -8,7 +8,7 @@
 use std::io::{self, Read, Seek, SeekFrom};
 
 /// Largest embedded ID3v2 tag [`read_id3_blob`] loads into memory.
-pub const MAX_ID3_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_ID3_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Largest DFF `DIIN` text (title / artist) that is read; longer ones are ignored.
 const MAX_DIIN_TEXT: u64 = 64 * 1024;
@@ -724,17 +724,5 @@ mod tests {
         let mut info = probe_bytes(&b).unwrap();
         info.id3 = info.id3.map(|(o, _)| (o, MAX_ID3_BYTES + 100));
         assert_eq!(read_id3_blob(&mut Cursor::new(&b), &info), None);
-    }
-
-    #[test]
-    fn labels_and_extensions() {
-        assert_eq!(codec_label(2_822_400), "DSD64");
-        assert_eq!(codec_label(5_644_800), "DSD128");
-        assert_eq!(codec_label(11_289_600), "DSD256");
-        assert_eq!(codec_label(22_579_200), "DSD512");
-        assert_eq!(codec_label(3_072_000), "DSD64");
-        assert_eq!(codec_label(1_234_567), "DSD");
-        assert_eq!(codec_label(0), "DSD");
-        assert!(is_dsd_extension("DSF") && is_dsd_extension("dff") && !is_dsd_extension("flac"));
     }
 }

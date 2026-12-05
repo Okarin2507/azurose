@@ -3,7 +3,7 @@
 //! on the hot path.
 
 use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Pads (and aligns) a value to its own 64-byte cache line so the producer-owned `write_pos` and
 /// consumer-owned `read_pos` never share a line (no false sharing between the two cores).
@@ -24,7 +24,6 @@ pub struct PcmRingBuffer {
     mask: usize,
     read_pos: CachePadded<AtomicUsize>,
     write_pos: CachePadded<AtomicUsize>,
-    underruns: AtomicU64,
 }
 
 // SAFETY: Single producer writes only to slots between `write_pos` and `read_pos + capacity`,
@@ -36,16 +35,20 @@ unsafe impl Send for PcmRingBuffer {}
 impl PcmRingBuffer {
     pub fn with_capacity(min_capacity: usize) -> Self {
         let cap = min_capacity.max(4096).next_power_of_two();
-        let mut v = Vec::with_capacity(cap);
-        for _ in 0..cap {
-            v.push(UnsafeCell::new(0));
-        }
+        // One zero-filled allocation, reinterpreted as `UnsafeCell<u8>` slots. `UnsafeCell<T>` is
+        // `#[repr(transparent)]` over `T`, so `[UnsafeCell<u8>]` has exactly the size, alignment
+        // and allocation layout of `[u8]` (the `Box` below frees with the identical layout).
+        let boxed = vec![0u8; cap].into_boxed_slice();
+        let len = boxed.len();
+        let raw = Box::into_raw(boxed).cast::<UnsafeCell<u8>>();
+        // SAFETY: `raw` points to `len` zeroed `u8`s allocated with the layout of `[u8; len]`,
+        // which is byte-for-byte the layout of `[UnsafeCell<u8>; len]`.
+        let buf = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(raw, len)) };
         Self {
-            buf: v.into_boxed_slice(),
+            buf,
             mask: cap - 1,
             read_pos: CachePadded(AtomicUsize::new(0)),
             write_pos: CachePadded(AtomicUsize::new(0)),
-            underruns: AtomicU64::new(0),
         }
     }
 
@@ -61,10 +64,6 @@ impl PcmRingBuffer {
 
     pub fn available_write(&self) -> usize {
         self.capacity() - self.available_read()
-    }
-
-    pub fn underruns(&self) -> u64 {
-        self.underruns.load(Ordering::Relaxed)
     }
 
     /// Producer: writes as many bytes from `src` as fit without blocking. Returns bytes written.
@@ -91,10 +90,11 @@ impl PcmRingBuffer {
         n
     }
 
-    /// Consumer (real-time audio thread): reads up to `dst.len()` bytes. If fewer bytes are
-    /// available, zero-fills the remainder and increments `underruns` (when `count_underrun`).
-    /// Returns the number of real PCM bytes read (excluding zero-padding).
-    pub fn read_or_silence(&self, dst: &mut [u8], count_underrun: bool) -> usize {
+    /// Consumer (real-time audio thread): copies up to `dst.len()` available bytes into the start
+    /// of `dst` and returns how many. The tail is left untouched: the caller fills it with
+    /// format-correct silence ONCE (PCM zeros vs. DSD/DoP idle bytes), instead of zero-filling it
+    /// here and overwriting it afterwards.
+    pub fn read_available(&self, dst: &mut [u8]) -> usize {
         let w = self.write_pos.load(Ordering::Acquire);
         let r = self.read_pos.load(Ordering::Relaxed);
         let avail = w.wrapping_sub(r);
@@ -113,12 +113,6 @@ impl PcmRingBuffer {
             }
             self.read_pos.store(r.wrapping_add(n), Ordering::Release);
         }
-        if n < dst.len() {
-            dst[n..].fill(0);
-            if count_underrun {
-                self.underruns.fetch_add(1, Ordering::Relaxed);
-            }
-        }
         n
     }
 
@@ -134,7 +128,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wraps_around_cleanly_and_tracks_underruns() {
+    fn wraps_around_cleanly_and_leaves_the_short_read_tail_untouched() {
         let ring = PcmRingBuffer::with_capacity(4096);
         assert_eq!(ring.capacity(), 4096);
 
@@ -144,20 +138,18 @@ mod tests {
         assert_eq!(ring.available_write(), 1096);
 
         let mut out = vec![0u8; 2000];
-        assert_eq!(ring.read_or_silence(&mut out, true), 2000);
+        assert_eq!(ring.read_available(&mut out), 2000);
         assert_eq!(out, chunk[..2000]);
-        assert_eq!(ring.underruns(), 0);
 
         // Write across wrap boundary.
         let chunk2: Vec<u8> = (0..2500).map(|i| ((i * 7) % 253) as u8).collect();
         assert_eq!(ring.write(&chunk2), 2500);
         assert_eq!(ring.available_read(), 3500);
 
-        let mut out2 = vec![0u8; 4000];
-        assert_eq!(ring.read_or_silence(&mut out2, true), 3500);
+        let mut out2 = vec![0xFFu8; 4000];
+        assert_eq!(ring.read_available(&mut out2), 3500);
         assert_eq!(&out2[..1000], &chunk[2000..]);
         assert_eq!(&out2[1000..3500], &chunk2[..]);
-        assert!(out2[3500..].iter().all(|&b| b == 0));
-        assert_eq!(ring.underruns(), 1);
+        assert!(out2[3500..].iter().all(|&b| b == 0xFF), "the caller owns the silent tail");
     }
 }

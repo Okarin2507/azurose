@@ -54,6 +54,8 @@ pub(super) fn prune_tracks(
     gone: &[(String, String)],
     touched: &mut HashSet<String>,
 ) -> usize {
+    // `collect_missing` already lowercases every path; keep the set owned and check the path as
+    // stored first, so an already-lowercase file path is matched without allocating.
     let gone_paths: HashSet<&str> = gone.iter().map(|(p, _)| p.as_str()).collect();
     // Each affected album once: `gone` lists one entry per track, and the retain below walks the
     // whole album every time.
@@ -65,9 +67,9 @@ pub(super) fn prune_tracks(
         {
             let before = tracks.len();
             tracks.retain(|t| {
-                t.file_path
-                    .as_ref()
-                    .is_none_or(|fp| !gone_paths.contains(fp.to_lowercase().as_str()))
+                t.file_path.as_deref().is_none_or(|fp| {
+                    !gone_paths.contains(fp) && !gone_paths.contains(fp.to_lowercase().as_str())
+                })
             });
             removed += before - tracks.len();
             touched.insert(album_key.to_owned());

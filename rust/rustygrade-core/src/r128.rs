@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 
 /// ReplayGain 2.0 reference loudness in LUFS (matches `rsgain` / `loudgain` / `foobar2000`).
-pub const REPLAYGAIN_TARGET_LUFS: f64 = -18.0;
+pub(crate) const REPLAYGAIN_TARGET_LUFS: f64 = -18.0;
 
 /// Absolute gating threshold in LKFS (ITU-R BS.1770-4).
 const ABSOLUTE_GATE_LKFS: f64 = -70.0;
@@ -335,13 +335,9 @@ fn gated_loudness_lufs<I: Iterator<Item = f64> + Clone>(blocks: I) -> Option<f64
     lufs.is_finite().then_some(lufs)
 }
 
-/// Computes pooled EBU R128 album gain and peak across multiple analyzed tracks.
-pub fn compute_album_replay_gain(tracks: &[R128TrackResult]) -> (f32, f32) {
-    compute_album_replay_gain_iter(tracks)
-}
-
-/// [`compute_album_replay_gain`] over borrowed tracks: pools every track's block energies in two
-/// streaming passes without cloning tracks or concatenating their blocks.
+/// Computes pooled EBU R128 album gain and peak across multiple analyzed tracks: pools every
+/// track's block energies in two streaming passes without cloning tracks or concatenating their
+/// blocks.
 pub fn compute_album_replay_gain_iter<'a, I>(tracks: I) -> (f32, f32)
 where
     I: IntoIterator<Item = &'a R128TrackResult>,
@@ -415,7 +411,7 @@ mod tests {
         quiet.feed_s16le(&sine_s16le(48_000, 997.0, 0.125, 1.5));
         let q_res = quiet.finish();
 
-        let (alb_gain, alb_peak) = compute_album_replay_gain(&[l_res.clone(), q_res.clone()]);
+        let (alb_gain, alb_peak) = compute_album_replay_gain_iter([&l_res, &q_res]);
         assert!((alb_peak - l_res.peak).abs() < 0.01);
         assert!(alb_gain > l_res.gain_db && alb_gain < q_res.gain_db);
 

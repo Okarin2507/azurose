@@ -274,22 +274,33 @@ pub fn pack_pcm_to_wire(
     let mono_to_stereo = in_ch == 1 && out_ch == 2;
     let channels_to_read = if mono_to_stereo { 1 } else { in_ch.min(out_ch) };
 
+    // Size the output once, then write each sample directly into its slot: no per-sample
+    // `extend_from_slice` capacity checks on the audio path.
+    let out_bytes = frames * out_ch * out_sub;
+    out.resize(out.len() + out_bytes, 0);
+    let out_start = out.len() - out_bytes;
+    let dst = &mut out[out_start..];
+    let mut o = 0usize;
     for f in 0..frames {
         let frame_base = f * in_frame_bytes;
         for c in 0..channels_to_read {
             let s = read_sample_as_i32_msb(&input[frame_base + c * in_bps..], in_format);
-            write_msb_sample(s, out_subslot_bytes, out);
+            write_msb_sample(s, out_subslot_bytes, &mut dst[o..o + out_sub]);
+            o += out_sub;
             if mono_to_stereo {
-                write_msb_sample(s, out_subslot_bytes, out);
+                write_msb_sample(s, out_subslot_bytes, &mut dst[o..o + out_sub]);
+                o += out_sub;
             }
         }
         // If output has extra channels beyond input (not mono->stereo), zero-pad them.
         if !mono_to_stereo && out_ch > channels_to_read {
             for _ in channels_to_read..out_ch {
-                write_msb_sample(0, out_subslot_bytes, out);
+                write_msb_sample(0, out_subslot_bytes, &mut dst[o..o + out_sub]);
+                o += out_sub;
             }
         }
     }
+    debug_assert_eq!(o, out_bytes);
     frames
 }
 
@@ -331,14 +342,14 @@ fn read_sample_as_i32_msb(src: &[u8], fmt: InputPcmFormat) -> i32 {
     }
 }
 
-/// Writes an MSB-aligned signed `i32` into 2, 3, or 4 little-endian wire bytes.
+/// Writes an MSB-aligned signed `i32` into the 2, 3, or 4 little-endian wire bytes at `dst`.
 #[inline]
-fn write_msb_sample(sample_msb: i32, subslot_bytes: u8, out: &mut Vec<u8>) {
+fn write_msb_sample(sample_msb: i32, subslot_bytes: u8, dst: &mut [u8]) {
     let le = sample_msb.to_le_bytes();
     match subslot_bytes {
-        2 => out.extend_from_slice(&le[2..4]),
-        3 => out.extend_from_slice(&le[1..4]),
-        4 => out.extend_from_slice(&le[0..4]),
+        2 => dst.copy_from_slice(&le[2..4]),
+        3 => dst.copy_from_slice(&le[1..4]),
+        4 => dst.copy_from_slice(&le[0..4]),
         _ => {}
     }
 }
@@ -349,6 +360,7 @@ mod tests {
     use crate::descriptors::parse_raw_descriptors;
     use crate::descriptors::tests::{
         sample_uac1_dac_descriptors, sample_uac2_dac_descriptors, sample_uac2_dsd_dac_descriptors,
+        sample_uac2_pure_dsd_dac_descriptors,
     };
 
     #[test]
@@ -464,6 +476,19 @@ mod tests {
         assert_eq!(packet_fit(alt1, 384_000, UsbSpeed::High), PacketFit::Headroom); // 48 -> 49 frames
         assert_eq!(packet_fit(alt1, 512_000, UsbSpeed::High), PacketFit::Tight); // 64 * 6 = 384, +2% does not fit
         assert_eq!(packet_fit(alt1, 520_000, UsbSpeed::High), PacketFit::TooSmall);
+    }
+
+    #[test]
+    fn pure_dsd_dac_selects_native_dsd_but_never_pcm() {
+        let parsed = parse_raw_descriptors(&sample_uac2_pure_dsd_dac_descriptors(), None).unwrap();
+        // No PCM alternate setting exists: PCM configuration returns None (and `configure` maps
+        // that to a clean error instead of panicking).
+        assert!(select_alt_setting(&parsed.alt_settings, UacVersion::Uac2, UsbSpeed::High, 96_000, 2, 24).is_none());
+        let any = |_: &StreamAltSetting, _: u32| true;
+        let (alt, rate) =
+            select_dsd_alt_setting(&parsed.alt_settings, DsdTransport::Native, UsbSpeed::High, 2_822_400, 2, any)
+                .unwrap();
+        assert_eq!((alt.alt_setting, alt.subslot_bytes, rate), (1, 4, 88_200));
     }
 
     #[test]
