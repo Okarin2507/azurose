@@ -145,6 +145,7 @@ fun LibraryScreen() {
             Box(
                 Modifier
                     .size(Dimens.Touch)
+                    .clip(Orbit.Shapes.icon)
                     .clickable(enabled = !scanningNow, role = Role.Button) { env.scan() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -389,7 +390,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                     color = Orbit.Danger,
                     style = OrbitType.RowMeta,
                 )
-                Box(Modifier.size(Dimens.Touch).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
                     Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconS))
                 }
             }
@@ -424,7 +425,7 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Box(Modifier.size(Dimens.Touch).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
                     Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Teal, modifier = Modifier.size(Dimens.IconS))
                 }
             }

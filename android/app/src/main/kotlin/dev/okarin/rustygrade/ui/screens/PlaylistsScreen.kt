@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -367,7 +368,7 @@ private fun PlaylistOverflow(
 ) {
     Box {
         Box(
-            Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f, onClick = onOpen),
+            Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f, onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
             Icon(OrbitIcons.More, "Playlist actions", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))

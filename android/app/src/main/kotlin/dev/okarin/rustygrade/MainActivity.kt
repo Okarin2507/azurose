@@ -9,7 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import dev.okarin.rustygrade.ui.OrbitApp
+import dev.okarin.rustygrade.ui.theme.CoverColors
+import dev.okarin.rustygrade.ui.theme.ThemePrefs
+import dev.okarin.rustygrade.ui.theme.UiThemes
+import dev.okarin.rustygrade.ui.theme.resolveTheme
 
 class MainActivity : ComponentActivity() {
     private val library: LibraryViewModel by viewModels()
@@ -17,11 +22,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
-        )
+        val choice = ThemePrefs.read(this)
+        val dark = choice.isDark(resources.configuration)
+        val clear = Color.Transparent.toArgb()
+        val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val engine = (application as RustygradeApp).engine
+        val initialBg = resolveTheme(
+            uiTheme = if (choice.material) UiThemes.MATERIAL else UiThemes.LONETRAIL,
+            colorScheme = choice.colorScheme,
+            systemDark = dark,
+            cover = CoverColors(),
+        ).tokens.background
+        window.setBackgroundDrawable(initialBg.toArgb().toDrawable())
         setContent {
             OrbitApp(
                 engine = engine,

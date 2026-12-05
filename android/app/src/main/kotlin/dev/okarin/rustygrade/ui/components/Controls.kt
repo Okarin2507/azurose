@@ -1,8 +1,12 @@
 package dev.okarin.rustygrade.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,16 +16,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import dev.okarin.rustygrade.ui.motion.pressScale
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
@@ -57,20 +64,51 @@ fun OrbitChip(
         active -> Orbit.OnActiveContainer
         else -> Orbit.TextDim
     }
-    Text(
-        hud(label),
-        modifier = modifier
-            // A 44 dp touch target; the drawn pill stays centered inside it.
-            .then(if (enabled) Modifier.pressable(pressedScale = 0.95f, onClick = onClick) else Modifier)
-            .minimumTouchTarget()
-            .clip(shape)
-            .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
-            .background(bgColor, shape)
-            .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-        color = fgColor,
-        style = OrbitType.Chip,
-        maxLines = 1,
-    )
+    if (!Orbit.IsMaterial) {
+        Text(
+            hud(label),
+            modifier = modifier
+                // A 44 dp touch target; the drawn pill stays centered inside it.
+                .then(if (enabled) Modifier.pressable(pressedScale = 0.95f, onClick = onClick) else Modifier)
+                .minimumTouchTarget()
+                .clip(shape)
+                .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
+                .background(bgColor, shape)
+                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
+            color = fgColor,
+            style = OrbitType.Chip,
+            maxLines = 1,
+        )
+        return
+    }
+    // Material: the touch target is 44 dp but the ripple is limited to the drawn pill.
+    val source = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
+    Box(
+        modifier
+            .pressScale(source, enabled, 0.95f)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .minimumTouchTarget(),
+    ) {
+        Text(
+            hud(label),
+            modifier = Modifier
+                .clip(shape)
+                .then(if (enabled) Modifier.indication(source, indication) else Modifier)
+                .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
+                .background(bgColor, shape)
+                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
+            color = fgColor,
+            style = OrbitType.Chip,
+            maxLines = 1,
+        )
+    }
 }
 
 /** Grows the touch area to at least [size] x [size] without growing what is drawn inside it. */

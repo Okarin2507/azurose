@@ -526,33 +526,34 @@ private fun formatKhz(rateHz: Int): String =
 private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: String, material: Boolean): String {
     val sep = if (material) " · " else " // "
     fun w(s: String) = dev.okarin.rustygrade.ui.theme.Labels.hud(s, material)
+    fun n(s: String) = dev.okarin.rustygrade.ui.theme.Labels.hudNext(s, material)
     return when (status) {
         UsbStatus.Off -> w("USB: OFF")
         UsbStatus.NoDevice -> w("USB: NO DAC CONNECTED")
-        is UsbStatus.PermissionRequired -> "USB: ${status.device}$sep${w("PERMISSION REQUIRED")}"
+        is UsbStatus.PermissionRequired -> "USB: ${status.device}$sep${n("PERMISSION REQUIRED")}"
         is UsbStatus.Ready ->
-            "USB: ${status.uacVersion} ${w("DIRECT READY")}$sep${status.device}$sep${w("WAITING FOR PLAYBACK")}"
+            "USB: ${status.uacVersion} ${n("DIRECT READY")}$sep${status.device}$sep${n("WAITING FOR PLAYBACK")}"
         is UsbStatus.Active -> {
             val fb = if (status.hasFeedback) "+FB" else ""
             val dspNote = when {
-                usbVol == null -> w("EQ/REPLAYGAIN BYPASSED")
+                usbVol == null -> n("EQ/REPLAYGAIN BYPASSED")
                 abs(usbVol.replayGainDb) > 0.01f ->
-                    "${w("EQ BYPASSED")}$sep${w("RG")} ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
-                rgMode != "no" -> "${w("EQ BYPASSED")}$sep${w("RG VIA DAC HW")}"
-                else -> w("EQ BYPASSED")
+                    "${n("EQ BYPASSED")}$sep${n("RG")} ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
+                rgMode != "no" -> "${n("EQ BYPASSED")}$sep${n("RG VIA DAC HW")}"
+                else -> n("EQ BYPASSED")
             }
             val rate = if (material) formatKhz(status.sampleRate) else formatKhz(status.sampleRate).uppercase()
             val bits = if (material) "${status.bitResolution}-bit" else "${status.bitResolution}-BIT"
             val format = when (status.dsdTransport) {
-                UsbDsdTransport.NATIVE -> "${w("NATIVE")} ${Dsd.label(status.dsdRate)}"
+                UsbDsdTransport.NATIVE -> "${n("NATIVE")} ${Dsd.label(status.dsdRate)}"
                 UsbDsdTransport.DOP -> "DoP ${Dsd.label(status.dsdRate)} @ $rate"
                 null -> "$rate$sep$bits"
             }
-            "USB: ${w("BIT-PERFECT")} (${status.uacVersion} ${status.syncMode}$fb)$sep${status.device}$sep$format$sep$dspNote"
+            "USB: ${n("BIT-PERFECT")} (${status.uacVersion} ${status.syncMode}$fb)$sep${status.device}$sep$format$sep$dspNote"
         }
         is UsbStatus.UnsupportedRate -> {
             val rate = if (material) rateLabel(status.trackRate) else rateLabel(status.trackRate).uppercase()
-            "USB: ${status.device}$sep$rate ${w("NOT SUPPORTED BY DAC")}$sep${w("SYSTEM OUTPUT")}"
+            "USB: ${status.device}$sep$rate ${n("NOT SUPPORTED BY DAC")}$sep${n("SYSTEM OUTPUT")}"
         }
         is UsbStatus.Failed -> "${w("USB: FAILED")}$sep${status.reason}"
     }

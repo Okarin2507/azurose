@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
@@ -201,7 +202,7 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Box(
-                Modifier.size(Dimens.Touch).clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
+                Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(OrbitIcons.Skipforward, "Next track", tint = if (canNext) Orbit.Text else Orbit.TextMute, modifier = Modifier.size(Dimens.IconMd))

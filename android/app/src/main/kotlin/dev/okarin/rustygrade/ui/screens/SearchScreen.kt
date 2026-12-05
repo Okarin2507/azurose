@@ -297,7 +297,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch
             },
         )
         if (query.isNotEmpty()) {
-            Box(Modifier.size(48.dp).pressable(pressedScale = 0.9f) { onQueryChange("") }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f) { onQueryChange("") }, contentAlignment = Alignment.Center) {
                 Icon(OrbitIcons.X, "Clear", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
             }
         }

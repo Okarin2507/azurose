@@ -137,7 +137,7 @@ fun TrackRow(
                 if (isLiked) Icon(OrbitIcons.Heartfilled, "Favorite", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconXs))
                 Text(formatDuration(track.durationSecs), color = metaColor, style = OrbitType.Numeric, maxLines = 1)
                 Box(
-                    Modifier.size(Dimens.Touch).clickable(onClick = onMore),
+                    Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(onClick = onMore),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(OrbitIcons.More, "More", tint = metaColor, modifier = Modifier.size(Dimens.IconM))

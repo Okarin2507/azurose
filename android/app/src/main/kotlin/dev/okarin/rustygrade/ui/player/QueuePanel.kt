@@ -434,7 +434,7 @@ private fun QueueRow(
         }
         Icon(OrbitIcons.Grip, "Hold and drag to reorder", tint = metaColor, modifier = Modifier.size(Space.Xxxl).padding(7.dp))
         Box(
-            Modifier.size(Dimens.Touch).clickable(enabled = !ghost, onClick = onRemove),
+            Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(enabled = !ghost, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
             Icon(OrbitIcons.X, "Remove from queue", tint = metaColor, modifier = Modifier.size(Dimens.IconS))

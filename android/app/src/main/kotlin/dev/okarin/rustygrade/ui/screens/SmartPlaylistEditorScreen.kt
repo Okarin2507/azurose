@@ -272,7 +272,7 @@ private fun RuleCard(
                 },
                 modifier = Modifier.weight(1f),
             )
-            Box(Modifier.size(Dimens.Touch).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
                 Icon(OrbitIcons.X, "Remove rule", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
             }
         }

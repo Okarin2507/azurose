@@ -249,7 +249,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                 }
                 Box {
                     Box(
-                        Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f) { menuOpen = true },
+                        Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f) { menuOpen = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(OrbitIcons.More, "More", tint = Orbit.Text, modifier = Modifier.size(Dimens.IconM))
@@ -352,6 +352,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                     is PlaylistKind.Custom -> Box(
                                         Modifier
                                             .matchParentSize()
+                                            .clip(Orbit.Shapes.cover)
                                             .clickable(
                                                 onClickLabel = if (coverPath == null) "Choose cover" else "Change cover",
                                                 role = Role.Button,

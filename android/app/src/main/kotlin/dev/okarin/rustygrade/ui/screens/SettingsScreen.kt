@@ -85,7 +85,7 @@ fun SettingsScreen() {
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val appVersion = remember { appVersionName(context) }
 
-    val status = "VER $appVersion"
+    val status = hud("VER") + " $appVersion"
     val section = env.nav.settingsSection
 
     Column(Modifier.fillMaxSize()) {
@@ -274,7 +274,7 @@ fun SettingsScreen() {
                     )
                     SpectrumBar()
                 }
-                Caption(hud("APP VERSION $appVersion"))
+                Caption(hud("APP VERSION") + " $appVersion")
             }
             Spacer(Modifier.height(Space.S))
         }
@@ -735,7 +735,7 @@ private fun FolderRow(name: String, onRemove: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(Dimens.Touch).pressable(pressedScale = 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
             Icon(OrbitIcons.X, "Remove folder", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
         }
     }

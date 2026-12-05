@@ -19,11 +19,11 @@ object Labels {
     )
 
     /** `"GRAPHICS_&_DISPLAY"` → `"Graphics & display"`; `"SCAN_COMPLETE // 3 NEW"` → `"Scan complete · 3 new"`. */
-    fun sentence(s: String): String {
+    fun sentence(s: String, continues: Boolean = false): String {
         val src = s.replace('_', ' ').replace(" // ", " · ")
         val out = StringBuilder(src.length)
         val word = StringBuilder()
-        var start = true
+        var start = !continues
         fun flush() {
             if (word.isEmpty()) return
             val w = word.toString()
@@ -67,6 +67,10 @@ object Labels {
         }
         return s
     }
+
+    /** [hud] for a part that continues a line (`USB: … · waiting for playback`): no leading capital. */
+    fun hudNext(s: String, material: Boolean): String =
+        if (material && isHud(s)) sentence(s, continues = true) else s
 }
 
 /**

@@ -97,6 +97,9 @@ import androidx.compose.ui.draw.clip
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitTheme
+import dev.okarin.rustygrade.ui.theme.ThemeChoice
+import dev.okarin.rustygrade.ui.theme.ThemePrefs
+import dev.okarin.rustygrade.ui.theme.UiThemes
 import dev.okarin.rustygrade.ui.theme.animatedAccent
 import dev.okarin.rustygrade.ui.theme.animatedTheme
 import dev.okarin.rustygrade.ui.theme.hud
@@ -139,9 +142,19 @@ fun OrbitApp(
     LaunchedEffect(settings?.scanOnStartup) {
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Until settings are loaded, keep the theme from the last run so cold start does not flash Lonetrail.
+    val savedTheme = remember { ThemePrefs.read(context) }
+    val choice = settings?.let { ThemeChoice(it.uiTheme == UiThemes.MATERIAL, it.colorScheme) } ?: savedTheme
+    LaunchedEffect(choice) { ThemePrefs.write(context, choice) }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val wantedTheme = remember(settings?.uiTheme, settings?.colorScheme, systemDark, target) {
-        resolveTheme(settings?.uiTheme, settings?.colorScheme, systemDark, target)
+    val wantedTheme = remember(choice, systemDark, target) {
+        resolveTheme(
+            uiTheme = if (choice.material) UiThemes.MATERIAL else UiThemes.LONETRAIL,
+            colorScheme = choice.colorScheme,
+            systemDark = systemDark,
+            cover = target,
+        )
     }
     val theme = animatedTheme(wantedTheme, motionEnabled)
     // The full-screen player is drawn over artwork: light icons there in every theme.
@@ -374,8 +387,9 @@ private fun BottomNav(nav: NavState) {
 private fun SystemBarAppearance(lightBars: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
     if (view.isInEditMode) return
+    val activity = androidx.activity.compose.LocalActivity.current
     androidx.compose.runtime.SideEffect {
-        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        val window = (activity ?: view.context as? android.app.Activity)?.window ?: return@SideEffect
         val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
         if (controller.isAppearanceLightStatusBars != lightBars) controller.isAppearanceLightStatusBars = lightBars
         if (controller.isAppearanceLightNavigationBars != lightBars) controller.isAppearanceLightNavigationBars = lightBars
