@@ -1,18 +1,20 @@
-//! UniFFI bridge for [`rustygrade_usb::UsbAudioSession`].
+//! UniFFI bridge for the userspace UAC1/UAC2 USB audio driver in `rustygrade_usb`.
 //!
 //! Android opens the USB DAC via `UsbManager.openDevice()`, claims the AC + AS interfaces
 //! returned by [`usb_inspect_interfaces`], and hands the `usbdevfs` file descriptor + raw
-//! descriptors to [`UsbAudioDriver::open`].
+//! descriptors to [`UsbAudioDriver::open`]. Two halves do the work: [`UsbDeviceControl`] owns
+//! EP0/descriptor state and [`UsbStreamControl`] owns the ring buffer and iso thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use rustygrade_usb::descriptors::UacVersion;
 use rustygrade_usb::format::{DsdTransport, InputPcmFormat};
 use rustygrade_usb::timing::UsbSpeed;
 use rustygrade_usb::{
     ActiveStreamInfo, HardwareVolumeState, PendingUnmute, StreamHealth, StreamTelemetry, UsbAudioError,
-    UsbAudioSession, UsbDeviceCapabilities, UsbDeviceControl, UsbStreamControl, WarmupConfig,
+    UsbDeviceCapabilities, UsbDeviceControl, UsbDeviceProfile, UsbStreamControl, WarmupConfig,
+    inspect_interfaces_with_config,
 };
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -25,6 +27,9 @@ pub enum UsbDriverError {
     #[error("{0}")]
     Disconnected(String),
 }
+
+/// Name of the error Kotlin sees from the USB driver.
+pub type UsbAudioFfiError = UsbDriverError;
 
 impl From<UsbAudioError> for UsbDriverError {
     fn from(e: UsbAudioError) -> Self {
@@ -93,8 +98,6 @@ impl From<DsdTransport> for UsbDsdTransport {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct UsbHardwareVolumeDto {
-    pub min_db: f32,
-    pub max_db: f32,
     pub user_db: f32,
     pub replay_gain_db: f32,
     pub current_db: f32,
@@ -104,8 +107,6 @@ pub struct UsbHardwareVolumeDto {
 impl From<HardwareVolumeState> for UsbHardwareVolumeDto {
     fn from(v: HardwareVolumeState) -> Self {
         Self {
-            min_db: v.min_db,
-            max_db: v.max_db,
             user_db: v.user_db,
             replay_gain_db: v.replay_gain_db,
             current_db: v.current_db,
@@ -116,18 +117,12 @@ impl From<HardwareVolumeState> for UsbHardwareVolumeDto {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct UsbCapabilitiesDto {
-    pub vendor_id: u16,
-    pub product_id: u16,
     /// `"UAC1"` or `"UAC2"`.
     pub uac_version: String,
     /// `"FS"`, `"HS"`, or `"SS"`.
     pub usb_speed: String,
-    pub ac_interface: u8,
-    pub as_interface: u8,
-    pub required_interfaces: Vec<u8>,
     pub supported_rates: Vec<u32>,
     pub supported_bit_depths: Vec<u8>,
-    pub max_channels: u8,
     pub has_async_feedback: bool,
     pub hardware_volume: Option<UsbHardwareVolumeDto>,
     /// The DAC exposes native DSD (`RAW_DATA`) alternate settings.
@@ -137,8 +132,6 @@ pub struct UsbCapabilitiesDto {
 impl From<UsbDeviceCapabilities> for UsbCapabilitiesDto {
     fn from(c: UsbDeviceCapabilities) -> Self {
         Self {
-            vendor_id: c.vendor_id,
-            product_id: c.product_id,
             uac_version: match c.uac_version {
                 UacVersion::Uac1 => "UAC1".to_owned(),
                 UacVersion::Uac2 => "UAC2".to_owned(),
@@ -148,12 +141,8 @@ impl From<UsbDeviceCapabilities> for UsbCapabilitiesDto {
                 UsbSpeed::High => "HS".to_owned(),
                 UsbSpeed::Super => "SS".to_owned(),
             },
-            ac_interface: c.ac_interface,
-            as_interface: c.as_interface,
-            required_interfaces: c.required_interfaces,
             supported_rates: c.supported_rates,
             supported_bit_depths: c.supported_bit_depths,
-            max_channels: c.max_channels,
             has_async_feedback: c.has_async_feedback,
             hardware_volume: c.hardware_volume.map(UsbHardwareVolumeDto::from),
             native_dsd: c.native_dsd,
@@ -259,7 +248,7 @@ pub fn usb_inspect_interfaces(
     raw_descriptors: Vec<u8>,
     preferred_config: Option<u8>,
 ) -> Result<Vec<u8>, UsbDriverError> {
-    Ok(UsbAudioSession::inspect_interfaces(&raw_descriptors, preferred_config)?)
+    Ok(inspect_interfaces_with_config(&raw_descriptors, preferred_config)?)
 }
 
 /// Native bit-perfect UAC1/UAC2 USB audio driver session.
@@ -268,8 +257,11 @@ pub fn usb_inspect_interfaces(
 /// DACs) never block ExoPlayer's audio thread or position polling:
 ///
 /// * `closed` — atomic, checked first by every call.
-/// * `control` — EP0 / descriptor state ([`UsbDeviceControl`]).
-/// * `stream` — ring buffer + iso thread ([`UsbStreamControl`]); the only lock `write_pcm` takes.
+/// * `profile` — immutable descriptors/clocks/capabilities, read lock-free by
+///   `supports_sample_rate` / `supports_dsd`.
+/// * `control` — EP0 / hardware-volume state ([`UsbDeviceControl`]).
+/// * `stream` — ring buffer + iso thread ([`UsbStreamControl`]); the only lock `write_pcm`,
+///   `pause`, `flush` and `start` take.
 /// * `telemetry` — `Arc` snapshot of the stream atomics, swapped only by `configure` / `shutdown`
 ///   and never held across a syscall.
 ///
@@ -283,9 +275,10 @@ pub struct UsbAudioDriver {
 
 struct DriverInner {
     closed: AtomicBool,
+    profile: Arc<UsbDeviceProfile>,
     control: Mutex<UsbDeviceControl>,
     stream: Mutex<UsbStreamControl>,
-    telemetry: Mutex<Option<StreamTelemetry>>,
+    telemetry: RwLock<Option<Arc<StreamTelemetry>>>,
 }
 
 #[uniffi::export]
@@ -298,13 +291,15 @@ impl UsbAudioDriver {
         preferred_config: Option<u8>,
     ) -> Result<Self, UsbDriverError> {
         let control = UsbDeviceControl::open(fd, &raw_descriptors, preferred_config)?;
+        let profile = control.profile();
         let stream = UsbStreamControl::new(&control);
         Ok(Self {
             inner: Arc::new(DriverInner {
                 closed: AtomicBool::new(false),
+                profile,
                 control: Mutex::new(control),
                 stream: Mutex::new(stream),
-                telemetry: Mutex::new(None),
+                telemetry: RwLock::new(None),
             }),
         })
     }
@@ -313,13 +308,14 @@ impl UsbAudioDriver {
         self.inner.control().capabilities().into()
     }
 
+    /// Lock-free: reads the immutable profile, never the EP0/hardware-volume mutex.
     pub fn supports_sample_rate(&self, sample_rate: u32) -> bool {
-        self.inner.control().supports_sample_rate(sample_rate)
+        self.inner.profile.supports_sample_rate(sample_rate)
     }
 
-    /// Whether `dsd_rate` (1-bit rate per channel) with `channels` can be sent via `transport`.
+    /// Lock-free: whether `dsd_rate` (1-bit rate per channel) with `channels` can be sent via `transport`.
     pub fn supports_dsd(&self, dsd_rate: u32, channels: u8, transport: UsbDsdTransport) -> bool {
-        self.inner.control().supports_dsd(dsd_rate, channels, transport.into())
+        self.inner.profile.supports_dsd(dsd_rate, channels, transport.into())
     }
 
     /// Silence sent before the first audio of a new stream (rate / format change, first play),
@@ -352,25 +348,24 @@ impl UsbAudioDriver {
             .configure_with(|stream, control| stream.configure_dsd(control, dsd_rate, channels, transport.into()))
     }
 
+    /// Starts (or resumes) the stream. Only the stream half is locked: starting never issues EP0
+    /// transfers, so a slow hardware-volume write cannot delay playback.
     pub fn start(&self) -> Result<(), UsbDriverError> {
-        let unmute = {
-            let _control = self.inner.control();
-            self.inner.ensure_open()?;
-            self.inner.stream().start()?
-        };
+        self.inner.ensure_open()?;
+        let unmute = self.inner.stream().start()?;
         if let Some(unmute) = unmute {
             DriverInner::schedule_unmute(&self.inner, unmute);
         }
         Ok(())
     }
 
+    /// Pauses without waiting for the EP0 / hardware-volume lock (ExoPlayer pause must be instant).
     pub fn pause(&self) {
-        let _control = self.inner.control();
         self.inner.stream().pause();
     }
 
+    /// Discards buffered audio after a seek without waiting for the EP0 lock.
     pub fn flush(&self) {
-        let _control = self.inner.control();
         if self.inner.closed.load(Ordering::Acquire) {
             return;
         }
@@ -378,13 +373,7 @@ impl UsbAudioDriver {
     }
 
     pub fn write_pcm(&self, pcm: Vec<u8>) -> Result<u32, UsbDriverError> {
-        self.inner.ensure_open()?;
-        let mut stream = self.inner.stream();
-        // Re-check under the lock: a `shutdown` that won the race leaves no stream behind, which
-        // must surface as `Disconnected`, not `NotConfigured`.
-        self.inner.ensure_open()?;
-        let consumed = stream.write_pcm(&pcm)?;
-        Ok(consumed as u32)
+        Ok(self.inner.write_pcm(&pcm)?)
     }
 
     pub fn mark_end_of_stream(&self) {
@@ -395,29 +384,29 @@ impl UsbAudioDriver {
     }
 
     pub fn is_drained(&self) -> bool {
-        self.inner.telemetry().as_ref().is_none_or(|t| t.is_drained())
+        self.inner.telemetry().is_none_or(|t| t.is_drained())
     }
 
     pub fn has_pending_data(&self) -> bool {
-        self.inner.telemetry().as_ref().is_some_and(|t| t.has_pending_data())
+        self.inner.telemetry().is_some_and(|t| t.has_pending_data())
     }
 
     pub fn played_position_us(&self) -> u64 {
-        self.inner.telemetry().as_ref().map_or(0, |t| t.played_position_us())
+        self.inner.telemetry().map_or(0, |t| t.played_position_us())
     }
 
     pub fn buffer_duration_us(&self) -> u64 {
-        self.inner.telemetry().as_ref().map_or(0, |t| t.buffer_duration_us())
+        self.inner.telemetry().map_or(0, |t| t.buffer_duration_us())
     }
 
     pub fn is_disconnected(&self) -> bool {
         self.inner.closed.load(Ordering::Acquire)
-            || self.inner.telemetry().as_ref().is_some_and(|t| t.is_disconnected())
+            || self.inner.telemetry().is_some_and(|t| t.is_disconnected())
     }
 
     /// Lock-free read of the stream's dropout counters (never waits on an EP0 transfer).
     pub fn stream_health(&self) -> Option<UsbStreamHealthDto> {
-        self.inner.telemetry().as_ref().map(|t| t.health().into())
+        self.inner.telemetry().map(|t| t.health().into())
     }
 
     pub fn hardware_volume(&self) -> Option<UsbHardwareVolumeDto> {
@@ -458,6 +447,17 @@ impl DriverInner {
         }
     }
 
+    /// Writes into the configured stream. Only the stream half is locked, so slow EP0 volume
+    /// transfers never block the audio thread.
+    fn write_pcm(&self, pcm: &[u8]) -> Result<u32, UsbAudioError> {
+        self.ensure_open()?;
+        let mut stream = self.stream();
+        // Re-check under the lock: a `shutdown` that won the race leaves no stream behind, which
+        // must surface as `Disconnected`, not `NotConfigured`.
+        self.ensure_open()?;
+        Ok(stream.write_pcm(pcm)? as u32)
+    }
+
     fn configure_with(
         &self,
         f: impl FnOnce(&mut UsbStreamControl, &UsbDeviceControl) -> Result<ActiveStreamInfo, UsbAudioError>,
@@ -468,7 +468,7 @@ impl DriverInner {
         let result = f(&mut stream, &control);
         // Publish whatever stream now exists, on success AND failure: a failed reconfigure has torn
         // the old stream down, and stale telemetry would report a drain that can never complete.
-        *self.telemetry() = stream.telemetry();
+        self.set_telemetry(stream.telemetry());
         Ok(result?.into())
     }
 
@@ -510,7 +510,7 @@ impl DriverInner {
         stream.stop();
         stream.unmute_if_needed(&control, None);
         control.park();
-        *self.telemetry() = None;
+        self.set_telemetry(None);
     }
 
     fn control(&self) -> MutexGuard<'_, UsbDeviceControl> {
@@ -521,8 +521,13 @@ impl DriverInner {
         self.stream.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn telemetry(&self) -> MutexGuard<'_, Option<StreamTelemetry>> {
-        self.telemetry.lock().unwrap_or_else(|p| p.into_inner())
+    /// Cheap `Arc` snapshot: the lock is held only for the clone, never across a syscall.
+    fn telemetry(&self) -> Option<Arc<StreamTelemetry>> {
+        self.telemetry.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn set_telemetry(&self, telemetry: Option<StreamTelemetry>) {
+        *self.telemetry.write().unwrap_or_else(|p| p.into_inner()) = telemetry.map(Arc::new);
     }
 }
 

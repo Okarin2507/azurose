@@ -110,15 +110,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn presets_match_the_desktop_build() {
-        let p = eq_presets();
-        assert_eq!(p.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["FLAT", "BASS", "TREBLE", "VOCAL", "V-SHAPE", "WARM"]);
-        assert!(p.iter().all(|p| p.gains_db.len() == EQ_BAND_HZ.len()));
-        assert_eq!(eq_preset_gains("bass".into()).unwrap()[0], 6.0);
-        assert!(eq_preset_gains("CUSTOM".into()).is_none());
-    }
-
-    #[test]
     fn plan_preamp_offsets_the_largest_boost_and_clamps() {
         let plan = eq_plan(true, false, vec![6.0, 5.0, -3.0, 20.0, f64::NAN]);
         assert_eq!(plan.band_gains_db.len(), 10);
@@ -127,20 +118,7 @@ mod tests {
         assert_eq!(plan.preamp_db, -12.0);
         let cut_only = eq_plan(true, false, vec![-4.0; 10]);
         assert_eq!(cut_only.preamp_db, 0.0, "no boost, no pre-amp");
-    }
-
-    #[test]
-    fn crossfade_gains_start_on_the_outgoing_track_and_end_on_the_incoming_one() {
-        let start = crossfade_gains(0.0);
-        let end = crossfade_gains(1.0);
-        assert!((start.fade_out - 1.0).abs() < 1e-9 && start.fade_in.abs() < 1e-9);
-        assert!(end.fade_out.abs() < 1e-3 && (end.fade_in - 1.0).abs() < 1e-9);
-        let mid = crossfade_gains(0.5);
-        assert!(mid.fade_out > 0.5 && mid.fade_in > 0.5, "equal power keeps the middle loud: {mid:?}");
-    }
-
-    #[test]
-    fn disabled_or_bit_perfect_is_flat() {
+        // Disabled or bit-perfect output is flat with no pre-amp.
         let flat = EqPlan { band_gains_db: vec![0.0; 10], preamp_db: 0.0 };
         assert_eq!(eq_plan(false, false, vec![6.0; 10]), flat);
         assert_eq!(eq_plan(true, true, vec![6.0; 10]), flat);

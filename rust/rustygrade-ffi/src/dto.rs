@@ -6,6 +6,8 @@ use std::path::Path;
 
 use rustygrade_core::{Album, ArtistSummary, ReplayGain, Track};
 
+use crate::artist_api::ArtistLinkInfo;
+
 fn path_str(p: Option<&Path>) -> Option<String> {
     p.map(|p| p.to_string_lossy().into_owned())
 }
@@ -49,23 +51,18 @@ pub struct ArtistInfo {
     pub album_count: u32,
     pub track_count: u32,
     pub newest_added_at: i64,
-    pub thumb_path: Option<String>,
-    /// Key of the artist's online picture (see `artist_picture_path`).
+    /// Key of the artist's page and online/custom picture (see `artist_picture_state`).
     pub picture_key: String,
 }
 
 impl ArtistInfo {
-    /// `albums` is the library slice the artist was grouped from.
-    pub(crate) fn new(a: &ArtistSummary, albums: &[Album]) -> Self {
+    pub(crate) fn new(a: &ArtistSummary) -> Self {
         Self {
             name: a.name.clone(),
             album_count: a.album_indices.len() as u32,
             track_count: a.track_count as u32,
             newest_added_at: a.newest_added_at,
-            thumb_path: a
-                .albums(albums)
-                .find_map(|al| path_str(al.cover_thumb_path.as_deref())),
-            picture_key: crate::appearance_api::picture_key(&a.name),
+            picture_key: rustygrade_core::artist_key(&a.name),
         }
     }
 }
@@ -83,7 +80,6 @@ pub struct TrackInfo {
     pub play_uri: String,
     pub track_number: i32,
     pub disc_number: i32,
-    pub codec: String,
     pub quality_label: String,
     pub sample_rate: i32,
     pub bits_per_sample: i32,
@@ -122,7 +118,6 @@ impl From<&Track> for TrackInfo {
             play_uri: t.play_uri.clone(),
             track_number: t.track_number,
             disc_number: t.disc_number,
-            codec,
             quality_label,
             sample_rate: t.sample_rate,
             bits_per_sample: t.bits_per_sample,
@@ -150,6 +145,8 @@ pub struct LibrarySnapshot {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AlbumDetail {
     pub album: AlbumSummary,
+    /// One entry per artist credit, already split (e.g. `"Alice; Bob"` -> two links).
+    pub artist_links: Vec<ArtistLinkInfo>,
     pub tracks: Vec<TrackInfo>,
 }
 
@@ -214,7 +211,6 @@ pub struct ScanProgressEvent {
     pub phase: String,
     pub scanned: u32,
     pub total: u32,
-    pub current_file: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -262,18 +258,6 @@ pub struct CollectionsSnapshot {
     pub liked: Vec<String>,
     pub playlists: Vec<PlaylistInfo>,
     pub smart: Vec<SmartPlaylistInfo>,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct PlayStatInfo {
-    pub track_id: String,
-    pub count: i32,
-    pub last_played_ms: i64,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct StatsSnapshot {
-    pub tracks: Vec<PlayStatInfo>,
 }
 
 /// Settings the Android app reads and writes. Unknown keys in `native-settings.json` are preserved.
@@ -328,4 +312,9 @@ pub struct SettingsSnapshot {
     pub artist_fanart: bool,
     pub fanart_key: String,
     pub artist_discogs: bool,
+    /// Lyrics providers (desktop parity): each may be turned off in Settings.
+    pub lyrics_lrclib: bool,
+    pub lyrics_netease: bool,
+    pub lyrics_kugou: bool,
+    pub lyrics_ovh: bool,
 }

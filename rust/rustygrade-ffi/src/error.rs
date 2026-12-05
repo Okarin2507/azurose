@@ -8,6 +8,8 @@ pub enum EngineError {
     Library(String),
     #[error("a scan is already running")]
     ScanInProgress,
+    #[error("{0}")]
+    InvalidArgument(String),
 }
 
 impl From<LibraryError> for EngineError {

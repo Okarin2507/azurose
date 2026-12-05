@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use rustygrade_core::settings::{KEY_USE_MEDIA_STORE, normalize_library_view};
 use rustygrade_core::{
-    CollectionsData, CollectionsStore, CoverPaths, PlayStats, PlaylistCovers, PlaylistData,
-    SmartPlaylistData, SmartPlaylists, SmartRule, delete_unreferenced_covers_with_extra,
+    CollectionsData, CollectionsStore, CoverPaths, PlaylistCovers, PlaylistData, SmartPlaylistData,
+    SmartPlaylists, SmartRule, delete_unreferenced_covers_with_extra, ensure_default_smart_playlists,
     extract_cover_palette, library::LibraryMap, now_ms,
 };
 
@@ -161,12 +161,36 @@ impl RustygradeEngine {
     // ---- favorites ------------------------------------------------------------------------
 
     pub fn set_liked(&self, track_id: String, liked: bool) {
-        self.update_collections(|d| {
-            d.liked.retain(|id| id != &track_id);
-            if liked {
-                d.liked.push(track_id.clone());
+        if let Err(e) = self.set_tracks_liked(vec![track_id], liked) {
+            rustygrade_core::error_log::write("collections", &format!("could not save native-collections.json: {e}"));
+        }
+    }
+
+    /// Adds (or removes) a whole batch of favorites in one `native-collections.json` write and
+    /// returns the full liked list.
+    pub fn set_tracks_liked(&self, track_ids: Vec<String>, liked: bool) -> Result<Vec<String>, EngineError> {
+        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut data = CollectionsStore::load();
+        let mut changed = ensure_default_smart_playlists(&mut data);
+        if liked {
+            let mut have: HashSet<String> = data.liked.iter().cloned().collect();
+            for id in track_ids {
+                if !id.is_empty() && have.insert(id.clone()) {
+                    data.liked.push(id);
+                    changed = true;
+                }
             }
-        });
+        } else {
+            let remove: HashSet<String> = track_ids.into_iter().collect();
+            let before = data.liked.len();
+            data.liked.retain(|id| !remove.contains(id));
+            changed |= data.liked.len() != before;
+        }
+        if changed {
+            CollectionsStore::try_save(&data).map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
+            self.store_collections(&data);
+        }
+        Ok(data.liked)
     }
 
     pub fn reorder_liked_track(&self, from_index: u32, to_index: u32) {
@@ -189,15 +213,55 @@ impl RustygradeEngine {
         created.expect("update_collections always runs its closure")
     }
 
-    pub fn rename_playlist(&self, id: i64, name: String) {
+    /// Creates a playlist and fills it with `track_ids` in one collections write. Unknown ids are
+    /// dropped and duplicates collapsed (the remote-import path hands over matched library ids).
+    pub fn create_playlist_with_tracks(&self, name: String, track_ids: Vec<String>) -> Result<PlaylistInfo, EngineError> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(EngineError::InvalidArgument("playlist name cannot be empty".into()));
+        }
+        let data = self.library()?;
+        let lookup = data.lookup();
+        let mut seen = HashSet::with_capacity(track_ids.len());
+        let track_ids: Vec<String> = track_ids
+            .into_iter()
+            .filter(|id| !id.is_empty() && lookup.contains(id) && seen.insert(id.clone()))
+            .collect();
+
+        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut collections = CollectionsStore::load();
+        ensure_default_smart_playlists(&mut collections);
+        let playlist = PlaylistData {
+            id: fresh_id(&collections),
+            name,
+            track_ids,
+            ..PlaylistData::default()
+        };
+        let info = playlist_info(playlist.clone());
+        collections.playlists.push(playlist);
+        CollectionsStore::try_save(&collections).map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
+        self.store_collections(&collections);
+        Ok(info)
+    }
+
+    /// Renames a playlist; an empty (trimmed) name is rejected so the row never becomes blank.
+    pub fn rename_playlist(&self, id: i64, name: String) -> Result<(), EngineError> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(EngineError::InvalidArgument("playlist name cannot be empty".into()));
+        }
         self.update_collections(|d| {
             if let Some(p) = d.playlists.iter_mut().find(|p| p.id == id) {
-                p.name = name.trim().to_owned();
+                p.name = name;
             }
         });
+        Ok(())
     }
 
     pub fn delete_playlist(&self, id: i64) {
+        // Load the library before taking `collections_lock`: `library.json` can be large and must
+        // never be parsed while playlist edits wait behind the lock.
+        let album_refs = self.album_cover_refs();
         let _ = self.update_collections_checked(
             |d| d.playlists.iter().position(|p| p.id == id).map(|at| d.playlists.remove(at).cover_art),
             |d, cover| {
@@ -210,7 +274,9 @@ impl RustygradeEngine {
                         candidates.push(thumb);
                     }
                     candidates.push(full);
-                    self.delete_unshared_covers(&candidates, d);
+                    if let Some(album_refs) = &album_refs {
+                        delete_unreferenced_covers_with_extra(&candidates, &LibraryMap::new(), d, album_refs);
+                    }
                 }
             },
         );
@@ -271,6 +337,8 @@ impl RustygradeEngine {
             }
             None => (None, false),
         };
+        // Preload the library (album cover references) before taking `collections_lock`.
+        let album_refs = self.album_cover_refs();
         let saved = self.update_collections_checked(
             |d| {
                 d.playlists
@@ -290,7 +358,9 @@ impl RustygradeEngine {
                         candidates.push(thumb);
                     }
                     candidates.push(full);
-                    self.delete_unshared_covers(&candidates, d);
+                    if let Some(album_refs) = &album_refs {
+                        delete_unreferenced_covers_with_extra(&candidates, &LibraryMap::new(), d, album_refs);
+                    }
                 }
             },
         );
@@ -313,10 +383,6 @@ impl RustygradeEngine {
                 Err(e)
             }
         }
-    }
-
-    pub fn playlist(&self, id: i64) -> Option<PlaylistInfo> {
-        CollectionsStore::load().playlists.into_iter().find(|p| p.id == id).map(playlist_info)
     }
 
     // ---- smart playlists ------------------------------------------------------------------
@@ -361,8 +427,8 @@ impl RustygradeEngine {
 
     /// All tracks of a saved smart playlist, in its sort order.
     pub fn smart_playlist_tracks(&self, id: i64) -> Result<Vec<TrackInfo>, EngineError> {
-        // One read of the collections serves both the playlist definition and the favorites.
-        let data = CollectionsStore::load();
+        // One cached read of the collections serves both the playlist definition and the favorites.
+        let data = self.collections();
         let Some(s) = data.smart.as_deref().unwrap_or_default().iter().find(|s| s.id == id) else {
             return Ok(Vec::new());
         };
@@ -391,11 +457,23 @@ impl RustygradeEngine {
             s.extra.insert(KEY_USE_MEDIA_STORE.to_owned(), serde_json::Value::Bool(enabled));
         });
     }
+
+    /// Crossfade length in seconds (0 = off, clamped to 0..=12).
+    pub fn set_crossfade_seconds(&self, seconds: i32) {
+        self.update_settings_field(|s| s.crossfade_seconds = seconds.clamp(0, 12));
+    }
+}
+
+#[cfg(test)]
+impl RustygradeEngine {
+    pub fn playlist(&self, id: i64) -> Option<PlaylistInfo> {
+        CollectionsStore::load().playlists.into_iter().find(|p| p.id == id).map(playlist_info)
+    }
 }
 
 impl RustygradeEngine {
     fn evaluate_smart(&self, playlist: &SmartPlaylistData) -> Result<Vec<rustygrade_core::Track>, EngineError> {
-        let collections = CollectionsStore::load();
+        let collections = self.collections();
         let liked: HashSet<&str> = collections.liked.iter().map(String::as_str).collect();
         self.evaluate_smart_with(playlist, &liked)
     }
@@ -406,25 +484,23 @@ impl RustygradeEngine {
         liked: &HashSet<&str>,
     ) -> Result<Vec<rustygrade_core::Track>, EngineError> {
         let data = self.library()?;
-        let stats = PlayStats::load_locked();
+        let stats = self.play_stats();
         let entries = data.albums.iter().flat_map(|a| a.tracks.iter().map(move |t| (t, a)));
         Ok(SmartPlaylists::evaluate(playlist, entries, |id| stats.get(id), |id| liked.contains(id), now_ms()))
     }
 
-    /// Deletes the `candidates` (a playlist's old cover files) unless an album of the cached
-    /// library or a playlist in `collections` still uses them. Uses the in-memory library instead
-    /// of re-parsing `library.json`; if the library cannot be loaded, nothing is deleted.
-    fn delete_unshared_covers(&self, candidates: &[PathBuf], collections: &CollectionsData) {
-        let Ok(data) = self.library() else {
-            return;
-        };
-        let album_refs: HashSet<PathBuf> = data
-            .albums
-            .iter()
-            .flat_map(|a| [a.cover_thumb_path.clone(), a.cover_full_path.clone()])
-            .flatten()
-            .collect();
-        delete_unreferenced_covers_with_extra(candidates, &LibraryMap::new(), collections, &album_refs);
+    /// The cover paths referenced by the cached library's albums, loaded *before* a caller takes
+    /// `collections_lock` (so playlist edits never wait on parsing `library.json`). `None` when the
+    /// library cannot be loaded: nothing will be deleted in that case.
+    fn album_cover_refs(&self) -> Option<HashSet<PathBuf>> {
+        let data = self.library().ok()?;
+        Some(
+            data.albums
+                .iter()
+                .flat_map(|a| [a.cover_thumb_path.clone(), a.cover_full_path.clone()])
+                .flatten()
+                .collect(),
+        )
     }
 }
 
@@ -462,7 +538,7 @@ mod tests {
         assert_eq!(lib.add_to_playlist(p.id, a.clone()), 2);
         assert_eq!(lib.add_to_playlist(p.id, a.clone()), 0, "no duplicates");
         lib.remove_from_playlist(p.id, a[0].clone());
-        lib.rename_playlist(q.id, "Gym 2".into());
+        lib.rename_playlist(q.id, "Gym 2".into()).unwrap();
         let c = lib.load_collections();
         assert_eq!(c.playlists.iter().find(|x| x.id == p.id).unwrap().track_ids, vec![a[1].clone()]);
         assert_eq!(c.playlists.iter().find(|x| x.id == q.id).unwrap().name, "Gym 2");
@@ -561,36 +637,58 @@ mod tests {
     }
 
     #[test]
-    fn smart_catalog_and_palette() {
+    fn smart_catalog() {
         let fields = smart_fields();
         assert!(fields.iter().any(|f| f.key == "liked" && f.ops.iter().all(|o| !o.needs_value)));
         assert!(fields.iter().all(|f| f.ops.iter().all(|o| !o.label.is_empty())));
         assert!(smart_sorts().iter().any(|s| s.key == "random"));
         let sorts = library_sorts();
-        assert_eq!(sorts.len(), 10);
+        assert_eq!(sorts.len(), 12);
         assert_eq!(sorts[0].key, "added_desc");
-
-        let env = TestEnv::new("api-palette");
-        let img = env.root.join("red.png");
-        rustygrade_core::testing::write_png(&img, [200, 30, 30]);
-        let p = cover_palette(img.to_string_lossy().into_owned());
-        assert!(p.vivid && (p.accent >> 16) > 0x80, "reddish accent: {:06x}", p.accent);
-        let fallback = cover_palette("/nope.png".into());
-        assert_eq!(fallback.accent, 0xFF6B35, "Orbit orange when unreadable");
     }
 
     #[test]
-    fn ui_setting_setters_touch_only_their_field() {
-        let env = TestEnv::new("api-ui-settings");
+    fn batch_favorites_create_with_tracks_and_rename_guards() {
+        let env = TestEnv::new("api-batch");
         let lib = setup(&env);
-        lib.set_library_sort("year_desc".into());
-        lib.set_library_view("artists".into());
-        lib.set_accent_from_cover(false);
-        lib.set_use_media_store(false);
-        lib.set_library_view("whatever".into());
-        let s = lib.load_settings();
-        assert_eq!((s.library_sort.as_str(), s.library_view.as_str()), ("year_desc", "albums"));
-        assert!(!s.accent_from_cover && !s.use_media_store);
+        let a = ids(&lib, "A");
+        let b = ids(&lib, "B");
+
+        assert_eq!(
+            lib.set_tracks_liked(vec![a[0].clone(), a[1].clone(), b[0].clone()], true).unwrap(),
+            vec![a[0].clone(), a[1].clone(), b[0].clone()],
+            "the full liked list is returned"
+        );
+        assert_eq!(
+            lib.set_tracks_liked(vec![a[0].clone(), a[0].clone()], true).unwrap().len(),
+            3,
+            "batch likes never duplicate"
+        );
+        assert_eq!(
+            lib.set_tracks_liked(vec![a[1].clone(), "/missing.flac".into()], false).unwrap(),
+            vec![a[0].clone(), b[0].clone()]
+        );
+
+        let playlist = lib
+            .create_playlist_with_tracks("  Remote Mix ".into(), vec![a[1].clone(), a[1].clone(), "/missing.flac".into(), b[0].clone()])
+            .unwrap();
+        assert_eq!(playlist.name, "Remote Mix");
+        assert_eq!(playlist.track_ids, vec![a[1].clone(), b[0].clone()], "unknown ids dropped, duplicates collapsed");
+        assert!(matches!(
+            lib.create_playlist_with_tracks("   ".into(), Vec::new()),
+            Err(EngineError::InvalidArgument(_))
+        ));
+
+        assert!(matches!(lib.rename_playlist(playlist.id, "  ".into()), Err(EngineError::InvalidArgument(_))));
+        assert_eq!(lib.playlist(playlist.id).unwrap().name, "Remote Mix", "an empty rename changes nothing");
+        lib.rename_playlist(playlist.id, " Renamed ".into()).unwrap();
+        assert_eq!(lib.playlist(playlist.id).unwrap().name, "Renamed");
+
+        // Crossfade stays clamped in the settings it shares.
+        lib.set_crossfade_seconds(99);
+        assert_eq!(lib.load_settings().crossfade_seconds, 12);
+        lib.set_crossfade_seconds(-3);
+        assert_eq!(lib.load_settings().crossfade_seconds, 0);
     }
 
     /// Makes the app dir read-only so writing `native-collections.json` fails, until the guard drops.

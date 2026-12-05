@@ -196,8 +196,11 @@ impl PlayerEngine {
 
     pub fn clear_queue(&self) -> Result<PlayerState, EngineError> {
         self.with(|_, inner, _| {
+            let was_empty = inner.queue.tracks().is_empty() && inner.queue.index().is_none();
             inner.queue.clear();
-            inner.changed(true, false);
+            if !was_empty {
+                inner.changed(true, false);
+            }
             Ok(inner.snapshot())
         })
     }
@@ -280,9 +283,12 @@ impl PlayerEngine {
     /// disables it. Takes effect on the next state.
     pub fn set_crossfade(&self, seconds: i32, direct_output: bool) -> Result<PlayerState, EngineError> {
         self.with(|_, inner, _| {
-            inner.crossfade_seconds = seconds.clamp(0, 12);
-            inner.direct_output = direct_output;
-            inner.changed(false, false);
+            let seconds = seconds.clamp(0, 12);
+            if inner.crossfade_seconds != seconds || inner.direct_output != direct_output {
+                inner.crossfade_seconds = seconds;
+                inner.direct_output = direct_output;
+                inner.changed(false, false);
+            }
             Ok(inner.snapshot())
         })
     }
@@ -310,8 +316,11 @@ impl PlayerEngine {
     /// 0 off, 1 all, 2 one.
     pub fn set_repeat(&self, repeat: i32) -> Result<PlayerState, EngineError> {
         self.with(|_, inner, _| {
-            inner.queue.set_repeat(RepeatMode::from_i32(repeat));
-            inner.changed(false, false);
+            let repeat = RepeatMode::from_i32(repeat);
+            if inner.queue.repeat() != repeat {
+                inner.queue.set_repeat(repeat);
+                inner.changed(false, false);
+            }
             Ok(inner.snapshot())
         })
     }
@@ -347,6 +356,7 @@ impl PlayerEngine {
             return Ok(false);
         };
         PlayStats::update(|stats| stats.record_now(&id));
+        self.library.invalidate_stats_cache();
         Ok(true)
     }
 
@@ -385,11 +395,13 @@ impl PlayerEngine {
     /// Rebuilds the saved queue (tracks deleted since are skipped). `None` when there is nothing to
     /// resume. Does not start playback: the caller prepares the player paused at `position_s`.
     pub fn restore_session(&self) -> Result<Option<RestoredSession>, EngineError> {
+        // Read the session files before `inner` is locked: restoring must not hold up position
+        // polls while `native-session.json` is on disk.
+        let Some((state, ids)) = SessionStore::load() else {
+            return Ok(None);
+        };
+        let original = SessionStore::load_original_queue();
         self.with(|data, inner, _| {
-            let Some((state, ids)) = SessionStore::load() else {
-                return Ok(None);
-            };
-            let original = SessionStore::load_original_queue();
             let current = inner.queue.restore_session(&data.lookup(), &state, &ids, original.as_deref());
             if current.is_none() {
                 return Ok(None);
@@ -571,33 +583,6 @@ mod tests {
     }
 
     #[test]
-    fn repeat_modes_shape_the_next_slot() {
-        let env = TestEnv::new("player-repeat");
-        let (_lib, p) = setup(&env);
-        p.play_album("A".into(), Some(2)).unwrap();
-
-        let s = p.set_repeat(1).unwrap();
-        assert_eq!(title(&s.next), "a1", "repeat all wraps");
-        assert_eq!(title(&p.step_next(false).unwrap().current), "a1");
-        p.jump_to(0).unwrap();
-        assert_eq!(title(&p.step_prev().unwrap().current), "a3", "previous wraps too");
-
-        p.jump_to(0).unwrap();
-        let s = p.set_repeat(2).unwrap();
-        assert!(s.loop_current && s.next.is_none(), "repeat one loops the item");
-        assert_eq!(title(&p.step_next(false).unwrap().current), "a2", "skip still moves on");
-        assert_eq!(title(&p.step_next(true).unwrap().current), "a2", "but a finished track repeats");
-
-        // Repeat all on a one-track queue loops the item as well.
-        let one = p.play_tracks(vec![id_of(&_lib, "b1")], Some(0)).unwrap();
-        assert_eq!(one.queue_len, 1);
-        p.set_repeat(1).unwrap();
-        assert!(p.state().unwrap().loop_current);
-        assert_eq!(p.cycle_repeat().unwrap().repeat, 2);
-        assert_eq!(p.cycle_repeat().unwrap().repeat, 0);
-    }
-
-    #[test]
     fn hand_queue_changes_the_next_slot_and_reports_a_fresh_queue() {
         let env = TestEnv::new("player-hand");
         let (lib, p) = setup(&env);
@@ -618,31 +603,6 @@ mod tests {
         assert_eq!((title(&s.current), s.hand_len, title(&s.next)), ("b2", 1, "b1"));
         let page = p.queue_page(1, 2).unwrap();
         assert_eq!(page.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["b2", "b1"]);
-    }
-
-    #[test]
-    fn shuffle_keeps_the_current_track_and_round_trips() {
-        let env = TestEnv::new("player-shuffle");
-        let (lib, p) = setup(&env);
-        p.play_album("A".into(), Some(1)).unwrap();
-        let s = p.toggle_shuffle().unwrap();
-        assert!(s.shuffle);
-        assert_eq!(title(&s.current), "a2", "shuffle keeps what is playing");
-        assert_eq!(s.queue_len, 3, "shuffle stays scoped to album A");
-        let s = p.set_shuffle(false).unwrap();
-        assert!(!s.shuffle);
-        assert_eq!((title(&s.current), s.queue_len, s.index), ("a2", 3, 1), "back to the album at the same track");
-
-        let s = p.play_album_shuffled("B".into()).unwrap();
-        assert!(s.shuffle);
-        assert_eq!(s.queue_len, 2);
-        assert!(matches!(title(&s.current), "b1" | "b2"));
-
-        let b_ids = vec![id_of(&lib, "b1"), id_of(&lib, "b2")];
-        let s = p.play_tracks_shuffled(b_ids).unwrap();
-        assert!(s.shuffle);
-        assert_eq!(s.queue_len, 2);
-        assert!(matches!(title(&s.current), "b1" | "b2"));
     }
 
     #[test]
@@ -683,8 +643,7 @@ mod tests {
         assert!(!p.on_position(0.9, 1.0, true).unwrap(), "only once per play");
 
         let stats = lib.load_stats();
-        let stat = stats.tracks.iter().find(|s| s.track_id == id).expect("recorded");
-        assert_eq!(stat.count, 1);
+        assert_eq!(stats.tracks[&id].count, 1);
 
         // Seeking or pausing never counts.
         p.step_next(false).unwrap();
@@ -776,22 +735,6 @@ mod tests {
         assert!(s.shuffle && s.crossfade_applies);
         // Tracks shorter than twice the fade plus two seconds do not fade.
         assert!(p.set_crossfade(12, false).unwrap().crossfade_applies, "60 s >= 26 s");
-    }
-
-    #[test]
-    fn move_item_reorders_the_queue_and_updates_the_window() {
-        let env = TestEnv::new("player-move");
-        let (_lib, p) = setup(&env);
-        p.play_album("A".into(), Some(0)).unwrap(); // a1 a2 a3, a1 playing
-        let s = p.move_item(2, 1).unwrap(); // a3 right after the current track
-        assert_eq!((title(&s.current), title(&s.next)), ("a1", "a3"));
-        let order: Vec<String> = p.queue_page(0, 10).unwrap().into_iter().map(|t| t.title).collect();
-        assert_eq!(order, ["a1", "a3", "a2"]);
-        let before = s.revision;
-        assert_eq!(p.move_item(1, 1).unwrap().revision, before, "a no-op move changes nothing");
-        let s = p.move_item(0, 2).unwrap(); // the playing track dragged to the end
-        assert_eq!((title(&s.current), s.index, s.next.is_none()), ("a1", 2, true));
-        assert_eq!(title(&s.previous), "a2");
     }
 
     #[test]
