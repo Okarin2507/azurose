@@ -120,7 +120,6 @@ fun OrbitApp(
         UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.rustygrade.RustygradeApp).player, library, collections, nav, actions.scan, actions.addFolder)
     }
     val target by library.accent.collectAsStateWithLifecycle()
-    val accent by animatedAccent(target.accent)
     val glow by animatedAccent(target.glow)
 
     BackHandler(enabled = nav.playerOpen || nav.canPop || nav.tab != Tab.Library) { nav.back() }
@@ -147,6 +146,12 @@ fun OrbitApp(
     val savedTheme = remember { ThemePrefs.read(context) }
     val choice = settings?.let { ThemeChoice(it.uiTheme == UiThemes.MATERIAL, it.colorScheme) } ?: savedTheme
     LaunchedEffect(choice) { ThemePrefs.write(context, choice) }
+    // Material fades its full token set via animatedTheme; only Lonetrail animates the cover accent directly.
+    val accent by if (choice.material) {
+        androidx.compose.runtime.rememberUpdatedState(target.accent)
+    } else {
+        animatedAccent(target.accent)
+    }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val wantedTheme = remember(choice, systemDark, target) {
         resolveTheme(

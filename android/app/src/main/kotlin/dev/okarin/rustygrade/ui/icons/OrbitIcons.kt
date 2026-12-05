@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import dev.okarin.rustygrade.ui.theme.Orbit
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The icons of the desktop app as `ImageVector`s: Lucide (`reference/icon_paths.rs`, 24x24 grid,
@@ -21,8 +22,8 @@ object OrbitIcons {
     /** Solid shapes in the original; everything else is a 2 px outline. */
     private val FILLED = setOf("play", "pause", "skipback", "skipforward", "heartfilled")
 
-    private val lucideCache = HashMap<String, ImageVector>()
-    private val materialCache = HashMap<String, ImageVector>()
+    private val lucideCache = ConcurrentHashMap<String, ImageVector>()
+    private val materialCache = ConcurrentHashMap<String, ImageVector>()
 
     @Composable
     @ReadOnlyComposable

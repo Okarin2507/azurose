@@ -9,7 +9,7 @@ on:
       versionName:
         description: "Release versionName (e.g. 1.1.0). workflow_dispatch builds artifacts only; it never publishes a GitHub Release."
         required: false
-        default: "1.0.0"
+        default: "1.1.0"
 
 # Least privilege: the default token is read-only. Only the `publish` job below widens it to
 # `contents: write`, and it never runs the build, Gradle, or any signing material.

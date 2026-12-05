@@ -87,13 +87,7 @@ fun OrbitChip(
     Box(
         modifier
             .pressScale(source, enabled, 0.95f)
-            .then(
-                if (enabled) {
-                    Modifier.clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
+            .clickable(enabled = enabled, interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .minimumTouchTarget(),
     ) {
         Text(

@@ -111,9 +111,9 @@ fun PlaylistsScreen() {
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
-            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, Orbit.Gold, onDismiss = null)
-            is PlaylistIoUi.Done -> IoStatusBanner(status.message, Orbit.Teal, onDismiss = { env.collections.clearIoStatus() })
-            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, Orbit.Danger, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Busy -> IoStatusBanner(hud(status.message), Orbit.Gold, onDismiss = null)
+            is PlaylistIoUi.Done -> IoStatusBanner(status.message.text, Orbit.Teal, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Failed -> IoStatusBanner(status.message.text, Orbit.Danger, onDismiss = { env.collections.clearIoStatus() })
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.Xl)) {
             item(key = "favorites", contentType = "playlist") {

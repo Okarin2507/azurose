@@ -68,7 +68,6 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.caps
 import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import uniffi.rustygrade_ffi.LibrarySnapshot
@@ -169,7 +168,7 @@ fun LibraryScreen() {
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    caps(option.label),
+                                    hud(option.label),
                                     color = if (option.key == current) Orbit.Gold else Orbit.Text,
                                     style = if (option.key == current) OrbitType.NumericBold else OrbitType.Numeric,
                                 )

@@ -57,7 +57,6 @@ import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -155,13 +154,15 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                     }
                     if (kotlin.math.abs(hw.replayGainDb) > 0.01f) {
                         Text(
-                            hud(
-                                String.format(
-                                    Locale.US,
-                                    "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT",
-                                    hw.replayGainDb,
-                                    hw.currentDb,
-                                ),
+                            String.format(
+                                Locale.US,
+                                if (Orbit.IsMaterial) {
+                                    "HW ReplayGain %+.1f dB -> effective %.1f dB · PCM bit-perfect"
+                                } else {
+                                    "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT"
+                                },
+                                hw.replayGainDb,
+                                hw.currentDb,
                             ),
                             color = Orbit.Gold,
                             style = OrbitType.Hud,

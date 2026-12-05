@@ -40,7 +40,6 @@ import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.caps
 import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.util.Locale
@@ -117,7 +116,7 @@ internal fun OrbitDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                caps(label),
+                hud(label),
                 modifier = Modifier.weight(1f),
                 color = if (open) Orbit.Gold else Orbit.Text,
                 style = OrbitType.Hud,
@@ -136,7 +135,7 @@ internal fun OrbitDropdown(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            caps(text),
+                            hud(text),
                             color = if (key == selectedKey) Orbit.Gold else Orbit.Text,
                             style = if (key == selectedKey) OrbitType.HudBold else OrbitType.Hud,
                         )
@@ -210,7 +209,7 @@ internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Un
         horizontalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         Text(
-            hud(message),
+            message,
             modifier = Modifier.weight(1f),
             color = accent,
             style = OrbitType.Hud,

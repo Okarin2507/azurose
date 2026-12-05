@@ -351,18 +351,18 @@ private fun FetchAnalyzePanel() {
                 )
             }
         }
+        val sep = if (Orbit.IsMaterial) " · " else " // "
         when (val f = fetchUi) {
             FetchUi.Idle -> Unit
             is FetchUi.Running -> {
                 val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
                 val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
                 val head = hud("${f.kind} // $progress$extra")
-                val sep = if (Orbit.IsMaterial) " · " else " // "
                 val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
                 Caption("$head$detail", color = Orbit.Gold)
             }
-            is FetchUi.Done -> Caption(hud("DONE // ${f.message}"), color = Orbit.Teal)
-            is FetchUi.Failed -> Caption(hud("FAILED // ${f.message}"), color = Orbit.Danger)
+            is FetchUi.Done -> Caption("${hud("DONE")}$sep${f.message.text}", color = Orbit.Teal)
+            is FetchUi.Failed -> Caption("${hud("FAILED")}$sep${f.message.text}", color = Orbit.Danger)
         }
     }
 }
@@ -658,8 +658,8 @@ private fun BackupSyncPanel() {
         when (val b = backupUi) {
             BackupUi.Idle -> Unit
             BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Gold)
-            is BackupUi.Done -> Caption(hud(b.message), color = Orbit.Teal)
-            is BackupUi.Failed -> Caption(hud(b.message), color = Orbit.Danger)
+            is BackupUi.Done -> Caption(b.message.text, color = Orbit.Teal)
+            is BackupUi.Failed -> Caption(b.message.text, color = Orbit.Danger)
         }
     }
 

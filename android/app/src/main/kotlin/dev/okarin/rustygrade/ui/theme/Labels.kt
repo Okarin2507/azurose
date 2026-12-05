@@ -10,12 +10,13 @@ import androidx.compose.runtime.ReadOnlyComposable
 object Labels {
     /** Words that keep their spelling in a sentence-case label. */
     private val FIXED = listOf(
-        "AAC", "AIFF", "ALAC", "APE", "API", "APIs", "BPM", "CAA", "CD", "DAC", "dB", "DSD", "EBU",
-        "EQ", "FLAC", "HW", "Hz", "ID", "iTunes", "JSON", "kbps", "kHz", "KuGou", "LRC", "LRCLIB",
-        "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OGG", "OST", "PCM", "Q", "R128",
-        "ReplayGain", "RG", "SAF", "USB", "UAC1", "UAC2", "URL", "WAV", "WMA", "ZIP", "Deezer",
-        "Discogs", "TheAudioDB", "fanart", "tv", "Rustygrade", "Lonetrail", "Material", "Android",
-        "Auto", "MediaStore", "Lyrics.ovh", "ovh", "AAC-LC", "OPUS", "Opus", "24BIT", "16BIT", "32BIT",
+        "AAC", "AIFF", "ALAC", "APE", "API", "APIs", "BPM", "CAA", "CD", "DAC", "dB", "DoP", "DSD",
+        "EBU", "EQ", "FLAC", "HW", "Hz", "ID", "iTunes", "JSON", "kbps", "kHz", "KuGou", "LRC",
+        "LRCLIB", "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OEM", "OGG", "OK",
+        "OPUS", "OST", "OVH", "PCM", "PEQ", "Q", "R128", "ReplayGain", "RG", "SAF", "UAC", "UAC1",
+        "UAC2", "URL", "USB", "WAV", "WMA", "ZIP", "Deezer", "Discogs", "TheAudioDB", "fanart",
+        "tv", "Rustygrade", "Lonetrail", "Material", "Android", "Auto", "MediaStore", "24BIT",
+        "16BIT", "32BIT",
     )
 
     /** `"GRAPHICS_&_DISPLAY"` → `"Graphics & display"`; `"SCAN_COMPLETE // 3 NEW"` → `"Scan complete · 3 new"`. */
@@ -23,29 +24,35 @@ object Labels {
         val src = s.replace('_', ' ').replace(" // ", " · ")
         val out = StringBuilder(src.length)
         val word = StringBuilder()
+        var wordStart = 0
         var start = !continues
-        fun flush() {
+        fun flush(wordEnd: Int) {
             if (word.isEmpty()) return
             val w = word.toString()
             val fixed = FIXED.firstOrNull { it.equals(w, ignoreCase = true) }
+            val rangeLetter = w.length == 1 && w[0].isLetter() &&
+                ((wordStart > 0 && src[wordStart - 1] == '-') || (wordEnd < src.length && src[wordEnd] == '-'))
             when {
                 fixed != null -> out.append(fixed)
+                rangeLetter -> out.append(w[0].uppercaseChar())
                 start -> out.append(w.first().uppercaseChar()).append(w.substring(1).lowercase())
                 else -> out.append(w.lowercase())
             }
             start = false
             word.setLength(0)
         }
-        for (ch in src) {
+        for (i in src.indices) {
+            val ch = src[i]
             if (ch.isLetterOrDigit()) {
+                if (word.isEmpty()) wordStart = i
                 word.append(ch)
                 continue
             }
-            flush()
+            flush(i)
             if (ch in ".!?·/(") start = ch in ".!?"
             out.append(ch)
         }
-        flush()
+        flush(src.length)
         return out.toString()
     }
 
@@ -86,3 +93,24 @@ fun hud(s: String): String = Labels.hud(s, LocalTokens.current.isMaterial)
 @Composable
 @ReadOnlyComposable
 fun caps(s: String): String = if (LocalTokens.current.isMaterial) s else s.uppercase()
+
+/**
+ * A banner's text, worded when it is drawn so a visible banner follows a live theme switch
+ * without mutating user metadata or exception messages.
+ */
+class Notice(private val build: (material: Boolean) -> String) {
+    val text: String
+        @Composable
+        @ReadOnlyComposable
+        get() = build(LocalTokens.current.isMaterial)
+
+    fun format(material: Boolean): String = build(material)
+
+    companion object {
+        fun hud(label: String): Notice = Notice { m -> Labels.hud(label, m) }
+
+        fun failure(e: Exception, fallback: String): Notice = Notice { m ->
+            e.message?.let { if (m) it else it.uppercase() } ?: Labels.hud(fallback, m)
+        }
+    }
+}
