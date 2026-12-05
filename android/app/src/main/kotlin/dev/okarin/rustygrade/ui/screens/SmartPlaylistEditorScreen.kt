@@ -93,8 +93,9 @@ fun SmartPlaylistEditorScreen(id: Long) {
 
     var preview by remember { mutableStateOf<SmartPreview?>(null) }
     var previewFailed by remember { mutableStateOf(false) }
-    // The name does not affect the matches, so leave it out of the key.
-    val previewKey = current?.copy(name = "")
+    // The name does not affect the matches, so leave it out of the key. Remembered so a recompose
+    // (a keystroke in the name field is not part of it) never restarts the preview effect.
+    val previewKey = remember(current) { current?.copy(name = "") }
     LaunchedEffect(previewKey) {
         val d = previewKey ?: return@LaunchedEffect
         delay(250)

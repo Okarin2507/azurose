@@ -32,8 +32,7 @@ object BatteryOptimization {
      * then falls back to this app's details page (resolving it up front would need a `<queries>`
      * manifest entry). Carries [Intent.FLAG_ACTIVITY_NEW_TASK] so it starts from any context.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun settingsIntent(context: Context): Intent =
+    fun settingsIntent(): Intent =
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**
@@ -41,7 +40,7 @@ object BatteryOptimization {
      * start. Returns false if neither could be opened.
      */
     fun openSettings(context: Context): Boolean {
-        for (intent in listOf(settingsIntent(context), appDetailsIntent(context))) {
+        for (intent in listOf(settingsIntent(), appDetailsIntent(context))) {
             try {
                 context.startActivity(intent)
                 return true

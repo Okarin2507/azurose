@@ -115,15 +115,11 @@ class RustygradeMediaService : MediaLibraryService() {
             release()
             session = null
         }
-        // The coordinator queues its final session save; the executor then drains and stops, and a
-        // short wait lets that save land before the process can be killed.
+        // The coordinator queues its final session save; give it a brief bounded window to flush
+        // before process teardown without ever stalling the main looper long enough to ANR.
         if (::coordinator.isInitialized) coordinator.release()
         io.shutdown()
-        try {
-            io.awaitTermination(1500, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
+        runCatching { io.awaitTermination(250, TimeUnit.MILLISECONDS) }
         super.onDestroy()
     }
 

@@ -71,9 +71,6 @@ object Motion {
     const val PlayerOpenMs = 700
     const val PlayerCloseMs = 420
     const val PlayerExitDelayMs = 425
-
-    /** Artwork backdrop cross-fade between covers. */
-    const val BackdropFadeMs = 420
 }
 
 /**

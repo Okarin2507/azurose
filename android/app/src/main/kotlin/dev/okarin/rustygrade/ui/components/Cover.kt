@@ -45,3 +45,28 @@ fun Cover(
         AsyncImage(file, null, base, contentScale = ContentScale.Crop)
     }
 }
+
+/**
+ * Artist portrait: the cached picture when there is one, otherwise the generic person glyph on a
+ * card. Never falls back to album art: a portrait-less artist must not look like an album.
+ */
+@Composable
+fun ArtistAvatar(
+    picturePath: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shape: Shape = Orbit.Shapes.artist,
+) {
+    if (picturePath != null) {
+        Cover(picturePath, modifier, size = size, bordered = true, shape = shape)
+        return
+    }
+    val base = modifier
+        .size(size)
+        .clip(shape)
+        .background(Orbit.Card, shape)
+        .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape)
+    Box(base, contentAlignment = Alignment.Center) {
+        Icon(OrbitIcons.User, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))
+    }
+}

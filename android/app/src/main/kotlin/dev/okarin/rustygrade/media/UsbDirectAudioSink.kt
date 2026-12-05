@@ -255,14 +255,17 @@ class UsbDirectAudioSink(
         if (remaining == 0) return true
 
         val toRead = remaining.coerceAtMost(MAX_WRITE_CHUNK_BYTES)
-        if (scratch.size < toRead) {
-            scratch = ByteArray(toRead)
+        // UniFFI serializes the entire ByteArray across JNI, so reuse [scratch] only for exact
+        // full-chunk writes and size short chunks tightly to avoid copying unused trailing bytes.
+        val chunk = if (toRead == MAX_WRITE_CHUNK_BYTES) {
+            if (scratch.size != MAX_WRITE_CHUNK_BYTES) scratch = ByteArray(MAX_WRITE_CHUNK_BYTES)
+            scratch
+        } else {
+            ByteArray(toRead)
         }
-        val slice = if (toRead == scratch.size) scratch else ByteArray(toRead)
         val savedPos = buffer.position()
-        buffer.get(slice, 0, toRead)
-
-        val consumed = driver.writePcm(slice).toInt()
+        buffer.get(chunk, 0, toRead)
+        val consumed = driver.writePcm(chunk).toInt()
         buffer.position(savedPos + consumed)
         reportStreamHealth(driver)
         return !buffer.hasRemaining()

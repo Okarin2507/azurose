@@ -55,6 +55,7 @@ import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.LocalIsPlaying
 import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.formatDuration
+import dev.okarin.rustygrade.ui.components.stableKeys
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.PulseDot
@@ -82,8 +83,6 @@ private val RowHeight = 60.dp
 
 /** A loaded slice `[start, start + items.size)` of the play order. */
 private class QueueWindow(val start: Int, val items: List<TrackInfo>)
-
-private fun rowKey(position: Int, track: TrackInfo): String = "$position:${track.id}"
 
 /**
  * The play order around the current track, paged (with shuffle the queue is the whole library, so
@@ -268,10 +267,11 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
                     Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
                 }
             } else {
+                val itemKeys = remember(w.items) { stableKeys(w.items.map { "q:${it.id}" }) }
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().dragReorder(drag)) {
-                    itemsIndexed(w.items, key = { i, t -> rowKey(w.start + i, t) }, contentType = { _, _ -> "queue-row" }) { i, track ->
+                    itemsIndexed(w.items, key = { i, _ -> itemKeys[i] }, contentType = { _, _ -> "queue-row" }) { i, track ->
                         val position = w.start + i
-                        val key = rowKey(position, track)
+                        val key = itemKeys[i]
                         val dragging = drag.isDragging
                         val indicator = when {
                             !dragging || position != drag.targetIndex || position == drag.fromIndex -> 0
@@ -363,6 +363,17 @@ private fun QueueRow(
     Row(
         modifier
             .fillMaxWidth()
+            // Material marks the current row with an inset rounded fill, like TrackRow.
+            .then(
+                if (isMaterial && isCurrent) {
+                    Modifier
+                        .padding(horizontal = 8.dp, vertical = 1.dp)
+                        .clip(rowShape)
+                        .background(Orbit.ActiveContainer, rowShape)
+                } else {
+                    Modifier
+                },
+            )
             // Reordering by dragging has no TalkBack equivalent: offer it as actions.
             .then(
                 if (ghost) Modifier else Modifier.semantics {
@@ -376,7 +387,7 @@ private fun QueueRow(
             .alpha(if (placeholder) Alpha.Faint else 1f)
             .then(if (ghost) Modifier.background(Orbit.Raised, rowShape).border(Dimens.Stroke, accent, rowShape) else Modifier)
             .drawBehind {
-                if (isCurrent) drawRect(currentBg)
+                if (isCurrent && !isMaterial) drawRect(currentBg)
                 val hair = Dimens.Stroke.toPx()
                 drawRect(lineSoft, topLeft = Offset(0f, size.height - hair), size = Size(size.width, hair))
                 if (isHand) drawRect(gold, size = Size(Dimens.Rule.toPx(), size.height))
@@ -391,7 +402,7 @@ private fun QueueRow(
                 .weight(1f)
                 .fillMaxHeight()
                 .pressable(enabled = !ghost, pressedScale = 0.985f, onClick = onClick)
-                .padding(start = Dimens.RowPadV),
+                .padding(start = if (isMaterial && isCurrent) Space.S else Dimens.RowPadV),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
         ) {

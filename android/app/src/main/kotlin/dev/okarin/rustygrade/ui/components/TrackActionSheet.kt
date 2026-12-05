@@ -1,6 +1,7 @@
 package dev.okarin.rustygrade.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +43,7 @@ import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.hud
+import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.TrackInfo
 
 /** One row of an action sheet. */
@@ -61,7 +65,9 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
     val env = LocalEnv.current
     val context = LocalContext.current
     var picking by remember { mutableStateOf(false) }
-    val isLiked = track.id in LocalLikedIds.current
+    val scope = rememberCoroutineScope()
+    val likedState = LocalLikedIds.current
+    val isLiked by remember(track.id, likedState) { derivedStateOf { track.id in likedState.value } }
 
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -126,9 +132,16 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                     } else null,
                     if (track.artist.isNotBlank()) {
                         SheetAction("GO TO ARTIST", OrbitIcons.User) {
-                            env.nav.playerOpen = false
-                            env.nav.push(Route.Artist(track.artist))
-                            onDismiss()
+                            scope.launch {
+                                val link = runCatching { env.library.resolveArtistForTrack(track.id) }.getOrNull()
+                                if (link != null) {
+                                    env.nav.playerOpen = false
+                                    env.nav.push(Route.Artist(link.name))
+                                    onDismiss()
+                                } else {
+                                    say("NO ARTIST PAGE FOR THIS TRACK")
+                                }
+                            }
                         }
                     } else null,
                     SheetAction("EDIT TAGS", OrbitIcons.Pencil) {
@@ -196,21 +209,46 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
         LazyColumn {
             items(snapshot?.playlists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { p ->
                 val count = p.trackIds.size
+                val contains = trackIds.isNotEmpty() && trackIds.all { it in p.trackIds }
+                val isMaterial = Orbit.IsMaterial
+                val rowShape = Orbit.Shapes.row
                 Row(
-                    Modifier.fillMaxWidth().pressable(pressedScale = 0.985f) {
-                        env.collections.addToPlaylist(p.id, trackIds) { onDone(p.name) }
-                    }.padding(horizontal = Space.Gutter, vertical = Space.M),
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (contains) {
+                                Modifier
+                                    .padding(horizontal = if (isMaterial) Space.S else 0.dp, vertical = if (isMaterial) Space.Hair else 0.dp)
+                                    .clip(rowShape)
+                                    .background(Orbit.ActiveContainer, rowShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .pressable(pressedScale = 0.985f) {
+                            env.collections.addToPlaylist(p.id, trackIds) { onDone(p.name) }
+                        }
+                        .padding(horizontal = Space.Gutter, vertical = Space.M),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Cover(p.coverPath, size = 36.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                        Text(p.name, color = Orbit.Text, style = OrbitType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            p.name,
+                            color = if (contains) Orbit.OnActiveContainer else Orbit.Text,
+                            style = OrbitType.RowTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             hud(pluralCount(count, "TRACK", "TRACKS")),
-                            color = Orbit.TextDim,
+                            color = if (contains) Orbit.OnActiveContainer else Orbit.TextDim,
                             style = OrbitType.Badge,
                         )
+                    }
+                    if (contains) {
+                        Icon(OrbitIcons.Check, "Already in playlist", tint = Orbit.OnActiveContainer, modifier = Modifier.size(Dimens.IconMd))
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package dev.okarin.rustygrade.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -91,6 +94,7 @@ import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
+import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.TrackInfo
 
 /** Portrait heights below this show the compact player controls. */
@@ -448,12 +452,15 @@ private fun Controls(
     onClose: () -> Unit,
 ) {
     val env = LocalEnv.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val accent = LocalAccent.current
     val readableAccent = rememberReadableAccentOn(Orbit.Void, accent)
     // Control state, not decoration: the real flag, not the lifecycle-gated LocalIsPlaying.
     val isPlaying by PlaybackHub.isPlaying.collectAsStateWithLifecycle()
     val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
-    val isLiked = track.id in LocalLikedIds.current
+    val likedState = LocalLikedIds.current
+    val isLiked by remember(track.id, likedState) { derivedStateOf { track.id in likedState.value } }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.Xl).padding(top = Space.S, bottom = Space.L)) {
         Row(
@@ -473,8 +480,15 @@ private fun Controls(
                     track.artist,
                     modifier = if (track.artist.isNotBlank()) {
                         Modifier.clickable {
-                            onClose()
-                            env.nav.push(Route.Artist(track.artist))
+                            scope.launch {
+                                val link = runCatching { env.library.resolveArtistForTrack(track.id) }.getOrNull()
+                                if (link != null) {
+                                    onClose()
+                                    env.nav.push(Route.Artist(link.name))
+                                } else {
+                                    Toast.makeText(context, "NO ARTIST PAGE FOR THIS TRACK", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     } else {
                         Modifier

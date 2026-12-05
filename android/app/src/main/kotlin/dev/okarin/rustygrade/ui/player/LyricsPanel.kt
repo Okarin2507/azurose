@@ -280,20 +280,20 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
     val visible = active && resumed && playerOpen
     val listState = rememberLazyListState()
 
-    // Playback position for the highlight. Sampled at 150 ms only while playing and visible;
-    // paused, covered or backgrounded, it only moves on a seek.
+    // Playback position for the highlight. While playing and visible, a 150 ms ticker drives it;
+    // paused or seeking, the position flow reports the change. Never both at once.
     var positionMs by remember { mutableLongStateOf(PlaybackHub.estimatedPositionMs()) }
     LaunchedEffect(isPlaying, visible) {
         if (!visible) return@LaunchedEffect
         positionMs = PlaybackHub.estimatedPositionMs() // catch up once on coming back into view
-        while (isPlaying && isActive) {
-            delay(150)
-            positionMs = PlaybackHub.estimatedPositionMs()
+        if (isPlaying) {
+            while (isActive) {
+                delay(150)
+                positionMs = PlaybackHub.estimatedPositionMs()
+            }
+        } else {
+            PlaybackHub.positionMs.collect { positionMs = PlaybackHub.estimatedPositionMs() }
         }
-    }
-    LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
-        PlaybackHub.positionMs.collect { positionMs = PlaybackHub.estimatedPositionMs() }
     }
     val current by remember(lines) { derivedStateOf { currentLineIndex(lines, positionMs) } }
 

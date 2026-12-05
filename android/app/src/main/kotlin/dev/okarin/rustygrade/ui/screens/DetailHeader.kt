@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -42,7 +46,9 @@ import dev.okarin.rustygrade.ui.components.CornerBrackets
 import dev.okarin.rustygrade.ui.components.Cover
 import dev.okarin.rustygrade.ui.components.OrbitButton
 import dev.okarin.rustygrade.ui.components.QualityPill
+import dev.okarin.rustygrade.ui.components.spectrumBrush
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
@@ -58,6 +64,7 @@ import dev.okarin.rustygrade.ui.theme.orbitTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.File
+import uniffi.rustygrade_ffi.ArtistLinkInfo
 
 /** Result of an async detail load: [value] is null when the item does not exist. */
 internal class DetailLoad<T>(val value: T?)
@@ -92,9 +99,14 @@ internal fun DetailActionButtons(
  * Hero block of a detail screen (album, artist, playlist): the cover blown up and blurred behind
  * everything (API 31+; older phones get it dimmed only), tinted by the cover glow and faded into
  * the void; a large framed cover with the desktop corner ticks; the title (user metadata, sans),
- * an optional accent [subtitle] link, a `KIND // meta` kicker and the quality badge; then
- * [actions] (PLAY / SHUFFLE). [header] is the screen's back / menu row, drawn over the backdrop.
+ * an optional artist-link row ([artistLinks] / [onArtistClick]) or accent [subtitle] link, a
+ * `KIND // meta` kicker and the quality badge; then [actions] (PLAY / SHUFFLE). [header] is the
+ * screen's back / menu row, drawn over the backdrop.
+ *
+ * [heroGlow] with [tintFromDetail] tints the backdrop from the opened detail's own cover instead of
+ * the currently playing track (the artist page uses a neutral surface when it has no portrait).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailHero(
     coverPath: String?,
@@ -103,13 +115,19 @@ internal fun DetailHero(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onSubtitle: (() -> Unit)? = null,
+    artistLinks: List<ArtistLinkInfo> = emptyList(),
+    onArtistClick: ((String) -> Unit)? = null,
     quality: String? = null,
     coverShape: Shape = Orbit.Shapes.cover,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
+    coverContent: (@Composable BoxScope.() -> Unit)? = null,
+    heroGlow: Color? = null,
+    tintFromDetail: Boolean = false,
+    titleContent: (@Composable () -> Unit)? = null,
     header: @Composable () -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    val glow = LocalGlow.current
+    val glow = if (tintFromDetail) (heroGlow ?: Orbit.Panel) else LocalGlow.current
     val bg = Orbit.Void
     val dark = LocalTokens.current.dark
     val isMaterial = Orbit.IsMaterial
@@ -165,21 +183,31 @@ internal fun DetailHero(
                     .clip(coverShape)
                     .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape)),
             ) {
-                Cover(coverPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
+                if (coverContent != null) {
+                    coverContent()
+                } else {
+                    Cover(coverPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
+                }
                 CornerBrackets(Modifier.matchParentSize().padding(Space.S))
                 coverOverlay()
             }
             Spacer(Modifier.height(Space.L))
-            Text(
-                title,
-                modifier = Modifier.padding(horizontal = Space.Xxl),
-                color = Orbit.Text,
-                style = OrbitType.HeroTitle,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
+            if (titleContent != null) {
+                titleContent()
+            } else {
+                Text(
+                    title,
+                    modifier = Modifier.padding(horizontal = Space.Xxl),
+                    color = Orbit.Text,
+                    style = OrbitType.HeroTitle,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (artistLinks.isNotEmpty() && onArtistClick != null) {
+                ArtistLinkRow(artistLinks, onArtistClick, bg)
+            } else if (subtitle != null) {
                 Text(
                     subtitle,
                     modifier = Modifier
@@ -207,9 +235,72 @@ internal fun DetailHero(
                 Spacer(Modifier.height(Space.S))
                 QualityPill(quality, accent = true)
             }
+            if (!isMaterial) {
+                // Subtle spectrum rule under the hero metadata, the desktop detail ornament.
+                Spacer(Modifier.height(Space.S))
+                Box(
+                    Modifier
+                        .width(112.dp)
+                        .height(3.dp)
+                        .clip(Orbit.Shapes.tag)
+                        .background(spectrumBrush()),
+                )
+            }
             Spacer(Modifier.height(Space.L))
             actions()
             Spacer(Modifier.height(Space.M))
+        }
+    }
+}
+
+/**
+ * Per-artist links of a multi-artist credit: a compact wrapped row of chips with a `+N` overflow
+ * that expands the full list in place. A raw `"Alice; Bob"` string is never linked as one artist.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ArtistLinkRow(links: List<ArtistLinkInfo>, onClick: (String) -> Unit, bg: Color) {
+    val visibleLimit = 3
+    var expanded by remember(links) { mutableStateOf(false) }
+    val shown = if (expanded) links else links.take(visibleLimit)
+    val hidden = links.size - shown.size
+    val shape = Orbit.Shapes.tag
+    val tint = rememberReadableAccentOn(bg, LocalAccent.current)
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.L, vertical = Space.Xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.Compact, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(Space.Hair),
+    ) {
+        shown.forEach { link ->
+            Text(
+                link.name,
+                modifier = Modifier
+                    .heightIn(min = Dimens.Touch)
+                    .clip(shape)
+                    .pressable(pressedScale = 0.95f) { onClick(link.name) }
+                    .padding(horizontal = Space.Compact, vertical = Space.Xs)
+                    .wrapContentHeight(Alignment.CenterVertically),
+                color = tint,
+                style = OrbitType.RowMeta,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (hidden > 0) {
+            Text(
+                "+$hidden",
+                modifier = Modifier
+                    .heightIn(min = Dimens.Touch)
+                    .clip(shape)
+                    .pressable(pressedScale = 0.95f) { expanded = true }
+                    .padding(horizontal = Space.Compact, vertical = Space.Xs)
+                    .wrapContentHeight(Alignment.CenterVertically),
+                color = Orbit.TextDim,
+                style = OrbitType.Badge,
+                maxLines = 1,
+            )
         }
     }
 }

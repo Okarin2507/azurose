@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import dev.okarin.rustygrade.storage.BackupArchive
 import dev.okarin.rustygrade.storage.PlaylistFiles
 import dev.okarin.rustygrade.storage.PlaylistImportKind
+import dev.okarin.rustygrade.storage.RemotePlaylistImport
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.theme.Labels
 import dev.okarin.rustygrade.ui.theme.Notice
@@ -25,12 +26,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.rustygrade_ffi.CollectionsSnapshot
+import uniffi.rustygrade_ffi.EngineException
 import uniffi.rustygrade_ffi.PlaylistInfo
+import uniffi.rustygrade_ffi.RemoteMatchReportDto
+import uniffi.rustygrade_ffi.RemotePlaylistSourceDto
 import uniffi.rustygrade_ffi.SmartPlaylistInfo
 
 sealed interface PlaylistIoUi {
@@ -38,6 +43,23 @@ sealed interface PlaylistIoUi {
     data class Busy(val message: String) : PlaylistIoUi
     data class Done(val message: Notice) : PlaylistIoUi
     data class Failed(val message: Notice) : PlaylistIoUi
+}
+
+/** State of the "import from Spotify / YouTube Music URL" flow. */
+sealed interface RemoteImportUi {
+    data object Idle : RemoteImportUi
+
+    data class Fetching(val url: String) : RemoteImportUi
+
+    data class Ready(
+        val source: RemotePlaylistSourceDto,
+        val url: String,
+        val suggestedName: String,
+        val totalTracks: Int,
+        val report: RemoteMatchReportDto,
+    ) : RemoteImportUi
+
+    data class Failed(val url: String, val message: String) : RemoteImportUi
 }
 
 /**
@@ -50,6 +72,10 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
     private val _collections = MutableStateFlow<CollectionsSnapshot?>(null)
     val collections: StateFlow<CollectionsSnapshot?> = _collections
 
+    /** Bumped on every successful collections refresh, so screens can key derived state off it. */
+    private val _collectionsRevision = MutableStateFlow(0L)
+    val collectionsRevision: StateFlow<Long> = _collectionsRevision
+
     /** One write+refresh at a time, so a slow refresh can never overwrite a newer one. */
     private val order = Mutex()
 
@@ -58,6 +84,13 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ioUi = MutableStateFlow<PlaylistIoUi>(PlaylistIoUi.Idle)
     val ioUi: StateFlow<PlaylistIoUi> = _ioUi
+
+    private val _remoteImport = MutableStateFlow<RemoteImportUi>(RemoteImportUi.Idle)
+    val remoteImport: StateFlow<RemoteImportUi> = _remoteImport
+
+    /** Monotonic request id: a slow answer for an older URL never replaces a newer one. */
+    private var remoteRequestSeq = 0L
+    private var remoteFetchJob: Job? = null
 
     private var importJob: Job? = null
     private var exportJob: Job? = null
@@ -89,6 +122,7 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = engine.loadCollections()
         _collections.value = snapshot
         _liked.value = snapshot.liked.toSet()
+        _collectionsRevision.value += 1
     }
 
     /**
@@ -127,12 +161,28 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
         act { engine.setLiked(trackId, liked) }
     }
 
+    /** Likes/unlikes a whole batch optimistically, then refreshes the snapshot once. */
+    fun setTracksLiked(trackIds: List<String>, liked: Boolean) {
+        if (trackIds.isEmpty()) return
+        val ids = trackIds.toSet()
+        _liked.update { current -> if (liked) current + ids else current - ids }
+        act { engine.setTracksLiked(trackIds, liked) }
+    }
+
     fun createPlaylist(name: String, onDone: (PlaylistInfo) -> Unit = {}) {
         var created: PlaylistInfo? = null
         act(onMain = { created?.let(onDone) }) { created = engine.createPlaylist(name) }
     }
 
-    fun renamePlaylist(id: Long, name: String) = act { engine.renamePlaylist(id, name) }
+    fun renamePlaylist(id: Long, name: String) {
+        val trimmed = name.trim()
+        // A blank name is not a rename: the engine rejects it and the old name stays.
+        if (trimmed.isEmpty()) return
+        act {
+            runCatching { engine.renamePlaylist(id, trimmed) }
+                .onFailure { if (it !is EngineException.InvalidArgument) throw it }
+        }
+    }
 
     fun deletePlaylist(id: Long, onDone: () -> Unit = {}) = act(onDone) { engine.deletePlaylist(id) }
 
@@ -172,6 +222,87 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteSmart(id: Long, onDone: () -> Unit = {}) = act(onDone) { engine.deleteSmartPlaylist(id) }
+
+    // ---- Spotify / YouTube Music playlist import ----------------------------------------------
+
+    /**
+     * Fetches and matches a public Spotify / YouTube Music playlist. A newer request supersedes an
+     * older one: only the response matching the latest [remoteRequestSeq] is published.
+     */
+    fun fetchRemotePlaylist(url: String) {
+        val trimmed = url.trim()
+        val seq = ++remoteRequestSeq
+        remoteFetchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _remoteImport.value = RemoteImportUi.Failed(
+                trimmed,
+                "Paste a public Spotify or YouTube / YouTube Music playlist URL.",
+            )
+            return
+        }
+        _remoteImport.value = RemoteImportUi.Fetching(trimmed)
+        remoteFetchJob = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { RemotePlaylistImport.fetch(engine, trimmed) }
+                if (seq != remoteRequestSeq) return@launch
+                _remoteImport.value = RemoteImportUi.Ready(
+                    source = result.source,
+                    url = trimmed,
+                    suggestedName = result.suggestedName,
+                    totalTracks = result.totalTracks,
+                    report = result.report,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (seq != remoteRequestSeq) return@launch
+                _remoteImport.value = RemoteImportUi.Failed(
+                    trimmed,
+                    e.message ?: "Could not fetch this playlist",
+                )
+            }
+        }
+    }
+
+    /** Creates the playlist in one atomic write from the matched tracks of the ready import. */
+    fun commitRemoteImport(name: String) {
+        val ready = _remoteImport.value as? RemoteImportUi.Ready ?: return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            _ioUi.value = PlaylistIoUi.Failed(Notice.hud("PLAYLIST NAME CANNOT BE EMPTY"))
+            return
+        }
+        val matchedIds = ready.report.matched.map { it.localTrackId }.distinct()
+        if (matchedIds.isEmpty()) {
+            _ioUi.value = PlaylistIoUi.Failed(
+                Notice.hud("NO TRACKS FROM THIS PLAYLIST MATCH YOUR LIBRARY"),
+            )
+            return
+        }
+        val matched = ready.report.matched.size
+        val unmatched = ready.report.unmatched.size
+        act(
+            onMain = {
+                _remoteImport.value = RemoteImportUi.Idle
+                _ioUi.value = PlaylistIoUi.Done(
+                    Notice.hud("IMPORTED \"$trimmed\" // $matched MATCHED, $unmatched UNMATCHED"),
+                )
+            },
+            onFailure = {
+                _ioUi.value = PlaylistIoUi.Failed(Notice.hud("COULD NOT CREATE THE PLAYLIST"))
+            },
+        ) {
+            engine.createPlaylistWithTracks(trimmed, matchedIds)
+        }
+    }
+
+    /** Closes the import sheet and invalidates any in-flight fetch. */
+    fun clearRemoteImport() {
+        remoteRequestSeq += 1
+        remoteFetchJob?.cancel()
+        remoteFetchJob = null
+        _remoteImport.value = RemoteImportUi.Idle
+    }
 
     /**
      * Imports a standalone `.m3u` / `.m3u8` playlist or playlist `.zip` archive (collections only;

@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import uniffi.rustygrade_ffi.MaterialSchemeInfo
 
@@ -298,6 +297,3 @@ val LocalTokens = compositionLocalOf { ThemeTokens.Lonetrail }
 
 /** The token set for content over artwork (see [ResolvedTheme.media]). */
 val LocalMediaTokens = compositionLocalOf { ThemeTokens.Lonetrail }
-
-/** Material's pill radius in dp, for hand-drawn shapes. */
-val PillRadius: Dp = 999.dp

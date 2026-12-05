@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +63,13 @@ fun TrackRow(
         else -> rememberReadableAccentOn(bgColor, LocalAccent.current)
     }
     val metaColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer.withAlpha(0.82f) else Orbit.TextDim
-    val isLiked = track.id in LocalLikedIds.current
+    // Membership is derived: liking one track recomposes only the row whose heart actually flips.
+    val likedIds = LocalLikedIds.current
+    val isLiked by remember(track.id, likedIds) { derivedStateOf { track.id in likedIds.value } }
+    val subtitle = remember(track.artist, track.qualityLabel) {
+        listOf(track.artist, track.qualityLabel).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    val duration = remember(track.durationSecs) { formatDuration(track.durationSecs) }
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -127,7 +135,7 @@ fun TrackRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        listOf(track.artist, track.qualityLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                        subtitle,
                         color = metaColor,
                         style = OrbitType.RowMeta,
                         maxLines = 1,
@@ -135,7 +143,7 @@ fun TrackRow(
                     )
                 }
                 if (isLiked) Icon(OrbitIcons.Heartfilled, "Favorite", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconXs))
-                Text(formatDuration(track.durationSecs), color = metaColor, style = OrbitType.Numeric, maxLines = 1)
+                Text(duration, color = metaColor, style = OrbitType.Numeric, maxLines = 1)
                 Box(
                     Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(onClick = onMore),
                     contentAlignment = Alignment.Center,

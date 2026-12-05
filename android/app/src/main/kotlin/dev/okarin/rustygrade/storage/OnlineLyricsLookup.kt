@@ -1,11 +1,13 @@
 package dev.okarin.rustygrade.storage
 
 import android.util.Base64
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.rustygrade_ffi.SettingsSnapshot
 import uniffi.rustygrade_ffi.TrackInfo
 
 data class LyricQuery(
@@ -36,6 +38,25 @@ data class LyricCandidate(
     val score: Int,
 )
 
+/** Which online lyrics services Settings allows (mirrors Linux `LyricProviders`). */
+data class LyricsProviders(
+    val lrclib: Boolean = true,
+    val netease: Boolean = true,
+    val kugou: Boolean = true,
+    val ovh: Boolean = true,
+) {
+    val anyEnabled: Boolean get() = lrclib || netease || kugou || ovh
+
+    companion object {
+        fun fromSettings(s: SettingsSnapshot) = LyricsProviders(
+            lrclib = s.lyricsLrclib,
+            netease = s.lyricsNetease,
+            kugou = s.lyricsKugou,
+            ovh = s.lyricsOvh,
+        )
+    }
+}
+
 /**
  * Multi-provider online lyrics lookup ported from Rustygrade Linux:
  * **LRCLIB**, **NetEase Cloud Music**, **KuGou**, and **Lyrics.ovh**.
@@ -44,23 +65,44 @@ object OnlineLyricsLookup {
     private val TIMESTAMP_REGEX = Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]""")
     private val NON_LYRIC_MARKERS = listOf("纯音乐，请欣赏", "纯音乐,请欣赏", "此歌曲为没有填词的纯音乐")
 
-    /** Queries all 4 providers in parallel and returns ranked, deduplicated candidates. */
-    suspend fun searchAll(query: LyricQuery): List<LyricCandidate> = coroutineScope {
-        val cleanTitle = LookupNormalize.collapseSpaces(query.title)
-        if (cleanTitle.isEmpty()) return@coroutineScope emptyList()
+    /** Lightweight per-provider gates keep batch fetches polite without serializing providers. */
+    private val lrcLibLimiter = LookupNormalize.RateLimiter()
+    private val neteaseLimiter = LookupNormalize.RateLimiter()
+    private val kugouLimiter = LookupNormalize.RateLimiter()
+    private val ovhLimiter = LookupNormalize.RateLimiter()
+    private const val LRCLIB_GAP_MS = 350L
+    private const val NETEASE_GAP_MS = 650L
+    private const val KUGOU_GAP_MS = 350L
+    private const val OVH_GAP_MS = 1_100L
+    private const val MAX_DETAIL_FETCHES = 2
 
-        val lrcLib = async(Dispatchers.IO) { runCatching { searchLrcLib(query) }.getOrDefault(emptyList()) }
-        val netease = async(Dispatchers.IO) { runCatching { searchNetEase(query) }.getOrDefault(emptyList()) }
-        val kugou = async(Dispatchers.IO) { runCatching { searchKuGou(query) }.getOrDefault(emptyList()) }
-        val ovh = async(Dispatchers.IO) { runCatching { searchLyricsOvh(query) }.getOrDefault(emptyList()) }
+    /** Queries only the enabled [providers] in parallel and returns ranked, deduplicated candidates. */
+    suspend fun searchAll(query: LyricQuery, providers: LyricsProviders = LyricsProviders()): List<LyricCandidate> =
+        coroutineScope {
+            val cleanTitle = LookupNormalize.collapseSpaces(query.title)
+            if (cleanTitle.isEmpty() || !providers.anyEnabled) return@coroutineScope emptyList()
 
-        val combined = lrcLib.await() + netease.await() + kugou.await() + ovh.await()
-        deduplicateAndRank(combined)
-    }
+            val jobs = ArrayList<Deferred<List<LyricCandidate>>>(4)
+            if (providers.lrclib) {
+                jobs += async(Dispatchers.IO) { runCatching { searchLrcLib(query) }.getOrDefault(emptyList()) }
+            }
+            if (providers.netease) {
+                jobs += async(Dispatchers.IO) { runCatching { searchNetEase(query) }.getOrDefault(emptyList()) }
+            }
+            if (providers.kugou) {
+                jobs += async(Dispatchers.IO) { runCatching { searchKuGou(query) }.getOrDefault(emptyList()) }
+            }
+            if (providers.ovh) {
+                jobs += async(Dispatchers.IO) { runCatching { searchLyricsOvh(query) }.getOrDefault(emptyList()) }
+            }
+            val combined = ArrayList<LyricCandidate>()
+            for (job in jobs) combined += job.await()
+            deduplicateAndRank(combined)
+        }
 
     /** Returns the highest-scoring candidate suitable for automatic batch fetching, or `null`. */
-    suspend fun fetchBest(query: LyricQuery): LyricCandidate? =
-        searchAll(query).firstOrNull { it.score >= 42 }
+    suspend fun fetchBest(query: LyricQuery, providers: LyricsProviders = LyricsProviders()): LyricCandidate? =
+        searchAll(query, providers).firstOrNull { it.score >= LookupNormalize.MIN_AUTO_SCORE }
 
     internal fun deduplicateAndRank(candidates: List<LyricCandidate>): List<LyricCandidate> {
         val seen = HashSet<String>()
@@ -92,7 +134,8 @@ object OnlineLyricsLookup {
 
     // ---- LRCLIB -------------------------------------------------------------------------------
 
-    private fun searchLrcLib(query: LyricQuery): List<LyricCandidate> {
+    private suspend fun searchLrcLib(query: LyricQuery): List<LyricCandidate> {
+        lrcLibLimiter.acquire(LRCLIB_GAP_MS)
         val title = LookupNormalize.cleanTrackTitle(query.title)
         val artist = if (LookupNormalize.isGenericArtist(query.artist)) "" else LookupNormalize.primaryArtist(query.artist)
         val primaryUrl = buildString {
@@ -156,7 +199,8 @@ object OnlineLyricsLookup {
 
     // ---- NetEase Cloud Music ------------------------------------------------------------------
 
-    private fun searchNetEase(query: LyricQuery): List<LyricCandidate> {
+    private suspend fun searchNetEase(query: LyricQuery): List<LyricCandidate> {
+        neteaseLimiter.acquire(NETEASE_GAP_MS)
         val title = LookupNormalize.cleanTrackTitle(query.title)
         val artist = if (LookupNormalize.isGenericArtist(query.artist)) "" else LookupNormalize.primaryArtist(query.artist)
         val keyword = LookupNormalize.collapseSpaces("$title $artist")
@@ -167,7 +211,7 @@ object OnlineLyricsLookup {
         val songs = parseNetEaseSearchSongs(searchBody)
         if (songs.isEmpty()) return emptyList()
 
-        // Rank songs by metadata first, then fetch lyrics for top 3.
+        // Rank songs by metadata first, then fetch lyrics for the top 2 (Linux `MAX_DETAIL_FETCHES`).
         val ranked = songs.sortedByDescending { s ->
             LookupNormalize.scoreLyricCandidate(
                 queryTitle = query.title,
@@ -180,7 +224,7 @@ object OnlineLyricsLookup {
                 candDurationSecs = s.durationSecs,
                 synced = true,
             )
-        }.take(3)
+        }.take(MAX_DETAIL_FETCHES)
 
         val out = ArrayList<LyricCandidate>()
         for (song in ranked) {
@@ -256,7 +300,8 @@ object OnlineLyricsLookup {
 
     // ---- KuGou --------------------------------------------------------------------------------
 
-    private fun searchKuGou(query: LyricQuery): List<LyricCandidate> {
+    private suspend fun searchKuGou(query: LyricQuery): List<LyricCandidate> {
+        kugouLimiter.acquire(KUGOU_GAP_MS)
         val title = LookupNormalize.cleanTrackTitle(query.title)
         val artist = if (LookupNormalize.isGenericArtist(query.artist)) "" else LookupNormalize.primaryArtist(query.artist)
         val keyword = LookupNormalize.collapseSpaces("$artist $title")
@@ -268,7 +313,7 @@ object OnlineLyricsLookup {
         val info = root.optJSONObject("data")?.optJSONArray("info") ?: return emptyList()
 
         val out = ArrayList<LyricCandidate>()
-        for (i in 0 until minOf(info.length(), 3)) {
+        for (i in 0 until minOf(info.length(), MAX_DETAIL_FETCHES)) {
             val s = info.optJSONObject(i) ?: continue
             val hash = s.optString("hash", "").trim()
             if (hash.isEmpty()) continue
@@ -324,8 +369,9 @@ object OnlineLyricsLookup {
 
     // ---- Lyrics.ovh (plain text fallback) -----------------------------------------------------
 
-    private fun searchLyricsOvh(query: LyricQuery): List<LyricCandidate> {
+    private suspend fun searchLyricsOvh(query: LyricQuery): List<LyricCandidate> {
         if (LookupNormalize.isGenericArtist(query.artist)) return emptyList()
+        ovhLimiter.acquire(OVH_GAP_MS)
         val artist = LookupNormalize.primaryArtist(query.artist)
         val title = LookupNormalize.cleanTrackTitle(query.title)
         if (artist.isEmpty() || title.isEmpty()) return emptyList()

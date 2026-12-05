@@ -132,7 +132,7 @@ fun OrbitApp(
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val powerSave = rememberPowerSaveMode()
     val motionEnabled = !powerSave && dev.okarin.rustygrade.ui.theme.rememberSystemAnimationsOn()
-    val likedIds by collections.liked.collectAsStateWithLifecycle()
+    val likedIds = collections.liked.collectAsStateWithLifecycle()
     val settings by library.settings.collectAsStateWithLifecycle()
     val collectionsRefreshTick by library.collectionsRefreshTick.collectAsStateWithLifecycle()
     LaunchedEffect(collectionsRefreshTick) {

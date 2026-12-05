@@ -25,14 +25,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,9 @@ import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Bottom sheet opened from the player: DAC hardware volume (when Direct USB owns the DAC) or
@@ -76,20 +82,57 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
 
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val max = remember(audio) { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    val scope = rememberCoroutineScope()
     var volume by remember { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
-    var hwSlider by remember(usbVol?.normalized) { mutableFloatStateOf(usbVol?.normalized ?: 0.5f) }
+    var hwSlider by remember { mutableFloatStateOf(usbVol?.normalized ?: 0.5f) }
+    // Dragging owns the slider: hardware / system echoes must not fight the local draft.
+    var systemDragging by remember { mutableStateOf(false) }
+    var usbDragging by remember { mutableStateOf(false) }
+    var systemWrite by remember { mutableStateOf<Job?>(null) }
+    var usbWrite by remember { mutableStateOf<Job?>(null) }
+
+    fun writeSystemVolume(level: Int) {
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
+        } catch (_: SecurityException) {
+            // Some devices refuse while Do Not Disturb is on; the slider re-syncs on reopen.
+        }
+    }
+
+    fun scheduleSystemVolume(level: Int) {
+        systemWrite?.cancel()
+        systemWrite = scope.launch {
+            delay(60)
+            writeSystemVolume(level)
+        }
+    }
+
+    fun scheduleUsbVolume(normalized: Float) {
+        usbWrite?.cancel()
+        usbWrite = scope.launch {
+            delay(60)
+            env.playback.setUsbVolume(normalized)
+        }
+    }
 
     // Re-read when the sheet opens, and follow the hardware volume keys while it is showing.
-    LaunchedEffect(audio) { volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) }
+    LaunchedEffect(audio) {
+        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (!systemDragging) volume = current
+    }
+    LaunchedEffect(usbVol?.normalized) {
+        val current = usbVol?.normalized ?: return@LaunchedEffect
+        if (!usbDragging) hwSlider = current
+    }
     DisposableEffect(context, audio) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (!systemDragging) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
         }
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (!systemDragging) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
         }
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
@@ -108,7 +151,10 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
     val accentTint = rememberReadableAccentOn(Orbit.PanelDeep, LocalAccent.current)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         shape = Orbit.Shapes.sheet,
         containerColor = Orbit.PanelDeep,
         contentColor = Orbit.Text,
@@ -138,8 +184,14 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                             valueRange = 0f..1f,
                             contentDescription = "DAC hardware volume",
                             onValueChange = { v ->
+                                usbDragging = true
                                 hwSlider = v
-                                env.playback.setUsbVolume(v)
+                                scheduleUsbVolume(v)
+                            },
+                            onValueChangeFinished = {
+                                usbDragging = false
+                                usbWrite?.cancel()
+                                env.playback.setUsbVolume(hwSlider)
                             },
                             modifier = Modifier.weight(1f),
                             accent = Orbit.Teal,
@@ -197,13 +249,16 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                         onValueChange = { v ->
                             val level = v.roundToInt().coerceIn(0, max)
                             if (level != volume) {
+                                systemDragging = true
                                 volume = level
-                                try {
-                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
-                                } catch (_: SecurityException) {
-                                    // Some devices refuse while Do Not Disturb is on; the slider re-syncs on reopen.
-                                }
+                                // FFI / AudioManager writes are throttled; the release commits at once.
+                                scheduleSystemVolume(level)
                             }
+                        },
+                        onValueChangeFinished = {
+                            systemDragging = false
+                            systemWrite?.cancel()
+                            writeSystemVolume(volume)
                         },
                         modifier = Modifier.weight(1f),
                         accent = accentTint,

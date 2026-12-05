@@ -70,6 +70,9 @@ import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import uniffi.rustygrade_ffi.LibrarySnapshot
 import uniffi.rustygrade_ffi.SortOption
 import uniffi.rustygrade_ffi.librarySorts
@@ -321,9 +324,13 @@ private fun ArtistList(snap: LibrarySnapshot, state: LazyListState, onOpen: (Str
     LaunchedEffect(state, snap.artists) {
         snapshotFlow {
             state.layoutInfo.visibleItemsInfo.mapNotNull { snap.artists.getOrNull(it.index)?.pictureKey }
-        }.collect { keys ->
-            if (keys.isNotEmpty()) env.library.prioritizeArtistPictures(keys)
         }
+            .distinctUntilChanged()
+            .collectLatest { keys ->
+                // A fast scroll would otherwise reprioritize the fetch queue on every frame.
+                delay(120)
+                if (keys.isNotEmpty()) env.library.prioritizeArtistPictures(keys)
+            }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = Space.Xl)) {
         items(snap.artists, key = { it.name }, contentType = { "artist" }) { artist ->

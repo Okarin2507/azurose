@@ -20,7 +20,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Online lyrics (LRCLIB, NetEase, KuGou, Lyrics.ovh) and cover art (iTunes, Deezer, MusicBrainz/CAA). -->
+    <!-- Online lyrics (LRCLIB, NetEase, KuGou, Lyrics.ovh), cover art (iTunes, Deezer, MusicBrainz/CAA,
+         Discogs), artist pictures (NetEase, TheAudioDB, fanart.tv, Discogs), Spotify playlist pages
+         and the YouTube / YouTube Music innertube browse API. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Direct USB audio driver (UAC1/UAC2 over USB Host). Optional so non-OTG devices can install. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
@@ -28,6 +30,7 @@
     <application
         android:name=".RustygradeApp"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         tools:ignore="DataExtractionRules,MissingIntentFilterForMediaSearch"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"

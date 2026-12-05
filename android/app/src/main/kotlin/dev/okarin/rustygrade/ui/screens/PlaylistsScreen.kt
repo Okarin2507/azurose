@@ -75,6 +75,9 @@ fun PlaylistsScreen() {
     var renaming by remember { mutableStateOf<PlaylistInfo?>(null) }
     var deletingCustom by remember { mutableStateOf<PlaylistInfo?>(null) }
     var deletingSmart by remember { mutableStateOf<SmartPlaylistInfo?>(null) }
+    var actionsMenu by remember { mutableStateOf(false) }
+    var remoteImportOpen by remember { mutableStateOf(false) }
+    var backupOpen by remember { mutableStateOf(false) }
 
     val currentCollections by rememberUpdatedState(env.collections)
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -102,12 +105,36 @@ fun PlaylistsScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("DATA_BANK") {
             OrbitButton(
+                label = "NEW",
+                onClick = { naming = true },
+                modifier = Modifier.padding(end = Space.S),
+                icon = OrbitIcons.Plus,
+            )
+            OrbitButton(
                 label = if (importing) "IMPORTING…" else "IMPORT",
                 onClick = { importLauncher.launch(arrayOf("*/*")) },
-                modifier = Modifier.padding(end = Space.M),
+                modifier = Modifier.padding(end = Space.S),
                 icon = OrbitIcons.Upload,
                 enabled = !importing,
             )
+            PlaylistOverflow(
+                expanded = actionsMenu,
+                onOpen = { actionsMenu = true },
+                onDismiss = { actionsMenu = false },
+            ) {
+                MenuItem("SPOTIFY / YT MUSIC") {
+                    actionsMenu = false
+                    remoteImportOpen = true
+                }
+                MenuItem("EXPORT BACKUP") {
+                    actionsMenu = false
+                    backupOpen = true
+                }
+                MenuItem("IMPORT BACKUP") {
+                    actionsMenu = false
+                    backupOpen = true
+                }
+            }
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
@@ -231,6 +258,19 @@ fun PlaylistsScreen() {
             },
             onDismiss = { deletingSmart = null },
         )
+    }
+
+    if (remoteImportOpen) {
+        RemotePlaylistImportSheet(
+            onDismiss = {
+                remoteImportOpen = false
+                env.collections.clearRemoteImport()
+            },
+        )
+    }
+
+    if (backupOpen) {
+        BackupSheet(onDismiss = { backupOpen = false })
     }
 }
 

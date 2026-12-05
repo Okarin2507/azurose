@@ -7,6 +7,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Inaudible "heartbeat" [AudioTrack] that keeps an actively playing music stream visible to the
@@ -35,12 +38,38 @@ class UsbKeepAlive(context: Context) {
     private val lock = Any()
     private var session: Session? = null
 
+    /**
+     * AudioTrack creation and [Thread.join] can both block: they run one-at-a-time on this serial
+     * executor, so the start/stop order requested by the coordinator is preserved exactly.
+     */
+    private val control: ExecutorService =
+        Executors.newSingleThreadExecutor { r -> Thread(r, "rustygrade-keepalive-control").apply { isDaemon = true } }
+
     /** True between a successful [start] and the next [stop]. */
     val isRunning: Boolean
         get() = synchronized(lock) { session != null }
 
     /** Starts the heartbeat if it is not running already. Never throws. */
-    fun start() {
+    fun start() = submit { startNow() }
+
+    /** Stops the heartbeat and releases the track if it is running. Never throws. */
+    fun stop() = submit { stopNow() }
+
+    /** Stops the heartbeat and shuts down its control executor so no idle thread leaks on destroy. */
+    fun release() {
+        submit { stopNow() }
+        control.shutdown()
+    }
+
+    private fun submit(task: () -> Unit) {
+        try {
+            control.execute(task)
+        } catch (_: RejectedExecutionException) {
+            task()
+        }
+    }
+
+    private fun startNow() {
         synchronized(lock) {
             if (session != null) return
             session = try {
@@ -53,8 +82,7 @@ class UsbKeepAlive(context: Context) {
         }
     }
 
-    /** Stops the heartbeat and releases the track if it is running. Never throws. */
-    fun stop() {
+    private fun stopNow() {
         val s = synchronized(lock) { session.also { session = null } } ?: return
         s.stopped = true
         try {
