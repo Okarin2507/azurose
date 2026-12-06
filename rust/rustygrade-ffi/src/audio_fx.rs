@@ -1,81 +1,145 @@
-//! Pure audio-effect maths shared with Kotlin: equalizer presets/plan and ReplayGain factor.
-//! Presets, band frequencies, the ±12 dB range and the pre-amp rule match the Linux build
-//! (`rustygrade-audio/src/mpv_engine.rs`), so settings stay interchangeable.
+//! Pure audio-effect exports shared with Kotlin: parametric EQ (APO parse/format, headroom
+//! preamp, response curve), equal-power crossfade gains, and ReplayGain factor/dB.
+
+use rustygrade_core::{
+    PeqBand, PeqFilterType, PeqProfile, effective_preamp_db, format_apo, parse_apo,
+    response_curve_db,
+};
 
 use crate::dto::TrackInfo;
+use crate::error::EngineError;
 
-pub const EQ_BAND_HZ: [i32; 10] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-pub const EQ_MAX_GAIN_DB: f64 = 12.0;
-
-const PRESETS: [(&str, [f64; 10]); 6] = [
-    ("FLAT", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("BASS", [6.0, 5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("TREBLE", [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0]),
-    ("VOCAL", [-2.0, -2.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0, -1.0]),
-    ("V-SHAPE", [5.0, 4.0, 2.0, 0.0, -2.0, -2.0, 0.0, 2.0, 4.0, 5.0]),
-    ("WARM", [3.0, 3.0, 2.0, 1.0, 0.0, -1.0, -1.0, -2.0, -2.0, -3.0]),
-];
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct EqPreset {
-    pub name: String,
-    pub gains_db: Vec<f64>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PeqFilterTypeDto {
+    Pk,
+    Ls,
+    Hs,
+    Lp,
+    Hp,
 }
 
-/// What the effect has to apply: one gain per band plus the input pre-amp.
+impl From<PeqFilterType> for PeqFilterTypeDto {
+    fn from(v: PeqFilterType) -> Self {
+        match v {
+            PeqFilterType::Pk => Self::Pk,
+            PeqFilterType::Ls => Self::Ls,
+            PeqFilterType::Hs => Self::Hs,
+            PeqFilterType::Lp => Self::Lp,
+            PeqFilterType::Hp => Self::Hp,
+        }
+    }
+}
+
+impl From<PeqFilterTypeDto> for PeqFilterType {
+    fn from(v: PeqFilterTypeDto) -> Self {
+        match v {
+            PeqFilterTypeDto::Pk => Self::Pk,
+            PeqFilterTypeDto::Ls => Self::Ls,
+            PeqFilterTypeDto::Hs => Self::Hs,
+            PeqFilterTypeDto::Lp => Self::Lp,
+            PeqFilterTypeDto::Hp => Self::Hp,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct EqPlan {
-    pub band_gains_db: Vec<f32>,
-    /// Negative: the largest boost, so boosted bands cannot clip.
-    pub preamp_db: f32,
+pub struct PeqBandDto {
+    pub enabled: bool,
+    pub filter_type: PeqFilterTypeDto,
+    pub freq_hz: f64,
+    pub gain_db: f64,
+    pub q: f64,
 }
 
-#[uniffi::export]
-pub fn eq_presets() -> Vec<EqPreset> {
-    PRESETS
-        .iter()
-        .map(|(name, gains)| EqPreset { name: (*name).to_owned(), gains_db: gains.to_vec() })
-        .collect()
-}
-
-/// Gains of a named preset (case-insensitive); `None` for `CUSTOM` and unknown names.
-#[uniffi::export]
-pub fn eq_preset_gains(name: String) -> Option<Vec<f64>> {
-    PRESETS
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
-        .map(|(_, g)| g.to_vec())
-}
-
-/// The effect settings for the stored gains. Disabled (or `bit_perfect`) means flat with no pre-amp.
-#[uniffi::export]
-pub fn eq_plan(enabled: bool, bit_perfect: bool, gains_db: Vec<f64>) -> EqPlan {
-    if !enabled || bit_perfect {
-        return EqPlan { band_gains_db: vec![0.0; EQ_BAND_HZ.len()], preamp_db: 0.0 };
-    }
-    let bands: Vec<f64> = (0..EQ_BAND_HZ.len())
-        .map(|i| {
-            let g = gains_db.get(i).copied().unwrap_or(0.0);
-            if g.is_finite() { g.clamp(-EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB) } else { 0.0 }
-        })
-        .collect();
-    let max_boost = bands.iter().copied().fold(0.0_f64, f64::max);
-    EqPlan {
-        band_gains_db: bands.into_iter().map(|g| g as f32).collect(),
-        preamp_db: (-max_boost) as f32,
+impl From<PeqBand> for PeqBandDto {
+    fn from(v: PeqBand) -> Self {
+        Self {
+            enabled: v.enabled,
+            filter_type: v.filter_type.into(),
+            freq_hz: v.freq_hz,
+            gain_db: v.gain_db,
+            q: v.q,
+        }
     }
 }
 
-/// Upper edge of each band in Hz: the geometric midpoint between neighbouring centres (the last
-/// band reaches 20 kHz). `DynamicsProcessing` bands are defined by their cutoff.
+impl From<PeqBandDto> for PeqBand {
+    fn from(v: PeqBandDto) -> Self {
+        Self {
+            enabled: v.enabled,
+            filter_type: v.filter_type.into(),
+            freq_hz: v.freq_hz,
+            gain_db: v.gain_db,
+            q: v.q,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PeqProfileDto {
+    pub name: String,
+    pub preamp_db: f64,
+    pub bands: Vec<PeqBandDto>,
+}
+
+impl From<PeqProfile> for PeqProfileDto {
+    fn from(v: PeqProfile) -> Self {
+        Self {
+            name: v.name,
+            preamp_db: v.preamp_db,
+            bands: v.bands.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<PeqProfileDto> for PeqProfile {
+    fn from(v: PeqProfileDto) -> Self {
+        Self {
+            name: v.name,
+            preamp_db: v.preamp_db,
+            bands: v.bands.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PeqApoImportDto {
+    pub preamp_db: Option<f64>,
+    pub bands: Vec<PeqBandDto>,
+    pub skipped_lines: u32,
+}
+
 #[uniffi::export]
-pub fn eq_band_cutoffs() -> Vec<f32> {
-    let mut edges: Vec<f32> = EQ_BAND_HZ
-        .windows(2)
-        .map(|w| ((w[0] as f64 * w[1] as f64).sqrt()) as f32)
-        .collect();
-    edges.push(20_000.0);
-    edges
+pub fn peq_parse_apo(text: String) -> Result<PeqApoImportDto, EngineError> {
+    let parsed = parse_apo(&text).map_err(EngineError::InvalidArgument)?;
+    Ok(PeqApoImportDto {
+        preamp_db: parsed.preamp_db,
+        bands: parsed.bands.into_iter().map(Into::into).collect(),
+        skipped_lines: parsed.skipped_lines.min(u32::MAX as usize) as u32,
+    })
+}
+
+#[uniffi::export]
+pub fn peq_format_apo(preamp_db: f64, bands: Vec<PeqBandDto>) -> String {
+    let core_bands: Vec<PeqBand> = bands.into_iter().map(Into::into).collect();
+    format_apo(preamp_db, &core_bands)
+}
+
+#[uniffi::export]
+pub fn peq_effective_preamp_db(preamp_db: f64, auto_preamp: bool, bands: Vec<PeqBandDto>) -> f64 {
+    let core_bands: Vec<PeqBand> = bands.into_iter().map(Into::into).collect();
+    effective_preamp_db(preamp_db, auto_preamp, &core_bands)
+}
+
+#[uniffi::export]
+pub fn peq_response_curve(
+    preamp_db: f64,
+    auto_preamp: bool,
+    bands: Vec<PeqBandDto>,
+    points: u32,
+) -> Vec<f64> {
+    let core_bands: Vec<PeqBand> = bands.into_iter().map(Into::into).collect();
+    response_curve_db(preamp_db, auto_preamp, &core_bands, points as usize)
 }
 
 /// Gains of the two players at `t` (0..1) through an equal-power crossfade: the same curve the
@@ -110,26 +174,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plan_preamp_offsets_the_largest_boost_and_clamps() {
-        let plan = eq_plan(true, false, vec![6.0, 5.0, -3.0, 20.0, f64::NAN]);
-        assert_eq!(plan.band_gains_db.len(), 10);
-        assert_eq!(plan.band_gains_db[3], 12.0, "clamped to +12 dB");
-        assert_eq!(plan.band_gains_db[4], 0.0, "NaN becomes flat");
-        assert_eq!(plan.preamp_db, -12.0);
-        let cut_only = eq_plan(true, false, vec![-4.0; 10]);
-        assert_eq!(cut_only.preamp_db, 0.0, "no boost, no pre-amp");
-        // Disabled or bit-perfect output is flat with no pre-amp.
-        let flat = EqPlan { band_gains_db: vec![0.0; 10], preamp_db: 0.0 };
-        assert_eq!(eq_plan(false, false, vec![6.0; 10]), flat);
-        assert_eq!(eq_plan(true, true, vec![6.0; 10]), flat);
+    fn peq_ffi_parse_preamp_and_curve_work_end_to_end() {
+        let apo = "Preamp: -4.2 dB\nFilter 1: ON PK Fc 1000 Hz Gain 5.0 dB Q 1.5\n";
+        let parsed = peq_parse_apo(apo.to_owned()).unwrap();
+        assert_eq!(parsed.preamp_db, Some(-4.2));
+        assert_eq!(parsed.bands.len(), 1);
+        assert_eq!(parsed.skipped_lines, 0);
+
+        let eff_auto = peq_effective_preamp_db(-4.2, true, parsed.bands.clone());
+        assert!((eff_auto + 5.0).abs() <= 0.1, "got {eff_auto}");
+        let eff_manual = peq_effective_preamp_db(-4.2, false, parsed.bands.clone());
+        assert_eq!(eff_manual, -4.2);
+
+        let curve = peq_response_curve(-4.2, false, parsed.bands.clone(), 64);
+        assert_eq!(curve.len(), 64);
+        let peak = curve.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(peak > 0.0 && peak < 1.0, "expected +5 - 4.2 = +0.8 dB peak, got {peak}");
+
+        let formatted = peq_format_apo(-4.2, parsed.bands);
+        assert!(formatted.contains("Preamp: -4.2 dB"));
+        assert!(formatted.contains("Filter 1: ON PK Fc 1000 Hz Gain 5.0 dB Q 1.5"));
     }
 
     #[test]
-    fn band_cutoffs_are_increasing_geometric_midpoints() {
-        let c = eq_band_cutoffs();
-        assert_eq!(c.len(), 10);
-        assert!(c.windows(2).all(|w| w[0] < w[1]));
-        assert!((c[0] - (32.0f32 * 64.0).sqrt()).abs() < 1e-3);
-        assert_eq!(c[9], 20_000.0);
+    fn peq_parse_apo_surfaces_invalid_argument() {
+        assert!(matches!(
+            peq_parse_apo("# empty".to_owned()),
+            Err(EngineError::InvalidArgument(_))
+        ));
     }
 }

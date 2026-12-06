@@ -18,25 +18,30 @@ import dev.okarin.rustygrade.media.dsd.DsdPcmAudioRenderer
 import uniffi.rustygrade_ffi.dsdPcmRate as rustDsdPcmRate
 
 /**
- * An ExoPlayer with its own ReplayGain processor (a processor cannot be shared between sinks).
+ * An ExoPlayer with its own PEQ and ReplayGain processors (processors cannot be shared between sinks).
  * [usbDirect]: true when backed by [UsbDirectAudioSink] (userspace UAC1/UAC2 bit-perfect driver,
- * bypassing Android's AudioFlinger, mixer, EQ and ReplayGain completely).
+ * bypassing Android's AudioFlinger, mixer, PEQ and ReplayGain completely).
  */
-class PlayerHandle(val exo: ExoPlayer, val replayGain: ReplayGainAudioProcessor, val usbDirect: Boolean)
+class PlayerHandle(
+    val exo: ExoPlayer,
+    val parametricEq: ParametricEqAudioProcessor,
+    val replayGain: ReplayGainAudioProcessor,
+    val usbDirect: Boolean,
+)
 
 /**
- * Builds the music players. Standard players share one audio session so the equalizer covers both
- * during a crossfade; a Direct USB player swaps the sink for [UsbDirectAudioSink] so bit-perfect
- * PCM goes straight to our Rust USBFS driver.
+ * Builds the music players. A Direct USB player swaps the sink for [UsbDirectAudioSink] so
+ * bit-perfect PCM goes straight to our Rust USBFS driver.
  */
 @UnstableApi
-class PlayerFactory(private val context: Context, private val audioSessionId: Int) {
+class PlayerFactory(private val context: Context) {
 
     fun create(
         handlesAudioFocus: Boolean,
         usbDirectSink: AudioSink? = null,
         dsdPcmRate: (dsdRate: Int, channels: Int) -> Int = ::defaultDsdPcmRate,
     ): PlayerHandle {
+        val parametricEq = ParametricEqAudioProcessor()
         val replayGain = ReplayGainAudioProcessor()
         val isUsbDirect = usbDirectSink != null
         val renderers = object : DefaultRenderersFactory(context) {
@@ -47,7 +52,7 @@ class PlayerFactory(private val context: Context, private val audioSessionId: In
             ): AudioSink = usbDirectSink ?: DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(replayGain))
+                .setAudioProcessors(arrayOf(parametricEq, replayGain))
                 .build()
 
             // MediaCodecAudioRenderer (from super) takes DSD first when the sink accepts it directly
@@ -79,10 +84,7 @@ class PlayerFactory(private val context: Context, private val audioSessionId: In
             .setHandleAudioBecomingNoisy(!isUsbDirect)
             .setWakeMode(C.WAKE_MODE_LOCAL) // keep the CPU awake with the screen off
             .build()
-        if (!isUsbDirect && EqualizerController.isUsableSession(audioSessionId)) {
-            player.audioSessionId = audioSessionId
-        }
-        return PlayerHandle(player, replayGain, isUsbDirect)
+        return PlayerHandle(player, parametricEq, replayGain, isUsbDirect)
     }
 
     companion object {

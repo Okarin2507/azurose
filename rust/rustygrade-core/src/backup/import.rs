@@ -401,7 +401,7 @@ impl PreparedImport {
     pub fn apply_settings(&mut self, current: &mut AppSettings) -> Result<bool, BackupError> {
         let had_settings = self.settings.is_some();
         if let Some(imp_settings) = self.settings.take() {
-            merge_settings(current, imp_settings);
+            merge_settings(current, imp_settings, self.replace);
         }
         if !self.source_roots.is_empty() {
             append_backup_source_roots(current, &self.source_roots);

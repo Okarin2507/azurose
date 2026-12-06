@@ -208,10 +208,24 @@ fn settings_round_trip_keeps_unknown_keys_and_android_fields() {
 
 #[test]
 fn field_and_ui_setters_touch_only_their_fields() {
+    use crate::audio_fx::{PeqBandDto, PeqFilterTypeDto};
+
     let env = TestEnv::new("engine-setters");
     let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
     engine.add_saf_tree("content://tree/1".into());
-    engine.set_eq(true, "BASS".into(), vec![6.0, 5.0]);
+    engine.set_peq(
+        true,
+        -4.5,
+        false,
+        "HD600".into(),
+        vec![PeqBandDto {
+            enabled: true,
+            filter_type: PeqFilterTypeDto::Ls,
+            freq_hz: 105.0,
+            gain_db: 4.5,
+            q: 0.71,
+        }],
+    );
     engine.set_replay_gain("album".into());
     engine.set_usb_bit_perfect(true);
     engine.set_library_sort("year_desc".into());
@@ -220,13 +234,42 @@ fn field_and_ui_setters_touch_only_their_fields() {
     engine.set_use_media_store(false);
     engine.set_library_view("whatever".into());
     let s = engine.load_settings();
-    assert!(s.eq_enabled && s.usb_bit_perfect);
-    assert_eq!((s.eq_preset.as_str(), s.eq_gains.len(), s.replay_gain.as_str()), ("BASS", 2, "album"));
+    assert!(s.peq_enabled && !s.peq_auto_preamp && s.usb_bit_perfect);
+    assert_eq!((s.peq_active_profile.as_str(), s.peq_bands.len(), s.replay_gain.as_str()), ("HD600", 1, "album"));
+    assert_eq!(s.peq_preamp_db, -4.5);
     assert_eq!((s.library_sort.as_str(), s.library_view.as_str()), ("year_desc", "albums"));
     assert!(!s.accent_from_cover && !s.use_media_store);
     assert_eq!(s.saf_trees, vec!["content://tree/1"], "other fields survive");
     engine.set_replay_gain("loudest".into());
     assert_eq!(engine.load_settings().replay_gain, "no");
+
+    // Saving, overwriting case-insensitively, rejecting blank names, and deleting profiles.
+    assert!(engine.save_peq_profile("   ".into(), 0.0, vec![]).is_err());
+    engine
+        .save_peq_profile(
+            "HD600".into(),
+            -5.0,
+            vec![PeqBandDto {
+                enabled: true,
+                filter_type: PeqFilterTypeDto::Pk,
+                freq_hz: 3000.0,
+                gain_db: -2.0,
+                q: 1.5,
+            }],
+        )
+        .unwrap();
+    engine
+        .save_peq_profile("hd600".into(), -6.0, vec![])
+        .unwrap();
+    let s = engine.load_settings();
+    assert_eq!(s.peq_profiles.len(), 1);
+    assert_eq!(s.peq_profiles[0].name, "hd600");
+    assert_eq!(s.peq_profiles[0].preamp_db, -6.0);
+    assert_eq!(s.peq_active_profile, "hd600");
+    engine.delete_peq_profile("HD600".into());
+    let s = engine.load_settings();
+    assert!(s.peq_profiles.is_empty());
+    assert!(s.peq_active_profile.is_empty());
 }
 
 #[test]
@@ -343,25 +386,56 @@ fn cancelled_scan_is_reported_and_non_finite_volume_is_sanitised() {
 }
 
 #[test]
-fn eq_gains_and_enum_settings_are_sanitised_on_save() {
+fn peq_params_and_enum_settings_are_sanitised_on_save() {
+    use crate::audio_fx::{PeqBandDto, PeqFilterTypeDto};
+
     let env = TestEnv::new("engine-sanitise");
     let engine = RustygradeEngine::new(env.app_dir.to_string_lossy().into_owned());
-    engine.set_eq(true, "CUSTOM".into(), vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -50.0, 3.5, 50.0]);
+    engine.set_peq(
+        true,
+        f64::NAN,
+        false,
+        " CUSTOM ".into(),
+        vec![
+            PeqBandDto {
+                enabled: true,
+                filter_type: PeqFilterTypeDto::Pk,
+                freq_hz: 5.0,
+                gain_db: 99.0,
+                q: f64::INFINITY,
+            },
+            PeqBandDto {
+                enabled: true,
+                filter_type: PeqFilterTypeDto::Lp,
+                freq_hz: 50_000.0,
+                gain_db: 12.0,
+                q: 0.01,
+            },
+        ],
+    );
     let s = engine.load_settings();
-    assert_eq!(s.eq_gains, vec![0.0, 0.0, 0.0, -12.0, 3.5, 12.0]);
+    assert_eq!(s.peq_preamp_db, 0.0);
+    assert_eq!(s.peq_active_profile, "CUSTOM");
+    assert_eq!(s.peq_bands.len(), 2);
+    assert_eq!(s.peq_bands[0].freq_hz, 20.0);
+    assert_eq!(s.peq_bands[0].gain_db, 24.0);
+    assert_eq!(s.peq_bands[0].q, 1.0);
+    assert_eq!(s.peq_bands[1].freq_hz, 20_000.0);
+    assert_eq!(s.peq_bands[1].gain_db, 0.0);
+    assert_eq!(s.peq_bands[1].q, 0.1);
     // The stored file stays strictly parseable (a NaN would have been written as `null`).
     let raw = std::fs::read_to_string(env.app_dir.join("native-settings.json")).unwrap();
     let json: Value = serde_json::from_str(&raw).unwrap();
-    assert!(json["EqGains"].as_array().unwrap().iter().all(Value::is_number), "{raw}");
+    assert!(json["PeqPreampDb"].is_number(), "{raw}");
     assert!(serde_json::from_str::<rustygrade_core::AppSettings>(&raw).is_ok());
 
     let mut snapshot = engine.load_settings();
-    snapshot.eq_gains = vec![f64::NAN, 99.0];
+    snapshot.peq_preamp_db = f64::NEG_INFINITY;
     snapshot.replay_gain = "loudest".into();
     snapshot.library_view = "grid".into();
     engine.save_settings(snapshot);
     let s = engine.load_settings();
-    assert_eq!(s.eq_gains, vec![0.0, 12.0]);
+    assert_eq!(s.peq_preamp_db, 0.0);
     assert_eq!((s.replay_gain.as_str(), s.library_view.as_str()), ("no", "albums"));
     let mut snapshot = engine.load_settings();
     snapshot.replay_gain = "album".into();

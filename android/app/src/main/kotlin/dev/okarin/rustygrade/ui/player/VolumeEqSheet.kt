@@ -47,8 +47,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.media.UsbStatus
 import dev.okarin.rustygrade.ui.CrossfadeControl
-import dev.okarin.rustygrade.ui.EqQuickControls
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.PeqQuickControls
 import dev.okarin.rustygrade.ui.ReplayGainControl
 import dev.okarin.rustygrade.ui.UsbDacControl
 import dev.okarin.rustygrade.ui.components.Divider
@@ -274,8 +274,8 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
             }
             Divider()
             Spacer(Modifier.height(Space.Hair))
-            Kicker("EQUALIZER")
-            EqQuickControls(
+            Kicker("PARAMETRIC EQ")
+            PeqQuickControls(
                 onOpenFullEditor = {
                     onDismiss()
                     env.nav.openEqualizer()

@@ -5,6 +5,7 @@ use serde_json::Value;
 use super::ANDROID_EXTRA_KEYS;
 use super::cover_names::dedupe_preserving_order;
 use crate::collections::{PlaylistData, SmartPlaylistData};
+use crate::peq::{sanitize_peq_bands, sanitize_peq_preamp_db, sanitize_peq_profiles};
 use crate::settings::{
     AppSettings, canonical_library_sort, normalize_library_view, normalize_replay_gain,
     sanitize_eq_gains,
@@ -106,7 +107,7 @@ pub(super) fn merge_stat_entry_indexed(
     map.insert(dst_id, incoming);
 }
 
-pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings) {
+pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings, replace: bool) {
     dst.volume = if src.volume.is_finite() {
         src.volume.clamp(0.0, 1.0)
     } else {
@@ -119,6 +120,17 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings) {
     dst.eq_enabled = src.eq_enabled;
     dst.eq_preset = src.eq_preset;
     dst.eq_gains = sanitize_eq_gains(src.eq_gains);
+    dst.peq_enabled = src.peq_enabled;
+    dst.peq_preamp_db = sanitize_peq_preamp_db(src.peq_preamp_db);
+    dst.peq_auto_preamp = src.peq_auto_preamp;
+    dst.peq_active_profile = src.peq_active_profile.trim().to_owned();
+    dst.peq_bands = sanitize_peq_bands(src.peq_bands);
+    dst.peq_profiles = if replace {
+        sanitize_peq_profiles(src.peq_profiles)
+    } else {
+        let existing = std::mem::take(&mut dst.peq_profiles);
+        sanitize_peq_profiles(existing.into_iter().chain(src.peq_profiles))
+    };
     dst.scan_on_startup = src.scan_on_startup;
     dst.auto_replay_gain = src.auto_replay_gain;
     dst.accent_from_cover = src.accent_from_cover;

@@ -1,7 +1,7 @@
 # Rustygrade Android ↔ Rustygrade Linux: parity audit
 
 Audit date: 2026-12-05. Linux reference: `rustygrade` (iced, `crates/rustygrade-*`, up to `de8daec` on
-`origin/main`). Android: this repo, 1.1.0 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
+`origin/main`). Android: this repo, 1.1.1 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
 
 Both ports default to the Lonetrail / Orbit Terminal look (void palette, mono tracked HUD chrome,
 orange → gold → teal spectrum, hex play button, cover accent) and now also offer a full **Material 3**
@@ -56,13 +56,14 @@ Completed in the latest pass:
    by auto-fetch, can be reset from the artist page, and `REFRESH ARTIST PICTURES` re-runs the chain
    for every known artist. A portrait-less artist draws the generic person glyph on `Orbit.Card`
    instead of falling back to an album cover.
-7. **EQ restructure & lyrics marker (`ui/AudioPanel.kt`, `ui/player/VolumeEqSheet.kt`,
+7. **EQ restructure & lyrics marker (`ui/AudioPanel.kt`, `ui/PeqPanel.kt`, `ui/player/VolumeEqSheet.kt`,
    `ui/screens/SettingsScreen.kt`, `ui/player/LyricsPanel.kt`):** Player sound sheet shows volume,
-   quick EQ controls (preset chips + live response curve preview), ReplayGain, crossfade, and Direct
-   USB status; full 10-band graphic EQ editor lives in Settings → Equalizer. Synced lyrics now draw
-   a single gliding highlight pill + note mark that fades out over instrumental gaps. Band sliders
-   and the EQ curve are isolated/cached so a drag does not recompose all ten bands, and volume writes
-   are throttled to one per 60 ms with a commit on release.
+   quick PEQ controls (profile/flat chips + live response curve preview), ReplayGain, crossfade, and Direct
+   USB status; full Parametric EQ editor (Peaking/Shelf/Pass filters, auto-preamp, user profiles,
+   AutoEQ / Equalizer APO import & export) lives in Settings → Equalizer. Synced lyrics now draw
+   a single gliding highlight pill + note mark that fades out over instrumental gaps. PEQ band sliders
+   and curve previews keep local drag state isolated with throttled live updates so dragging stays smooth,
+   and volume writes are throttled to one per 60 ms with a commit on release.
 8. **Multi-artist UI & detail-tinted heroes:** `AlbumDetail.artistLinks` (split in Rust) renders as
    wrapped per-artist links with a `+N` overflow in `DetailHero`; `resolveArtistForTrack` resolves
    the artist page from the album credit first, then the track credit. The hero backdrop uses the
@@ -84,7 +85,7 @@ Remaining backlog:
    Android covers the same ground with MediaSession, the notification and Android Auto.
 
 Android-only (keep): Android Auto / `MediaLibraryService`, SAF writable folders, the
-DynamicsProcessing 10-band EQ, battery-aware animation gating, play-stats UI.
+`ParametricEqAudioProcessor` parametric EQ, battery-aware animation gating, play-stats UI.
 The `PRIVATE_MEMORY_BANK` Easter egg (and its visualizer strip under the full-screen player and in
 Settings → About) was removed, matching the Linux build where `egg.rs` is gone.
 

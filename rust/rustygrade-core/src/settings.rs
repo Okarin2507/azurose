@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::fsutil::{JsonLoad, load_with_backup_locked};
 use crate::paths::CoverPaths;
+use crate::peq::{PeqBand, PeqProfile};
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -81,6 +82,12 @@ pub struct AppSettings {
     pub eq_enabled: bool,
     pub eq_preset: String,
     pub eq_gains: Vec<f64>,
+    pub peq_enabled: bool,
+    pub peq_preamp_db: f64,
+    pub peq_auto_preamp: bool,
+    pub peq_active_profile: String,
+    pub peq_bands: Vec<PeqBand>,
+    pub peq_profiles: Vec<PeqProfile>,
     pub scan_on_startup: bool,
     pub auto_replay_gain: bool,
     pub accent_from_cover: bool,
@@ -125,6 +132,12 @@ impl Default for AppSettings {
             eq_enabled: false,
             eq_preset: "FLAT".to_owned(),
             eq_gains: Vec::new(),
+            peq_enabled: false,
+            peq_preamp_db: 0.0,
+            peq_auto_preamp: true,
+            peq_active_profile: String::new(),
+            peq_bands: Vec::new(),
+            peq_profiles: Vec::new(),
             scan_on_startup: false,
             auto_replay_gain: false,
             accent_from_cover: true,
@@ -510,5 +523,62 @@ mod tests {
         fs::remove_file(AppSettings::backup_path()).unwrap();
         fs::write(AppSettings::file_path(), "[]").unwrap();
         assert_eq!(AppSettings::load().volume, 0.5, "nothing usable: defaults");
+    }
+
+    #[test]
+    fn peq_settings_round_trip_with_pascal_case_keys_and_lenient_fallback() {
+        use crate::peq::PeqFilterType;
+
+        let defaults = AppSettings::default();
+        assert!(!defaults.peq_enabled);
+        assert_eq!(defaults.peq_preamp_db, 0.0);
+        assert!(defaults.peq_auto_preamp);
+        assert!(defaults.peq_bands.is_empty());
+        assert!(defaults.peq_profiles.is_empty());
+
+        let set = AppSettings {
+            peq_enabled: true,
+            peq_preamp_db: -4.5,
+            peq_auto_preamp: false,
+            peq_active_profile: "HD600".to_owned(),
+            peq_bands: vec![PeqBand {
+                enabled: true,
+                filter_type: PeqFilterType::Ls,
+                freq_hz: 105.0,
+                gain_db: 4.5,
+                q: 0.71,
+            }],
+            peq_profiles: vec![PeqProfile {
+                name: "HD600".to_owned(),
+                preamp_db: -4.5,
+                bands: vec![PeqBand::default()],
+            }],
+            ..AppSettings::default()
+        };
+        let raw = serde_json::to_string_pretty(&set).unwrap();
+        for key in [
+            "PeqEnabled",
+            "PeqPreampDb",
+            "PeqAutoPreamp",
+            "PeqActiveProfile",
+            "PeqBands",
+            "PeqProfiles",
+        ] {
+            assert!(raw.contains(&format!("\"{key}\"")), "{key}: {raw}");
+        }
+        let back = AppSettings::parse_lenient(&raw).unwrap();
+        assert!(back.peq_enabled);
+        assert!(!back.peq_auto_preamp);
+        assert_eq!(back.peq_preamp_db, -4.5);
+        assert_eq!(back.peq_active_profile, "HD600");
+        assert_eq!(back.peq_bands.len(), 1);
+        assert_eq!(back.peq_bands[0].filter_type, PeqFilterType::Ls);
+        assert_eq!(back.peq_profiles.len(), 1);
+
+        // Bad PeqBands falls back cleanly without breaking the rest.
+        let bad = AppSettings::parse_lenient(r#"{"PeqEnabled":true,"PeqBands":"bad","Volume":0.8}"#).unwrap();
+        assert!(bad.peq_enabled);
+        assert!(bad.peq_bands.is_empty());
+        assert_eq!(bad.volume, 0.8);
     }
 }

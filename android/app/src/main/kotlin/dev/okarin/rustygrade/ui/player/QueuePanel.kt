@@ -51,6 +51,7 @@ import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.UiEnv
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
 import dev.okarin.rustygrade.ui.components.Cover
+import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.LocalIsPlaying
 import dev.okarin.rustygrade.ui.components.IconTap
@@ -96,10 +97,18 @@ private class QueueWindow(val start: Int, val items: List<TrackInfo>)
 fun QueuePanel(modifier: Modifier = Modifier, active: Boolean = true) {
     val state by PlaybackHub.state.collectAsStateWithLifecycle()
     val s = state
-    if (s == null || s.queueLen == 0u) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage("QUEUE IS EMPTY") }
-    } else {
-        QueueContent(s, active, modifier)
+    val boxShape = Orbit.Shapes.card
+    Box(
+        modifier
+            .clip(boxShape)
+            .background(Orbit.Void.withAlpha(Alpha.Scrim), boxShape)
+            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), boxShape),
+    ) {
+        if (s == null || s.queueLen == 0u) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage("QUEUE IS EMPTY") }
+        } else {
+            QueueContent(s, active, Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -234,7 +243,9 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
 
     Column(modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(bottom = Space.S),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = Space.M, end = Space.Xs, top = Space.Xs, bottom = Space.Xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
@@ -252,16 +263,8 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
             }
             IconTap(OrbitIcons.Trash, "Clear queue", Orbit.Danger, iconSize = Dimens.IconM) { showClear = true }
         }
-
-        val boxShape = Orbit.Shapes.card
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(boxShape)
-                .background(Orbit.Void.withAlpha(Alpha.Scrim), boxShape)
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), boxShape),
-        ) {
+        Divider()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             if (w.items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)

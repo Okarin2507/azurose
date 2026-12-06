@@ -12,6 +12,7 @@ use crate::library::LibraryStore;
 use crate::models::Album;
 use crate::models::{ReplayGain, Track};
 use crate::paths::CoverPaths;
+use crate::peq::{PeqBand, PeqFilterType, PeqProfile};
 use crate::settings::{AppSettings, KEY_SAF_TREES};
 use crate::smart::SmartPlaylists;
 use crate::stats::PlayStats;
@@ -687,11 +688,53 @@ fn merge_settings_carries_lyrics_providers() {
         lyrics_ovh: false,
         ..AppSettings::default()
     };
-    merge_settings(&mut dst, src);
+    merge_settings(&mut dst, src, false);
     assert!(!dst.lyrics_lrclib);
     assert!(!dst.lyrics_netease);
     assert!(dst.lyrics_kugou);
     assert!(!dst.lyrics_ovh);
+}
+
+#[test]
+fn merge_settings_peq_profiles_respects_replace() {
+    let mk_profile = |name: &str, freq: f64| PeqProfile {
+        name: name.to_owned(),
+        preamp_db: -3.0,
+        bands: vec![PeqBand {
+            enabled: true,
+            filter_type: PeqFilterType::Pk,
+            freq_hz: freq,
+            gain_db: 2.0,
+            q: 1.41,
+        }],
+    };
+
+    // Merge mode unions local + incoming profiles, with incoming winning on collision.
+    let mut dst = AppSettings {
+        peq_profiles: vec![mk_profile("LocalOnly", 120.0), mk_profile("HD600", 100.0)],
+        ..AppSettings::default()
+    };
+    let src = AppSettings {
+        peq_profiles: vec![mk_profile("hd600", 250.0), mk_profile("FromBackup", 400.0)],
+        ..AppSettings::default()
+    };
+    merge_settings(&mut dst, src, false);
+    let names: Vec<&str> = dst.peq_profiles.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["LocalOnly", "hd600", "FromBackup"]);
+    assert_eq!(dst.peq_profiles[1].bands[0].freq_hz, 250.0);
+
+    // Merge mode with empty src.peq_profiles (older/desktop backup) preserves local profiles.
+    merge_settings(&mut dst, AppSettings::default(), false);
+    assert_eq!(dst.peq_profiles.len(), 3);
+
+    // Replace mode overwrites local profiles with incoming backup profiles.
+    let src_replace = AppSettings {
+        peq_profiles: vec![mk_profile("Replaced", 1000.0)],
+        ..AppSettings::default()
+    };
+    merge_settings(&mut dst, src_replace, true);
+    assert_eq!(dst.peq_profiles.len(), 1);
+    assert_eq!(dst.peq_profiles[0].name, "Replaced");
 }
 
 #[test]
@@ -947,4 +990,47 @@ fn relative_desktop_cover_path_shared_cover_protection_and_smart_collision_safet
     let smart = col.smart.unwrap();
     assert!(smart.iter().any(|s| s.id == 5 && s.name == "Local Smart"));
     assert!(smart.iter().any(|s| s.id != 5 && s.name == "Foreign Smart"));
+}
+
+#[test]
+fn backup_round_trip_preserves_and_sanitizes_peq_settings_and_profiles() {
+    let _env = TestEnv::new("backup-peq");
+    let bundle = BackupBundle {
+        collections_json: None,
+        stats_json: None,
+        settings_json: Some(
+            r#"{
+                "PeqEnabled": true,
+                "PeqPreampDb": -99.0,
+                "PeqAutoPreamp": false,
+                "PeqActiveProfile": "Oratory",
+                "PeqBands": [
+                    {"Enabled": true, "FilterType": "Ls", "FreqHz": 105.0, "GainDb": 5.5, "Q": 0.71},
+                    {"Enabled": true, "FilterType": "Lp", "FreqHz": 50000.0, "GainDb": 9.0, "Q": 99.0}
+                ],
+                "PeqProfiles": [
+                    {"Name": "Oratory", "PreampDb": -5.5, "Bands": [{"Enabled": true, "FilterType": "Pk", "FreqHz": 1000.0, "GainDb": -2.0, "Q": 1.4}]}
+                ]
+            }"#
+            .into(),
+        ),
+        playlist_covers: vec![],
+    };
+    import_backup_bundle(bundle, &[], &BackupImportOptions::default()).unwrap();
+    let s = AppSettings::load();
+    assert!(s.peq_enabled);
+    assert_eq!(s.peq_preamp_db, -24.0);
+    assert!(!s.peq_auto_preamp);
+    assert_eq!(s.peq_active_profile, "Oratory");
+    assert_eq!(s.peq_bands.len(), 2);
+    assert_eq!(s.peq_bands[1].freq_hz, 20_000.0);
+    assert_eq!(s.peq_bands[1].gain_db, 0.0);
+    assert_eq!(s.peq_bands[1].q, 20.0);
+    assert_eq!(s.peq_profiles.len(), 1);
+    assert_eq!(s.peq_profiles[0].name, "Oratory");
+
+    let exported = export_backup_bundle(&CollectionsStore::load(), &PlayStats::load(), &s).unwrap();
+    let raw = exported.settings_json.unwrap();
+    assert!(raw.contains("\"PeqEnabled\": true"));
+    assert!(raw.contains("\"PeqProfiles\""));
 }

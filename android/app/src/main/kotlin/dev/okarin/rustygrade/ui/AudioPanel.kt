@@ -1,22 +1,13 @@
 package dev.okarin.rustygrade.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,18 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,314 +32,15 @@ import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.screens.Caption
 import dev.okarin.rustygrade.ui.screens.SettingLabel
 import dev.okarin.rustygrade.ui.screens.ToggleRow
-import dev.okarin.rustygrade.ui.theme.Alpha
-import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 import kotlin.math.roundToInt
 import uniffi.rustygrade_ffi.UsbDsdTransport
 import uniffi.rustygrade_ffi.UsbHardwareVolumeDto
-import uniffi.rustygrade_ffi.eqPlan
-import uniffi.rustygrade_ffi.eqPresets
-
-private val EQ_BAND_LABELS = listOf("32 Hz", "64 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")
-private const val EQ_BAND_COUNT = 10
-private const val EQ_MAX_DB = 12f
-
-private fun normalizedGains(raw: List<Double>): List<Float> =
-    List(EQ_BAND_COUNT) { i ->
-        val v = raw.getOrNull(i)?.toFloat() ?: 0f
-        if (v.isFinite()) v.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
-    }
-
-/**
- * Compact 10-band EQ response curve preview (±12 dB, clipped cleanly to plot bounds like desktop
- * `0f550cc`). Shows a subtle 0 dB axis, band grid lines, smooth curve and node dots.
- */
-@Composable
-fun EqCurvePreview(
-    gainsDb: List<Float>,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val shape = Orbit.Shapes.card
-    val isMaterial = Orbit.IsMaterial
-    val bg = if (isMaterial) Orbit.Void else Orbit.Card
-    val grid = Orbit.LineSoft
-    val zeroLine = Orbit.Line
-    val curveColor = if (enabled) Orbit.Teal else Orbit.TextMute
-    val fillTop = curveColor.withAlpha(if (enabled) 0.24f else 0.08f)
-    val fillBottom = curveColor.withAlpha(0f)
-
-    Box(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(bg, shape)
-            .border(BorderStroke(Dimens.Stroke, grid), shape)
-            .padding(horizontal = Space.M, vertical = Space.S)
-            // The curve geometry is cached: only a gain, color or size change rebuilds it.
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                if (w <= 2f || h <= 2f) return@drawWithCache onDrawBehind {}
-                val midY = h / 2f
-                val strokeW = 2.dp.toPx()
-                val hair = Dimens.Stroke.toPx()
-                val count = EQ_BAND_COUNT
-                val pts = Array(count) { i ->
-                    val x = w * (i / (count - 1).toFloat())
-                    val g = if (enabled) gainsDb.getOrElse(i) { 0f }.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
-                    val y = midY - (g / EQ_MAX_DB) * (h * 0.44f)
-                    Offset(x, y)
-                }
-                val curve = Path().apply {
-                    moveTo(pts[0].x, pts[0].y)
-                    for (i in 0 until count - 1) {
-                        val p0 = pts[(i - 1).coerceAtLeast(0)]
-                        val p1 = pts[i]
-                        val p2 = pts[i + 1]
-                        val p3 = pts[(i + 2).coerceAtMost(count - 1)]
-                        val c1x = p1.x + (p2.x - p0.x) / 6f
-                        val c1y = (p1.y + (p2.y - p0.y) / 6f).coerceIn(0f, h)
-                        val c2x = p2.x - (p3.x - p1.x) / 6f
-                        val c2y = (p2.y - (p3.y - p1.y) / 6f).coerceIn(0f, h)
-                        cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y)
-                    }
-                }
-                val fill = Path().apply {
-                    addPath(curve)
-                    lineTo(pts.last().x, midY)
-                    lineTo(pts.first().x, midY)
-                    close()
-                }
-                val fillBrush = Brush.verticalGradient(listOf(fillTop, fillBottom), startY = 0f, endY = h)
-                val nodeR = 2.5.dp.toPx()
-                onDrawBehind {
-                    clipRect {
-                        // Subtle horizontal guide lines (+6, 0, -6 dB) and vertical band columns.
-                        drawLine(grid, Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = hair)
-                        drawLine(zeroLine, Offset(0f, midY), Offset(w, midY), strokeWidth = hair)
-                        drawLine(grid, Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = hair)
-                        for (i in 1 until count - 1) {
-                            drawLine(grid.withAlpha(0.55f), Offset(pts[i].x, 0f), Offset(pts[i].x, h), strokeWidth = hair)
-                        }
-                        drawPath(fill, fillBrush)
-                        drawPath(
-                            curve,
-                            curveColor,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-                        for (p in pts) {
-                            drawCircle(curveColor, radius = nodeR, center = p)
-                        }
-                    }
-                }
-            },
-    )
-
-}
-
-/**
- * Quick equalizer controls for the player sound sheet (mirrors desktop `0f550cc` sound popup):
- * toggle, response curve preview, preset picker and a button to open Settings → Equalizer.
- */
-@Composable
-fun EqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
-    val env = LocalEnv.current
-    val settings by env.library.settings.collectAsStateWithLifecycle()
-    val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
-    val presets = remember { eqPresets() }
-    val s = settings ?: return
-    val bitPerfectActive = usb is UsbStatus.Active
-    val gains = remember(s.eqGains) { normalizedGains(s.eqGains) }
-    val active = s.eqEnabled && !bitPerfectActive
-    val isCustom = s.eqPreset.equals("CUSTOM", ignoreCase = true)
-
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        ToggleRow(
-            "EQUALIZER",
-            s.eqEnabled,
-            { env.library.setEq(it, s.eqPreset) },
-            caption = if (bitPerfectActive) "Bypassed during Direct USB bit-perfect playback." else null,
-        )
-        EqCurvePreview(
-            gainsDb = gains,
-            enabled = active,
-            modifier = Modifier.height(68.dp),
-        )
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-            presets.forEach { preset ->
-                OrbitChip(
-                    label = preset.name.uppercase(),
-                    active = s.eqEnabled && s.eqPreset.equals(preset.name, ignoreCase = true),
-                    onClick = { env.library.setEq(true, preset.name) },
-                )
-            }
-            if (isCustom) {
-                OrbitChip(
-                    label = "CUSTOM",
-                    active = s.eqEnabled,
-                    onClick = { onOpenFullEditor?.invoke() },
-                )
-            }
-        }
-        if (onOpenFullEditor != null) {
-            OrbitButton(
-                "OPEN FULL EQUALIZER",
-                onClick = onOpenFullEditor,
-                modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Sliders,
-            )
-        }
-    }
-}
-
-/** Full 10-band graphic equalizer editor for Settings → Equalizer (mirrors desktop `0f550cc`). */
-@Composable
-fun FullEqualizerEditor() {
-    val env = LocalEnv.current
-    val settings by env.library.settings.collectAsStateWithLifecycle()
-    val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
-    val presets = remember { eqPresets() }
-    val s = settings ?: return
-    val bitPerfectActive = usb is UsbStatus.Active
-
-    // One state per band: dragging a slider touches only that band's row, the curve and the preamp.
-    val bandStates = remember(s.eqGains, s.eqPreset) {
-        val initial = normalizedGains(s.eqGains)
-        List(EQ_BAND_COUNT) { mutableFloatStateOf(initial[it]) }
-    }
-    val active = s.eqEnabled && !bitPerfectActive
-    fun commitGains() = env.library.setEqGains(true, bandStates.map { it.floatValue.toDouble() }, "CUSTOM")
-    val isCustom = s.eqPreset.equals("CUSTOM", ignoreCase = true)
-
-    Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
-        ToggleRow(
-            "EQ 10-BAND",
-            s.eqEnabled,
-            { env.library.setEq(it, s.eqPreset) },
-            caption = if (bitPerfectActive) {
-                "Bypassed while Direct USB bit-perfect output is active."
-            } else {
-                "10-band graphic EQ (±12 dB) with automatic headroom preamp."
-            },
-        )
-        EqCurveSection(bandStates, active)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                hud("PRESET: ${s.eqPreset.uppercase()}"),
-                color = if (active) Orbit.Teal else Orbit.TextDim,
-                style = OrbitType.Hud,
-            )
-            EqPreampText(bandStates, s.eqEnabled, bitPerfectActive)
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-            presets.forEach { preset ->
-                OrbitChip(
-                    label = preset.name.uppercase(),
-                    active = s.eqPreset.equals(preset.name, ignoreCase = true),
-                    onClick = { env.library.setEq(true, preset.name) },
-                )
-            }
-            if (isCustom) {
-                OrbitChip(label = "CUSTOM", active = true, onClick = {})
-            }
-        }
-        Divider()
-        Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-            for (band in 0 until EQ_BAND_COUNT) {
-                EqBandRow(band, bandStates[band], active, onCommit = ::commitGains)
-            }
-        }
-        OrbitButton(
-            "RESET FLAT",
-            onClick = { env.library.setEq(s.eqEnabled, "FLAT") },
-            modifier = Modifier.fillMaxWidth(),
-            icon = OrbitIcons.Refresh,
-        )
-    }
-}
-
-/** The live response curve: the only reader of every band state besides the preamp line. */
-@Composable
-private fun EqCurveSection(states: List<MutableFloatState>, active: Boolean) {
-    val gains = states.map { it.floatValue }
-    EqCurvePreview(
-        gainsDb = gains,
-        enabled = active,
-        modifier = Modifier.height(112.dp),
-    )
-}
-
-/** Headroom preamp readout, isolated from the band rows so only it recomposes on a drag. */
-@Composable
-private fun EqPreampText(states: List<MutableFloatState>, eqEnabled: Boolean, bitPerfectActive: Boolean) {
-    val gains = states.map { it.floatValue.toDouble() }
-    val plan = remember(eqEnabled, bitPerfectActive, gains) {
-        eqPlan(eqEnabled, bitPerfectActive, gains)
-    }
-    Text(
-        String.format(Locale.US, "%s %+.1f dB", hud("PREAMP"), plan.preampDb),
-        color = if (plan.preampDb < -0.05f) Orbit.Gold else Orbit.TextDim,
-        style = OrbitType.Numeric,
-    )
-}
-
-/** One band slider; it reads and writes only its own state, so other bands never recompose. */
-@Composable
-private fun EqBandRow(
-    band: Int,
-    state: MutableFloatState,
-    active: Boolean,
-    onCommit: () -> Unit,
-) {
-    val gain = state.floatValue
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        Text(
-            EQ_BAND_LABELS[band],
-            modifier = Modifier.width(50.dp),
-            color = Orbit.TextDim,
-            style = OrbitType.Numeric,
-        )
-        OrbitSlider(
-            value = gain,
-            valueRange = -EQ_MAX_DB..EQ_MAX_DB,
-            accent = if (active) Orbit.Teal else Orbit.TextMute,
-            contentDescription = "${EQ_BAND_LABELS[band]} band gain",
-            onValueChange = { raw ->
-                state.floatValue = (round(raw * 2f) / 2f).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
-            },
-            onValueChangeFinished = onCommit,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            String.format(Locale.US, "%+.1f", gain),
-            modifier = Modifier.widthIn(min = 44.dp),
-            color = when {
-                !active -> Orbit.TextMute
-                abs(gain) > 0.05f -> Orbit.Teal
-                else -> Orbit.TextDim
-            },
-            style = OrbitType.Numeric,
-            textAlign = TextAlign.End,
-        )
-    }
-}
 
 /** ReplayGain mode picker (Off / Track / Album). */
 @Composable
@@ -456,7 +137,7 @@ fun AudioOutputSettings(onOpenEqualizer: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         if (onOpenEqualizer != null) {
             OrbitButton(
-                "OPEN 10-BAND EQUALIZER",
+                "OPEN PARAMETRIC EQ",
                 onClick = onOpenEqualizer,
                 modifier = Modifier.fillMaxWidth(),
                 icon = OrbitIcons.Sliders,
@@ -559,11 +240,11 @@ private fun usbLabel(status: UsbStatus, usbVol: UsbHardwareVolumeDto?, rgMode: S
         is UsbStatus.Active -> {
             val fb = if (status.hasFeedback) "+FB" else ""
             val dspNote = when {
-                usbVol == null -> n("EQ/REPLAYGAIN BYPASSED")
+                usbVol == null -> n("PEQ/REPLAYGAIN BYPASSED")
                 abs(usbVol.replayGainDb) > 0.01f ->
-                    "${n("EQ BYPASSED")}$sep${n("RG")} ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
-                rgMode != "no" -> "${n("EQ BYPASSED")}$sep${n("RG VIA DAC HW")}"
-                else -> n("EQ BYPASSED")
+                    "${n("PEQ BYPASSED")}$sep${n("RG")} ${String.format(Locale.US, "%+.1f dB", usbVol.replayGainDb)} HW"
+                rgMode != "no" -> "${n("PEQ BYPASSED")}$sep${n("RG VIA DAC HW")}"
+                else -> n("PEQ BYPASSED")
             }
             val rate = if (material) formatKhz(status.sampleRate) else formatKhz(status.sampleRate).uppercase()
             val bits = if (material) "${status.bitResolution}-bit" else "${status.bitResolution}-BIT"

@@ -156,6 +156,7 @@ internal fun NameDialog(
     title: String,
     initial: String,
     confirmLabel: String,
+    placeholder: String = "PLAYLIST NAME",
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -172,7 +173,7 @@ internal fun NameDialog(
                 style = OrbitType.ScreenTitle,
             )
         },
-        text = { OrbitTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = "PLAYLIST NAME") },
+        text = { OrbitTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = placeholder) },
         confirmButton = {
             val ok = name.isNotBlank()
             TextButton(onClick = { onConfirm(name.trim()) }, enabled = ok) {

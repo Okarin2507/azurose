@@ -540,7 +540,7 @@ mod tests {
                     .into(),
             ),
             settings_json: Some(
-                r#"{"Volume":0.7,"CrossfadeSeconds":5,"EqEnabled":true,"EqPreset":"WARM","LibraryFolders":["/home/okarin/Music"]}"#
+                r#"{"Volume":0.7,"CrossfadeSeconds":5,"EqEnabled":true,"EqPreset":"WARM","PeqEnabled":true,"PeqPreampDb":-3.5,"PeqAutoPreamp":false,"PeqActiveProfile":"HD600","PeqBands":[{"Enabled":true,"FilterType":"Pk","FreqHz":1000.0,"GainDb":3.5,"Q":1.4}],"LibraryFolders":["/home/okarin/Music"]}"#
                     .into(),
             ),
             playlist_covers: vec![],
@@ -560,7 +560,9 @@ mod tests {
 
         let s = engine.load_settings();
         assert_eq!(s.crossfade_seconds, 5);
-        assert!(s.eq_enabled && s.eq_preset == "WARM");
+        assert!(s.peq_enabled && !s.peq_auto_preamp && s.peq_active_profile == "HD600");
+        assert_eq!(s.peq_preamp_db, -3.5);
+        assert_eq!(s.peq_bands.len(), 1);
         assert_eq!(s.saf_trees, vec!["content://tree/primary%3AMusic"]);
         assert!(s.usb_bit_perfect);
 

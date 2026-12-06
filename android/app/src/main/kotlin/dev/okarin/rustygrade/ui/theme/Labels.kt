@@ -10,10 +10,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 object Labels {
     /** Words that keep their spelling in a sentence-case label. */
     private val FIXED = listOf(
-        "AAC", "AIFF", "ALAC", "APE", "API", "APIs", "BPM", "CAA", "CD", "DAC", "dB", "DoP", "DSD",
-        "EBU", "EQ", "FLAC", "HW", "Hz", "ID", "iTunes", "JSON", "kbps", "kHz", "KuGou", "LRC",
-        "LRCLIB", "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OEM", "OGG", "OK",
-        "OPUS", "OST", "OVH", "PCM", "PEQ", "Q", "R128", "ReplayGain", "RG", "SAF", "UAC", "UAC1",
+        "AAC", "AIFF", "ALAC", "APE", "API", "APIs", "APO", "AutoEQ", "BPM", "CAA", "CD", "DAC", "dB", "DoP", "DSD",
+        "EBU", "EQ", "FLAC", "HP", "HS", "HW", "Hz", "ID", "iTunes", "JSON", "kbps", "kHz", "KuGou", "LP", "LRC",
+        "LRCLIB", "LS", "LUFS", "M3U", "M3U8", "MP3", "MusicBrainz", "NetEase", "OEM", "OGG", "OK",
+        "OPUS", "OST", "OVH", "PCM", "PEQ", "PK", "Q", "R128", "ReplayGain", "RG", "SAF", "UAC", "UAC1",
         "UAC2", "URL", "USB", "WAV", "WMA", "ZIP", "Deezer", "Discogs", "TheAudioDB", "fanart",
         "tv", "Rustygrade", "Lonetrail", "Material", "Android", "Auto", "MediaStore", "24BIT",
         "16BIT", "32BIT", "Spotify", "YouTube", "YT",

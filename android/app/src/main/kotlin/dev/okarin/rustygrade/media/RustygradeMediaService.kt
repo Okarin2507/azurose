@@ -2,11 +2,9 @@ package dev.okarin.rustygrade.media
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.AudioManager
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
@@ -42,17 +40,12 @@ class RustygradeMediaService : MediaLibraryService() {
         super.onCreate()
         val app = application as RustygradeApp
 
-        // A fixed session id lets the equalizer attach once and survive track changes (and cover the
-        // second player used during a crossfade).
-        // `ERROR` (-1) means no session could be made: then ExoPlayer keeps its own and there is no EQ.
-        val audioSessionId = (getSystemService(AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
-            .takeIf { it != AudioManager.ERROR } ?: C.AUDIO_SESSION_ID_UNSET
-        val factory = PlayerFactory(this, audioSessionId)
+        val factory = PlayerFactory(this)
         val handle = factory.create(handlesAudioFocus = true) // ducking for notifications, pause for calls
 
         coordinator = PlaybackCoordinator(
             this, handle, factory, app.engine, app.player,
-            EqualizerController(audioSessionId), UsbDacController(this), io,
+            UsbDacController(this), io,
         )
         coordinator.start()
 

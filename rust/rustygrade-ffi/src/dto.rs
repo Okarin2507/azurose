@@ -7,6 +7,7 @@ use std::path::Path;
 use rustygrade_core::{Album, ArtistSummary, ReplayGain, Track};
 
 use crate::artist_api::ArtistLinkInfo;
+use crate::audio_fx::{PeqBandDto, PeqProfileDto};
 
 fn path_str(p: Option<&Path>) -> Option<String> {
     p.map(|p| p.to_string_lossy().into_owned())
@@ -273,9 +274,12 @@ pub struct SettingsSnapshot {
     /// `"system"`, `"dark"` or `"light"` (`ColorScheme`); Lonetrail is always dark.
     pub color_scheme: String,
     pub crossfade_seconds: i32,
-    pub eq_enabled: bool,
-    pub eq_preset: String,
-    pub eq_gains: Vec<f64>,
+    pub peq_enabled: bool,
+    pub peq_preamp_db: f64,
+    pub peq_auto_preamp: bool,
+    pub peq_active_profile: String,
+    pub peq_bands: Vec<PeqBandDto>,
+    pub peq_profiles: Vec<PeqProfileDto>,
     /// Real filesystem folders (desktop-compatible `LibraryFolders`).
     pub library_folders: Vec<String>,
     /// Persisted SAF tree URIs the user granted (`AndroidSafTrees`).

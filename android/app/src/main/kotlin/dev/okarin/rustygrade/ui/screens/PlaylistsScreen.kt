@@ -4,6 +4,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,14 +14,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,11 +58,13 @@ import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.motion.rememberEnterScope
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
+import dev.okarin.rustygrade.ui.theme.Alpha
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.PlaylistInfo
 import uniffi.rustygrade_ffi.SmartPlaylistInfo
@@ -75,7 +87,7 @@ fun PlaylistsScreen() {
     var renaming by remember { mutableStateOf<PlaylistInfo?>(null) }
     var deletingCustom by remember { mutableStateOf<PlaylistInfo?>(null) }
     var deletingSmart by remember { mutableStateOf<SmartPlaylistInfo?>(null) }
-    var actionsMenu by remember { mutableStateOf(false) }
+    var importSheetOpen by remember { mutableStateOf(false) }
     var remoteImportOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
 
@@ -105,36 +117,18 @@ fun PlaylistsScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("DATA_BANK") {
             OrbitButton(
-                label = "NEW",
-                onClick = { naming = true },
-                modifier = Modifier.padding(end = Space.S),
-                icon = OrbitIcons.Plus,
-            )
-            OrbitButton(
                 label = if (importing) "IMPORTING…" else "IMPORT",
-                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                onClick = { importSheetOpen = true },
                 modifier = Modifier.padding(end = Space.S),
                 icon = OrbitIcons.Upload,
                 enabled = !importing,
             )
-            PlaylistOverflow(
-                expanded = actionsMenu,
-                onOpen = { actionsMenu = true },
-                onDismiss = { actionsMenu = false },
-            ) {
-                MenuItem("SPOTIFY / YT MUSIC") {
-                    actionsMenu = false
-                    remoteImportOpen = true
-                }
-                MenuItem("EXPORT BACKUP") {
-                    actionsMenu = false
-                    backupOpen = true
-                }
-                MenuItem("IMPORT BACKUP") {
-                    actionsMenu = false
-                    backupOpen = true
-                }
-            }
+            OrbitButton(
+                label = "BACKUP",
+                onClick = { backupOpen = true },
+                modifier = Modifier.padding(end = Space.Xs),
+                icon = OrbitIcons.Download,
+            )
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
@@ -260,6 +254,24 @@ fun PlaylistsScreen() {
         )
     }
 
+    if (importSheetOpen) {
+        PlaylistImportSheet(
+            onImportFile = {
+                importSheetOpen = false
+                importLauncher.launch(arrayOf("*/*"))
+            },
+            onImportRemote = {
+                importSheetOpen = false
+                remoteImportOpen = true
+            },
+            onOpenBackup = {
+                importSheetOpen = false
+                backupOpen = true
+            },
+            onDismiss = { importSheetOpen = false },
+        )
+    }
+
     if (remoteImportOpen) {
         RemotePlaylistImportSheet(
             onDismiss = {
@@ -271,6 +283,92 @@ fun PlaylistsScreen() {
 
     if (backupOpen) {
         BackupSheet(onDismiss = { backupOpen = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistImportSheet(
+    onImportFile: () -> Unit,
+    onImportRemote: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        shape = Orbit.Shapes.sheet,
+        containerColor = Orbit.PanelDeep,
+        contentColor = Orbit.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = Space.Gutter)
+                .padding(bottom = Space.Xl),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            Kicker("IMPORT")
+            ImportOptionRow(
+                title = "PLAYLIST FILE",
+                caption = "Import an .m3u, .m3u8, or single-playlist .zip file.",
+                icon = OrbitIcons.Upload,
+                onClick = onImportFile,
+            )
+            ImportOptionRow(
+                title = "SPOTIFY / YT MUSIC",
+                caption = "Match a public playlist link against your local library.",
+                icon = OrbitIcons.Listmusic,
+                onClick = onImportRemote,
+            )
+            ImportOptionRow(
+                title = "RESTORE BACKUP",
+                caption = "Import playlists, favorites, stats, and settings from a .zip backup.",
+                icon = OrbitIcons.Download,
+                onClick = onOpenBackup,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportOptionRow(
+    title: String,
+    caption: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    val isMaterial = Orbit.IsMaterial
+    val shape = Orbit.Shapes.card
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Orbit.Panel, shape)
+            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape))
+            .pressable(pressedScale = 0.985f, onClick = onClick)
+            .padding(horizontal = Space.M, vertical = Space.M),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.M),
+    ) {
+        Box(
+            Modifier
+                .size(Dimens.Touch)
+                .clip(Orbit.Shapes.cover)
+                .background(Orbit.Gold.withAlpha(Alpha.Wash)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = Orbit.Gold, modifier = Modifier.size(Dimens.IconM))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+            Text(hud(title), color = Orbit.Text, style = OrbitType.Button, maxLines = 1)
+            Text(caption, color = Orbit.TextDim, style = OrbitType.RowMeta)
+        }
     }
 }
 

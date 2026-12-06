@@ -12,6 +12,7 @@ pub mod lyrics;
 pub mod m3u;
 pub mod models;
 pub mod paths;
+pub mod peq;
 pub mod playback;
 pub mod playlist_import;
 pub mod r128;
@@ -60,6 +61,13 @@ pub use models::{
     split_artists,
 };
 pub use paths::CoverPaths;
+pub use peq::{
+    ApoImportResult, BiquadCoeffs, MAX_APO_TEXT_BYTES, MAX_PEQ_BANDS, MAX_PEQ_PROFILES,
+    PEQ_DEFAULT_Q, PEQ_MAX_FREQ_HZ, PEQ_MAX_GAIN_DB, PEQ_MAX_PREAMP_DB, PEQ_MAX_Q,
+    PEQ_MIN_FREQ_HZ, PEQ_MIN_GAIN_DB, PEQ_MIN_PREAMP_DB, PEQ_MIN_Q, PeqBand, PeqFilterType,
+    PeqProfile, biquad_coeffs, biquad_mag_db, effective_preamp_db, format_apo, parse_apo,
+    response_curve_db, sanitize_peq_bands, sanitize_peq_preamp_db, sanitize_peq_profiles,
+};
 pub use playback::{CrossfadeMath, PlayTracker, PlaybackQueue, PlayerAdvance, RepeatMode};
 pub use scanner::{
     FileOpener, SAF_PREFIX, SafFile, ScanOptions, ScanProgress, ScanResult, ScanSources, Scanner,

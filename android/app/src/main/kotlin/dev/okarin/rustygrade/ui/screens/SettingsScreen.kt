@@ -47,14 +47,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.FetchUi
 import dev.okarin.rustygrade.ScanUi
 import dev.okarin.rustygrade.ui.AudioOutputSettings
-import dev.okarin.rustygrade.ui.FullEqualizerEditor
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.ParametricEqEditor
 import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.OrbitButton
 import dev.okarin.rustygrade.ui.components.OrbitChip
 import dev.okarin.rustygrade.ui.components.OrbitTextField
 import dev.okarin.rustygrade.ui.components.ScreenHeader
-import dev.okarin.rustygrade.ui.components.SpectrumBar
 import dev.okarin.rustygrade.ui.icons.OrbitIcons
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.ColorSchemes
@@ -65,7 +64,6 @@ import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.UiThemes
 import dev.okarin.rustygrade.ui.theme.hud
 import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
-import uniffi.rustygrade_ffi.coreVersion
 
 /** Settings tab: library sources and scan, appearance, audio, system and about panels. */
 @Composable
@@ -99,8 +97,8 @@ fun SettingsScreen() {
                     .padding(horizontal = Space.Gutter, vertical = Space.S),
                 verticalArrangement = Arrangement.spacedBy(Space.Xxl),
             ) {
-                SettingsPanel("EQUALIZER") {
-                    FullEqualizerEditor()
+                SettingsPanel("PARAMETRIC EQ") {
+                    ParametricEqEditor()
                 }
                 Spacer(Modifier.height(Space.S))
             }
@@ -235,26 +233,21 @@ fun SettingsScreen() {
             }
 
             SettingsPanel("ABOUT") {
-                val coreVer = remember { coreVersion() }
                 val material = Orbit.IsMaterial
-                Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) {
-                                append(if (material) "Rustygrade" else "RUSTYGRADE")
-                            }
-                            withStyle(SpanStyle(color = Orbit.TextMute)) {
-                                append(if (material) " · " else " // ")
-                            }
-                            withStyle(SpanStyle(color = Orbit.Teal)) {
-                                append(if (material) "v$coreVer" else "VER $coreVer")
-                            }
-                        },
-                        style = OrbitType.Hud,
-                    )
-                    SpectrumBar()
-                }
-                Caption(hud("APP VERSION") + " $appVersion")
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) {
+                            append(if (material) "Rustygrade" else "RUSTYGRADE")
+                        }
+                        withStyle(SpanStyle(color = Orbit.TextMute)) {
+                            append(if (material) " · " else " // ")
+                        }
+                        withStyle(SpanStyle(color = Orbit.Teal)) {
+                            append(if (material) "v$appVersion" else "VER $appVersion")
+                        }
+                    },
+                    style = OrbitType.Hud,
+                )
             }
             Spacer(Modifier.height(Space.S))
         }

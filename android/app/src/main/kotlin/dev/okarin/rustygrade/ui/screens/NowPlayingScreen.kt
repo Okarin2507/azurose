@@ -1,6 +1,7 @@
 package dev.okarin.rustygrade.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -143,7 +147,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 PlayerBackdrop(coverPath = track.thumbPath ?: track.fullPath, fullyOpen = fullyOpen)
                 BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     val onTab: (PlayerTab) -> Unit = { tabIndex = it.ordinal }
-                    val queueLen = state?.queueLen ?: 0u
                     if (maxWidth > maxHeight) {
                         Row(Modifier.fillMaxSize()) {
                             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -153,7 +156,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 ) { TabPanel(tab, track) }
                                 TabChips(
                                     tab,
-                                    queueLen,
                                     onTab,
                                     Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.Xs),
                                 )
@@ -176,9 +178,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             ) { TabPanel(tab, track) }
                             TabChips(
                                 tab,
-                                queueLen,
                                 onTab,
-                                Modifier.fillMaxWidth().padding(horizontal = Space.Xl),
+                                Modifier.fillMaxWidth().padding(horizontal = Space.Xl, vertical = Space.Xs),
                             )
                             Controls(track, state?.shuffle == true, state?.repeat ?: 0, state?.crossfadeApplies == true, compact = compactControls, onClose = onClose)
                         }
@@ -219,12 +220,13 @@ private fun TabPanel(tab: PlayerTab, track: TrackInfo) {
         label = "tab-queue",
     )
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val artSize = minOf(maxWidth, maxHeight)
         Box(
             Modifier.tabLayer(tab == PlayerTab.Art) { artAlpha },
             contentAlignment = Alignment.Center,
         ) {
-            ArtContent(track, interactive = tab == PlayerTab.Art)
+            ArtContent(track, interactive = tab == PlayerTab.Art, modifier = Modifier.size(artSize))
         }
         if (lyricsMounted) {
             Box(Modifier.tabLayer(tab == PlayerTab.Lyrics) { lyricsAlpha }) {
@@ -232,8 +234,11 @@ private fun TabPanel(tab: PlayerTab, track: TrackInfo) {
             }
         }
         if (queueMounted) {
-            Box(Modifier.tabLayer(tab == PlayerTab.Queue) { queueAlpha }) {
-                QueuePanel(Modifier.fillMaxSize(), active = tab == PlayerTab.Queue)
+            Box(
+                Modifier.tabLayer(tab == PlayerTab.Queue) { queueAlpha },
+                contentAlignment = Alignment.Center,
+            ) {
+                QueuePanel(Modifier.size(artSize), active = tab == PlayerTab.Queue)
             }
         }
     }
@@ -265,7 +270,7 @@ private fun Modifier.tabLayer(active: Boolean, alpha: () -> Float): Modifier =
         )
 
 @Composable
-private fun ArtContent(track: TrackInfo, interactive: Boolean) {
+private fun ArtContent(track: TrackInfo, interactive: Boolean, modifier: Modifier = Modifier) {
     val env = LocalEnv.current
     val powerSave = LocalPowerSaveMode.current
     val motion = LocalMotionEnabled.current
@@ -282,9 +287,7 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
     val coverShape = Orbit.Shapes.card
     val isMaterial = Orbit.IsMaterial
     Box(
-        Modifier
-            .aspectRatio(1f)
-            .fillMaxSize()
+        modifier
             .graphicsLayer { translationX = animNudge }
             .clip(coverShape)
             .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape))
@@ -326,40 +329,61 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean) {
     }
 }
 
-/** Compact borderless `ART` / `LYRICS` / `QUEUE` switcher tucked directly below the cover. */
+/** Unified segmented `ART` | `LYRICS` | `QUEUE` pill tucked below the cover. */
 @Composable
-private fun TabChips(selected: PlayerTab, queueLen: UInt, onSelect: (PlayerTab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.IconL, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlayerTab.entries.forEach { t ->
-            val active = t == selected
-            val label = if (t == PlayerTab.Queue && queueLen > 0u) "QUEUE ($queueLen)" else t.label
-            Row(
-                Modifier
-                    .heightIn(min = Dimens.Touch)
-                    .pressable(pressedScale = 0.95f, role = Role.Tab) { onSelect(t) }
-                    .padding(horizontal = Space.Xs, vertical = Space.Xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.Xs),
-            ) {
-                if (active) {
-                    // Only the active chip reads the accent.
-                    Box(
-                        Modifier
-                            .size(Space.Xs)
-                            .clip(CircleShape)
-                            .background(rememberReadableAccentOn(Orbit.Void)),
+private fun TabChips(selected: PlayerTab, onSelect: (PlayerTab) -> Unit, modifier: Modifier = Modifier) {
+    val isMaterial = Orbit.IsMaterial
+    val shape = Orbit.Shapes.control
+    val readableAccent = rememberReadableAccentOn(Orbit.Void)
+    val containerBg = Orbit.Void.withAlpha(Alpha.Scrim)
+    val borderColor = if (isMaterial) Orbit.Line.withAlpha(0.85f) else Orbit.Line
+    val activeBg = if (isMaterial) Orbit.ActiveContainer else readableAccent.withAlpha(Alpha.Tint)
+    val activeFg = if (isMaterial) Orbit.OnActiveContainer else readableAccent
+    val motion = LocalMotionEnabled.current
+
+    Box(modifier.heightIn(min = Dimens.Touch), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .widthIn(max = 320.dp)
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(shape)
+                .background(containerBg, shape)
+                .border(BorderStroke(Dimens.Stroke, borderColor), shape)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerTab.entries.forEachIndexed { index, t ->
+                if (index > 0) {
+                    Box(Modifier.width(Dimens.Stroke).fillMaxHeight().background(borderColor))
+                }
+                val active = t == selected
+                val segBg by animateColorAsState(
+                    if (active) activeBg else Color.Transparent,
+                    orbitTween(Motion.HoverMs, motion),
+                    label = "player-tab-bg-${t.name}",
+                )
+                val segFg by animateColorAsState(
+                    if (active) activeFg else Orbit.TextDim,
+                    orbitTween(Motion.HoverMs, motion),
+                    label = "player-tab-fg-${t.name}",
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(segBg)
+                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(t) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        hud(t.label),
+                        color = segFg,
+                        style = if (active) OrbitType.TabChipActive else OrbitType.TabChip,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    hud(label),
-                    color = if (active) Orbit.Text else Orbit.TextDim,
-                    style = if (active) OrbitType.TabChipActive else OrbitType.TabChip,
-                    maxLines = 1,
-                )
             }
         }
     }

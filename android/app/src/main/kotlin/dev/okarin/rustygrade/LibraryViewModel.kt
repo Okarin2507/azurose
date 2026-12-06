@@ -803,14 +803,45 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- audio settings (the service re-reads them on REFRESH_FX) -----------------------------
 
-    fun setEq(enabled: Boolean, preset: String) = changeAudio {
-        val gains = uniffi.rustygrade_ffi.eqPresetGains(preset) ?: engine.loadSettings().eqGains
-        engine.setEq(enabled, preset, gains)
+    fun setPeq(
+        enabled: Boolean,
+        preampDb: Double,
+        autoPreamp: Boolean,
+        activeProfile: String,
+        bands: List<uniffi.rustygrade_ffi.PeqBandDto>,
+    ) = changeAudio {
+        engine.setPeq(enabled, preampDb, autoPreamp, activeProfile, bands)
     }
 
-    /** Saves custom 10-band EQ gains (in dB) and switches the active preset to `"CUSTOM"`. */
-    fun setEqGains(enabled: Boolean, gains: List<Double>, preset: String = "CUSTOM") = changeAudio {
-        engine.setEq(enabled, preset, gains)
+    fun saveAndApplyPeqProfile(
+        name: String,
+        profilePreampDb: Double,
+        enabled: Boolean,
+        activePreampDb: Double,
+        autoPreamp: Boolean,
+        bands: List<uniffi.rustygrade_ffi.PeqBandDto>,
+        onError: ((String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                stateLock.withLock {
+                    engine.savePeqProfile(name, profilePreampDb, bands)
+                    engine.setPeq(enabled, activePreampDb, autoPreamp, name, bands)
+                    reloadSettingsNow()
+                }
+                playback.refreshFx()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message ?: "Could not save PEQ profile"
+                withContext(Dispatchers.Main) { onError?.invoke(msg) }
+                reportFailure(e, msg)
+            }
+        }
+    }
+
+    fun deletePeqProfile(name: String) = changeAudio {
+        engine.deletePeqProfile(name)
     }
 
     fun setReplayGain(mode: String) = changeAudio { engine.setReplayGain(mode) }

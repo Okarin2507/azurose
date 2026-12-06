@@ -9,17 +9,20 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use rustygrade_core::library::LibraryStore;
 use rustygrade_core::settings::{
     KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
-    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode, sanitize_eq_gains,
+    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode,
 };
 use rustygrade_core::{
     Album, AppSettings, ArtistSummary, CollectionsData, CollectionsStore, CoverPaths, FileOpener,
-    LibrarySort, PlayStats, PlaylistCovers, SafFile, ScanOptions, ScanProgress, ScanSources, Scanner,
-    TrackIndex, TrackLookup, artist_key, build_track_index, canonical_library_sort, contains_folded,
+    LibrarySort, MAX_PEQ_PROFILES, PeqProfile, PlayStats, PlaylistCovers, SafFile, ScanOptions,
+    ScanProgress, ScanSources, Scanner, TrackIndex, TrackLookup, artist_key, build_track_index,
+    canonical_library_sort, contains_folded,
     deduplicate_and_sweep_covers as core_deduplicate_and_sweep_covers, delete_unreferenced_covers,
-    fold, group_artists, migrate_playlist_covers, search_albums, search_artists, sort_library,
+    fold, group_artists, migrate_playlist_covers, sanitize_peq_bands, sanitize_peq_preamp_db,
+    sanitize_peq_profiles, search_albums, search_artists, sort_library,
 };
 use serde_json::Value;
 
+use crate::audio_fx::{PeqBandDto, PeqProfileDto};
 use crate::dto::*;
 use crate::error::EngineError;
 
@@ -501,9 +504,18 @@ impl RustygradeEngine {
             ui_theme: s.ui_theme.as_str().to_owned(),
             color_scheme: s.color_scheme.as_str().to_owned(),
             crossfade_seconds: s.crossfade_seconds,
-            eq_enabled: s.eq_enabled,
-            eq_preset: s.eq_preset,
-            eq_gains: s.eq_gains,
+            peq_enabled: s.peq_enabled,
+            peq_preamp_db: sanitize_peq_preamp_db(s.peq_preamp_db),
+            peq_auto_preamp: s.peq_auto_preamp,
+            peq_active_profile: s.peq_active_profile,
+            peq_bands: sanitize_peq_bands(s.peq_bands)
+                .into_iter()
+                .map(PeqBandDto::from)
+                .collect(),
+            peq_profiles: sanitize_peq_profiles(s.peq_profiles)
+                .into_iter()
+                .map(PeqProfileDto::from)
+                .collect(),
             library_folders: s.library_folders,
             saf_trees,
             use_media_store,
@@ -559,12 +571,78 @@ impl RustygradeEngine {
         self.update_saf_trees(|trees| trees.retain(|t| t != &uri));
     }
 
-    /// Equalizer settings only (the service and the UI both write settings, so no full overwrite).
-    pub fn set_eq(&self, enabled: bool, preset: String, gains: Vec<f64>) {
+    /// Parametric EQ settings only (the service and the UI both write settings, so no full overwrite).
+    pub fn set_peq(
+        &self,
+        enabled: bool,
+        preamp_db: f64,
+        auto_preamp: bool,
+        active_profile: String,
+        bands: Vec<PeqBandDto>,
+    ) {
         self.update_settings(|s| {
-            s.eq_enabled = enabled;
-            s.eq_preset = preset;
-            s.eq_gains = sanitize_eq_gains(gains);
+            s.peq_enabled = enabled;
+            s.peq_preamp_db = sanitize_peq_preamp_db(preamp_db);
+            s.peq_auto_preamp = auto_preamp;
+            s.peq_active_profile = active_profile.trim().to_owned();
+            s.peq_bands = sanitize_peq_bands(bands.into_iter().map(Into::into));
+        });
+    }
+
+    /// Saves or overwrites (case-insensitively) a named PEQ profile and marks it active.
+    pub fn save_peq_profile(
+        &self,
+        name: String,
+        preamp_db: f64,
+        bands: Vec<PeqBandDto>,
+    ) -> Result<(), EngineError> {
+        let trimmed = name.trim().to_owned();
+        if trimmed.is_empty() {
+            return Err(EngineError::InvalidArgument(
+                "Profile name cannot be empty".to_owned(),
+            ));
+        }
+        let preamp_db = sanitize_peq_preamp_db(preamp_db);
+        let clean_bands = sanitize_peq_bands(bands.into_iter().map(Into::into));
+        self.update_settings(|s| {
+            let mut profiles = sanitize_peq_profiles(std::mem::take(&mut s.peq_profiles));
+            if let Some(existing) = profiles
+                .iter_mut()
+                .find(|p| p.name.eq_ignore_ascii_case(&trimmed))
+            {
+                existing.name = trimmed.clone();
+                existing.preamp_db = preamp_db;
+                existing.bands = clean_bands.clone();
+            } else {
+                if profiles.len() >= MAX_PEQ_PROFILES {
+                    profiles.remove(0);
+                }
+                profiles.push(PeqProfile {
+                    name: trimmed.clone(),
+                    preamp_db,
+                    bands: clean_bands.clone(),
+                });
+            }
+            s.peq_profiles = profiles;
+            s.peq_active_profile = trimmed;
+            s.peq_preamp_db = preamp_db;
+            s.peq_bands = clean_bands;
+        });
+        Ok(())
+    }
+
+    /// Deletes a saved PEQ profile by name (case-insensitive); clears `peq_active_profile` if it matched.
+    pub fn delete_peq_profile(&self, name: String) {
+        let trimmed = name.trim().to_owned();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.update_settings(|s| {
+            s.peq_profiles
+                .retain(|p| !p.name.eq_ignore_ascii_case(&trimmed));
+            if s.peq_active_profile.eq_ignore_ascii_case(&trimmed) {
+                s.peq_active_profile.clear();
+            }
         });
     }
 
@@ -642,9 +720,12 @@ impl RustygradeEngine {
         s.ui_theme = rustygrade_core::UiTheme::parse(&settings.ui_theme);
         s.color_scheme = rustygrade_core::ColorSchemePref::parse(&settings.color_scheme);
         s.crossfade_seconds = settings.crossfade_seconds.clamp(0, 12);
-        s.eq_enabled = settings.eq_enabled;
-        s.eq_preset = settings.eq_preset;
-        s.eq_gains = sanitize_eq_gains(settings.eq_gains);
+        s.peq_enabled = settings.peq_enabled;
+        s.peq_preamp_db = sanitize_peq_preamp_db(settings.peq_preamp_db);
+        s.peq_auto_preamp = settings.peq_auto_preamp;
+        s.peq_active_profile = settings.peq_active_profile.trim().to_owned();
+        s.peq_bands = sanitize_peq_bands(settings.peq_bands.into_iter().map(Into::into));
+        s.peq_profiles = sanitize_peq_profiles(settings.peq_profiles.into_iter().map(Into::into));
         s.library_folders = settings.library_folders;
         s.scan_on_startup = settings.scan_on_startup;
         s.auto_replay_gain = settings.auto_replay_gain;

@@ -30,7 +30,7 @@ import uniffi.rustygrade_ffi.SettingsSnapshot
 import uniffi.rustygrade_ffi.TrackInfo
 import uniffi.rustygrade_ffi.UsbDriverException
 import uniffi.rustygrade_ffi.crossfadeGains
-import uniffi.rustygrade_ffi.eqPlan
+import uniffi.rustygrade_ffi.peqEffectivePreampDb
 import uniffi.rustygrade_ffi.replayGainDb
 import uniffi.rustygrade_ffi.replayGainFactor
 
@@ -48,7 +48,6 @@ class PlaybackCoordinator(
     private val factory: PlayerFactory,
     private val library: RustygradeEngine,
     private val engine: PlayerEngine,
-    private val equalizer: EqualizerController,
     private val usb: UsbDacController,
     /**
      * Where disk and FFI work (session saves, play-count polls, settings reads) runs: never the main
@@ -201,7 +200,6 @@ class PlaybackCoordinator(
         spare?.exo?.removeListener(spareListener)
         spare?.exo?.release()
         primary.exo.release()
-        equalizer.release()
         usb.release()
         PlaybackHub.setPlaying(false)
     }
@@ -803,6 +801,7 @@ class PlaybackCoordinator(
                 spare = it
                 it.exo.addListener(spareListener)
             }
+            incoming.parametricEq.setConfig(currentPeqConfig())
             incoming.replayGain.gain = maxOf(fadeNextFactor, 1f)
             incoming.exo.volume = 0f
             incoming.exo.setMediaItems(listOf(next.toMediaItem()), 0, 0L)
@@ -971,7 +970,9 @@ class PlaybackCoordinator(
     private fun applyNonUsbFx() {
         val fx = fx ?: return
         val directActive = usb.hasOpenSession()
-        equalizer.apply(eqPlan(fx.eqEnabled, directActive, fx.eqGains), fx.eqEnabled && !directActive)
+        val peq = currentPeqConfig()
+        primary.parametricEq.setConfig(peq)
+        spare?.parametricEq?.setConfig(peq)
         applyReplayGain(state?.current)
         val key = fx.crossfadeSeconds to directActive
         if (key != lastCrossfadeKey) {
@@ -980,6 +981,13 @@ class PlaybackCoordinator(
             if (state?.current != null) reconcile(s)
             updateFadeWatch()
         }
+    }
+
+    private fun currentPeqConfig(): PeqConfig {
+        val s = fx ?: return PeqConfig()
+        if (!s.peqEnabled || usb.hasOpenSession()) return PeqConfig()
+        val effPreamp = peqEffectivePreampDb(s.peqPreampDb, s.peqAutoPreamp, s.peqBands)
+        return PeqConfig(enabled = true, effectivePreampDb = effPreamp, bands = s.peqBands)
     }
 
     private var lastCrossfadeKey: Pair<Int, Boolean>? = null
@@ -1105,6 +1113,7 @@ class PlaybackCoordinator(
             primary = fresh
             primary.exo.addListener(this)
             onPlayerSwapped?.invoke(primary.exo)
+            fresh.parametricEq.setConfig(currentPeqConfig())
             applyReplayGain(state?.current)
             PlaybackHub.setPlaying(fresh.exo.isPlaying)
             updateFadeWatch()
@@ -1122,6 +1131,7 @@ class PlaybackCoordinator(
         currentUsbSink = sink
         fresh.exo.repeatMode = old.exo.repeatMode
         fresh.exo.volume = if (usbDirect) 1f else old.exo.volume
+        fresh.parametricEq.setConfig(if (usbDirect) PeqConfig() else currentPeqConfig())
         fresh.replayGain.gain = if (usbDirect) 1f else old.replayGain.gain
         if (items.isNotEmpty()) {
             fresh.exo.setMediaItems(items, index, positionMs)
