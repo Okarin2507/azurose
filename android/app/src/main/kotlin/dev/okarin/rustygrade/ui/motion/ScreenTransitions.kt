@@ -13,21 +13,20 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 
 /** Where a screen change goes, which decides the direction of its transition. */
 enum class ScreenMove { Push, Pop, Switch }
 
 /**
  * Push slides the new screen in from the right over a short fade (the old one drifts left and
- * fades); pop is the mirror; switching tabs fades with the page rise. All cubic-out, no bounce:
- * the HUD moves like an instrument panel, not a sheet of paper.
+ * fades); pop is the mirror; switching tabs fades with the page rise.
  */
-fun <S> AnimatedContentTransitionScope<S>.orbitScreenTransform(move: ScreenMove, enabled: Boolean): ContentTransform {
+fun <S> AnimatedContentTransitionScope<S>.screenTransform(move: ScreenMove, enabled: Boolean): ContentTransform {
     if (!enabled) return (EnterTransition.None togetherWith ExitTransition.None).using(SizeTransform(clip = false))
-    val slide = orbitTween<IntOffset>(Motion.ScreenMs, true)
-    val fadeInSpec = orbitTween<Float>(Motion.ScreenMs, true)
-    val fadeOutSpec = orbitTween<Float>(Motion.ScreenMs / 2, true)
+    val slide = motionTween<IntOffset>(Motion.ScreenMs, true)
+    val fadeInSpec = motionTween<Float>(Motion.ScreenMs, true)
+    val fadeOutSpec = motionTween<Float>(Motion.ScreenMs / 2, true)
     val transform = when (move) {
         ScreenMove.Push ->
             (slideInHorizontally(slide) { it / 5 } + fadeIn(fadeInSpec)) togetherWith
@@ -36,8 +35,8 @@ fun <S> AnimatedContentTransitionScope<S>.orbitScreenTransform(move: ScreenMove,
             (slideInHorizontally(slide) { -it / 12 } + fadeIn(fadeInSpec)) togetherWith
                 (slideOutHorizontally(slide) { it / 5 } + fadeOut(fadeOutSpec))
         ScreenMove.Switch ->
-            (fadeIn(orbitTween(Motion.PageEnterMs, true)) + slideInVertically(orbitTween<IntOffset>(Motion.PageEnterMs, true)) { it / 60 }) togetherWith
-                fadeOut(orbitTween(Motion.PageEnterMs / 2, true))
+            (fadeIn(motionTween(Motion.PageEnterMs, true)) + slideInVertically(motionTween<IntOffset>(Motion.PageEnterMs, true)) { it / 60 }) togetherWith
+                fadeOut(motionTween(Motion.PageEnterMs / 2, true))
     }
     return transform.using(SizeTransform(clip = false))
 }

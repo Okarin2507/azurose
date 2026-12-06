@@ -2,34 +2,15 @@ package dev.okarin.rustygrade.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import dev.okarin.rustygrade.ui.components.LocalIsPlaying
-import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
-import kotlin.math.roundToInt
-import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
-import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.OrbitType
-import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.orbitTween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,43 +26,57 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import dev.okarin.rustygrade.CollectionsViewModel
 import dev.okarin.rustygrade.LibraryViewModel
 import dev.okarin.rustygrade.media.PlaybackHub
-import dev.okarin.rustygrade.ui.components.Divider
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.LocalIsPlaying
+import dev.okarin.rustygrade.ui.components.LocalLikedIds
+import dev.okarin.rustygrade.ui.components.LocalNowPlayingId
 import dev.okarin.rustygrade.ui.components.MiniBar
-import dev.okarin.rustygrade.ui.components.SpectrumBar
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.ScreenMove
-import dev.okarin.rustygrade.ui.motion.orbitScreenTransform
+import dev.okarin.rustygrade.ui.motion.screenTransform
 import dev.okarin.rustygrade.ui.nav.NavState
+import dev.okarin.rustygrade.ui.nav.Route
+import dev.okarin.rustygrade.ui.nav.Tab
 import dev.okarin.rustygrade.ui.nav.encodeRoute
 import dev.okarin.rustygrade.ui.nav.poppedRouteKeys
 import dev.okarin.rustygrade.ui.nav.routeKeys
-import dev.okarin.rustygrade.ui.nav.Route
-import dev.okarin.rustygrade.ui.nav.Tab
 import dev.okarin.rustygrade.ui.screens.AlbumDetailScreen
 import dev.okarin.rustygrade.ui.screens.ArtistDetailScreen
 import dev.okarin.rustygrade.ui.screens.LibraryScreen
@@ -92,29 +87,30 @@ import dev.okarin.rustygrade.ui.screens.SearchScreen
 import dev.okarin.rustygrade.ui.screens.SettingsScreen
 import dev.okarin.rustygrade.ui.screens.SmartPlaylistEditorScreen
 import dev.okarin.rustygrade.ui.screens.TagEditorScreen
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import dev.okarin.rustygrade.ui.theme.LocalAccent
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitTheme
-import dev.okarin.rustygrade.ui.theme.ThemeChoice
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppType
+import dev.okarin.rustygrade.ui.theme.Dimens
+import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
+import dev.okarin.rustygrade.ui.theme.Motion
+import dev.okarin.rustygrade.ui.theme.RustygradeTheme
+import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.ThemePrefs
-import dev.okarin.rustygrade.ui.theme.UiThemes
 import dev.okarin.rustygrade.ui.theme.animatedAccent
 import dev.okarin.rustygrade.ui.theme.animatedTheme
-import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.motionTween
+import dev.okarin.rustygrade.ui.theme.rememberSystemAnimationsOn
 import dev.okarin.rustygrade.ui.theme.resolveTheme
 import uniffi.rustygrade_ffi.RustygradeEngine
 
 /** The app shell: current screen, persistent mini-bar, bottom navigation, full-screen player overlay. */
 @Composable
-fun OrbitApp(
+fun RustygradeShell(
     engine: RustygradeEngine,
     library: LibraryViewModel,
     collections: CollectionsViewModel,
     onFolderPicked: (Uri) -> Unit,
 ) {
-    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = NavState.Saver) { NavState() }
+    val nav = rememberSaveable(saver = NavState.Saver) { NavState() }
     val actions = rememberScanActions(library, onFolderPicked)
     val env = remember(engine, library, collections, nav, actions) {
         UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.rustygrade.RustygradeApp).player, library, collections, nav, actions.scan, actions.addFolder)
@@ -131,7 +127,7 @@ fun OrbitApp(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val powerSave = rememberPowerSaveMode()
-    val motionEnabled = !powerSave && dev.okarin.rustygrade.ui.theme.rememberSystemAnimationsOn()
+    val motionEnabled = !powerSave && rememberSystemAnimationsOn()
     val likedIds = collections.liked.collectAsStateWithLifecycle()
     val settings by library.settings.collectAsStateWithLifecycle()
     val collectionsRefreshTick by library.collectionsRefreshTick.collectAsStateWithLifecycle()
@@ -141,39 +137,33 @@ fun OrbitApp(
     LaunchedEffect(settings?.scanOnStartup) {
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // Until settings are loaded, keep the theme from the last run so cold start does not flash Lonetrail.
-    val savedTheme = remember { ThemePrefs.read(context) }
-    val choice = settings?.let { ThemeChoice(it.uiTheme == UiThemes.MATERIAL, it.colorScheme) } ?: savedTheme
-    LaunchedEffect(choice) { ThemePrefs.write(context, choice) }
-    // Material fades its full token set via animatedTheme; only Lonetrail animates the cover accent directly.
-    val accent by if (choice.material) {
-        androidx.compose.runtime.rememberUpdatedState(target.accent)
-    } else {
-        animatedAccent(target.accent)
-    }
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val wantedTheme = remember(choice, systemDark, target) {
+    val context = LocalContext.current
+    // Until settings are loaded, keep the color scheme from the last run so cold start does not flash.
+    val savedScheme = remember { ThemePrefs.read(context) }
+    val colorScheme = settings?.colorScheme ?: savedScheme
+    LaunchedEffect(colorScheme) { ThemePrefs.write(context, colorScheme) }
+
+    val systemDark = isSystemInDarkTheme()
+    val wantedTheme = remember(colorScheme, systemDark, target) {
         resolveTheme(
-            uiTheme = if (choice.material) UiThemes.MATERIAL else UiThemes.LONETRAIL,
-            colorScheme = choice.colorScheme,
+            colorScheme = colorScheme,
             systemDark = systemDark,
             cover = target,
         )
     }
     val theme = animatedTheme(wantedTheme, motionEnabled)
-    // The full-screen player is drawn over artwork: light icons there in every theme.
+    // The full-screen player is drawn over artwork: light icons there in every color scheme.
     SystemBarAppearance(lightBars = !theme.tokens.dark && !nav.playerOpen)
 
-    OrbitTheme(theme, accent, glow) {
+    RustygradeTheme(theme, glow) {
         CompositionLocalProvider(
             LocalEnv provides env,
-            dev.okarin.rustygrade.ui.components.LocalNowPlayingId provides nowPlayingId,
-            dev.okarin.rustygrade.ui.components.LocalLikedIds provides likedIds,
+            LocalNowPlayingId provides nowPlayingId,
+            LocalLikedIds provides likedIds,
             LocalPowerSaveMode provides powerSave,
             // Shell pulses (rows, mini-bar marquee) stop while backgrounded or covered by the player.
             LocalIsPlaying provides (isPlaying && isResumed && !nav.playerOpen),
-            dev.okarin.rustygrade.ui.theme.LocalMotionEnabled provides motionEnabled,
+            LocalMotionEnabled provides motionEnabled,
         ) {
             // Height of the mini-bar + bottom navigation (incl. the navigation-bar inset). The keyboard
             // overlaps this chrome rather than pushing it up, so the content must only pad for the
@@ -183,14 +173,13 @@ fun OrbitApp(
             // While an overlay is visibly open, the shell underneath must not be reachable by TalkBack
             // or Switch Access.
             val overlayOpen = nav.playerOpen
-            Box(Modifier.fillMaxSize().background(Orbit.Void)) {
+            Box(Modifier.fillMaxSize().background(AppColors.Background)) {
                 Column(
                     Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                         .then(if (overlayOpen) Modifier.clearAndSetSemantics {} else Modifier),
                 ) {
-                    SpectrumBar()
                     Box(
                         Modifier
                             .weight(1f)
@@ -228,7 +217,7 @@ private fun Content(nav: NavState) {
     val route = nav.current
     // Each screen keeps its saved state (scroll position, text fields) while it is not shown, so
     // going back from an album returns to the same place in the library.
-    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val holder = rememberSaveableStateHolder()
     // Saved state of detail screens that were popped is dropped; tab roots stay for tab switches.
     val live = nav.routeKeys()
     val seen = remember { HashSet<String>() }
@@ -237,7 +226,7 @@ private fun Content(nav: NavState) {
         seen.clear()
         seen.addAll(live)
     }
-    val motion = dev.okarin.rustygrade.ui.theme.LocalMotionEnabled.current
+    val motion = LocalMotionEnabled.current
     AnimatedContent(
         targetState = ScreenKey(route, nav.tab, nav.depth),
         transitionSpec = {
@@ -247,7 +236,7 @@ private fun Content(nav: NavState) {
                 targetState.depth < initialState.depth -> ScreenMove.Pop
                 else -> ScreenMove.Switch
             }
-            orbitScreenTransform(move, motion)
+            screenTransform(move, motion)
         },
         contentKey = { it.saveKey },
         label = "screen",
@@ -279,66 +268,39 @@ private data class ScreenKey(val route: Route?, val tab: Tab, val depth: Int) {
 
 @Composable
 private fun BottomNav(nav: NavState) {
-    val accent = LocalAccent.current
-    val isMaterial = Orbit.IsMaterial
-    val activeIconTint = if (isMaterial) Orbit.OnActiveContainer else rememberReadableAccentOn(Orbit.PanelDeep, accent)
+    val activeIconTint = AppColors.OnActiveContainer
     val motion = LocalMotionEnabled.current
     val tabs = Tab.entries
-    // One accent bar that slides to the selected tab (the desktop nav marker), instead of four
-    // bars blinking on and off.
-    val indicator by animateFloatAsState(
-        targetValue = tabs.indexOf(nav.tab).toFloat(),
-        animationSpec = orbitTween(Motion.ScreenMs, motion),
-        label = "tab-indicator",
-    )
-    Column(Modifier.fillMaxWidth().background(Orbit.PanelDeep).navigationBarsPadding()) {
-        Divider()
-        if (!isMaterial) {
-            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            BoxWithConstraints(Modifier.fillMaxWidth().height(Dimens.Rule)) {
-                val slot = maxWidth / tabs.size
-                Box(
-                    Modifier
-                        // Read in the layout phase: the slide does not recompose the nav every frame.
-                        .offset {
-                            val x = (slot.toPx() * indicator).roundToInt()
-                            IntOffset(if (rtl) -x else x, 0)
-                        }
-                        .width(slot)
-                        .fillMaxHeight()
-                        .padding(horizontal = Space.Xl)
-                        .background(accent),
-                )
-            }
-        }
+    Column(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep).navigationBarsPadding()) {
+        AppDivider()
         Row(
-            Modifier.fillMaxWidth().height(Dimens.NavBarHeight - if (isMaterial) 0.dp else Dimens.Rule).selectableGroup(),
+            Modifier.fillMaxWidth().height(Dimens.NavBarHeight).selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
                 val active = nav.tab == tab
                 val icon = when (tab) {
-                    Tab.Library -> OrbitIcons.Disc
-                    Tab.Playlists -> OrbitIcons.Listmusic
-                    Tab.Search -> OrbitIcons.Search
-                    Tab.Settings -> OrbitIcons.Sliders
+                    Tab.Library -> AppIcons.Album
+                    Tab.Playlists -> AppIcons.QueueMusic
+                    Tab.Search -> AppIcons.Search
+                    Tab.Settings -> AppIcons.Tune
                 }
                 val tint by animateColorAsState(
-                    if (active) activeIconTint else Orbit.TextDim,
-                    orbitTween(Motion.HoverMs, motion),
+                    if (active) activeIconTint else AppColors.TextDim,
+                    motionTween(Motion.ReleaseMs, motion),
                     label = "tab-tint",
                 )
                 val labelColor by animateColorAsState(
-                    if (active) Orbit.Text else Orbit.TextDim,
-                    orbitTween(Motion.HoverMs, motion),
+                    if (active) AppColors.Text else AppColors.TextDim,
+                    motionTween(Motion.ReleaseMs, motion),
                     label = "tab-label",
                 )
                 val pillBg by animateColorAsState(
-                    if (active && isMaterial) Orbit.ActiveContainer else Orbit.PanelDeep.copy(alpha = 0f),
-                    orbitTween(Motion.HoverMs, motion),
+                    if (active) AppColors.ActiveContainer else AppColors.SurfaceDeep.copy(alpha = 0f),
+                    motionTween(Motion.ReleaseMs, motion),
                     label = "tab-pill",
                 )
-                val lift by animateFloatAsState(if (active) 1f else 0f, orbitTween(Motion.ScreenMs, motion), label = "tab-lift")
+                val lift by animateFloatAsState(if (active) 1f else 0f, motionTween(Motion.ScreenMs, motion), label = "tab-lift")
                 Column(
                     Modifier.weight(1f).fillMaxSize().selectable(
                         selected = active,
@@ -346,17 +308,10 @@ private fun BottomNav(nav: NavState) {
                         onClick = { nav.selectTab(tab) },
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isMaterial) Space.Hair else Space.Xs, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(Space.Hair, Alignment.CenterVertically),
                 ) {
                     Box(
-                        Modifier
-                            .then(
-                                if (isMaterial) {
-                                    Modifier.width(56.dp).height(28.dp).clip(CircleShape).background(pillBg)
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                        Modifier.width(56.dp).height(28.dp).clip(CircleShape).background(pillBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         // The label right below names the tab; a second description would be read twice.
@@ -370,14 +325,13 @@ private fun BottomNav(nav: NavState) {
                                     val s = 1f + 0.08f * lift
                                     scaleX = s
                                     scaleY = s
-                                    if (!isMaterial) translationY = -Space.Hair.toPx() * lift
                                 },
                         )
                     }
                     Text(
-                        hud(tab.label),
+                        tab.label,
                         color = labelColor,
-                        style = if (active) OrbitType.NavLabelActive else OrbitType.NavLabel,
+                        style = if (active) AppType.NavLabelActive else AppType.NavLabel,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -387,15 +341,15 @@ private fun BottomNav(nav: NavState) {
     }
 }
 
-/** Dark status / navigation bar icons over light Material surfaces, light ones otherwise. */
+/** Dark status / navigation bar icons over light surfaces, light ones otherwise. */
 @Composable
 private fun SystemBarAppearance(lightBars: Boolean) {
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
     if (view.isInEditMode) return
     val activity = androidx.activity.compose.LocalActivity.current
-    androidx.compose.runtime.SideEffect {
+    SideEffect {
         val window = (activity ?: view.context as? android.app.Activity)?.window ?: return@SideEffect
-        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        val controller = WindowCompat.getInsetsController(window, view)
         if (controller.isAppearanceLightStatusBars != lightBars) controller.isAppearanceLightStatusBars = lightBars
         if (controller.isAppearanceLightNavigationBars != lightBars) controller.isAppearanceLightNavigationBars = lightBars
     }
@@ -404,5 +358,5 @@ private fun SystemBarAppearance(lightBars: Boolean) {
 /** Keeps the bottom navigation-bar inset (and its backdrop) when the navigation bar itself is hidden. */
 @Composable
 private fun NavigationBarSpacer() {
-    Box(Modifier.fillMaxWidth().background(Orbit.PanelDeep).navigationBarsPadding())
+    Box(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep).navigationBarsPadding())
 }

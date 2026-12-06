@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,74 +26,60 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressScale
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlin.math.max
 
-/** Mode / selection chip: Lonetrail square gold outline, Material pill secondary container. */
+/** Mode / selection chip: Material 3 pill with secondary container fill when active. */
 @Composable
-fun OrbitChip(
+fun AppChip(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val shape = Orbit.Shapes.control
+    val shape = AppRadii.control
     val borderColor = when {
-        !enabled -> Orbit.LineSoft
-        active -> Orbit.ActiveBorder
-        else -> Orbit.Line
+        !enabled -> AppColors.LineSoft
+        active -> Color.Transparent
+        else -> AppColors.Line
     }
     val bgColor = when {
-        !enabled -> Orbit.Panel.withAlpha(0.5f)
-        active -> Orbit.ActiveContainer
-        else -> Orbit.Panel
+        !enabled -> AppColors.Surface.withAlpha(0.5f)
+        active -> AppColors.ActiveContainer
+        else -> AppColors.Surface
     }
     val fgColor = when {
-        !enabled -> Orbit.TextMute
-        active -> Orbit.OnActiveContainer
-        else -> Orbit.TextDim
+        !enabled -> AppColors.TextMute
+        active -> AppColors.OnActiveContainer
+        else -> AppColors.TextDim
     }
-    if (!Orbit.IsMaterial) {
-        Text(
-            hud(label),
-            modifier = modifier
-                // A 44 dp touch target; the drawn pill stays centered inside it.
-                .then(if (enabled) Modifier.pressable(pressedScale = 0.95f, onClick = onClick) else Modifier)
-                .minimumTouchTarget()
-                .clip(shape)
-                .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
-                .background(bgColor, shape)
-                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-            color = fgColor,
-            style = OrbitType.Chip,
-            maxLines = 1,
-        )
-        return
-    }
-    // Material: the touch target is 44 dp but the ripple is limited to the drawn pill.
+    // The touch target is 44 dp while the ripple stays clipped to the drawn pill.
     val source = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
     Box(
         modifier
+            .semantics { selected = active }
             .pressScale(source, enabled, 0.95f)
             .clickable(enabled = enabled, interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .minimumTouchTarget(),
     ) {
         Text(
-            hud(label),
+            label,
             modifier = Modifier
                 .clip(shape)
                 .then(if (enabled) Modifier.indication(source, indication) else Modifier)
@@ -99,7 +87,7 @@ fun OrbitChip(
                 .background(bgColor, shape)
                 .padding(horizontal = Dimens.RowGap, vertical = Space.M),
             color = fgColor,
-            style = OrbitType.Chip,
+            style = AppType.Chip,
             maxLines = 1,
         )
     }
@@ -114,7 +102,7 @@ private fun Modifier.minimumTouchTarget(size: Dp = Dimens.Touch): Modifier = thi
     layout(w, h) { placeable.place((w - placeable.width) / 2, (h - placeable.height) / 2) }
 }
 
-/** A 44 dp icon button: [icon] is drawn at [iconSize] in the middle of the touch target. */
+/** A 44 dp circular icon button: [icon] is drawn at [iconSize] in the middle of the touch target. */
 @Composable
 fun IconTap(
     icon: ImageVector,
@@ -122,14 +110,15 @@ fun IconTap(
     tint: Color,
     modifier: Modifier = Modifier,
     iconSize: Dp = Dimens.IconL,
+    enabled: Boolean = true,
     stateDescription: String? = null,
     onClick: () -> Unit,
 ) {
     Box(
         modifier
             .size(Dimens.Touch)
-            .clip(Orbit.Shapes.icon)
-            .pressable(pressedScale = 0.9f, onClick = onClick)
+            .clip(AppRadii.icon)
+            .pressable(enabled = enabled, pressedScale = 0.9f, onClick = onClick)
             .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -137,9 +126,12 @@ fun IconTap(
     }
 }
 
-/** Primary actions use [Orbit.Primary]/[Orbit.OnPrimary] (off-white block in Lonetrail, M3 primary pill in Material). */
+/**
+ * Material 3 pill button: filled primary for [primary], error container for [danger], or outlined
+ * tonal surface for standard actions.
+ */
 @Composable
-fun OrbitButton(
+fun AppButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -148,26 +140,24 @@ fun OrbitButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
-    val isMaterial = Orbit.IsMaterial
-    val shape = Orbit.Shapes.control
+    val shape = AppRadii.control
     val fg = when {
-        !enabled -> Orbit.TextMute
-        primary -> Orbit.OnPrimary
-        danger -> Orbit.Danger
-        else -> Orbit.Text
+        !enabled -> AppColors.TextMute
+        primary -> AppColors.OnPrimary
+        danger -> AppColors.OnErrorContainer
+        else -> AppColors.Text
     }
     val bg = when {
-        primary && enabled -> Orbit.Primary
-        primary && !enabled -> Orbit.Card
-        danger && enabled -> Orbit.Danger.withAlpha(Alpha.Wash)
-        else -> Orbit.Panel
+        primary && enabled -> AppColors.Primary
+        primary && !enabled -> AppColors.Card
+        danger && enabled -> AppColors.ErrorContainer
+        else -> AppColors.Surface
     }
     val borderColor = when {
-        primary && enabled -> if (isMaterial) Color.Transparent else Orbit.Primary
-        primary && !enabled -> Orbit.LineSoft
-        danger && enabled -> Orbit.Danger
-        !enabled -> Orbit.LineSoft
-        else -> Orbit.Line
+        primary && enabled -> Color.Transparent
+        danger && enabled -> Color.Transparent
+        !enabled -> AppColors.LineSoft
+        else -> AppColors.Line
     }
     Row(
         modifier
@@ -175,18 +165,101 @@ fun OrbitButton(
             .clip(shape)
             .background(bg, shape)
             .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
-            .then(if (enabled) Modifier.pressable(onClick = onClick) else Modifier)
+            .pressable(enabled = enabled, onClick = onClick)
             .padding(horizontal = Dimens.RowGap, vertical = Dimens.RowPadV),
         horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(Dimens.IconS))
         Text(
-            hud(label),
+            label,
             color = fg,
-            style = OrbitType.Button,
+            style = AppType.Button,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private const val PlayPausePressedScale = 0.92f
+
+/** Circular Material 3 primary play/pause button with subtle press scale. */
+@Composable
+fun PlayPauseButton(
+    playing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = Dimens.Touch,
+) {
+    val source = remember { MutableInteractionSource() }
+    val base = modifier
+        .size(size)
+        .pressScale(source, pressedScale = PlayPausePressedScale)
+        .clip(CircleShape)
+        .background(AppColors.Primary, CircleShape)
+        .clickable(
+            interactionSource = source,
+            indication = LocalIndication.current,
+            role = Role.Button,
+            onClick = onClick,
+        )
+    Box(base, contentAlignment = Alignment.Center) {
+        Icon(
+            if (playing) AppIcons.Pause else AppIcons.Play,
+            contentDescription = if (playing) "Pause" else "Play",
+            tint = AppColors.OnPrimary,
+            modifier = Modifier.size(size * 0.44f),
+        )
+    }
+}
+
+/** Pill badge shown when audio is routed bit-perfect to a USB DAC. */
+@Composable
+fun BitPerfectBadge(modifier: Modifier = Modifier) {
+    val shape = AppRadii.tag
+    Text(
+        "Bit-perfect",
+        modifier = modifier
+            .clip(shape)
+            .background(AppColors.Positive.withAlpha(Alpha.Wash), shape)
+            .border(BorderStroke(Dimens.Stroke, AppColors.Positive.withAlpha(Alpha.Border)), shape)
+            .padding(horizontal = Space.S, vertical = Space.Hair),
+        color = AppColors.Positive,
+        style = AppType.Badge,
+        maxLines = 1,
+    )
+}
+
+/** Pill showing the track's audio format (e.g. `FLAC · 24-bit · 96 kHz`). */
+@Composable
+fun QualityPill(label: String, modifier: Modifier = Modifier) {
+    val shape = AppRadii.tag
+    Text(
+        label,
+        modifier = modifier
+            .clip(shape)
+            .background(AppColors.Surface.withAlpha(Alpha.TextOnArt), shape)
+            .border(BorderStroke(Dimens.Stroke, AppColors.Line), shape)
+            .padding(horizontal = Space.M, vertical = Space.Xs),
+        color = AppColors.TextDim,
+        style = AppType.Badge,
+        maxLines = 1,
+    )
+}
+
+/** Material 3 section header label. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = AppColors.Primary) {
+    Text(
+        text,
+        modifier = modifier,
+        color = color,
+        style = AppType.Section,
+    )
+}
+
+/** Subtle hairline horizontal divider using the active theme's soft outline token. */
+@Composable
+fun AppDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier = modifier, thickness = Dimens.Stroke, color = AppColors.LineSoft)
 }

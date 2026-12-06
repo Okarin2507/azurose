@@ -25,7 +25,7 @@ pub struct AlbumSummary {
     pub duration_secs: f64,
     pub thumb_path: Option<String>,
     pub full_path: Option<String>,
-    /// e.g. `FLAC / 24BIT / 96KHZ`, `MIXED / ...`.
+    /// e.g. `FLAC · 24-bit · 96 kHz`, `Mixed · ...`.
     pub quality_label: Option<String>,
 }
 
@@ -269,9 +269,7 @@ pub struct SettingsSnapshot {
     pub library_view: String,
     pub replay_gain: String,
     pub accent_from_cover: bool,
-    /// `"lonetrail"` or `"material"` (`UiTheme`).
-    pub ui_theme: String,
-    /// `"system"`, `"dark"` or `"light"` (`ColorScheme`); Lonetrail is always dark.
+    /// `"system"`, `"dark"` or `"light"` (`ColorScheme`).
     pub color_scheme: String,
     pub crossfade_seconds: i32,
     pub peq_enabled: bool,

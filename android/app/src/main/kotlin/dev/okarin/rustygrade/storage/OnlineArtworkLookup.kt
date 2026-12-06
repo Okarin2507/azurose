@@ -192,7 +192,7 @@ object OnlineArtworkLookup {
                 sourceBonus = 6,
             )
             out += ArtworkCandidate(
-                source = "ITUNES",
+                source = "iTunes",
                 title = title,
                 artist = artist,
                 year = year,
@@ -254,7 +254,7 @@ object OnlineArtworkLookup {
             val fullUrls = listOf(xl, big, med).filter { it.isNotEmpty() && LookupNormalize.validateDownloadUrl(it) }.distinct()
             if (fullUrls.isEmpty()) continue
             out += ArtworkCandidate(
-                source = "DEEZER",
+                source = "Deezer",
                 title = title,
                 artist = artist,
                 year = null,
@@ -320,7 +320,7 @@ object OnlineArtworkLookup {
             )
             val base = "https://coverartarchive.org/release-group/$mbid"
             out += ArtworkCandidate(
-                source = "CAA",
+                source = "Cover Art Archive",
                 title = title,
                 artist = artist,
                 year = year,

@@ -17,13 +17,13 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 import kotlinx.coroutines.launch
 
 /**
- * Plays the desktop page entrance (`EnterSpec`: fade in while rising a few dp, cubic-out) once per
- * item when a screen opens, as a short cascade. Items that compose later (scrolled into view)
- * just appear: replaying on scroll would make a 100-album grid shimmer on every fling.
+ * Plays a short page-entrance cascade (fade in while rising a few dp, cubic-out) once per item
+ * when a screen opens. Items that compose later (scrolled into view) just appear: replaying on
+ * scroll would make a 100-album grid shimmer on every fling.
  *
  * Remember one scope per screen; the cascade window closes [windowMs] after the first item.
  */
@@ -125,7 +125,7 @@ private class EnterNode(
                 progress.snapTo(1f)
             } else {
                 progress.snapTo(0f)
-                progress.animateTo(1f, orbitTween(durationMs, enabled = true, delayMs = delayMs))
+                progress.animateTo(1f, motionTween(durationMs, enabled = true, delayMs = delayMs))
             }
         }
     }

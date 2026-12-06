@@ -32,23 +32,23 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppChip
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppTextField
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
-import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitChip
-import dev.okarin.rustygrade.ui.components.OrbitTextField
 import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.formatDuration
 import dev.okarin.rustygrade.ui.components.pluralCount
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import uniffi.rustygrade_ffi.SmartFieldInfo
@@ -69,7 +69,7 @@ private fun blankDraft() = SmartPlaylistInfo(
 )
 
 /**
- * Create (`id == 0`) or edit a smart playlist: name, MATCH ALL/ANY, rule cards, sort and limit,
+ * Create (`id == 0`) or edit a smart playlist: name, match all/any, rule cards, sort and limit,
  * with a live preview of the matching tracks.
  */
 @Composable
@@ -112,38 +112,38 @@ fun SmartPlaylistEditorScreen(id: Long) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(if (id == 0L) "NEW SMART PLAYLIST" else "EDIT SMART PLAYLIST", onBack = { env.nav.pop() })
+        ScreenHeader(if (id == 0L) "New smart playlist" else "Edit smart playlist", onBack = { env.nav.pop() })
         when {
-            missing -> EmptyMessage("PLAYLIST NOT FOUND")
-            current == null -> EmptyMessage("LOADING…")
+            missing -> EmptyMessage("Playlist not found")
+            current == null -> EmptyMessage("Loading…")
             else -> Column(
                 Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.L, vertical = Dimens.RowPadV),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
             ) {
-                SectionTitle("NAME")
-                OrbitTextField(
+                SectionTitle("Name")
+                AppTextField(
                     current.name, { draft = current.copy(name = it) },
-                    Modifier.fillMaxWidth(), placeholder = "SMART PLAYLIST NAME",
+                    Modifier.fillMaxWidth(), placeholder = "Smart playlist name",
                 )
 
-                SectionTitle("MATCH", Modifier.padding(top = Space.Compact))
+                SectionTitle("Match", Modifier.padding(top = Space.Compact))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-                    OrbitChip("ALL", current.matchAll, { draft = current.copy(matchAll = true) })
-                    OrbitChip("ANY", !current.matchAll, { draft = current.copy(matchAll = false) })
+                    AppChip("All", current.matchAll, { draft = current.copy(matchAll = true) })
+                    AppChip("Any", !current.matchAll, { draft = current.copy(matchAll = false) })
                     Text(
-                        hud("OF THE RULES BELOW"),
-                        color = Orbit.TextDim,
-                        style = OrbitType.Status,
+                        "of the rules below",
+                        color = AppColors.TextDim,
+                        style = AppType.Status,
                         modifier = Modifier.padding(start = Space.Xs),
                     )
                 }
 
-                SectionTitle("RULES", Modifier.padding(top = Space.Compact))
+                SectionTitle("Rules", Modifier.padding(top = Space.Compact))
                 if (current.rules.isEmpty()) {
                     Text(
                         "No rules yet — every track in your library matches.",
-                        color = Orbit.TextDim,
-                        style = OrbitType.Body,
+                        color = AppColors.TextDim,
+                        style = AppType.Body,
                     )
                 }
                 current.rules.forEachIndexed { index, rule ->
@@ -156,34 +156,34 @@ fun SmartPlaylistEditorScreen(id: Long) {
                         onRemove = { draft = current.copy(rules = current.rules.filterIndexed { i, _ -> i != index }) },
                     )
                 }
-                OrbitButton(
-                    "ADD RULE",
+                AppButton(
+                    "Add rule",
                     onClick = {
                         val field = fields.first()
                         val newRule = SmartRuleInfo(field.key, field.ops.firstOrNull()?.key.orEmpty(), "")
                         draft = current.copy(rules = current.rules + newRule)
                     },
-                    icon = OrbitIcons.Plus,
+                    icon = AppIcons.Add,
                     enabled = fields.isNotEmpty(),
                 )
 
-                SectionTitle("SORT", Modifier.padding(top = Space.Compact))
-                OrbitDropdown(
+                SectionTitle("Sort", Modifier.padding(top = Space.Compact))
+                AppDropdown(
                     options = sortOptions,
                     selectedKey = current.sort,
                     onSelect = { draft = current.copy(sort = it) },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                SectionTitle("LIMIT", Modifier.padding(top = Space.Compact))
-                OrbitTextField(
+                SectionTitle("Limit", Modifier.padding(top = Space.Compact))
+                AppTextField(
                     value = if (current.limit == 0u) "" else current.limit.toString(),
                     onValueChange = { text ->
                         val digits = text.filter { it.isDigit() }.take(6)
                         draft = current.copy(limit = digits.toUIntOrNull() ?: 0u)
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "0 = NO LIMIT",
+                    placeholder = "0 = no limit",
                     keyboardType = KeyboardType.Number,
                 )
 
@@ -198,9 +198,9 @@ fun SmartPlaylistEditorScreen(id: Long) {
                         horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OrbitButton("CANCEL", onClick = { env.nav.pop() }, modifier = Modifier.weight(1f))
-                        OrbitButton(
-                            "SAVE",
+                        AppButton("Cancel", onClick = { env.nav.pop() }, modifier = Modifier.weight(1f))
+                        AppButton(
+                            "Save",
                             onClick = {
                                 saving = true
                                 env.collections.saveSmart(current.copy(name = current.name.trim())) { env.nav.pop() }
@@ -211,8 +211,8 @@ fun SmartPlaylistEditorScreen(id: Long) {
                         )
                     }
                     if (id != 0L) {
-                        OrbitButton(
-                            "DELETE SMART PLAYLIST",
+                        AppButton(
+                            "Delete smart playlist",
                             onClick = { confirmDelete = true },
                             modifier = Modifier.fillMaxWidth(),
                             danger = true,
@@ -225,8 +225,8 @@ fun SmartPlaylistEditorScreen(id: Long) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = hud("DELETE THIS SMART PLAYLIST? THIS CANNOT BE UNDONE."),
-            confirmLabel = "DELETE",
+            message = "Delete this smart playlist? This cannot be undone.",
+            confirmLabel = "Delete",
             onConfirm = {
                 confirmDelete = false
                 // The playlist screen underneath would show "not found": go back to the tab root.
@@ -251,18 +251,18 @@ private fun RuleCard(
     val opOptions = remember(field) { field?.ops.orEmpty().map { it.key to it.label } }
     val opsByKey = remember(field) { field?.ops.orEmpty().associateBy { it.key } }
     val op = opsByKey[rule.op]
-    val cardShape = Orbit.Shapes.card
+    val cardShape = AppRadii.card
     Column(
         Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(Orbit.Panel, cardShape)
-            .border(BorderStroke(Dimens.Stroke, Orbit.Line), cardShape)
+            .background(AppColors.Surface, cardShape)
+            .border(BorderStroke(Dimens.Stroke, AppColors.Line), cardShape)
             .padding(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.S),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-            OrbitDropdown(
+            AppDropdown(
                 options = fieldOptions,
                 selectedKey = rule.field,
                 onSelect = { key ->
@@ -273,18 +273,18 @@ private fun RuleCard(
                 },
                 modifier = Modifier.weight(1f),
             )
-            Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-                Icon(OrbitIcons.X, "Remove rule", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
+            Box(Modifier.size(Dimens.Touch).clip(AppRadii.icon).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Close, "Remove rule", tint = AppColors.TextDim, modifier = Modifier.size(Dimens.IconMd))
             }
         }
-        OrbitDropdown(
+        AppDropdown(
             options = opOptions,
             selectedKey = rule.op,
             onSelect = { onChange(rule.copy(op = it)) },
             modifier = Modifier.fillMaxWidth(),
         )
         if (op == null || op.needsValue) {
-            OrbitTextField(
+            AppTextField(
                 value = rule.value,
                 onValueChange = { onChange(rule.copy(value = it)) },
                 modifier = Modifier.fillMaxWidth(),
@@ -295,34 +295,34 @@ private fun RuleCard(
     }
 }
 
-/** `N TRACKS MATCH` in gold plus the first few matches inside a framed panel. */
+/** `N tracks match` plus the first few matches inside a rounded card. */
 @Composable
 private fun PreviewBlock(preview: SmartPreview?, failed: Boolean) {
-    val cardShape = Orbit.Shapes.card
+    val cardShape = AppRadii.card
     Column(Modifier.fillMaxWidth().padding(top = Space.Compact), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        SectionTitle("PREVIEW")
+        SectionTitle("Preview")
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(Orbit.Panel, cardShape)
-                .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), cardShape)
+                .background(AppColors.Surface, cardShape)
+                .border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), cardShape)
                 .padding(Space.M),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             when {
                 preview == null -> Text(
-                    hud(if (failed) "CHECK THE RULES · NO PREVIEW" else "LOADING…"),
-                    color = Orbit.TextDim, style = OrbitType.Status,
+                    if (failed) "Check the rules · No preview" else "Loading…",
+                    color = AppColors.TextDim, style = AppType.Body,
                 )
                 else -> {
                     val count = preview.count.toInt()
                     Text(
-                        hud(if (failed) "CHECK THE RULES · SHOWING LAST RESULT" else "${pluralCount(count, "TRACK", "TRACKS")} MATCH"),
-                        color = if (failed) Orbit.TextDim else Orbit.Gold,
-                        style = OrbitType.CountBold,
+                        if (failed) "Check the rules · Showing last result" else "${pluralCount(count, "track", "tracks")} match",
+                        color = if (failed) AppColors.TextDim else AppColors.Primary,
+                        style = AppType.CountBold,
                     )
-                    if (preview.tracks.isNotEmpty()) Divider()
+                    if (preview.tracks.isNotEmpty()) AppDivider()
                     preview.tracks.take(PreviewRows).forEach { track ->
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = Space.Hair),
@@ -332,20 +332,20 @@ private fun PreviewBlock(preview: SmartPreview?, failed: Boolean) {
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     track.title,
-                                    color = Orbit.Text, style = OrbitType.PreviewTitle,
+                                    color = AppColors.Text, style = AppType.PreviewTitle,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     track.artist,
-                                    color = Orbit.TextDim, style = OrbitType.PreviewMeta,
+                                    color = AppColors.TextDim, style = AppType.PreviewMeta,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(formatDuration(track.durationSecs), color = Orbit.TextDim, style = OrbitType.Status)
+                            Text(formatDuration(track.durationSecs), color = AppColors.TextDim, style = AppType.Status)
                         }
                     }
                     if (count > PreviewRows) {
-                        Text(hud("+ ${count - PreviewRows} MORE"), color = Orbit.TextMute, style = OrbitType.Status)
+                        Text("+ ${count - PreviewRows} more", color = AppColors.TextMute, style = AppType.Body)
                     }
                 }
             }

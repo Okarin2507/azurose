@@ -40,7 +40,7 @@ fun rememberPowerSaveMode(): Boolean {
 }
 
 /**
- * Battery saver state, provided once by `OrbitApp` so a single broadcast receiver serves the
+ * Battery saver state, provided once by `RustygradeShell` so a single broadcast receiver serves the
  * mini-bar and the player backdrop. Defaults to `false` outside the app shell.
  */
 val LocalPowerSaveMode = compositionLocalOf { false }

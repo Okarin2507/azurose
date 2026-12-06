@@ -12,8 +12,6 @@ import dev.okarin.rustygrade.storage.PlaylistFiles
 import dev.okarin.rustygrade.storage.PlaylistImportKind
 import dev.okarin.rustygrade.storage.RemotePlaylistImport
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
-import dev.okarin.rustygrade.ui.theme.Labels
-import dev.okarin.rustygrade.ui.theme.Notice
 import java.io.OutputStream
 import java.io.PushbackInputStream
 import java.nio.charset.StandardCharsets
@@ -41,8 +39,8 @@ import uniffi.rustygrade_ffi.SmartPlaylistInfo
 sealed interface PlaylistIoUi {
     data object Idle : PlaylistIoUi
     data class Busy(val message: String) : PlaylistIoUi
-    data class Done(val message: Notice) : PlaylistIoUi
-    data class Failed(val message: Notice) : PlaylistIoUi
+    data class Done(val message: String) : PlaylistIoUi
+    data class Failed(val message: String) : PlaylistIoUi
 }
 
 /** State of the "import from Spotify / YouTube Music URL" flow. */
@@ -269,14 +267,12 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
         val ready = _remoteImport.value as? RemoteImportUi.Ready ?: return
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
-            _ioUi.value = PlaylistIoUi.Failed(Notice.hud("PLAYLIST NAME CANNOT BE EMPTY"))
+            _ioUi.value = PlaylistIoUi.Failed("Playlist name cannot be empty")
             return
         }
         val matchedIds = ready.report.matched.map { it.localTrackId }.distinct()
         if (matchedIds.isEmpty()) {
-            _ioUi.value = PlaylistIoUi.Failed(
-                Notice.hud("NO TRACKS FROM THIS PLAYLIST MATCH YOUR LIBRARY"),
-            )
+            _ioUi.value = PlaylistIoUi.Failed("No tracks from this playlist match your library")
             return
         }
         val matched = ready.report.matched.size
@@ -285,11 +281,11 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
             onMain = {
                 _remoteImport.value = RemoteImportUi.Idle
                 _ioUi.value = PlaylistIoUi.Done(
-                    Notice.hud("IMPORTED \"$trimmed\" // $matched MATCHED, $unmatched UNMATCHED"),
+                    "Imported \"$trimmed\" · $matched matched, $unmatched unmatched",
                 )
             },
             onFailure = {
-                _ioUi.value = PlaylistIoUi.Failed(Notice.hud("COULD NOT CREATE THE PLAYLIST"))
+                _ioUi.value = PlaylistIoUi.Failed("Could not create the playlist")
             },
         ) {
             engine.createPlaylistWithTracks(trimmed, matchedIds)
@@ -310,7 +306,7 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun importPlaylistFile(uri: Uri) {
         if (importJob?.isActive == true) return
-        _ioUi.value = PlaylistIoUi.Busy("IMPORTING PLAYLIST…")
+        _ioUi.value = PlaylistIoUi.Busy("Importing playlist…")
         importJob = viewModelScope.launch {
             val app = getApplication<Application>()
             try {
@@ -341,16 +337,9 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                                     engine.importM3uPlaylist(content, displayName, null).also { refresh() }
                                 }
                                 val matched = r.matchedExact + r.matchedRemapped + r.matchedMetadata
-                                Notice { m ->
-                                    val sep = if (m) " · " else " // "
-                                    Labels.hud("IMPORTED", m) + " \"${r.playlistName}\"$sep" +
-                                        Labels.hudNext(
-                                            "$matched MATCHED " +
-                                                "(${r.matchedExact} EXACT, ${r.matchedRemapped} REMAPPED, ${r.matchedMetadata} METADATA) · " +
-                                                "${r.unmatched} UNMATCHED",
-                                            m,
-                                        )
-                                }
+                                "Imported \"${r.playlistName}\" · $matched matched " +
+                                    "(${r.matchedExact} exact, ${r.matchedRemapped} remapped, ${r.matchedMetadata} metadata) · " +
+                                    "${r.unmatched} unmatched"
                             }
                             PlaylistImportKind.ZIP -> {
                                 val bundle = BackupArchive.readZip(pushback) {
@@ -363,11 +352,9 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                                 val r = order.withLock {
                                     engine.importBackup(collectionsOnly, false, null).also { refresh() }
                                 }
-                                val coversNote = if (r.coversRestored > 0u) ", ${r.coversRestored} COVERS" else ""
-                                Notice.hud(
-                                    "IMPORTED ZIP // ${r.playlistCount} PLAYLISTS · " +
-                                        "${r.tracksExact} EXACT, ${r.tracksRemapped} REMAPPED, ${r.tracksUnmatched} UNMATCHED$coversNote",
-                                )
+                                val coversNote = if (r.coversRestored > 0u) ", ${r.coversRestored} covers" else ""
+                                "Imported ZIP · ${r.playlistCount} playlists · " +
+                                    "${r.tracksExact} exact, ${r.tracksRemapped} remapped, ${r.tracksUnmatched} unmatched$coversNote"
                             }
                         }
                     }
@@ -377,7 +364,7 @@ class CollectionsViewModel(app: Application) : AndroidViewModel(app) {
                 _ioUi.value = PlaylistIoUi.Idle
                 throw e
             } catch (e: Exception) {
-                _ioUi.value = PlaylistIoUi.Failed(Notice.failure(e, "PLAYLIST IMPORT FAILED"))
+                _ioUi.value = PlaylistIoUi.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Playlist import failed")
             }
         }
     }

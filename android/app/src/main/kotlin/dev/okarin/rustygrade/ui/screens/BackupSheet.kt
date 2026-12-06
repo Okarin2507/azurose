@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,37 +26,40 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.BackupUi
 import dev.okarin.rustygrade.ui.LocalEnv
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitChip
-import dev.okarin.rustygrade.ui.components.OrbitTextField
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppChip
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppTextField
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Backup ZIP export / import, launched from the Playlists tab (Linux `de8daec` keeps backup actions
- * with collections, not in system settings). Compatible with `~/.rustygrade`.
+ * Backup ZIP export / import, launched from the Playlists tab (backup actions stay with
+ * collections, not in system settings). Compatible with `~/.rustygrade`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -93,125 +98,123 @@ private fun BackupContent() {
         }
     }
 
-    SettingsPanel("BACKUP_&_SYNC") {
+    SettingsPanel("Backup & sync") {
         Caption("Export or import playlists, stats, and settings (.zip).")
         if (library?.trackCount == 0u) {
-            Caption("Imported paths remap automatically after scanning.", color = Orbit.Gold)
+            Caption("Imported paths remap automatically after scanning.", color = AppColors.Warm)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitChip("MERGE", !replaceMode, { if (!busy) replaceMode = false })
-            OrbitChip("REPLACE", replaceMode, { if (!busy) replaceMode = true })
+            AppChip("Merge", !replaceMode, { if (!busy) replaceMode = false })
+            AppChip("Replace", replaceMode, { if (!busy) replaceMode = true })
         }
         Caption(
             if (replaceMode) "Overwrites existing data." else "Adds new items, keeps higher play counts.",
         )
-        Divider()
+        AppDivider()
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = Dimens.Touch)
+                .semantics { stateDescription = if (advancedExpanded) "Expanded" else "Collapsed" }
                 .pressable(pressedScale = 0.985f) { advancedExpanded = !advancedExpanded }
                 .padding(vertical = Space.S),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             Text(
-                hud("ADVANCED: DESKTOP MUSIC ROOT"),
+                "Advanced: desktop music root",
                 modifier = Modifier.weight(1f),
-                color = Orbit.TextDim,
-                style = OrbitType.Kicker,
+                color = AppColors.TextDim,
+                style = AppType.Body,
             )
-            Text(
-                if (advancedExpanded) "−" else "+",
-                color = Orbit.Gold,
-                style = OrbitType.ScreenTitle,
+            Icon(
+                AppIcons.ExpandMore,
+                null,
+                tint = AppColors.Primary,
+                modifier = Modifier
+                    .size(Dimens.IconS)
+                    .graphicsLayer { rotationZ = if (advancedExpanded) 180f else 0f },
             )
         }
         if (advancedExpanded) {
-            OrbitTextField(
+            AppTextField(
                 value = sourceRoot,
                 onValueChange = { sourceRoot = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "AUTO-DETECT (E.G. /HOME/USER/MUSIC)",
+                placeholder = "Auto-detect (e.g. /home/user/Music)",
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "EXPORT ZIP",
+            AppButton(
+                "Export ZIP",
                 onClick = {
                     val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                     exportLauncher.launch("rustygrade-backup-$stamp.zip")
                 },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Download,
+                icon = AppIcons.Download,
                 enabled = !busy,
             )
-            OrbitButton(
-                "IMPORT ZIP",
+            AppButton(
+                "Import ZIP",
                 onClick = {
                     importLauncher.launch(
                         arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
                     )
                 },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Upload,
+                icon = AppIcons.Upload,
                 primary = true,
                 enabled = !busy,
             )
         }
         when (val b = backupUi) {
             BackupUi.Idle -> Unit
-            BackupUi.Busy -> Caption(hud("PROCESSING BACKUP..."), color = Orbit.Gold)
-            is BackupUi.Done -> Caption(b.message.text, color = Orbit.Teal)
-            is BackupUi.Failed -> Caption(b.message.text, color = Orbit.Danger)
+            BackupUi.Busy -> Caption("Processing backup…", color = AppColors.Primary)
+            is BackupUi.Done -> Caption(b.message, color = AppColors.Positive)
+            is BackupUi.Failed -> Caption(b.message, color = AppColors.Error)
         }
     }
 
     pendingReplace?.let { pending ->
         val p = pending.preview
-        val material = Orbit.IsMaterial
-        val title = hud(if (p.isSinglePlaylistExport) "SINGLE PLAYLIST ARCHIVE" else "WARNING")
+        val title = if (p.isSinglePlaylistExport) "Single playlist archive" else "Warning"
         val message = if (p.isSinglePlaylistExport) {
-            val plName = p.singlePlaylistName ?: if (material) "Playlist" else "PLAYLIST"
-            if (material) {
-                "This archive only exports one playlist (\"$plName\", 0 favorites, 0 smart playlists).\n\n" +
-                    "Replacing will wipe all existing playlists, favorites and custom smart playlists."
-            } else {
-                "THIS ARCHIVE ONLY EXPORTS ONE PLAYLIST (\"$plName\", 0 FAVORITES, 0 SMART PLAYLISTS).\n\n" +
-                    "REPLACING WILL WIPE ALL EXISTING PLAYLISTS, FAVORITES AND CUSTOM SMART PLAYLISTS."
-            }
+            val plName = p.singlePlaylistName ?: "Playlist"
+            "This archive only exports one playlist (\"$plName\", 0 favorites, 0 smart playlists).\n\n" +
+                "Replacing will wipe all existing playlists, favorites and custom smart playlists."
         } else {
             val sections = buildList {
-                if (p.hasCollections) add("${p.playlistCount} PLAYLISTS · ${p.likedCount} LIKED · ${p.smartPlaylistCount} SMART")
-                if (p.hasStats) add("PLAY STATS")
-                if (p.hasSettings) add("SETTINGS")
-                if (p.coverCount > 0u) add("${p.coverCount} COVERS")
+                if (p.hasCollections) add("${p.playlistCount} playlists · ${p.likedCount} liked · ${p.smartPlaylistCount} smart")
+                if (p.hasStats) add("Play stats")
+                if (p.hasSettings) add("Settings")
+                if (p.coverCount > 0u) add("${p.coverCount} covers")
             }.joinToString(" · ")
-            hud("REPLACE CURRENT DATA WITH ARCHIVE ($sections)? THIS CANNOT BE UNDONE.")
+            "Replace current data with archive ($sections)? This cannot be undone."
         }
         AlertDialog(
             onDismissRequest = { env.library.dismissPendingReplace() },
-            shape = Orbit.Shapes.dialog,
-            containerColor = Orbit.Raised,
+            shape = AppRadii.dialog,
+            containerColor = AppColors.Raised,
             title = {
-                Text(title, color = Orbit.Danger, style = OrbitType.ScreenTitle)
+                Text(title, color = AppColors.Error, style = AppType.ScreenTitle)
             },
-            text = { Text(message, color = Orbit.Text, style = OrbitType.Body) },
+            text = { Text(message, color = AppColors.Text, style = AppType.Body) },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                     if (p.isSinglePlaylistExport) {
                         TextButton(onClick = { env.library.confirmPendingImport(replace = false, sourceRoot = sourceRoot) }) {
-                            Text(hud("MERGE INSTEAD"), color = Orbit.Teal, style = OrbitType.Button)
+                            Text("Merge instead", color = AppColors.Positive, style = AppType.Button)
                         }
                     }
                     TextButton(onClick = { env.library.confirmPendingImport(replace = true, sourceRoot = sourceRoot) }) {
-                        Text(hud(if (p.isSinglePlaylistExport) "REPLACE ALL" else "REPLACE"), color = Orbit.Danger, style = OrbitType.Button)
+                        Text(if (p.isSinglePlaylistExport) "Replace all" else "Replace", color = AppColors.Error, style = AppType.Button)
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { env.library.dismissPendingReplace() }) {
-                    Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button)
+                    Text("Cancel", color = AppColors.TextDim, style = AppType.Button)
                 }
             },
         )

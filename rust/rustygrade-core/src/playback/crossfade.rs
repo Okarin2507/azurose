@@ -6,7 +6,7 @@ use crate::Track;
 pub struct CrossfadeMath;
 
 impl CrossfadeMath {
-    /// C# `CrossfadeApplies` for two different queue slots.
+    /// Whether the change between two different queue slots fades.
     pub fn should_crossfade(
         crossfade_seconds: i32,
         repeat: RepeatMode,

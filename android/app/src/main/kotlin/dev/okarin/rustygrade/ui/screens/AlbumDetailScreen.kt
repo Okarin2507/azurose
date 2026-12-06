@@ -24,23 +24,19 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.OrbitType
-import dev.okarin.rustygrade.ui.theme.Space
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.components.ActionRow
+import dev.okarin.rustygrade.ui.components.AppDivider
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
 import dev.okarin.rustygrade.ui.components.Cover
 import dev.okarin.rustygrade.ui.components.CoverPickerSheet
-import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.LocalLikedIds
@@ -52,11 +48,16 @@ import dev.okarin.rustygrade.ui.components.TrackActionSheet
 import dev.okarin.rustygrade.ui.components.TrackRow
 import dev.okarin.rustygrade.ui.components.formatDuration
 import dev.okarin.rustygrade.ui.components.pluralCount
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.nav.TagTarget
-import dev.okarin.rustygrade.ui.theme.Orbit
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
+import dev.okarin.rustygrade.ui.theme.Dimens
+import dev.okarin.rustygrade.ui.theme.Space
+import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.AlbumDetail
 import uniffi.rustygrade_ffi.TrackInfo
 
@@ -93,8 +94,8 @@ fun AlbumDetailScreen(key: String) {
     val detail = load?.value
     if (detail == null) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("ALBUM", onBack = { env.nav.pop() })
-            if (load != null) EmptyMessage("ALBUM NOT FOUND")
+            ScreenHeader("Album", onBack = { env.nav.pop() })
+            if (load != null) EmptyMessage("Album not found")
         }
         return
     }
@@ -122,7 +123,7 @@ fun AlbumDetailScreen(key: String) {
     }
     val meta = buildList {
         if (album.year > 0) add(album.year.toString())
-        add(pluralCount(album.trackCount, "TRACK", "TRACKS"))
+        add(pluralCount(album.trackCount, "track", "tracks"))
         add(formatDuration(album.durationSecs))
     }.joinToString(" · ")
     // Old libraries may still carry a single unsplit credit: keep it as the subtitle link.
@@ -142,17 +143,17 @@ fun AlbumDetailScreen(key: String) {
                 heroGlow = heroGlow,
                 tintFromDetail = true,
                 header = {
-                    ScreenHeader("ALBUM", onBack = { env.nav.pop() }) {
+                    ScreenHeader("Album", onBack = { env.nav.pop() }) {
                         if (trackIds.isNotEmpty()) {
                             IconTap(
-                                if (allLiked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                                if (allLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
                                 if (allLiked) "Unlike album" else "Like album",
-                                if (allLiked) Orbit.Danger else Orbit.Text,
+                                if (allLiked) AppColors.Error else AppColors.Text,
                             ) {
                                 env.collections.setTracksLiked(trackIds, !allLiked)
                             }
                         }
-                        IconTap(OrbitIcons.More, "Album actions", Orbit.Text, iconSize = Dimens.IconM) {
+                        IconTap(AppIcons.MoreVert, "Album actions", AppColors.Text, iconSize = Dimens.IconM) {
                             pickingPlaylist = false
                             albumMenu = true
                         }
@@ -168,7 +169,7 @@ fun AlbumDetailScreen(key: String) {
             )
         }
         if (tracks.isEmpty()) {
-            item(key = "empty", contentType = "empty") { EmptyMessage("NO TRACKS") }
+            item(key = "empty", contentType = "empty") { EmptyMessage("No tracks") }
         }
         items(
             rows,
@@ -186,7 +187,7 @@ fun AlbumDetailScreen(key: String) {
             },
         ) { row ->
             when (row) {
-                is AlbumListRow.Disc -> SectionTitle("DISC ${row.number}", Modifier.padding(start = Space.L, end = Space.L, top = 18.dp, bottom = Space.Compact))
+                is AlbumListRow.Disc -> SectionTitle("Disc ${row.number}", Modifier.padding(start = Space.L, end = Space.L, top = 18.dp, bottom = Space.Compact))
                 is AlbumListRow.Track -> TrackRow(
                     row.track,
                     onClick = { env.playback.playAlbum(key, row.index) },
@@ -202,10 +203,10 @@ fun AlbumDetailScreen(key: String) {
     if (albumMenu) {
         ModalBottomSheet(
             onDismissRequest = { albumMenu = false },
-            shape = Orbit.Shapes.sheet,
-            containerColor = Orbit.PanelDeep,
-            contentColor = Orbit.Text,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+            shape = AppRadii.sheet,
+            containerColor = AppColors.SurfaceDeep,
+            contentColor = AppColors.Text,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
         ) {
             Column(Modifier.navigationBarsPadding().padding(bottom = Space.M)) {
                 Row(
@@ -215,45 +216,45 @@ fun AlbumDetailScreen(key: String) {
                 ) {
                     Cover(coverPath, size = Dimens.SheetCover)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                        Text(album.name, color = Orbit.Text, style = OrbitType.SheetTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(album.artist, color = Orbit.TextDim, style = OrbitType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(album.name, color = AppColors.Text, style = AppType.SheetTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(album.artist, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Divider()
+                AppDivider()
                 if (pickingPlaylist) {
                     PlaylistPicker(trackIds = trackIds) { name ->
-                        say("ADDED ALBUM TO $name")
+                        say("Added album to $name")
                         albumMenu = false
                     }
                 } else {
                     val actions = listOf(
-                        SheetAction("PLAY NEXT", OrbitIcons.Playnext, enabled = trackIds.isNotEmpty()) {
+                        SheetAction("Play next", AppIcons.PlaylistPlay, enabled = trackIds.isNotEmpty()) {
                             env.playback.playNext(trackIds)
-                            say("PLAYS NEXT")
+                            say("Plays next")
                             albumMenu = false
                         },
-                        SheetAction("ADD TO QUEUE", OrbitIcons.Listmusic, enabled = trackIds.isNotEmpty()) {
+                        SheetAction("Add to queue", AppIcons.QueueMusic, enabled = trackIds.isNotEmpty()) {
                             env.playback.enqueue(trackIds)
-                            say("ADDED TO QUEUE")
+                            say("Added to queue")
                             albumMenu = false
                         },
-                        SheetAction("ADD TO PLAYLIST", OrbitIcons.Plus, enabled = trackIds.isNotEmpty()) {
+                        SheetAction("Add to playlist", AppIcons.Add, enabled = trackIds.isNotEmpty()) {
                             pickingPlaylist = true
                         },
-                        SheetAction("EDIT ALBUM TAGS", OrbitIcons.Pencil) {
+                        SheetAction("Edit album tags", AppIcons.Edit) {
                             albumMenu = false
                             env.nav.push(Route.TagEditor(TagTarget.Album(key)))
                         },
-                        SheetAction("FETCH COVER ONLINE", OrbitIcons.Download) {
+                        SheetAction("Fetch cover online", AppIcons.Download) {
                             albumMenu = false
                             showCoverPicker = true
                         },
-                        SheetAction("SCAN REPLAYGAIN", OrbitIcons.Sliders, enabled = trackIds.isNotEmpty()) {
+                        SheetAction("Scan ReplayGain", AppIcons.Tune, enabled = trackIds.isNotEmpty()) {
                             albumMenu = false
-                            say("SCANNING REPLAYGAIN…")
+                            say("Scanning ReplayGain…")
                             env.library.scanAlbumReplayGain(key) { msg -> say(msg) }
                         },
-                        SheetAction("REMOVE FROM LIBRARY", OrbitIcons.Trash, danger = true) {
+                        SheetAction("Remove from library", AppIcons.Delete, danger = true) {
                             albumMenu = false
                             confirmDelete = true
                         },
@@ -284,9 +285,9 @@ fun AlbumDetailScreen(key: String) {
                     }
                     if (ok) {
                         env.library.reload()
-                        say("COVER APPLIED")
+                        say("Cover applied")
                     } else {
-                        say("COULD NOT APPLY COVER")
+                        say("Could not apply cover")
                     }
                 }
             },
@@ -295,12 +296,8 @@ fun AlbumDetailScreen(key: String) {
 
     if (confirmDelete) {
         ConfirmDialog(
-            message = if (Orbit.IsMaterial) {
-                "Remove \"${album.name}\" from the library? The music files are not deleted."
-            } else {
-                "REMOVE \"${album.name}\" FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."
-            },
-            confirmLabel = "DELETE",
+            message = "Remove \"${album.name}\" from the library? The music files are not deleted.",
+            confirmLabel = "Delete",
             onConfirm = {
                 confirmDelete = false
                 env.library.deleteAlbums(listOf(key)) { removed ->

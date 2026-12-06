@@ -116,7 +116,7 @@ class TagEditorViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = (e.message ?: "COULD NOT READ THE IMAGE").uppercase()
+                error = e.message?.takeIf { it.isNotBlank() } ?: "Could not read the image"
             } finally {
                 pickingCover = false
             }
@@ -152,7 +152,7 @@ class TagEditorViewModel(app: Application) : AndroidViewModel(app) {
         failures = emptyList()
         val edit = ready.form.toEdit(target is TagTarget.Album, coverFile?.absolutePath, removeCover)
         if (!edit.hasChanges()) {
-            error = "NOTHING CHANGED"
+            error = "Nothing changed"
             return
         }
         saving = true
@@ -180,7 +180,7 @@ class TagEditorViewModel(app: Application) : AndroidViewModel(app) {
                 saving = false
                 pendingEdit = null
                 pendingWriteRequest = null
-                error = (e.message ?: "SAVE FAILED").uppercase()
+                error = e.message?.takeIf { it.isNotBlank() } ?: "Save failed"
             }
         }
     }
@@ -193,14 +193,14 @@ class TagEditorViewModel(app: Application) : AndroidViewModel(app) {
         saving = false
         pendingEdit = null
         pendingWriteRequest = null
-        error = "WRITE ACCESS DENIED. NOTHING WAS CHANGED"
+        error = "Write access denied. Nothing was changed."
     }
 
     fun onSessionResetAfterGrant() {
         saving = false
         pendingEdit = null
         pendingWriteRequest = null
-        error = "SESSION RESET BY SYSTEM — TAP SAVE AGAIN (ACCESS GRANTED)"
+        error = "Session reset by system — tap Save again (access granted)."
     }
 
     fun launchWrite(tracks: List<TrackInfo>, edit: TagEditInfo, playback: PlaybackClient) {
@@ -226,7 +226,7 @@ class TagEditorViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = (e.message ?: "WRITE FAILED").uppercase()
+                error = e.message?.takeIf { it.isNotBlank() } ?: "Write failed"
             } finally {
                 pendingEdit = null
                 pendingWriteRequest = null

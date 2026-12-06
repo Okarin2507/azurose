@@ -246,7 +246,7 @@ object OnlineLyricsLookup {
                 sourceBonus = 4,
             )
             out += LyricCandidate(
-                source = "NETEASE",
+                source = "NetEase",
                 title = song.title,
                 artist = song.artist,
                 album = song.album,
@@ -353,7 +353,7 @@ object OnlineLyricsLookup {
                 sourceBonus = 2,
             )
             out += LyricCandidate(
-                source = "KUGOU",
+                source = "KuGou",
                 title = sTitle,
                 artist = sArtist,
                 album = sAlbum,
@@ -393,7 +393,7 @@ object OnlineLyricsLookup {
         )
         return listOf(
             LyricCandidate(
-                source = "OVH",
+                source = "Lyrics.ovh",
                 title = title,
                 artist = artist,
                 album = null,

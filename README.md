@@ -17,9 +17,9 @@
 
 ## Key Features
 
-- **Orbit Terminal UI/UX (`Kotlin + Jetpack Compose`):**
-  - High-contrast OLED dark palette (`#08080A`) with WCAG-checked text tiers (`Text`, `TextDim`, `TextMute`), clean sans-serif metadata typography, and crisp monospace HUD controls.
-  - Dynamic cover-extracted accent colors & ambient glow (`AnimatedVisibility` liquid-reveal player, responsive portrait & landscape Now Playing layouts, corner-bracketed artwork frames, custom geometric `OrbitSlider` & segmented `SeekBar`).
+- **Material 3 UI/UX (`Kotlin + Jetpack Compose`):**
+  - Material 3 Light, Dark, and System color schemes with HCT tonal palettes generated dynamically from the playing track's cover art, plus an `OverArtwork` dark media scheme for the full-screen player.
+  - Responsive portrait & landscape Now Playing layouts, liquid-reveal player overlay, Material Symbols Rounded icons, rounded `AppSlider` controls, and a continuous `SeekBar`.
 - **Audiophile Audio Engine (`AndroidX Media3` / `ExoPlayer`):**
   - Gapless playback for sequential album tracks plus configurable crossfade (`0–12 s`).
   - `ReplayGainAudioProcessor` (`Off`, `Track`, `Album`) with built-in EBU R128 / ITU-R BS.1770-4 loudness scanner and a double-precision Parametric EQ (`ParametricEqAudioProcessor`) with Peaking/Shelf/Pass filters, auto-preamp, user profiles, and AutoEQ / Equalizer APO import & export.
@@ -30,6 +30,7 @@
 - **Online Metadata & Artwork Fetchers:**
   - Multi-provider lyrics lookup (**LRCLIB**, **NetEase**, **KuGou**, **Lyrics.ovh**) with per-track picker, persistent cache, and batch missing-lyrics fetch.
   - Multi-provider cover art lookup (**iTunes**, **Deezer**, **MusicBrainz / Cover Art Archive**) in the tag editor, album menu, and batch missing-covers fetch.
+  - Multi-source artist portraits (**NetEase**, **TheAudioDB**, **fanart.tv**, **Discogs**, **Deezer**) with custom user picture picking and reset.
 - **High-Speed Rust Library Core (`rust/rustygrade-core` via `UniFFI`):**
   - MediaStore and writable Storage Access Framework (`SAF`) folder scanning with thumbnail/full cover caching (`arm64-v8a` & `x86_64`).
   - Album grid & artist views with sortable collections, multi-disc album tracklists, instant search across albums/artists/tracks, play count/history tracking, and multi-select album removal.
@@ -53,9 +54,9 @@
 >
 > **Upgrading from an older build:** because the `applicationId` changed from `dev.okarin.retrograde` to
 > `dev.okarin.rustygrade`, Android treats Rustygrade as a new app and will **not** upgrade over an old install in
-> place. To keep your data, export a **Backup ZIP** from the old install (Settings → `BACKUP_&_SYNC`), install the new
-> app, and import that ZIP there: it transfers playlists, favorites, smart playlists, custom covers, play stats
-> and settings. Uninstall the old app afterwards.
+> place. To keep your data, export a **Backup ZIP** from the old install (Settings → Backup & Sync in the old build),
+> install the new app, and import that ZIP in Rustygrade (Playlists → Backup): it transfers playlists, favorites,
+> smart playlists, custom covers, play stats and settings. Uninstall the old app afterwards.
 
 ## Project Structure
 

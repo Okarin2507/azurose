@@ -56,7 +56,7 @@ fn scan_then_browse_snapshots() {
     assert!(std::path::Path::new(alpha_thumb).exists());
     assert!(CoverPaths::is_content_cover_file(std::path::Path::new(alpha_thumb)));
     assert!(snap.albums[1].thumb_path.is_none());
-    assert_eq!(snap.albums[0].quality_label.as_deref(), Some("FLAC / 16BIT / 44.1KHZ"));
+    assert_eq!(snap.albums[0].quality_label.as_deref(), Some("FLAC · 16-bit · 44.1 kHz"));
     // Unknown sort keys fall back to the default instead of failing.
     assert_eq!(engine.load_library_snapshot("bogus".into()).unwrap().sort, "added_desc");
 

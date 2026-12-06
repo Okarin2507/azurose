@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,22 +44,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.LocalPowerSaveMode
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 import kotlin.math.abs
 
 /**
- * Persistent mini player above the bottom navigation: cover, title/artist, quick skip next,
- * hex play/pause and a thin progress line along the top edge (the desktop transport line: the
- * Lonetrail spectrum over a soft rule). Tap or swipe up expands; swipe left/right skips tracks.
+ * Persistent mini player above the bottom navigation: cover, title/artist, quick like, skip next,
+ * circular play/pause button, and a thin progress line along the top edge. Tap or swipe up expands;
+ * swipe left/right skips tracks.
  */
 @Composable
 fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
@@ -82,27 +82,25 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
     val upThreshold = with(density) { 48.dp.toPx() }
     val maxNudgePx = with(density) { 28.dp.toPx() }
     val expand = rememberUpdatedState(onExpand)
-    // Window position of the hex button's centre: the full-screen player's blot grows from here.
-    val hexCenter = remember { mutableStateOf<Offset?>(null) }
+    // Window position of the play button's centre: the full-screen player's blot grows from here.
+    val playButtonCenter = remember { mutableStateOf<Offset?>(null) }
     var dragNudgeX by remember { mutableFloatStateOf(0f) }
     val animatedNudgeX by animateFloatAsState(
         targetValue = if (powerSave || !motion) 0f else dragNudgeX,
-        animationSpec = orbitTween(Motion.PressMs, motion),
+        animationSpec = motionTween(Motion.PressMs, motion),
         label = "minibar-nudge",
     )
     val track = state?.current ?: return
     val likedState = LocalLikedIds.current
     val liked by remember(track.id, likedState) { derivedStateOf { track.id in likedState.value } }
     val canNext = state?.canNext == true
-    val lineSoft = Orbit.LineSoft
-    val isMaterial = Orbit.IsMaterial
+    val lineSoft = AppColors.LineSoft
     val progressAccent = LocalAccent.current
-    val spectrum = spectrumBrush()
 
     Box(
         modifier
             .fillMaxWidth()
-            .background(Orbit.Panel)
+            .background(AppColors.Surface)
             .drawBehind {
                 val rule = Size(size.width, Dimens.Rule.toPx())
                 drawRect(lineSoft, Offset.Zero, rule)
@@ -110,19 +108,14 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 val d = durationMs.value
                 val f = if (d > 0) (positionMs.value.toFloat() / d).coerceIn(0f, 1f) else 0f
                 if (f > 0f) {
-                    if (isMaterial) {
-                        drawRect(progressAccent, Offset.Zero, Size(size.width * f, rule.height))
-                    } else {
-                        // The full-width spectrum, revealed up to the elapsed fraction.
-                        clipRect(right = size.width * f) { drawRect(spectrum, Offset.Zero, rule) }
-                    }
+                    drawRect(progressAccent, Offset.Zero, Size(size.width * f, rule.height))
                 }
             }
             .semantics {
                 // Swipe gestures have no TalkBack equivalent: expose them as actions.
                 customActions = listOf(
                     CustomAccessibilityAction("Expand player") {
-                        env.nav.playerOrigin = hexCenter.value
+                        env.nav.playerOrigin = playButtonCenter.value
                         expand.value()
                         true
                     },
@@ -149,7 +142,7 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                             abs(totalX) >= abs(totalY) && totalX <= -threshold -> env.playback.next()
                             abs(totalX) >= abs(totalY) && totalX >= threshold -> env.playback.previous()
                             totalY < -upThreshold && abs(totalY) > abs(totalX) -> {
-                                env.nav.playerOrigin = hexCenter.value
+                                env.nav.playerOrigin = playButtonCenter.value
                                 expand.value()
                             }
                         }
@@ -170,7 +163,7 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             .pressable(pressedScale = 0.99f) {
-                env.nav.playerOrigin = hexCenter.value
+                env.nav.playerOrigin = playButtonCenter.value
                 expand.value()
             },
     ) {
@@ -188,8 +181,8 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 Text(
                     track.title,
                     modifier = Modifier.fillMaxWidth().marqueeWhile(marqueeActive),
-                    color = Orbit.Text,
-                    style = OrbitType.RowTitle,
+                    color = AppColors.Text,
+                    style = AppType.RowTitle,
                     maxLines = 1,
                     softWrap = false,
                     overflow = if (marqueeActive) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -197,39 +190,39 @@ fun MiniBar(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 Text(
                     track.artist,
                     modifier = Modifier.fillMaxWidth().marqueeWhile(marqueeActive),
-                    color = Orbit.TextDim,
-                    style = OrbitType.RowMeta,
+                    color = AppColors.TextDim,
+                    style = AppType.RowMeta,
                     maxLines = 1,
                     softWrap = false,
                     overflow = if (marqueeActive) TextOverflow.Clip else TextOverflow.Ellipsis,
                 )
             }
             Box(
-                Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) {
+                Modifier.size(Dimens.Touch).clip(AppRadii.icon).clickable(role = Role.Button) {
                     env.collections.setLiked(track.id, !liked)
                 },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (liked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                    if (liked) AppIcons.Favorite else AppIcons.FavoriteBorder,
                     if (liked) "Unlike" else "Like",
-                    tint = if (liked) Orbit.Danger else Orbit.TextDim,
+                    tint = if (liked) AppColors.Error else AppColors.TextDim,
                     modifier = Modifier.size(Dimens.IconMd),
                 )
             }
             Box(
-                Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
+                Modifier.size(Dimens.Touch).clip(AppRadii.icon).clickable(enabled = canNext, role = Role.Button) { env.playback.next() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(OrbitIcons.Skipforward, "Next track", tint = if (canNext) Orbit.Text else Orbit.TextMute, modifier = Modifier.size(Dimens.IconMd))
+                Icon(AppIcons.SkipNext, "Next track", tint = if (canNext) AppColors.Text else AppColors.TextMute, modifier = Modifier.size(Dimens.IconMd))
             }
             Box(
                 Modifier.height(48.dp).onGloballyPositioned { coords ->
-                    hexCenter.value = coords.positionInWindow() + Offset(coords.size.width / 2f, coords.size.height / 2f)
+                    playButtonCenter.value = coords.positionInWindow() + Offset(coords.size.width / 2f, coords.size.height / 2f)
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                HexButton(playing = isPlaying, onClick = { env.playback.togglePlay() }, size = Dimens.Touch, accent = LocalAccent.current)
+                PlayPauseButton(playing = isPlaying, onClick = { env.playback.togglePlay() }, size = Dimens.Touch)
             }
         }
     }

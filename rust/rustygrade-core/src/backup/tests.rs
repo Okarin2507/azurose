@@ -268,7 +268,7 @@ fn merge_is_idempotent_and_preserves_android_settings() {
 }
 
 #[test]
-fn merge_carries_ui_theme_and_color_scheme_and_normalises_unknown_values() {
+fn merge_carries_color_scheme_and_normalises_unknown_values() {
     let _env = TestEnv::new("backup-theme");
     let import = |json: &str| {
         let bundle = BackupBundle {
@@ -281,11 +281,16 @@ fn merge_carries_ui_theme_and_color_scheme_and_normalises_unknown_values() {
         AppSettings::load()
     };
 
-    let s = import(r#"{"UiTheme":"material","ColorScheme":"light"}"#);
-    assert_eq!((s.ui_theme.as_str(), s.color_scheme.as_str()), ("material", "light"));
+    let s = import(r#"{"UiTheme":"legacy-dark","ColorScheme":"light"}"#);
+    assert_eq!(s.color_scheme.as_str(), "light");
+    assert_eq!(
+        s.extra.get("UiTheme"),
+        Some(&Value::String("legacy-dark".to_owned())),
+        "legacy theme key rides harmlessly in extra",
+    );
 
-    let s = import(r#"{"UiTheme":"neon","ColorScheme":"sepia"}"#);
-    assert_eq!((s.ui_theme.as_str(), s.color_scheme.as_str()), ("lonetrail", "system"));
+    let s = import(r#"{"ColorScheme":"sepia"}"#);
+    assert_eq!(s.color_scheme.as_str(), "system");
 }
 
 #[test]

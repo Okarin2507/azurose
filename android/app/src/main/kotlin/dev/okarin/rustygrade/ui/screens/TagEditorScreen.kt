@@ -8,9 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,23 +37,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import dev.okarin.rustygrade.TagEditorViewModel
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppMultilineTextField
 import dev.okarin.rustygrade.ui.components.Cover
 import dev.okarin.rustygrade.ui.components.CoverPickerSheet
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.LocalNowPlayingId
 import dev.okarin.rustygrade.ui.components.LyricPickerSheet
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitMultilineTextField
 import dev.okarin.rustygrade.ui.components.ScreenHeader
 import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.pluralCount
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.nav.TagTarget
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 
 /**
  * Edit the tags (and cover) of one track or of every track of an album. Only fields the user
@@ -97,11 +95,11 @@ fun TagEditorScreen(target: TagTarget, vm: TagEditorViewModel = viewModel()) {
 
     when (val state = vm.loadState) {
         TagEditorViewModel.LoadState.Loading -> Column(Modifier.fillMaxSize()) {
-            ScreenHeader("EDIT TAGS", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
+            ScreenHeader("Edit tags", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
         }
         TagEditorViewModel.LoadState.Missing -> Column(Modifier.fillMaxSize()) {
-            ScreenHeader("EDIT TAGS", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
-            EmptyMessage(if (target is TagTarget.Album) "ALBUM NOT FOUND" else "TRACK NOT FOUND")
+            ScreenHeader("Edit tags", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
+            EmptyMessage(if (target is TagTarget.Album) "Album not found" else "Track not found")
         }
         is TagEditorViewModel.LoadState.Ready -> TagEditorBody(target, state.data, state.form, vm)
     }
@@ -148,7 +146,7 @@ private fun TagEditorBody(
     var showLyricPicker by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("EDIT TAGS", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
+        ScreenHeader("Edit tags", onBack = { if (!vm.saving) { vm.clearSession(); env.nav.pop() } })
         Column(
             Modifier
                 .weight(1f)
@@ -159,14 +157,14 @@ private fun TagEditorBody(
             verticalArrangement = Arrangement.spacedBy(Dimens.RowGap),
         ) {
             Caption(
-                if (albumMode) hud("${pluralCount(tracks.size, "TRACK", "TRACKS")} · Changed fields apply to all tracks.") else tracks[0].title,
-                color = Orbit.TextDim,
+                if (albumMode) "${pluralCount(tracks.size, "track", "tracks")} · Changed fields apply to all tracks." else tracks[0].title,
+                color = AppColors.TextDim,
             )
 
             // Cover.
             Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.Top) {
                 val preview = vm.coverFile
-                val coverShape = Orbit.Shapes.cover
+                val coverShape = AppRadii.cover
                 when {
                     vm.removeCover -> Cover(null, size = 112.dp)
                     preview != null -> AsyncImage(
@@ -174,50 +172,49 @@ private fun TagEditorBody(
                         Modifier
                             .size(112.dp)
                             .clip(coverShape)
-                            .background(Orbit.Card, coverShape)
-                            .then(if (Orbit.IsMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape)),
+                            .background(AppColors.Card, coverShape),
                         contentScale = ContentScale.Crop,
                     )
                     else -> Cover(data.coverPath, size = 112.dp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    OrbitButton(
-                        "CHANGE COVER",
+                    AppButton(
+                        "Change cover",
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         modifier = Modifier.fillMaxWidth(),
-                        icon = OrbitIcons.Image,
+                        icon = AppIcons.Image,
                         enabled = !vm.saving && !vm.pickingCover,
                     )
-                    OrbitButton(
-                        "FETCH COVER",
+                    AppButton(
+                        "Fetch cover",
                         onClick = { showCoverPicker = true },
                         modifier = Modifier.fillMaxWidth(),
-                        icon = OrbitIcons.Download,
+                        icon = AppIcons.Download,
                         enabled = !vm.saving && !vm.pickingCover,
                     )
-                    OrbitButton(
-                        "REMOVE COVER",
+                    AppButton(
+                        "Remove cover",
                         onClick = { vm.markRemoveCover() },
                         modifier = Modifier.fillMaxWidth(),
                         danger = true,
                         enabled = !vm.saving && !vm.pickingCover && !vm.removeCover && (data.coverPath != null || vm.coverFile != null),
                     )
                     when {
-                        vm.removeCover -> Caption("Cover will be removed.", color = Orbit.Gold)
-                        vm.coverFile != null -> Caption("New cover selected.", color = Orbit.Gold)
+                        vm.removeCover -> Caption("Cover will be removed.", color = AppColors.Warm)
+                        vm.coverFile != null -> Caption("New cover selected.", color = AppColors.Warm)
                     }
                     Caption("Cover changes apply to every track being edited.")
                 }
             }
 
-            if (!albumMode) TagFieldRow("TITLE", form.title)
-            TagFieldRow("ARTIST", form.artist)
-            TagFieldRow("ALBUM", form.albumName)
-            TagFieldRow("ALBUM ARTIST", form.albumArtist)
+            if (!albumMode) TagFieldRow("Title", form.title)
+            TagFieldRow("Artist", form.artist)
+            TagFieldRow("Album", form.albumName)
+            TagFieldRow("Album artist", form.albumArtist)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                TagFieldRow("YEAR", form.year, Modifier.weight(1f), numeric = true)
-                if (!albumMode) TagFieldRow("TRACK #", form.track, Modifier.weight(1f), numeric = true)
-                TagFieldRow("DISC #", form.disc, Modifier.weight(1f), numeric = true)
+                TagFieldRow("Year", form.year, Modifier.weight(1f), numeric = true)
+                if (!albumMode) TagFieldRow("Track #", form.track, Modifier.weight(1f), numeric = true)
+                TagFieldRow("Disc #", form.disc, Modifier.weight(1f), numeric = true)
             }
 
             if (!albumMode) {
@@ -227,15 +224,15 @@ private fun TagEditorBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        SectionTitle("LYRICS")
-                        OrbitButton(
-                            "FETCH LYRICS",
+                        SectionTitle("Lyrics")
+                        AppButton(
+                            "Fetch lyrics",
                             onClick = { showLyricPicker = true },
-                            icon = OrbitIcons.Download,
+                            icon = AppIcons.Download,
                             enabled = !vm.saving,
                         )
                     }
-                    OrbitMultilineTextField(
+                    AppMultilineTextField(
                         value = form.lyrics.text,
                         onValueChange = { form.lyrics.text = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -247,18 +244,18 @@ private fun TagEditorBody(
             if (touchesPlaying) Caption("Playback pauses while tags are written.")
 
             // Status.
-            if (vm.saving) Caption(hud("SAVING ${vm.progress}/${tracks.size}"), color = Orbit.Gold)
-            vm.error?.let { Caption(it, color = Orbit.Danger) }
+            if (vm.saving) Caption("Saving ${vm.progress}/${tracks.size}", color = AppColors.Warm)
+            vm.error?.let { Caption(it, color = AppColors.Error) }
             vm.updated?.let { n ->
-                if (n > 0) Caption(hud("${pluralCount(n, "TRACK", "TRACKS")} UPDATED"), color = Orbit.Teal)
+                if (n > 0) Caption("${pluralCount(n, "track", "tracks")} updated", color = AppColors.Positive)
             }
             vm.failures.forEach { (track, message) ->
-                Caption("${track.title}: $message", color = Orbit.Danger)
+                Caption("${track.title}: $message", color = AppColors.Error)
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                OrbitButton(
-                    "CANCEL",
+                AppButton(
+                    "Cancel",
                     onClick = {
                         vm.clearSession()
                         env.nav.pop()
@@ -266,8 +263,8 @@ private fun TagEditorBody(
                     modifier = Modifier.weight(1f),
                     enabled = !vm.saving,
                 )
-                OrbitButton(
-                    "SAVE",
+                AppButton(
+                    "Save",
                     onClick = { vm.beginSave(env.playback) },
                     modifier = Modifier.weight(1f),
                     primary = true,

@@ -134,7 +134,6 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings, replace: b
     dst.scan_on_startup = src.scan_on_startup;
     dst.auto_replay_gain = src.auto_replay_gain;
     dst.accent_from_cover = src.accent_from_cover;
-    dst.ui_theme = src.ui_theme;
     dst.color_scheme = src.color_scheme;
     dst.library_view = normalize_library_view(&src.library_view).to_owned();
     dst.artwork_itunes = src.artwork_itunes;

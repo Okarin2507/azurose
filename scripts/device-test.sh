@@ -199,7 +199,7 @@ capture_screenshot() {
   mv "$tmp" "$dest"
 }
 
-# Prints "x y" of the first clickable card/row below the node labelled $1 (e.g. the ALBUMS / ARTISTS tab)
+# Prints "x y" of the first clickable card/row below the node labelled $1 (e.g. the Albums / Artists tab)
 # and above the bottom nav bar. Real nodes come from `uiautomator dump`, never from guessed percentages.
 # Exits 1 (no output) when nothing qualifies, e.g. on an empty library.
 find_first_card_coords() {
@@ -405,14 +405,14 @@ cmd_tour() {
   sleep 0.8
 
   # 1. Library -> Albums
-  if tap_nav "LIBRARY"; then
-    tap_match_or_warn "ALBUMS" 0 0 || true
+  if tap_nav "Library"; then
+    tap_match_or_warn "Albums" 0 0 || true
     snap_step "01_library_albums.png"
 
     # 2. Library -> Artists & Artist Detail
-    if tap_match_or_warn "ARTISTS" 0 0; then
+    if tap_match_or_warn "Artists" 0 0; then
       snap_step "02_library_artists.png"
-      if tap_first_card "ARTISTS"; then
+      if tap_first_card "Artists"; then
         snap_step "03_artist_detail.png"
         adb_cmd shell input keyevent KEYCODE_BACK
         sleep 0.8
@@ -420,13 +420,13 @@ cmd_tour() {
     fi
 
     # 3. Album Detail -> Track Action Sheet -> Tag Editor (read-only peek)
-    tap_match_or_warn "ALBUMS" 0 0 || true
-    if tap_first_card "ALBUMS"; then
+    tap_match_or_warn "Albums" 0 0 || true
+    if tap_first_card "Albums"; then
       snap_step "04_album_detail.png"
 
       if tap_match_or_warn "More" $(( H * 55 / 100 )) 0; then
         snap_step "05_track_action_sheet.png"
-        if tap_match_or_warn "EDIT TAGS" $(( H * 40 / 100 )) 0; then
+        if tap_match_or_warn "Edit tags" $(( H * 40 / 100 )) 0; then
           snap_step "06_tag_editor.png"
           adb_cmd shell input keyevent KEYCODE_BACK
           sleep 0.7
@@ -443,7 +443,7 @@ cmd_tour() {
   fi
 
   # 4. Playlists -> Favorites Detail -> Smart Playlist Editor (read-only peek)
-  if tap_nav "PLAYLISTS"; then
+  if tap_nav "Playlists"; then
     snap_step "07_playlists.png"
   else
     echo "warn: skipped Playlists shots" >&2
@@ -454,31 +454,31 @@ cmd_tour() {
     sleep 0.7
   fi
   local smart_hdr smart_y smart_min_y
-  smart_hdr="$(find_node_coords "SMART PLAYLISTS" 0 0 || true)"
+  smart_hdr="$(find_node_coords "Smart playlists" 0 0 || true)"
   if [[ -z "$smart_hdr" ]]; then
     adb_cmd shell input swipe $(( W / 2 )) $(( H * 72 / 100 )) $(( W / 2 )) $(( H * 32 / 100 )) 350
     sleep 0.7
-    smart_hdr="$(find_node_coords "SMART PLAYLISTS" 0 0 || true)"
+    smart_hdr="$(find_node_coords "Smart playlists" 0 0 || true)"
   fi
   if [[ -n "$smart_hdr" ]]; then
     smart_y="${smart_hdr#* }"
     smart_min_y=$(( smart_y > 60 ? smart_y - 60 : 0 ))
-    if tap_match_or_warn "NEW" "$smart_min_y" 0; then
+    if tap_match_or_warn "New" "$smart_min_y" 0; then
       snap_step "09_smart_editor.png"
       adb_cmd shell input keyevent KEYCODE_BACK
       sleep 0.7
     fi
   else
-    echo "warn: 'SMART PLAYLISTS' header not found; skipped Smart Editor shot" >&2
+    echo "warn: 'Smart playlists' header not found; skipped Smart Editor shot" >&2
   fi
 
   # 5. Search
-  if tap_nav "SEARCH"; then
+  if tap_nav "Search"; then
     snap_step "10_search.png"
   fi
 
   # 6. Settings (top / mid / bottom)
-  if tap_nav "SETTINGS"; then
+  if tap_nav "Settings"; then
     snap_step "11_settings_top.png"
     adb_cmd shell input swipe $(( W / 2 )) $(( H * 72 / 100 )) $(( W / 2 )) $(( H * 24 / 100 )) 350
     sleep 0.8
@@ -511,20 +511,20 @@ cmd_tour() {
       adb_cmd shell input keyevent KEYCODE_BACK
       sleep 0.8
     fi
-    if tap_match_or_warn "LYRICS" 0 0; then
+    if tap_match_or_warn "Lyrics" 0 0; then
       snap_step "16_now_playing_lyrics.png"
     fi
-    if tap_match_or_warn "QUEUE" 0 0; then
+    if tap_match_or_warn "Queue" 0 0; then
       snap_step "17_now_playing_queue.png"
     fi
-    tap_match_or_warn "ART" 0 0 || true
+    tap_match_or_warn "Cover" 0 0 || true
     adb_cmd shell input keyevent KEYCODE_BACK
     sleep 0.8
   else
     echo "note: MiniBar not visible (no current track); skipped Now Playing shots"
   fi
 
-  tap_nav "LIBRARY" || true
+  tap_nav "Library" || true
   cleanup_remote_xml
   echo "==> Tour complete: $out_dir"
   ls -lh "$out_dir"

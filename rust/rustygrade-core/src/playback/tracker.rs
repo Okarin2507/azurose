@@ -18,7 +18,7 @@ impl PlayTracker {
         self.recorded = false;
     }
 
-    /// Listening time needed: the C# threshold less one poll gap, since the polls never land exactly
+    /// Listening time needed: the play threshold less one poll gap, since the polls never land exactly
     /// on the end (short tracks have to be heard in full, which the summed poll deltas never reach).
     fn needed(duration: f64) -> f64 {
         let full = PlayStats::threshold(duration);

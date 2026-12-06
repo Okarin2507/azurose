@@ -1,9 +1,7 @@
 package dev.okarin.rustygrade.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -41,35 +40,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ScanUi
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppDivider
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
-import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
-import dev.okarin.rustygrade.ui.components.OrbitButton
 import dev.okarin.rustygrade.ui.components.IconTap
-import dev.okarin.rustygrade.ui.motion.StatusDot
+import dev.okarin.rustygrade.ui.components.pluralCount
+import dev.okarin.rustygrade.ui.icons.AppIcons
+import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.enterOnce
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.motion.rememberEnterScope
-import dev.okarin.rustygrade.ui.components.pluralCount
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
-import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.nav.Route
-import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -78,7 +73,7 @@ import uniffi.rustygrade_ffi.SortOption
 import uniffi.rustygrade_ffi.librarySorts
 
 /**
- * The LIBRARY tab: albums grid or artists list, sort menu, multi-select album removal and
+ * The library tab: albums grid or artists list, sort menu, multi-select album removal and
  * scan feedback.
  */
 @Composable
@@ -143,37 +138,64 @@ fun LibraryScreen() {
     val scanningNow = scan is ScanUi.Running
 
     Column(Modifier.fillMaxSize()) {
-        TerminalHeader {
-            Box(
-                Modifier
-                    .size(Dimens.Touch)
-                    .clip(Orbit.Shapes.icon)
-                    .clickable(enabled = !scanningNow, role = Role.Button) { env.scan() },
-                contentAlignment = Alignment.Center,
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Dimens.HeaderHeight)
+                .padding(start = Space.Gutter, end = Space.Xs, top = Space.Compact, bottom = Space.Compact),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
-                Icon(
-                    OrbitIcons.Refresh,
-                    "Rescan library",
-                    tint = if (scanningNow) Orbit.TextMute else Orbit.Text,
-                    modifier = Modifier.size(Dimens.IconM),
-                )
+                Icon(AppIcons.Album, null, tint = AppColors.Primary, modifier = Modifier.size(Dimens.IconL))
+                Column {
+                    Text(
+                        "Rustygrade",
+                        color = AppColors.Text,
+                        style = AppType.ScreenTitle,
+                        maxLines = 1,
+                    )
+                    val summary = snapshot
+                    if (summary != null) {
+                        Text(
+                            "${pluralCount(summary.albums.size, "album", "albums")} · " +
+                                pluralCount(summary.trackCount, "track", "tracks"),
+                            color = AppColors.TextDim,
+                            style = AppType.RowMeta,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
+            IconTap(
+                AppIcons.Refresh,
+                "Rescan library",
+                tint = if (scanningNow) AppColors.TextMute else AppColors.Text,
+                iconSize = Dimens.IconM,
+                enabled = !scanningNow,
+                onClick = { env.scan() },
+            )
             Box {
-                IconTap(OrbitIcons.Arrowupdown, "Sort", Orbit.Text, iconSize = Dimens.IconM) { sortMenu = true }
+                IconTap(AppIcons.Sort, "Sort", AppColors.Text, iconSize = Dimens.IconM) { sortMenu = true }
                 DropdownMenu(
                     expanded = sortMenu,
                     onDismissRequest = { sortMenu = false },
-                    shape = Orbit.Shapes.menu,
-                    containerColor = Orbit.Raised,
+                    shape = AppRadii.menu,
+                    containerColor = AppColors.Raised,
                 ) {
                     val current = snapshot?.sort
                     sorts.forEach { option ->
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    hud(option.label),
-                                    color = if (option.key == current) Orbit.Gold else Orbit.Text,
-                                    style = if (option.key == current) OrbitType.NumericBold else OrbitType.Numeric,
+                                    option.label,
+                                    color = if (option.key == current) AppColors.Primary else AppColors.Text,
+                                    style = if (option.key == current) AppType.LabelBold else AppType.Label,
                                 )
                             },
                             onClick = {
@@ -191,11 +213,11 @@ fun LibraryScreen() {
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LibraryViewTab("ALBUMS", albumsView) {
+            LibraryViewTab("Albums", albumsView) {
                 viewOverride = "albums"
                 env.library.setView("albums")
             }
-            LibraryViewTab("ARTISTS", !albumsView) {
+            LibraryViewTab("Artists", !albumsView) {
                 viewOverride = "artists"
                 if (selecting) exitSelect()
                 env.library.setView("artists")
@@ -205,12 +227,10 @@ fun LibraryScreen() {
             val snapCount = snapshot
             if (snapCount != null) {
                 Text(
-                    hud(
-                        if (albumsView) pluralCount(snapCount.albums.size, "ALBUM", "ALBUMS")
-                        else pluralCount(snapCount.artists.size, "ARTIST", "ARTISTS"),
-                    ),
-                    color = Orbit.TextMute,
-                    style = OrbitType.Counter,
+                    if (albumsView) pluralCount(snapCount.albums.size, "album", "albums")
+                    else pluralCount(snapCount.artists.size, "artist", "artists"),
+                    color = AppColors.TextMute,
+                    style = AppType.Counter,
                     maxLines = 1,
                 )
             }
@@ -221,17 +241,17 @@ fun LibraryScreen() {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val snap = snapshot
             when {
-                snap == null -> EmptyMessage("LOADING")
+                snap == null -> EmptyMessage("Loading…")
                 snap.trackCount == 0u && scan !is ScanUi.Running -> {
                     Column(
                         Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        EmptyMessage("NO MUSIC YET")
+                        EmptyMessage("No music yet")
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            OrbitButton("SCAN", env.scan, primary = true)
-                            OrbitButton("ADD FOLDER", env.addFolder)
+                            AppButton("Scan", env.scan, primary = true)
+                            AppButton("Add folder", env.addFolder)
                         }
                     }
                 }
@@ -262,8 +282,8 @@ fun LibraryScreen() {
     if (confirmDelete && selected.isNotEmpty()) {
         val n = selected.size
         ConfirmDialog(
-            message = hud("REMOVE $n ${if (n == 1) "ALBUM" else "ALBUMS"} FROM THE LIBRARY? THE MUSIC FILES ARE NOT DELETED."),
-            confirmLabel = "DELETE",
+            message = "Remove $n ${if (n == 1) "album" else "albums"} from the library? The music files are not deleted.",
+            confirmLabel = "Delete",
             onConfirm = {
                 val keys = selected.toList()
                 confirmDelete = false
@@ -354,18 +374,25 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
     when (scan) {
         ScanUi.Idle -> Unit
         is ScanUi.Running -> Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.Compact)) {
+            val phase = scan.phase.replaceFirstChar { it.titlecase() }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    hud(if (scan.total > 0u) "${scan.phase.uppercase()} ${scan.scanned}/${scan.total}" else scan.phase.uppercase()),
+                    if (scan.total > 0u) "$phase ${scan.scanned}/${scan.total}" else phase,
                     modifier = Modifier.weight(1f),
-                    color = Orbit.TextDim, style = OrbitType.Status,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = AppColors.TextDim,
+                    style = AppType.Status,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Box(
-                    Modifier.heightIn(min = Dimens.Touch).clickable(onClick = onCancel).padding(horizontal = Space.S),
+                    Modifier
+                        .heightIn(min = Dimens.Touch)
+                        .clip(AppRadii.control)
+                        .clickable(role = Role.Button, onClick = onCancel)
+                        .padding(horizontal = Space.M),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(hud("CANCEL"), color = Orbit.Text, style = OrbitType.StatusBold)
+                    Text("Cancel", color = AppColors.Text, style = AppType.StatusBold)
                 }
             }
             if (scan.total > 0u) {
@@ -373,19 +400,18 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                     progress = { (scan.scanned.toFloat() / scan.total.toFloat()).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth(),
                     color = LocalAccent.current,
-                    trackColor = Orbit.Line,
+                    trackColor = AppColors.Line,
                 )
             }
         }
         is ScanUi.Failed -> {
-            val shape = Orbit.Shapes.card
+            val shape = AppRadii.card
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Space.L, vertical = Space.Compact)
                     .clip(shape)
-                    .background(Orbit.Danger.withAlpha(Alpha.Wash), shape)
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Danger.withAlpha(Alpha.BorderSoft)), shape)
+                    .background(AppColors.ErrorContainer, shape)
                     .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -393,116 +419,48 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                 Text(
                     scan.message,
                     modifier = Modifier.weight(1f),
-                    color = Orbit.Danger,
-                    style = OrbitType.RowMeta,
+                    color = AppColors.OnErrorContainer,
+                    style = AppType.RowMeta,
                 )
-                Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
-                    Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Danger, modifier = Modifier.size(Dimens.IconS))
-                }
+                IconTap(AppIcons.Close, "Dismiss", AppColors.OnErrorContainer, iconSize = Dimens.IconS) { dismiss() }
             }
         }
         is ScanUi.Done -> {
             val summary = scan.summary
             val parts = buildList {
-                if (summary.addedTracks > 0u) add("+${summary.addedTracks} TRACKS")
-                if (summary.newAlbums > 0u) add("+${summary.newAlbums} ALBUMS")
-                if (summary.updatedTracks > 0u) add("${summary.updatedTracks} UPDATED")
-                if (summary.removedTracks > 0u) add("-${summary.removedTracks} REMOVED")
-                if (summary.covers > 0u) add("${summary.covers} COVERS")
+                if (summary.addedTracks > 0u) add("+${summary.addedTracks} tracks")
+                if (summary.newAlbums > 0u) add("+${summary.newAlbums} albums")
+                if (summary.updatedTracks > 0u) add("${summary.updatedTracks} updated")
+                if (summary.removedTracks > 0u) add("-${summary.removedTracks} removed")
+                if (summary.covers > 0u) add("${summary.covers} covers")
             }
-            val doneLabel = if (parts.isEmpty()) "LIBRARY UP TO DATE" else parts.joinToString(" · ")
-            val shape = Orbit.Shapes.card
+            val doneLabel = if (parts.isEmpty()) "Library up to date" else parts.joinToString(" · ")
+            val shape = AppRadii.card
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Space.L, vertical = Space.Compact)
                     .clip(shape)
-                    .background(Orbit.Teal.withAlpha(Alpha.Wash), shape)
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Teal.withAlpha(Alpha.BorderSoft)), shape)
+                    .background(AppColors.ActiveContainer, shape)
                     .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 Text(
-                    hud(doneLabel),
+                    doneLabel,
                     modifier = Modifier.weight(1f),
-                    color = Orbit.Teal,
-                    style = OrbitType.Counter,
+                    color = AppColors.OnActiveContainer,
+                    style = AppType.RowMeta,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(role = Role.Button) { dismiss() }, contentAlignment = Alignment.Center) {
-                    Icon(OrbitIcons.X, "Dismiss", tint = Orbit.Teal, modifier = Modifier.size(Dimens.IconS))
-                }
+                IconTap(AppIcons.Close, "Dismiss", AppColors.OnActiveContainer, iconSize = Dimens.IconS) { dismiss() }
             }
         }
     }
 }
 
-/** Desktop `[PROJECT_LT] RL09` badge header in Lonetrail, clean brand title in Material. */
-@Composable
-private fun TerminalHeader(
-    actions: @Composable () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Dimens.HeaderHeight)
-            .padding(start = Space.Gutter, end = Space.Xs, top = Space.Compact, bottom = Space.Compact),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        if (Orbit.IsMaterial) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.S),
-            ) {
-                Icon(OrbitIcons.Disc, null, tint = Orbit.Primary, modifier = Modifier.size(Dimens.IconL))
-                Text(
-                    "Rustygrade",
-                    color = Orbit.Text,
-                    style = OrbitType.ScreenTitle,
-                    maxLines = 1,
-                )
-            }
-        } else {
-            Box(
-                Modifier
-                    .background(Orbit.Card)
-                    .border(BorderStroke(Dimens.Stroke, Orbit.Line))
-                    .padding(start = Dimens.RowPadV, end = Space.M, top = 7.dp, bottom = 7.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
-                ) {
-                    Box(
-                        Modifier
-                            .size(Space.Xxl)
-                            .border(BorderStroke(Dimens.Stroke, Orbit.Orange)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(OrbitIcons.Terminal, null, tint = Orbit.Orange, modifier = Modifier.size(13.dp))
-                    }
-                    // Title and LED share a tight row: the LED sits right after "RL09", raised to cap height.
-                    Row {
-                        Text(
-                            "[PROJECT_LT] RL09",
-                            color = Orbit.Text,
-                            style = OrbitType.TerminalTitle,
-                            maxLines = 1,
-                        )
-                        StatusDot(Orbit.Green, Modifier.align(Alignment.Top).padding(start = Space.Hair), size = Space.Compact)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        actions()
-    }
-}
-
-/** Borderless view tab modeled after the desktop topbar: highlighted text + indicator dot when active. */
+/** Borderless view tab: highlighted text and an indicator dot when active. */
 @Composable
 private fun LibraryViewTab(
     label: String,
@@ -522,32 +480,32 @@ private fun LibraryViewTab(
                 Modifier
                     .size(5.dp)
                     .clip(CircleShape)
-                    .background(Orbit.Gold),
+                    .background(AppColors.Primary),
             )
         }
         Text(
-            hud(label),
-            color = if (active) Orbit.Gold else Orbit.TextDim,
-            style = if (active) OrbitType.ViewTabActive else OrbitType.ViewTab,
+            label,
+            color = if (active) AppColors.Primary else AppColors.TextDim,
+            style = if (active) AppType.ViewTabActive else AppType.ViewTab,
             maxLines = 1,
         )
     }
 }
 
-/** Bottom bar in select mode: count plus SELECT ALL / CANCEL / DELETE. */
+/** Bottom bar in select mode: count plus Select all / Cancel / Delete. */
 @Composable
 private fun SelectionBar(count: Int, onSelectAll: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Orbit.PanelDeep)) {
-        Divider()
+    Column(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep)) {
+        AppDivider()
         Column(
             Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Dimens.RowPadV),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Text(hud("$count SELECTED"), color = Orbit.Gold, style = OrbitType.Button)
+            Text("$count selected", color = AppColors.Primary, style = AppType.Button)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                OrbitButton("SELECT ALL", onSelectAll, Modifier.weight(1f))
-                OrbitButton("CANCEL", onCancel, Modifier.weight(1f))
-                OrbitButton("DELETE", onDelete, Modifier.weight(1f), danger = true, enabled = count > 0)
+                AppButton("Select all", onSelectAll, Modifier.weight(1f))
+                AppButton("Cancel", onCancel, Modifier.weight(1f))
+                AppButton("Delete", onDelete, Modifier.weight(1f), danger = true, enabled = count > 0)
             }
         }
     }

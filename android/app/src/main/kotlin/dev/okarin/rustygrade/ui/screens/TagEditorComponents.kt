@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import dev.okarin.rustygrade.ui.components.OrbitTextField
+import dev.okarin.rustygrade.ui.components.AppTextField
 import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.digitsOnly
 import dev.okarin.rustygrade.ui.theme.Space
@@ -50,7 +50,7 @@ class TagForm(tracks: List<TrackInfo>, album: AlbumSummary?, existingLyrics: Str
     val year = if (album != null) TagField(if (album.year > 0) album.year.toString() else "", "") else TagField("", UNKNOWN)
     val track = commonNumber(tracks.map { it.trackNumber })
     val disc = commonNumber(tracks.map { it.discNumber })
-    val lyrics = TagField(existingLyrics.trim(), "NO LYRICS")
+    val lyrics = TagField(existingLyrics.trim(), "No lyrics")
 
     /** Builds the edit from the changed fields only; everything else stays null (untouched). */
     fun toEdit(albumMode: Boolean, coverImagePath: String?, removeCover: Boolean): TagEditInfo = TagEditInfo(
@@ -70,17 +70,17 @@ class TagForm(tracks: List<TrackInfo>, album: AlbumSummary?, existingLyrics: Str
         if (field.changed) field.text.trim().toUIntOrNull() ?: 0u else null
 
     private companion object {
-        const val UNKNOWN = "UNCHANGED"
+        const val UNKNOWN = "Unchanged"
 
         fun commonText(values: List<String>): TagField {
             val first = values.firstOrNull().orEmpty()
-            return if (values.any { it != first }) TagField("", "MIXED") else TagField(first, "")
+            return if (values.any { it != first }) TagField("", "Mixed") else TagField(first, "")
         }
 
         fun commonNumber(values: List<Int>): TagField {
             val first = values.firstOrNull() ?: 0
             return when {
-                values.any { it != first } -> TagField("", "MIXED")
+                values.any { it != first } -> TagField("", "Mixed")
                 first > 0 -> TagField(first.toString(), "")
                 else -> TagField("", "")
             }
@@ -96,12 +96,12 @@ fun TagEditInfo.hasChanges(): Boolean =
 /** Year / track / disc fields: at most four digits. Stateless, so one instance serves every field. */
 private val FourDigits = digitsOnly(4)
 
-/** A tracked [label] above an [OrbitTextField] bound to [field]; [numeric] filters to digits. */
+/** A [label] above an [AppTextField] bound to [field]; [numeric] filters to digits. */
 @Composable
 internal fun TagFieldRow(label: String, field: TagField, modifier: Modifier = Modifier, numeric: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.Compact)) {
         SectionTitle(label)
-        OrbitTextField(
+        AppTextField(
             value = field.text,
             onValueChange = { field.text = it },
             inputTransformation = if (numeric) FourDigits else null,

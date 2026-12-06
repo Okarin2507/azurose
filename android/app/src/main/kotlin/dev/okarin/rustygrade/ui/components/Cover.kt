@@ -16,30 +16,30 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
 import java.io.File
 
-/** Cover art from a cache file, or a disc glyph when there is none. */
+/** Cover art from a cache file, or an album glyph when there is none. */
 @Composable
 fun Cover(
     path: String?,
     modifier: Modifier = Modifier,
     size: Dp? = null,
-    bordered: Boolean = true,
-    shape: Shape = Orbit.Shapes.cover,
+    bordered: Boolean = false,
+    shape: Shape = AppRadii.cover,
 ) {
     val file = remember(path) { path?.let(::File) }
     val sized = if (size != null) modifier.size(size) else modifier
-    val drawBorder = bordered && !Orbit.IsMaterial
     val base = sized
         .clip(shape)
-        .background(Orbit.Card, shape)
-        .then(if (drawBorder) Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape) else Modifier)
+        .background(AppColors.Card, shape)
+        .then(if (bordered) Modifier.border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), shape) else Modifier)
     if (file == null) {
         Box(base, contentAlignment = Alignment.Center) {
-            Icon(OrbitIcons.Disc, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))
+            Icon(AppIcons.Album, null, tint = AppColors.TextMute, modifier = Modifier.fillMaxSize(0.4f))
         }
     } else {
         AsyncImage(file, null, base, contentScale = ContentScale.Crop)
@@ -48,25 +48,25 @@ fun Cover(
 
 /**
  * Artist portrait: the cached picture when there is one, otherwise the generic person glyph on a
- * card. Never falls back to album art: a portrait-less artist must not look like an album.
+ * circular surface. Never falls back to album art: a portrait-less artist must not look like an album.
  */
 @Composable
 fun ArtistAvatar(
     picturePath: String?,
     size: Dp,
     modifier: Modifier = Modifier,
-    shape: Shape = Orbit.Shapes.artist,
+    shape: Shape = AppRadii.artist,
 ) {
     if (picturePath != null) {
-        Cover(picturePath, modifier, size = size, bordered = true, shape = shape)
+        Cover(picturePath, modifier, size = size, shape = shape)
         return
     }
     val base = modifier
         .size(size)
         .clip(shape)
-        .background(Orbit.Card, shape)
-        .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape)
+        .background(AppColors.Card, shape)
+        .border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), shape)
     Box(base, contentAlignment = Alignment.Center) {
-        Icon(OrbitIcons.User, null, tint = Orbit.TextMute, modifier = Modifier.fillMaxSize(0.4f))
+        Icon(AppIcons.Person, null, tint = AppColors.TextMute, modifier = Modifier.fillMaxSize(0.4f))
     }
 }

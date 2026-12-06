@@ -68,27 +68,26 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.media.UsbStatus
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppChip
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppMultilineTextField
+import dev.okarin.rustygrade.ui.components.AppSlider
+import dev.okarin.rustygrade.ui.components.AppTextField
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
-import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.IconTap
-import dev.okarin.rustygrade.ui.components.Kicker
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitChip
-import dev.okarin.rustygrade.ui.components.OrbitMultilineTextField
-import dev.okarin.rustygrade.ui.components.OrbitSlider
-import dev.okarin.rustygrade.ui.components.OrbitTextField
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.components.SectionTitle
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.screens.Caption
 import dev.okarin.rustygrade.ui.screens.NameDialog
 import dev.okarin.rustygrade.ui.screens.SettingLabel
 import dev.okarin.rustygrade.ui.screens.ToggleRow
-import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -169,7 +168,7 @@ private fun formatFreq(hz: Double): String = when {
 
 /**
  * Logarithmic 20 Hz – 20 kHz parametric EQ frequency-response curve preview.
- * Highlights the selected band's center-frequency marker in gold and scales Y range dynamically.
+ * Highlights the selected band's center-frequency marker in the warm accent and scales Y range dynamically.
  */
 @Composable
 fun PeqCurvePreview(
@@ -184,14 +183,13 @@ fun PeqCurvePreview(
     val curveDb = remember(preampDb, autoPreamp, bands) {
         peqResponseCurve(preampDb, autoPreamp, bands, CURVE_POINTS.toUInt())
     }
-    val shape = Orbit.Shapes.card
-    val isMaterial = Orbit.IsMaterial
-    val bg = if (isMaterial) Orbit.Void else Orbit.Card
-    val grid = Orbit.LineSoft
-    val zeroLine = Orbit.Line
-    val curveColor = if (enabled) Orbit.Teal else Orbit.TextMute
-    val mutedDotColor = Orbit.TextMute
-    val activeDotColor = Orbit.Gold
+    val shape = AppRadii.card
+    val bg = AppColors.Surface
+    val grid = AppColors.LineSoft
+    val zeroLine = AppColors.Line
+    val curveColor = if (enabled) AppColors.Positive else AppColors.TextMute
+    val mutedDotColor = AppColors.TextMute
+    val activeDotColor = AppColors.Warm
     val fillTop = curveColor.withAlpha(if (enabled) 0.24f else 0.08f)
     val fillBottom = curveColor.withAlpha(0f)
 
@@ -303,7 +301,7 @@ private fun FrequencyAxisLabels(modifier: Modifier = Modifier) {
     Layout(
         content = {
             LABEL_FREQS.forEach { (_, text) ->
-                Text(text, color = Orbit.TextMute, style = OrbitType.MicroBadge, maxLines = 1)
+                Text(text, color = AppColors.TextMute, style = AppType.MicroBadge, maxLines = 1)
             }
         },
         modifier = modifier,
@@ -339,12 +337,12 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
     val profileDisplay = if (s.peqActiveProfile.isNotBlank()) {
         s.peqActiveProfile
     } else {
-        hud(if (s.peqBands.isEmpty()) "FLAT" else "CUSTOM")
+        if (s.peqBands.isEmpty()) "Flat" else "Custom"
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
         ToggleRow(
-            "PARAMETRIC EQ",
+            "Parametric EQ",
             s.peqEnabled,
             { env.library.setPeq(it, s.peqPreampDb, s.peqAutoPreamp, s.peqActiveProfile, s.peqBands) },
             caption = if (bitPerfectActive) "Bypassed during Direct USB bit-perfect playback." else null,
@@ -362,29 +360,29 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "$profileDisplay · ${s.peqBands.size} ${hud(if (s.peqBands.size == 1) "BAND" else "BANDS")}",
-                color = if (active) Orbit.Teal else Orbit.TextDim,
-                style = OrbitType.Hud,
+                "$profileDisplay · ${s.peqBands.size} ${if (s.peqBands.size == 1) "band" else "bands"}",
+                color = if (active) AppColors.Positive else AppColors.TextDim,
+                style = AppType.Body,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                String.format(Locale.US, "%s %+.1f dB", hud("PREAMP"), effPreamp),
-                color = if (effPreamp < -0.05) Orbit.Gold else Orbit.TextDim,
-                style = OrbitType.Numeric,
+                String.format(Locale.US, "Preamp %+.1f dB", effPreamp),
+                color = if (effPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
+                style = AppType.Numeric,
                 maxLines = 1,
                 softWrap = false,
             )
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-            OrbitChip(
-                label = "FLAT",
+            AppChip(
+                label = "Flat",
                 active = s.peqEnabled && s.peqActiveProfile.isBlank() && s.peqBands.isEmpty(),
                 onClick = { env.library.setPeq(true, 0.0, s.peqAutoPreamp, "", emptyList()) },
             )
             s.peqProfiles.forEach { profile ->
-                OrbitChip(
+                AppChip(
                     label = profile.name,
                     active = s.peqEnabled && s.peqActiveProfile.equals(profile.name, ignoreCase = true),
                     onClick = {
@@ -394,11 +392,11 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
             }
         }
         if (onOpenFullEditor != null) {
-            OrbitButton(
-                "OPEN PARAMETRIC EQ",
+            AppButton(
+                "Open parametric EQ",
                 onClick = onOpenFullEditor,
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Sliders,
+                icon = AppIcons.Tune,
             )
         }
     }
@@ -464,12 +462,12 @@ fun ParametricEqEditor() {
     val profileDisplay = if (draftProfile.isNotBlank()) {
         draftProfile
     } else {
-        hud(if (draftBands.isEmpty()) "FLAT" else "CUSTOM")
+        if (draftBands.isEmpty()) "Flat" else "Custom"
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
         ToggleRow(
-            "PARAMETRIC EQ",
+            "Parametric EQ",
             s.peqEnabled,
             { commit(enabled = it) },
             caption = if (bitPerfectActive) {
@@ -493,23 +491,23 @@ fun ParametricEqEditor() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "${hud("PROFILE")}: $profileDisplay",
-                color = if (active) Orbit.Teal else Orbit.TextDim,
-                style = OrbitType.Hud,
+                "Profile: $profileDisplay",
+                color = if (active) AppColors.Positive else AppColors.TextDim,
+                style = AppType.Body,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                String.format(Locale.US, "%s %+.1f dB", hud("PREAMP"), effPreamp),
-                color = if (effPreamp < -0.05) Orbit.Gold else Orbit.TextDim,
-                style = OrbitType.Numeric,
+                String.format(Locale.US, "Preamp %+.1f dB", effPreamp),
+                color = if (effPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
+                style = AppType.Numeric,
                 maxLines = 1,
                 softWrap = false,
             )
         }
         ToggleRow(
-            "AUTO PREAMP",
+            "Auto preamp",
             draftAutoPreamp,
             { on ->
                 draftAutoPreamp = on
@@ -520,17 +518,17 @@ fun ParametricEqEditor() {
         if (!draftAutoPreamp) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingLabel("PREAMP", Modifier.weight(1f))
+                    SettingLabel("Preamp", Modifier.weight(1f))
                     Text(
                         String.format(Locale.US, "%+.1f dB", draftPreamp),
-                        color = if (draftPreamp < -0.05) Orbit.Gold else Orbit.TextDim,
-                        style = OrbitType.Numeric,
+                        color = if (draftPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
+                        style = AppType.Numeric,
                     )
                 }
-                OrbitSlider(
+                AppSlider(
                     value = draftPreamp.toFloat(),
                     valueRange = -24f..12f,
-                    accent = if (active) Orbit.Teal else Orbit.TextMute,
+                    accent = if (active) AppColors.Positive else AppColors.TextMute,
                     contentDescription = "Manual preamp gain",
                     onValueChange = { raw ->
                         isDragging = true
@@ -556,8 +554,8 @@ fun ParametricEqEditor() {
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Space.Compact),
             ) {
-                OrbitChip(
-                    label = "FLAT",
+                AppChip(
+                    label = "Flat",
                     active = draftProfile.isBlank() && draftBands.isEmpty(),
                     onClick = {
                         expandedBand = -1
@@ -568,7 +566,7 @@ fun ParametricEqEditor() {
                     },
                 )
                 s.peqProfiles.forEach { profile ->
-                    OrbitChip(
+                    AppChip(
                         label = profile.name,
                         active = draftProfile.equals(profile.name, ignoreCase = true),
                         onClick = {
@@ -590,9 +588,9 @@ fun ParametricEqEditor() {
             }
             if (activeSavedProfile != null) {
                 IconTap(
-                    OrbitIcons.Trash,
+                    AppIcons.Delete,
                     "Delete saved profile",
-                    Orbit.Danger,
+                    AppColors.Error,
                     iconSize = Dimens.IconS,
                 ) {
                     profileToDelete = activeSavedProfile.name
@@ -600,31 +598,31 @@ fun ParametricEqEditor() {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "IMPORT APO",
+            AppButton(
+                "Import APO",
                 onClick = { showImport = true },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Upload,
+                icon = AppIcons.Upload,
             )
-            OrbitButton(
-                "SAVE PROFILE",
+            AppButton(
+                "Save profile",
                 onClick = { showSaveProfile = true },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Plus,
+                icon = AppIcons.Add,
             )
         }
         importNotice?.let { msg ->
-            Caption(hud(msg), color = Orbit.Teal)
+            Caption(msg, color = AppColors.Positive)
         }
-        Divider()
+        AppDivider()
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            SettingLabel("BANDS (${draftBands.size}/$MAX_PEQ_BANDS)", Modifier.weight(1f))
-            OrbitButton(
-                "ADD BAND",
+            SettingLabel("Bands (${draftBands.size}/$MAX_PEQ_BANDS)", Modifier.weight(1f))
+            AppButton(
+                "Add band",
                 onClick = {
                     if (draftBands.size < MAX_PEQ_BANDS) {
                         val freq = DEFAULT_ADD_FREQS[draftBands.size % DEFAULT_ADD_FREQS.size]
@@ -641,7 +639,7 @@ fun ParametricEqEditor() {
                         commit(profile = "", bands = updated)
                     }
                 },
-                icon = OrbitIcons.Plus,
+                icon = AppIcons.Add,
                 enabled = draftBands.size < MAX_PEQ_BANDS,
             )
         }
@@ -697,8 +695,8 @@ fun ParametricEqEditor() {
                 }
             }
         }
-        OrbitButton(
-            "RESET FLAT",
+        AppButton(
+            "Reset flat",
             onClick = {
                 expandedBand = -1
                 importNotice = null
@@ -709,7 +707,7 @@ fun ParametricEqEditor() {
                 commit(preamp = 0.0, autoPreamp = true, profile = "", bands = emptyList())
             },
             modifier = Modifier.fillMaxWidth(),
-            icon = OrbitIcons.Refresh,
+            icon = AppIcons.Refresh,
         )
     }
 
@@ -727,10 +725,10 @@ fun ParametricEqEditor() {
                 draftPreamp = preamp
                 draftAutoPreamp = auto
                 draftProfile = cleanName
-                val skipped = if (parsed.skippedLines > 0u) " · ${parsed.skippedLines} SKIPPED" else ""
+                val skipped = if (parsed.skippedLines > 0u) " · ${parsed.skippedLines} skipped" else ""
                 importNotice = String.format(
                     Locale.US,
-                    "IMPORTED %d BANDS · PREAMP %+.1f dB%s",
+                    "Imported %d bands · preamp %+.1f dB%s",
                     parsed.bands.size,
                     eff,
                     skipped,
@@ -754,10 +752,10 @@ fun ParametricEqEditor() {
 
     if (showSaveProfile) {
         NameDialog(
-            title = "SAVE PEQ PROFILE",
+            title = "Save PEQ profile",
             initial = draftProfile,
-            confirmLabel = "SAVE",
-            placeholder = "PROFILE NAME",
+            confirmLabel = "Save",
+            placeholder = "Profile name",
             onConfirm = { name ->
                 showSaveProfile = false
                 val savedPreamp = effPreamp
@@ -788,12 +786,8 @@ fun ParametricEqEditor() {
 
     profileToDelete?.let { name ->
         ConfirmDialog(
-            message = if (Orbit.IsMaterial) {
-                "Delete saved PEQ profile \"$name\"?"
-            } else {
-                "DELETE SAVED PEQ PROFILE \"$name\"?"
-            },
-            confirmLabel = "DELETE",
+            message = "Delete saved PEQ profile \"$name\"?",
+            confirmLabel = "Delete",
             onConfirm = {
                 profileToDelete = null
                 if (draftProfile.equals(name, ignoreCase = true)) draftProfile = ""
@@ -816,9 +810,9 @@ private fun PeqBandCard(
     onCommitBand: (PeqBandDto) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = Orbit.Shapes.row
-    val borderColor = if (expanded) Orbit.Gold else Orbit.LineSoft
-    val rowBg = if (Orbit.IsMaterial) Orbit.Void else Orbit.PanelDeep
+    val shape = AppRadii.row
+    val borderColor = if (expanded) AppColors.Warm else AppColors.LineSoft
+    val rowBg = AppColors.SurfaceDeep
     val usesGain = band.filterType.usesGain()
     val effectiveActive = active && band.enabled
     val gainText = if (!usesGain) "—" else String.format(Locale.US, "%+.1f dB", band.gainDb)
@@ -843,7 +837,7 @@ private fun PeqBandCard(
             Box(
                 Modifier
                     .size(Dimens.Touch)
-                    .clip(Orbit.Shapes.icon)
+                    .clip(AppRadii.icon)
                     .semantics {
                         contentDescription = if (band.enabled) {
                             "Disable band ${band.filterType.shortLabel()} ${formatFreq(band.freqHz)}"
@@ -859,19 +853,19 @@ private fun PeqBandCard(
                     Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (band.enabled) Orbit.Teal else Orbit.TextMute),
+                        .background(if (band.enabled) AppColors.Positive else AppColors.TextMute),
                 )
             }
             Text(
                 band.filterType.shortLabel(),
-                color = if (band.enabled) Orbit.Gold else Orbit.TextMute,
-                style = OrbitType.Badge,
+                color = if (band.enabled) AppColors.Warm else AppColors.TextMute,
+                style = AppType.Badge,
                 modifier = Modifier.widthIn(min = 24.dp),
             )
             Text(
                 formatFreq(band.freqHz),
-                color = if (band.enabled) Orbit.Text else Orbit.TextMute,
-                style = OrbitType.Numeric,
+                color = if (band.enabled) AppColors.Text else AppColors.TextMute,
+                style = AppType.Numeric,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -879,33 +873,33 @@ private fun PeqBandCard(
             Text(
                 gainText,
                 color = when {
-                    !band.enabled || !usesGain -> Orbit.TextMute
-                    abs(band.gainDb) > 0.05 -> Orbit.Teal
-                    else -> Orbit.TextDim
+                    !band.enabled || !usesGain -> AppColors.TextMute
+                    abs(band.gainDb) > 0.05 -> AppColors.Positive
+                    else -> AppColors.TextDim
                 },
-                style = OrbitType.Numeric,
+                style = AppType.Numeric,
                 textAlign = TextAlign.End,
                 modifier = Modifier.widthIn(min = 52.dp),
             )
             Text(
                 qText,
-                color = Orbit.TextDim,
-                style = OrbitType.Numeric,
+                color = AppColors.TextDim,
+                style = AppType.Numeric,
                 textAlign = TextAlign.End,
                 modifier = Modifier.widthIn(min = 42.dp),
             )
             Icon(
-                OrbitIcons.Chevrondown,
+                AppIcons.ExpandMore,
                 if (expanded) "Collapse band" else "Expand band",
-                tint = Orbit.TextDim,
+                tint = AppColors.TextDim,
                 modifier = Modifier
                     .size(Dimens.IconS)
                     .graphicsLayer { rotationZ = if (expanded) 180f else 0f },
             )
-            IconTap(OrbitIcons.X, "Delete band", Orbit.TextDim, iconSize = Dimens.IconS, onClick = onDelete)
+            IconTap(AppIcons.Close, "Delete band", AppColors.TextDim, iconSize = Dimens.IconS, onClick = onDelete)
         }
         if (expanded) {
-            Divider()
+            AppDivider()
             Column(
                 Modifier.padding(horizontal = Space.M, vertical = Space.S),
                 verticalArrangement = Arrangement.spacedBy(Space.S),
@@ -915,7 +909,7 @@ private fun PeqBandCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.Compact),
                 ) {
                     PeqFilterTypeDto.entries.forEach { ft ->
-                        OrbitChip(
+                        AppChip(
                             label = ft.shortLabel(),
                             active = band.filterType == ft,
                             onClick = {
@@ -927,13 +921,13 @@ private fun PeqBandCard(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SettingLabel("FREQ", Modifier.weight(1f))
-                        Text(formatFreq(band.freqHz), color = Orbit.Text, style = OrbitType.Numeric)
+                        SettingLabel("Freq", Modifier.weight(1f))
+                        Text(formatFreq(band.freqHz), color = AppColors.Text, style = AppType.Numeric)
                     }
-                    OrbitSlider(
+                    AppSlider(
                         value = freqFraction(band.freqHz),
                         valueRange = 0f..1f,
-                        accent = if (effectiveActive) Orbit.Teal else Orbit.TextMute,
+                        accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
                         contentDescription = "Band frequency",
                         onValueChange = { onChangeDraft(band.copy(freqHz = sliderToFreq(it))) },
                         onValueChangeFinished = onCommit,
@@ -942,17 +936,17 @@ private fun PeqBandCard(
                 if (usesGain) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            SettingLabel("GAIN", Modifier.weight(1f))
+                            SettingLabel("Gain", Modifier.weight(1f))
                             Text(
                                 String.format(Locale.US, "%+.1f dB", band.gainDb),
-                                color = if (abs(band.gainDb) > 0.05) Orbit.Teal else Orbit.TextDim,
-                                style = OrbitType.Numeric,
+                                color = if (abs(band.gainDb) > 0.05) AppColors.Positive else AppColors.TextDim,
+                                style = AppType.Numeric,
                             )
                         }
-                        OrbitSlider(
+                        AppSlider(
                             value = band.gainDb.toFloat(),
                             valueRange = -24f..24f,
-                            accent = if (effectiveActive) Orbit.Teal else Orbit.TextMute,
+                            accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
                             contentDescription = "Band gain",
                             onValueChange = { raw ->
                                 val g = (round(raw * 10.0) / 10.0).coerceIn(-24.0, 24.0)
@@ -965,12 +959,12 @@ private fun PeqBandCard(
                 Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         SettingLabel("Q", Modifier.weight(1f))
-                        Text(String.format(Locale.US, "%.2f", band.q), color = Orbit.Text, style = OrbitType.Numeric)
+                        Text(String.format(Locale.US, "%.2f", band.q), color = AppColors.Text, style = AppType.Numeric)
                     }
-                    OrbitSlider(
+                    AppSlider(
                         value = qFraction(band.q),
                         valueRange = 0f..1f,
-                        accent = if (effectiveActive) Orbit.Teal else Orbit.TextMute,
+                        accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
                         contentDescription = "Band Q factor",
                         onValueChange = { onChangeDraft(band.copy(q = sliderToQ(it))) },
                         onValueChangeFinished = onCommit,
@@ -1021,10 +1015,10 @@ private fun PeqImportSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -1035,27 +1029,27 @@ private fun PeqImportSheet(
                 .padding(bottom = Space.Xl),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Kicker("IMPORT APO / AUTOEQ")
+            SectionTitle("Import APO / AutoEQ")
             Caption("Import an Equalizer APO or AutoEQ .txt preset, or paste its filter lines below.")
-            OrbitButton(
-                "IMPORT .TXT FILE",
+            AppButton(
+                "Import .txt file",
                 onClick = {
                     errorMsg = null
                     fileLauncher.launch(arrayOf("text/*", "*/*"))
                 },
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Upload,
+                icon = AppIcons.Upload,
                 primary = true,
             )
-            Divider()
-            SettingLabel("PASTE APO TEXT")
-            OrbitTextField(
+            AppDivider()
+            SettingLabel("Paste APO text")
+            AppTextField(
                 value = profileName,
                 onValueChange = { profileName = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "PROFILE NAME (OPTIONAL)",
+                placeholder = "Profile name (optional)",
             )
-            OrbitMultilineTextField(
+            AppMultilineTextField(
                 value = pastedText,
                 onValueChange = {
                     pastedText = it
@@ -1065,10 +1059,10 @@ private fun PeqImportSheet(
                 placeholder = "Preamp: -6.2 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.4 dB Q 0.71",
             )
             errorMsg?.let { err ->
-                Caption(err, color = Orbit.Danger)
+                Caption(err, color = AppColors.Error)
             }
-            OrbitButton(
-                "APPLY",
+            AppButton(
+                "Apply",
                 onClick = {
                     runCatching { peqParseApo(pastedText) }
                         .onSuccess { parsed ->
@@ -1080,7 +1074,7 @@ private fun PeqImportSheet(
                         }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Check,
+                icon = AppIcons.Check,
                 primary = true,
                 enabled = pastedText.isNotBlank(),
             )

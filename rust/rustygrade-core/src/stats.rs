@@ -107,7 +107,7 @@ impl PlayStats {
     }
 
     /// Seconds a track must be heard before it counts as played
-    /// (C# `Math.Clamp(d * 0.5, Math.Min(d, 15), 240)`, 30 s when the length is unknown).
+    /// (half the duration, clamped between `min(duration, 15)` and 240 seconds; 30 s when unknown).
     pub fn threshold(duration_secs: f64) -> f64 {
         if !duration_secs.is_finite() || duration_secs <= 0.0 {
             30.0
@@ -168,7 +168,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn threshold_follows_the_csharp_formula_and_ignores_non_finite_durations() {
+    fn threshold_follows_the_formula_and_ignores_non_finite_durations() {
         // Short tracks must be heard in full, up to 15 s; long ones at most four minutes.
         let cases = [
             (f64::NAN, 30.0),

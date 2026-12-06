@@ -51,14 +51,15 @@ import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.PeqQuickControls
 import dev.okarin.rustygrade.ui.ReplayGainControl
 import dev.okarin.rustygrade.ui.UsbDacControl
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.Kicker
-import dev.okarin.rustygrade.ui.components.OrbitSlider
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppSlider
+import dev.okarin.rustygrade.ui.components.SectionTitle
+import dev.okarin.rustygrade.ui.icons.AppIcons
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import java.util.Locale
@@ -148,17 +149,17 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
         }
     }
 
-    val accentTint = rememberReadableAccentOn(Orbit.PanelDeep, LocalAccent.current)
+    val accentTint = rememberReadableAccentOn(AppColors.SurfaceDeep, LocalAccent.current)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -171,15 +172,15 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
             if (directOwned) {
                 val hw = usbVol
                 if (hw != null) {
-                    Kicker("DAC HARDWARE VOLUME")
+                    SectionTitle("DAC hardware volume")
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                         Icon(
-                            if (hwSlider <= 0.001f) OrbitIcons.Volumex else OrbitIcons.Volume2,
-                            contentDescription = "DAC hardware volume",
-                            tint = Orbit.Teal,
+                            if (hwSlider <= 0.001f) AppIcons.VolumeOff else AppIcons.VolumeUp,
+                            contentDescription = null,
+                            tint = AppColors.Positive,
                             modifier = Modifier.size(Dimens.IconM),
                         )
-                        OrbitSlider(
+                        AppSlider(
                             value = hwSlider,
                             valueRange = 0f..1f,
                             contentDescription = "DAC hardware volume",
@@ -194,13 +195,13 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                                 env.playback.setUsbVolume(hwSlider)
                             },
                             modifier = Modifier.weight(1f),
-                            accent = Orbit.Teal,
+                            accent = AppColors.Positive,
                         )
                         Text(
                             String.format(Locale.US, "%.1f dB", hw.userDb),
                             modifier = Modifier.widthIn(min = 58.dp),
-                            color = Orbit.Teal,
-                            style = OrbitType.NumericBold,
+                            color = AppColors.Positive,
+                            style = AppType.NumericBold,
                             textAlign = TextAlign.End,
                         )
                     }
@@ -208,41 +209,37 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                         Text(
                             String.format(
                                 Locale.US,
-                                if (Orbit.IsMaterial) {
-                                    "HW ReplayGain %+.1f dB -> effective %.1f dB · PCM bit-perfect"
-                                } else {
-                                    "HW REPLAYGAIN %+.1f dB -> EFFECTIVE %.1f dB // PCM BIT-PERFECT"
-                                },
+                                "HW ReplayGain %+.1f dB -> effective %.1f dB · PCM bit-perfect",
                                 hw.replayGainDb,
                                 hw.currentDb,
                             ),
-                            color = Orbit.Gold,
-                            style = OrbitType.Hud,
+                            color = AppColors.Warm,
+                            style = AppType.Status,
                         )
                     }
                     Text(
                         "Direct DAC hardware volume; PCM stays bit-perfect.",
-                        color = Orbit.TextDim,
-                        style = OrbitType.Body,
+                        color = AppColors.TextDim,
+                        style = AppType.Body,
                     )
                 } else {
-                    Kicker("DAC OUTPUT // FIXED LEVEL")
+                    SectionTitle("DAC output · fixed level")
                     Text(
                         "No DAC hardware volume. Adjust level on the DAC.",
-                        color = Orbit.TextDim,
-                        style = OrbitType.Body,
+                        color = AppColors.TextDim,
+                        style = AppType.Body,
                     )
                 }
             } else {
-                Kicker("VOLUME")
+                SectionTitle("Volume")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                     Icon(
-                        if (volume == 0) OrbitIcons.Volumex else OrbitIcons.Volume2,
-                        contentDescription = "Volume",
+                        if (volume == 0) AppIcons.VolumeOff else AppIcons.VolumeUp,
+                        contentDescription = null,
                         tint = accentTint,
                         modifier = Modifier.size(Dimens.IconM),
                     )
-                    OrbitSlider(
+                    AppSlider(
                         value = volume.toFloat(),
                         valueRange = 0f..max.toFloat(),
                         contentDescription = "Media volume",
@@ -266,27 +263,27 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                     Text(
                         "${volume * 100 / max}%",
                         modifier = Modifier.widthIn(min = 40.dp),
-                        color = Orbit.Text,
-                        style = OrbitType.NumericBold,
+                        color = AppColors.Text,
+                        style = AppType.NumericBold,
                         textAlign = TextAlign.End,
                     )
                 }
             }
-            Divider()
+            AppDivider()
             Spacer(Modifier.height(Space.Hair))
-            Kicker("PARAMETRIC EQ")
+            SectionTitle("Parametric EQ")
             PeqQuickControls(
                 onOpenFullEditor = {
                     onDismiss()
                     env.nav.openEqualizer()
                 },
             )
-            Divider()
-            Kicker("AUDIO")
+            AppDivider()
+            SectionTitle("Audio")
             ReplayGainControl()
-            Divider()
+            AppDivider()
             CrossfadeControl()
-            Divider()
+            AppDivider()
             UsbDacControl()
         }
     }

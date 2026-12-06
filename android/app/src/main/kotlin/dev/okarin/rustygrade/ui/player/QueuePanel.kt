@@ -49,25 +49,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.UiEnv
+import dev.okarin.rustygrade.ui.components.AppDivider
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
 import dev.okarin.rustygrade.ui.components.Cover
-import dev.okarin.rustygrade.ui.components.Divider
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.LocalIsPlaying
 import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.formatDuration
 import dev.okarin.rustygrade.ui.components.stableKeys
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.PulseDot
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -97,15 +96,15 @@ private class QueueWindow(val start: Int, val items: List<TrackInfo>)
 fun QueuePanel(modifier: Modifier = Modifier, active: Boolean = true) {
     val state by PlaybackHub.state.collectAsStateWithLifecycle()
     val s = state
-    val boxShape = Orbit.Shapes.card
+    val boxShape = AppRadii.card
     Box(
         modifier
             .clip(boxShape)
-            .background(Orbit.Void.withAlpha(Alpha.Scrim), boxShape)
-            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), boxShape),
+            .background(AppColors.Background.withAlpha(Alpha.Scrim), boxShape)
+            .border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), boxShape),
     ) {
         if (s == null || s.queueLen == 0u) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage("QUEUE IS EMPTY") }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyMessage("Queue is empty") }
         } else {
             QueueContent(s, active, Modifier.fillMaxSize())
         }
@@ -251,23 +250,23 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    hud("QUEUE · ${currentIndex + 1} / $total"),
-                    color = Orbit.TextDim,
-                    style = OrbitType.Section,
+                    "Up next · ${currentIndex + 1} / $total",
+                    color = AppColors.TextDim,
+                    style = AppType.Section,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (handLen > 0) {
-                    Text(hud("$handLen QUEUED BY HAND"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
+                    Text("$handLen queued manually", color = AppColors.Warm, style = AppType.Badge, maxLines = 1)
                 }
             }
-            IconTap(OrbitIcons.Trash, "Clear queue", Orbit.Danger, iconSize = Dimens.IconM) { showClear = true }
+            IconTap(AppIcons.Delete, "Clear queue", AppColors.Error, iconSize = Dimens.IconM) { showClear = true }
         }
-        Divider()
+        AppDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (w.items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
+                    Text("Loading…", color = AppColors.TextDim, style = AppType.Section)
                 }
             } else {
                 val itemKeys = remember(w.items) { stableKeys(w.items.map { "q:${it.id}" }) }
@@ -326,7 +325,7 @@ private fun QueueContent(s: PlayerState, active: Boolean, modifier: Modifier) {
     if (showClear) {
         ConfirmDialog(
             message = "Clear the whole queue? Playback will stop.",
-            confirmLabel = "CLEAR",
+            confirmLabel = "Clear",
             onConfirm = {
                 showClear = false
                 env.playback.clearQueue()
@@ -354,25 +353,23 @@ private fun QueueRow(
     canMoveDown: Boolean = false,
     pulse: Boolean = true,
 ) {
-    // Only rows that draw the accent read it, so an accent fade does not recompose the whole queue.
-    val isMaterial = Orbit.IsMaterial
-    val accent = if (isCurrent || ghost || indicator != 0) rememberReadableAccentOn(Orbit.Void) else Orbit.Text
-    val lineSoft = Orbit.LineSoft
-    val gold = Orbit.Gold
-    val currentBg = if (isMaterial) Orbit.ActiveContainer else accent.withAlpha(Alpha.Tint)
-    val rowShape = Orbit.Shapes.row
-    val currentTitleColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer else if (isCurrent) accent else Orbit.Text
-    val metaColor = if (isCurrent && isMaterial) Orbit.OnActiveContainer.withAlpha(0.82f) else Orbit.TextDim
+    // Theme tokens for this row; current-row emphasis uses the secondary container fill.
+    val accent = AppColors.Primary
+    val lineSoft = AppColors.LineSoft
+    val warm = AppColors.Warm
+    val rowShape = AppRadii.row
+    val currentTitleColor = if (isCurrent) AppColors.OnActiveContainer else AppColors.Text
+    val metaColor = if (isCurrent) AppColors.OnActiveContainer.withAlpha(0.82f) else AppColors.TextDim
     Row(
         modifier
             .fillMaxWidth()
-            // Material marks the current row with an inset rounded fill, like TrackRow.
+            // Mark the current row with an inset rounded secondary-container fill, like TrackRow.
             .then(
-                if (isMaterial && isCurrent) {
+                if (isCurrent) {
                     Modifier
                         .padding(horizontal = 8.dp, vertical = 1.dp)
                         .clip(rowShape)
-                        .background(Orbit.ActiveContainer, rowShape)
+                        .background(AppColors.ActiveContainer, rowShape)
                 } else {
                     Modifier
                 },
@@ -388,12 +385,11 @@ private fun QueueRow(
             )
             .height(RowHeight)
             .alpha(if (placeholder) Alpha.Faint else 1f)
-            .then(if (ghost) Modifier.background(Orbit.Raised, rowShape).border(Dimens.Stroke, accent, rowShape) else Modifier)
+            .then(if (ghost) Modifier.background(AppColors.Raised, rowShape).border(Dimens.Stroke, accent, rowShape) else Modifier)
             .drawBehind {
-                if (isCurrent && !isMaterial) drawRect(currentBg)
                 val hair = Dimens.Stroke.toPx()
                 drawRect(lineSoft, topLeft = Offset(0f, size.height - hair), size = Size(size.width, hair))
-                if (isHand) drawRect(gold, size = Size(Dimens.Rule.toPx(), size.height))
+                if (isHand) drawRect(warm, size = Size(Dimens.Rule.toPx(), size.height))
                 val bar = Dimens.Rule.toPx()
                 if (indicator < 0) drawRect(accent, size = Size(size.width, bar))
                 else if (indicator > 0) drawRect(accent, topLeft = Offset(0f, size.height - bar), size = Size(size.width, bar))
@@ -405,7 +401,7 @@ private fun QueueRow(
                 .weight(1f)
                 .fillMaxHeight()
                 .pressable(enabled = !ghost, pressedScale = 0.985f, onClick = onClick)
-                .padding(start = if (isMaterial && isCurrent) Space.S else Dimens.RowPadV),
+                .padding(start = if (isCurrent) Space.S else Dimens.RowPadV),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
         ) {
@@ -415,14 +411,14 @@ private fun QueueRow(
                     Modifier.widthIn(min = Space.Xxl).semantics { contentDescription = "Now playing, ${position + 1}" },
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    PulseDot(if (isMaterial) Orbit.OnActiveContainer else accent, size = 5.dp, active = LocalIsPlaying.current && pulse && !ghost)
+                    PulseDot(AppColors.OnActiveContainer, size = 5.dp, active = LocalIsPlaying.current && pulse && !ghost)
                 }
             } else {
                 Text(
                     "${position + 1}",
                     modifier = Modifier.widthIn(min = Space.Xxl),
-                    color = Orbit.TextDim,
-                    style = OrbitType.Numeric,
+                    color = AppColors.TextDim,
+                    style = AppType.Numeric,
                     textAlign = TextAlign.End,
                     maxLines = 1,
                 )
@@ -432,26 +428,31 @@ private fun QueueRow(
                 Text(
                     track.title,
                     color = currentTitleColor,
-                    style = if (isCurrent) OrbitType.RowTitle else OrbitType.RowTitleSoft,
+                    style = if (isCurrent) AppType.RowTitle else AppType.RowTitleSoft,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     track.artist,
                     color = metaColor,
-                    style = OrbitType.RowMeta,
+                    style = AppType.RowMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(formatDuration(track.durationSecs), color = metaColor, style = OrbitType.Numeric, maxLines = 1)
+            Text(formatDuration(track.durationSecs), color = metaColor, style = AppType.Numeric, maxLines = 1)
         }
-        Icon(OrbitIcons.Grip, "Hold and drag to reorder", tint = metaColor, modifier = Modifier.size(Space.Xxxl).padding(7.dp))
         Box(
-            Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).clickable(enabled = !ghost, onClick = onRemove),
+            Modifier.size(Dimens.Touch).clip(AppRadii.icon),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(OrbitIcons.X, "Remove from queue", tint = metaColor, modifier = Modifier.size(Dimens.IconS))
+            Icon(AppIcons.DragHandle, "Hold and drag to reorder", tint = metaColor, modifier = Modifier.size(Dimens.IconM))
+        }
+        Box(
+            Modifier.size(Dimens.Touch).clip(AppRadii.icon).clickable(enabled = !ghost, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Close, "Remove from queue", tint = metaColor, modifier = Modifier.size(Dimens.IconS))
         }
     }
 }

@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,15 +34,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ui.LocalEnv
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.nav.TagTarget
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.TrackInfo
 
@@ -56,8 +56,8 @@ data class SheetAction(
 )
 
 /**
- * The `⋮` menu of a track: PLAY NEXT, ADD TO QUEUE, FAVORITE, ADD TO PLAYLIST, EDIT TAGS, plus the
- * caller's [extraActions] (e.g. REMOVE FROM PLAYLIST).
+ * The `⋮` menu of a track: Play next, Add to queue, Favorite, Add to playlist, Edit tags, plus the
+ * caller's [extraActions] (e.g. Remove from playlist).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,10 +73,10 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Space.M)) {
             Row(
@@ -88,50 +88,50 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                     Text(
                         track.title,
-                        color = Orbit.Text,
-                        style = OrbitType.RowTitle,
+                        color = AppColors.Text,
+                        style = AppType.RowTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "${track.artist} · ${track.album}",
-                        color = Orbit.TextDim,
-                        style = OrbitType.RowMeta,
+                        color = AppColors.TextDim,
+                        style = AppType.RowMeta,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Divider()
+            AppDivider()
             if (picking) {
                 PlaylistPicker(track, onDone = { name ->
-                    say("ADDED TO $name")
+                    say("Added to $name")
                     onDismiss()
                 })
             } else {
-                val actions = listOf(
-                    SheetAction("PLAY NEXT", OrbitIcons.Playnext) {
-                        env.playback.playNext(listOf(track.id)); say("PLAYS NEXT"); onDismiss()
+                val actions = listOfNotNull(
+                    SheetAction("Play next", AppIcons.PlaylistPlay) {
+                        env.playback.playNext(listOf(track.id)); say("Plays next"); onDismiss()
                     },
-                    SheetAction("ADD TO QUEUE", OrbitIcons.Listmusic) {
-                        env.playback.enqueue(listOf(track.id)); say("ADDED TO QUEUE"); onDismiss()
+                    SheetAction("Add to queue", AppIcons.QueueMusic) {
+                        env.playback.enqueue(listOf(track.id)); say("Added to queue"); onDismiss()
                     },
                     SheetAction(
-                        if (isLiked) "REMOVE FROM FAVORITES" else "FAVORITE",
-                        if (isLiked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                        if (isLiked) "Remove from favorites" else "Favorite",
+                        if (isLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
                     ) {
                         env.collections.toggleLiked(track.id); onDismiss()
                     },
-                    SheetAction("ADD TO PLAYLIST", OrbitIcons.Plus) { picking = true },
+                    SheetAction("Add to playlist", AppIcons.Add) { picking = true },
                     if (track.album.isNotBlank()) {
-                        SheetAction("GO TO ALBUM", OrbitIcons.Disc) {
+                        SheetAction("Go to album", AppIcons.Album) {
                             env.nav.playerOpen = false
                             env.nav.push(Route.Album(track.album))
                             onDismiss()
                         }
                     } else null,
                     if (track.artist.isNotBlank()) {
-                        SheetAction("GO TO ARTIST", OrbitIcons.User) {
+                        SheetAction("Go to artist", AppIcons.Person) {
                             scope.launch {
                                 val link = runCatching { env.library.resolveArtistForTrack(track.id) }.getOrNull()
                                 if (link != null) {
@@ -139,17 +139,17 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                                     env.nav.push(Route.Artist(link.name))
                                     onDismiss()
                                 } else {
-                                    say("NO ARTIST PAGE FOR THIS TRACK")
+                                    say("No artist page for this track")
                                 }
                             }
                         }
                     } else null,
-                    SheetAction("EDIT TAGS", OrbitIcons.Pencil) {
+                    SheetAction("Edit tags", AppIcons.Edit) {
                         env.nav.playerOpen = false // the editor is a screen under the full-screen player
                         env.nav.push(Route.TagEditor(TagTarget.Track(track.id)))
                         onDismiss()
                     },
-                ).filterNotNull() + extraActions
+                ) + extraActions
                 // Scrolls on its own: in landscape the sheet is shorter than its actions.
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     actions.forEach { ActionRow(it) }
@@ -162,23 +162,23 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
 @Composable
 fun ActionRow(action: SheetAction) {
     val tint = when {
-        !action.enabled -> Orbit.TextMute
-        action.danger -> Orbit.Danger
-        else -> Orbit.Text
+        !action.enabled -> AppColors.TextMute
+        action.danger -> AppColors.Error
+        else -> AppColors.Text
     }
     Row(
         Modifier.fillMaxWidth()
-            .clip(Orbit.Shapes.row)
-            .then(if (action.enabled) Modifier.pressable(pressedScale = 0.985f, onClick = action.onClick) else Modifier)
+            .clip(AppRadii.row)
+            .pressable(enabled = action.enabled, pressedScale = 0.985f, onClick = action.onClick)
             .padding(horizontal = Space.Gutter, vertical = Dimens.RowGap),
         horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(action.icon, null, tint = tint, modifier = Modifier.size(Dimens.IconMd))
         Text(
-            hud(action.label),
+            action.label,
             color = tint,
-            style = OrbitType.Button,
+            style = AppType.Button,
         )
     }
 }
@@ -194,13 +194,13 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
     var name by remember { mutableStateOf("") }
 
     Column {
-        OrbitTextField(
+        AppTextField(
             value = name,
             onValueChange = { name = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Dimens.RowPadV),
-            placeholder = "NEW PLAYLIST NAME",
+            placeholder = "New playlist name",
         )
-        ActionRow(SheetAction("CREATE AND ADD", OrbitIcons.Plus, enabled = name.isNotBlank()) {
+        ActionRow(SheetAction("Create and add", AppIcons.Add, enabled = name.isNotBlank()) {
             val n = name.trim()
             env.collections.createPlaylist(n) { created ->
                 env.collections.addToPlaylist(created.id, trackIds) { onDone(created.name) }
@@ -210,19 +210,18 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
             items(snapshot?.playlists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { p ->
                 val count = p.trackIds.size
                 val contains = trackIds.isNotEmpty() && trackIds.all { it in p.trackIds }
-                val isMaterial = Orbit.IsMaterial
-                val rowShape = Orbit.Shapes.row
+                val rowShape = AppRadii.row
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .then(
                             if (contains) {
                                 Modifier
-                                    .padding(horizontal = if (isMaterial) Space.S else 0.dp, vertical = if (isMaterial) Space.Hair else 0.dp)
+                                    .padding(horizontal = Space.S, vertical = Space.Hair)
                                     .clip(rowShape)
-                                    .background(Orbit.ActiveContainer, rowShape)
+                                    .background(AppColors.ActiveContainer, rowShape)
                             } else {
-                                Modifier
+                                Modifier.clip(rowShape)
                             },
                         )
                         .pressable(pressedScale = 0.985f) {
@@ -236,19 +235,19 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                         Text(
                             p.name,
-                            color = if (contains) Orbit.OnActiveContainer else Orbit.Text,
-                            style = OrbitType.RowTitle,
+                            color = if (contains) AppColors.OnActiveContainer else AppColors.Text,
+                            style = AppType.RowTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            hud(pluralCount(count, "TRACK", "TRACKS")),
-                            color = if (contains) Orbit.OnActiveContainer else Orbit.TextDim,
-                            style = OrbitType.Badge,
+                            pluralCount(count, "track", "tracks"),
+                            color = if (contains) AppColors.OnActiveContainer else AppColors.TextDim,
+                            style = AppType.Badge,
                         )
                     }
                     if (contains) {
-                        Icon(OrbitIcons.Check, "Already in playlist", tint = Orbit.OnActiveContainer, modifier = Modifier.size(Dimens.IconMd))
+                        Icon(AppIcons.Check, "Already in playlist", tint = AppColors.OnActiveContainer, modifier = Modifier.size(Dimens.IconMd))
                     }
                 }
             }

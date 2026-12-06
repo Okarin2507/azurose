@@ -22,8 +22,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,15 +53,15 @@ import dev.okarin.rustygrade.storage.LyricsProviders
 import dev.okarin.rustygrade.storage.OnlineArtworkLookup
 import dev.okarin.rustygrade.storage.OnlineLyricsLookup
 import dev.okarin.rustygrade.ui.LocalEnv
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -99,7 +99,7 @@ fun LyricPickerSheet(
         error = null
         if (!providers.anyEnabled) {
             results = emptyList()
-            error = "ALL LYRICS PROVIDERS ARE DISABLED. ENABLE ONE IN SETTINGS → LYRICS PROVIDERS."
+            error = "All lyrics providers are disabled. Enable one in Settings → Lyrics providers."
             loading = false
             return@LaunchedEffect
         }
@@ -116,7 +116,7 @@ fun LyricPickerSheet(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e.message ?: "SEARCH FAILED").uppercase()
+            error = e.message ?: "Search failed"
             emptyList()
         } finally {
             loading = false
@@ -129,10 +129,10 @@ fun LyricPickerSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -143,43 +143,43 @@ fun LyricPickerSheet(
                 .padding(bottom = Space.L),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Kicker("ONLINE LYRICS")
+            SectionTitle("Online lyrics")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
-                OrbitTextField(
+                AppTextField(
                     value = titleQuery,
                     onValueChange = { titleQuery = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = "TITLE",
+                    placeholder = "Title",
                 )
-                OrbitTextField(
+                AppTextField(
                     value = artistQuery,
                     onValueChange = { artistQuery = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = "ARTIST",
+                    placeholder = "Artist",
                 )
             }
-            OrbitButton(
-                if (loading) "SEARCHING…" else "SEARCH PROVIDERS",
+            AppButton(
+                if (loading) "Searching…" else "Search providers",
                 onClick = { if (!loading && !saving) searchTick++ },
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Search,
+                icon = AppIcons.Search,
                 enabled = !loading && !saving && titleQuery.isNotBlank() && providers.anyEnabled,
             )
             error?.let {
-                Text(hud(it), color = Orbit.Danger, style = OrbitType.Hud)
+                Text(it, color = AppColors.Error, style = AppType.Status)
             }
-            Divider()
+            AppDivider()
 
             when {
                 loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text(hud("QUERYING LRCLIB // NETEASE // KUGOU // OVH…"), color = Orbit.Gold, style = OrbitType.Hud)
+                    Text("Querying LRCLIB, NetEase, KuGou, and Lyrics.ovh…", color = AppColors.Warm, style = AppType.Status)
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     EmptyMessage(
                         if (!providers.anyEnabled) {
-                            "ALL LYRICS PROVIDERS ARE DISABLED · ENABLE ONE IN SETTINGS"
+                            "All lyrics providers are disabled · enable one in Settings"
                         } else {
-                            "NO LYRICS FOUND — TRY EDITING THE QUERY"
+                            "No lyrics found — try editing the query"
                         },
                     )
                 }
@@ -192,34 +192,34 @@ fun LyricPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(Space.S),
                     ) {
                         itemsIndexed(results, key = { i, _ -> candidateKeys[i] }, contentType = { _, _ -> "lyric" }) { _, cand ->
-                        LyricCandidateCard(
-                            candidate = cand,
-                            enabled = !saving,
-                            onClick = {
-                                if (saving) return@LyricCandidateCard
-                                if (onPickedText != null) {
-                                    onPickedText(cand.text)
-                                    onDismiss()
-                                    return@LyricCandidateCard
-                                }
-                                saving = true
-                                error = null
-                                scope.launch {
-                                    try {
-                                        io { env.engine.saveTrackLyrics(track.id, cand.text) }
-                                        onSaved()
+                            LyricCandidateCard(
+                                candidate = cand,
+                                enabled = !saving,
+                                onClick = {
+                                    if (saving) return@LyricCandidateCard
+                                    if (onPickedText != null) {
+                                        onPickedText(cand.text)
                                         onDismiss()
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        error = (e.message ?: "COULD NOT SAVE LYRICS").uppercase()
-                                        saving = false
+                                        return@LyricCandidateCard
                                     }
-                                }
-                            },
-                        )
+                                    saving = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            io { env.engine.saveTrackLyrics(track.id, cand.text) }
+                                            onSaved()
+                                            onDismiss()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            error = e.message ?: "Could not save lyrics"
+                                            saving = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
-                }
                 }
             }
         }
@@ -232,13 +232,13 @@ private fun LyricCandidateCard(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val cardShape = Orbit.Shapes.card
+    val cardShape = AppRadii.card
     Column(
         Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(Orbit.Panel, cardShape)
-            .border(BorderStroke(Dimens.Stroke, if (candidate.synced) Orbit.Teal.withAlpha(Alpha.BorderSoft) else Orbit.LineSoft), cardShape)
+            .background(AppColors.Surface, cardShape)
+            .border(BorderStroke(Dimens.Stroke, if (candidate.synced) AppColors.Positive.withAlpha(Alpha.BorderSoft) else AppColors.LineSoft), cardShape)
             .then(if (enabled) Modifier.pressable(pressedScale = 0.985f, onClick = onClick) else Modifier)
             .padding(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.Xs),
@@ -248,20 +248,20 @@ private fun LyricCandidateCard(
             horizontalArrangement = Arrangement.spacedBy(Space.Compact),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SourceBadge(candidate.source, Orbit.Gold)
+            SourceBadge(candidate.source, AppColors.Warm)
             SourceBadge(
-                if (candidate.synced) "SYNCED LRC" else "PLAIN",
-                if (candidate.synced) Orbit.Teal else Orbit.TextDim,
+                if (candidate.synced) "Synced LRC" else "Plain",
+                if (candidate.synced) AppColors.Positive else AppColors.TextDim,
             )
             Spacer(Modifier.weight(1f))
             candidate.durationSecs?.let { dur ->
-                Text(formatDuration(dur), color = Orbit.TextDim, style = OrbitType.Numeric)
+                Text(formatDuration(dur), color = AppColors.TextDim, style = AppType.Numeric)
             }
         }
         Text(
             candidate.title.ifBlank { "Untitled" },
-            color = Orbit.Text,
-            style = OrbitType.RowTitle,
+            color = AppColors.Text,
+            style = AppType.RowTitle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -272,8 +272,8 @@ private fun LyricCandidateCard(
         if (sub.isNotEmpty()) {
             Text(
                 sub,
-                color = Orbit.TextDim,
-                style = OrbitType.RowMeta,
+                color = AppColors.TextDim,
+                style = AppType.RowMeta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -281,8 +281,8 @@ private fun LyricCandidateCard(
         if (candidate.preview.isNotEmpty()) {
             Text(
                 candidate.preview,
-                color = Orbit.TextMute,
-                style = OrbitType.RowMeta,
+                color = AppColors.TextMute,
+                style = AppType.RowMeta,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -340,7 +340,7 @@ fun CoverPickerSheet(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e.message ?: "SEARCH FAILED").uppercase()
+            error = e.message ?: "Search failed"
             emptyList()
         } finally {
             loading = false
@@ -353,10 +353,10 @@ fun CoverPickerSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -367,42 +367,42 @@ fun CoverPickerSheet(
                 .padding(bottom = Space.L),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Kicker("ONLINE COVERS")
+            SectionTitle("Online covers")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
-                OrbitTextField(
+                AppTextField(
                     value = albumQuery,
                     onValueChange = { albumQuery = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = "ALBUM",
+                    placeholder = "Album",
                 )
-                OrbitTextField(
+                AppTextField(
                     value = artistQuery,
                     onValueChange = { artistQuery = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = "ARTIST",
+                    placeholder = "Artist",
                 )
             }
-            OrbitButton(
-                if (loading) "SEARCHING…" else "SEARCH COVERS",
+            AppButton(
+                if (loading) "Searching…" else "Search covers",
                 onClick = { if (!loading && !downloading) searchTick++ },
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Search,
+                icon = AppIcons.Search,
                 enabled = !loading && !downloading && (albumQuery.isNotBlank() || trackTitle.isNotBlank()),
             )
             if (downloading) {
-                Text(hud("DOWNLOADING HIGH-RES COVER…"), color = Orbit.Gold, style = OrbitType.Hud)
+                Text("Downloading high-res cover…", color = AppColors.Warm, style = AppType.Status)
             }
             error?.let {
-                Text(hud(it), color = Orbit.Danger, style = OrbitType.Hud)
+                Text(it, color = AppColors.Error, style = AppType.Status)
             }
-            Divider()
+            AppDivider()
 
             when {
                 loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text(hud("QUERYING ITUNES // DEEZER // COVER ART ARCHIVE…"), color = Orbit.Gold, style = OrbitType.Hud)
+                    Text("Querying iTunes, Deezer, and Cover Art Archive…", color = AppColors.Warm, style = AppType.Status)
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    EmptyMessage("NO COVERS FOUND — TRY EDITING THE QUERY")
+                    EmptyMessage("No covers found — try editing the query")
                 }
                 else -> {
                     val rows = remember(results) { results.chunked(2) }
@@ -437,7 +437,7 @@ fun CoverPickerSheet(
                                                     onDismiss()
                                                 } else {
                                                     downloading = false
-                                                    error = "COVER DOWNLOAD FAILED — TRY ANOTHER RESULT"
+                                                    error = "Cover download failed — try another result"
                                                 }
                                             }
                                         },
@@ -472,13 +472,13 @@ private fun CoverCandidateTile(
         value = bmp
     }
 
-    val cardShape = Orbit.Shapes.card
-    val coverShape = Orbit.Shapes.cover
+    val cardShape = AppRadii.card
+    val coverShape = AppRadii.cover
     Column(
         modifier
             .clip(cardShape)
-            .background(Orbit.Panel, cardShape)
-            .border(BorderStroke(Dimens.Stroke, if (isBest) Orbit.Teal else Orbit.LineSoft), cardShape)
+            .background(AppColors.Surface, cardShape)
+            .border(BorderStroke(Dimens.Stroke, if (isBest) AppColors.Positive else AppColors.LineSoft), cardShape)
             .then(if (enabled) Modifier.pressable(pressedScale = 0.97f, onClick = onClick) else Modifier)
             .padding(Space.S),
         verticalArrangement = Arrangement.spacedBy(Space.Compact),
@@ -488,8 +488,7 @@ private fun CoverCandidateTile(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(coverShape)
-                .background(Orbit.Card, coverShape)
-                .then(if (Orbit.IsMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), coverShape)),
+                .background(AppColors.Card, coverShape),
             contentAlignment = Alignment.Center,
         ) {
             val img = thumb
@@ -501,7 +500,7 @@ private fun CoverCandidateTile(
                     contentScale = ContentScale.Crop,
                 )
             } else {
-                Text(hud("LOADING"), color = Orbit.TextMute, style = OrbitType.Hud)
+                Text("Loading", color = AppColors.TextMute, style = AppType.Status)
             }
             Row(
                 Modifier
@@ -509,22 +508,22 @@ private fun CoverCandidateTile(
                     .padding(Space.Xs),
                 horizontalArrangement = Arrangement.spacedBy(Space.Xs),
             ) {
-                if (isBest) SourceBadge("BEST", Orbit.Teal)
-                SourceBadge(candidate.source, Orbit.Gold)
+                if (isBest) SourceBadge("Best", AppColors.Positive)
+                SourceBadge(candidate.source, AppColors.Warm)
             }
         }
         Text(
             candidate.title.ifBlank { "Untitled" },
-            color = Orbit.Text,
-            style = OrbitType.TileTitle,
+            color = AppColors.Text,
+            style = AppType.TileTitle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         val sub = listOfNotNull(candidate.artist.ifBlank { null }, candidate.year).joinToString(" · ")
         Text(
             sub.ifBlank { " " },
-            color = Orbit.TextDim,
-            style = OrbitType.PreviewMeta,
+            color = AppColors.TextDim,
+            style = AppType.PreviewMeta,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -533,16 +532,16 @@ private fun CoverCandidateTile(
 
 @Composable
 private fun SourceBadge(label: String, color: Color) {
-    val shape = Orbit.Shapes.tag
+    val shape = AppRadii.tag
     Text(
-        hud(label),
+        label,
         modifier = Modifier
             .clip(shape)
-            .background(Orbit.Void.withAlpha(Alpha.TextOnArt), shape)
+            .background(AppColors.Background.withAlpha(Alpha.TextOnArt), shape)
             .border(BorderStroke(Dimens.Stroke, color.withAlpha(Alpha.Border)), shape)
             .padding(horizontal = Space.Compact, vertical = Space.Hair),
         color = color,
-        style = OrbitType.MicroBadge,
+        style = AppType.MicroBadge,
         maxLines = 1,
     )
 }

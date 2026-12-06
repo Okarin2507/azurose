@@ -6,7 +6,7 @@ use crate::{
     UNKNOWN_ARTIST, canonical_library_sort, split_artists,
 };
 
-/// The library sort of the original (`MainViewModel.SortOptions`): the key it stores and the menu label.
+/// The library sort: the stored key and the menu label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LibrarySort {
     #[default]
@@ -25,7 +25,7 @@ pub enum LibrarySort {
 }
 
 impl LibrarySort {
-    /// Menu order, as the C# build lists them (plus ascending played/plays).
+    /// Menu order (plus ascending played/plays).
     pub const ALL: [Self; 12] = [
         Self::AddedDesc,
         Self::AddedAsc,
@@ -57,18 +57,18 @@ impl LibrarySort {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::AddedDesc => "RECENTLY ADDED",
-            Self::AddedAsc => "OLDEST ADDED",
-            Self::NameAsc => "NAME [A-Z]",
-            Self::NameDesc => "NAME [Z-A]",
-            Self::ArtistAsc => "ARTIST [A-Z]",
-            Self::ArtistDesc => "ARTIST [Z-A]",
-            Self::YearDesc => "NEWEST",
-            Self::YearAsc => "OLDEST",
-            Self::PlayedDesc => "RECENTLY PLAYED",
-            Self::PlayedAsc => "LEAST RECENTLY PLAYED",
-            Self::PlaysDesc => "MOST PLAYED",
-            Self::PlaysAsc => "LEAST PLAYED",
+            Self::AddedDesc => "Recently added",
+            Self::AddedAsc => "Oldest added",
+            Self::NameAsc => "Name (A–Z)",
+            Self::NameDesc => "Name (Z–A)",
+            Self::ArtistAsc => "Artist (A–Z)",
+            Self::ArtistDesc => "Artist (Z–A)",
+            Self::YearDesc => "Newest",
+            Self::YearAsc => "Oldest",
+            Self::PlayedDesc => "Recently played",
+            Self::PlayedAsc => "Least recently played",
+            Self::PlaysDesc => "Most played",
+            Self::PlaysAsc => "Least played",
         }
     }
 

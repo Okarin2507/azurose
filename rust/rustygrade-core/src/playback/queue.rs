@@ -52,7 +52,7 @@ impl PlaybackQueue {
         }
     }
 
-    /// A new current track (C# `NoteTrackChange`): moving on to the next track in order uses up one
+    /// A new current track: moving on to the next track in order uses up one
     /// hand-queued track; a jump anywhere else ends the line (what it skipped stays as ordinary tracks).
     fn note_track_change(&mut self, new_index: usize) {
         let in_order = self.index.is_some_and(|i| i + 1 == new_index);

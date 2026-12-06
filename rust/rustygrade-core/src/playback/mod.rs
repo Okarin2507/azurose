@@ -87,7 +87,7 @@ pub enum PlayerAdvance {
     /// The player entered the file it was handed: this track is now current and already playing.
     Followed(Track),
     /// The queue was edited right at the boundary and the player entered a file that is no longer next:
-    /// the intended track is now current and has to be loaded (C# `OnAdvanced` → `PlayIndexAsync`).
+    /// the intended track is now current and has to be loaded.
     Reload(Track),
     /// Nothing is meant to follow: stop.
     Stop,
@@ -98,7 +98,7 @@ pub struct PlaybackQueue {
     /// Reference-counted: moving to another track only changes `index`; an edit copies the list
     /// once (`Arc::make_mut`).
     tracks: Arc<Vec<Track>>,
-    /// The queue from before shuffle (C# `_unshuffledQueue`); `None` while not shuffling, or after
+    /// The queue from before shuffle; `None` while not shuffling, or after
     /// a restart that did not keep it.
     unshuffled: Option<Vec<Track>>,
     index: Option<usize>,

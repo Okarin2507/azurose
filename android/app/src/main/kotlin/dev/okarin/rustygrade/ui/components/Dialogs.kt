@@ -4,39 +4,40 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
-import dev.okarin.rustygrade.ui.theme.hud
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 
-/** The `WARNING` confirmation used before destructive actions. */
+/** Confirmation dialog used before destructive actions. */
 @Composable
 fun ConfirmDialog(
     message: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    title: String = "WARNING",
+    title: String = "Confirm",
 ) {
-    val material = Orbit.IsMaterial
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = Orbit.Shapes.dialog,
-        containerColor = Orbit.Raised,
+        shape = AppRadii.dialog,
+        containerColor = AppColors.Raised,
         title = {
             Text(
-                if (material) hud(title) else title.uppercase(),
-                color = Orbit.Danger,
-                style = OrbitType.DialogTitle,
+                title,
+                color = AppColors.Error,
+                style = AppType.DialogTitle,
             )
         },
-        text = { Text(message, color = Orbit.Text, style = OrbitType.Input) },
+        text = { Text(message, color = AppColors.Text, style = AppType.Input) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(hud(confirmLabel), color = Orbit.Danger, style = OrbitType.Button)
+                Text(confirmLabel, color = AppColors.Error, style = AppType.Button)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button) }
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = AppColors.TextDim, style = AppType.Button)
+            }
         },
     )
 }

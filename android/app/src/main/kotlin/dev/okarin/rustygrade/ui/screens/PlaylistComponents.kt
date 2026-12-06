@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,70 +29,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import dev.okarin.rustygrade.ui.components.CornerBrackets
+import dev.okarin.rustygrade.ui.components.AppTextField
 import dev.okarin.rustygrade.ui.components.Cover
 import dev.okarin.rustygrade.ui.components.IconTap
-import dev.okarin.rustygrade.ui.components.OrbitTextField
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.util.Locale
 
-/** Corner-tick overlay sized for a small row tile: arms scale down so a 48dp tile is not all bracket. */
+/** Square block holding an icon, used as the "cover" of Favorites and smart playlists. */
 @Composable
-private fun TileTicks(size: Dp, modifier: Modifier = Modifier) {
-    CornerBrackets(
-        modifier.padding(Space.Xs),
-        length = minOf(Dimens.CornerTick, size * 0.22f),
-    )
-}
-
-/**
- * A square block holding an icon, used as the "cover" of Favorites and smart playlists. With
- * [ticks] it gets the desktop corner-tick frame and a faint wash of [tint], like a framed cover.
- */
-@Composable
-internal fun IconBlock(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier, ticks: Boolean = false) {
-    val shape = Orbit.Shapes.cover
-    val isMaterial = Orbit.IsMaterial
+internal fun IconBlock(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) {
+    val shape = AppRadii.cover
     Box(
         modifier
             .size(size)
             .clip(shape)
-            .background(Orbit.Card, shape)
-            .then(if (ticks || isMaterial) Modifier.background(tint.withAlpha(Alpha.Wash), shape) else Modifier)
-            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), shape)),
+            .background(AppColors.Card, shape)
+            .background(tint.withAlpha(Alpha.Wash), shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.4f))
-        if (ticks) TileTicks(size, Modifier.matchParentSize())
     }
 }
 
-/** Playlist cover in a row: hairline frame plus the corner ticks of the album cards. */
+/** Playlist cover in a row, framed by the shared cover shape. */
 @Composable
 internal fun FramedCover(path: String?, size: Dp, modifier: Modifier = Modifier) {
-    val shape = Orbit.Shapes.cover
-    val isMaterial = Orbit.IsMaterial
-    Box(
-        modifier
-            .size(size)
-            .clip(shape)
-            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), shape)),
-    ) {
-        Cover(path, Modifier.fillMaxSize(), bordered = false, shape = shape)
-        TileTicks(size, Modifier.matchParentSize())
-    }
+    Cover(path, modifier, size = size, bordered = true)
 }
 
-/** Dropdown of `(key, label)` options styled like [OrbitTextField]; highlights while open. */
+/** Dropdown of `(key, label)` options styled like [AppTextField]; highlights while open. */
 @Composable
-internal fun OrbitDropdown(
+internal fun AppDropdown(
     options: List<Pair<String, String>>,
     selectedKey: String,
     onSelect: (String) -> Unit,
@@ -101,14 +74,14 @@ internal fun OrbitDropdown(
 ) {
     var open by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selectedKey }?.second ?: selectedKey
-    val shape = Orbit.Shapes.field
+    val shape = AppRadii.field
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(Orbit.Field, shape)
-                .border(BorderStroke(Dimens.Stroke, if (open) Orbit.Gold else Orbit.Line), shape)
+                .background(AppColors.Field, shape)
+                .border(BorderStroke(Dimens.Stroke, if (open) AppColors.Primary else AppColors.Line), shape)
                 .clickable { open = true }
                 .heightIn(min = Dimens.FieldHeight)
                 .padding(horizontal = Space.M),
@@ -116,28 +89,28 @@ internal fun OrbitDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                hud(label),
+                label,
                 modifier = Modifier.weight(1f),
-                color = if (open) Orbit.Gold else Orbit.Text,
-                style = OrbitType.Hud,
+                color = if (open) AppColors.Primary else AppColors.Text,
+                style = AppType.Input,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(OrbitIcons.Chevrondown, null, tint = if (open) Orbit.Gold else Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
+            Icon(AppIcons.ExpandMore, null, tint = if (open) AppColors.Primary else AppColors.TextDim, modifier = Modifier.size(Dimens.IconS))
         }
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            shape = Orbit.Shapes.menu,
-            containerColor = Orbit.Raised,
+            shape = AppRadii.menu,
+            containerColor = AppColors.Raised,
         ) {
             options.forEach { (key, text) ->
                 DropdownMenuItem(
                     text = {
                         Text(
-                            hud(text),
-                            color = if (key == selectedKey) Orbit.Gold else Orbit.Text,
-                            style = if (key == selectedKey) OrbitType.HudBold else OrbitType.Hud,
+                            text,
+                            color = if (key == selectedKey) AppColors.Primary else AppColors.Text,
+                            style = if (key == selectedKey) AppType.RowTitleActive else AppType.RowTitle,
                         )
                     },
                     onClick = {
@@ -156,55 +129,56 @@ internal fun NameDialog(
     title: String,
     initial: String,
     confirmLabel: String,
-    placeholder: String = "PLAYLIST NAME",
+    placeholder: String = "Playlist name",
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(initial) }
-    val material = Orbit.IsMaterial
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = Orbit.Shapes.dialog,
-        containerColor = Orbit.Raised,
+        shape = AppRadii.dialog,
+        containerColor = AppColors.Raised,
         title = {
             Text(
-                if (material) hud(title) else title.uppercase(),
-                color = Orbit.Gold,
-                style = OrbitType.ScreenTitle,
+                title,
+                color = AppColors.Primary,
+                style = AppType.ScreenTitle,
             )
         },
-        text = { OrbitTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = placeholder) },
+        text = { AppTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = placeholder) },
         confirmButton = {
             val ok = name.isNotBlank()
             TextButton(onClick = { onConfirm(name.trim()) }, enabled = ok) {
-                Text(hud(confirmLabel), color = if (ok) Orbit.Gold else Orbit.TextMute, style = OrbitType.Button)
+                Text(confirmLabel, color = if (ok) AppColors.Primary else AppColors.TextMute, style = AppType.Button)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(hud("CANCEL"), color = Orbit.TextDim, style = OrbitType.Button) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.TextDim, style = AppType.Button) }
         },
     )
 }
 
-/** `1H 23M` / `45M` for a total length in seconds. */
+/** `1h 23m` / `45m` for a total length in seconds. */
 internal fun totalLabel(seconds: Double): String {
     val minutes = (seconds / 60).toLong().coerceAtLeast(0)
     val h = minutes / 60
     val m = minutes % 60
-    return if (h > 0) "${h}H %02dM".format(Locale.US, m) else "${m}M"
+    return if (h > 0) "${h}h %02dm".format(Locale.US, m) else "${m}m"
 }
 
 /** Inline banner for playlist import/export status shared between [PlaylistsScreen] and [PlaylistDetailScreen]. */
 @Composable
-internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Unit)?) {
-    val shape = Orbit.Shapes.card
+internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Unit)?, danger: Boolean = false) {
+    val shape = AppRadii.card
+    val background = if (danger) AppColors.ErrorContainer else AppColors.Surface
+    val foreground = if (danger) AppColors.OnErrorContainer else accent
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.Gutter, vertical = Space.Xs)
             .clip(shape)
-            .background(Orbit.Panel, shape)
-            .border(BorderStroke(Dimens.Stroke, accent), shape)
+            .background(background, shape)
+            .then(if (danger) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, accent), shape))
             .padding(start = Space.M, top = Space.S, bottom = Space.S, end = if (onDismiss != null) Space.Xs else Space.M),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -212,11 +186,11 @@ internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Un
         Text(
             message,
             modifier = Modifier.weight(1f),
-            color = accent,
-            style = OrbitType.Hud,
+            color = foreground,
+            style = AppType.Body,
         )
         if (onDismiss != null) {
-            IconTap(OrbitIcons.X, "Dismiss", Orbit.TextDim, iconSize = Dimens.IconS, onClick = onDismiss)
+            IconTap(AppIcons.Close, "Dismiss", foreground, iconSize = Dimens.IconS, onClick = onDismiss)
         }
     }
 }

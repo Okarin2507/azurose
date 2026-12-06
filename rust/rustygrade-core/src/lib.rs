@@ -75,7 +75,7 @@ pub use scanner::{
 };
 pub use session::{SessionState, SessionStore};
 pub use settings::{
-    AppSettings, ColorSchemePref, LIBRARY_SORT_KEYS, UiTheme, canonical_library_sort,
+    AppSettings, ColorSchemePref, LIBRARY_SORT_KEYS, canonical_library_sort,
 };
 pub use smart::{Codecs, SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};

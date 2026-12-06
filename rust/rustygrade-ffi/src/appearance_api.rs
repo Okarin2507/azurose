@@ -8,7 +8,7 @@ use rustygrade_core::artist_images::{
     ArtistImageMisses, clear_artist_images, remove_custom_artist_image, resolve_artist_image_path,
     save_artist_image, save_custom_artist_image,
 };
-use rustygrade_core::{ColorSchemePref, UiTheme, material_scheme};
+use rustygrade_core::{ColorSchemePref, material_scheme};
 
 use crate::RustygradeEngine;
 use crate::error::EngineError;
@@ -59,7 +59,7 @@ fn unrgb(c: u32) -> [u8; 3] {
 }
 
 /// The Tonal Spot scheme of a cover accent (`0xRRGGBB`); a colorless cover (`vivid == false`)
-/// uses the fixed Orbit seed, like the desktop build.
+/// uses the default accent seed.
 #[uniffi::export]
 pub fn material_scheme_of(accent: u32, vivid: bool, dark: bool) -> MaterialSchemeInfo {
     let s = material_scheme(unrgb(accent), vivid, dark);
@@ -249,12 +249,6 @@ pub struct ArtistPictureSettingsInput {
 
 #[uniffi::export]
 impl RustygradeEngine {
-    /// `"lonetrail"` or `"material"`; anything else is stored as Lonetrail.
-    pub fn set_ui_theme(&self, theme: String) {
-        let theme = UiTheme::parse(&theme);
-        self.update_settings_field(|s| s.ui_theme = theme);
-    }
-
     /// `"system"`, `"dark"` or `"light"`; anything else follows the system.
     pub fn set_color_scheme(&self, scheme: String) {
         let scheme = ColorSchemePref::parse(&scheme);

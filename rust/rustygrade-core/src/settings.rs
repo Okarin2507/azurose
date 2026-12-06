@@ -11,32 +11,7 @@ use crate::peq::{PeqBand, PeqProfile};
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-/// The look of the whole UI (same keys and values as the desktop build).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum UiTheme {
-    /// The Orbit Terminal look: always dark, hard edges.
-    #[default]
-    Lonetrail,
-    /// Material 3, colored from the cover accent.
-    Material,
-}
-
-impl UiTheme {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            UiTheme::Lonetrail => "lonetrail",
-            UiTheme::Material => "material",
-        }
-    }
-
-    /// `"material"` is Material; anything else is the default Lonetrail.
-    pub fn parse(s: &str) -> Self {
-        if s.eq_ignore_ascii_case("material") { UiTheme::Material } else { UiTheme::Lonetrail }
-    }
-}
-
-/// Dark or light, for themes that have both (Lonetrail ignores it).
+/// Preferred light or dark appearance; `System` follows the OS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ColorSchemePref {
@@ -66,7 +41,7 @@ impl ColorSchemePref {
     }
 }
 
-/// Persistent settings stored in `~/.rustygrade/native-settings.json` (PascalCase for C# parity).
+/// Persistent settings stored in `~/.rustygrade/native-settings.json` (PascalCase keys).
 ///
 /// Only keys the Android app reads are typed. Desktop-only keys (audio device, tray, window
 /// position, GPU/display/performance options, MPRIS, Discord, …) round-trip untouched through
@@ -91,7 +66,6 @@ pub struct AppSettings {
     pub scan_on_startup: bool,
     pub auto_replay_gain: bool,
     pub accent_from_cover: bool,
-    pub ui_theme: UiTheme,
     pub color_scheme: ColorSchemePref,
     pub library_view: String,
     pub artwork_itunes: bool,
@@ -141,7 +115,6 @@ impl Default for AppSettings {
             scan_on_startup: false,
             auto_replay_gain: false,
             accent_from_cover: true,
-            ui_theme: UiTheme::Lonetrail,
             color_scheme: ColorSchemePref::System,
             library_view: "albums".to_owned(),
             artwork_itunes: true,
@@ -164,7 +137,7 @@ impl Default for AppSettings {
     }
 }
 
-/// Every `LibrarySort` key the C# build writes (`MainViewModel.cs`), in menu order.
+/// Every `LibrarySort` key in menu order.
 /// `library_sort` itself stays an opaque string so any of these round-trips unchanged.
 pub const LIBRARY_SORT_KEYS: [&str; 12] = [
     "added_desc",
@@ -326,29 +299,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn theme_settings_round_trip_and_default_when_missing_or_unknown() {
+    fn color_scheme_round_trips_and_defaults_when_missing_or_unknown() {
         let old = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
-        assert_eq!(old.ui_theme, UiTheme::Lonetrail);
         assert_eq!(old.color_scheme, ColorSchemePref::System);
 
         let set = AppSettings {
-            ui_theme: UiTheme::Material,
             color_scheme: ColorSchemePref::Light,
             ..AppSettings::default()
         };
         let json = serde_json::to_string(&set).unwrap();
-        assert!(json.contains(r#""UiTheme":"material""#));
         assert!(json.contains(r#""ColorScheme":"light""#));
         let back = AppSettings::parse_lenient(&json).unwrap();
-        assert_eq!(back.ui_theme, UiTheme::Material);
         assert_eq!(back.color_scheme, ColorSchemePref::Light);
 
         let odd =
-            AppSettings::parse_lenient(r#"{"UiTheme":"neon","ColorScheme":"sepia","Volume":0.4}"#)
-                .unwrap();
-        assert_eq!(odd.ui_theme, UiTheme::Lonetrail);
+            AppSettings::parse_lenient(r#"{"ColorScheme":"sepia","Volume":0.4}"#).unwrap();
         assert_eq!(odd.color_scheme, ColorSchemePref::System);
         assert_eq!(odd.volume, 0.4);
+    }
+
+    #[test]
+    fn unknown_extra_keys_from_older_configs_round_trip_untouched() {
+        let parsed = AppSettings::parse_lenient(
+            r#"{"UiTheme":"legacy-dark","ColorScheme":"light","Volume":0.5}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.color_scheme, ColorSchemePref::Light);
+        assert_eq!(
+            parsed.extra.get("UiTheme"),
+            Some(&serde_json::Value::String("legacy-dark".to_owned()))
+        );
+        let reserialized = serde_json::to_string(&parsed).unwrap();
+        assert!(reserialized.contains(r#""UiTheme":"legacy-dark""#));
+        assert!(reserialized.contains(r#""ColorScheme":"light""#));
     }
 
     #[test]
@@ -400,8 +383,8 @@ mod tests {
     }
 
     #[test]
-    fn csharp_sort_keys_roundtrip_unchanged() {
-        // Fixture shaped like a native-settings.json written by the C# build.
+    fn sort_keys_roundtrip_unchanged() {
+        // Fixture shaped like an existing native-settings.json.
         let template = r#"{
   "Volume": 0.5,
   "AudioDevice": "auto",

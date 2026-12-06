@@ -56,22 +56,21 @@ import androidx.lifecycle.compose.currentStateAsState
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.storage.ContentResolverOpener
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppButton
 import dev.okarin.rustygrade.ui.components.EmptyMessage
 import dev.okarin.rustygrade.ui.components.LocalIsPlaying
 import dev.okarin.rustygrade.ui.components.LyricPickerSheet
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.pressable
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
@@ -85,6 +84,14 @@ import uniffi.rustygrade_ffi.TrackInfo
 
 /** How long after the user lets go of the list the view starts following playback again. */
 private const val RESUME_FOLLOW_MS = 3_000L
+
+/** Human-readable label for the lyrics source reported by the engine. */
+private fun lyricsSourceLabel(source: String): String = when (source.uppercase()) {
+    "LRC" -> "Sidecar LRC"
+    "TAG" -> "Embedded tag"
+    "CACHE" -> "Cached"
+    else -> source.lowercase().replaceFirstChar { it.uppercase() }
+}
 
 private sealed interface LyricsLoad {
     data object Loading : LyricsLoad
@@ -127,24 +134,24 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
     Box(modifier.fillMaxSize()) {
         when (val l = load) {
             LyricsLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(hud("LOADING…"), color = Orbit.TextDim, style = OrbitType.Section)
+                Text("Loading…", color = AppColors.TextDim, style = AppType.Section)
             }
             LyricsLoad.None -> Column(
                 Modifier.fillMaxSize().padding(horizontal = Space.Xxl),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
             ) {
-                EmptyMessage("NO LYRICS FOUND")
-                OrbitButton(
-                    "FETCH LYRICS ONLINE",
+                EmptyMessage("No lyrics found")
+                AppButton(
+                    "Search online",
                     onClick = { showPicker = true },
                     primary = true,
-                    icon = OrbitIcons.Download,
+                    icon = AppIcons.Download,
                 )
                 Text(
                     "Searches LRCLIB, NetEase, KuGou and Lyrics.ovh and caches the result locally.",
-                    color = Orbit.TextDim,
-                    style = OrbitType.RowMeta,
+                    color = AppColors.TextDim,
+                    style = AppType.RowMeta,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -155,14 +162,14 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                     horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
                     Text(
-                        hud("SRC: ${l.source.uppercase()}"),
-                        color = Orbit.TextDim,
-                        style = OrbitType.Hud,
+                        "${lyricsSourceLabel(l.source)} · ${if (l.synced) "Synced" else "Plain"}",
+                        color = AppColors.TextDim,
+                        style = AppType.Status,
                     )
                     Spacer(Modifier.weight(1f))
                     if (l.source.equals("CACHE", ignoreCase = true)) {
                         Text(
-                            hud("RESET"),
+                            "Reset",
                             modifier = Modifier
                                 .pressable(pressedScale = 0.94f) {
                                     scope.launch {
@@ -171,17 +178,17 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                                     }
                                 }
                                 .touchLabel(),
-                            color = Orbit.TextDim,
-                            style = OrbitType.Hud,
+                            color = AppColors.TextDim,
+                            style = AppType.Status,
                         )
                     }
                     Text(
-                        hud("FETCH"),
+                        "Search online",
                         modifier = Modifier
                             .pressable(pressedScale = 0.94f) { showPicker = true }
                             .touchLabel(),
-                        color = Orbit.Gold,
-                        style = OrbitType.Hud,
+                        color = AppColors.Warm,
+                        style = AppType.Status,
                     )
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -245,8 +252,8 @@ private fun PlainLyrics(lines: List<LyricLineInfo>) {
                 Text(
                     line.text,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    color = Orbit.Text.withAlpha(Alpha.LyricPlain),
-                    style = OrbitType.LyricLine,
+                    color = AppColors.Text.withAlpha(Alpha.LyricPlain),
+                    style = AppType.LyricLine,
                 )
             }
         }
@@ -339,10 +346,9 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
         }
     }
 
-    val activeColor = rememberReadableAccentOn(Orbit.Void)
+    val activeColor = rememberReadableAccentOn(AppColors.Background)
     val motion = LocalMotionEnabled.current
-    val isMaterial = Orbit.IsMaterial
-    val pillBaseColor = Orbit.Text.withAlpha(0.08f)
+    val pillBaseColor = AppColors.Text.withAlpha(0.08f)
 
     // Instrumental gaps (before first line or blank LRC lines) have no active marker so it fades out.
     val markedIndex = if (current in lines.indices && lines[current].text.isNotBlank()) current else -1
@@ -353,7 +359,7 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
 
     LaunchedEffect(markedIndex, motion) {
         if (markedIndex < 0) {
-            markerAlpha.animateTo(0f, orbitTween(Motion.ScreenMs, motion))
+            markerAlpha.animateTo(0f, motionTween(Motion.ScreenMs, motion))
             return@LaunchedEffect
         }
         val prevIdx = displayIndex
@@ -369,11 +375,11 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
             markerHeight.snapTo(startH)
             launch { glideOffsetY.animateTo(0f, tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
             launch { markerHeight.animateTo(nextItem.size.toFloat(), tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
-            launch { markerAlpha.animateTo(1f, tween(Motion.HoverMs, easing = Motion.Ease.CubicOut)) }
+            launch { markerAlpha.animateTo(1f, tween(Motion.ReleaseMs, easing = Motion.Ease.CubicOut)) }
         } else {
             glideOffsetY.snapTo(0f)
             markerHeight.snapTo(nextItem?.size?.toFloat() ?: 0f)
-            markerAlpha.animateTo(1f, orbitTween(Motion.ScreenMs, motion))
+            markerAlpha.animateTo(1f, motionTween(Motion.ScreenMs, motion))
         }
     }
 
@@ -388,7 +394,7 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
                 val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == displayIndex } ?: return@drawBehind
                 val topY = (item.offset + listState.layoutInfo.beforeContentPadding).toFloat() + glideOffsetY.value
                 val h = if (markerHeight.value > 1f) markerHeight.value else item.size.toFloat()
-                val corner = if (isMaterial) 8.dp.toPx() else 0f
+                val corner = 8.dp.toPx()
                 clipRect {
                     drawRoundRect(
                         color = pillBaseColor.copy(alpha = pillBaseColor.alpha * a),
@@ -396,7 +402,7 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
                         size = Size(size.width, h),
                         cornerRadius = CornerRadius(corner, corner),
                     )
-                    // Gliding musical note mark (desktop 0e2b3cd).
+                    // Gliding musical note mark.
                     val noteColor = activeColor.copy(alpha = a)
                     val cx = 11.dp.toPx()
                     val cy = topY + h / 2f
@@ -434,13 +440,13 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
             val isMarked = i == markedIndex
             val targetColor = when {
                 isMarked -> activeColor
-                // Sung lines stay at Muted: still WCAG AA on the void.
-                i < cur -> Orbit.Text.withAlpha(Alpha.Muted)
-                else -> Orbit.Text.withAlpha(Alpha.LyricUpcoming)
+                // Sung lines stay muted: still WCAG AA on the dark backdrop.
+                i < cur -> AppColors.Text.withAlpha(Alpha.Muted)
+                else -> AppColors.Text.withAlpha(Alpha.LyricUpcoming)
             }
             val color by animateColorAsState(
                 targetValue = targetColor,
-                animationSpec = orbitTween(Motion.ScreenMs, motion),
+                animationSpec = motionTween(Motion.ScreenMs, motion),
                 label = "lyric-color",
             )
             Text(
@@ -455,9 +461,9 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
                     .padding(start = 24.dp, end = Space.S, top = Dimens.RowPadV, bottom = Dimens.RowPadV),
                 color = color,
                 style = when {
-                    isMarked -> OrbitType.LyricActive
-                    i > cur -> OrbitType.LyricMid
-                    else -> OrbitType.LyricLine
+                    isMarked -> AppType.LyricActive
+                    i > cur -> AppType.LyricMid
+                    else -> AppType.LyricLine
                 },
             )
         }

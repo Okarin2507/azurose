@@ -46,13 +46,13 @@ pub struct MaterialScheme {
     pub inverse_on_surface: [u8; 3],
 }
 
-/// The seed a scheme is generated from: the cover's accent, or the fixed Orbit accent when the
+/// The seed a scheme is generated from: the cover's accent, or the fixed default accent when the
 /// cover has no usable hue.
 pub fn scheme_seed(accent: [u8; 3], vivid: bool) -> [u8; 3] {
     if vivid {
         accent
     } else {
-        CoverPalette::ORBIT_DEFAULT.accent
+        CoverPalette::DEFAULT.accent
     }
 }
 
@@ -164,11 +164,11 @@ mod tests {
     }
 
     #[test]
-    fn a_colorless_cover_uses_the_orbit_seed() {
+    fn a_colorless_cover_uses_the_default_seed() {
         for dark in [true, false] {
             assert_eq!(
                 material_scheme([0x80, 0x80, 0x80], false, dark),
-                material_scheme(CoverPalette::ORBIT_DEFAULT.accent, true, dark)
+                material_scheme(CoverPalette::DEFAULT.accent, true, dark)
             );
         }
     }

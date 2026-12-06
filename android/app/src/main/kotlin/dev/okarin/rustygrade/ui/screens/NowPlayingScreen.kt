@@ -66,17 +66,15 @@ import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.media.UsbStatus
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.LocalPowerSaveMode
-import dev.okarin.rustygrade.ui.components.BitPerfectGlyph
-import dev.okarin.rustygrade.ui.components.CornerBrackets
+import dev.okarin.rustygrade.ui.components.BitPerfectBadge
 import dev.okarin.rustygrade.ui.components.Cover
-import dev.okarin.rustygrade.ui.components.HexButton
 import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.LocalLikedIds
+import dev.okarin.rustygrade.ui.components.PlayPauseButton
 import dev.okarin.rustygrade.ui.components.QualityPill
 import dev.okarin.rustygrade.ui.components.SeekBar
 import dev.okarin.rustygrade.ui.components.TrackActionSheet
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
-import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.player.LyricsPanel
 import dev.okarin.rustygrade.ui.player.PlayerBackdrop
@@ -86,16 +84,16 @@ import dev.okarin.rustygrade.ui.player.liquidContentAlpha
 import dev.okarin.rustygrade.ui.player.liquidReveal
 import dev.okarin.rustygrade.ui.player.rememberLiquidReveal
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalAccent
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.OverArtwork
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.launch
@@ -105,9 +103,9 @@ import uniffi.rustygrade_ffi.TrackInfo
 private val ShortScreen = 640.dp
 
 private enum class PlayerTab(val label: String) {
-    Art("ART"),
-    Lyrics("LYRICS"),
-    Queue("QUEUE"),
+    Cover("Cover"),
+    Lyrics("Lyrics"),
+    Queue("Queue"),
 }
 
 /**
@@ -139,7 +137,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .liquidContentAlpha(reveal)
-                    .background(Orbit.Void)
+                    .background(AppColors.Background)
                     // Swallow touches so nothing underneath the overlay reacts.
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
@@ -167,7 +165,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             }
                         }
                     } else {
-                        // Keep controls height stable across ART / LYRICS / QUEUE switches so changing tabs
+                        // Keep controls height stable across Cover / Lyrics / Queue switches so changing tabs
                         // never forces a full-screen relayout jank.
                         val compactControls = maxHeight < ShortScreen
                         Column(Modifier.fillMaxSize()) {
@@ -192,7 +190,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
 /**
  * Keeps visited tabs mounted and swaps visibility via GPU alpha only, eliminating the FFI/layout
- * hitch when toggling between `ART`, `LYRICS`, and `QUEUE`.
+ * hitch when toggling between `Cover`, `Lyrics`, and `Queue`.
  */
 @Composable
 private fun TabPanel(tab: PlayerTab, track: TrackInfo) {
@@ -205,28 +203,28 @@ private fun TabPanel(tab: PlayerTab, track: TrackInfo) {
     }
 
     val artAlpha by animateFloatAsState(
-        targetValue = if (tab == PlayerTab.Art) 1f else 0f,
-        animationSpec = orbitTween(Motion.TabFadeMs, motion),
+        targetValue = if (tab == PlayerTab.Cover) 1f else 0f,
+        animationSpec = motionTween(Motion.TabFadeMs, motion),
         label = "tab-art",
     )
     val lyricsAlpha by animateFloatAsState(
         targetValue = if (tab == PlayerTab.Lyrics) 1f else 0f,
-        animationSpec = orbitTween(Motion.TabFadeMs, motion),
+        animationSpec = motionTween(Motion.TabFadeMs, motion),
         label = "tab-lyrics",
     )
     val queueAlpha by animateFloatAsState(
         targetValue = if (tab == PlayerTab.Queue) 1f else 0f,
-        animationSpec = orbitTween(Motion.TabFadeMs, motion),
+        animationSpec = motionTween(Motion.TabFadeMs, motion),
         label = "tab-queue",
     )
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val artSize = minOf(maxWidth, maxHeight)
         Box(
-            Modifier.tabLayer(tab == PlayerTab.Art) { artAlpha },
+            Modifier.tabLayer(tab == PlayerTab.Cover) { artAlpha },
             contentAlignment = Alignment.Center,
         ) {
-            ArtContent(track, interactive = tab == PlayerTab.Art, modifier = Modifier.size(artSize))
+            ArtContent(track, interactive = tab == PlayerTab.Cover, modifier = Modifier.size(artSize))
         }
         if (lyricsMounted) {
             Box(Modifier.tabLayer(tab == PlayerTab.Lyrics) { lyricsAlpha }) {
@@ -280,17 +278,15 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean, modifier: Modifie
     var dragX by remember { mutableFloatStateOf(0f) }
     val animNudge by animateFloatAsState(
         targetValue = if (powerSave || !motion) 0f else dragX,
-        animationSpec = orbitTween(Motion.PressMs, motion),
+        animationSpec = motionTween(Motion.PressMs, motion),
         label = "art-swipe",
     )
 
-    val coverShape = Orbit.Shapes.card
-    val isMaterial = Orbit.IsMaterial
+    val coverShape = AppRadii.card
     Box(
         modifier
             .graphicsLayer { translationX = animNudge }
             .clip(coverShape)
-            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.Line), coverShape))
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction("Next track") { env.playback.next(); true },
@@ -325,20 +321,17 @@ private fun ArtContent(track: TrackInfo, interactive: Boolean, modifier: Modifie
             ),
     ) {
         Cover(track.fullPath ?: track.thumbPath, Modifier.fillMaxSize(), bordered = false, shape = coverShape)
-        CornerBrackets(Modifier.matchParentSize())
     }
 }
 
-/** Unified segmented `ART` | `LYRICS` | `QUEUE` pill tucked below the cover. */
+/** Unified segmented `Cover` | `Lyrics` | `Queue` pill tucked below the cover. */
 @Composable
 private fun TabChips(selected: PlayerTab, onSelect: (PlayerTab) -> Unit, modifier: Modifier = Modifier) {
-    val isMaterial = Orbit.IsMaterial
-    val shape = Orbit.Shapes.control
-    val readableAccent = rememberReadableAccentOn(Orbit.Void)
-    val containerBg = Orbit.Void.withAlpha(Alpha.Scrim)
-    val borderColor = if (isMaterial) Orbit.Line.withAlpha(0.85f) else Orbit.Line
-    val activeBg = if (isMaterial) Orbit.ActiveContainer else readableAccent.withAlpha(Alpha.Tint)
-    val activeFg = if (isMaterial) Orbit.OnActiveContainer else readableAccent
+    val shape = AppRadii.control
+    val containerBg = AppColors.Background.withAlpha(Alpha.Scrim)
+    val borderColor = AppColors.Line.withAlpha(0.85f)
+    val activeBg = AppColors.ActiveContainer
+    val activeFg = AppColors.OnActiveContainer
     val motion = LocalMotionEnabled.current
 
     Box(modifier.heightIn(min = Dimens.Touch), contentAlignment = Alignment.Center) {
@@ -360,12 +353,12 @@ private fun TabChips(selected: PlayerTab, onSelect: (PlayerTab) -> Unit, modifie
                 val active = t == selected
                 val segBg by animateColorAsState(
                     if (active) activeBg else Color.Transparent,
-                    orbitTween(Motion.HoverMs, motion),
+                    motionTween(Motion.ReleaseMs, motion),
                     label = "player-tab-bg-${t.name}",
                 )
                 val segFg by animateColorAsState(
-                    if (active) activeFg else Orbit.TextDim,
-                    orbitTween(Motion.HoverMs, motion),
+                    if (active) activeFg else AppColors.TextDim,
+                    motionTween(Motion.ReleaseMs, motion),
                     label = "player-tab-fg-${t.name}",
                 )
                 Box(
@@ -377,9 +370,9 @@ private fun TabChips(selected: PlayerTab, onSelect: (PlayerTab) -> Unit, modifie
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        hud(t.label),
+                        t.label,
                         color = segFg,
-                        style = if (active) OrbitType.TabChipActive else OrbitType.TabChip,
+                        style = if (active) AppType.TabChipActive else AppType.TabChip,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -417,9 +410,9 @@ private fun TopBar(track: TrackInfo, onClose: () -> Unit) {
             },
     ) {
         IconTap(
-            OrbitIcons.Chevrondown,
+            AppIcons.ExpandMore,
             "Close player",
-            Orbit.Text,
+            AppColors.Text,
             modifier = Modifier.align(Alignment.CenterStart),
             onClick = onClose,
         )
@@ -440,9 +433,9 @@ private fun TopBar(track: TrackInfo, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                hud("NOW PLAYING"),
-                color = Orbit.TextDim,
-                style = OrbitType.Section,
+                "Now playing",
+                color = AppColors.TextDim,
+                style = AppType.Section,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -450,16 +443,16 @@ private fun TopBar(track: TrackInfo, onClose: () -> Unit) {
             if (track.album.isNotBlank()) {
                 Text(
                     track.album,
-                    color = Orbit.Text.withAlpha(Alpha.TextOnArt),
-                    style = OrbitType.RowMeta,
+                    color = AppColors.Text.withAlpha(Alpha.TextOnArt),
+                    style = AppType.RowMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            IconTap(OrbitIcons.Volume2, "Volume and equalizer", Orbit.Text) { audioSheet = true }
-            IconTap(OrbitIcons.More, "Track actions", Orbit.Text) { sheet = true }
+            IconTap(AppIcons.VolumeUp, "Volume and equalizer", AppColors.Text) { audioSheet = true }
+            IconTap(AppIcons.MoreVert, "Track actions", AppColors.Text) { sheet = true }
         }
     }
     if (sheet) TrackActionSheet(track, onDismiss = { sheet = false })
@@ -478,8 +471,7 @@ private fun Controls(
     val env = LocalEnv.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accent = LocalAccent.current
-    val readableAccent = rememberReadableAccentOn(Orbit.Void, accent)
+    val readableAccent = rememberReadableAccentOn(AppColors.Background, LocalAccent.current)
     // Control state, not decoration: the real flag, not the lifecycle-gated LocalIsPlaying.
     val isPlaying by PlaybackHub.isPlaying.collectAsStateWithLifecycle()
     val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
@@ -495,8 +487,8 @@ private fun Controls(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     track.title,
-                    color = Orbit.Text,
-                    style = if (compact) OrbitType.PlayerTitle else OrbitType.HeroTitle,
+                    color = AppColors.Text,
+                    style = if (compact) AppType.PlayerTitle else AppType.HeroTitle,
                     maxLines = if (compact) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -510,23 +502,23 @@ private fun Controls(
                                     onClose()
                                     env.nav.push(Route.Artist(link.name))
                                 } else {
-                                    Toast.makeText(context, "NO ARTIST PAGE FOR THIS TRACK", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "No artist page for this track", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
                     } else {
                         Modifier
                     },
-                    color = Orbit.TextDim,
-                    style = if (compact) OrbitType.Body else OrbitType.PlayerArtist,
+                    color = AppColors.TextDim,
+                    style = if (compact) AppType.Body else AppType.PlayerArtist,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             IconTap(
-                if (isLiked) OrbitIcons.Heartfilled else OrbitIcons.Heart,
+                if (isLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
                 if (isLiked) "Unlike" else "Like",
-                if (isLiked) Orbit.Danger else Orbit.TextDim,
+                if (isLiked) AppColors.Error else AppColors.TextDim,
             ) {
                 env.collections.toggleLiked(track.id)
             }
@@ -537,13 +529,13 @@ private fun Controls(
             Spacer(Modifier.height(Space.S))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                 if (usbActive != null) {
-                    BitPerfectGlyph()
+                    BitPerfectBadge()
                 } else {
-                    Text(hud("SHARED OUTPUT"), color = Orbit.TextDim, style = OrbitType.Badge, maxLines = 1)
+                    Text("Shared output", color = AppColors.TextDim, style = AppType.Badge, maxLines = 1)
                 }
-                if (hiRes) Text(hud("HI-RES"), color = Orbit.Gold, style = OrbitType.Badge, maxLines = 1)
-                if (track.qualityLabel.isNotBlank()) QualityPill(track.qualityLabel, accent = true)
-                if (crossfade) Text(if (Orbit.IsMaterial) "Crossfade" else "XFADE", color = Orbit.Teal, style = OrbitType.Badge, maxLines = 1)
+                if (hiRes) Text("Hi-res", color = AppColors.Warm, style = AppType.Badge, maxLines = 1)
+                if (track.qualityLabel.isNotBlank()) QualityPill(track.qualityLabel)
+                if (crossfade) Text("Crossfade", color = AppColors.Positive, style = AppType.Badge, maxLines = 1)
             }
         }
         Spacer(Modifier.height(if (compact) Space.Xs else Space.S))
@@ -551,15 +543,15 @@ private fun Controls(
         Spacer(Modifier.height(Space.S))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconTap(
-                OrbitIcons.Shuffle, "Shuffle", if (shuffle) readableAccent else Orbit.TextDim,
+                AppIcons.Shuffle, "Shuffle", if (shuffle) readableAccent else AppColors.TextDim,
                 stateDescription = if (shuffle) "On" else "Off",
             ) { env.playback.toggleShuffle() }
-            IconTap(OrbitIcons.Skipback, "Previous", Orbit.Text) { env.playback.previous() }
-            HexButton(playing = isPlaying, onClick = { env.playback.togglePlay() }, size = 68.dp, accent = accent)
-            IconTap(OrbitIcons.Skipforward, "Next", Orbit.Text) { env.playback.next() }
-            val repeatTint = if (repeat != 0) readableAccent else Orbit.TextDim
+            IconTap(AppIcons.SkipPrevious, "Previous", AppColors.Text) { env.playback.previous() }
+            PlayPauseButton(playing = isPlaying, onClick = { env.playback.togglePlay() }, size = 68.dp)
+            IconTap(AppIcons.SkipNext, "Next", AppColors.Text) { env.playback.next() }
+            val repeatTint = if (repeat != 0) readableAccent else AppColors.TextDim
             IconTap(
-                if (repeat == 2) OrbitIcons.Repeat1 else OrbitIcons.Repeat,
+                if (repeat == 2) AppIcons.RepeatOne else AppIcons.Repeat,
                 "Repeat",
                 repeatTint,
                 stateDescription = when (repeat) {

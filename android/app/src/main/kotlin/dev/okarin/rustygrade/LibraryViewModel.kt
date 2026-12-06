@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.storage.BackupArchive
 import dev.okarin.rustygrade.ui.theme.CoverColors
-import dev.okarin.rustygrade.ui.theme.Notice
 import dev.okarin.rustygrade.ui.theme.colorOfRgb
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -63,8 +62,8 @@ sealed interface ScanUi {
 sealed interface BackupUi {
     data object Idle : BackupUi
     data object Busy : BackupUi
-    data class Done(val message: Notice) : BackupUi
-    data class Failed(val message: Notice) : BackupUi
+    data class Done(val message: String) : BackupUi
+    data class Failed(val message: String) : BackupUi
 }
 
 sealed interface FetchUi {
@@ -76,8 +75,8 @@ sealed interface FetchUi {
         val found: Int,
         val detail: String = "",
     ) : FetchUi
-    data class Done(val message: Notice) : FetchUi
-    data class Failed(val message: Notice) : FetchUi
+    data class Done(val kind: String, val message: String) : FetchUi
+    data class Failed(val kind: String, val message: String) : FetchUi
 }
 
 data class PendingBackupImport(
@@ -133,8 +132,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private var fetchJob: Job? = null
 
     /**
-     * Cover colors for the whole UI: the playing cover's palette, or Orbit orange. Lonetrail uses
-     * them as accent and glow; Material generates its scheme from them.
+     * Cover colors for the whole UI: the playing cover's palette, or the default seed. Material 3
+     * generates its dynamic color scheme from them.
      */
     private val _accent = MutableStateFlow(CoverColors())
     val accent: StateFlow<CoverColors> = _accent
@@ -149,10 +148,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             size > PALETTE_CACHE_SIZE
     }
 
-    private val _artistPictureNotice = MutableStateFlow<Notice?>(null)
+    private val _artistPictureNotice = MutableStateFlow<String?>(null)
 
     /** One-shot failure notice for a user-picked / reset artist picture (null when none). */
-    val artistPictureNotice: StateFlow<Notice?> = _artistPictureNotice
+    val artistPictureNotice: StateFlow<String?> = _artistPictureNotice
 
     /**
      * Settings and library writes run one at a time, each followed by its own refresh, so a slow
@@ -265,11 +264,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setAccentFromCover(enabled: Boolean) =
         mutateSettings("Could not save the setting") { engine.setAccentFromCover(enabled) }
 
-    /** `UiThemes.LONETRAIL` or `UiThemes.MATERIAL`. */
-    fun setUiTheme(theme: String) = mutateSettings("Could not save the theme") { engine.setUiTheme(theme) }
-
-    /** `ColorSchemes.SYSTEM`, `DARK` or `LIGHT` (Material only). */
-    fun setColorScheme(scheme: String) = mutateSettings("Could not save the theme") { engine.setColorScheme(scheme) }
+    /** `ColorSchemes.SYSTEM`, `DARK`, or `LIGHT`. */
+    fun setColorScheme(scheme: String) = mutateSettings("Could not save the color scheme") { engine.setColorScheme(scheme) }
 
     fun setUseMediaStore(enabled: Boolean) =
         mutateSettings("Could not save the setting") { engine.setUseMediaStore(enabled) }
@@ -342,11 +338,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val bytes = withContext(Dispatchers.IO) { readPickedImage(uri, MAX_ARTIST_PICTURE_BYTES) }
                 artistPictureManager.setCustomPicture(key, bytes)
-                    .onFailure { reportArtistPictureFailure(it, "COULD NOT SET ARTIST PICTURE") }
+                    .onFailure { reportArtistPictureFailure(it, "Could not set artist picture") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                reportArtistPictureFailure(e, "COULD NOT SET ARTIST PICTURE")
+                reportArtistPictureFailure(e, "Could not set artist picture")
             }
         }
     }
@@ -355,7 +351,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun resetCustomArtistPicture(key: String, artistName: String) {
         viewModelScope.launch {
             artistPictureManager.resetCustomPicture(key, artistName)
-                .onFailure { reportArtistPictureFailure(it, "COULD NOT RESET ARTIST PICTURE") }
+                .onFailure { reportArtistPictureFailure(it, "Could not reset artist picture") }
         }
     }
 
@@ -407,8 +403,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reportArtistPictureFailure(e: Throwable, fallback: String) {
-        val exception = e as? Exception ?: Exception(e)
-        _artistPictureNotice.value = Notice.failure(exception, fallback)
+        _artistPictureNotice.value = e.message?.takeIf { it.isNotBlank() } ?: fallback
     }
 
     private fun readPickedImage(uri: Uri, maxBytes: Int): ByteArray {
@@ -510,15 +505,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     } ?: error("Could not write the backup file")
                     bundle.playlistCovers.size
                 }
-                val coverWord = if (coverCount == 1) "COVER FILE" else "COVER FILES"
+                val coverWord = if (coverCount == 1) "cover file" else "cover files"
                 BackupUi.Done(
-                    Notice.hud(if (coverCount > 0) "EXPORTED BACKUP ZIP ($coverCount $coverWord)" else "EXPORTED BACKUP ZIP"),
+                    if (coverCount > 0) "Exported backup ZIP ($coverCount $coverWord)" else "Exported backup ZIP",
                 )
             } catch (e: CancellationException) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                BackupUi.Failed(Notice.failure(e, "EXPORT FAILED"))
+                BackupUi.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Export failed")
             }
         }
     }
@@ -543,7 +538,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                _backupUi.value = BackupUi.Failed(Notice.failure(e, "IMPORT FAILED"))
+                _backupUi.value = BackupUi.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Import failed")
             }
         }
     }
@@ -577,7 +572,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 _backupUi.value = BackupUi.Idle
                 throw e
             } catch (e: Exception) {
-                _backupUi.value = BackupUi.Failed(Notice.failure(e, "IMPORT FAILED"))
+                _backupUi.value = BackupUi.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Import failed")
             }
         }
     }
@@ -596,10 +591,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         playback.refreshFx()
         playback.syncLibrary()
         _backupUi.value = BackupUi.Done(
-            Notice.hud(
-                "IMPORTED // ${r.playlistCount} PLAYLISTS // ${r.likedCount} LIKED // ${r.statsTrackCount} STATS // " +
-                    "${r.tracksRemapped} REMAPPED, ${r.tracksExact} EXACT, ${r.tracksUnmatched} UNMATCHED",
-            ),
+            "Imported · ${r.playlistCount} playlists · ${r.likedCount} liked · ${r.statsTrackCount} stats · " +
+                "${r.tracksRemapped} remapped, ${r.tracksExact} exact, ${r.tracksUnmatched} unmatched",
         )
     }
 
@@ -616,11 +609,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (fetchJob?.isActive == true) return
         val providers = _settings.value?.let { LyricsProviders.fromSettings(it) } ?: LyricsProviders()
         if (!providers.anyEnabled) {
-            _fetchUi.value = FetchUi.Failed(Notice.hud("ENABLE AT LEAST ONE LYRICS PROVIDER IN SETTINGS"))
+            _fetchUi.value = FetchUi.Failed("Lyrics", "Enable at least one lyrics provider in Settings")
             return
         }
         val app = getApplication<Application>()
-        _fetchUi.value = FetchUi.Running("LYRICS", 0, 0, 0, "INSPECTING LIBRARY…")
+        _fetchUi.value = FetchUi.Running("Lyrics", 0, 0, 0, "Inspecting library…")
         fetchJob = viewModelScope.launch {
             try {
                 val allTracks = withContext(Dispatchers.IO) { engine.allTracks() }
@@ -632,13 +625,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (missing.isEmpty()) {
-                    _fetchUi.value = FetchUi.Done(Notice.hud("ALL ${allTracks.size} TRACKS ALREADY HAVE LYRICS"))
+                    _fetchUi.value = FetchUi.Done("Lyrics", "All ${allTracks.size} tracks already have lyrics")
                     return@launch
                 }
                 var found = 0
                 for ((idx, track) in missing.withIndex()) {
                     ensureActive()
-                    _fetchUi.value = FetchUi.Running("LYRICS", idx, missing.size, found, track.title)
+                    _fetchUi.value = FetchUi.Running("Lyrics", idx, missing.size, found, track.title)
                     val best = OnlineLyricsLookup.fetchBest(LyricQuery.fromTrack(track), providers)
                     if (best != null) {
                         val saved = withContext(Dispatchers.IO) {
@@ -647,12 +640,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                         if (saved) found++
                     }
                 }
-                _fetchUi.value = FetchUi.Done(Notice.hud("LYRICS // $found/${missing.size} FETCHED & CACHED"))
+                _fetchUi.value = FetchUi.Done("Lyrics", "Lyrics · $found/${missing.size} fetched and cached")
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(Notice.failure(e, "LYRICS FETCH FAILED"))
+                _fetchUi.value = FetchUi.Failed("Lyrics", e.message?.takeIf { it.isNotBlank() } ?: "Lyrics fetch failed")
             }
         }
     }
@@ -661,14 +654,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun fetchMissingCovers() {
         if (fetchJob?.isActive == true) return
         val app = getApplication<Application>()
-        _fetchUi.value = FetchUi.Running("COVERS", 0, 0, 0, "INSPECTING ALBUMS…")
+        _fetchUi.value = FetchUi.Running("Covers", 0, 0, 0, "Inspecting albums…")
         fetchJob = viewModelScope.launch {
             try {
                 val missingAlbums = withContext(Dispatchers.IO) {
                     engine.loadLibrarySnapshot("album").albums.filter { it.thumbPath == null && it.fullPath == null }
                 }
                 if (missingAlbums.isEmpty()) {
-                    _fetchUi.value = FetchUi.Done(Notice.hud("ALL ALBUMS ALREADY HAVE COVERS"))
+                    _fetchUi.value = FetchUi.Done("Covers", "All albums already have covers")
                     return@launch
                 }
                 val s = _settings.value
@@ -680,7 +673,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 var found = 0
                 for ((idx, album) in missingAlbums.withIndex()) {
                     ensureActive()
-                    _fetchUi.value = FetchUi.Running("COVERS", idx, missingAlbums.size, found, album.name)
+                    _fetchUi.value = FetchUi.Running("Covers", idx, missingAlbums.size, found, album.name)
                     val firstTitle = withContext(Dispatchers.IO) {
                         runCatching { engine.getAlbumDetail(album.key)?.tracks?.firstOrNull()?.title }.getOrNull().orEmpty()
                     }
@@ -708,12 +701,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (found > 0) reload()
-                _fetchUi.value = FetchUi.Done(Notice.hud("COVERS // $found/${missingAlbums.size} ALBUMS UPDATED"))
+                _fetchUi.value = FetchUi.Done("Covers", "Covers · $found/${missingAlbums.size} albums updated")
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(Notice.failure(e, "COVER FETCH FAILED"))
+                _fetchUi.value = FetchUi.Failed("Covers", e.message?.takeIf { it.isNotBlank() } ?: "Cover fetch failed")
             }
         }
     }
@@ -726,7 +719,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (fetchJob?.isActive == true) return
         val app = getApplication<Application>()
         if (!silentIfUpToDate) {
-            _fetchUi.value = FetchUi.Running("REPLAYGAIN", 0, 0, 0, "COLLECTING TRACKS…")
+            _fetchUi.value = FetchUi.Running("ReplayGain", 0, 0, 0, "Collecting tracks…")
         }
         fetchJob = viewModelScope.launch {
             try {
@@ -738,26 +731,27 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (targets.isEmpty()) {
                     if (!silentIfUpToDate) {
-                        _fetchUi.value = FetchUi.Done(Notice.hud("ALL ${allTracks.size} TRACKS ALREADY HAVE REPLAYGAIN"))
+                        _fetchUi.value = FetchUi.Done("ReplayGain", "All ${allTracks.size} tracks already have ReplayGain")
                     }
                     return@launch
                 }
                 val rgScanner = ReplayGainScanner(app, engine)
                 val summary = rgScanner.scanTracks(targets) { done, total, current ->
-                    _fetchUi.value = FetchUi.Running("REPLAYGAIN", done, total, done, current)
+                    _fetchUi.value = FetchUi.Running("ReplayGain", done, total, done, current)
                 }
                 reload()
                 playback.syncLibrary()
                 playback.refreshFx()
-                val skippedText = if (summary.skipped > 0) " (${summary.skipped} SKIPPED)" else ""
+                val skippedText = if (summary.skipped > 0) " (${summary.skipped} skipped)" else ""
                 _fetchUi.value = FetchUi.Done(
-                    Notice.hud("REPLAYGAIN // ${summary.scanned} TRACKS // ${summary.albums} ALBUMS$skippedText"),
+                    "ReplayGain",
+                    "ReplayGain · ${summary.scanned} tracks · ${summary.albums} albums$skippedText",
                 )
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                _fetchUi.value = FetchUi.Failed(Notice.failure(e, "REPLAYGAIN SCAN FAILED"))
+                _fetchUi.value = FetchUi.Failed("ReplayGain", e.message?.takeIf { it.isNotBlank() } ?: "ReplayGain scan failed")
             }
         }
     }
@@ -769,7 +763,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val app = getApplication<Application>()
-        _fetchUi.value = FetchUi.Running("REPLAYGAIN", 0, 0, 0, albumKey)
+        _fetchUi.value = FetchUi.Running("ReplayGain", 0, 0, 0, albumKey)
         fetchJob = viewModelScope.launch {
             try {
                 val tracks = withContext(Dispatchers.IO) {
@@ -782,21 +776,21 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val rgScanner = ReplayGainScanner(app, engine)
                 val summary = rgScanner.scanTracks(tracks) { done, total, current ->
-                    _fetchUi.value = FetchUi.Running("REPLAYGAIN", done, total, done, current)
+                    _fetchUi.value = FetchUi.Running("ReplayGain", done, total, done, current)
                 }
                 reload()
                 playback.syncLibrary()
                 playback.refreshFx()
-                val notice = Notice.hud("REPLAYGAIN SCANNED (${summary.scanned}/${tracks.size} TRACKS)")
-                _fetchUi.value = FetchUi.Done(notice)
-                onDone(notice.format(material = true))
+                val notice = "ReplayGain scanned (${summary.scanned}/${tracks.size} tracks)"
+                _fetchUi.value = FetchUi.Done("ReplayGain", notice)
+                onDone(notice)
             } catch (e: CancellationException) {
                 _fetchUi.value = FetchUi.Idle
                 throw e
             } catch (e: Exception) {
-                val notice = Notice.failure(e, "REPLAYGAIN SCAN FAILED")
-                _fetchUi.value = FetchUi.Failed(notice)
-                onDone(notice.format(material = true))
+                val notice = e.message?.takeIf { it.isNotBlank() } ?: "ReplayGain scan failed"
+                _fetchUi.value = FetchUi.Failed("ReplayGain", notice)
+                onDone(notice)
             }
         }
     }

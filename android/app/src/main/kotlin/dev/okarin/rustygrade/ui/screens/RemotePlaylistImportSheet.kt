@@ -26,25 +26,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.RemoteImportUi
 import dev.okarin.rustygrade.ui.LocalEnv
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.Kicker
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitTextField
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppTextField
+import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.stableKeys
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.motion.pressable
-import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.withAlpha
 import uniffi.rustygrade_ffi.RemotePlaylistSourceDto
 
 /** How many matched / unmatched entries the ready-state preview lists. */
@@ -52,7 +50,7 @@ private const val MATCHED_PREVIEW = 120
 private const val UNMATCHED_PREVIEW = 60
 
 /**
- * Imports a public Spotify or YouTube / YouTube Music playlist: paste its URL, FETCH matches it
+ * Imports a public Spotify or YouTube / YouTube Music playlist: paste its URL, Fetch matches it
  * against the local library, then review the match report and import it as a custom playlist.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,10 +75,10 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -91,63 +89,64 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                 .padding(bottom = Space.L),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Kicker("SPOTIFY / YOUTUBE MUSIC")
+            SectionTitle("Spotify / YouTube Music")
             Text(
                 "Import a public playlist. Tracks are matched against your local library; nothing is downloaded.",
-                color = Orbit.TextDim,
-                style = OrbitType.RowMeta,
+                color = AppColors.TextDim,
+                style = AppType.RowMeta,
             )
-            OrbitTextField(
+            AppTextField(
                 value = url,
                 onValueChange = { url = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "PUBLIC PLAYLIST URL",
+                placeholder = "Public playlist URL",
             )
-            OrbitButton(
-                if (fetching) "FETCHING…" else "FETCH",
+            AppButton(
+                if (fetching) "Fetching…" else "Fetch",
                 onClick = { env.collections.fetchRemotePlaylist(url) },
                 modifier = Modifier.fillMaxWidth(),
-                icon = OrbitIcons.Download,
+                icon = AppIcons.Download,
                 primary = true,
                 enabled = !fetching && url.isNotBlank(),
             )
             when (val s = state) {
                 RemoteImportUi.Idle -> Text(
-                    "Paste a Spotify or YouTube / YouTube Music playlist link and tap FETCH.",
-                    color = Orbit.TextMute,
-                    style = OrbitType.RowMeta,
+                    "Paste a Spotify or YouTube / YouTube Music playlist link and tap Fetch.",
+                    color = AppColors.TextMute,
+                    style = AppType.RowMeta,
                 )
                 is RemoteImportUi.Fetching -> Text(
-                    hud("FETCHING AND MATCHING TRACKS…"),
-                    color = Orbit.Gold,
-                    style = OrbitType.Hud,
+                    "Fetching and matching tracks…",
+                    color = AppColors.Primary,
+                    style = AppType.Body,
                 )
                 is RemoteImportUi.Failed -> IoStatusBanner(
                     message = s.message,
-                    accent = Orbit.Danger,
+                    accent = AppColors.Error,
                     onDismiss = null,
+                    danger = true,
                 )
                 is RemoteImportUi.Ready -> {
                     val matched = s.report.matched
                     val unmatched = s.report.unmatched
-                    Divider()
+                    AppDivider()
                     Text(
-                        hud("${matched.size}/${s.totalTracks} TRACKS MATCHED"),
-                        color = Orbit.Teal,
-                        style = OrbitType.Button,
+                        "${matched.size}/${s.totalTracks} tracks matched",
+                        color = AppColors.Positive,
+                        style = AppType.RowTitle,
                     )
                     if (s.source == RemotePlaylistSourceDto.SPOTIFY) {
                         Text(
                             "Spotify public embeds only list the first 100 tracks of a playlist; longer playlists import partially.",
-                            color = Orbit.Gold,
-                            style = OrbitType.RowMeta,
+                            color = AppColors.Warm,
+                            style = AppType.RowMeta,
                         )
                     }
-                    OrbitTextField(
+                    AppTextField(
                         value = name,
                         onValueChange = { name = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = "PLAYLIST NAME",
+                        placeholder = "Playlist name",
                     )
                     if (unmatched.isNotEmpty()) {
                         Row(
@@ -159,18 +158,18 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(Space.S),
                         ) {
                             Text(
-                                hud(
-                                    if (showUnmatched) "HIDE ${unmatched.size} UNMATCHED" else "SHOW ${unmatched.size} UNMATCHED",
-                                ),
+                                if (showUnmatched) "Hide ${unmatched.size} unmatched" else "Show ${unmatched.size} unmatched",
                                 modifier = Modifier.weight(1f),
-                                color = Orbit.Gold,
-                                style = OrbitType.Hud,
+                                color = AppColors.Primary,
+                                style = AppType.Body,
                             )
                             Icon(
-                                OrbitIcons.Chevrondown,
+                                AppIcons.ExpandMore,
                                 null,
-                                tint = Orbit.Gold,
-                                modifier = Modifier.size(Dimens.IconS),
+                                tint = AppColors.Primary,
+                                modifier = Modifier
+                                    .size(Dimens.IconS)
+                                    .graphicsLayer { rotationZ = if (showUnmatched) 180f else 0f },
                             )
                         }
                     }
@@ -189,19 +188,19 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.S),
                             ) {
-                                Icon(OrbitIcons.Check, null, tint = Orbit.Teal, modifier = Modifier.size(Dimens.IconS))
+                                Icon(AppIcons.Check, null, tint = AppColors.Positive, modifier = Modifier.size(Dimens.IconS))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         track.localTitle,
-                                        color = Orbit.Text,
-                                        style = OrbitType.RowTitle,
+                                        color = AppColors.Text,
+                                        style = AppType.RowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         track.localArtist,
-                                        color = Orbit.TextDim,
-                                        style = OrbitType.RowMeta,
+                                        color = AppColors.TextDim,
+                                        style = AppType.RowMeta,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -211,35 +210,33 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                         if (matched.size > MATCHED_PREVIEW) {
                             item(key = "matched-more", contentType = "hint") {
                                 Text(
-                                    hud("+ ${matched.size - MATCHED_PREVIEW} MORE MATCHED TRACKS"),
+                                    "+ ${matched.size - MATCHED_PREVIEW} more matched tracks",
                                     modifier = Modifier.padding(vertical = Space.S),
-                                    color = Orbit.TextMute,
-                                    style = OrbitType.Hud,
+                                    color = AppColors.TextMute,
+                                    style = AppType.Body,
                                 )
                             }
                         }
                         if (showUnmatched && unmatched.isNotEmpty()) {
                             item(key = "unmatched-title", contentType = "section") {
-                                Text(
-                                    hud("UNMATCHED"),
-                                    modifier = Modifier.padding(top = Space.S, bottom = Space.Xs),
-                                    color = Orbit.TextDim,
-                                    style = OrbitType.Kicker,
+                                SectionTitle(
+                                    "Unmatched",
+                                    Modifier.padding(top = Space.S, bottom = Space.Xs),
                                 )
                             }
                             itemsIndexed(unmatchedPreview, key = { i, _ -> unmatchedKeys[i] }, contentType = { _, _ -> "unmatched" }) { _, track ->
                                 Column(Modifier.fillMaxWidth().padding(vertical = Space.Xs)) {
                                     Text(
                                         track.title,
-                                        color = Orbit.TextMute,
-                                        style = OrbitType.RowTitle,
+                                        color = AppColors.TextMute,
+                                        style = AppType.RowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         track.artist,
-                                        color = Orbit.TextMute.withAlpha(Alpha.Muted),
-                                        style = OrbitType.RowMeta,
+                                        color = AppColors.TextDim,
+                                        style = AppType.RowMeta,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -248,24 +245,24 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                             if (unmatched.size > UNMATCHED_PREVIEW) {
                                 item(key = "unmatched-more", contentType = "hint") {
                                     Text(
-                                        hud("+ ${unmatched.size - UNMATCHED_PREVIEW} MORE UNMATCHED TRACKS"),
+                                        "+ ${unmatched.size - UNMATCHED_PREVIEW} more unmatched tracks",
                                         modifier = Modifier.padding(vertical = Space.S),
-                                        color = Orbit.TextMute,
-                                        style = OrbitType.Hud,
+                                        color = AppColors.TextMute,
+                                        style = AppType.Body,
                                     )
                                 }
                             }
                         }
                     }
-                    OrbitButton(
-                        "IMPORT",
+                    AppButton(
+                        "Import",
                         onClick = {
                             env.collections.commitRemoteImport(name)
                             onDismiss()
                         },
                         modifier = Modifier.fillMaxWidth(),
                         primary = true,
-                        icon = OrbitIcons.Plus,
+                        icon = AppIcons.Add,
                         enabled = name.isNotBlank() && matched.isNotEmpty(),
                     )
                 }

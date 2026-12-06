@@ -22,22 +22,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okarin.rustygrade.ui.components.rememberSyncedTextState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
@@ -50,19 +47,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppChip
+import dev.okarin.rustygrade.ui.components.AppDivider
 import dev.okarin.rustygrade.ui.components.ArtistAvatar
-import dev.okarin.rustygrade.ui.components.CornerBrackets
 import dev.okarin.rustygrade.ui.components.Cover
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.Kicker
-import dev.okarin.rustygrade.ui.components.OrbitChip
 import dev.okarin.rustygrade.ui.components.ScreenHeader
-import dev.okarin.rustygrade.ui.components.TrackRow
+import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.TrackActionSheet
+import dev.okarin.rustygrade.ui.components.TrackRow
 import dev.okarin.rustygrade.ui.components.pluralCount
+import dev.okarin.rustygrade.ui.components.rememberSyncedTextState
 import dev.okarin.rustygrade.ui.components.stableKeys
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.enterOnce
 import dev.okarin.rustygrade.ui.motion.pressable
@@ -70,11 +68,11 @@ import dev.okarin.rustygrade.ui.motion.rememberEnterScope
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -84,11 +82,11 @@ import uniffi.rustygrade_ffi.TrackInfo
 private val NoResults = SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
 private enum class SearchFilter(val label: String) {
-    All("ALL"),
-    Albums("ALBUMS"),
-    Artists("ARTISTS"),
-    Playlists("PLAYLISTS"),
-    Tracks("TRACKS"),
+    All("All"),
+    Albums("Albums"),
+    Artists("Artists"),
+    Playlists("Playlists"),
+    Tracks("Tracks"),
 }
 
 /** Search tab: debounced search over albums, artists, playlists, smart playlists and tracks. */
@@ -135,7 +133,7 @@ fun SearchScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("SEARCH")
+        ScreenHeader("Search")
         SearchField(
             query = query,
             onQueryChange = { query = it },
@@ -167,23 +165,32 @@ fun SearchScreen() {
                 )
                 counts.forEach { (tab, count) ->
                     if (tab == SearchFilter.All || count > 0) {
-                        OrbitChip("${tab.label} ($count)", active = filter == tab, onClick = { filter = tab })
+                        AppChip("${tab.label} ($count)", active = filter == tab, onClick = { filter = tab })
                     }
                 }
             }
         }
 
         when {
-            query.isBlank() -> IdlePanel("AWAITING_QUERY", "TYPE TO SEARCH ALBUMS, ARTISTS, PLAYLISTS, TRACKS")
+            query.isBlank() -> IdlePanel(
+                "Search your library",
+                "Find tracks, albums, artists and playlists.",
+            )
             r == null -> Unit
-            !hasAnyResults -> IdlePanel("NO_MATCH", "NO RESULTS")
+            !hasAnyResults -> IdlePanel(
+                "No results for \u201C${query.trim()}\u201D",
+                "Try a different search.",
+            )
             else -> {
                 val showAlbums = (filter == SearchFilter.All || filter == SearchFilter.Albums) && r.albums.isNotEmpty()
                 val showArtists = (filter == SearchFilter.All || filter == SearchFilter.Artists) && r.artists.isNotEmpty()
                 val showPlaylists = (filter == SearchFilter.All || filter == SearchFilter.Playlists) && playlistHitsCount > 0
                 val showTracks = (filter == SearchFilter.All || filter == SearchFilter.Tracks) && r.tracks.isNotEmpty()
                 if (!showAlbums && !showArtists && !showPlaylists && !showTracks) {
-                    IdlePanel("NO_MATCH", "NO RESULTS IN ${filter.label}")
+                    IdlePanel(
+                        "No results for \u201C${query.trim()}\u201D",
+                        if (filter == SearchFilter.All) "Try a different search." else "Nothing in ${filter.label.lowercase()} matches this search.",
+                    )
                 } else {
                     val trackIds = remember(r) { r.tracks.map { it.id } }
                     val trackKeys = remember(r) { stableKeys(r.tracks.map { "t:${it.id}" }) }
@@ -196,7 +203,7 @@ fun SearchScreen() {
                         contentPadding = PaddingValues(bottom = Space.L),
                     ) {
                         if (showAlbums) {
-                            item(key = "h-albums", contentType = "section") { Kicker("ALBUMS", headerPad) }
+                            item(key = "h-albums", contentType = "section") { SectionTitle("Albums", headerPad) }
                             items(r.albums, key = { "a:${it.key}" }, contentType = { "result" }) { album ->
                                 ResultRow(
                                     thumb = album.thumbPath,
@@ -208,41 +215,41 @@ fun SearchScreen() {
                             }
                         }
                         if (showArtists) {
-                            item(key = "h-artists", contentType = "section") { Kicker("ARTISTS", headerPad) }
+                            item(key = "h-artists", contentType = "section") { SectionTitle("Artists", headerPad) }
                             items(r.artists, key = { "r:${it.name}" }, contentType = { "result" }) { artist ->
                                 ResultRow(
                                     lead = { ArtistAvatar(artistPictures[artist.pictureKey], size = Dimens.SheetCover) },
                                     title = artist.name,
-                                    subtitle = hud("${pluralCount(artist.albumCount, "ALBUM", "ALBUMS")} · ${pluralCount(artist.trackCount, "TRACK", "TRACKS")}"),
+                                    subtitle = "${pluralCount(artist.albumCount, "album", "albums")} · ${pluralCount(artist.trackCount, "track", "tracks")}",
                                     onClick = { env.nav.push(Route.Artist(artist.name)) },
                                     modifier = Modifier.enterOnce(enter, "r:${artist.name}"),
                                 )
                             }
                         }
                         if (showPlaylists) {
-                            item(key = "h-playlists", contentType = "section") { Kicker("PLAYLISTS", headerPad) }
+                            item(key = "h-playlists", contentType = "section") { SectionTitle("Playlists", headerPad) }
                             items(r.playlists, key = { "pl:${it.id}" }, contentType = { "result" }) { playlist ->
                                 ResultRow(
                                     thumb = playlist.coverPath,
                                     title = playlist.name,
-                                    subtitle = hud(pluralCount(playlist.trackIds.size, "TRACK", "TRACKS")),
+                                    subtitle = pluralCount(playlist.trackIds.size, "track", "tracks"),
                                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Custom(playlist.id))) },
                                     modifier = Modifier.enterOnce(enter, "pl:${playlist.id}"),
                                 )
                             }
                             items(r.smartPlaylists, key = { "sm:${it.id}" }, contentType = { "result" }) { smart ->
-                                val mode = if (smart.matchAll) "MATCH ALL" else "MATCH ANY"
+                                val mode = if (smart.matchAll) "Match all" else "Match any"
                                 ResultRow(
-                                    lead = { IconBlock(OrbitIcons.Filter, Orbit.Gold, Dimens.SheetCover) },
+                                    lead = { SmartPlaylistIcon() },
                                     title = smart.name,
-                                    subtitle = hud("SMART · $mode · ${pluralCount(smart.rules.size, "RULE", "RULES")}"),
+                                    subtitle = "Smart · $mode · ${pluralCount(smart.rules.size, "rule", "rules")}",
                                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Smart(smart.id))) },
                                     modifier = Modifier.enterOnce(enter, "sm:${smart.id}"),
                                 )
                             }
                         }
                         if (showTracks) {
-                            item(key = "h-tracks", contentType = "section") { Kicker("TRACKS", headerPad) }
+                            item(key = "h-tracks", contentType = "section") { SectionTitle("Tracks", headerPad) }
                             itemsIndexed(r.tracks, key = { index, _ -> trackKeys[index] }, contentType = { _, _ -> "track" }) { index, track ->
                                 TrackRow(
                                     track = track,
@@ -265,74 +272,85 @@ fun SearchScreen() {
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val cursor = SolidColor(Orbit.Gold)
-    val shape = Orbit.Shapes.field
-    val placeholder = hud("SEARCH LIBRARY")
+    val cursor = SolidColor(AppColors.Primary)
+    val shape = AppRadii.control
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.Gutter, vertical = Space.Compact)
             .clip(shape)
-            .background(Orbit.Field)
-            .border(BorderStroke(Dimens.Stroke, if (focused) Orbit.Gold else Orbit.Line), shape)
+            .background(AppColors.Field)
+            .border(BorderStroke(Dimens.Stroke, if (focused) AppColors.Primary else AppColors.Line), shape)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(OrbitIcons.Search, null, tint = if (focused) Orbit.Gold else Orbit.TextDim, modifier = Modifier.padding(start = Space.M).size(Dimens.IconMd))
+        Icon(
+            AppIcons.Search,
+            null,
+            tint = if (focused) AppColors.Primary else AppColors.TextDim,
+            modifier = Modifier.padding(start = Space.L).size(Dimens.IconMd),
+        )
         val state = rememberSyncedTextState(query, onQueryChange)
         BasicTextField(
             state = state,
             modifier = Modifier.weight(1f).padding(horizontal = Dimens.RowPadV).onFocusChanged { focused = it.isFocused },
             lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = OrbitType.FieldSearch,
+            textStyle = AppType.FieldSearch,
             cursorBrush = cursor,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             onKeyboardAction = KeyboardActionHandler { onSearch() },
             decorator = TextFieldDecorator { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (state.text.isEmpty()) {
-                        Text(placeholder, color = Orbit.TextMute, style = OrbitType.Hud)
+                        Text("Search tracks, albums, artists", color = AppColors.TextMute, style = AppType.Body)
                     }
                     inner()
                 }
             },
         )
         if (query.isNotEmpty()) {
-            Box(Modifier.size(48.dp).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f) { onQueryChange("") }, contentAlignment = Alignment.Center) {
-                Icon(OrbitIcons.X, "Clear", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
+            Box(
+                Modifier.size(48.dp).clip(AppRadii.icon).pressable(pressedScale = 0.9f) { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(AppIcons.Close, "Clear", tint = AppColors.TextDim, modifier = Modifier.size(Dimens.IconS))
             }
         }
     }
 }
 
-/**
- * The Lonetrail terminal idle block shown instead of results: a large dim search glyph, a teal
- * `— KICKER` and one HUD line, framed like a HUD panel.
- */
+/** Search idle / empty state: a muted search glyph, a title and one supporting line. */
 @Composable
-private fun IdlePanel(kicker: String, line: String) {
-    val cardShape = Orbit.Shapes.card
-    val isMaterial = Orbit.IsMaterial
-    Box(
+private fun IdlePanel(title: String, line: String) {
+    val cardShape = AppRadii.card
+    Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.Gutter, vertical = Space.L),
+            .padding(horizontal = Space.Gutter, vertical = Space.L)
+            .clip(cardShape)
+            .background(AppColors.Card, cardShape)
+            .padding(horizontal = Space.L, vertical = Space.Xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(if (isMaterial) Orbit.Card else Orbit.Panel, cardShape)
-                .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), cardShape))
-                .padding(horizontal = Space.L, vertical = Space.Xxl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.M),
-        ) {
-            Icon(OrbitIcons.Search, null, tint = Orbit.TextMute.withAlpha(Alpha.Border), modifier = Modifier.size(40.dp))
-            Kicker(kicker)
-            Text(hud(line), color = Orbit.TextDim, style = OrbitType.Hud, textAlign = TextAlign.Center)
-        }
-        CornerBrackets(Modifier.matchParentSize(), length = Dimens.TickS)
+        Icon(AppIcons.Search, null, tint = AppColors.TextMute.withAlpha(Alpha.Faint), modifier = Modifier.size(40.dp))
+        Text(title, color = AppColors.Text, style = AppType.Section, textAlign = TextAlign.Center)
+        Text(line, color = AppColors.TextDim, style = AppType.Body, textAlign = TextAlign.Center)
+    }
+}
+
+/** Square glyph used as the cover of a smart playlist result. */
+@Composable
+private fun SmartPlaylistIcon() {
+    val shape = AppRadii.cover
+    Box(
+        Modifier
+            .size(Dimens.SheetCover)
+            .clip(shape)
+            .background(AppColors.Warm.withAlpha(Alpha.Wash), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(AppIcons.FilterList, null, tint = AppColors.Warm, modifier = Modifier.size(Dimens.IconM))
     }
 }
 
@@ -359,15 +377,15 @@ private fun ResultRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     title,
-                    color = Orbit.Text,
-                    style = OrbitType.RowTitle,
+                    color = AppColors.Text,
+                    style = AppType.RowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(subtitle, color = Orbit.TextDim, style = OrbitType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(OrbitIcons.Chevrondown, null, tint = Orbit.TextMute, modifier = Modifier.size(Dimens.IconS).rotate(-90f))
+            Icon(AppIcons.ChevronRight, null, tint = AppColors.TextMute, modifier = Modifier.size(Dimens.IconS))
         }
-        Divider(Modifier.padding(horizontal = Space.Gutter))
+        AppDivider(Modifier.padding(horizontal = Space.Gutter))
     }
 }

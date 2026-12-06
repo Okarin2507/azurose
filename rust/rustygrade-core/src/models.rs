@@ -129,7 +129,7 @@ fn canonical_codec_ci(raw: &str) -> Option<&'static str> {
 
 #[derive(Debug, Clone)]
 pub struct Track {
-    /// Track identity is the absolute file path (shared with Electron & C# builds).
+    /// Track identity is the absolute file path.
     pub id: String,
     pub title: String,
     pub artist: String,
@@ -149,9 +149,9 @@ pub struct Track {
     pub cover_full_path: Option<PathBuf>,
 }
 
-/// `2.8MHZ` for a DSD bit rate (at least 1 MHz), `None` for PCM rates.
+/// `2.8 MHz` for a DSD bit rate (at least 1 MHz), `None` for PCM rates.
 fn dsd_rate_label(sample_rate: i32) -> Option<String> {
-    (sample_rate >= 1_000_000).then(|| format!("{:.1}MHZ", f64::from(sample_rate) / 1_000_000.0))
+    (sample_rate >= 1_000_000).then(|| format!("{:.1} MHz", f64::from(sample_rate) / 1_000_000.0))
 }
 
 impl Track {
@@ -190,27 +190,27 @@ impl Track {
         let mut label = String::with_capacity(short_codec.len() + 24);
         label.push_str(short_codec);
         if self.sample_rate >= 1_000_000 {
-            // `DSD64 / 2.8MHZ`: a 1-bit depth says nothing useful.
+            // `DSD64 · 2.8 MHz`: a 1-bit depth says nothing useful.
             let _ = write!(
                 label,
-                " / {:.1}MHZ",
+                " · {:.1} MHz",
                 f64::from(self.sample_rate) / 1_000_000.0
             );
             return label;
         }
         if self.bits_per_sample > 0 {
-            let _ = write!(label, " / {}BIT", self.bits_per_sample);
+            let _ = write!(label, " · {}-bit", self.bits_per_sample);
         }
         if self.sample_rate > 0 {
             let sr = self.sample_rate;
             if sr >= 1000 {
                 if sr % 1000 == 0 {
-                    let _ = write!(label, " / {}KHZ", sr / 1000);
+                    let _ = write!(label, " · {} kHz", sr / 1000);
                 } else {
-                    let _ = write!(label, " / {:.1}KHZ", f64::from(sr) / 1000.0);
+                    let _ = write!(label, " · {:.1} kHz", f64::from(sr) / 1000.0);
                 }
             } else {
-                let _ = write!(label, " / {sr}HZ");
+                let _ = write!(label, " · {sr} Hz");
             }
         }
         label
@@ -221,30 +221,30 @@ impl Track {
         let first_codec = first.short_codec();
         let mixed = tracks.iter().skip(1).any(|t| t.short_codec() != first_codec);
         let mut parts = vec![if mixed {
-            "MIXED".to_owned()
+            "Mixed".to_owned()
         } else {
             first_codec.into_owned()
         }];
         if let Some(rate) = dsd_rate_label(first.sample_rate) {
             parts.push(rate);
-            return Some(parts.join(" / "));
+            return Some(parts.join(" · "));
         }
         if first.bits_per_sample > 0 {
-            parts.push(format!("{}BIT", first.bits_per_sample));
+            parts.push(format!("{}-bit", first.bits_per_sample));
         }
         if first.sample_rate > 0 {
             if first.sample_rate >= 1000 {
                 let sr = first.sample_rate;
                 parts.push(if sr % 1000 == 0 {
-                    format!("{}KHZ", sr / 1000)
+                    format!("{} kHz", sr / 1000)
                 } else {
-                    format!("{:.1}KHZ", sr as f64 / 1000.0)
+                    format!("{:.1} kHz", sr as f64 / 1000.0)
                 });
             } else {
-                parts.push(format!("{}HZ", first.sample_rate));
+                parts.push(format!("{} Hz", first.sample_rate));
             }
         }
-        Some(parts.join(" / "))
+        Some(parts.join(" · "))
     }
 }
 
@@ -508,12 +508,12 @@ mod tests {
         let mut t = codec_track("DSD64", "/a.dsf");
         t.sample_rate = 2_822_400;
         t.bits_per_sample = 1;
-        assert_eq!(t.quality_label(), "DSD64 / 2.8MHZ");
-        assert_eq!(Track::album_quality_label(&[t]).as_deref(), Some("DSD64 / 2.8MHZ"));
+        assert_eq!(t.quality_label(), "DSD64 · 2.8 MHz");
+        assert_eq!(Track::album_quality_label(&[t]).as_deref(), Some("DSD64 · 2.8 MHz"));
         let mut pcm = codec_track("FLAC", "/a.flac");
         pcm.sample_rate = 96_000;
         pcm.bits_per_sample = 24;
-        assert_eq!(pcm.quality_label(), "FLAC / 24BIT / 96KHZ");
+        assert_eq!(pcm.quality_label(), "FLAC · 24-bit · 96 kHz");
     }
 
     #[test]

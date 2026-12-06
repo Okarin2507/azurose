@@ -20,8 +20,8 @@ import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /**
- * The desktop `pulse_dot`: a square status dot with a soft halo that breathes while [active]
- * (something is playing). Static when paused or when motion is off, so it costs nothing idle.
+ * A circular playing-status dot with a soft halo that breathes while [active] (something is
+ * playing). Static when paused or when motion is off, so it costs nothing idle.
  */
 @Composable
 fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = Space.Compact, active: Boolean = true) {
@@ -38,31 +38,20 @@ fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = Space.Compa
         null
     }
     Canvas(modifier.size(size * 2.4f)) {
-        val core = size.toPx()
-        val c = Offset(this.size.width / 2, this.size.height / 2)
+        val radius = size.toPx() / 2f
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
         if (phaseState != null) {
             val phase = phaseState.value
-            val halo = core * (1f + 0.7f * phase)
-            drawRect(
-                color.withAlpha(Alpha.Faint * (1f - phase)),
-                topLeft = Offset(c.x - halo / 2, c.y - halo / 2),
-                size = androidx.compose.ui.geometry.Size(halo, halo),
+            drawCircle(
+                color = color.withAlpha(Alpha.Faint * (1f - phase)),
+                radius = radius * (1f + 0.7f * phase),
+                center = c,
             )
         }
-        drawRect(
-            if (active) color else color.withAlpha(Alpha.Muted),
-            topLeft = Offset(c.x - core / 2, c.y - core / 2),
-            size = androidx.compose.ui.geometry.Size(core, core),
+        drawCircle(
+            color = if (active) color else color.withAlpha(Alpha.Muted),
+            radius = radius,
+            center = c,
         )
-    }
-}
-
-/** A steady square status LED (no animation), sized like [PulseDot]'s core. */
-@Composable
-fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = Space.Compact) {
-    Canvas(modifier.size(size * 2.4f)) {
-        val core = size.toPx()
-        val c = Offset(this.size.width / 2, this.size.height / 2)
-        drawRect(color, topLeft = Offset(c.x - core / 2, c.y - core / 2), size = androidx.compose.ui.geometry.Size(core, core))
     }
 }

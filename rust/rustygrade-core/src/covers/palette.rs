@@ -6,7 +6,7 @@ use super::encode::ImageLimits;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoverPalette {
-    /// Brightened accent color readable on `#121212` panels (Orbit Orange `#FF6B35` default).
+    /// Brightened accent color readable on `#121212` panels (default `#FF6B35`).
     pub accent: [u8; 3],
     /// Rich ambient backdrop glow color.
     pub glow: [u8; 3],
@@ -15,7 +15,7 @@ pub struct CoverPalette {
 }
 
 impl CoverPalette {
-    pub const ORBIT_DEFAULT: Self = Self {
+    pub const DEFAULT: Self = Self {
         accent: [0xFF, 0x6B, 0x35],
         glow: [0xD9, 0x56, 0x26],
         vivid: true,
@@ -24,7 +24,7 @@ impl CoverPalette {
 
 impl Default for CoverPalette {
     fn default() -> Self {
-        Self::ORBIT_DEFAULT
+        Self::DEFAULT
     }
 }
 
@@ -49,7 +49,7 @@ pub fn extract_cover_palette(path: &Path) -> Option<CoverPalette> {
 pub(crate) fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: u32) -> CoverPalette {
     const BINS: usize = 24;
     if width == 0 || height == 0 || pixels.len() < 3 {
-        return CoverPalette::ORBIT_DEFAULT;
+        return CoverPalette::DEFAULT;
     }
 
     let step_x = (width / 48).max(1);
@@ -95,7 +95,7 @@ pub(crate) fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: 
     }
 
     if count == 0 {
-        return CoverPalette::ORBIT_DEFAULT;
+        return CoverPalette::DEFAULT;
     }
 
     let mut best = 0usize;

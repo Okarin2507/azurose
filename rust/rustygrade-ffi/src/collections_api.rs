@@ -61,7 +61,7 @@ fn rgb(c: [u8; 3]) -> u32 {
     (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2])
 }
 
-/// Accent and glow colors of a cover file (Orbit orange for unreadable or colorless art).
+/// Accent and glow colors of a cover file (the default orange for unreadable or colorless art).
 #[uniffi::export]
 pub fn cover_palette(path: String) -> PaletteInfo {
     let p = extract_cover_palette(Path::new(&path)).unwrap_or_default();

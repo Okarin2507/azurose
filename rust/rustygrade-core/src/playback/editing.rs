@@ -152,7 +152,7 @@ impl PlaybackQueue {
     }
 
     /// Drops all tracks whose id is in `ids`, keeping `index` and `hand` consistent when the current
-    /// track survives, or clearing playback state (`current_was_removed = true`) like C# `RemoveTracksAsync`.
+    /// track survives, or clearing playback state (`current_was_removed = true`).
     /// Returns `(queue_changed, current_was_removed)`.
     pub fn remove_tracks_by_id(&mut self, ids: &HashSet<String>) -> (bool, bool) {
         if ids.is_empty() {

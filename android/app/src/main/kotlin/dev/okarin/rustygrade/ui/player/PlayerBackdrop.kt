@@ -24,10 +24,10 @@ import dev.okarin.rustygrade.ui.components.LocalIsPlaying
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.LocalPowerSaveMode
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
 import dev.okarin.rustygrade.ui.theme.Dimens
 import dev.okarin.rustygrade.ui.theme.LocalGlow
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
-import dev.okarin.rustygrade.ui.theme.Orbit
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import java.io.File
 import uniffi.rustygrade_ffi.blurredCover
@@ -53,15 +53,15 @@ half4 main(float2 fragCoord) {
 """
 
 /**
- * Full-screen backdrop of the player: the cover blurred and darkened towards the void. Android 12+
- * blurs live with a render effect, Android 9-11 loads a tiny pre-blurred picture from the core.
- * On Android 13+ a decorative moving glow runs only while [fullyOpen], playing, resumed, with motion
- * on and not in battery saver; otherwise it stays a still frame (no frame callbacks at all).
+ * Full-screen backdrop of the player: the cover blurred and darkened towards the background.
+ * Android 12+ blurs live with a render effect, Android 9-11 loads a tiny pre-blurred picture from
+ * the core. On Android 13+ a decorative moving glow runs only while [fullyOpen], playing, resumed,
+ * with motion on and not in battery saver; otherwise it stays a still frame (no frame callbacks).
  */
 @Composable
 fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = Modifier) {
     val glow = LocalGlow.current
-    val bg = Orbit.Void
+    val bg = AppColors.Background
     val tint = remember(glow, bg) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to bg) }
     val scrim = remember(bg) {
         Brush.verticalGradient(

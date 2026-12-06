@@ -24,14 +24,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import dev.okarin.rustygrade.ui.theme.LocalMotionEnabled
 import dev.okarin.rustygrade.ui.theme.Motion
-import dev.okarin.rustygrade.ui.theme.orbitTween
+import dev.okarin.rustygrade.ui.theme.motionTween
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * `clickable` plus the desktop press feedback (`HEX_PRESS` in, `HEX_HOVER` out): the target
- * shrinks to [pressedScale] while held. Touch has no hover, so the press is the only cue; it is
- * deliberately small so dense lists do not wobble.
+ * `clickable` plus subtle press feedback: the target shrinks to [pressedScale] while held.
+ * Touch has no hover, so the press is the only cue; it is deliberately small so dense lists do
+ * not wobble.
  *
  * The scale lives in a [Modifier.Node] fed by the same interaction source as the click, so an idle
  * row costs no animation state and no recomposition: the layer only appears on the first press.
@@ -135,7 +135,7 @@ private class PressScaleNode(
         val motion = currentValueOf(LocalMotionEnabled)
         val target = if (down) pressedScale else 1f
         coroutineScope.launch {
-            anim.animateTo(target, orbitTween(if (down) Motion.PressMs else Motion.HoverMs, motion))
+            anim.animateTo(target, motionTween(if (down) Motion.PressMs else Motion.ReleaseMs, motion))
         }
     }
 

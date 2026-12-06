@@ -501,7 +501,6 @@ impl RustygradeEngine {
             library_view: s.library_view,
             replay_gain: s.replay_gain,
             accent_from_cover: s.accent_from_cover,
-            ui_theme: s.ui_theme.as_str().to_owned(),
             color_scheme: s.color_scheme.as_str().to_owned(),
             crossfade_seconds: s.crossfade_seconds,
             peq_enabled: s.peq_enabled,
@@ -717,7 +716,6 @@ impl RustygradeEngine {
         s.library_view = rustygrade_core::settings::normalize_library_view(&settings.library_view).to_owned();
         s.replay_gain = normalize_replay_gain(&settings.replay_gain).to_owned();
         s.accent_from_cover = settings.accent_from_cover;
-        s.ui_theme = rustygrade_core::UiTheme::parse(&settings.ui_theme);
         s.color_scheme = rustygrade_core::ColorSchemePref::parse(&settings.color_scheme);
         s.crossfade_seconds = settings.crossfade_seconds.clamp(0, 12);
         s.peq_enabled = settings.peq_enabled;

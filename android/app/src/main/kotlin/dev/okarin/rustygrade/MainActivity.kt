@@ -10,10 +10,9 @@ import androidx.activity.viewModels
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
-import dev.okarin.rustygrade.ui.OrbitApp
+import dev.okarin.rustygrade.ui.RustygradeShell
 import dev.okarin.rustygrade.ui.theme.CoverColors
 import dev.okarin.rustygrade.ui.theme.ThemePrefs
-import dev.okarin.rustygrade.ui.theme.UiThemes
 import dev.okarin.rustygrade.ui.theme.resolveTheme
 
 class MainActivity : ComponentActivity() {
@@ -22,21 +21,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val choice = ThemePrefs.read(this)
-        val dark = choice.isDark(resources.configuration)
+        val colorScheme = ThemePrefs.read(this)
+        val dark = ThemePrefs.isDark(colorScheme, resources.configuration)
         val clear = Color.Transparent.toArgb()
         val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val engine = (application as RustygradeApp).engine
         val initialBg = resolveTheme(
-            uiTheme = if (choice.material) UiThemes.MATERIAL else UiThemes.LONETRAIL,
-            colorScheme = choice.colorScheme,
+            colorScheme = colorScheme,
             systemDark = dark,
             cover = CoverColors(),
         ).tokens.background
         window.setBackgroundDrawable(initialBg.toArgb().toDrawable())
         setContent {
-            OrbitApp(
+            RustygradeShell(
                 engine = engine,
                 library = library,
                 collections = collections,

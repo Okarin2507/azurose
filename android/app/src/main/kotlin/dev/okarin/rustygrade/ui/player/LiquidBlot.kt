@@ -42,7 +42,7 @@ import kotlin.random.Random
 
 private const val BLOT_POINTS = 18
 
-/** How much of the cover glow tints the void inside the blot. */
+/** How much of the cover glow tints the background inside the blot. */
 private const val BLOT_GLOW = 0.22f
 private const val DROPLET_POINTS = 10
 private const val TAU = 6.2831855f
@@ -174,7 +174,7 @@ fun rememberLiquidReveal(open: Boolean): LiquidRevealState {
 
 /**
  * Clips the content to the liquid blot growing from [origin] (window space; null = bottom centre)
- * and fills the blot with a glow-tinted void underneath. When fully open nothing extra is drawn.
+ * and fills the blot with a glow-tinted background underneath. When fully open nothing extra is drawn.
  *
  * The glow is read from [LocalGlow] by the draw node itself, and only while the blot is moving, so
  * a cover-accent fade never recomposes the player that hosts the reveal.

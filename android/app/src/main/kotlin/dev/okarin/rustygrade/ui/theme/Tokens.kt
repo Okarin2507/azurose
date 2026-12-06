@@ -2,10 +2,7 @@ package dev.okarin.rustygrade.ui.theme
 
 import androidx.compose.ui.unit.dp
 
-/**
- * Spacing scale. Every gap and padding in the app is one of these steps; one-off values (art
- * sizes, a single hand-tuned offset) stay local, as they do in the desktop build.
- */
+/** Spacing scale used across screens and components. */
 object Space {
     val Hair = 2.dp
     val Xs = 4.dp
@@ -27,11 +24,7 @@ object Dimens {
     val Touch = 44.dp
     val Stroke = 1.dp
 
-    /** The accent bar before a screen title (the desktop `LIBRARY_DATA` bar). */
-    val TitleBarWidth = 3.dp
-    val TitleBarHeight = 18.dp
-
-    /** Active-tab and spectrum rules. */
+    /** Active indicator and progress rules. */
     val Rule = 2.dp
 
     val IconXs = 15.dp
@@ -40,21 +33,12 @@ object Dimens {
     val IconM = 20.dp
     val IconL = 22.dp
 
-    /** The square `10/01` bit-perfect glyph. */
-    val BitGlyph = 26.dp
-
     /** Vertical padding of a list row and the gap between its leading art and its text. */
     val RowPadV = 10.dp
     val RowGap = 14.dp
 
     val HeaderHeight = 56.dp
-    val NavBarHeight = 60.dp
-
-    /** Corner tick (L-bracket) arm on covers and cards. */
-    val CornerTick = 14.dp
-
-    /** Small corner tick on dense tiles, and the dash of a kicker label. */
-    val TickS = 10.dp
+    val NavBarHeight = 64.dp
     val RowCover = 44.dp
 
     /** Cover thumbnail in a bottom sheet header. */
@@ -68,8 +52,8 @@ object Dimens {
 }
 
 /**
- * Alpha tiers, so translucent layers stay consistent: a [Wash] under a tinted control, a [Tint]
- * on an active one, a [Scrim] over artwork, and the text tiers used on top of artwork.
+ * Alpha tiers for translucent overlays: a [Wash] under a tinted control, a [Tint] on an active
+ * element, a [Scrim] over artwork, and text tiers drawn on top of artwork.
  */
 object Alpha {
     const val Wash = 0.08f

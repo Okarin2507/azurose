@@ -32,10 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.media.PlaybackHub
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
-import dev.okarin.rustygrade.ui.theme.Space
 import dev.okarin.rustygrade.ui.theme.rememberReadableAccentOn
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlin.math.abs
@@ -43,7 +42,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Slim desktop-style continuous seek strip with `mm:ss` labels underneath.
+ * Continuous seek bar with `mm:ss` labels underneath.
  * Reads [PlaybackHub] directly so only this composable recomposes on position ticks.
  */
 @Composable
@@ -80,10 +79,9 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
     val durationSeconds = (durationMs / 1000).coerceAtLeast(0)
     val shownLabel = remember(shownSeconds) { formatDuration(shownSeconds.toDouble()) }
     val durationLabel = remember(durationSeconds) { formatDuration(durationSeconds.toDouble()) }
-    val filledColor = rememberReadableAccentOn(Orbit.Void)
-    val trackColor = Orbit.Text.withAlpha(Alpha.Tint)
-    val dragKnobColor = Orbit.Text
-    val isMaterial = Orbit.IsMaterial
+    val filledColor = rememberReadableAccentOn(AppColors.Background)
+    val trackColor = AppColors.Text.withAlpha(Alpha.Tint)
+    val dragKnobColor = AppColors.Text
 
     Column(modifier.fillMaxWidth()) {
         Canvas(
@@ -142,16 +140,10 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                     )
                 },
         ) {
-            val trackH = when {
-                isMaterial && dragging -> 6.dp.toPx()
-                isMaterial -> 4.dp.toPx()
-                dragging -> 5.dp.toPx()
-                else -> 3.dp.toPx()
-            }
+            val trackH = if (dragging) 6.dp.toPx() else 4.dp.toPx()
             val trackY = (size.height - trackH) / 2f
             val radius = CornerRadius(trackH / 2f, trackH / 2f)
 
-            // Full track background
             drawRoundRect(
                 color = trackColor,
                 topLeft = Offset(0f, trackY),
@@ -159,7 +151,6 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                 cornerRadius = radius,
             )
 
-            // Played progress fill
             val fillW = (size.width * fraction).coerceIn(0f, size.width)
             if (fillW > 0.5f) {
                 drawRoundRect(
@@ -170,31 +161,17 @@ fun SeekBar(onSeek: (Long) -> Unit, modifier: Modifier = Modifier, fallbackDurat
                 )
             }
 
-            if (isMaterial) {
-                val r = if (dragging) 7.dp.toPx() else 5.dp.toPx()
-                val cx = fillW.coerceIn(r, (size.width - r).coerceAtLeast(r))
-                drawCircle(
-                    color = if (dragging) dragKnobColor else filledColor,
-                    radius = r,
-                    center = Offset(cx, size.height / 2f),
-                )
-            } else {
-                // Crisp Lonetrail vertical cursor knob
-                val knobW = if (dragging) 5.dp.toPx() else 3.dp.toPx()
-                val knobH = if (dragging) Space.L.toPx() else Space.M.toPx()
-                val knobX = (fillW - knobW / 2f).coerceIn(0f, (size.width - knobW).coerceAtLeast(0f))
-                val knobY = (size.height - knobH) / 2f
-                drawRoundRect(
-                    color = if (dragging) dragKnobColor else filledColor,
-                    topLeft = Offset(knobX, knobY),
-                    size = Size(knobW, knobH),
-                    cornerRadius = CornerRadius(Dimens.Stroke.toPx(), Dimens.Stroke.toPx()),
-                )
-            }
+            val r = if (dragging) 7.dp.toPx() else 5.dp.toPx()
+            val cx = fillW.coerceIn(r, (size.width - r).coerceAtLeast(r))
+            drawCircle(
+                color = if (dragging) dragKnobColor else filledColor,
+                radius = r,
+                center = Offset(cx, size.height / 2f),
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(shownLabel, color = if (held != null) filledColor else Orbit.TextDim, style = OrbitType.Numeric)
-            Text(durationLabel, color = Orbit.TextDim, style = OrbitType.Numeric)
+            Text(shownLabel, color = if (held != null) filledColor else AppColors.TextDim, style = AppType.Numeric)
+            Text(durationLabel, color = AppColors.TextDim, style = AppType.Numeric)
         }
     }
 }

@@ -387,7 +387,7 @@ fn play_tracker_requires_real_playback_and_ignores_seeks() {
 
 #[test]
 fn play_tracker_counts_short_track_heard_in_full() {
-    // A 10 s track has to be heard in full (C# threshold 10 s); polls never land on the end.
+    // A 10 s track has to be heard in full (threshold 10 s); polls never land on the end.
     for step in [0.2, 0.5, 1.0] {
         let mut tracker = PlayTracker::default();
         tracker.reset(Some("/m/short.flac".to_owned()));
@@ -410,7 +410,7 @@ fn play_tracker_counts_short_track_heard_in_full() {
 }
 
 #[test]
-fn crossfade_rule_matches_csharp() {
+fn crossfade_rule_skips_adjacent_album_tracks() {
     let a1 = mk_track("/m/1.flac", "Same Album", 180.0);
     let a2 = mk_track("/m/2.flac", "Same Album", 180.0);
     let a2_case = mk_track("/m/2b.flac", "same album", 180.0);
@@ -424,7 +424,7 @@ fn crossfade_rule_matches_csharp() {
     // Same album in order stays gapless; in shuffle it fades.
     assert!(!f(5, RepeatMode::Off, false, false, &a1, &a2));
     assert!(f(5, RepeatMode::Off, false, true, &a1, &a2));
-    // The album compare is exact, like C# string ==.
+    // The album compare is exact.
     assert!(f(5, RepeatMode::Off, false, false, &a1, &a2_case));
     // An empty album never counts as "same album".
     assert!(f(5, RepeatMode::Off, false, false, &no_album, &no_album));

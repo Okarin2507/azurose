@@ -1,9 +1,7 @@
 package dev.okarin.rustygrade.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,20 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import dev.okarin.rustygrade.ui.components.CornerBrackets
-import dev.okarin.rustygrade.ui.components.Kicker
+import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.motion.pressScale
-import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
-import dev.okarin.rustygrade.ui.theme.withAlpha
 
 /**
- * A settings group panel: a kicker [title] above a surface block holding [content].
- * Lonetrail frames it with a hairline border and corner tick; Material uses a rounded card.
+ * A settings group panel: a [title] above a Material 3 card holding [content].
  */
 @Composable
 internal fun SettingsPanel(
@@ -45,57 +39,41 @@ internal fun SettingsPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val isMaterial = Orbit.IsMaterial
-    val shape = Orbit.Shapes.card
+    val shape = AppRadii.card
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Kicker(title)
+        SectionTitle(title)
         Box(Modifier.fillMaxWidth()) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(if (isMaterial) Orbit.Card else Orbit.Panel, shape)
-                    .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape))
+                    .background(AppColors.Card, shape)
                     .padding(horizontal = Space.L, vertical = Space.M),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
                 content = content,
             )
-            // Drawn last so the tick sits over the border; a Canvas takes no input.
-            CornerBrackets(Modifier.matchParentSize(), length = Dimens.TickS, bottomRight = null)
         }
     }
 }
 
-/** Material3 [Switch] in theme colors. Pass null [onCheckedChange] when a parent owns the toggle gesture. */
+/** Material 3 [Switch] in theme colors. Pass null [onCheckedChange] when a parent owns the toggle gesture. */
 @Composable
-internal fun OrbitSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
-    val isMaterial = Orbit.IsMaterial
+internal fun AppSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        colors = if (isMaterial) {
-            SwitchDefaults.colors(
-                checkedThumbColor = Orbit.OnPrimary,
-                checkedTrackColor = Orbit.Primary,
-                checkedBorderColor = Orbit.Primary,
-                uncheckedThumbColor = Orbit.TextDim,
-                uncheckedTrackColor = Orbit.Field,
-                uncheckedBorderColor = Orbit.BorderStrong,
-            )
-        } else {
-            SwitchDefaults.colors(
-                checkedThumbColor = Orbit.Teal,
-                checkedTrackColor = Orbit.Teal.withAlpha(Alpha.Faint),
-                checkedBorderColor = Orbit.Teal,
-                uncheckedThumbColor = Orbit.TextDim,
-                uncheckedTrackColor = Orbit.Void,
-                uncheckedBorderColor = Orbit.Line,
-            )
-        },
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = AppColors.OnPrimary,
+            checkedTrackColor = AppColors.Primary,
+            checkedBorderColor = AppColors.Primary,
+            uncheckedThumbColor = AppColors.TextDim,
+            uncheckedTrackColor = AppColors.Field,
+            uncheckedBorderColor = AppColors.Line,
+        ),
     )
 }
 
-/** A label (and optional dim [caption]) on the left, an [OrbitSwitch] on the right. */
+/** A label (and optional dim [caption]) on the left, an [AppSwitch] on the right. */
 @Composable
 internal fun ToggleRow(
     label: String,
@@ -126,18 +104,18 @@ internal fun ToggleRow(
             SettingLabel(label)
             if (caption != null) Caption(caption)
         }
-        OrbitSwitch(checked, null)
+        AppSwitch(checked, null)
     }
 }
 
-/** The bright tracked mono label of a setting row (`CROSSFADE`, `REPLAYGAIN`). */
+/** The label of a setting row (`Crossfade`, `ReplayGain`). */
 @Composable
-internal fun SettingLabel(text: String, modifier: Modifier = Modifier, color: Color = Orbit.Text) {
-    Text(hud(text), modifier, color = color, style = OrbitType.Button)
+internal fun SettingLabel(text: String, modifier: Modifier = Modifier, color: Color = AppColors.Text) {
+    Text(text, modifier, color = color, style = AppType.Button)
 }
 
 /** A readable secondary caption line. */
 @Composable
-internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = Orbit.TextDim) {
-    Text(text, modifier, color = color, style = OrbitType.RowMeta)
+internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = AppColors.TextDim) {
+    Text(text, modifier, color = color, style = AppType.RowMeta)
 }

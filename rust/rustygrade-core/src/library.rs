@@ -73,7 +73,7 @@ pub struct TrackDto {
     pub extra: Map<String, Value>,
 }
 
-/// Keeps the order of the keys in library.json, like the C# dictionary (ties in "Recently Added" depend on it).
+/// Keeps the order of the keys in library.json (ties in "Recently added" depend on it).
 pub type LibraryMap = IndexMap<String, AlbumDto>;
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));

@@ -5,202 +5,112 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import uniffi.rustygrade_ffi.MaterialSchemeInfo
 
-/** Which component shapes and ornaments are drawn (the desktop `theme::Decor`). */
-enum class Decor {
-    /** HUD labels, hard edges, hexagonal play button, corner ticks and spectrum rules. */
-    Lonetrail,
-
-    /** Material 3 components: rounded shapes, sentence-case labels, no ornaments. */
-    Material,
-}
-
-/** Corner shapes by component (the desktop `Radii`). Lonetrail keeps hard edges everywhere. */
-@Immutable
-data class Radii(
+/** Material 3 corner shapes by component role. */
+object AppRadii {
     /** Icon buttons and toggles. */
-    val icon: Shape,
+    val icon: Shape = CircleShape
     /** Text fields and drop-downs. */
-    val field: Shape,
+    val field: Shape = RoundedCornerShape(8.dp)
     /** Push buttons and segmented chips. */
-    val control: Shape,
+    val control: Shape = CircleShape
     /** Small tags, badges and tooltips. */
-    val tag: Shape,
+    val tag: Shape = RoundedCornerShape(8.dp)
     /** List rows and menu entries (pressed and selected fills). */
-    val row: Shape,
+    val row: Shape = RoundedCornerShape(8.dp)
     /** Cover art. */
-    val cover: Shape,
+    val cover: Shape = RoundedCornerShape(8.dp)
     /** Cards, tiles and sections. */
-    val card: Shape,
+    val card: Shape = RoundedCornerShape(12.dp)
     /** Menus and flyouts. */
-    val menu: Shape,
+    val menu: Shape = RoundedCornerShape(12.dp)
     /** Bottom sheets: only the top corners. */
-    val sheet: Shape,
+    val sheet: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     /** Modal dialogs. */
-    val dialog: Shape,
+    val dialog: Shape = RoundedCornerShape(28.dp)
     /** Artist pictures. */
-    val artist: Shape,
-) {
-    companion object {
-        val Lonetrail = Radii(
-            icon = RoundedCornerShape(2.dp),
-            field = RectangleShape,
-            control = RectangleShape,
-            tag = RectangleShape,
-            row = RectangleShape,
-            cover = RectangleShape,
-            card = RectangleShape,
-            menu = RectangleShape,
-            sheet = RectangleShape,
-            dialog = RectangleShape,
-            artist = RectangleShape,
-        )
-
-        val Material = Radii(
-            icon = CircleShape,
-            field = RoundedCornerShape(8.dp),
-            control = CircleShape,
-            tag = RoundedCornerShape(8.dp),
-            row = RoundedCornerShape(8.dp),
-            cover = RoundedCornerShape(8.dp),
-            card = RoundedCornerShape(12.dp),
-            menu = RoundedCornerShape(12.dp),
-            sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dialog = RoundedCornerShape(28.dp),
-            artist = CircleShape,
-        )
-    }
+    val artist: Shape = CircleShape
 }
 
 /**
- * Every color the UI draws with, by role (the desktop `theme::Tokens`). Screens read them through
- * [Orbit], whose names are the Lonetrail palette constants these replaced.
+ * Material 3 color tokens generated from the playing cover (or default seed) for the active
+ * color scheme (dark or light). Read by screens through [AppColors].
  */
 @Immutable
 data class ThemeTokens(
-    // Surfaces, darkest first (in Lonetrail).
-    /** Window background (VOID). */
     val background: Color,
-    /** Deep panels: navigation bar, mini-bar, sheets (PANEL_DEEP). */
     val surfaceDeep: Color,
-    /** Panels and rows on a panel (PANEL). */
     val surface: Color,
-    /** Cards and covers at rest (CARD). */
     val card: Color,
-    /** Raised cards, menus, dialogs (RAISED). */
     val raised: Color,
-    /** Pressed surfaces (HOVER). */
     val hover: Color,
-
-    // Lines.
     val line: Color,
     val lineSoft: Color,
     val lineStrong: Color,
-
-    // Text, brightest first.
     val text: Color,
-    val textSoft: Color,
     val textDim: Color,
     val textMute: Color,
-
-    // Main action (filled button). Lonetrail: an off-white block with dark text.
     val primary: Color,
     val onPrimary: Color,
-
-    // Selected chips, toggled buttons and current navigation entries.
     val activeContainer: Color,
     val onActiveContainer: Color,
-    /** Outline of a selected chip; transparent in Material, which separates by tone. */
-    val activeBorder: Color,
-
-    /** Text field background. */
     val field: Color,
-
-    // Roles.
-    /** Selection, focus and "on" outlines (GOLD). */
     val active: Color,
-    /** Healthy status, toggles, meters (TEAL). */
     val positive: Color,
-    /** The terminal "online" LED (GREEN). */
-    val online: Color,
-    /** Warm brand highlight (ORANGE). */
     val warm: Color,
-    /** Attention without an error (GOLD). */
     val caution: Color,
-    /** Destructive actions and errors (DANGER). */
     val danger: Color,
-    /** Text and glyphs on a saturated role fill ([active], [positive], [danger]). */
+    val errorContainer: Color,
+    val onErrorContainer: Color,
     val onFill: Color,
-
-    /** Modal scrims and dimming layers. */
     val scrim: Color,
-
-    /**
-     * The accent the UI highlights with: the cover accent in Lonetrail, Material's primary. `null`
-     * keeps the cover accent ([LocalAccent]) as it is.
-     */
-    val accent: Color?,
-
-    val radius: Radii,
-    val decor: Decor,
-    /** Whether surfaces are dark (status bar icons, Material components). */
     val dark: Boolean,
 ) {
-    val isMaterial: Boolean get() = decor == Decor.Material
-
-    /** [lonetrail] or [material], by the active decoration. */
-    fun <T> pick(lonetrail: T, material: T): T = if (isMaterial) material else lonetrail
-
     companion object {
-        /** The Orbit Terminal "Lonetrail" look: the exact values of the former constants. */
-        val Lonetrail = ThemeTokens(
-            background = OrbitPalette.Void,
-            surfaceDeep = OrbitPalette.PanelDeep,
-            surface = OrbitPalette.Panel,
-            card = OrbitPalette.Card,
-            raised = OrbitPalette.Raised,
-            hover = OrbitPalette.Hover,
-            line = OrbitPalette.Line,
-            lineSoft = OrbitPalette.LineSoft,
-            lineStrong = OrbitPalette.BorderStrong,
-            text = OrbitPalette.Text,
-            textSoft = OrbitPalette.TextSoft,
-            textDim = OrbitPalette.TextDim,
-            textMute = OrbitPalette.TextMute,
-            primary = OrbitPalette.Text,
-            onPrimary = OrbitPalette.Void,
-            activeContainer = OrbitPalette.Gold.copy(alpha = Alpha.Tint),
-            onActiveContainer = OrbitPalette.Gold,
-            activeBorder = OrbitPalette.Gold,
-            field = OrbitPalette.Void,
-            active = OrbitPalette.Gold,
-            positive = OrbitPalette.Teal,
-            online = OrbitPalette.Green,
-            warm = OrbitPalette.Orange,
-            caution = OrbitPalette.Gold,
-            danger = OrbitPalette.Danger,
-            onFill = OrbitPalette.Void,
+        /** Fallback dark Material 3 tokens used before [resolveTheme] runs. */
+        val DefaultDark = ThemeTokens(
+            background = Color(0xFF141313),
+            surfaceDeep = Color(0xFF1C1B1B),
+            surface = Color(0xFF201F1F),
+            card = Color(0xFF1C1B1B),
+            raised = Color(0xFF2B2929),
+            hover = Color(0xFF363434),
+            line = Color(0xFF52443E),
+            lineSoft = Color(0xFF372F2B),
+            lineStrong = Color(0xFF9F8D85),
+            text = Color(0xFFE6E1E0),
+            textDim = Color(0xFFD7C2B9),
+            textMute = Color(0xFFB7A69F),
+            primary = Color(0xFFFFB59A),
+            onPrimary = Color(0xFF5A1C00),
+            activeContainer = Color(0xFF5C4034),
+            onActiveContainer = Color(0xFFFFDBCE),
+            field = Color(0xFF363434),
+            active = Color(0xFFFFB59A),
+            positive = Color(0xFFFFB59A),
+            warm = Color(0xFFD5C68E),
+            caution = Color(0xFFD5C68E),
+            danger = Color(0xFFFFB4AB),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            onFill = Color(0xFF5A1C00),
             scrim = Color.Black,
-            accent = null,
-            radius = Radii.Lonetrail,
-            decor = Decor.Lonetrail,
             dark = true,
         )
 
-        /** Material 3 roles of a generated scheme (`material_scheme_of`). */
+        /** Material 3 roles of a generated scheme (`materialSchemeOf`). */
         fun material(s: MaterialSchemeInfo): ThemeTokens {
             fun c(rgb: UInt) = colorOfRgb(rgb.toLong())
             val surface = c(s.surface)
             val variant = c(s.onSurfaceVariant)
             val primary = c(s.primary)
             val onPrimary = c(s.onPrimary)
-            // Opaque blends, so muted text stays the same over any surface it is drawn on.
-            val muted = { t: Float -> lerp(variant, surface, t) }
+            // Opaque blend so muted text stays consistent over any surface it is drawn on.
+            val muted = lerp(variant, surface, 0.16f)
             return ThemeTokens(
                 background = surface,
                 surfaceDeep = c(s.surfaceContainerLow),
@@ -212,31 +122,27 @@ data class ThemeTokens(
                 lineSoft = lerp(c(s.outlineVariant), surface, 0.45f),
                 lineStrong = c(s.outline),
                 text = c(s.onSurface),
-                textSoft = c(s.onSurface),
                 textDim = variant,
-                textMute = muted(0.16f),
+                textMute = muted,
                 primary = primary,
                 onPrimary = onPrimary,
                 activeContainer = c(s.secondaryContainer),
                 onActiveContainer = c(s.onSecondaryContainer),
-                activeBorder = Color.Transparent,
                 field = c(s.surfaceContainerHighest),
                 active = primary,
                 positive = primary,
-                online = primary,
                 warm = c(s.tertiary),
                 caution = c(s.tertiary),
                 danger = c(s.error),
+                errorContainer = c(s.errorContainer),
+                onErrorContainer = c(s.onErrorContainer),
                 onFill = onPrimary,
                 scrim = Color.Black,
-                accent = primary,
-                radius = Radii.Material,
-                decor = Decor.Material,
                 dark = s.dark,
             )
         }
 
-        /** Colors between [a] and [b]; shapes and decoration are already [b]'s. */
+        /** Interpolates colors between [a] and [b]; boolean dark polarity follows [b]. */
         fun lerp(a: ThemeTokens, b: ThemeTokens, t: Float): ThemeTokens {
             if (t >= 1f) return b
             fun l(x: Color, y: Color) = lerp(x, y, t)
@@ -251,26 +157,22 @@ data class ThemeTokens(
                 lineSoft = l(a.lineSoft, b.lineSoft),
                 lineStrong = l(a.lineStrong, b.lineStrong),
                 text = l(a.text, b.text),
-                textSoft = l(a.textSoft, b.textSoft),
                 textDim = l(a.textDim, b.textDim),
                 textMute = l(a.textMute, b.textMute),
                 primary = l(a.primary, b.primary),
                 onPrimary = l(a.onPrimary, b.onPrimary),
                 activeContainer = l(a.activeContainer, b.activeContainer),
                 onActiveContainer = l(a.onActiveContainer, b.onActiveContainer),
-                activeBorder = l(a.activeBorder, b.activeBorder),
                 field = l(a.field, b.field),
                 active = l(a.active, b.active),
                 positive = l(a.positive, b.positive),
-                online = l(a.online, b.online),
                 warm = l(a.warm, b.warm),
                 caution = l(a.caution, b.caution),
                 danger = l(a.danger, b.danger),
+                errorContainer = l(a.errorContainer, b.errorContainer),
+                onErrorContainer = l(a.onErrorContainer, b.onErrorContainer),
                 onFill = l(a.onFill, b.onFill),
                 scrim = l(a.scrim, b.scrim),
-                accent = if (a.accent != null && b.accent != null) l(a.accent, b.accent) else b.accent,
-                radius = b.radius,
-                decor = b.decor,
                 dark = b.dark,
             )
         }
@@ -279,21 +181,20 @@ data class ThemeTokens(
 
 /**
  * The tokens of the app chrome ([tokens]) and of content drawn over artwork ([media]: the
- * full-screen player, detail heroes), which stays light-on-dark in every theme because the
- * backdrop is the cover, not a theme surface.
+ * full-screen player and detail heroes), which stays light-on-dark even when chrome is in Light mode.
  */
 @Immutable
 data class ResolvedTheme(val tokens: ThemeTokens, val media: ThemeTokens) {
     companion object {
-        val Lonetrail = ResolvedTheme(ThemeTokens.Lonetrail, ThemeTokens.Lonetrail)
+        val Default = ResolvedTheme(ThemeTokens.DefaultDark, ThemeTokens.DefaultDark)
 
         fun lerp(a: ResolvedTheme, b: ResolvedTheme, t: Float): ResolvedTheme =
             ResolvedTheme(ThemeTokens.lerp(a.tokens, b.tokens, t), ThemeTokens.lerp(a.media, b.media, t))
     }
 }
 
-/** The token set the UI is drawn with. */
-val LocalTokens = compositionLocalOf { ThemeTokens.Lonetrail }
+/** The token set the UI chrome is drawn with. */
+val LocalTokens = compositionLocalOf { ThemeTokens.DefaultDark }
 
 /** The token set for content over artwork (see [ResolvedTheme.media]). */
-val LocalMediaTokens = compositionLocalOf { ThemeTokens.Lonetrail }
+val LocalMediaTokens = compositionLocalOf { ThemeTokens.DefaultDark }

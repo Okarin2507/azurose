@@ -4,9 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,13 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.rustygrade.PlaylistIoUi
 import dev.okarin.rustygrade.ui.LocalEnv
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppDivider
 import dev.okarin.rustygrade.ui.components.ConfirmDialog
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.Kicker
-import dev.okarin.rustygrade.ui.components.OrbitButton
+import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.ScreenHeader
+import dev.okarin.rustygrade.ui.components.SectionTitle
 import dev.okarin.rustygrade.ui.components.pluralCount
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
+import dev.okarin.rustygrade.ui.icons.AppIcons
 import dev.okarin.rustygrade.ui.io
 import dev.okarin.rustygrade.ui.motion.enterOnce
 import dev.okarin.rustygrade.ui.motion.pressable
@@ -59,11 +58,11 @@ import dev.okarin.rustygrade.ui.motion.rememberEnterScope
 import dev.okarin.rustygrade.ui.nav.PlaylistKind
 import dev.okarin.rustygrade.ui.nav.Route
 import dev.okarin.rustygrade.ui.theme.Alpha
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.hud
 import dev.okarin.rustygrade.ui.theme.withAlpha
 import kotlinx.coroutines.launch
 import uniffi.rustygrade_ffi.PlaylistInfo
@@ -73,8 +72,8 @@ import uniffi.rustygrade_ffi.SmartPlaylistInfo
 private val RowTile = 56.dp
 
 /**
- * The PLAYLISTS tab (`DATA_BANK`, the desktop name of the section): FAVORITES, custom playlists and smart playlists in one scrolling list, each
- * section with a NEW button and an empty-state hint.
+ * The Playlists tab: Favorites, custom playlists and smart playlists in one scrolling list, each
+ * section with a New button and an empty-state hint.
  */
 @Composable
 fun PlaylistsScreen() {
@@ -103,7 +102,7 @@ fun PlaylistsScreen() {
     fun withSmartIds(id: Long, then: (List<String>) -> Unit) {
         scope.launch {
             val ids = io { runCatching { env.engine.smartPlaylistTracks(id).map { it.id } }.getOrDefault(emptyList()) }
-            if (ids.isEmpty()) say("NO MATCHING TRACKS") else then(ids)
+            if (ids.isEmpty()) say("No matching tracks") else then(ids)
         }
     }
 
@@ -115,26 +114,26 @@ fun PlaylistsScreen() {
     val enter = rememberEnterScope()
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("DATA_BANK") {
-            OrbitButton(
-                label = if (importing) "IMPORTING…" else "IMPORT",
+        ScreenHeader("Playlists") {
+            AppButton(
+                label = if (importing) "Importing…" else "Import",
                 onClick = { importSheetOpen = true },
                 modifier = Modifier.padding(end = Space.S),
-                icon = OrbitIcons.Upload,
+                icon = AppIcons.Upload,
                 enabled = !importing,
             )
-            OrbitButton(
-                label = "BACKUP",
+            AppButton(
+                label = "Backup",
                 onClick = { backupOpen = true },
                 modifier = Modifier.padding(end = Space.Xs),
-                icon = OrbitIcons.Download,
+                icon = AppIcons.Download,
             )
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
-            is PlaylistIoUi.Busy -> IoStatusBanner(hud(status.message), Orbit.Gold, onDismiss = null)
-            is PlaylistIoUi.Done -> IoStatusBanner(status.message.text, Orbit.Teal, onDismiss = { env.collections.clearIoStatus() })
-            is PlaylistIoUi.Failed -> IoStatusBanner(status.message.text, Orbit.Danger, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, AppColors.Primary, onDismiss = null)
+            is PlaylistIoUi.Done -> IoStatusBanner(status.message, AppColors.Positive, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, AppColors.Error, onDismiss = { env.collections.clearIoStatus() }, danger = true)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.Xl)) {
             item(key = "favorites", contentType = "playlist") {
@@ -142,23 +141,23 @@ fun PlaylistsScreen() {
                 ListRow(
                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Favorites)) },
                     modifier = Modifier.enterOnce(enter, "favorites"),
-                    lead = { IconBlock(OrbitIcons.Heartfilled, Orbit.Danger, RowTile, ticks = true) },
+                    lead = { IconBlock(AppIcons.Favorite, AppColors.Error, RowTile) },
                     title = "Favorites",
-                    subtitle = pluralCount(likedCount, "TRACK", "TRACKS"),
+                    subtitle = pluralCount(likedCount, "track", "tracks"),
                     menu = {
                         PlaylistOverflow(expanded = favMenu, onOpen = { favMenu = true }, onDismiss = { favMenu = false }) {
-                            MenuItem("PLAY", enabled = likedIds.isNotEmpty()) { favMenu = false; env.playback.playTracks(likedIds, null) }
-                            MenuItem("SHUFFLE", enabled = likedIds.isNotEmpty()) { favMenu = false; env.playback.playTracksShuffled(likedIds) }
+                            MenuItem("Play", enabled = likedIds.isNotEmpty()) { favMenu = false; env.playback.playTracks(likedIds, null) }
+                            MenuItem("Shuffle", enabled = likedIds.isNotEmpty()) { favMenu = false; env.playback.playTracksShuffled(likedIds) }
                         }
                     },
                 )
             }
 
             item(key = "head-playlists", contentType = "section") {
-                SectionHeader("PLAYLISTS", onNew = { naming = true })
+                SectionHeader("Playlists", onNew = { naming = true })
             }
             if (playlists.isEmpty()) {
-                item(key = "empty-playlists", contentType = "hint") { Hint("NO PLAYLISTS YET · TAP NEW TO CREATE ONE") }
+                item(key = "empty-playlists", contentType = "hint") { Hint("No playlists yet · Tap New to create one") }
             } else {
                 items(playlists, key = { "pl-${it.id}" }, contentType = { "playlist" }) { playlist ->
                     PlaylistRow(
@@ -166,8 +165,8 @@ fun PlaylistsScreen() {
                         modifier = Modifier.enterOnce(enter, "pl-${playlist.id}"),
                         onPlay = { env.playback.playTracks(playlist.trackIds, null) },
                         onShuffle = { env.playback.playTracksShuffled(playlist.trackIds) },
-                        onPlayNext = { env.playback.playNext(playlist.trackIds); say("PLAYS NEXT") },
-                        onEnqueue = { env.playback.enqueue(playlist.trackIds); say("ADDED TO QUEUE") },
+                        onPlayNext = { env.playback.playNext(playlist.trackIds); say("Plays next") },
+                        onEnqueue = { env.playback.enqueue(playlist.trackIds); say("Added to queue") },
                         onRename = { renaming = playlist },
                         onDelete = { deletingCustom = playlist },
                     )
@@ -175,10 +174,10 @@ fun PlaylistsScreen() {
             }
 
             item(key = "head-smart", contentType = "section") {
-                SectionHeader("SMART PLAYLISTS", onNew = { env.nav.push(Route.SmartEditor(0)) })
+                SectionHeader("Smart playlists", onNew = { env.nav.push(Route.SmartEditor(0)) })
             }
             if (smart.isEmpty()) {
-                item(key = "empty-smart", contentType = "hint") { Hint("NO SMART PLAYLISTS · RULES BUILD THEM FROM YOUR LIBRARY") }
+                item(key = "empty-smart", contentType = "hint") { Hint("No smart playlists · Rules build them from your library") }
             } else {
                 items(smart, key = { "sm-${it.id}" }, contentType = { "playlist" }) { playlist ->
                     SmartRow(
@@ -196,9 +195,9 @@ fun PlaylistsScreen() {
 
     if (naming) {
         NameDialog(
-            title = "NEW PLAYLIST",
+            title = "New playlist",
             initial = "",
-            confirmLabel = "CREATE",
+            confirmLabel = "Create",
             onConfirm = { name ->
                 naming = false
                 env.collections.createPlaylist(name) { created ->
@@ -211,9 +210,9 @@ fun PlaylistsScreen() {
 
     renaming?.let { pl ->
         NameDialog(
-            title = "RENAME PLAYLIST",
+            title = "Rename playlist",
             initial = pl.name,
-            confirmLabel = "RENAME",
+            confirmLabel = "Rename",
             onConfirm = { name ->
                 renaming = null
                 env.collections.renamePlaylist(pl.id, name)
@@ -224,12 +223,8 @@ fun PlaylistsScreen() {
 
     deletingCustom?.let { pl ->
         ConfirmDialog(
-            message = if (Orbit.IsMaterial) {
-                "Delete \"${pl.name}\"? This cannot be undone."
-            } else {
-                "DELETE \"${pl.name}\"? THIS CANNOT BE UNDONE."
-            },
-            confirmLabel = "DELETE",
+            message = "Delete \"${pl.name}\"? This cannot be undone.",
+            confirmLabel = "Delete",
             onConfirm = {
                 deletingCustom = null
                 env.collections.deletePlaylist(pl.id)
@@ -240,12 +235,8 @@ fun PlaylistsScreen() {
 
     deletingSmart?.let { sm ->
         ConfirmDialog(
-            message = if (Orbit.IsMaterial) {
-                "Delete \"${sm.name}\"? This cannot be undone."
-            } else {
-                "DELETE \"${sm.name}\"? THIS CANNOT BE UNDONE."
-            },
-            confirmLabel = "DELETE",
+            message = "Delete \"${sm.name}\"? This cannot be undone.",
+            confirmLabel = "Delete",
             onConfirm = {
                 deletingSmart = null
                 env.collections.deleteSmart(sm.id)
@@ -300,10 +291,10 @@ private fun PlaylistImportSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = Orbit.Shapes.sheet,
-        containerColor = Orbit.PanelDeep,
-        contentColor = Orbit.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Orbit.Line) },
+        shape = AppRadii.sheet,
+        containerColor = AppColors.SurfaceDeep,
+        contentColor = AppColors.Text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -313,23 +304,23 @@ private fun PlaylistImportSheet(
                 .padding(bottom = Space.Xl),
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            Kicker("IMPORT")
+            SectionTitle("Import")
             ImportOptionRow(
-                title = "PLAYLIST FILE",
+                title = "Playlist file",
                 caption = "Import an .m3u, .m3u8, or single-playlist .zip file.",
-                icon = OrbitIcons.Upload,
+                icon = AppIcons.Upload,
                 onClick = onImportFile,
             )
             ImportOptionRow(
-                title = "SPOTIFY / YT MUSIC",
+                title = "Spotify / YouTube Music",
                 caption = "Match a public playlist link against your local library.",
-                icon = OrbitIcons.Listmusic,
+                icon = AppIcons.QueueMusic,
                 onClick = onImportRemote,
             )
             ImportOptionRow(
-                title = "RESTORE BACKUP",
+                title = "Restore backup",
                 caption = "Import playlists, favorites, stats, and settings from a .zip backup.",
-                icon = OrbitIcons.Download,
+                icon = AppIcons.Download,
                 onClick = onOpenBackup,
             )
         }
@@ -343,14 +334,12 @@ private fun ImportOptionRow(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    val isMaterial = Orbit.IsMaterial
-    val shape = Orbit.Shapes.card
+    val shape = AppRadii.card
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Orbit.Panel, shape)
-            .then(if (isMaterial) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape))
+            .background(AppColors.Surface, shape)
             .pressable(pressedScale = 0.985f, onClick = onClick)
             .padding(horizontal = Space.M, vertical = Space.M),
         verticalAlignment = Alignment.CenterVertically,
@@ -359,15 +348,15 @@ private fun ImportOptionRow(
         Box(
             Modifier
                 .size(Dimens.Touch)
-                .clip(Orbit.Shapes.cover)
-                .background(Orbit.Gold.withAlpha(Alpha.Wash)),
+                .clip(AppRadii.cover)
+                .background(AppColors.Primary.withAlpha(Alpha.Wash)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = Orbit.Gold, modifier = Modifier.size(Dimens.IconM))
+            Icon(icon, null, tint = AppColors.Primary, modifier = Modifier.size(Dimens.IconM))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-            Text(hud(title), color = Orbit.Text, style = OrbitType.Button, maxLines = 1)
-            Text(caption, color = Orbit.TextDim, style = OrbitType.RowMeta)
+            Text(title, color = AppColors.Text, style = AppType.Button, maxLines = 1)
+            Text(caption, color = AppColors.TextDim, style = AppType.RowMeta)
         }
     }
 }
@@ -378,18 +367,18 @@ private fun SectionHeader(title: String, onNew: () -> Unit) {
         Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = 22.dp, bottom = Dimens.RowPadV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Kicker(title, Modifier.weight(1f))
-        OrbitButton("NEW", onClick = onNew, icon = OrbitIcons.Plus)
+        SectionTitle(title, Modifier.weight(1f))
+        AppButton("New", onClick = onNew, icon = AppIcons.Add)
     }
 }
 
 @Composable
 private fun Hint(text: String) {
     Text(
-        hud(text),
+        text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.M),
-        color = Orbit.TextDim,
-        style = OrbitType.Body,
+        color = AppColors.TextDim,
+        style = AppType.Body,
     )
 }
 
@@ -412,15 +401,15 @@ private fun PlaylistRow(
         modifier = modifier,
         lead = { FramedCover(playlist.coverPath, RowTile) },
         title = playlist.name,
-        subtitle = pluralCount(playlist.trackIds.size, "TRACK", "TRACKS"),
+        subtitle = pluralCount(playlist.trackIds.size, "track", "tracks"),
         menu = {
             PlaylistOverflow(expanded = menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-                MenuItem("PLAY", enabled = hasTracks) { menu = false; onPlay() }
-                MenuItem("SHUFFLE", enabled = hasTracks) { menu = false; onShuffle() }
-                MenuItem("PLAY NEXT", enabled = hasTracks) { menu = false; onPlayNext() }
-                MenuItem("ADD TO QUEUE", enabled = hasTracks) { menu = false; onEnqueue() }
-                MenuItem("RENAME") { menu = false; onRename() }
-                MenuItem("DELETE", danger = true) { menu = false; onDelete() }
+                MenuItem("Play", enabled = hasTracks) { menu = false; onPlay() }
+                MenuItem("Shuffle", enabled = hasTracks) { menu = false; onShuffle() }
+                MenuItem("Play next", enabled = hasTracks) { menu = false; onPlayNext() }
+                MenuItem("Add to queue", enabled = hasTracks) { menu = false; onEnqueue() }
+                MenuItem("Rename") { menu = false; onRename() }
+                MenuItem("Delete", danger = true) { menu = false; onDelete() }
             }
         },
     )
@@ -437,20 +426,20 @@ private fun SmartRow(
 ) {
     val env = LocalEnv.current
     var menu by remember { mutableStateOf(false) }
-    val mode = if (playlist.matchAll) "MATCH ALL" else "MATCH ANY"
+    val mode = if (playlist.matchAll) "Match all" else "Match any"
     val rules = playlist.rules.size
     ListRow(
         onClick = { env.nav.push(Route.Playlist(PlaylistKind.Smart(playlist.id))) },
         modifier = modifier,
-        lead = { IconBlock(OrbitIcons.Filter, Orbit.Gold, RowTile, ticks = true) },
+        lead = { IconBlock(AppIcons.FilterList, AppColors.Warm, RowTile) },
         title = playlist.name,
-        subtitle = "$mode · $rules ${if (rules == 1) "RULE" else "RULES"}",
+        subtitle = "$mode · $rules ${if (rules == 1) "rule" else "rules"}",
         menu = {
             PlaylistOverflow(expanded = menu, onOpen = { menu = true }, onDismiss = { menu = false }) {
-                MenuItem("PLAY") { menu = false; onPlay() }
-                MenuItem("SHUFFLE") { menu = false; onShuffle() }
-                MenuItem("EDIT") { menu = false; onEdit() }
-                MenuItem("DELETE", danger = true) { menu = false; onDelete() }
+                MenuItem("Play") { menu = false; onPlay() }
+                MenuItem("Shuffle") { menu = false; onShuffle() }
+                MenuItem("Edit") { menu = false; onEdit() }
+                MenuItem("Delete", danger = true) { menu = false; onDelete() }
             }
         },
     )
@@ -478,22 +467,22 @@ private fun ListRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
                 Text(
                     title,
-                    color = Orbit.Text,
-                    style = OrbitType.RowTitle,
+                    color = AppColors.Text,
+                    style = AppType.RowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    hud(subtitle),
-                    color = Orbit.TextDim,
-                    style = OrbitType.Badge,
+                    subtitle,
+                    color = AppColors.TextDim,
+                    style = AppType.RowMeta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             menu()
         }
-        Divider(Modifier.padding(horizontal = Space.Gutter))
+        AppDivider(Modifier.padding(horizontal = Space.Gutter))
     }
 }
 
@@ -505,17 +494,12 @@ private fun PlaylistOverflow(
     content: @Composable () -> Unit,
 ) {
     Box {
-        Box(
-            Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f, onClick = onOpen),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(OrbitIcons.More, "Playlist actions", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconMd))
-        }
+        IconTap(AppIcons.MoreVert, "Playlist actions", AppColors.TextDim, onClick = onOpen)
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
-            shape = Orbit.Shapes.menu,
-            containerColor = Orbit.Raised,
+            shape = AppRadii.menu,
+            containerColor = AppColors.Raised,
         ) {
             content()
         }
@@ -527,13 +511,13 @@ private fun MenuItem(label: String, enabled: Boolean = true, danger: Boolean = f
     DropdownMenuItem(
         text = {
             Text(
-                hud(label),
+                label,
                 color = when {
-                    !enabled -> Orbit.TextMute
-                    danger -> Orbit.Danger
-                    else -> Orbit.Text
+                    !enabled -> AppColors.TextMute
+                    danger -> AppColors.Error
+                    else -> AppColors.Text
                 },
-                style = OrbitType.Hud,
+                style = AppType.RowTitle,
             )
         },
         enabled = enabled,

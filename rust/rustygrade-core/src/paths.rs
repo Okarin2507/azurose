@@ -3,8 +3,7 @@ use std::sync::{LazyLock, RwLock};
 
 static APP_DIR_OVERRIDE: LazyLock<RwLock<Option<PathBuf>>> = LazyLock::new(|| RwLock::new(None));
 
-/// Cover cache naming and app directory resolution shared with the Electron & C# builds
-/// (`{app_dir}/covers/{hash}_thumb.jpg`).
+/// Cover cache naming and app directory resolution (`{app_dir}/covers/{hash}_thumb.jpg`).
 pub struct CoverPaths;
 
 impl CoverPaths {
@@ -34,10 +33,9 @@ impl CoverPaths {
         Self::app_dir().join("covers")
     }
 
-    /// Bit-exact port of the JS `hashName()` / C# `CoverPaths.HashName()`:
-    /// iterates UTF-16 code units (`encode_utf16`), updating
-    /// `hash = ((hash << 5) - hash + unit)` in wrapping 32-bit signed arithmetic,
-    /// then formats `abs(hash as i64)` in lowercase base-36.
+    /// Stable cover cache file naming (existing `covers/` files depend on it): iterates UTF-16
+    /// code units (`encode_utf16`), updating `hash = ((hash << 5) - hash + unit)` in wrapping
+    /// 32-bit signed arithmetic, then formats `abs(hash as i64)` in lowercase base-36.
     pub fn hash_name(s: &str) -> String {
         let mut hash: i32 = 0;
         for unit in s.encode_utf16() {

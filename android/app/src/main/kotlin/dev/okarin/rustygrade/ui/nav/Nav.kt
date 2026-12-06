@@ -10,10 +10,10 @@ import androidx.compose.runtime.setValue
 
 /** The four bottom-navigation tabs. */
 enum class Tab(val label: String) {
-    Library("LIBRARY"),
-    Playlists("PLAYLISTS"),
-    Search("SEARCH"),
-    Settings("SETTINGS"),
+    Library("Library"),
+    Playlists("Playlists"),
+    Search("Search"),
+    Settings("Settings"),
 }
 
 /** Which collection a playlist screen shows. */
@@ -63,10 +63,10 @@ class NavState(initial: Tab = Tab.Library) {
     /** Where the full-screen player grows from (window position of the mini-bar's play button). */
     var playerOrigin: androidx.compose.ui.geometry.Offset? by mutableStateOf(null)
 
-    /** Active Settings section: `0` = General, `1` = Equalizer (desktop `SettingsSection`). */
+    /** Active Settings section: `0` = General, `1` = Equalizer. */
     var settingsSection: Int by mutableIntStateOf(0)
 
-    /** One-shot request to reset Library scroll to top when the Home (LIBRARY) tab is selected. */
+    /** One-shot request to reset Library scroll to top when the Library tab is selected. */
     var libraryScrollToTopPending: Boolean by mutableStateOf(false)
         private set
 

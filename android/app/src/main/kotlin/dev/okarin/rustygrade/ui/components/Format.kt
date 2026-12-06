@@ -25,7 +25,7 @@ fun stableKeys(items: List<String>): List<String> {
     }
 }
 
-/** Formats a singular or plural count label, e.g. `1 TRACK` vs `3 TRACKS`. */
+/** Formats a singular or plural count label, e.g. `1 track` vs `3 tracks`. */
 fun pluralCount(n: Int, one: String, many: String): String = if (n == 1) "$n $one" else "$n $many"
 
 /** UInt overload of [pluralCount]. */

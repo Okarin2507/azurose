@@ -6,23 +6,18 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,20 +44,19 @@ import dev.okarin.rustygrade.ScanUi
 import dev.okarin.rustygrade.ui.AudioOutputSettings
 import dev.okarin.rustygrade.ui.LocalEnv
 import dev.okarin.rustygrade.ui.ParametricEqEditor
-import dev.okarin.rustygrade.ui.components.Divider
-import dev.okarin.rustygrade.ui.components.OrbitButton
-import dev.okarin.rustygrade.ui.components.OrbitChip
-import dev.okarin.rustygrade.ui.components.OrbitTextField
+import dev.okarin.rustygrade.ui.components.AppButton
+import dev.okarin.rustygrade.ui.components.AppChip
+import dev.okarin.rustygrade.ui.components.AppDivider
+import dev.okarin.rustygrade.ui.components.AppTextField
+import dev.okarin.rustygrade.ui.components.IconTap
 import dev.okarin.rustygrade.ui.components.ScreenHeader
-import dev.okarin.rustygrade.ui.icons.OrbitIcons
-import dev.okarin.rustygrade.ui.motion.pressable
+import dev.okarin.rustygrade.ui.icons.AppIcons
+import dev.okarin.rustygrade.ui.theme.AppColors
+import dev.okarin.rustygrade.ui.theme.AppRadii
+import dev.okarin.rustygrade.ui.theme.AppType
 import dev.okarin.rustygrade.ui.theme.ColorSchemes
 import dev.okarin.rustygrade.ui.theme.Dimens
-import dev.okarin.rustygrade.ui.theme.Orbit
-import dev.okarin.rustygrade.ui.theme.OrbitType
 import dev.okarin.rustygrade.ui.theme.Space
-import dev.okarin.rustygrade.ui.theme.UiThemes
-import dev.okarin.rustygrade.ui.theme.hud
 import uniffi.rustygrade_ffi.ArtistPictureSettingsInput
 
 /** Settings tab: library sources and scan, appearance, audio, system and about panels. */
@@ -74,19 +68,19 @@ fun SettingsScreen() {
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val appVersion = remember { appVersionName(context) }
 
-    val status = hud("VER") + " $appVersion"
+    val status = "v$appVersion"
     val section = env.nav.settingsSection
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("SYSTEM_CONFIG", status = status)
+        ScreenHeader("Settings", status = status)
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Space.Gutter, vertical = Space.Xs),
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            OrbitChip("GENERAL", active = section == 0, onClick = { env.nav.settingsSection = 0 })
-            OrbitChip("EQUALIZER", active = section == 1, onClick = { env.nav.settingsSection = 1 })
+            AppChip("General", active = section == 0, onClick = { env.nav.settingsSection = 0 })
+            AppChip("Equalizer", active = section == 1, onClick = { env.nav.settingsSection = 1 })
         }
         if (section == 1) {
             Column(
@@ -97,7 +91,7 @@ fun SettingsScreen() {
                     .padding(horizontal = Space.Gutter, vertical = Space.S),
                 verticalArrangement = Arrangement.spacedBy(Space.Xxl),
             ) {
-                SettingsPanel("PARAMETRIC EQ") {
+                SettingsPanel("Parametric EQ") {
                     ParametricEqEditor()
                 }
                 Spacer(Modifier.height(Space.S))
@@ -112,23 +106,23 @@ fun SettingsScreen() {
                 .padding(horizontal = Space.Gutter, vertical = Space.S),
             verticalArrangement = Arrangement.spacedBy(Space.Xxl),
         ) {
-            SettingsPanel("LIBRARY") {
+            SettingsPanel("Library") {
                 val s = settings
                 if (s != null) {
                     ToggleRow(
-                        "MEDIASTORE",
+                        "MediaStore",
                         s.useMediaStore,
                         { env.library.setUseMediaStore(it) },
                         caption = "Index device audio.",
                     )
                     ToggleRow(
-                        "SCAN ON STARTUP",
+                        "Scan on startup",
                         s.scanOnStartup,
                         { env.library.setScanOnStartup(it) },
                         caption = "Scan library on launch.",
                     )
                     if (s.safTrees.isEmpty()) {
-                        Caption(hud("NO FOLDERS ADDED"))
+                        Caption("No folders added")
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
                             s.safTrees.forEach { uri ->
@@ -136,77 +130,52 @@ fun SettingsScreen() {
                             }
                         }
                     }
-                    Divider()
+                    AppDivider()
                 }
 
                 val running = scan is ScanUi.Running
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    OrbitButton("ADD FOLDER", onClick = { env.addFolder() }, modifier = Modifier.weight(1f), icon = OrbitIcons.Folderplus)
+                    AppButton("Add folder", onClick = { env.addFolder() }, modifier = Modifier.weight(1f), icon = AppIcons.CreateNewFolder)
                     if (running) {
-                        OrbitButton("CANCEL", onClick = { env.library.cancelScan() }, modifier = Modifier.weight(1f), danger = true)
+                        AppButton("Cancel", onClick = { env.library.cancelScan() }, modifier = Modifier.weight(1f), danger = true)
                     } else {
-                        OrbitButton("RESCAN", onClick = { env.scan() }, modifier = Modifier.weight(1f), primary = true)
+                        AppButton("Rescan", onClick = { env.scan() }, modifier = Modifier.weight(1f), primary = true)
                     }
                 }
                 ScanStatus(scan)
             }
 
-            SettingsPanel("APPEARANCE") {
+            SettingsPanel("Appearance") {
                 val s = settings
                 if (s != null) {
-                    val isMaterialTheme = s.uiTheme == UiThemes.MATERIAL
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                        SettingLabel("THEME")
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-                            OrbitChip(
-                                "LONETRAIL",
-                                active = !isMaterialTheme,
-                                onClick = { env.library.setUiTheme(UiThemes.LONETRAIL) },
-                            )
-                            OrbitChip(
-                                "MATERIAL",
-                                active = isMaterialTheme,
-                                onClick = { env.library.setUiTheme(UiThemes.MATERIAL) },
-                            )
-                        }
-                        Caption("Lonetrail terminal HUD or Material 3 surfaces from the cover palette.")
-                    }
-                    Divider()
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                        SettingLabel("COLOR SCHEME", color = if (isMaterialTheme) Orbit.Text else Orbit.TextMute)
+                        SettingLabel("Color scheme")
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
                             listOf(
-                                ColorSchemes.SYSTEM to "SYSTEM",
-                                ColorSchemes.DARK to "DARK",
-                                ColorSchemes.LIGHT to "LIGHT",
+                                ColorSchemes.SYSTEM to "System",
+                                ColorSchemes.DARK to "Dark",
+                                ColorSchemes.LIGHT to "Light",
                             ).forEach { (key, label) ->
-                                OrbitChip(
+                                AppChip(
                                     label,
                                     active = s.colorScheme == key,
                                     onClick = { env.library.setColorScheme(key) },
-                                    enabled = isMaterialTheme,
                                 )
                             }
                         }
-                        Caption(
-                            if (isMaterialTheme) {
-                                "Follows Android or forces dark / light Material."
-                            } else {
-                                "Available when the Material theme is selected."
-                            },
-                        )
+                        Caption("Follows Android or forces dark or light.")
                     }
-                    Divider()
+                    AppDivider()
                     ToggleRow(
-                        "DYNAMIC COVER ACCENT",
+                        "Dynamic cover accent",
                         s.accentFromCover,
                         { env.library.setAccentFromCover(it) },
-                        caption = "Tint UI from playing cover.",
+                        caption = "Tint the UI from the playing cover.",
                     )
                 }
             }
 
-            SettingsPanel("AUDIO") {
+            SettingsPanel("Audio") {
                 AudioOutputSettings(onOpenEqualizer = { env.nav.settingsSection = 1 })
             }
 
@@ -218,35 +187,34 @@ fun SettingsScreen() {
 
             ArtistPicturesPanel()
 
-            SettingsPanel("SYSTEM") {
+            SettingsPanel("System") {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.M),
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                        SettingLabel("BATTERY OPTIMISATION")
-                        Caption("Exempt app if background playback stops.")
+                        SettingLabel("Battery optimization")
+                        Caption("Exempt the app if background playback stops.")
                     }
-                    OrbitButton("OPEN", onClick = { openBatterySettings(context) })
+                    AppButton("Open", onClick = { openBatterySettings(context) })
                 }
             }
 
-            SettingsPanel("ABOUT") {
-                val material = Orbit.IsMaterial
+            SettingsPanel("About") {
                 Text(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = Orbit.Text, fontWeight = FontWeight.Bold)) {
-                            append(if (material) "Rustygrade" else "RUSTYGRADE")
+                        withStyle(SpanStyle(color = AppColors.Text, fontWeight = FontWeight.Medium)) {
+                            append("Rustygrade")
                         }
-                        withStyle(SpanStyle(color = Orbit.TextMute)) {
-                            append(if (material) " · " else " // ")
+                        withStyle(SpanStyle(color = AppColors.TextMute)) {
+                            append(" · ")
                         }
-                        withStyle(SpanStyle(color = Orbit.Teal)) {
-                            append(if (material) "v$appVersion" else "VER $appVersion")
+                        withStyle(SpanStyle(color = AppColors.Primary)) {
+                            append("v$appVersion")
                         }
                     },
-                    style = OrbitType.Hud,
+                    style = AppType.Body,
                 )
             }
             Spacer(Modifier.height(Space.S))
@@ -266,44 +234,44 @@ private fun ReplayGainPanel() {
     val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
     val s = settings
 
-    SettingsPanel("REPLAYGAIN") {
+    SettingsPanel("ReplayGain") {
         Caption("EBU R128 loudness for consistent album and track levels.")
         if (s != null) {
             ToggleRow(
-                "AUTO-SCAN REPLAYGAIN",
+                "Auto-scan ReplayGain",
                 s.autoReplayGain,
                 { env.library.setAutoReplayGain(it) },
                 caption = "Analyze newly added tracks in the background.",
             )
-            Divider()
+            AppDivider()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "SCAN REPLAYGAIN",
+            AppButton(
+                "Scan ReplayGain",
                 onClick = { env.library.scanReplayGain(forceAll = false) },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Sliders,
+                icon = AppIcons.Tune,
                 primary = true,
                 enabled = canStart,
             )
-            if (runningFetch?.kind == "REPLAYGAIN") {
-                OrbitButton(
-                    "CANCEL",
+            if (runningFetch?.kind.equals("ReplayGain", ignoreCase = true)) {
+                AppButton(
+                    "Cancel",
                     onClick = { env.library.cancelFetch() },
                     modifier = Modifier.weight(1f),
                     danger = true,
                 )
             } else {
-                OrbitButton(
-                    "RESCAN ALL RG",
+                AppButton(
+                    "Rescan all",
                     onClick = { env.library.scanReplayGain(forceAll = true) },
                     modifier = Modifier.weight(1f),
-                    icon = OrbitIcons.Refresh,
+                    icon = AppIcons.Refresh,
                     enabled = canStart,
                 )
             }
         }
-        FetchStatusLine("REPLAYGAIN")
+        FetchStatusLine("ReplayGain")
     }
 }
 
@@ -318,43 +286,43 @@ private fun ArtworkSourcesPanel() {
     val runningFetch = fetchUi as? FetchUi.Running
     val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
 
-    SettingsPanel("ONLINE ARTWORK") {
+    SettingsPanel("Online artwork") {
         Caption("Services asked in order for missing covers.")
         settings?.let { s ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-                OrbitChip("ITUNES", s.artworkItunes, {
+                AppChip("iTunes", s.artworkItunes, {
                     env.library.setArtworkSources(!s.artworkItunes, s.artworkDeezer, s.artworkMusicbrainz)
                 })
-                OrbitChip("DEEZER", s.artworkDeezer, {
+                AppChip("Deezer", s.artworkDeezer, {
                     env.library.setArtworkSources(s.artworkItunes, !s.artworkDeezer, s.artworkMusicbrainz)
                 })
-                OrbitChip("MUSICBRAINZ", s.artworkMusicbrainz, {
+                AppChip("MusicBrainz", s.artworkMusicbrainz, {
                     env.library.setArtworkSources(s.artworkItunes, s.artworkDeezer, !s.artworkMusicbrainz)
                 })
             }
-            Divider()
+            AppDivider()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            OrbitButton(
-                "FETCH COVERS",
+            AppButton(
+                "Fetch covers",
                 onClick = { env.library.fetchMissingCovers() },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Image,
+                icon = AppIcons.Image,
                 enabled = canStart,
             )
-            OrbitButton(
-                "RESYNC COVERS",
+            AppButton(
+                "Resync covers",
                 onClick = { env.library.resyncCovers() },
                 modifier = Modifier.weight(1f),
-                icon = OrbitIcons.Refresh,
+                icon = AppIcons.Refresh,
                 enabled = canStart,
             )
         }
-        FetchStatusLine("COVERS")
+        FetchStatusLine("Covers")
     }
 }
 
-/** Persisted online lyrics provider toggles; FETCH LYRICS sits right beside them. */
+/** Persisted online lyrics provider toggles; Fetch lyrics sits right beside them. */
 @Composable
 private fun LyricsProvidersPanel() {
     val env = LocalEnv.current
@@ -366,7 +334,7 @@ private fun LyricsProvidersPanel() {
     val canStart = runningFetch == null && scan !is ScanUi.Running && (library?.trackCount ?: 0u) > 0u
     val s = settings ?: return
 
-    SettingsPanel("LYRICS_PROVIDERS") {
+    SettingsPanel("Lyrics providers") {
         Caption("Online providers searched for missing lyrics. Disabled providers are never queried.")
         ToggleRow(
             "LRCLIB",
@@ -375,36 +343,36 @@ private fun LyricsProvidersPanel() {
             caption = "Synced LRC, no key required.",
         )
         ToggleRow(
-            "NETEASE",
+            "NetEase",
             s.lyricsNetease,
             { env.library.setLyricsProviders(s.lyricsLrclib, !s.lyricsNetease, s.lyricsKugou, s.lyricsOvh) },
             caption = "Strong CJK catalogue.",
         )
         ToggleRow(
-            "KUGOU",
+            "KuGou",
             s.lyricsKugou,
             { env.library.setLyricsProviders(s.lyricsLrclib, s.lyricsNetease, !s.lyricsKugou, s.lyricsOvh) },
             caption = "Chinese catalogue and synced lyrics.",
         )
         ToggleRow(
-            "LYRICS.OVH",
+            "Lyrics.ovh",
             s.lyricsOvh,
             { env.library.setLyricsProviders(s.lyricsLrclib, s.lyricsNetease, s.lyricsKugou, !s.lyricsOvh) },
             caption = "Plain fallback.",
         )
         if (!(s.lyricsLrclib || s.lyricsNetease || s.lyricsKugou || s.lyricsOvh)) {
-            Caption("All providers are off: online lyrics are unavailable.", color = Orbit.Gold)
+            Caption("All providers are off: online lyrics are unavailable.", color = AppColors.Warm)
         }
-        Divider()
-        OrbitButton(
-            "FETCH LYRICS",
+        AppDivider()
+        AppButton(
+            "Fetch lyrics",
             onClick = { env.library.fetchMissingLyrics() },
             modifier = Modifier.fillMaxWidth(),
-            icon = OrbitIcons.Download,
+            icon = AppIcons.Download,
             primary = true,
             enabled = canStart,
         )
-        FetchStatusLine("LYRICS")
+        FetchStatusLine("Lyrics")
     }
 }
 
@@ -413,40 +381,31 @@ private fun LyricsProvidersPanel() {
 private fun FetchStatusLine(kind: String) {
     val env = LocalEnv.current
     val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
-    val sep = if (Orbit.IsMaterial) " · " else " // "
     when (val f = fetchUi) {
         FetchUi.Idle -> Unit
         is FetchUi.Running -> {
-            if (f.kind != kind) return
+            if (!f.kind.equals(kind, ignoreCase = true)) return
             val progress = if (f.total > 0) "${f.done}/${f.total}" else "…"
-            val extra = if (f.kind != "REPLAYGAIN" && f.total > 0) " // ${f.found} FOUND" else ""
-            val head = hud("${f.kind} // $progress$extra")
-            val detail = if (f.detail.isNotBlank()) "$sep${f.detail}" else ""
-            Caption("$head$detail", color = Orbit.Gold)
+            val extra = if (!f.kind.equals("ReplayGain", ignoreCase = true) && f.total > 0) " · ${f.found} found" else ""
+            val head = "${f.kind} · $progress$extra"
+            val detail = if (f.detail.isNotBlank()) " · ${f.detail}" else ""
+            Caption("$head$detail", color = AppColors.Primary)
         }
         is FetchUi.Done -> {
-            if (messageKind(f.message.text) != kind) return
-            Caption("${hud("DONE")}$sep${f.message.text}", color = Orbit.Teal)
+            if (!f.kind.equals(kind, ignoreCase = true)) return
+            Caption("Done · ${f.message}", color = AppColors.Positive)
         }
         is FetchUi.Failed -> {
-            if (messageKind(f.message.text) != kind) return
-            Caption("${hud("FAILED")}$sep${f.message.text}", color = Orbit.Danger)
+            if (!f.kind.equals(kind, ignoreCase = true)) return
+            Caption("Failed · ${f.message}", color = AppColors.Error)
         }
     }
 }
 
-/** Best-effort kind of a finished fetch, so its result lands in the matching settings panel. */
-private fun messageKind(message: String): String = when {
-    message.contains("LYRIC", ignoreCase = true) -> "LYRICS"
-    message.contains("COVER", ignoreCase = true) -> "COVERS"
-    message.contains("REPLAYGAIN", ignoreCase = true) || message.contains("R128", ignoreCase = true) -> "REPLAYGAIN"
-    else -> ""
-}
-
 /**
- * Multi-source artist picture settings (mirrors Linux `de8daec` `ARTIST_PICTURES`): the lookup chain
- * is **NetEase → TheAudioDB → fanart.tv → Discogs → Deezer**, in that order, with debounced API key
- * / token inputs, a refresh action, and misses re-queried when sources widen.
+ * Multi-source artist picture settings: the lookup chain is **NetEase → TheAudioDB → fanart.tv →
+ * Discogs → Deezer**, in that order, with debounced API key / token inputs, a refresh action, and
+ * misses re-queried when sources widen.
  */
 @Composable
 private fun ArtistPicturesPanel() {
@@ -520,101 +479,101 @@ private fun ArtistPicturesPanel() {
         }
     }
 
-    SettingsPanel("ARTIST_PICTURES") {
+    SettingsPanel("Artist pictures") {
         Caption("Services asked in order for artist portraits. Adding a source or key re-checks missed artists.")
         ToggleRow(
-            "NETEASE",
+            "NetEase",
             s.artistNetease,
             { saveNow(netease = it) },
             caption = "First choice: strong on Japanese & Chinese artists and aliases.",
         )
-        Divider()
+        AppDivider()
         ArtistSourceRow(
-            label = "THEAUDIODB",
+            label = "TheAudioDB",
             caption = "Uses free shared key 123 by default, or your supporter key.",
             checked = s.artistTheaudiodb,
             status = when {
-                !s.artistTheaudiodb -> "OFF" to Orbit.TextMute
-                sources.theaudiodbOwnKey -> "OWN KEY" to Orbit.Teal
-                else -> "FREE KEY" to Orbit.Teal
+                !s.artistTheaudiodb -> "Off" to AppColors.TextMute
+                sources.theaudiodbOwnKey -> "Own key" to AppColors.Positive
+                else -> "Free key" to AppColors.Positive
             },
             onCheckedChange = { saveNow(theaudiodb = it) },
         )
         if (s.artistTheaudiodb) {
             KeyInputRow(
-                label = "THEAUDIODB KEY",
+                label = "TheAudioDB key",
                 value = audiodbKey,
-                placeholder = "OPTIONAL — EMPTY USES FREE KEY",
+                placeholder = "Optional — empty uses free key",
                 showKeys = showKeys,
                 onToggleShow = { showKeys = !showKeys },
                 onValueChange = { audiodbKey = it },
             )
         }
-        Divider()
+        AppDivider()
         ArtistSourceRow(
-            label = "FANART.TV",
+            label = "fanart.tv",
             caption = "Curated artist portraits via MusicBrainz ID.",
             checked = s.artistFanart,
             status = when {
-                !s.artistFanart -> "OFF" to Orbit.TextMute
-                sources.fanartHasPersonalKey -> "READY" to Orbit.Teal
-                sources.hasBuiltinFanartKey -> "BUILT-IN KEY" to Orbit.Teal
-                else -> "NEEDS KEY" to Orbit.Gold
+                !s.artistFanart -> "Off" to AppColors.TextMute
+                sources.fanartHasPersonalKey -> "Ready" to AppColors.Positive
+                sources.hasBuiltinFanartKey -> "Built-in key" to AppColors.Positive
+                else -> "Needs key" to AppColors.Warm
             },
             onCheckedChange = { saveNow(fanart = it) },
         )
         if (s.artistFanart) {
             KeyInputRow(
-                label = "FANART.TV PERSONAL KEY",
+                label = "fanart.tv personal key",
                 value = fanartKey,
-                placeholder = if (sources.hasBuiltinFanartKey) "OPTIONAL — PERSONAL API KEY" else "PERSONAL API KEY…",
+                placeholder = if (sources.hasBuiltinFanartKey) "Optional — personal API key" else "Personal API key…",
                 showKeys = showKeys,
                 onToggleShow = { showKeys = !showKeys },
                 onValueChange = { fanartKey = it },
             )
         }
-        Divider()
+        AppDivider()
         ArtistSourceRow(
-            label = "DISCOGS",
+            label = "Discogs",
             caption = "Strong on OST composers & indie labels; needs a free Personal Access Token.",
             checked = s.artistDiscogs,
             status = when {
-                !s.artistDiscogs -> "OFF" to Orbit.TextMute
-                sources.discogsReady -> "READY" to Orbit.Teal
-                else -> "NEEDS TOKEN" to Orbit.Gold
+                !s.artistDiscogs -> "Off" to AppColors.TextMute
+                sources.discogsReady -> "Ready" to AppColors.Positive
+                else -> "Needs token" to AppColors.Warm
             },
             onCheckedChange = { saveNow(discogs = it) },
         )
         if (s.artistDiscogs) {
             KeyInputRow(
-                label = "DISCOGS TOKEN",
+                label = "Discogs token",
                 value = discogsToken,
-                placeholder = "PERSONAL ACCESS TOKEN…",
+                placeholder = "Personal access token…",
                 showKeys = showKeys,
                 onToggleShow = { showKeys = !showKeys },
                 onValueChange = { discogsToken = it },
             )
         }
-        Divider()
+        AppDivider()
         ToggleRow(
-            "DEEZER",
+            "Deezer",
             s.artistDeezer,
             { saveNow(deezer = it) },
             caption = "Last resort: fast and keyless.",
         )
-        Divider()
-        OrbitButton(
-            "REFRESH ARTIST PICTURES",
+        AppDivider()
+        AppButton(
+            "Refresh artist pictures",
             onClick = {
                 env.library.refreshArtistPictures()
                 refreshing = true
             },
             modifier = Modifier.fillMaxWidth(),
-            icon = OrbitIcons.Refresh,
+            icon = AppIcons.Refresh,
             enabled = !refreshing,
         )
         if (refreshing) {
-            Caption("Refreshing portraits from the enabled sources in the background…", color = Orbit.Gold)
+            Caption("Refreshing portraits from the enabled sources in the background…", color = AppColors.Primary)
         }
     }
 }
@@ -629,7 +588,7 @@ private fun ArtistSourceRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
         ToggleRow(label, checked, onCheckedChange, caption = caption)
-        Text(hud(status.first), color = status.second, style = OrbitType.Badge)
+        Text(status.first, color = status.second, style = AppType.Badge)
     }
 }
 
@@ -643,21 +602,21 @@ private fun KeyInputRow(
     onValueChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-        SettingLabel(label, color = Orbit.TextDim)
+        SettingLabel(label, color = AppColors.TextDim)
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-            OrbitTextField(
+            AppTextField(
                 value = value,
                 onValueChange = onValueChange,
                 modifier = Modifier.weight(1f),
                 placeholder = placeholder,
                 secure = !showKeys,
             )
-            OrbitButton(
-                if (showKeys) "HIDE" else "SHOW",
+            AppButton(
+                if (showKeys) "Hide" else "Show",
                 onClick = onToggleShow,
             )
         }
@@ -666,28 +625,25 @@ private fun KeyInputRow(
 
 @Composable
 private fun FolderRow(name: String, onRemove: () -> Unit) {
-    val shape = Orbit.Shapes.row
+    val shape = AppRadii.row
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = Dimens.Touch)
             .clip(shape)
-            .background(Orbit.PanelDeep, shape)
-            .border(BorderStroke(Dimens.Stroke, Orbit.LineSoft), shape)
+            .background(AppColors.SurfaceDeep, shape)
             .padding(start = Space.M, end = Space.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             name,
             modifier = Modifier.weight(1f),
-            color = Orbit.Text,
-            style = OrbitType.Numeric,
+            color = AppColors.Text,
+            style = AppType.Numeric,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(Dimens.Touch).clip(Orbit.Shapes.icon).pressable(pressedScale = 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
-            Icon(OrbitIcons.X, "Remove folder", tint = Orbit.TextDim, modifier = Modifier.size(Dimens.IconS))
-        }
+        IconTap(AppIcons.Close, "Remove folder", AppColors.TextDim, iconSize = Dimens.IconS, onClick = onRemove)
     }
 }
 
@@ -704,19 +660,20 @@ private fun ScanStatus(scan: ScanUi) {
     if (hidden) return
     when (scan) {
         ScanUi.Idle -> Unit
-        is ScanUi.Running -> Caption(
-            hud("SCANNING // ${scan.phase.uppercase()} // ${scan.scanned}/${scan.total}"),
-            color = Orbit.Gold,
-        )
+        is ScanUi.Running -> {
+            val phase = scan.phase.replaceFirstChar { it.titlecase() }
+            val progress = if (scan.total > 0u) " · ${scan.scanned}/${scan.total}" else ""
+            Caption("$phase$progress", color = AppColors.Primary)
+        }
         is ScanUi.Done -> {
             val s = scan.summary
-            val cov = if (s.covers > 0u) " // ${s.covers} COVERS" else ""
+            val cov = if (s.covers > 0u) " · ${s.covers} covers" else ""
             Caption(
-                hud("DONE // +${s.addedTracks} ADDED // ${s.updatedTracks} UPDATED // -${s.removedTracks} REMOVED$cov"),
-                color = Orbit.Teal,
+                "Done · +${s.addedTracks} added · ${s.updatedTracks} updated · -${s.removedTracks} removed$cov",
+                color = AppColors.Positive,
             )
         }
-        is ScanUi.Failed -> Caption(hud("FAILED // ${scan.message}"), color = Orbit.Danger)
+        is ScanUi.Failed -> Caption("Failed · ${scan.message}", color = AppColors.Error)
     }
 }
 

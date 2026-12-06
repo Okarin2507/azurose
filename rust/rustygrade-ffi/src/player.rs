@@ -73,7 +73,7 @@ pub struct RestoredSession {
 struct Inner {
     queue: PlaybackQueue,
     tracker: PlayTracker,
-    /// The slot last handed to the player as "next" (C# `_queuedNextIndex`).
+    /// The slot last handed to the player as "next".
     handed_next: Option<usize>,
     revision: u64,
     seen_generation: u64,

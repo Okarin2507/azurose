@@ -1,4 +1,4 @@
-//! Backup export and import across Android and desktop (`~/.rustygrade` / `~/.rustygrade`) setups,
+//! Backup export and import across Android and desktop (`~/.rustygrade`) setups,
 //! plus single-playlist ZIP and Extended M3U/M3U8 export/import.
 
 use std::collections::HashSet;

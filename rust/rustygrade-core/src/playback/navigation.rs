@@ -24,7 +24,7 @@ impl PlaybackQueue {
         }
     }
 
-    /// C# `CrossfadeApplies`: whether the change from the current track to `next` fades.
+    /// Whether the change from the current track to `next` fades.
     pub fn crossfade_applies(&self, next: usize, crossfade_seconds: i32, is_direct: bool) -> bool {
         let Some(cur) = self.index else {
             return false;
@@ -120,7 +120,7 @@ impl PlaybackQueue {
     }
 
     /// The player ran from the current file into the one queued behind it (`path`); `expected` is the
-    /// slot that was handed to it as next (C# `_queuedNextIndex`). When the queue changed at the
+    /// slot that was handed to it as next. When the queue changed at the
     /// boundary (a track queued by hand just as the player moved on), its file is not the intended one:
     /// the intended next track becomes current instead and must be loaded, so the hand-queued line
     /// is not skipped.
