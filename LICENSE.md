@@ -1,6 +1,7 @@
 # MIT License
 
 Copyright (c) 2025 Misaka
+Copyright (c) 2026 Okarin2507 (Azurose)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

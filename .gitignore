@@ -39,3 +39,4 @@ CLAUDE.md
 
 # Device test screenshots
 screenshots/
+__pycache__/

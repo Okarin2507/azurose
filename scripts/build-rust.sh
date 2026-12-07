@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Rust FFI crate for Android and generates the Kotlin UniFFI bindings.
 #
-#   1. cargo-ndk  -> android/app/src/main/jniLibs/<abi>/librustygrade_ffi.so
+#   1. cargo-ndk  -> android/app/src/main/jniLibs/<abi>/libazurose_ffi.so
 #   2. host build + uniffi-bindgen (library mode) -> android/app/src/main/java/uniffi/
 #
 # Env: ANDROID_NDK_HOME (auto-detected under $ANDROID_HOME / ~/Android/Sdk), ABIS, PROFILE=release|debug
@@ -52,14 +52,14 @@ echo "==> cargo ndk ($ABIS, API $MIN_API, $PROFILE)"
 rm -rf "$JNI_DIR"
 mkdir -p "$JNI_DIR"
 (cd "$RUST_DIR" && cargo ndk "${NDK_TARGETS[@]}" -P "$MIN_API" -o "$JNI_DIR" \
-  build -p rustygrade-ffi ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"})
+  build -p azurose-ffi ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"})
 
 echo "==> host build for binding metadata"
-(cd "$RUST_DIR" && cargo build -p rustygrade-ffi -p uniffi-bindgen)
+(cd "$RUST_DIR" && cargo build -p azurose-ffi -p uniffi-bindgen)
 
 case "$(uname -s)" in
-  Darwin) HOST_LIB="librustygrade_ffi.dylib" ;;
-  *)      HOST_LIB="librustygrade_ffi.so" ;;
+  Darwin) HOST_LIB="libazurose_ffi.dylib" ;;
+  *)      HOST_LIB="libazurose_ffi.so" ;;
 esac
 
 echo "==> uniffi-bindgen -> $BINDINGS_DIR"

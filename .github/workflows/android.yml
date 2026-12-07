@@ -70,7 +70,7 @@ jobs:
       - name: Build Rust (.so) and generate UniFFI Kotlin bindings
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
-          RUSTYGRADE_FANART_KEY: ${{ secrets.FANART_KEY }}
+          AZUROSE_FANART_KEY: ${{ secrets.FANART_KEY }}
         run: ./scripts/build-rust.sh
 
       - name: assembleDebug
@@ -87,12 +87,12 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rustygrade-debug-apk
+          name: azurose-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rustygrade-release-apks
+          name: azurose-release-apks
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 14

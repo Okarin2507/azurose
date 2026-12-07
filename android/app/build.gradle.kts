@@ -6,27 +6,28 @@ plugins {
 }
 
 val splitApks = providers.gradleProperty("splitApks").map { it.toBoolean() }.getOrElse(false)
-val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.1.1")
-val releaseVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.getOrElse(3)
+val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.0.0")
+val releaseVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.getOrElse(1)
 
 // providers.environmentVariable (not System.getenv) so Gradle tracks the values as configuration-cache inputs.
 fun envOrNull(name: String): String? = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
 
-val ksPath = envOrNull("RUSTYGRADE_KEYSTORE_PATH")?.let(::file)?.takeIf { it.isFile }
-val ksPass = envOrNull("RUSTYGRADE_KEYSTORE_PASSWORD")
-val ksAlias = envOrNull("RUSTYGRADE_KEY_ALIAS")
-val ksKeyPass = envOrNull("RUSTYGRADE_KEY_PASSWORD")
+val ksPath = envOrNull("AZUROSE_KEYSTORE_PATH")?.let(::file)?.takeIf { it.isFile }
+val ksPass = envOrNull("AZUROSE_KEYSTORE_PASSWORD")
+val ksAlias = envOrNull("AZUROSE_KEY_ALIAS")
+val ksKeyPass = envOrNull("AZUROSE_KEY_PASSWORD")
 val hasReleaseSigning = ksPath != null && ksPass != null && ksAlias != null && ksKeyPass != null
 
-// Output files are named after the app (rustygrade-arm64-v8a-release.apk, rustygrade-release.aab).
-// Note: applicationId is dev.okarin.rustygrade, so old dev.okarin.retrograde installs cannot upgrade
-// in place and appear as a separate app; users can migrate playlists, stats, and settings via Backup ZIP.
+// Output files are named after the app (azurose-arm64-v8a-release.apk, azurose-release.aab).
+// Note: applicationId is dev.okarin.azurose, so installs of the earlier builds (dev.okarin.rustygrade,
+// dev.okarin.retrograde) cannot upgrade in place and appear as a separate app; users move playlists,
+// stats and settings over with a Backup ZIP.
 base {
-    archivesName.set("rustygrade")
+    archivesName.set("azurose")
 }
 
 android {
-    namespace = "dev.okarin.rustygrade"
+    namespace = "dev.okarin.azurose"
     ndkVersion = "27.3.13750724"
     // AndroidX 2026 releases require compileSdk >= 37.1; targetSdk intentionally stays 35.
     compileSdk {
@@ -34,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.okarin.rustygrade"
+        applicationId = "dev.okarin.azurose"
         minSdk = 28
         targetSdk = 35
         versionCode = releaseVersionCode
@@ -107,7 +108,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
-            // librustygrade_ffi.so exists only for arm64-v8a and x86_64; the universal split APK must not
+            // libazurose_ffi.so exists only for arm64-v8a and x86_64; the universal split APK must not
             // carry JNA / AndroidX natives for ABIs the app cannot run on (abiFilters is off with splits).
             excludes += setOf("lib/armeabi/**", "lib/armeabi-v7a/**", "lib/x86/**", "lib/mips/**", "lib/mips64/**")
         }

@@ -6,7 +6,7 @@
 -keep class * extends com.sun.jna.Structure { *; }
 -keep class * extends com.sun.jna.Structure$ByValue { *; }
 -keep class * extends com.sun.jna.Structure$ByReference { *; }
--keep class uniffi.rustygrade_ffi.** { *; }
+-keep class uniffi.azurose_ffi.** { *; }
 
 -dontwarn java.awt.**
 -dontwarn javax.swing.**

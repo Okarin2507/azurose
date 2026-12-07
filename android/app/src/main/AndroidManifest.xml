@@ -28,14 +28,14 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
-        android:name=".RustygradeApp"
+        android:name=".AzuroseApp"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         tools:ignore="DataExtractionRules,MissingIntentFilterForMediaSearch"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Rustygrade">
+        android:theme="@style/Theme.Azurose">
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
@@ -50,7 +50,7 @@
             tools:ignore="ExportedContentProvider" />
 
         <service
-            android:name=".media.RustygradeMediaService"
+            android:name=".media.AzuroseMediaService"
             android:exported="true"
             tools:ignore="ExportedService"
             android:foregroundServiceType="mediaPlayback">

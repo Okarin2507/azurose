@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       versionName:
-        description: "Release versionName (e.g. 1.1.1). workflow_dispatch builds artifacts only; it never publishes a GitHub Release."
+        description: "Release versionName (e.g. 1.0.0). workflow_dispatch builds artifacts only; it never publishes a GitHub Release."
         required: false
-        default: "1.1.1"
+        default: "1.0.0"
 
 # Least privilege: the default token is read-only. Only the `publish` job below widens it to
 # `contents: write`, and it never runs the build, Gradle, or any signing material.
@@ -68,7 +68,7 @@ jobs:
       - name: Build Rust (.so) and generate UniFFI Kotlin bindings
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
-          RUSTYGRADE_FANART_KEY: ${{ secrets.FANART_KEY }}
+          AZUROSE_FANART_KEY: ${{ secrets.FANART_KEY }}
         run: ./scripts/build-rust.sh
 
       - name: Lint
@@ -90,11 +90,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            VERSION_NAME="${INPUT_VERSION_NAME:-1.1.1}"
+            VERSION_NAME="${INPUT_VERSION_NAME:-1.0.0}"
           else
             VERSION_NAME="${REF_NAME#v}"
           fi
-          VERSION_NAME="${VERSION_NAME:-1.1.1}"
+          VERSION_NAME="${VERSION_NAME:-1.0.0}"
           if [[ ! "${VERSION_NAME}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "error: invalid versionName '${VERSION_NAME}'" >&2
             exit 1
@@ -150,10 +150,10 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
-          RUSTYGRADE_KEYSTORE_PATH: ${{ steps.meta.outputs.keystore_path }}
-          RUSTYGRADE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          RUSTYGRADE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          RUSTYGRADE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          AZUROSE_KEYSTORE_PATH: ${{ steps.meta.outputs.keystore_path }}
+          AZUROSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AZUROSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          AZUROSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           ./gradlew assembleRelease -PsplitApks=true \
@@ -215,14 +215,14 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rustygrade-release-bundle
+          name: azurose-release-bundle
           path: release-dist/*
           if-no-files-found: error
           retention-days: 30
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rustygrade-r8-mapping-${{ steps.meta.outputs.version_name }}
+          name: azurose-r8-mapping-${{ steps.meta.outputs.version_name }}
           path: release-mapping/mapping.txt
           if-no-files-found: error
           retention-days: 90
@@ -238,7 +238,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: rustygrade-release-bundle
+          name: azurose-release-bundle
           path: release-dist
 
       - name: Re-verify checksums
@@ -254,6 +254,12 @@ jobs:
           set -euo pipefail
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
             gh release upload "${TAG_NAME}" release-dist/*.apk release-dist/*.aab release-dist/SHA256SUMS.txt --clobber
+            # A re-run (or a moved tag) refreshes an existing release: keep its title and Latest flag right too.
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              gh release edit "${TAG_NAME}" --title "Azurose ${TAG_NAME#v}" --prerelease
+            else
+              gh release edit "${TAG_NAME}" --title "Azurose ${TAG_NAME#v}" --latest
+            fi
           else
             if [[ "${PRERELEASE}" == "true" ]]; then
               RELEASE_FLAGS=(--prerelease)
@@ -261,5 +267,5 @@ jobs:
               RELEASE_FLAGS=(--latest)
             fi
             gh release create "${TAG_NAME}" release-dist/*.apk release-dist/*.aab release-dist/SHA256SUMS.txt \
-              --title "Rustygrade ${TAG_NAME#v}" --generate-notes "${RELEASE_FLAGS[@]}"
+              --title "Azurose ${TAG_NAME#v}" --notes "Azurose ${TAG_NAME#v} for Android. Install azurose-arm64-v8a-release.apk (most phones) or azurose-universal-release.apk." "${RELEASE_FLAGS[@]}"
           fi

@@ -1,7 +1,7 @@
-# Rustygrade Android ↔ Rustygrade Linux: parity audit
+# Azurose Android ↔ Azurose Linux: parity audit
 
-Audit date: 2026-12-07. Linux reference: `rustygrade` (iced, `crates/rustygrade-*`, up to `de8daec` on
-`origin/main`). Android: this repo, 1.1.1 (Compose + Media3 + `rust/rustygrade-core` via UniFFI).
+Audit date: 2026-12-07. Linux reference: `azurose` (iced, `crates/azurose-*`, up to `de8daec` on
+`origin/main`). Android: this repo, 1.1.1 (Compose + Media3 + `rust/azurose-core` via UniFFI).
 
 Android uses **Material 3** exclusively (System / Dark / Light color schemes, HCT tonal palettes
 generated dynamically from the playing cover's accent, `OverArtwork` dark media tokens for the
@@ -12,20 +12,20 @@ all screens, sheets, and dialogs).
 
 | Area | Change |
 |---|---|
-| Direct USB | Userspace UAC1/UAC2 driver (`rust/rustygrade-usb`, see §2) replaces the AudioFlinger mixer-attribute path: the DAC is driven directly at the track's native rate and bit depth. |
-| Theme tokens | Pure Material 3 token layer in `ui/theme/` (`ThemeTokens`, `Theme`, `ThemeResolver`, `ThemePrefs`, `Type`, `Tokens`, `Motion`) with HCT scheme generation in `rust/rustygrade-core/src/ui_scheme.rs` and `AppColors`/`AppType`/`AppRadii` across all screens. |
+| Direct USB | Userspace UAC1/UAC2 driver (`rust/azurose-usb`, see §2) replaces the AudioFlinger mixer-attribute path: the DAC is driven directly at the track's native rate and bit depth. |
+| Theme tokens | Pure Material 3 token layer in `ui/theme/` (`ThemeTokens`, `Theme`, `ThemeResolver`, `ThemePrefs`, `Type`, `Tokens`, `Motion`) with HCT scheme generation in `rust/azurose-core/src/ui_scheme.rs` and `AppColors`/`AppType`/`AppRadii` across all screens. |
 | Motion | `ui/motion/`: `pressable`, `enterOnce` cascade (300 ms cubic-out, 8 dp rise; once per screen), circular `PulseDot`, directional push/pop/tab transitions (`screenTransform`). All gated by `LocalMotionEnabled` (off in Battery Saver or with system animations off). |
 | Components | Modular components in `ui/components/` (`Locals`, `Format`, `AppSlider`, `Controls` with `AppButton`/`AppChip`/`PlayPauseButton`/`SectionTitle`/`AppDivider`, `Cover` + `ArtistAvatar`, `ScreenHeader`, `Dialogs`, `TextFields`, `TrackRow`, `MiniBar`, `SeekBar`, `TrackActionSheet`, `OnlinePickers`). |
-| Screens | Sentence-case Material 3 headers (`Rustygrade` on Library, plus `Playlists`, `Search`, `Settings`), rounded album cards and now-playing rows, light/dark-adaptive detail heroes tinted from the opened cover, clean Material 3 settings/EQ panels, and Material 3 navigation bar with active indicator pill. |
+| Screens | Sentence-case Material 3 headers (`Azurose` on Library, plus `Playlists`, `Search`, `Settings`), rounded album cards and now-playing rows, light/dark-adaptive detail heroes tinted from the opened cover, clean Material 3 settings/EQ panels, and Material 3 navigation bar with active indicator pill. |
 | Stage 4B (Linux `de8daec`) | Multi-artist credits split per artist and linked in the album hero; generic artist placeholder (never album art); custom artist pictures with reset and a refresh action; persisted lyrics-provider toggles; Settings / Playlists reorganization with backup moved to Playlists; inline playlist rename; filled hearts on albums, playlists and the mini bar; public Spotify / YouTube Music playlist import. |
 | Rust core | `backup`, `scanner`, `playback`, `covers` split into module directories like Linux `de8daec` (public paths unchanged). |
-| Naming | All internal identifiers unified on `rustygrade` (`dev.okarin.rustygrade`, `rustygrade-*` crates, `RUSTYGRADE_KEYSTORE_*`); see §3. |
-| Dev loop | Debug builds use `applicationIdSuffix ".dev"` (`dev.okarin.rustygrade.dev`) so they install beside a release build; `scripts/device-test.sh` follows. |
+| Naming | All internal identifiers unified on `azurose` (`dev.okarin.azurose`, `azurose-*` crates, `AZUROSE_KEYSTORE_*`); see §3. |
+| Dev loop | Debug builds use `applicationIdSuffix ".dev"` (`dev.okarin.azurose.dev`) so they install beside a release build; `scripts/device-test.sh` follows. |
 
 ## 2. Linux features ported & remaining backlog
 
 Completed in the latest pass:
-1. **Userspace Direct USB DAC driver (`rust/rustygrade-usb`) + Hardware ReplayGain:** UAC1/UAC2
+1. **Userspace Direct USB DAC driver (`rust/azurose-usb`) + Hardware ReplayGain:** UAC1/UAC2
    isochronous `usbdevfs` driver bypassing AudioFlinger completely on API 28+, preserving exact
    sample rate & bit depth, with physical volume buttons via `MediaSession` `PLAYBACK_TYPE_REMOTE`
    and bit-perfect ReplayGain applied through the DAC's hardware Feature Unit (`effective_db =
@@ -36,19 +36,19 @@ Completed in the latest pass:
 3. **Online artwork lookup (`storage/OnlineArtworkLookup.kt`, `ui/components/OnlinePickers.kt`):**
    Multi-provider lookup (iTunes incl. JP store for CJK, Deezer, MusicBrainz / Cover Art Archive),
    Cover Picker in Tag Editor and Album Detail, and batch missing-covers fetch in Settings.
-4. **In-process EBU R128 ReplayGain scanner (`rust/rustygrade-core/src/r128.rs`,
+4. **In-process EBU R128 ReplayGain scanner (`rust/azurose-core/src/r128.rs`,
    `storage/ReplayGainScanner.kt`):** Decodes local & SAF tracks via `MediaExtractor`+`MediaCodec`
    into pure-Rust ITU-R BS.1770-4 loudness analysis (`-18.0 LUFS` target), saving per-track and
    pooled album gain/peak directly into `library.json`.
-5. **Material 3 theme (`rust/rustygrade-core/src/ui_scheme.rs`, `ui/theme/`):** Color scheme
+5. **Material 3 theme (`rust/azurose-core/src/ui_scheme.rs`, `ui/theme/`):** Color scheme
    setting (`System` / `Dark` / `Light`), HCT Tonal Spot scheme generation from the playing cover's
    accent, animated 400 ms cross-fade, `OverArtwork` dark media tokens for the full-screen player,
    sentence-case UI copy, Material Symbols Rounded icons, and rounded shapes across all screens,
    sheets, and dialogs.
-6. **Multi-source artist pictures (`rust/rustygrade-core/src/artist_images.rs`,
+6. **Multi-source artist pictures (`rust/azurose-core/src/artist_images.rs`,
    `storage/ArtistPictureLookup.kt`, `storage/ArtistPictureManager.kt`):**
    5-service lookup chain (**NetEase → TheAudioDB → fanart.tv → Discogs → Deezer**) with per-service
-   rate limits, MusicBrainz ID resolution, key validation, optional compile-time `RUSTYGRADE_FANART_KEY`
+   rate limits, MusicBrainz ID resolution, key validation, optional compile-time `AZUROSE_FANART_KEY`
    in CI releases, Settings → Artist pictures toggles and debounced key inputs (re-querying misses when
    sources widen), 2 background workers with visible/opened artist priority, 3-error backoff, 30-day
    `misses.json` cache, and face-biased square ≤600 px JPEG crop — shown in the Artists list, artist
@@ -90,18 +90,21 @@ The `PRIVATE_MEMORY_BANK` Easter egg (and its visualizer strip under the full-sc
 Settings → About) was removed, matching the Linux build where `egg.rs` is gone.
 
 Checked and **not** gaps (an automated first pass claimed otherwise):
-- Atomic JSON writes: `rustygrade-core/src/fsutil.rs` (`write_atomic` + one-generation `.bak`).
+- Atomic JSON writes: `azurose-core/src/fsutil.rs` (`write_atomic` + one-generation `.bak`).
 - ZIP import safety: `storage/BackupArchive.kt` enforces entry-count, per-file, total and
   decompression-ratio limits; `backup` rejects path-traversal cover names (tested).
 
 ## 3. Naming
 
-Both ports are now called **Rustygrade** (app label, About line, release titles
-`Rustygrade X.Y.Z`, APK names), and internal identifiers match: `applicationId`
-`dev.okarin.rustygrade` (debug `dev.okarin.rustygrade.dev`), Kotlin package `dev.okarin.rustygrade`,
-crates `rustygrade-*`, `RUSTYGRADE_KEYSTORE_*` signing variables.
+Both ports are now called **Azurose** (app label, About line, release titles
+`Azurose X.Y.Z`, APK names), and internal identifiers match: `applicationId`
+`dev.okarin.azurose` (debug `dev.okarin.azurose.dev`), Kotlin package `dev.okarin.azurose`,
+crates `azurose-*`, UniFFI namespace `azurose_ffi`, `AZUROSE_KEYSTORE_*` signing variables. The
+launcher icon is the Azurose glyph: vector layers generated by `scripts/gen-launcher-icon.py`
+(background `#EAF1FF`, monochrome layer for themed icons, white notification icon `ic_notification`).
 
-Migration: older builds shipped as `dev.okarin.retrograde`. Android treats the new `applicationId`
+Migration: older builds shipped as `dev.okarin.rustygrade` and, before that, `dev.okarin.retrograde`.
+Android treats the new `applicationId`
 as a separate app, so it cannot upgrade those installs in place. Users export a Backup ZIP from the
 old install and import it into the new one (playlists, favorites, smart playlists, custom covers,
 play stats, settings).

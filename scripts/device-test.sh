@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Helper script for driving Rustygrade on a connected Android device via adb:
+# Helper script for driving Azurose on a connected Android device via adb:
 # wake/unlock, build & install debug APK, launch app, dump UI hierarchy, tap nodes/coords,
 # capture screenshots, inspect logcat, and run a strictly read-only visual screenshot tour.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Debug builds carry the ".dev" applicationIdSuffix (they install beside the release app);
-# RUSTY_PKG=dev.okarin.rustygrade drives an installed release build instead.
-PKG="${RUSTY_PKG:-dev.okarin.rustygrade.dev}"
-ACTIVITY="$PKG/dev.okarin.rustygrade.MainActivity"
-APK_PATH="$ROOT/android/app/build/outputs/apk/debug/rustygrade-debug.apk"
+# AZUROSE_PKG=dev.okarin.azurose drives an installed release build instead.
+PKG="${AZUROSE_PKG:-dev.okarin.azurose.dev}"
+ACTIVITY="$PKG/dev.okarin.azurose.MainActivity"
+APK_PATH="$ROOT/android/app/build/outputs/apk/debug/azurose-debug.apk"
 # World-writable-by-shell scratch dir; avoids littering the user-visible /sdcard.
-REMOTE_UI_XML="/data/local/tmp/rustygrade_ui.xml"
+REMOTE_UI_XML="/data/local/tmp/azurose_ui.xml"
 
 resolve_adb() {
   for candidate in \
@@ -327,7 +327,7 @@ cmd_logcat() {
   # Run adb on its own first so a transport error fails the command instead of being swallowed by `| grep || true`.
   local log
   log="$(adb_cmd logcat -d -t 150)"
-  grep -iE 'rustygrade|RustyUsb|RustyR128|RustyEq|AndroidRuntime|FATAL|Compose' <<<"$log" || true
+  grep -iE 'azurose|AndroidRuntime|FATAL|Compose' <<<"$log" || true
 }
 
 cmd_tour() {
@@ -537,12 +537,12 @@ Usage: scripts/device-test.sh [--serial <id>] <command> [args]
 Commands:
   wake                     Wake device screen & dismiss keyguard
   install [--skip-build]   Build debug APK (unless --skip-build) & adb install -r
-  launch [--restart]       Wake device & launch Rustygrade MainActivity
+  launch [--restart]       Wake device & launch Azurose MainActivity
   shot [name] [--out dir]  Capture PNG screenshot of current screen
   dump                     Print UI hierarchy nodes with center tap coordinates
   tap <text|desc | x y>    Tap matching node or raw coordinates
   tour [--out dir]         Capture read-only screenshot tour across all screens
-  logcat                   Show recent Rustygrade / crash logcat lines
+  logcat                   Show recent Azurose / crash logcat lines
   help                     Show this help
 EOF
 }

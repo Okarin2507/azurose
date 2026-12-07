@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "rustygrade-android"
+rootProject.name = "azurose-android"
 include(":app")

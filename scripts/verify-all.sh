@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end verification suite for rustygrade-android:
+# End-to-end verification suite for azurose-android:
 #   1. Rust clippy + unit/integration tests
 #   2. Android Rust cross-build (.so + UniFFI) + symbol export check
 #   3. Android lintDebug, assembleDebug
@@ -59,7 +59,7 @@ RUST_TEST_LOG="$TMP_DIR/cargo-test.log"
 echo "==> [2/6] Build Rust Android .so & UniFFI bindings"
 "$ROOT/scripts/build-rust.sh"
 for abi in arm64-v8a x86_64; do
-  so="$ROOT/android/app/src/main/jniLibs/$abi/librustygrade_ffi.so"
+  so="$ROOT/android/app/src/main/jniLibs/$abi/libazurose_ffi.so"
   [[ -f "$so" ]] || { echo "error: missing $so" >&2; exit 1; }
   count="$("$NM_BIN" -D "$so" | grep -c 'uniffi_' || true)"
   echo "    $abi exported uniffi_ symbols: $count"
@@ -99,16 +99,16 @@ assert_apk_lacks() {
   fi
 }
 
-assert_apk_has "$ARM_APK" '^lib/arm64-v8a/librustygrade_ffi\.so$'
+assert_apk_has "$ARM_APK" '^lib/arm64-v8a/libazurose_ffi\.so$'
 assert_apk_has "$ARM_APK" '^lib/arm64-v8a/libjnidispatch\.so$'
 assert_apk_lacks "$ARM_APK" '^lib/x86_64/'
 
-assert_apk_has "$X86_APK" '^lib/x86_64/librustygrade_ffi\.so$'
+assert_apk_has "$X86_APK" '^lib/x86_64/libazurose_ffi\.so$'
 assert_apk_has "$X86_APK" '^lib/x86_64/libjnidispatch\.so$'
 assert_apk_lacks "$X86_APK" '^lib/arm64-v8a/'
 
-assert_apk_has "$UNI_APK" '^lib/arm64-v8a/librustygrade_ffi\.so$'
-assert_apk_has "$UNI_APK" '^lib/x86_64/librustygrade_ffi\.so$'
+assert_apk_has "$UNI_APK" '^lib/arm64-v8a/libazurose_ffi\.so$'
+assert_apk_has "$UNI_APK" '^lib/x86_64/libazurose_ffi\.so$'
 assert_apk_lacks "$UNI_APK" '^lib/(armeabi|armeabi-v7a|x86|mips|mips64)/'
 
 RES_DUMP="$("$BUILD_TOOLS/aapt2" dump resources "$UNI_APK")"
@@ -142,11 +142,11 @@ DEX_CLASSES="$TMP_DIR/dex-classes.txt"
 for dex in "$DEX_DIR"/classes*.dex; do
   "$BUILD_TOOLS/dexdump" "$dex" | grep 'Class descriptor' >> "$DEX_CLASSES"
 done
-for cls in 'Luniffi/rustygrade_ffi/RustygradeEngine;' \
-           'Luniffi/rustygrade_ffi/PlayerEngine;' \
-           'Luniffi/rustygrade_ffi/UniffiLib;' \
-           'Luniffi/rustygrade_ffi/UsbAudioDriver;' \
-           'Luniffi/rustygrade_ffi/R128BatchScanner;' \
+for cls in 'Luniffi/azurose_ffi/AzuroseEngine;' \
+           'Luniffi/azurose_ffi/PlayerEngine;' \
+           'Luniffi/azurose_ffi/UniffiLib;' \
+           'Luniffi/azurose_ffi/UsbAudioDriver;' \
+           'Luniffi/azurose_ffi/R128BatchScanner;' \
            'Lcom/sun/jna/Native;'; do
   grep -qF "$cls" "$DEX_CLASSES" || { echo "error: R8 stripped required class $cls" >&2; exit 1; }
 done
@@ -158,20 +158,20 @@ echo "==> [6/6] Ephemeral release keystore signing smoke test"
 cp -a "$REL_DIR" "$REL_BACKUP"
 REL_BACKED_UP=1
 KEYSTORE="$TMP_DIR/smoke.p12"
-keytool -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 -alias rustygrade \
+keytool -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 -alias azurose \
   -keyalg RSA -keysize 2048 -validity 1 \
-  -storepass smoke1234 -keypass smoke1234 -dname "CN=RustygradeTest" >/dev/null 2>&1
+  -storepass smoke1234 -keypass smoke1234 -dname "CN=AzuroseTest" >/dev/null 2>&1
 
 (
   cd "$ROOT/android"
-  RUSTYGRADE_KEYSTORE_PATH="$KEYSTORE" \
-  RUSTYGRADE_KEYSTORE_PASSWORD=smoke1234 \
-  RUSTYGRADE_KEY_ALIAS=rustygrade \
-  RUSTYGRADE_KEY_PASSWORD=smoke1234 \
+  AZUROSE_KEYSTORE_PATH="$KEYSTORE" \
+  AZUROSE_KEYSTORE_PASSWORD=smoke1234 \
+  AZUROSE_KEY_ALIAS=azurose \
+  AZUROSE_KEY_PASSWORD=smoke1234 \
   ./gradlew assembleRelease -PsplitApks=true
 )
 for abi in arm64-v8a x86_64 universal; do
-  apk="$REL_DIR/rustygrade-$abi-release.apk"
+  apk="$REL_DIR/azurose-$abi-release.apk"
   [[ -f "$apk" ]] || { echo "error: signed $abi release APK missing ($apk)" >&2; exit 1; }
   "$BUILD_TOOLS/apksigner" verify "$apk" >/dev/null
   echo "    apksigner verified: $(basename "$apk")"
