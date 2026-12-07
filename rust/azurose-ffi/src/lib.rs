@@ -1,7 +1,7 @@
 //! UniFFI bridge between the Android (Kotlin) UI and `azurose-core`.
 //!
 //! The surface is coarse-grained on purpose: [`AzuroseEngine`] (library, scanning, collections,
-//! stats, settings, backup, lyrics, tags, artwork, artists, playlist import) and `PlayerEngine`
+//! stats, listening history, settings, backup, lyrics, tags, artwork, artists, playlist import) and `PlayerEngine`
 //! (queue, play counting, session) return whole snapshots, so Compose never crosses the FFI once
 //! per row.
 
@@ -15,6 +15,7 @@ mod dsd_api;
 mod dto;
 mod engine;
 mod error;
+mod listens_api;
 mod lyrics_api;
 mod playlist_import_api;
 mod player;
@@ -32,6 +33,7 @@ pub use dsd_api::*;
 pub use dto::*;
 pub use engine::{AzuroseEngine, ScanProgressListener, UriOpener};
 pub use error::EngineError;
+pub use listens_api::*;
 pub use lyrics_api::*;
 pub use player::*;
 pub use playlist_import_api::*;

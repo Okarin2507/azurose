@@ -30,25 +30,21 @@ architecture is described in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | Artist pictures (5 services, custom pictures, 30-day misses) | ✓ | ✓ | ✅ Same order and storage |
 | Material 3 theme from the playing cover | ✓ | ✓ | ✅ Shared `ui_scheme.rs` |
 | Play counts | ✓ | ✓ | ✅ Same `native-stats.json` |
-| Listening history, Stats page, monthly/yearly recaps | ✓ | — | ❌ Backlog |
-| History import (Spotify, Apple Music, Last.fm, ListenBrainz, YouTube Music) / export | ✓ | — | ❌ Backlog (depends on history) |
+| Listening history, Stats page, monthly/yearly recaps | ✓ | ✓ (Stats tab, recap card / story) | ✅ Same `listens/<year>.jsonl` and recap math |
+| History import (Spotify, Apple Music, Last.fm, ListenBrainz, YouTube Music) / export | ✓ | ✓ (SAF, export ZIPs unpacked) | ✅ Same importers; history travels in the backup ZIP |
 
 ---
 
 ## Backlog
 
-1. **Listening history, Stats and recaps.** Port `azurose-core::listens` (store, recap
-   aggregation, calendar math, importers) into the Android core and expose it through the FFI;
-   record listens from `PlayerEngine`'s play tracking; add a Stats screen and the recap card /
-   story. Keep the `listens/<year>.jsonl` format so a future backup can carry it.
-2. **Folder watching.** A `ContentObserver` on MediaStore (and a rescan of changed SAF trees) is
+1. **Folder watching.** A `ContentObserver` on MediaStore (and a rescan of changed SAF trees) is
    the native equivalent of the desktop watcher.
-3. **Discogs album covers.** Add the Discogs provider (user token) to `OnlineArtworkLookup`; the
+2. **Discogs album covers.** Add the Discogs provider (user token) to `OnlineArtworkLookup`; the
    token setting already exists for artist pictures.
-4. **DSD on Linux.** The desktop scanner does not index `.dsf` / `.dff`. mpv can decode them; the
+3. **DSD on Linux.** The desktop scanner does not index `.dsf` / `.dff`. mpv can decode them; the
    scanner needs the extensions plus `dsd_file`-style probing for tags, and direct ALSA output
    would need DoP or native DSD to stay bit-perfect.
-5. **ReplayGain storage.** Android stores scan results only in `library.json`; Linux writes
+4. **ReplayGain storage.** Android stores scan results only in `library.json`; Linux writes
    ReplayGain 2.0 tags into the files. Decide whether Android should also write tags (through
    `TagFileWriter`) so results survive a rescan and travel with the files.
 

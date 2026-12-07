@@ -128,7 +128,8 @@ fun IconTap(
 
 /**
  * Material 3 pill button: filled primary for [primary], error container for [danger], or outlined
- * tonal surface for standard actions.
+ * tonal surface for standard actions. [outlined] keeps a [danger] action in the outlined style with
+ * error-coloured content, for a destructive action that sits among outlined secondary buttons.
  */
 @Composable
 fun AppButton(
@@ -139,23 +140,26 @@ fun AppButton(
     danger: Boolean = false,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    outlined: Boolean = false,
 ) {
     val shape = AppRadii.control
+    val filledDanger = danger && !outlined
     val fg = when {
         !enabled -> AppColors.TextMute
         primary -> AppColors.OnPrimary
-        danger -> AppColors.OnErrorContainer
+        filledDanger -> AppColors.OnErrorContainer
+        danger -> AppColors.Error
         else -> AppColors.Text
     }
     val bg = when {
         primary && enabled -> AppColors.Primary
         primary && !enabled -> AppColors.Card
-        danger && enabled -> AppColors.ErrorContainer
+        filledDanger && enabled -> AppColors.ErrorContainer
         else -> AppColors.Surface
     }
     val borderColor = when {
         primary && enabled -> Color.Transparent
-        danger && enabled -> Color.Transparent
+        filledDanger && enabled -> Color.Transparent
         !enabled -> AppColors.LineSoft
         else -> AppColors.Line
     }

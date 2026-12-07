@@ -151,6 +151,14 @@ pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings, replace: b
     dst.lyrics_netease = src.lyrics_netease;
     dst.lyrics_kugou = src.lyrics_kugou;
     dst.lyrics_ovh = src.lyrics_ovh;
+    dst.listening_stats = src.listening_stats;
+    dst.recap_popups = src.recap_popups;
+    // Recaps already seen on either device stay seen (also in Replace: an older backup must not
+    // bring back a recap that was dismissed here).
+    if src.recap_seen_month > dst.recap_seen_month {
+        dst.recap_seen_month = src.recap_seen_month;
+    }
+    dst.recap_seen_year = dst.recap_seen_year.max(src.recap_seen_year);
 
     // Preserve Android device-local settings keys in `extra`; copy all other keys (desktop-only
     // settings such as the audio device, tray or Discord options live there untyped).

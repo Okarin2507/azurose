@@ -17,7 +17,8 @@ pub use cover_names::extract_cover_basename;
 pub use export::{export_backup_bundle, export_playlist_backup_bundle};
 #[cfg(test)]
 pub use import::import_backup_bundle;
-pub use import::{PreparedImport, validate_and_prepare_import};
+pub use import::{PreparedImport, parse_listen_files, validate_and_prepare_import};
+pub use export::listen_files_for_backup;
 pub use path_mapper::{MapOutcome, TrackPathMapper, normalize_path_segments};
 pub use remap::{remap_stored_collections, remap_stored_stats, saved_backup_source_roots};
 
@@ -27,6 +28,11 @@ pub const MAX_BACKUP_COVERS_TOTAL_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_BACKUP_JSON_BYTES: usize = 16 * 1024 * 1024;
 /// Most playlist cover files in one backup (a full + thumb pair per playlist).
 pub const MAX_BACKUP_COVER_COUNT: usize = 500;
+/// Listening history in a backup (`listens/<year>.jsonl`): its own budget, apart from the JSON
+/// and cover limits (a long history is far larger than the other files).
+pub const MAX_BACKUP_LISTEN_FILE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_BACKUP_LISTENS_TOTAL_BYTES: usize = 128 * 1024 * 1024;
+pub const MAX_BACKUP_LISTEN_FILES: usize = 200;
 pub const KEY_BACKUP_SOURCE_ROOTS: &str = "AndroidBackupSourceRoots";
 const MAX_SAVED_SOURCE_ROOTS: usize = 32;
 
@@ -48,12 +54,29 @@ pub struct BackupCoverFile {
     pub bytes: Vec<u8>,
 }
 
+/// One `listens/<year>.jsonl` entry: `name` is the file name (`2026.jsonl`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupListenFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl BackupListenFile {
+    /// Only `<digits>.jsonl` names (the on-disk year files) are accepted.
+    pub fn is_valid_name(name: &str) -> bool {
+        name.strip_suffix(".jsonl")
+            .is_some_and(|stem| (1..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit()))
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BackupBundle {
     pub collections_json: Option<String>,
     pub stats_json: Option<String>,
     pub settings_json: Option<String>,
     pub playlist_covers: Vec<BackupCoverFile>,
+    /// The listening history (`listens/<year>.jsonl`); empty for backups made without one.
+    pub listen_files: Vec<BackupListenFile>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,6 +101,8 @@ pub struct BackupImportReport {
     /// Distinct imported track IDs that could not be matched to the local library (kept as-is).
     pub tracks_unmatched: usize,
     pub covers_restored: usize,
+    /// Listens read from the backup's `listens/` files (0 when it had none).
+    pub listens_in_backup: usize,
 }
 
 #[derive(Debug, Error)]

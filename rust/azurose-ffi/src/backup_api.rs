@@ -3,8 +3,10 @@
 
 use std::collections::HashSet;
 
+use azurose_core::backup::parse_listen_files;
 use azurose_core::{
-    AppSettings, BackupBundle, BackupCoverFile, BackupError, BackupImportOptions,
+    AppSettings, BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupListenFile,
+    listen_files_for_backup,
     CollectionsData, CollectionsStore, PlayStats, PlaylistData, SmartPlaylists, Track,
     TrackPathMapper, backup::{MAX_BACKUP_COVER_COUNT, MAX_BACKUP_JSON_BYTES},
     export_backup_bundle, export_m3u8, export_playlist_backup_bundle, match_m3u_playlist, now_ms,
@@ -21,12 +23,21 @@ pub struct BackupCoverEntry {
     pub bytes: Vec<u8>,
 }
 
+/// One `listens/<year>.jsonl` ZIP entry; `name` is the file name (`2026.jsonl`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BackupListenEntry {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct BackupBundleDto {
     pub collections_json: Option<String>,
     pub stats_json: Option<String>,
     pub settings_json: Option<String>,
     pub playlist_covers: Vec<BackupCoverEntry>,
+    /// The listening history; empty in single-playlist exports and older backups.
+    pub listen_files: Vec<BackupListenEntry>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -42,6 +53,10 @@ pub struct BackupImportReportDto {
     pub tracks_remapped: u32,
     pub tracks_unmatched: u32,
     pub covers_restored: u32,
+    /// Listens in the backup's history (0 when it had none).
+    pub listens_in_backup: u32,
+    /// Listens added to this device's history (after dedupe; all of them in Replace mode).
+    pub listens_added: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -53,6 +68,8 @@ pub struct BackupPreviewDto {
     pub playlist_count: u32,
     pub smart_playlist_count: u32,
     pub cover_count: u32,
+    /// Listens in the backup's history (0 when it has none).
+    pub listen_count: u32,
     pub is_single_playlist_export: bool,
     pub single_playlist_name: Option<String>,
 }
@@ -90,7 +107,16 @@ fn bundle_to_dto(bundle: BackupBundle) -> BackupBundleDto {
                 bytes: c.bytes,
             })
             .collect(),
+        listen_files: bundle
+            .listen_files
+            .into_iter()
+            .map(|f| BackupListenEntry { name: f.name, bytes: f.bytes })
+            .collect(),
     }
+}
+
+fn dto_listen_files(files: Vec<BackupListenEntry>) -> Vec<BackupListenFile> {
+    files.into_iter().map(|f| BackupListenFile { name: f.name, bytes: f.bytes }).collect()
 }
 
 fn build_exported_m3u<'a>(name: &str, tracks: impl IntoIterator<Item = &'a Track>) -> ExportedM3uDto {
@@ -116,7 +142,10 @@ impl AzuroseEngine {
             AppSettings::load()
         };
         let stats = PlayStats::load_locked();
-        let bundle = export_backup_bundle(&collections, &stats, &settings).map_err(map_backup_err)?;
+        let mut bundle = export_backup_bundle(&collections, &stats, &settings).map_err(map_backup_err)?;
+        // A listen that just finished is still on its way to disk: include it.
+        self.history.flush(std::time::Duration::from_secs(5));
+        bundle.listen_files = listen_files_for_backup(&self.history.snapshot()).map_err(map_backup_err)?;
         Ok(bundle_to_dto(bundle))
     }
 
@@ -256,9 +285,13 @@ impl AzuroseEngine {
         if bundle.collections_json.is_none()
             && bundle.stats_json.is_none()
             && bundle.settings_json.is_none()
+            && bundle.listen_files.is_empty()
         {
             return Err(map_backup_err(BackupError::EmptyBackup));
         }
+        let listen_count = parse_listen_files(&dto_listen_files(bundle.listen_files))
+            .map_err(map_backup_err)?
+            .map_or(0, |l| l.len() as u32);
         for (what, raw) in [
             ("native-collections.json", &bundle.collections_json),
             ("native-stats.json", &bundle.stats_json),
@@ -337,6 +370,7 @@ impl AzuroseEngine {
             playlist_count,
             smart_playlist_count,
             cover_count: bundle.playlist_covers.len() as u32,
+            listen_count,
             is_single_playlist_export,
             single_playlist_name,
         })
@@ -364,6 +398,7 @@ impl AzuroseEngine {
                     bytes: c.bytes,
                 })
                 .collect(),
+            listen_files: dto_listen_files(bundle.listen_files),
         };
         let options = BackupImportOptions {
             replace,
@@ -405,6 +440,21 @@ impl AzuroseEngine {
             let mut settings = AppSettings::load();
             prepared.apply_settings(&mut settings).map_err(map_backup_err)?
         };
+        // "Track listening history" may have come with the backup.
+        self.history.reload_enabled();
+
+        let mut listens_in_backup = 0u32;
+        let mut listens_added = 0u32;
+        if let Some(listens) = prepared.take_listens() {
+            listens_in_backup = listens.len() as u32;
+            let io = |e: std::io::Error| EngineError::Library(format!("could not restore the listening history: {e}"));
+            listens_added = if prepared.is_replace() {
+                self.history.replace(listens).map_err(io)?.added as u32
+            } else {
+                let epoch = self.history.epoch();
+                self.history.merge(listens, epoch).map_err(io)?.map_or(0, |r| r.added as u32)
+            };
+        }
 
         Ok(BackupImportReportDto {
             collections_imported,
@@ -418,6 +468,8 @@ impl AzuroseEngine {
             tracks_remapped: prepared.tracks_remapped as u32,
             tracks_unmatched: prepared.tracks_unmatched as u32,
             covers_restored: covers_restored as u32,
+            listens_in_backup,
+            listens_added,
         })
     }
 }
@@ -498,6 +550,60 @@ mod tests {
     use crate::dto::ScanRequest;
 
     #[test]
+    fn listening_history_travels_in_the_backup_with_remapped_ids() {
+        let env = TestEnv::new("ffi-backup-listens");
+        write_flac(&env.music.join("Artist/Album/01.flac"), &Fixture::new("Song One", "Artist", "Album", 1));
+        let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
+        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        engine.scan_sources(req, None, None).unwrap();
+        let local_id = engine.get_album_detail("Album".into()).unwrap().unwrap().tracks[0].id.clone();
+
+        // A desktop backup: settings name the desktop music root, the history uses desktop paths.
+        let desktop = |ts: i64| {
+            format!(
+                r#"{{"Ts":{ts},"Ms":200000,"Title":"Song One","Artist":"Artist","Album":"Album","Id":"/home/okarin/Music/Artist/Album/01.flac","Src":"local"}}"#
+            )
+        };
+        let year_2025 = format!("{}\n{}\n{{\"torn\n", desktop(1_740_000_000_000), desktop(1_740_000_600_000));
+        let bundle = BackupBundleDto {
+            settings_json: Some(r#"{"LibraryFolders":["/home/okarin/Music"],"RecapSeenYear":2025}"#.into()),
+            listen_files: vec![BackupListenEntry { name: "2025.jsonl".into(), bytes: year_2025.into_bytes() }],
+            ..Default::default()
+        };
+        assert_eq!(engine.inspect_backup_bundle(bundle.clone()).unwrap().listen_count, 2);
+        let r = engine.import_backup(bundle.clone(), false, None).unwrap();
+        assert_eq!((r.listens_in_backup, r.listens_added), (2, 2));
+        let s = engine.listens_recap(crate::RecapPeriodDto::Lifetime).unwrap();
+        assert!(s.recent.iter().all(|l| l.id.as_deref() == Some(local_id.as_str())), "ids remapped to this device");
+        assert_eq!(AppSettings::load().recap_seen_year, 2025);
+
+        // Merging the same backup again adds nothing.
+        let r = engine.import_backup(bundle, false, None).unwrap();
+        assert_eq!(r.listens_added, 0);
+
+        // Export carries it as listens/<year>.jsonl in the on-disk format.
+        let out = engine.export_backup().unwrap();
+        assert_eq!(out.listen_files.len(), 1);
+        assert_eq!(out.listen_files[0].name, "2025.jsonl");
+        assert_eq!(String::from_utf8_lossy(&out.listen_files[0].bytes).lines().count(), 2);
+
+        // Replace swaps the history; a bad entry name is refused before anything changes.
+        let one = BackupBundleDto {
+            listen_files: vec![BackupListenEntry { name: "2024.jsonl".into(), bytes: desktop(1_710_000_000_000).into_bytes() }],
+            ..Default::default()
+        };
+        let r = engine.import_backup(one, true, None).unwrap();
+        assert_eq!(r.listens_added, 1);
+        assert_eq!(engine.listens_info().count, 1);
+        let evil = BackupBundleDto {
+            listen_files: vec![BackupListenEntry { name: "../x.jsonl".into(), bytes: Vec::new() }],
+            ..Default::default()
+        };
+        assert!(engine.import_backup(evil, true, None).is_err());
+        assert_eq!(engine.listens_info().count, 1);
+    }
+
+    #[test]
     fn ffi_export_and_import_roundtrip_and_desktop_migration() {
         let env = TestEnv::new("ffi-backup");
         write_flac(
@@ -544,6 +650,7 @@ mod tests {
                     .into(),
             ),
             playlist_covers: vec![],
+            listen_files: Vec::new(),
         };
 
         let report = engine.import_backup(desktop_bundle, false, None).unwrap();

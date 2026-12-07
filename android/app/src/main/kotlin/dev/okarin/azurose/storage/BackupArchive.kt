@@ -13,11 +13,12 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import uniffi.azurose_ffi.BackupBundleDto
 import uniffi.azurose_ffi.BackupCoverEntry
+import uniffi.azurose_ffi.BackupListenEntry
 
 /**
  * Pure JVM ZIP serializer/deserializer for Azurose backups (`native-collections.json`,
- * `native-stats.json`, `native-settings.json`, and `covers/native_pl_*` or `covers/c_<24-hex>.*`
- * playlist covers).
+ * `native-stats.json`, `native-settings.json`, `covers/native_pl_*` or `covers/c_<24-hex>.*`
+ * playlist covers, and the listening history as `listens/<year>.jsonl`).
  */
 object BackupArchive {
     const val MAX_JSON_BYTES = 16 * 1024 * 1024
@@ -37,6 +38,16 @@ object BackupArchive {
     const val MAX_IGNORED_RATIO = 100L
     private const val MAX_SPOOL_BYTES = 128L * 1024 * 1024
 
+    /**
+     * The listening history has its own budget (a long history dwarfs the JSON files); same limits
+     * as `azurose-core::backup` so an archive this reads is never refused by the import.
+     */
+    const val MAX_LISTEN_FILE_BYTES = 32 * 1024 * 1024
+    const val MAX_LISTENS_TOTAL_BYTES = 128L * 1024 * 1024
+    const val MAX_LISTEN_FILES = 200
+    private const val DIR_LISTENS = "listens"
+    private val LISTEN_FILE_NAME = Regex("^[0-9]{1,6}\\.jsonl$")
+
     private const val FILE_COLLECTIONS = "native-collections.json"
     private const val FILE_STATS = "native-stats.json"
     private const val FILE_SETTINGS = "native-settings.json"
@@ -49,6 +60,15 @@ object BackupArchive {
             bundle.collectionsJson?.let { writeTextEntry(zos, FILE_COLLECTIONS, it) }
             bundle.statsJson?.let { writeTextEntry(zos, FILE_STATS, it) }
             bundle.settingsJson?.let { writeTextEntry(zos, FILE_SETTINGS, it) }
+            val seenListens = HashSet<String>()
+            for (file in bundle.listenFiles) {
+                require(LISTEN_FILE_NAME.matches(file.name)) { "Invalid listening-history file name: ${file.name}" }
+                if (seenListens.add(file.name)) {
+                    zos.putNextEntry(ZipEntry("$DIR_LISTENS/${file.name}"))
+                    zos.write(file.bytes)
+                    zos.closeEntry()
+                }
+            }
             val seenCovers = HashSet<String>()
             for (cover in bundle.playlistCovers) {
                 require(isSafeCoverFilename(cover.name)) { "Invalid playlist cover filename: ${cover.name}" }
@@ -104,6 +124,9 @@ object BackupArchive {
         var settingsDepth = Int.MAX_VALUE
 
         val covers = ArrayList<BackupCoverEntry>()
+        // File name -> (depth, bytes): like the JSON files, the shallowest copy wins.
+        val listens = LinkedHashMap<String, Pair<Int, ByteArray>>()
+        var listenBytes = 0L
         val seenLegacyCovers = HashSet<String>()
         val seenContentCovers = HashSet<String>()
         var referencedContentCovers: Set<String> = emptySet()
@@ -231,6 +254,24 @@ object BackupArchive {
                                 spooled[lower] = SpooledEntry(role.name, offset, bytes.size)
                             }
                         }
+                        is EntryRole.Listens -> {
+                            val known = listens[role.name]
+                            if (known != null && known.first <= role.depth) {
+                                drain(zis, counting1, entry.name)
+                            } else {
+                                if (known == null) {
+                                    require(listens.size < MAX_LISTEN_FILES) {
+                                        "Backup archive has too many listening-history files (max $MAX_LISTEN_FILES)"
+                                    }
+                                } else {
+                                    listenBytes -= known.second.size
+                                }
+                                val remaining = (MAX_LISTENS_TOTAL_BYTES - listenBytes).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                                val bytes = readBounded(zis, minOf(MAX_LISTEN_FILE_BYTES, remaining), entry.name)
+                                listenBytes += bytes.size
+                                listens[role.name] = role.depth to bytes
+                            }
+                        }
                         EntryRole.Ignore -> drain(zis, counting1, entry.name)
                     }
                     zis.closeEntry()
@@ -239,7 +280,7 @@ object BackupArchive {
             spoolStream?.close()
             spoolStream = null
 
-            require(collectionsJson != null || statsJson != null || settingsJson != null) {
+            require(collectionsJson != null || statsJson != null || settingsJson != null || listens.isNotEmpty()) {
                 "Backup archive contains no Azurose data files"
             }
 
@@ -308,6 +349,7 @@ object BackupArchive {
             statsJson = statsJson,
             settingsJson = settingsJson,
             playlistCovers = covers,
+            listenFiles = listens.map { (name, entry) -> BackupListenEntry(name, entry.second) },
         )
     }
 
@@ -337,6 +379,7 @@ object BackupArchive {
         data class Json(val file: String, val depth: Int) : EntryRole
         data class LegacyCover(val name: String) : EntryRole
         data class ContentCover(val name: String) : EntryRole
+        data class Listens(val name: String, val depth: Int) : EntryRole
         data object Ignore : EntryRole
     }
 
@@ -351,6 +394,15 @@ object BackupArchive {
             if (name == FILE_COLLECTIONS || name == FILE_STATS || name == FILE_SETTINGS) {
                 return EntryRole.Json(name, depth)
             }
+        }
+
+        val listenName = when {
+            segs.size == 2 && segs[0] == DIR_LISTENS -> segs[1] to 2
+            segs.size == 3 && segs[1] == DIR_LISTENS -> segs[2] to 3
+            else -> null
+        }
+        if (listenName != null && LISTEN_FILE_NAME.matches(listenName.first)) {
+            return EntryRole.Listens(listenName.first, listenName.second)
         }
 
         val coverName = when {

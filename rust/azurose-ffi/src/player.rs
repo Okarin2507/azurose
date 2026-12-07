@@ -7,8 +7,9 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
+use azurose_core::listens::{Listen, ListenHistory, ListenSource};
 use azurose_core::{
-    PlayerAdvance, PlayStats, PlayTracker, PlaybackQueue, RepeatMode, SessionStore, Track,
+    PlayerAdvance, PlayStats, PlayTracker, PlaybackQueue, RepeatMode, SessionStore, Track, now_ms,
 };
 
 use crate::dto::TrackInfo;
@@ -84,6 +85,13 @@ struct Inner {
     saved_queue_seq: u64,
     /// The track the play tracker is timing.
     tracker_track: Option<String>,
+    /// Metadata snapshot of that track for its listen-history record (the file may move or be
+    /// retagged before the listen finishes).
+    listen_track: Option<Track>,
+    /// Wall-clock start of that listen (ms), fixed at the first playing poll: a restored session
+    /// may sit paused for hours before it is heard.
+    listen_start: Option<i64>,
+    history: Arc<ListenHistory>,
     crossfade_seconds: i32,
     /// Bit-perfect USB output: one stream only, never a crossfade.
     direct_output: bool,
@@ -102,6 +110,7 @@ impl PlayerEngine {
     /// `library` must be the app's single `AzuroseEngine`: they share the library cache.
     #[uniffi::constructor]
     pub fn new(library: Arc<AzuroseEngine>) -> Arc<Self> {
+        let history = Arc::clone(&library.history);
         Arc::new(Self {
             library,
             inner: Mutex::new(Inner {
@@ -113,6 +122,9 @@ impl PlayerEngine {
                 queue_seq: 0,
                 saved_queue_seq: 0,
                 tracker_track: None,
+                listen_track: None,
+                listen_start: None,
+                history,
                 crossfade_seconds: 0,
                 direct_output: false,
             }),
@@ -338,9 +350,16 @@ impl PlayerEngine {
     /// A track began playing (also a repeat-one loop): restart the listening timer.
     pub fn note_track_started(&self) -> Result<(), EngineError> {
         self.with_queue(|inner| {
-            let id = inner.queue.current().map(|t| t.id.clone());
-            inner.tracker.reset(id.clone());
-            inner.tracker_track = id;
+            inner.restart_tracker();
+            Ok(())
+        })
+    }
+
+    /// Records the current track's listen now if its play was counted (the service is shutting
+    /// down). The tracker keeps timing, but this play is not recorded a second time.
+    pub fn finish_listen(&self) -> Result<(), EngineError> {
+        self.with_queue(|inner| {
+            inner.finish_listen();
             Ok(())
         })
     }
@@ -351,7 +370,13 @@ impl PlayerEngine {
         // Decide under the lock, record after releasing it: `PlayStats::update` reads, rewrites and
         // backs up native-stats.json (and waits for any import holding its lock), and every other
         // player call would queue up behind that.
-        let counted = self.with_queue(|inner| Ok(inner.tracker.on_time_pos(position_s, duration_s, is_playing)))?;
+        let counted = self.with_queue(|inner| {
+            if is_playing && inner.listen_start.is_none() && inner.listen_track.is_some() {
+                let pos_ms = if position_s.is_finite() { (position_s.max(0.0) * 1000.0) as i64 } else { 0 };
+                inner.listen_start = Some(now_ms() - pos_ms);
+            }
+            Ok(inner.tracker.on_time_pos(position_s, duration_s, is_playing))
+        })?;
         let Some(id) = counted else {
             return Ok(false);
         };
@@ -367,6 +392,13 @@ impl PlayerEngine {
         // One save at a time, so an older snapshot can never be written after a newer one.
         let _order = self.save_lock.lock().unwrap_or_else(|p| p.into_inner());
         let (state, queue, seq) = self.with_queue(|inner| {
+            // A play that already counted but is still running: checkpoint it, so the listen
+            // survives the process being killed before the track changes.
+            if let Some((id, heard)) = inner.tracker.peek_finished()
+                && let Some(listen) = inner.build_listen(&id, heard)
+            {
+                inner.history.set_pending(Some(listen));
+            }
             let dirty = inner.queue_seq != inner.saved_queue_seq;
             // Collecting the id lists walks (and clones) the whole queue: only do it when it changed.
             if dirty {
@@ -486,11 +518,46 @@ impl Inner {
         if queue_edited {
             self.queue_seq += 1;
         }
-        let id = self.queue.current().map(|t| t.id.clone());
-        if restart || id != self.tracker_track {
-            self.tracker.reset(id.clone());
-            self.tracker_track = id;
+        let id = self.queue.current().map(|t| t.id.as_str());
+        if restart || id != self.tracker_track.as_deref() {
+            self.restart_tracker();
         }
+    }
+
+    /// Finishes the listen being timed, then starts timing the current track from zero.
+    fn restart_tracker(&mut self) {
+        self.finish_listen();
+        let current = self.queue.current().cloned();
+        let id = current.as_ref().map(|t| t.id.clone());
+        self.tracker.reset(id.clone());
+        self.tracker_track = id;
+        self.listen_track = current;
+        self.listen_start = None;
+    }
+
+    /// Hands the timed play to the history writer if it counted (once per play). Never blocks.
+    fn finish_listen(&mut self) {
+        if let Some((id, heard)) = self.tracker.take_finished()
+            && let Some(listen) = self.build_listen(&id, heard)
+        {
+            self.history.record(listen);
+        }
+    }
+
+    fn build_listen(&self, id: &str, heard_s: f64) -> Option<Listen> {
+        let track = self.listen_track.as_ref().filter(|t| t.id == id)?;
+        let ms = if heard_s.is_finite() { (heard_s.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32 } else { 0 };
+        let dur = if track.duration.is_finite() { (track.duration.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32 } else { 0 };
+        Some(Listen {
+            ts: self.listen_start.unwrap_or_else(|| now_ms() - i64::from(ms)),
+            ms,
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            dur,
+            id: Some(id.to_owned()),
+            src: ListenSource::Local,
+        })
     }
 
     fn snapshot(&mut self) -> PlayerState {

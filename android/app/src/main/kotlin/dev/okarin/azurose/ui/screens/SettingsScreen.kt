@@ -57,6 +57,7 @@ import dev.okarin.azurose.ui.components.IconTap
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.AppColors
+import dev.okarin.azurose.ui.nav.Tab
 import dev.okarin.azurose.ui.theme.AppRadii
 import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.ColorSchemes
@@ -177,6 +178,32 @@ fun SettingsScreen() {
                         { env.library.setAccentFromCover(it) },
                         caption = "Tint the UI from the playing cover.",
                     )
+                }
+            }
+
+            SettingsPanel("Listening history") {
+                val s = settings
+                if (s != null) {
+                    ToggleRow(
+                        "Track listening history",
+                        s.listeningStats,
+                        { env.library.setListeningStats(it) },
+                        caption = "Record what you play for Stats and recaps. Stored only on this device.",
+                    )
+                    if (s.listeningStats) {
+                        ToggleRow(
+                            "Show recaps",
+                            s.recapPopups,
+                            { env.library.setRecapPopups(it) },
+                            caption = "Offer a recap when a month or year ends.",
+                        )
+                        AppButton(
+                            "Open Stats",
+                            onClick = { env.nav.selectTab(Tab.Stats) },
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = AppIcons.BarChart,
+                        )
+                    }
                 }
             }
 

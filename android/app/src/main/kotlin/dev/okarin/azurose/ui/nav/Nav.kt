@@ -8,11 +8,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The four bottom-navigation tabs. */
+/** The bottom-navigation tabs ([Stats] is shown only while listening history is on). */
 enum class Tab(val label: String) {
     Library("Library"),
     Playlists("Playlists"),
     Search("Search"),
+    Stats("Stats"),
     Settings("Settings"),
 }
 

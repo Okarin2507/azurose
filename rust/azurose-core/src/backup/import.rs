@@ -15,10 +15,13 @@ use super::merge::{
 use super::path_mapper::{MapOutcome, TrackPathMapper};
 use super::remap::append_backup_source_roots;
 use super::{
-    BackupBundle, BackupCoverFile, BackupError, BackupImportOptions,
+    BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupListenFile,
     MAX_BACKUP_COVER_BYTES, MAX_BACKUP_COVER_COUNT, MAX_BACKUP_COVERS_TOTAL_BYTES,
-    MAX_BACKUP_JSON_BYTES, PLAYLIST_COVER_PREFIX,
+    MAX_BACKUP_JSON_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES, MAX_BACKUP_LISTEN_FILES,
+    MAX_BACKUP_LISTENS_TOTAL_BYTES, PLAYLIST_COVER_PREFIX,
 };
+use crate::listens::Listen;
+use crate::listens::store::parse_year_lines;
 use crate::collections::{CollectionsData, CollectionsStore, PlaylistData, SmartPlaylistData};
 use crate::covers::{ImageLimits, PlaylistCovers, delete_unreferenced_covers};
 use crate::library::LibraryStore;
@@ -46,6 +49,8 @@ pub struct PreparedImport {
     stats: Option<HashMap<String, PlayStat>>,
     settings: Option<AppSettings>,
     covers: Vec<BackupCoverFile>,
+    /// `Some` when the backup carries a listening history (track ids already remapped).
+    listens: Option<Vec<Listen>>,
     source_roots: Vec<String>,
     replace: bool,
     pub tracks_exact: usize,
@@ -63,9 +68,11 @@ pub fn validate_and_prepare_import(
     if bundle.collections_json.is_none()
         && bundle.stats_json.is_none()
         && bundle.settings_json.is_none()
+        && bundle.listen_files.is_empty()
     {
         return Err(BackupError::EmptyBackup);
     }
+    let parsed_listens = parse_listen_files(&bundle.listen_files)?;
 
     for (what, raw) in [
         ("native-collections.json", &bundle.collections_json),
@@ -236,6 +243,15 @@ pub fn validate_and_prepare_import(
         mapped_tracks
     });
 
+    let listens = parsed_listens.map(|mut listens| {
+        for l in &mut listens {
+            if let Some(id) = l.id.take() {
+                l.id = Some(resolve_track(&id));
+            }
+        }
+        listens
+    });
+
     let (mut tracks_exact, mut tracks_remapped, mut tracks_unmatched) = (0, 0, 0);
     for outcome in track_outcomes.values() {
         match outcome {
@@ -250,6 +266,7 @@ pub fn validate_and_prepare_import(
         stats,
         settings: parsed_settings,
         covers,
+        listens,
         source_roots,
         replace: options.replace,
         tracks_exact,
@@ -258,9 +275,53 @@ pub fn validate_and_prepare_import(
     })
 }
 
+/// Validates the `listens/<year>.jsonl` entries (names, counts, sizes) and parses their lines.
+/// `None` when the backup has no history; torn or foreign lines are skipped.
+pub fn parse_listen_files(files: &[BackupListenFile]) -> Result<Option<Vec<Listen>>, BackupError> {
+    if files.is_empty() {
+        return Ok(None);
+    }
+    if files.len() > MAX_BACKUP_LISTEN_FILES {
+        return Err(BackupError::TooLarge {
+            what: "The listening history",
+            limit: format!("{MAX_BACKUP_LISTEN_FILES} files"),
+        });
+    }
+    let mut total = 0usize;
+    let mut listens = Vec::new();
+    for f in files {
+        if !BackupListenFile::is_valid_name(&f.name) {
+            return Err(BackupError::InvalidJson {
+                file: "listens/",
+                message: format!("unexpected history file name '{}'", f.name),
+            });
+        }
+        if f.bytes.len() > MAX_BACKUP_LISTEN_FILE_BYTES {
+            return Err(BackupError::TooLarge { what: "A listening-history file", limit: "32 MiB".to_owned() });
+        }
+        total = total.saturating_add(f.bytes.len());
+        if total > MAX_BACKUP_LISTENS_TOTAL_BYTES {
+            return Err(BackupError::TooLarge { what: "The listening history", limit: "128 MiB".to_owned() });
+        }
+        let (parsed, _foreign, _torn) = parse_year_lines(&String::from_utf8_lossy(&f.bytes));
+        listens.extend(parsed);
+    }
+    Ok(Some(listens))
+}
+
 impl PreparedImport {
     pub fn has_stats(&self) -> bool {
         self.stats.is_some()
+    }
+
+    /// Whether the backup replaces local data (rather than merging into it).
+    pub fn is_replace(&self) -> bool {
+        self.replace
+    }
+
+    /// The backup's listening history (ids remapped), once; `None` when it had none.
+    pub fn take_listens(&mut self) -> Option<Vec<Listen>> {
+        self.listens.take()
     }
 
     /// Writes validated playlist covers into `CoverPaths::cover_dir()` without holding any store locks.
@@ -444,5 +505,6 @@ pub fn import_backup_bundle(
         tracks_remapped: prepared.tracks_remapped,
         tracks_unmatched: prepared.tracks_unmatched,
         covers_restored,
+        listens_in_backup: prepared.listens.as_ref().map_or(0, Vec::len),
     })
 }

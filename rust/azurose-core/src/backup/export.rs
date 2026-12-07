@@ -3,9 +3,11 @@ use std::fs;
 
 use super::cover_names::{extract_cover_basename, validate_cover_filename};
 use super::{
-    BackupBundle, BackupCoverFile, BackupError, MAX_BACKUP_COVER_BYTES, MAX_BACKUP_COVER_COUNT,
-    MAX_BACKUP_COVERS_TOTAL_BYTES,
+    BackupBundle, BackupCoverFile, BackupError, BackupListenFile, MAX_BACKUP_COVER_BYTES,
+    MAX_BACKUP_COVER_COUNT, MAX_BACKUP_COVERS_TOTAL_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES,
+    MAX_BACKUP_LISTEN_FILES, MAX_BACKUP_LISTENS_TOTAL_BYTES,
 };
+use crate::listens::ListenStore;
 use crate::collections::{CollectionsData, PlaylistData};
 use crate::covers::PlaylistCovers;
 use crate::paths::CoverPaths;
@@ -41,7 +43,33 @@ pub fn export_backup_bundle(
         stats_json: Some(stats_json),
         settings_json: Some(settings_json),
         playlist_covers,
+        listen_files: Vec::new(),
     })
+}
+
+/// The history as backup entries (`listens/<year>.jsonl`), in the on-disk format. Fails rather
+/// than writing a backup that its own import would refuse.
+pub fn listen_files_for_backup(store: &ListenStore) -> Result<Vec<BackupListenFile>, BackupError> {
+    let years = store.year_files()?;
+    if years.len() > MAX_BACKUP_LISTEN_FILES {
+        return Err(BackupError::TooLarge {
+            what: "The listening history",
+            limit: format!("{MAX_BACKUP_LISTEN_FILES} files"),
+        });
+    }
+    let mut total = 0usize;
+    let mut out = Vec::with_capacity(years.len());
+    for (year, bytes) in years {
+        if bytes.len() > MAX_BACKUP_LISTEN_FILE_BYTES {
+            return Err(BackupError::TooLarge { what: "A listening-history year", limit: "32 MiB".to_owned() });
+        }
+        total = total.saturating_add(bytes.len());
+        if total > MAX_BACKUP_LISTENS_TOTAL_BYTES {
+            return Err(BackupError::TooLarge { what: "The listening history", limit: "128 MiB".to_owned() });
+        }
+        out.push(BackupListenFile { name: format!("{year}.jsonl"), bytes });
+    }
+    Ok(out)
 }
 
 /// Exports a single custom playlist and its referenced cover(s) in desktop-compatible backup format
@@ -66,6 +94,7 @@ pub fn export_playlist_backup_bundle(playlist: &PlaylistData) -> Result<BackupBu
         stats_json: None,
         settings_json: None,
         playlist_covers,
+        listen_files: Vec::new(),
     })
 }
 

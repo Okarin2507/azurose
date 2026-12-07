@@ -8,6 +8,7 @@ pub mod error_log;
 pub mod fsutil;
 pub mod library;
 pub mod library_view;
+pub mod listens;
 pub mod lyrics;
 pub mod m3u;
 pub mod models;
@@ -31,6 +32,7 @@ mod scan_tests;
 
 pub use backup::{
     BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupImportReport,
+    BackupListenFile, listen_files_for_backup,
     MapOutcome, TrackPathMapper, export_backup_bundle, export_playlist_backup_bundle,
     extract_cover_basename, normalize_path_segments, remap_stored_collections, remap_stored_stats,
     saved_backup_source_roots, validate_and_prepare_import,

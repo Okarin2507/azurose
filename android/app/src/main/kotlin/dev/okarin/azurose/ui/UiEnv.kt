@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.okarin.azurose.CollectionsViewModel
 import dev.okarin.azurose.LibraryViewModel
+import dev.okarin.azurose.StatsViewModel
 import dev.okarin.azurose.media.PlaybackClient
 import dev.okarin.azurose.ui.nav.NavState
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,8 @@ class UiEnv(
     val player: uniffi.azurose_ffi.PlayerEngine,
     val library: LibraryViewModel,
     val collections: CollectionsViewModel,
+    /** Listening history, the Stats tab and the recaps. */
+    val stats: StatsViewModel,
     val nav: NavState,
     /** Asks for the audio permission if missing, then scans. */
     val scan: () -> Unit,

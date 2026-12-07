@@ -18,6 +18,7 @@ import dev.okarin.azurose.ui.theme.resolveTheme
 class MainActivity : ComponentActivity() {
     private val library: LibraryViewModel by viewModels()
     private val collections: CollectionsViewModel by viewModels()
+    private val stats: StatsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
                 engine = engine,
                 library = library,
                 collections = collections,
+                stats = stats,
                 onFolderPicked = { uri ->
                     try {
                         // Without a persisted grant the folder is unreadable after the process dies.

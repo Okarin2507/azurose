@@ -681,11 +681,48 @@ fn score_title(
     (0, false)
 }
 
-/// Matches remote tracks against the user's local library tracks.
+/// Matches remote tracks against the user's local library tracks; each local track is used at
+/// most once (playlist import).
 pub fn match_remote_tracks(
     remote_tracks: &[RemoteTrack],
     local_tracks: &[LocalTrackRef],
 ) -> RemoteMatchReport {
+    let results = match_core(remote_tracks, local_tracks, true);
+    let mut matched = Vec::new();
+    let mut unmatched = Vec::new();
+    for (remote, hit) in remote_tracks.iter().zip(results) {
+        match hit {
+            Some(local) => matched.push(MatchedRemoteTrack {
+                remote_title: remote.title.clone(),
+                remote_artist: remote.artist.clone(),
+                local_track_id: local.id.clone(),
+                local_title: local.title.clone(),
+                local_artist: local.artist.clone(),
+            }),
+            None => unmatched.push(remote.clone()),
+        }
+    }
+    RemoteMatchReport { matched, unmatched }
+}
+
+/// Many-to-one variant of [`match_remote_tracks`] (same scoring, no exclusivity): returns the
+/// matched local track id for every remote track, in input order. Used by listening-history
+/// imports where many listens map to the same library track.
+pub fn match_remote_tracks_many(
+    remote_tracks: &[RemoteTrack],
+    local_tracks: &[LocalTrackRef],
+) -> Vec<Option<String>> {
+    match_core(remote_tracks, local_tracks, false)
+        .into_iter()
+        .map(|hit| hit.map(|l| l.id.clone()))
+        .collect()
+}
+
+fn match_core<'a>(
+    remote_tracks: &[RemoteTrack],
+    local_tracks: &'a [LocalTrackRef],
+    exclusive: bool,
+) -> Vec<Option<&'a LocalTrackRef>> {
     let prepared: Vec<PreparedLocal<'_>> = local_tracks
         .iter()
         .map(|track| {
@@ -721,8 +758,7 @@ pub fn match_remote_tracks(
         }
     }
 
-    let mut matched = Vec::new();
-    let mut unmatched = Vec::new();
+    let mut results: Vec<Option<&'a LocalTrackRef>> = Vec::with_capacity(remote_tracks.len());
     let mut used_ids: HashSet<String> = HashSet::new();
 
     for remote in remote_tracks {
@@ -754,7 +790,7 @@ pub fn match_remote_tracks(
         let has_remote_artist = !r_artist_parts.is_empty();
 
         let evaluate = |cand: &PreparedLocal<'_>| -> Option<i32> {
-            if used_ids.contains(&cand.track.id) {
+            if exclusive && used_ids.contains(&cand.track.id) {
                 return None;
             }
             let (mut t_score, mut is_containment) =
@@ -805,7 +841,7 @@ pub fn match_remote_tracks(
             (total >= 70).then_some(total)
         };
 
-        let mut best: Option<(i32, &LocalTrackRef)> = None;
+        let mut best: Option<(i32, &'a LocalTrackRef)> = None;
         // Fast O(1) lookup on exact cleaned title first.
         for key in std::iter::once(r_title_clean.as_str())
             .chain(dash.as_ref().map(|(_, _, dc, _)| dc.as_str()))
@@ -833,20 +869,16 @@ pub fn match_remote_tracks(
         }
 
         if let Some((_, local)) = best {
-            used_ids.insert(local.id.clone());
-            matched.push(MatchedRemoteTrack {
-                remote_title: remote.title.clone(),
-                remote_artist: remote.artist.clone(),
-                local_track_id: local.id.clone(),
-                local_title: local.title.clone(),
-                local_artist: local.artist.clone(),
-            });
+            if exclusive {
+                used_ids.insert(local.id.clone());
+            }
+            results.push(Some(local));
         } else {
-            unmatched.push(remote.clone());
+            results.push(None);
         }
     }
 
-    RemoteMatchReport { matched, unmatched }
+    results
 }
 
 #[cfg(test)]

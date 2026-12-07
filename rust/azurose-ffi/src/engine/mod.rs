@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use azurose_core::library::LibraryStore;
+use azurose_core::listens::{ListenHistory, ListenStore};
 use azurose_core::settings::{
     KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
     DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode,
@@ -147,6 +148,8 @@ pub struct AzuroseEngine {
     pub(crate) settings_lock: Mutex<()>,
     /// Serialises read-modify-write cycles of `native-collections.json`.
     pub(crate) collections_lock: Mutex<()>,
+    /// The listening history (`listens/`), shared with the `PlayerEngine` that records into it.
+    pub(crate) history: Arc<ListenHistory>,
 }
 
 #[uniffi::export]
@@ -168,6 +171,7 @@ impl AzuroseEngine {
             collections_cache: RwLock::new(None),
             settings_lock: Mutex::new(()),
             collections_lock: Mutex::new(()),
+            history: Arc::new(ListenHistory::new(ListenStore::dir(), || AppSettings::load().listening_stats)),
         })
     }
 
@@ -544,6 +548,8 @@ impl AzuroseEngine {
             lyrics_netease: s.lyrics_netease,
             lyrics_kugou: s.lyrics_kugou,
             lyrics_ovh: s.lyrics_ovh,
+            listening_stats: s.listening_stats,
+            recap_popups: s.recap_popups,
         }
     }
 
@@ -742,6 +748,8 @@ impl AzuroseEngine {
         s.lyrics_netease = settings.lyrics_netease;
         s.lyrics_kugou = settings.lyrics_kugou;
         s.lyrics_ovh = settings.lyrics_ovh;
+        s.listening_stats = settings.listening_stats;
+        s.recap_popups = settings.recap_popups;
         s.extra.insert(
             KEY_SAF_TREES.to_owned(),
             Value::Array(settings.saf_trees.into_iter().map(Value::String).collect()),
@@ -758,5 +766,7 @@ impl AzuroseEngine {
         );
         s.extra.insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(settings.usb_keep_alive));
         s.save();
+        // Recording follows the saved switch at once, not after the next restart.
+        self.history.set_enabled(settings.listening_stats);
     }
 }

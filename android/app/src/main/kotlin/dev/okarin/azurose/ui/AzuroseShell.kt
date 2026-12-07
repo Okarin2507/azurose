@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import dev.okarin.azurose.CollectionsViewModel
 import dev.okarin.azurose.LibraryViewModel
+import dev.okarin.azurose.StatsViewModel
 import dev.okarin.azurose.media.PlaybackHub
 import dev.okarin.azurose.ui.components.AppDivider
 import dev.okarin.azurose.ui.components.LocalIsPlaying
@@ -87,6 +88,8 @@ import dev.okarin.azurose.ui.screens.SearchScreen
 import dev.okarin.azurose.ui.screens.SettingsScreen
 import dev.okarin.azurose.ui.screens.SmartPlaylistEditorScreen
 import dev.okarin.azurose.ui.screens.TagEditorScreen
+import dev.okarin.azurose.ui.stats.RecapOverlay
+import dev.okarin.azurose.ui.stats.StatsScreen
 import dev.okarin.azurose.ui.theme.AppColors
 import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
@@ -108,12 +111,13 @@ fun AzuroseShell(
     engine: AzuroseEngine,
     library: LibraryViewModel,
     collections: CollectionsViewModel,
+    stats: StatsViewModel,
     onFolderPicked: (Uri) -> Unit,
 ) {
     val nav = rememberSaveable(saver = NavState.Saver) { NavState() }
     val actions = rememberScanActions(library, onFolderPicked)
-    val env = remember(engine, library, collections, nav, actions) {
-        UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.azurose.AzuroseApp).player, library, collections, nav, actions.scan, actions.addFolder)
+    val env = remember(engine, library, collections, stats, nav, actions) {
+        UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.azurose.AzuroseApp).player, library, collections, stats, nav, actions.scan, actions.addFolder)
     }
     val target by library.accent.collectAsStateWithLifecycle()
     val glow by animatedAccent(target.glow)
@@ -136,6 +140,15 @@ fun AzuroseShell(
     }
     LaunchedEffect(settings?.scanOnStartup) {
         if (settings?.scanOnStartup == true && LibraryViewModel.claimStartupScan()) actions.scan()
+    }
+    // The Stats tab exists only while listening history is recorded (default on, like desktop).
+    val statsTab = settings?.listeningStats ?: true
+    LaunchedEffect(statsTab) {
+        if (!statsTab && nav.tab == Tab.Stats) nav.selectTab(Tab.Library)
+    }
+    // A finished month / year is offered once when the app comes to the front.
+    LaunchedEffect(isResumed, settings?.recapPopups, statsTab) {
+        if (isResumed && statsTab && settings?.recapPopups == true) stats.checkRecapDue()
     }
     val context = LocalContext.current
     // Until settings are loaded, keep the color scheme from the last run so cold start does not flash.
@@ -189,7 +202,7 @@ fun AzuroseShell(
                     Column(Modifier.onSizeChanged { chromeHeightPx = it.height }) {
                         if (hasTrack) MiniBar(onExpand = { nav.playerOpen = true })
                         // The tag editor is a focused sub-flow: switching tabs mid-save would dispose it.
-                        if (nav.current !is Route.TagEditor) BottomNav(nav) else NavigationBarSpacer()
+                        if (nav.current !is Route.TagEditor) BottomNav(nav, statsTab) else NavigationBarSpacer()
                     }
                 }
                 AnimatedVisibility(
@@ -207,6 +220,7 @@ fun AzuroseShell(
                         NowPlayingScreen(onClose = { nav.playerOpen = false })
                     }
                 }
+                RecapOverlay()
             }
         }
     }
@@ -254,6 +268,7 @@ private fun Content(nav: NavState) {
                     Tab.Library -> LibraryScreen()
                     Tab.Playlists -> PlaylistsScreen()
                     Tab.Search -> SearchScreen()
+                    Tab.Stats -> StatsScreen()
                     Tab.Settings -> SettingsScreen()
                 }
             }
@@ -267,10 +282,10 @@ private data class ScreenKey(val route: Route?, val tab: Tab, val depth: Int) {
 }
 
 @Composable
-private fun BottomNav(nav: NavState) {
+private fun BottomNav(nav: NavState, statsTab: Boolean) {
     val activeIconTint = AppColors.OnActiveContainer
     val motion = LocalMotionEnabled.current
-    val tabs = Tab.entries
+    val tabs = remember(statsTab) { Tab.entries.filter { statsTab || it != Tab.Stats } }
     Column(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep).navigationBarsPadding()) {
         AppDivider()
         Row(
@@ -283,6 +298,7 @@ private fun BottomNav(nav: NavState) {
                     Tab.Library -> AppIcons.Album
                     Tab.Playlists -> AppIcons.QueueMusic
                     Tab.Search -> AppIcons.Search
+                    Tab.Stats -> AppIcons.BarChart
                     Tab.Settings -> AppIcons.Tune
                 }
                 val tint by animateColorAsState(

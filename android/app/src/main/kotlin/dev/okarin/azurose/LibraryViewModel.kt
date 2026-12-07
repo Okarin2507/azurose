@@ -273,6 +273,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setScanOnStartup(enabled: Boolean) =
         mutateSettings("Could not save the setting") { engine.setScanOnStartup(enabled) }
 
+    /** Turns listening-history recording (and the Stats tab) on or off; the history itself is kept. */
+    fun setListeningStats(enabled: Boolean) =
+        mutateSettings("Could not save the setting") { engine.setListeningStats(enabled) }
+
+    fun setRecapPopups(enabled: Boolean) =
+        mutateSettings("Could not save the setting") { engine.setRecapPopups(enabled) }
+
     fun setAutoReplayGain(enabled: Boolean) {
         val wasEnabled = _settings.value?.autoReplayGain == true
         viewModelScope.launch(Dispatchers.IO) {
@@ -592,6 +599,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         playback.syncLibrary()
         _backupUi.value = BackupUi.Done(
             "Imported · ${r.playlistCount} playlists · ${r.likedCount} liked · ${r.statsTrackCount} stats · " +
+                (if (r.listensInBackup > 0u) "${r.listensAdded} new listens · " else "") +
                 "${r.tracksRemapped} remapped, ${r.tracksExact} exact, ${r.tracksUnmatched} unmatched",
         )
     }

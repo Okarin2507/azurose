@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 urlencoding.workspace = true
+libc = "0.2"
 
 [features]
 # Audio/cover fixtures and a serialised app-dir sandbox for tests (also used by azurose-ffi).

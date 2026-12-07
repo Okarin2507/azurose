@@ -60,6 +60,8 @@ class AzuroseApp : Application() {
                 }?.forEach { if (it.lastModified() < cutoffMs) it.delete() }
                 java.io.File(dir, "tag-edit").listFiles()
                     ?.forEach { if (it.lastModified() < cutoffMs) it.deleteRecursively() }
+                // Listening-history import staging (copied SAF documents, unpacked export ZIPs).
+                java.io.File(dir, "listen-import").takeIf { it.lastModified() < cutoffMs }?.deleteRecursively()
             },
             "tag-cache-sweep",
         ).apply {

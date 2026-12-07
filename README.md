@@ -61,8 +61,19 @@ a userspace USB DAC driver that bypasses Android's mixer for true bit-perfect ou
 - **Smart playlists** from rules, with a live preview while you edit them.
 - **Import** `.m3u` / `.m3u8`, playlist `.zip`, or a public **Spotify / YouTube Music** link (matched
   against your library).
-- **Backup ZIP** with playlists, favorites, smart playlists, covers, play counts and settings —
-  *merge* or *replace* on import, compatible with Azurose for Linux.
+- **Backup ZIP** with playlists, favorites, smart playlists, covers, play counts, listening history
+  and settings — *merge* or *replace* on import, compatible with Azurose for Linux.
+
+### Listening history and stats
+
+- Every play that counts (half the track or 4 minutes) is kept as a listen, on the device only;
+  turn it off any time in **Settings**.
+- A **Stats** tab with listening time, top tracks, artists and albums, full history and charts by
+  day, hour and weekday, for the last 4 weeks, a month, 6 months, a year or all time.
+- A **monthly recap** card and a **yearly story** when a period ends.
+- **Import** your history from Spotify, Apple Music, Last.fm, ListenBrainz or YouTube Music (JSON,
+  CSV or the downloaded ZIP), matched against your library; **export** it as JSONL or CSV. The same
+  `listens/<year>.jsonl` format as Azurose for Linux.
 
 ### Lyrics and artwork
 

@@ -99,7 +99,7 @@ private fun BackupContent() {
     }
 
     SettingsPanel("Backup & sync") {
-        Caption("Export or import playlists, stats, and settings (.zip).")
+        Caption("Export or import playlists, stats, listening history and settings (.zip).")
         if (library?.trackCount == 0u) {
             Caption("Imported paths remap automatically after scanning.", color = AppColors.Warm)
         }
@@ -187,6 +187,7 @@ private fun BackupContent() {
             val sections = buildList {
                 if (p.hasCollections) add("${p.playlistCount} playlists · ${p.likedCount} liked · ${p.smartPlaylistCount} smart")
                 if (p.hasStats) add("Play stats")
+                if (p.listenCount > 0u) add("${p.listenCount} listens")
                 if (p.hasSettings) add("Settings")
                 if (p.coverCount > 0u) add("${p.coverCount} covers")
             }.joinToString(" · ")

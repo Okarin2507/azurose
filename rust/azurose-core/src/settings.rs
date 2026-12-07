@@ -90,6 +90,14 @@ pub struct AppSettings {
     pub lyrics_netease: bool,
     pub lyrics_kugou: bool,
     pub lyrics_ovh: bool,
+    /// Record a local listening history; also shows the Stats tab and the recaps.
+    pub listening_stats: bool,
+    /// Show the monthly card / yearly story automatically when one is due.
+    pub recap_popups: bool,
+    /// `"YYYY-MM"` of the last monthly recap shown (empty when none yet).
+    pub recap_seen_month: String,
+    /// Year of the last yearly recap shown (0 when none yet).
+    pub recap_seen_year: i32,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -132,6 +140,10 @@ impl Default for AppSettings {
             lyrics_netease: true,
             lyrics_kugou: true,
             lyrics_ovh: true,
+            listening_stats: true,
+            recap_popups: true,
+            recap_seen_month: String::new(),
+            recap_seen_year: 0,
             extra: Map::new(),
         }
     }
@@ -476,6 +488,31 @@ mod tests {
             assert_eq!((s.volume, s.eq_enabled, s.crossfade_seconds), (0.9, true, 0));
             assert_eq!(s.extra.get("MiniX"), Some(&Value::from("no")));
         }
+    }
+
+    #[test]
+    fn listening_history_settings_default_on_and_round_trip_with_linux_keys() {
+        let s = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
+        assert!(s.listening_stats && s.recap_popups);
+        assert!(s.recap_seen_month.is_empty());
+        assert_eq!(s.recap_seen_year, 0);
+
+        let s = AppSettings {
+            listening_stats: false,
+            recap_popups: false,
+            recap_seen_month: "2026-11".to_owned(),
+            recap_seen_year: 2025,
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["ListeningStats"], false);
+        assert_eq!(v["RecapPopups"], false);
+        assert_eq!(v["RecapSeenMonth"], "2026-11");
+        assert_eq!(v["RecapSeenYear"], 2025);
+        let back: AppSettings = serde_json::from_value(v).unwrap();
+        assert!(!back.listening_stats && !back.recap_popups);
+        assert_eq!((back.recap_seen_month.as_str(), back.recap_seen_year), ("2026-11", 2025));
+        assert!(!back.extra.contains_key("ListeningStats"), "typed, not an extra key");
     }
 
     #[test]

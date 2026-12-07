@@ -25,7 +25,8 @@ library, collections, the play queue, settings, DSP math, DSD decoding and the U
 ┌────────────────────────────── rust/ (Cargo workspace) ────────────────────────┐
 │  azurose-ffi   AzuroseEngine · PlayerEngine · UsbAudioDriver · pure helpers    │
 │  azurose-core  library, scanner, covers, collections, smart, backup, settings, │
-│                stats, lyrics, tags, PEQ, R128, DSD, playlist import, ui_scheme │
+│                stats, listens, lyrics, tags, PEQ, R128, DSD, playlist import,  │
+│                ui_scheme                                                       │
 │  azurose-usb   userspace UAC1/UAC2 driver over usbdevfs                        │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -51,6 +52,7 @@ library, collections, the play queue, settings, DSP math, DSD decoding and the U
 | `PlaybackCoordinator` | Main thread only. |
 | USB | `UsbDacController` has a serial executor for EP0 control transfers (volume, ReplayGain, rate); `azurose-usb` runs a real-time isochronous thread fed by a lock-free SPSC ring. |
 | Scans | Blocking Rust scan on a worker thread; progress via the `ScanProgressListener` callback. |
+| Listening history | One Rust worker thread (`azurose-listens`, `listens::ListenHistory`) owns every write to `listens/` in order: appends, imports, clears, backup merges. Readers take an `Arc` snapshot. The UI and the media service share the same `AzuroseEngine`, so there is one writer per process. |
 
 ---
 
@@ -62,9 +64,10 @@ snapshot (`dto.rs`).
 | Object / module | Covers |
 |---|---|
 | `AzuroseEngine` (`engine/`) | Library snapshot and details, search, scanning (`scan_sources`, `cancel_scan`), album deletion, cover dedup, collections, settings, stats. Opens SAF documents through the Kotlin `UriOpener` callback. |
-| `PlayerEngine` (`player.rs`) | The play queue (order, library-wide shuffle, hand-queued line, repeat), play counting, session save/restore. Returns `PlayerState` after every call. |
+| `PlayerEngine` (`player.rs`) | The play queue (order, library-wide shuffle, hand-queued line, repeat), play counting, listen recording, session save/restore. Returns `PlayerState` after every call. |
 | `collections_api.rs` | Playlists, favorites, smart playlists (live preview), cover palettes. Every write is a locked read-modify-write of `native-collections.json`, so the UI and the service never lose each other's edits. |
-| `backup_api.rs` | Backup ZIP export/import (merge / replace), single-playlist ZIP, M3U/M3U8. |
+| `backup_api.rs` | Backup ZIP export/import (merge / replace, incl. listening history), single-playlist ZIP, M3U/M3U8. |
+| `listens_api.rs` | Listening history: one `RecapSummaryDto` per period (overview, top lists, charts, recent listens), history info, import (Spotify, Apple Music, Last.fm, ListenBrainz, YouTube Music; matched to the library), JSONL/CSV export, clear (all or by source), recap due / seen. |
 | `appearance_api.rs` | Material 3 scheme for a cover accent, theme settings, artist-picture store. |
 | `artist_api.rs` | Multi-artist credit splitting and artist-page resolution. |
 | `artwork_api.rs` | Applying online covers, clearing stale cover caches, tiny blurred backdrops for Android < 12. |
@@ -83,11 +86,12 @@ not committed. The generated Kotlin loads the library through JNA.
 
 ## 4. UI layer (`android/app/src/main/kotlin/dev/okarin/azurose/ui`)
 
-- **Shell** (`AzuroseShell.kt`): bottom navigation with four tabs — Library, Playlists, Search,
-  Settings — plus a stack of routes per tab (`ui/nav/Nav.kt`: Album, Artist, Playlist,
+- **Shell** (`AzuroseShell.kt`): bottom navigation with five tabs — Library, Playlists, Search,
+  Stats, Settings (Stats only while "Track listening history" is on) — plus a stack of routes per tab (`ui/nav/Nav.kt`: Album, Artist, Playlist,
   SmartEditor, TagEditor). Selecting a tab resets its stack. The mini bar and the full-screen
-  player (`NowPlayingScreen`) sit above the tabs.
-- **State:** `LibraryViewModel`, `CollectionsViewModel`, `TagEditorViewModel` hold screen state
+  player (`NowPlayingScreen`) sit above the tabs. The recap overlay (`ui/stats/Recap.kt`: the
+  card of a finished month, the slide story of a year) opens on top once per finished period.
+- **State:** `LibraryViewModel`, `CollectionsViewModel`, `StatsViewModel`, `TagEditorViewModel` hold screen state
   across configuration changes. `UiEnv` (one composition local) gives screens the engine,
   view models, navigation, scan actions and an `io` runner. `Locals.kt` provides the playing
   track id, favorites and playing state once, so list rows don't each collect them.
@@ -193,8 +197,15 @@ DSD preference (`AndroidUsbDsdMode`): native when available, native only, DoP, o
     (`ArtistPictureLookup`, `ArtistPictureManager`: 2 workers, on-screen priority, 3-error
     backoff, 30-day `misses.json`), custom pictures never overwritten;
   - public Spotify / YouTube Music playlists (`RemotePlaylistImport`; parsing and matching in Rust).
-- **Backup** (`BackupArchive.kt`, `backup/`): ZIP with collections, stats, settings and playlist
-  covers; **merge** (add new, keep higher play counts) or **replace**. Entry-count, per-file,
+- **Listening history** (`StatsViewModel`, `ui/stats/`, `ListenImportFiles`, `ListenArtCache`):
+  the Stats tab (period picker, overview, top tracks / artists / albums, history, Canvas charts)
+  and the recaps. A listen is recorded when the play counts (half the track or 4 min), with the
+  heard time, when the track changes or playback stops; a counted, unfinished listen is
+  checkpointed to `listens/pending.json` on every session save, so a crash loses nothing. Import
+  copies SAF documents (and unpacks export ZIPs) to the cache before one FFI call. Covers of items
+  outside the library come from the enabled online artwork providers into `listen_art/`.
+- **Backup** (`BackupArchive.kt`, `backup/`): ZIP with collections, stats, listening history,
+  settings and playlist covers; **merge** (add new, keep higher play counts) or **replace**. Entry-count, per-file,
   total and ratio limits; path-traversal cover names rejected; track ids remapped to the local
   library. Device-local settings keys are never overwritten by a backup from another device.
 
@@ -206,8 +217,10 @@ DSD preference (`AndroidUsbDsdMode`): native when available, native only, DoP, o
 |---|---|
 | `library.json` | Tracks and albums (incl. ReplayGain results) |
 | `native-collections.json` | Favorites, playlists, smart playlists |
-| `native-settings.json` | Settings (PascalCase). Android-only keys: `AndroidSafTrees`, `AndroidUseMediaStore`, `AndroidUsbBitPerfect`, `AndroidUsbDsdMode`, `AndroidUsbWarmupMs`, `AndroidUsbKeepAlive`, `AndroidBackupSourceRoots`. Desktop-only keys round-trip untouched. |
+| `native-settings.json` | Settings (PascalCase). Android-only keys: `AndroidSafTrees`, `AndroidUseMediaStore`, `AndroidUsbBitPerfect`, `AndroidUsbDsdMode`, `AndroidUsbWarmupMs`, `AndroidUsbKeepAlive`, `AndroidBackupSourceRoots`. Shared with desktop: `ListeningStats`, `RecapPopups`, `RecapSeenMonth`, `RecapSeenYear`. Desktop-only keys round-trip untouched. |
 | `native-stats.json` | Play counts and last plays |
+| `listens/` | Listening history: `<year>.jsonl` (one listen per line, same fields as desktop), `pending.json` (crash checkpoint of the listen in progress) |
+| `listen_art/` | Online covers of history items outside the library (`l_<hash>.*`, `misses.json`) |
 | `native-session.json`, `native-queue.json`, `native-queue-original.json` | Restored queue and position |
 | `covers/` | Album and playlist covers (and blur caches) |
 | `artists/` | `a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` |
@@ -224,7 +237,8 @@ formats match the desktop build's `~/.azurose`, so a backup moves between the tw
 | Contract | Detail |
 |---|---|
 | `rust/azurose-core/src/ui_scheme.rs` | Identical in both repositories, with the same golden test: one seed gives one scheme everywhere. Change both together. |
-| Backup ZIP | `native-collections.json`, `native-stats.json`, `native-settings.json`, playlist covers `covers/native_pl_*` or `covers/c_<24-hex>.*`. Desktop backups may also carry their album-cover cache, which is skipped. |
+| Backup ZIP | `native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl` (≤ 32 MiB each, 128 MiB and 200 files in total), playlist covers `covers/native_pl_*` or `covers/c_<24-hex>.*`. Desktop backups may also carry their album-cover cache, which is skipped. Replace mode replaces the history only when the backup has one. |
+| Listening history | `listens/<year>.jsonl` lines and the importers / recap math in `azurose-core::listens` match the desktop module. |
 | Settings keys | PascalCase; unknown keys preserved. Don't rename. |
 | Cover cache names | `CoverPaths::hash_name` (UTF-16 code-unit hash) — existing caches depend on it. |
 | Artist pictures | Same file names, crop (square, ≤ 600 px, face-biased) and lookup order. |

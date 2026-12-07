@@ -195,6 +195,11 @@ class PlaybackCoordinator(
         routes.stop()
         main.removeCallbacksAndMessages(null)
         saveSession(force = true) // queued before the service shuts the executor down
+        // A counted listen of the track still loaded is written now, not left to the crash checkpoint.
+        submitIo(force = true) {
+            engine.finishListen()
+            library.listensFlush(200u)
+        }
         exo.removeListener(this)
         dropSpare()
         spare?.exo?.removeListener(spareListener)

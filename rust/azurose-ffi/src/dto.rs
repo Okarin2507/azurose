@@ -319,4 +319,8 @@ pub struct SettingsSnapshot {
     pub lyrics_netease: bool,
     pub lyrics_kugou: bool,
     pub lyrics_ovh: bool,
+    /// Record a listening history; shows the Stats tab (`ListeningStats`).
+    pub listening_stats: bool,
+    /// Offer the monthly card / yearly story automatically (`RecapPopups`).
+    pub recap_popups: bool,
 }

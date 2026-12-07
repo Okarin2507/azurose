@@ -109,6 +109,7 @@ dependencies = [
  "fast_image_resize",
  "image",
  "indexmap",
+ "libc",
  "lofty",
  "material-colors",
  "rayon",

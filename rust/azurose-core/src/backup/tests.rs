@@ -224,6 +224,7 @@ fn merge_is_idempotent_and_preserves_android_settings() {
             .to_owned(),
         ),
         playlist_covers: Vec::new(),
+        listen_files: Vec::new(),
     };
 
     let r1 = import_backup_bundle(mk_bundle(), &albums, &BackupImportOptions::default()).unwrap();
@@ -276,6 +277,7 @@ fn merge_carries_color_scheme_and_normalises_unknown_values() {
             stats_json: None,
             settings_json: Some(json.to_owned()),
             playlist_covers: Vec::new(),
+            listen_files: Vec::new(),
         };
         import_backup_bundle(bundle, &[], &BackupImportOptions::default()).unwrap();
         AppSettings::load()
@@ -387,6 +389,7 @@ fn replace_mode_replaces_collections_stats_and_prunes_old_covers() {
             name: new_name.clone(),
             bytes: new_bytes,
         }],
+        listen_files: Vec::new(),
     };
 
     let report = import_backup_bundle(
@@ -1021,6 +1024,7 @@ fn backup_round_trip_preserves_and_sanitizes_peq_settings_and_profiles() {
             .into(),
         ),
         playlist_covers: vec![],
+        listen_files: Vec::new(),
     };
     import_backup_bundle(bundle, &[], &BackupImportOptions::default()).unwrap();
     let s = AppSettings::load();
