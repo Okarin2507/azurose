@@ -1,6 +1,6 @@
 # Azurose for Android — Architecture
 
-> Scope: Azurose for Android 1.0.0 (`dev.okarin.azurose`). Update this document in the same change
+> Scope: Azurose for Android 1.0.1 (`dev.okarin.azurose`). Update this document in the same change
 > as any edit to module boundaries, the Kotlin ↔ Rust surface, the playback pipeline or stored data.
 > Feature parity with the Linux build is tracked in [`LINUX_PARITY.md`](LINUX_PARITY.md).
 

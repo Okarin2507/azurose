@@ -1,6 +1,6 @@
 # Feature parity: Android ↔ Linux
 
-Reference points: **Azurose for Android 1.0.0** (this repository) and **Azurose 1.0.0 for Linux**
+Reference points: **Azurose for Android 1.0.1** (this repository) and **Azurose 1.0.0 for Linux**
 (`Okarin2507/azurose`, commit `afd07ce`). Last reviewed 2026-12-07.
 
 This file tracks what differs between the two builds. Finished work is not listed here; the

@@ -4,7 +4,7 @@
 
 **A native, bit-perfect local music player for Android.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-4FD6BE?style=flat-square)](https://github.com/Okarin2507/azurose-android/releases)
+[![Version](https://img.shields.io/badge/version-1.0.1-4FD6BE?style=flat-square)](https://github.com/Okarin2507/azurose-android/releases)
 [![Android](https://img.shields.io/badge/Android-9%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#requirements)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://developer.android.com/compose)
 [![Rust](https://img.shields.io/badge/Rust-core-FF6B35?style=flat-square&logo=rust&logoColor=white)](rust/)
@@ -155,8 +155,8 @@ Rust tests run on the host: `cd rust && cargo test --workspace`.
 
 ```bash
 cd android
-./gradlew assembleRelease -PsplitApks=true -PversionName=1.0.0 -PversionCode=1   # per-ABI APKs
-./gradlew bundleRelease -PversionName=1.0.0 -PversionCode=1                      # Play Store AAB
+./gradlew assembleRelease -PsplitApks=true -PversionName=1.0.1 -PversionCode=1   # per-ABI APKs
+./gradlew bundleRelease -PversionName=1.0.1 -PversionCode=1                      # Play Store AAB
 ```
 
 Split APKs get `versionCode = base × 10 + {universal 0, x86_64 1, arm64-v8a 2}`; the AAB keeps the

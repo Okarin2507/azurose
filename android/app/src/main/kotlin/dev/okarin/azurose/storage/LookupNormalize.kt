@@ -29,7 +29,7 @@ import uniffi.azurose_ffi.splitArtists
  * lyrics and cover art lookup providers (ported from Azurose Linux).
  */
 internal object LookupNormalize {
-    const val USER_AGENT = "Azurose/1.0.0 (Android; +https://github.com/Okarin2507/azurose-android)"
+    const val USER_AGENT = "Azurose/1.0.1 (Android; +https://github.com/Okarin2507/azurose-android)"
 
     /** Browser identity for public playlist pages (Spotify embed, YouTube Music innertube). */
     const val BROWSER_USER_AGENT =

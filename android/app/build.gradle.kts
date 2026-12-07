@@ -6,7 +6,7 @@ plugins {
 }
 
 val splitApks = providers.gradleProperty("splitApks").map { it.toBoolean() }.getOrElse(false)
-val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.0.0")
+val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.0.1")
 val releaseVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.getOrElse(1)
 
 // providers.environmentVariable (not System.getenv) so Gradle tracks the values as configuration-cache inputs.
