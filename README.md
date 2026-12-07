@@ -123,7 +123,8 @@ Azurose, import the ZIP there, then uninstall the old app.
 
 Everything stays on your device. Online lookups — lyrics, covers, artist pictures and public
 playlists — only contact the services you leave enabled in **Settings**, and only send the names
-being looked up. Azurose has no accounts, ads or analytics.
+being looked up. Listening history is kept only on the device (and in backups you make), and can
+be turned off. Azurose has no accounts, ads or analytics.
 
 ---
 

@@ -15,7 +15,7 @@ library, collections, the play queue, settings, DSP math, DSD decoding and the U
 ```text
 ┌──────────────────────────── android/app (Kotlin) ────────────────────────────┐
 │  MainActivity ─► AzuroseShell (Compose)          AzuroseMediaService          │
-│    ViewModels: Library / Collections / TagEditor   MediaLibrarySession        │
+│    ViewModels: Library/Collections/Stats/TagEditor MediaLibrarySession        │
 │    ui/screens, ui/components, ui/player            PlaybackCoordinator        │
 │    storage/ (MediaStore, SAF, online lookups)       ExoPlayer ×2 (crossfade)  │
 │                     │                               UsbDirectAudioSink, DSD   │
@@ -52,6 +52,7 @@ library, collections, the play queue, settings, DSP math, DSD decoding and the U
 | `PlaybackCoordinator` | Main thread only. |
 | USB | `UsbDacController` has a serial executor for EP0 control transfers (volume, ReplayGain, rate); `azurose-usb` runs a real-time isochronous thread fed by a lock-free SPSC ring. |
 | Scans | Blocking Rust scan on a worker thread; progress via the `ScanProgressListener` callback. |
+| `StatsViewModel` | Recap summaries, imports, exports and clears run on `Dispatchers.IO`, one data task at a time; the selected period's summary survives rotation. Whether a recap is due is checked on every resume. |
 | Listening history | One Rust worker thread (`azurose-listens`, `listens::ListenHistory`) owns every write to `listens/` in order: appends, imports, clears, backup merges. Readers take an `Arc` snapshot. The UI and the media service share the same `AzuroseEngine`, so there is one writer per process. |
 
 ---
@@ -107,6 +108,14 @@ not committed. The generated Kotlin loads the library through JNA.
   push/pop/tab transitions. Everything is gated by `LocalMotionEnabled`, which is off in Battery
   Saver or with system animations disabled. Marquees, the AGSL backdrop glow (Android 13+) and
   lyric polling stop when paused, backgrounded or obscured.
+- **Stats** (`ui/stats/`): `StatsScreen` (period chips with a month / year stepper, sections
+  Overview / Tracks / Artists / Albums / History), plain Canvas bar charts (`StatsCharts.kt`: no
+  track behind the bars, tick labels allowed to overflow into blank slots), `StatsFormat` for
+  numbers and dates, and the recaps (`Recap.kt`). The result of an import, export or clear shows
+  directly above the "Your history" panel the user acted from; the top of the list only carries
+  it when that panel is not shown. A destructive action among outlined buttons uses
+  `AppButton(danger = true, outlined = true)`; the filled error-container style is for primary
+  destructive actions.
 - **Player** (`ui/player/`): liquid-blot reveal, blurred cover backdrop (live blur on 12+, a
   pre-blurred image from Rust on 9–11), queue with long-press drag reorder, synced lyrics with a
   gliding highlight, and the volume/EQ sheet. The full PEQ editor is in Settings → Equalizer
@@ -205,7 +214,9 @@ DSD preference (`AndroidUsbDsdMode`): native when available, native only, DoP, o
   copies SAF documents (and unpacks export ZIPs) to the cache before one FFI call. Covers of items
   outside the library come from the enabled online artwork providers into `listen_art/`.
 - **Backup** (`BackupArchive.kt`, `backup/`): ZIP with collections, stats, listening history,
-  settings and playlist covers; **merge** (add new, keep higher play counts) or **replace**. Entry-count, per-file,
+  settings and playlist covers; **merge** (add new, keep higher play counts; listens go through
+  the import de-duplication: same source and song within 1 s, across sources one-to-one within
+  5 min) or **replace**. Entry-count, per-file,
   total and ratio limits; path-traversal cover names rejected; track ids remapped to the local
   library. Device-local settings keys are never overwritten by a backup from another device.
 
@@ -265,6 +276,10 @@ formats match the desktop build's `~/.azurose`, so a backup moves between the tw
 `base × 10 + {universal 0, x86_64 1, arm64-v8a 2}`; the AAB keeps the base code. Debug builds use
 `applicationIdSuffix ".dev"` so they install beside a release.
 
+A local release that must update a CI-built install needs a base above the last CI run number
+(CI passes the run number as the base): e.g. 1.0.0 from run 16 is `162` on arm64, so 1.0.1 was
+built with `-PversionCode=17` (`172`).
+
 **Signing.** `AZUROSE_KEYSTORE_PATH`, `AZUROSE_KEYSTORE_PASSWORD`, `AZUROSE_KEY_ALIAS`,
 `AZUROSE_KEY_PASSWORD` (all four, or the build stays unsigned). CI reads the matching
 `ANDROID_KEYSTORE_*` secrets. The fanart.tv project key is injected at compile time as
@@ -280,5 +295,7 @@ formats match the desktop build's `~/.azurose`, so a backup moves between the tw
 - Never report "everything is gone": an unreadable MediaStore query or SAF tree is left out of a
   scan, not treated as deleted.
 - Direct USB stays bit-perfect: no PEQ, software ReplayGain or resampling on that path.
+- Every write to `listens/` goes through the `ListenHistory` worker (appends, imports, clears,
+  backup merges); never write those files directly.
 - Keep the on-disk formats and backup entry names compatible with the Linux build.
 - Release titles are `Azurose X.Y.Z`.
