@@ -83,8 +83,8 @@ a userspace USB DAC driver that bypasses Android's mixer for true bit-perfect ou
 
 ### Interface and system integration
 
-- Material 3 in light and dark, colored by the playing cover; portrait and landscape player with
-  a liquid reveal, blurred backdrop, queue and lyrics.
+- Material 3 Expressive in light and dark, colored by the playing cover; portrait and landscape
+  player with a morphing play/pause control, wavy progress bar, blurred backdrop, queue and lyrics.
 - Notification, lockscreen, Bluetooth controls and **Android Auto** through a media session.
 - Battery-aware: animations, marquees and the backdrop glow stop when paused, in the background or
   in Battery Saver.

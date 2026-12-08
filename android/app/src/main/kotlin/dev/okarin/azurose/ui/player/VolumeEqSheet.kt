@@ -12,20 +12,19 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -51,17 +52,12 @@ import dev.okarin.azurose.ui.LocalEnv
 import dev.okarin.azurose.ui.PeqQuickControls
 import dev.okarin.azurose.ui.ReplayGainControl
 import dev.okarin.azurose.ui.UsbDacControl
-import dev.okarin.azurose.ui.components.AppDivider
-import dev.okarin.azurose.ui.components.AppSlider
+import dev.okarin.azurose.ui.components.ControlSlider
 import dev.okarin.azurose.ui.components.SectionTitle
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
-import dev.okarin.azurose.ui.theme.LocalAccent
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.rememberReadableAccentOn
+import dev.okarin.azurose.ui.theme.tabular
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -69,14 +65,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Bottom sheet opened from the player: DAC hardware volume (when Direct USB owns the DAC) or
- * system media volume on top, with EQ / ReplayGain / Direct USB controls ([AudioSettings]) below.
+ * Material 3 bottom sheet opened from the player: DAC hardware volume (when Direct USB owns the DAC)
+ * or system media volume on top, with Parametric EQ, ReplayGain, Crossfade, and USB DAC controls below.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VolumeEqSheet(onDismiss: () -> Unit) {
     val env = LocalEnv.current
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
     val usbVol by PlaybackHub.usbVolume.collectAsStateWithLifecycle()
     val directOwned = usb is UsbStatus.Active || usb is UsbStatus.Ready
@@ -86,7 +83,6 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var volume by remember { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
     var hwSlider by remember { mutableFloatStateOf(usbVol?.normalized ?: 0.5f) }
-    // Dragging owns the slider: hardware / system echoes must not fight the local draft.
     var systemDragging by remember { mutableStateOf(false) }
     var usbDragging by remember { mutableStateOf(false) }
     var systemWrite by remember { mutableStateOf<Job?>(null) }
@@ -116,7 +112,7 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
         }
     }
 
-    // Re-read when the sheet opens, and follow the hardware volume keys while it is showing.
+    // Dragging owns the slider: hardware / system echoes must not fight the local draft.
     LaunchedEffect(audio) {
         val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (!systemDragging) volume = current
@@ -125,6 +121,7 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
         val current = usbVol?.normalized ?: return@LaunchedEffect
         if (!usbDragging) hwSlider = current
     }
+    // Re-read when the sheet opens, and follow the hardware volume keys while it is showing.
     DisposableEffect(context, audio) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -149,17 +146,12 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
         }
     }
 
-    val accentTint = rememberReadableAccentOn(AppColors.SurfaceDeep, LocalAccent.current)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -177,31 +169,32 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                         Icon(
                             if (hwSlider <= 0.001f) AppIcons.VolumeOff else AppIcons.VolumeUp,
                             contentDescription = null,
-                            tint = AppColors.Positive,
-                            modifier = Modifier.size(Dimens.IconM),
+                            tint = scheme.primary,
+                            modifier = Modifier.size(Dimens.IconMd),
                         )
-                        AppSlider(
+                        ControlSlider(
                             value = hwSlider,
-                            valueRange = 0f..1f,
-                            contentDescription = "DAC hardware volume",
                             onValueChange = { v ->
                                 usbDragging = true
                                 hwSlider = v
+                                // FFI / AudioManager writes are throttled; the release commits at once.
                                 scheduleUsbVolume(v)
                             },
+                            valueRange = 0f..1f,
                             onValueChangeFinished = {
                                 usbDragging = false
                                 usbWrite?.cancel()
                                 env.playback.setUsbVolume(hwSlider)
                             },
-                            modifier = Modifier.weight(1f),
-                            accent = AppColors.Positive,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = "DAC hardware volume" },
                         )
                         Text(
                             String.format(Locale.US, "%.1f dB", hw.userDb),
-                            modifier = Modifier.widthIn(min = 58.dp),
-                            color = AppColors.Positive,
-                            style = AppType.NumericBold,
+                            modifier = Modifier.widthIn(min = 60.dp),
+                            color = scheme.primary,
+                            style = MaterialTheme.typography.labelLarge.tabular(),
                             textAlign = TextAlign.End,
                         )
                     }
@@ -213,21 +206,21 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                                 hw.replayGainDb,
                                 hw.currentDb,
                             ),
-                            color = AppColors.Warm,
-                            style = AppType.Status,
+                            color = scheme.tertiary,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Text(
                         "Direct DAC hardware volume; PCM stays bit-perfect.",
-                        color = AppColors.TextDim,
-                        style = AppType.Body,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
                     SectionTitle("DAC output · fixed level")
                     Text(
                         "No DAC hardware volume. Adjust level on the DAC.",
-                        color = AppColors.TextDim,
-                        style = AppType.Body,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             } else {
@@ -236,41 +229,40 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                     Icon(
                         if (volume == 0) AppIcons.VolumeOff else AppIcons.VolumeUp,
                         contentDescription = null,
-                        tint = accentTint,
-                        modifier = Modifier.size(Dimens.IconM),
+                        tint = scheme.primary,
+                        modifier = Modifier.size(Dimens.IconMd),
                     )
-                    AppSlider(
+                    ControlSlider(
                         value = volume.toFloat(),
-                        valueRange = 0f..max.toFloat(),
-                        contentDescription = "Media volume",
                         onValueChange = { v ->
                             val level = v.roundToInt().coerceIn(0, max)
                             if (level != volume) {
                                 systemDragging = true
                                 volume = level
-                                // FFI / AudioManager writes are throttled; the release commits at once.
                                 scheduleSystemVolume(level)
                             }
                         },
+                        valueRange = 0f..max.toFloat(),
+                        steps = (max - 1).coerceAtLeast(0),
                         onValueChangeFinished = {
                             systemDragging = false
                             systemWrite?.cancel()
                             writeSystemVolume(volume)
                         },
-                        modifier = Modifier.weight(1f),
-                        accent = accentTint,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Media volume" },
                     )
                     Text(
                         "${volume * 100 / max}%",
-                        modifier = Modifier.widthIn(min = 40.dp),
-                        color = AppColors.Text,
-                        style = AppType.NumericBold,
+                        modifier = Modifier.widthIn(min = 44.dp),
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge.tabular(),
                         textAlign = TextAlign.End,
                     )
                 }
             }
-            AppDivider()
-            Spacer(Modifier.height(Space.Hair))
+            HorizontalDivider(color = scheme.outlineVariant)
             SectionTitle("Parametric EQ")
             PeqQuickControls(
                 onOpenFullEditor = {
@@ -278,12 +270,12 @@ fun VolumeEqSheet(onDismiss: () -> Unit) {
                     env.nav.openEqualizer()
                 },
             )
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
             SectionTitle("Audio")
             ReplayGainControl()
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
             CrossfadeControl()
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
             UsbDacControl()
         }
     }

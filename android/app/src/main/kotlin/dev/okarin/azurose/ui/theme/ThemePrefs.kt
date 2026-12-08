@@ -12,7 +12,6 @@ import androidx.core.content.edit
 object ThemePrefs {
     private const val FILE = "theme"
     private const val SCHEME = "scheme"
-    private const val LEGACY_MATERIAL = "material"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -21,13 +20,8 @@ object ThemePrefs {
         prefs(context).getString(SCHEME, null) ?: ColorSchemes.SYSTEM
 
     fun write(context: Context, colorScheme: String) {
-        val p = prefs(context)
-        val hasLegacy = p.contains(LEGACY_MATERIAL)
-        if (read(context) == colorScheme && !hasLegacy) return
-        p.edit {
-            putString(SCHEME, colorScheme)
-            if (hasLegacy) remove(LEGACY_MATERIAL)
-        }
+        if (read(context) == colorScheme) return
+        prefs(context).edit { putString(SCHEME, colorScheme) }
     }
 
     /** Whether [colorScheme] resolves to dark mode under [config]. */

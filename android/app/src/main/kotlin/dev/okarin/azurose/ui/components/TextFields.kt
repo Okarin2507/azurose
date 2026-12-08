@@ -1,146 +1,116 @@
 package dev.okarin.azurose.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicSecureTextField
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
+import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.Dimens
-import dev.okarin.azurose.ui.theme.Space
+import dev.okarin.azurose.ui.theme.MonoStyle
 
-/** Single-line text field; the border highlights while focused. Set [secure] to mask API keys. */
+/**
+ * Single-line Material 3 outlined text field. When [secure] is true, renders
+ * [OutlinedSecureTextField] with an integrated visibility toggle trailing icon.
+ */
 @Composable
 fun AppTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    label: String? = null,
     placeholder: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     inputTransformation: InputTransformation? = null,
     secure: Boolean = false,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
     val state = rememberSyncedTextState(value, onValueChange)
-    val cursor = SolidColor(AppColors.Primary)
-    val shape = AppRadii.field
-    val decorator = TextFieldDecorator { inner ->
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.FieldHeight)
-                .clip(shape)
-                .background(AppColors.Field)
-                .border(BorderStroke(Dimens.Stroke, if (focused) AppColors.Primary else AppColors.Line), shape)
-                .padding(horizontal = Space.M),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (state.text.isEmpty() && placeholder.isNotEmpty()) {
-                Text(
-                    placeholder,
-                    color = AppColors.TextMute,
-                    style = AppType.Input,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            inner()
-        }
+    val labelComposable: (@Composable () -> Unit)? = label?.let {
+        { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
+    val placeholderComposable: (@Composable () -> Unit)? = if (placeholder.isNotEmpty()) {
+        { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    } else {
+        null
+    }
+
     if (secure) {
-        BasicSecureTextField(
+        var visible by rememberSaveable { mutableStateOf(false) }
+        OutlinedSecureTextField(
             state = state,
-            modifier = modifier,
-            textObfuscationMode = TextObfuscationMode.Hidden,
+            modifier = modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            label = if (labelComposable != null) { { labelComposable() } } else null,
+            placeholder = placeholderComposable,
+            trailingIcon = {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(
+                        imageVector = if (visible) AppIcons.VisibilityOff else AppIcons.Visibility,
+                        contentDescription = if (visible) "Hide key" else "Show key",
+                        modifier = Modifier.size(Dimens.IconMd),
+                    )
+                }
+            },
             inputTransformation = inputTransformation,
-            interactionSource = source,
-            textStyle = AppType.FieldText,
-            cursorBrush = cursor,
+            textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            decorator = decorator,
+            shape = MaterialTheme.shapes.small,
         )
     } else {
-        BasicTextField(
+        OutlinedTextField(
             state = state,
-            modifier = modifier,
-            lineLimits = TextFieldLineLimits.SingleLine,
+            modifier = modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            label = if (labelComposable != null) { { labelComposable() } } else null,
+            placeholder = placeholderComposable,
             inputTransformation = inputTransformation,
-            interactionSource = source,
-            textStyle = AppType.FieldText,
-            cursorBrush = cursor,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            decorator = decorator,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            shape = MaterialTheme.shapes.small,
         )
     }
 }
 
-/** Multi-line editable text box (used for synced/plain lyrics in the Tag Editor). */
+/** Multi-line Material 3 outlined text field (used for synced/plain lyrics and APO import). */
 @Composable
 fun AppMultilineTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    label: String? = null,
     placeholder: String = "",
 ) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
     val state = rememberSyncedTextState(value, onValueChange)
-    val cursor = SolidColor(AppColors.Primary)
-    val shape = AppRadii.field
-    BasicTextField(
+    OutlinedTextField(
         state = state,
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
+        textStyle = MonoStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+        label = label?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        placeholder = if (placeholder.isNotEmpty()) { { Text(placeholder, style = MonoStyle) } } else null,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5, maxHeightInLines = 10),
-        interactionSource = source,
-        textStyle = AppType.FieldCode,
-        cursorBrush = cursor,
-        decorator = TextFieldDecorator { inner ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 120.dp)
-                    .clip(shape)
-                    .background(AppColors.Field)
-                    .border(BorderStroke(Dimens.Stroke, if (focused) AppColors.Primary else AppColors.Line), shape)
-                    .padding(Space.M),
-                contentAlignment = Alignment.TopStart,
-            ) {
-                if (state.text.isEmpty() && placeholder.isNotEmpty()) {
-                    Text(
-                        placeholder,
-                        color = AppColors.TextMute,
-                        style = AppType.Code,
-                    )
-                }
-                inner()
-            }
-        },
+        shape = MaterialTheme.shapes.small,
     )
 }
 
@@ -176,22 +146,22 @@ internal class EchoFilter(private val capacity: Int = 16) {
 }
 
 /**
- * A `TextFieldState` that mirrors a plain `value` / `onValueChange` pair, so callers keep a simple
- * String API while the field uses the state-based `BasicTextField`.
+ * A [TextFieldState] that mirrors a plain `value` / `onValueChange` pair, so callers keep a simple
+ * String API while the field uses the state-based Material 3 text fields.
  */
 @Composable
-fun rememberSyncedTextState(value: String, onValueChange: (String) -> Unit): androidx.compose.foundation.text.input.TextFieldState {
-    val state = androidx.compose.foundation.text.input.rememberTextFieldState(value)
-    val latestChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
-    val latestValue by androidx.compose.runtime.rememberUpdatedState(value)
+fun rememberSyncedTextState(value: String, onValueChange: (String) -> Unit): TextFieldState {
+    val state = rememberTextFieldState(value)
+    val latestChange by rememberUpdatedState(onValueChange)
+    val latestValue by rememberUpdatedState(value)
     val echoes = remember { EchoFilter() }
-    androidx.compose.runtime.LaunchedEffect(value) {
+    LaunchedEffect(value) {
         if (echoes.isExternal(value, state.text.toString())) {
-            state.setTextAndPlaceCursorAtEnd(value) // a change that came from outside (e.g. a reset)
+            state.setTextAndPlaceCursorAtEnd(value)
         }
     }
-    androidx.compose.runtime.LaunchedEffect(state) {
-        androidx.compose.runtime.snapshotFlow { state.text.toString() }.collect {
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect {
             if (it != latestValue) {
                 echoes.onEmit(it)
                 latestChange(it)

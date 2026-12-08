@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,11 +21,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import dev.okarin.azurose.ui.LocalPowerSaveMode
 import dev.okarin.azurose.ui.components.LocalIsPlaying
 import dev.okarin.azurose.ui.io
-import dev.okarin.azurose.ui.LocalPowerSaveMode
 import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.LocalGlow
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
@@ -61,7 +61,7 @@ half4 main(float2 fragCoord) {
 @Composable
 fun PlayerBackdrop(coverPath: String?, fullyOpen: Boolean, modifier: Modifier = Modifier) {
     val glow = LocalGlow.current
-    val bg = AppColors.Background
+    val bg = MaterialTheme.colorScheme.background
     val tint = remember(glow, bg) { Brush.verticalGradient(0f to glow.withAlpha(Alpha.ArtGlow), 0.7f to bg) }
     val scrim = remember(bg) {
         Brush.verticalGradient(

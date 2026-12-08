@@ -1,21 +1,28 @@
 package dev.okarin.azurose.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,37 +38,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.RemoteImportUi
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppDivider
 import dev.okarin.azurose.ui.components.AppTextField
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.SectionTitle
 import dev.okarin.azurose.ui.components.stableKeys
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressable
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import uniffi.azurose_ffi.RemotePlaylistSourceDto
 
-/** How many matched / unmatched entries the ready-state preview lists. */
 private const val MATCHED_PREVIEW = 120
 private const val UNMATCHED_PREVIEW = 60
 
 /**
- * Imports a public Spotify or YouTube / YouTube Music playlist: paste its URL, Fetch matches it
- * against the local library, then review the match report and import it as a custom playlist.
+ * Imports a public Spotify or YouTube / YouTube Music playlist by matching against the local library.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val state by env.collections.remoteImport.collectAsStateWithLifecycle()
     var url by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var showUnmatched by remember { mutableStateOf(false) }
     val fetching = state is RemoteImportUi.Fetching
+    val chevronRot by animateFloatAsState(
+        targetValue = if (showUnmatched) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "remote-unmatched-chevron",
+    )
 
     LaunchedEffect(state) {
         showUnmatched = false
@@ -75,10 +81,6 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -92,8 +94,8 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
             SectionTitle("Spotify / YouTube Music")
             Text(
                 "Import a public playlist. Tracks are matched against your local library; nothing is downloaded.",
-                color = AppColors.TextDim,
-                style = AppType.RowMeta,
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
             )
             AppTextField(
                 value = url,
@@ -101,45 +103,51 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = "Public playlist URL",
             )
-            AppButton(
+            PrimaryButton(
                 if (fetching) "Fetching…" else "Fetch",
                 onClick = { env.collections.fetchRemotePlaylist(url) },
                 modifier = Modifier.fillMaxWidth(),
                 icon = AppIcons.Download,
-                primary = true,
                 enabled = !fetching && url.isNotBlank(),
             )
             when (val s = state) {
                 RemoteImportUi.Idle -> Text(
                     "Paste a Spotify or YouTube / YouTube Music playlist link and tap Fetch.",
-                    color = AppColors.TextMute,
-                    style = AppType.RowMeta,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                is RemoteImportUi.Fetching -> Text(
-                    "Fetching and matching tracks…",
-                    color = AppColors.Primary,
-                    style = AppType.Body,
-                )
+                is RemoteImportUi.Fetching -> Column(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
+                ) {
+                    LoadingIndicator()
+                    Text(
+                        "Fetching and matching tracks…",
+                        color = scheme.primary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 is RemoteImportUi.Failed -> IoStatusBanner(
                     message = s.message,
-                    accent = AppColors.Error,
+                    accent = scheme.error,
                     onDismiss = null,
                     danger = true,
                 )
                 is RemoteImportUi.Ready -> {
                     val matched = s.report.matched
                     val unmatched = s.report.unmatched
-                    AppDivider()
+                    HorizontalDivider(color = scheme.outlineVariant)
                     Text(
                         "${matched.size}/${s.totalTracks} tracks matched",
-                        color = AppColors.Positive,
-                        style = AppType.RowTitle,
+                        color = scheme.primary,
+                        style = MaterialTheme.typography.titleSmall,
                     )
                     if (s.source == RemotePlaylistSourceDto.SPOTIFY) {
                         Text(
                             "Spotify public embeds only list the first 100 tracks of a playlist; longer playlists import partially.",
-                            color = AppColors.Warm,
-                            style = AppType.RowMeta,
+                            color = scheme.tertiary,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     AppTextField(
@@ -152,7 +160,8 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .pressable(pressedScale = 0.985f) { showUnmatched = !showUnmatched }
+                                .heightIn(min = Dimens.Touch)
+                                .clickable { showUnmatched = !showUnmatched }
                                 .padding(vertical = Space.Xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.S),
@@ -160,16 +169,16 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                             Text(
                                 if (showUnmatched) "Hide ${unmatched.size} unmatched" else "Show ${unmatched.size} unmatched",
                                 modifier = Modifier.weight(1f),
-                                color = AppColors.Primary,
-                                style = AppType.Body,
+                                color = scheme.primary,
+                                style = MaterialTheme.typography.bodyMedium,
                             )
                             Icon(
                                 AppIcons.ExpandMore,
                                 null,
-                                tint = AppColors.Primary,
+                                tint = scheme.primary,
                                 modifier = Modifier
-                                    .size(Dimens.IconS)
-                                    .graphicsLayer { rotationZ = if (showUnmatched) 180f else 0f },
+                                    .size(Dimens.IconMd)
+                                    .graphicsLayer { rotationZ = chevronRot },
                             )
                         }
                     }
@@ -188,19 +197,19 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.S),
                             ) {
-                                Icon(AppIcons.Check, null, tint = AppColors.Positive, modifier = Modifier.size(Dimens.IconS))
+                                Icon(AppIcons.Check, null, tint = scheme.primary, modifier = Modifier.size(Dimens.IconSm))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         track.localTitle,
-                                        color = AppColors.Text,
-                                        style = AppType.RowTitle,
+                                        color = scheme.onSurface,
+                                        style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         track.localArtist,
-                                        color = AppColors.TextDim,
-                                        style = AppType.RowMeta,
+                                        color = scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -212,8 +221,8 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                                 Text(
                                     "+ ${matched.size - MATCHED_PREVIEW} more matched tracks",
                                     modifier = Modifier.padding(vertical = Space.S),
-                                    color = AppColors.TextMute,
-                                    style = AppType.Body,
+                                    color = scheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
                         }
@@ -228,15 +237,15 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                                 Column(Modifier.fillMaxWidth().padding(vertical = Space.Xs)) {
                                     Text(
                                         track.title,
-                                        color = AppColors.TextMute,
-                                        style = AppType.RowTitle,
+                                        color = scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         track.artist,
-                                        color = AppColors.TextDim,
-                                        style = AppType.RowMeta,
+                                        color = scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -247,21 +256,20 @@ internal fun RemotePlaylistImportSheet(onDismiss: () -> Unit) {
                                     Text(
                                         "+ ${unmatched.size - UNMATCHED_PREVIEW} more unmatched tracks",
                                         modifier = Modifier.padding(vertical = Space.S),
-                                        color = AppColors.TextMute,
-                                        style = AppType.Body,
+                                        color = scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
                             }
                         }
                     }
-                    AppButton(
+                    PrimaryButton(
                         "Import",
                         onClick = {
                             env.collections.commitRemoteImport(name)
                             onDismiss()
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        primary = true,
                         icon = AppIcons.Add,
                         enabled = name.isNotBlank() && matched.isNotEmpty(),
                     )

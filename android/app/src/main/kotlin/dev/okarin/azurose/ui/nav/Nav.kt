@@ -61,9 +61,6 @@ class NavState(initial: Tab = Tab.Library) {
     /** Whether the full-screen player is open on top of everything. */
     var playerOpen: Boolean by mutableStateOf(false)
 
-    /** Where the full-screen player grows from (window position of the mini-bar's play button). */
-    var playerOrigin: androidx.compose.ui.geometry.Offset? by mutableStateOf(null)
-
     /** Active Settings section: `0` = General, `1` = Equalizer. */
     var settingsSection: Int by mutableIntStateOf(0)
 

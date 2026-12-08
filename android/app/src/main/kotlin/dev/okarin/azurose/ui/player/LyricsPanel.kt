@@ -2,7 +2,7 @@ package dev.okarin.azurose.ui.player
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,22 +60,14 @@ import androidx.lifecycle.compose.currentStateAsState
 import dev.okarin.azurose.media.PlaybackHub
 import dev.okarin.azurose.storage.ContentResolverOpener
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
 import dev.okarin.azurose.ui.components.EmptyMessage
 import dev.okarin.azurose.ui.components.LocalIsPlaying
 import dev.okarin.azurose.ui.components.LyricPickerSheet
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppType
-import dev.okarin.azurose.ui.theme.Dimens
-import dev.okarin.azurose.ui.theme.LocalMotionEnabled
-import dev.okarin.azurose.ui.theme.Motion
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.motionTween
-import dev.okarin.azurose.ui.theme.rememberReadableAccentOn
 import dev.okarin.azurose.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -85,7 +81,6 @@ import uniffi.azurose_ffi.TrackInfo
 /** How long after the user lets go of the list the view starts following playback again. */
 private const val RESUME_FOLLOW_MS = 3_000L
 
-/** Human-readable label for the lyrics source reported by the engine. */
 private fun lyricsSourceLabel(source: String): String = when (source.uppercase()) {
     "LRC" -> "Sidecar LRC"
     "TAG" -> "Embedded tag"
@@ -100,14 +95,15 @@ private sealed interface LyricsLoad {
 }
 
 /**
- * Lyrics for [track]: synced lines follow playback (tap a line to seek), plain lyrics just scroll.
- * Loading happens off the main thread and is redone when the track changes or online lyrics are fetched.
+ * Lyrics for [track]: synced lines follow playback (tap a line to seek), plain lyrics scroll.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean = true) {
     val env = LocalEnv.current
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
     var reloadTick by remember(track.id) { mutableIntStateOf(0) }
     var showPicker by remember(track.id) { mutableStateOf(false) }
 
@@ -117,7 +113,7 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
             io { env.engine.lyrics(track.id, ContentResolverOpener(resolver)) }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
         value = when {
@@ -134,7 +130,7 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
     Box(modifier.fillMaxSize()) {
         when (val l = load) {
             LyricsLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Loading…", color = AppColors.TextDim, style = AppType.Section)
+                LoadingIndicator()
             }
             LyricsLoad.None -> Column(
                 Modifier.fillMaxSize().padding(horizontal = Space.Xxl),
@@ -142,16 +138,15 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                 verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
             ) {
                 EmptyMessage("No lyrics found")
-                AppButton(
+                PrimaryButton(
                     "Search online",
                     onClick = { showPicker = true },
-                    primary = true,
                     icon = AppIcons.Download,
                 )
                 Text(
                     "Searches LRCLIB, NetEase, KuGou and Lyrics.ovh and caches the result locally.",
-                    color = AppColors.TextDim,
-                    style = AppType.RowMeta,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -163,33 +158,25 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
                 ) {
                     Text(
                         "${lyricsSourceLabel(l.source)} · ${if (l.synced) "Synced" else "Plain"}",
-                        color = AppColors.TextDim,
-                        style = AppType.Status,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                     Spacer(Modifier.weight(1f))
                     if (l.source.equals("CACHE", ignoreCase = true)) {
-                        Text(
-                            "Reset",
-                            modifier = Modifier
-                                .pressable(pressedScale = 0.94f) {
-                                    scope.launch {
-                                        io { env.engine.clearCachedLyrics(track.id) }
-                                        reloadTick++
-                                    }
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    io { env.engine.clearCachedLyrics(track.id) }
+                                    reloadTick++
                                 }
-                                .touchLabel(),
-                            color = AppColors.TextDim,
-                            style = AppType.Status,
-                        )
+                            },
+                        ) {
+                            Text("Reset", color = scheme.onSurfaceVariant)
+                        }
                     }
-                    Text(
-                        "Search online",
-                        modifier = Modifier
-                            .pressable(pressedScale = 0.94f) { showPicker = true }
-                            .touchLabel(),
-                        color = AppColors.Warm,
-                        style = AppType.Status,
-                    )
+                    TextButton(onClick = { showPicker = true }) {
+                        Text("Search online", color = scheme.tertiary)
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     androidx.compose.runtime.key(track.id, reloadTick) {
@@ -209,14 +196,6 @@ fun LyricsPanel(track: TrackInfo, modifier: Modifier = Modifier, active: Boolean
     }
 }
 
-/** A small text action grown to a full touch target, its label centred vertically. */
-private fun Modifier.touchLabel(): Modifier =
-    this
-        .heightIn(min = Dimens.Touch)
-        .wrapContentHeight(Alignment.CenterVertically)
-        .padding(horizontal = Space.S)
-
-/** Fades the list out at its top and bottom edges. The mask is rebuilt only when the size changes. */
 private fun Modifier.softVerticalFade(): Modifier =
     this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -241,6 +220,7 @@ private fun Modifier.softVerticalFade(): Modifier =
 
 @Composable
 private fun PlainLyrics(lines: List<LyricLineInfo>) {
+    val scheme = MaterialTheme.colorScheme
     LazyColumn(
         Modifier.fillMaxSize().softVerticalFade(),
         contentPadding = PaddingValues(vertical = Space.Xl),
@@ -251,16 +231,15 @@ private fun PlainLyrics(lines: List<LyricLineInfo>) {
             } else {
                 Text(
                     line.text,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    color = AppColors.Text.withAlpha(Alpha.LyricPlain),
-                    style = AppType.LyricLine,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    color = scheme.onSurface.withAlpha(0.90f),
+                    style = MaterialTheme.typography.bodyLarge,
                 )
             }
         }
     }
 }
 
-/** Index of the last line whose time is <= [positionMs], or -1 before the first line. Lines are sorted. */
 private fun currentLineIndex(lines: List<LyricLineInfo>, positionMs: Long): Int {
     var lo = 0
     var hi = lines.size - 1
@@ -277,6 +256,7 @@ private fun currentLineIndex(lines: List<LyricLineInfo>, positionMs: Long): Int 
     return found
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
     val env = LocalEnv.current
@@ -286,13 +266,15 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
     // Lyrics only need to move while they can be seen: active tab, foregrounded, player open.
     val visible = active && resumed && playerOpen
     val listState = rememberLazyListState()
+    val scheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
 
     // Playback position for the highlight. While playing and visible, a 150 ms ticker drives it;
     // paused or seeking, the position flow reports the change. Never both at once.
     var positionMs by remember { mutableLongStateOf(PlaybackHub.estimatedPositionMs()) }
     LaunchedEffect(isPlaying, visible) {
         if (!visible) return@LaunchedEffect
-        positionMs = PlaybackHub.estimatedPositionMs() // catch up once on coming back into view
+        positionMs = PlaybackHub.estimatedPositionMs()
         if (isPlaying) {
             while (isActive) {
                 delay(150)
@@ -346,9 +328,8 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
         }
     }
 
-    val activeColor = rememberReadableAccentOn(AppColors.Background)
-    val motion = LocalMotionEnabled.current
-    val pillBaseColor = AppColors.Text.withAlpha(0.08f)
+    val activeColor = scheme.primary
+    val pillBaseColor = scheme.onSurface.withAlpha(0.08f)
 
     // Instrumental gaps (before first line or blank LRC lines) have no active marker so it fades out.
     val markedIndex = if (current in lines.indices && lines[current].text.isNotBlank()) current else -1
@@ -356,30 +337,33 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
     val markerAlpha = remember { Animatable(if (markedIndex >= 0) 1f else 0f) }
     val glideOffsetY = remember { Animatable(0f) }
     val markerHeight = remember { Animatable(0f) }
+    val spatialSpec = motionScheme.defaultSpatialSpec<Float>()
+    val effectsSpec = motionScheme.defaultEffectsSpec<Float>()
+    val colorSpec = motionScheme.defaultEffectsSpec<Color>()
 
-    LaunchedEffect(markedIndex, motion) {
+    LaunchedEffect(markedIndex, spatialSpec, effectsSpec) {
         if (markedIndex < 0) {
-            markerAlpha.animateTo(0f, motionTween(Motion.ScreenMs, motion))
+            markerAlpha.animateTo(0f, effectsSpec)
             return@LaunchedEffect
         }
         val prevIdx = displayIndex
         val visibleItems = listState.layoutInfo.visibleItemsInfo
         val prevItem = visibleItems.firstOrNull { it.index == prevIdx }
         val nextItem = visibleItems.firstOrNull { it.index == markedIndex }
-        val canGlide = motion && markerAlpha.value > 0.05f && prevItem != null && nextItem != null && prevIdx != markedIndex
+        val canGlide = markerAlpha.value > 0.05f && prevItem != null && nextItem != null && prevIdx != markedIndex
         displayIndex = markedIndex
         if (canGlide) {
             val deltaY = (prevItem.offset - nextItem.offset).toFloat()
             val startH = if (markerHeight.value > 1f) markerHeight.value else prevItem.size.toFloat()
             glideOffsetY.snapTo(deltaY)
             markerHeight.snapTo(startH)
-            launch { glideOffsetY.animateTo(0f, tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
-            launch { markerHeight.animateTo(nextItem.size.toFloat(), tween(Motion.ScreenMs, easing = Motion.Ease.CubicOut)) }
-            launch { markerAlpha.animateTo(1f, tween(Motion.ReleaseMs, easing = Motion.Ease.CubicOut)) }
+            launch { glideOffsetY.animateTo(0f, spatialSpec) }
+            launch { markerHeight.animateTo(nextItem.size.toFloat(), spatialSpec) }
+            launch { markerAlpha.animateTo(1f, effectsSpec) }
         } else {
             glideOffsetY.snapTo(0f)
             markerHeight.snapTo(nextItem?.size?.toFloat() ?: 0f)
-            markerAlpha.animateTo(1f, motionTween(Motion.ScreenMs, motion))
+            markerAlpha.animateTo(1f, effectsSpec)
         }
     }
 
@@ -389,12 +373,12 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
             .fillMaxSize()
             .softVerticalFade()
             .drawBehind {
-                val a = markerAlpha.value
+                val a = markerAlpha.value.coerceIn(0f, 1f)
                 if (a <= 0.005f) return@drawBehind
                 val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == displayIndex } ?: return@drawBehind
                 val topY = (item.offset + listState.layoutInfo.beforeContentPadding).toFloat() + glideOffsetY.value
-                val h = if (markerHeight.value > 1f) markerHeight.value else item.size.toFloat()
-                val corner = 8.dp.toPx()
+                val h = (if (markerHeight.value > 1f) markerHeight.value else item.size.toFloat()).coerceAtLeast(1f)
+                val corner = 12.dp.toPx()
                 clipRect {
                     drawRoundRect(
                         color = pillBaseColor.copy(alpha = pillBaseColor.alpha * a),
@@ -404,7 +388,7 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
                     )
                     // Gliding musical note mark.
                     val noteColor = activeColor.copy(alpha = a)
-                    val cx = 11.dp.toPx()
+                    val cx = 12.dp.toPx()
                     val cy = topY + h / 2f
                     val headW = 6.dp.toPx()
                     val headH = 4.5.dp.toPx()
@@ -440,30 +424,31 @@ private fun SyncedLyrics(lines: List<LyricLineInfo>, active: Boolean) {
             val isMarked = i == markedIndex
             val targetColor = when {
                 isMarked -> activeColor
-                // Sung lines stay muted: still WCAG AA on the dark backdrop.
-                i < cur -> AppColors.Text.withAlpha(Alpha.Muted)
-                else -> AppColors.Text.withAlpha(Alpha.LyricUpcoming)
+                // Sung lines stay muted while remaining readable on the dark artwork backdrop.
+                i < cur -> scheme.onSurface.withAlpha(Alpha.Muted)
+                else -> scheme.onSurface.withAlpha(0.75f)
             }
             val color by animateColorAsState(
                 targetValue = targetColor,
-                animationSpec = motionTween(Motion.ScreenMs, motion),
+                animationSpec = colorSpec,
                 label = "lyric-color",
             )
             Text(
                 line.text.ifBlank { "·" },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pressable(pressedScale = 0.99f) {
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable {
                         positionMs = (line.timeS * 1000.0).toLong()
                         following = true
                         env.playback.seekTo((line.timeS * 1000).toLong())
                     }
-                    .padding(start = 24.dp, end = Space.S, top = Dimens.RowPadV, bottom = Dimens.RowPadV),
+                    .padding(start = 26.dp, end = Space.S, top = Space.M, bottom = Space.M),
                 color = color,
                 style = when {
-                    isMarked -> AppType.LyricActive
-                    i > cur -> AppType.LyricMid
-                    else -> AppType.LyricLine
+                    isMarked -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    i > cur -> MaterialTheme.typography.titleMedium
+                    else -> MaterialTheme.typography.bodyLarge
                 },
             )
         }

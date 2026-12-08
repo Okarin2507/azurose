@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,16 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.ui.LocalEnv
 import dev.okarin.azurose.ui.components.ActionRow
-import dev.okarin.azurose.ui.components.AppDivider
 import dev.okarin.azurose.ui.components.ConfirmDialog
 import dev.okarin.azurose.ui.components.Cover
 import dev.okarin.azurose.ui.components.CoverPickerSheet
 import dev.okarin.azurose.ui.components.EmptyMessage
-import dev.okarin.azurose.ui.components.IconTap
 import dev.okarin.azurose.ui.components.LocalLikedIds
 import dev.okarin.azurose.ui.components.PlaylistPicker
 import dev.okarin.azurose.ui.components.ScreenHeader
@@ -52,22 +54,17 @@ import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
 import dev.okarin.azurose.ui.nav.Route
 import dev.okarin.azurose.ui.nav.TagTarget
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import kotlinx.coroutines.launch
 import uniffi.azurose_ffi.AlbumDetail
 import uniffi.azurose_ffi.TrackInfo
 
-/** One entry of the album list below the header: a disc heading or a track. */
 private sealed interface AlbumListRow {
     data class Disc(val number: Int) : AlbumListRow
     data class Track(val index: Int, val track: TrackInfo) : AlbumListRow
 }
 
-/** Groups tracks by disc; `index` stays the position in the full album list. */
 private fun albumRows(tracks: List<TrackInfo>): List<AlbumListRow> {
     val byDisc = tracks.withIndex().groupBy { it.value.discNumber }.toSortedMap()
     val rows = ArrayList<AlbumListRow>(tracks.size + byDisc.size)
@@ -80,13 +77,14 @@ private fun albumRows(tracks: List<TrackInfo>): List<AlbumListRow> {
 
 /**
  * Album page: cover over a palette-tinted gradient, play/shuffle buttons and the track list
- * (grouped by disc for multi-disc albums). The whole page scrolls as one list.
+ * (grouped by disc for multi-disc albums).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumDetailScreen(key: String) {
     val env = LocalEnv.current
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val revision by env.library.libraryRevision.collectAsStateWithLifecycle()
     val load by produceState<DetailLoad<AlbumDetail>?>(null, key, revision) {
         value = DetailLoad(io { runCatching { env.engine.getAlbumDetail(key) }.getOrNull() })
@@ -143,19 +141,25 @@ fun AlbumDetailScreen(key: String) {
                 heroGlow = heroGlow,
                 tintFromDetail = true,
                 header = {
-                    ScreenHeader("Album", onBack = { env.nav.pop() }) {
+                    ScreenHeader("Album", onBack = { env.nav.pop() }, containerColor = Color.Transparent) {
                         if (trackIds.isNotEmpty()) {
-                            IconTap(
-                                if (allLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                                if (allLiked) "Unlike album" else "Like album",
-                                if (allLiked) AppColors.Error else AppColors.Text,
+                            IconToggleButton(
+                                checked = allLiked,
+                                onCheckedChange = { env.collections.setTracksLiked(trackIds, !allLiked) },
                             ) {
-                                env.collections.setTracksLiked(trackIds, !allLiked)
+                                Icon(
+                                    if (allLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                                    contentDescription = if (allLiked) "Unlike album" else "Like album",
+                                    tint = if (allLiked) scheme.error else scheme.onSurface,
+                                    modifier = Modifier.size(Dimens.IconMd),
+                                )
                             }
                         }
-                        IconTap(AppIcons.MoreVert, "Album actions", AppColors.Text, iconSize = Dimens.IconM) {
+                        IconButton(onClick = {
                             pickingPlaylist = false
                             albumMenu = true
+                        }) {
+                            Icon(AppIcons.MoreVert, "Album actions", modifier = Modifier.size(Dimens.IconMd))
                         }
                     }
                 },
@@ -187,7 +191,10 @@ fun AlbumDetailScreen(key: String) {
             },
         ) { row ->
             when (row) {
-                is AlbumListRow.Disc -> SectionTitle("Disc ${row.number}", Modifier.padding(start = Space.L, end = Space.L, top = 18.dp, bottom = Space.Compact))
+                is AlbumListRow.Disc -> SectionTitle(
+                    "Disc ${row.number}",
+                    Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.Xs),
+                )
                 is AlbumListRow.Track -> TrackRow(
                     row.track,
                     onClick = { env.playback.playAlbum(key, row.index) },
@@ -201,26 +208,32 @@ fun AlbumDetailScreen(key: String) {
     sheetTrack?.let { TrackActionSheet(it, onDismiss = { sheetTrack = null }) }
 
     if (albumMenu) {
-        ModalBottomSheet(
-            onDismissRequest = { albumMenu = false },
-            shape = AppRadii.sheet,
-            containerColor = AppColors.SurfaceDeep,
-            contentColor = AppColors.Text,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
-        ) {
+        ModalBottomSheet(onDismissRequest = { albumMenu = false }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = Space.M)) {
                 Row(
-                    Modifier.padding(horizontal = Space.L, vertical = Dimens.RowPadV),
+                    Modifier.padding(horizontal = Space.Gutter, vertical = Space.M),
                     horizontalArrangement = Arrangement.spacedBy(Space.M),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(coverPath, size = Dimens.SheetCover)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                        Text(album.name, color = AppColors.Text, style = AppType.SheetTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(album.artist, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Cover(coverPath, size = Dimens.ThumbMd)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                        Text(
+                            album.name,
+                            color = scheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            album.artist,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                AppDivider()
+                HorizontalDivider(color = scheme.outlineVariant)
                 if (pickingPlaylist) {
                     PlaylistPicker(trackIds = trackIds) { name ->
                         say("Added album to $name")

@@ -1,34 +1,39 @@
 package dev.okarin.azurose.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,30 +45,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.ScanUi
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppDivider
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.ConfirmDialog
+import dev.okarin.azurose.ui.components.DangerButton
 import dev.okarin.azurose.ui.components.EmptyMessage
-import dev.okarin.azurose.ui.components.IconTap
+import dev.okarin.azurose.ui.components.PrimaryButton
+import dev.okarin.azurose.ui.components.ScreenHeader
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.components.pluralCount
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
 import dev.okarin.azurose.ui.motion.enterOnce
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.motion.rememberEnterScope
 import dev.okarin.azurose.ui.nav.Route
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
-import dev.okarin.azurose.ui.theme.LocalAccent
 import dev.okarin.azurose.ui.theme.Space
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -82,8 +83,9 @@ fun LibraryScreen() {
     val snapshot by env.library.library.collectAsStateWithLifecycle()
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
 
-    // Local override so the chip reacts immediately; the persisted setting is the source of truth otherwise.
+    // Local override so the tab reacts immediately; the persisted setting is the source of truth otherwise.
     var viewOverride by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(settings?.libraryView) {
         if (settings?.libraryView == viewOverride) viewOverride = null
@@ -91,8 +93,6 @@ fun LibraryScreen() {
     val view = viewOverride ?: settings?.libraryView ?: "albums"
     val albumsView = view != "artists"
 
-    // Hoisted at LibraryScreen scope (inside SaveableStateProvider("tab:Library")) so Back from
-    // Album/Artist restores the exact offset, while Home tap, view switch, and sort change reset it.
     val albumGridState = rememberLazyGridState()
     val artistListState = rememberLazyListState()
 
@@ -137,65 +137,38 @@ fun LibraryScreen() {
     var sortMenu by remember { mutableStateOf(false) }
     val scanningNow = scan is ScanUi.Running
 
+    val summaryStatus = snapshot?.let { s ->
+        val primary = if (albumsView) pluralCount(s.albums.size, "album", "albums") else pluralCount(s.artists.size, "artist", "artists")
+        "$primary · ${pluralCount(s.trackCount, "track", "tracks")}"
+    }
+
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.HeaderHeight)
-                .padding(start = Space.Gutter, end = Space.Xs, top = Space.Compact, bottom = Space.Compact),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ScreenHeader(
+            title = "Azurose",
+            status = summaryStatus,
         ) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.S),
-            ) {
-                Icon(AppIcons.Album, null, tint = AppColors.Primary, modifier = Modifier.size(Dimens.IconL))
-                Column {
-                    Text(
-                        "Azurose",
-                        color = AppColors.Text,
-                        style = AppType.ScreenTitle,
-                        maxLines = 1,
-                    )
-                    val summary = snapshot
-                    if (summary != null) {
-                        Text(
-                            "${pluralCount(summary.albums.size, "album", "albums")} · " +
-                                pluralCount(summary.trackCount, "track", "tracks"),
-                            color = AppColors.TextDim,
-                            style = AppType.RowMeta,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+            IconButton(onClick = { env.scan() }, enabled = !scanningNow) {
+                Icon(AppIcons.Refresh, "Rescan library", modifier = Modifier.size(Dimens.IconMd))
             }
-            IconTap(
-                AppIcons.Refresh,
-                "Rescan library",
-                tint = if (scanningNow) AppColors.TextMute else AppColors.Text,
-                iconSize = Dimens.IconM,
-                enabled = !scanningNow,
-                onClick = { env.scan() },
-            )
             Box {
-                IconTap(AppIcons.Sort, "Sort", AppColors.Text, iconSize = Dimens.IconM) { sortMenu = true }
+                IconButton(onClick = { sortMenu = true }) {
+                    Icon(AppIcons.Sort, "Sort", modifier = Modifier.size(Dimens.IconMd))
+                }
                 DropdownMenu(
                     expanded = sortMenu,
                     onDismissRequest = { sortMenu = false },
-                    shape = AppRadii.menu,
-                    containerColor = AppColors.Raised,
                 ) {
                     val current = snapshot?.sort
                     sorts.forEach { option ->
+                        val isSelected = option.key == current
                         DropdownMenuItem(
                             text = {
                                 Text(
                                     option.label,
-                                    color = if (option.key == current) AppColors.Primary else AppColors.Text,
-                                    style = if (option.key == current) AppType.LabelBold else AppType.Label,
+                                    color = if (isSelected) scheme.primary else scheme.onSurface,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
                                 )
                             },
                             onClick = {
@@ -208,32 +181,29 @@ fun LibraryScreen() {
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.Hair),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        PrimaryTabRow(
+            selectedTabIndex = if (albumsView) 0 else 1,
+            containerColor = scheme.surface,
+            divider = { HorizontalDivider(color = scheme.outlineVariant) },
         ) {
-            LibraryViewTab("Albums", albumsView) {
-                viewOverride = "albums"
-                env.library.setView("albums")
-            }
-            LibraryViewTab("Artists", !albumsView) {
-                viewOverride = "artists"
-                if (selecting) exitSelect()
-                env.library.setView("artists")
-                env.library.retryArtistPictures()
-            }
-            Spacer(Modifier.weight(1f))
-            val snapCount = snapshot
-            if (snapCount != null) {
-                Text(
-                    if (albumsView) pluralCount(snapCount.albums.size, "album", "albums")
-                    else pluralCount(snapCount.artists.size, "artist", "artists"),
-                    color = AppColors.TextMute,
-                    style = AppType.Counter,
-                    maxLines = 1,
-                )
-            }
+            Tab(
+                selected = albumsView,
+                onClick = {
+                    viewOverride = "albums"
+                    env.library.setView("albums")
+                },
+                text = { Text("Albums") },
+            )
+            Tab(
+                selected = !albumsView,
+                onClick = {
+                    viewOverride = "artists"
+                    if (selecting) exitSelect()
+                    env.library.setView("artists")
+                    env.library.retryArtistPictures()
+                },
+                text = { Text("Artists") },
+            )
         }
 
         ScanStrip(scan) { env.library.cancelScan() }
@@ -250,8 +220,8 @@ fun LibraryScreen() {
                     ) {
                         EmptyMessage("No music yet")
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-                            AppButton("Scan", env.scan, primary = true)
-                            AppButton("Add folder", env.addFolder)
+                            PrimaryButton("Scan", env.scan)
+                            TonalButton("Add folder", env.addFolder)
                         }
                     }
                 }
@@ -315,8 +285,8 @@ private fun AlbumGrid(
         columns = GridCells.Adaptive(156.dp),
         state = state,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.L, end = Space.L, top = Space.S, bottom = Space.Xl),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
+        contentPadding = PaddingValues(start = Space.L, end = Space.L, top = Space.M, bottom = Space.Xl),
+        horizontalArrangement = Arrangement.spacedBy(Space.M),
         verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
         items(snap.albums, key = { it.key }, contentType = { "album" }) { album ->
@@ -364,65 +334,68 @@ private fun ArtistList(snap: LibrarySnapshot, state: LazyListState, onOpen: (Str
     }
 }
 
-/** Thin strip under the header showing scan progress, failure or the last scan's result. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
-    // The result hides itself after a while: LibraryViewModel clears it back to Idle.
     val env = LocalEnv.current
     val dismiss = { env.library.dismissScanResult() }
+    val scheme = MaterialTheme.colorScheme
 
+    // The result hides itself after a while: LibraryViewModel clears it back to Idle.
     when (scan) {
         ScanUi.Idle -> Unit
-        is ScanUi.Running -> Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.Compact)) {
-            val phase = scan.phase.replaceFirstChar { it.titlecase() }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (scan.total > 0u) "$phase ${scan.scanned}/${scan.total}" else phase,
-                    modifier = Modifier.weight(1f),
-                    color = AppColors.TextDim,
-                    style = AppType.Status,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Box(
-                    Modifier
-                        .heightIn(min = Dimens.Touch)
-                        .clip(AppRadii.control)
-                        .clickable(role = Role.Button, onClick = onCancel)
-                        .padding(horizontal = Space.M),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Cancel", color = AppColors.Text, style = AppType.StatusBold)
+        is ScanUi.Running -> Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+        ) {
+            Column(
+                Modifier.padding(horizontal = Space.M, vertical = Space.S),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                val phase = scan.phase.replaceFirstChar { it.titlecase() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (scan.total > 0u) "$phase ${scan.scanned}/${scan.total}" else phase,
+                        modifier = Modifier.weight(1f),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = onCancel) {
+                        Text("Cancel")
+                    }
+                }
+                if (scan.total > 0u) {
+                    LinearWavyProgressIndicator(
+                        progress = { (scan.scanned.toFloat() / scan.total.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
-            if (scan.total > 0u) {
-                LinearProgressIndicator(
-                    progress = { (scan.scanned.toFloat() / scan.total.toFloat()).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = LocalAccent.current,
-                    trackColor = AppColors.Line,
-                )
-            }
         }
-        is ScanUi.Failed -> {
-            val shape = AppRadii.card
+        is ScanUi.Failed -> Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = scheme.errorContainer),
+        ) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.L, vertical = Space.Compact)
-                    .clip(shape)
-                    .background(AppColors.ErrorContainer, shape)
-                    .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
+                Modifier.fillMaxWidth().padding(start = Space.M, end = Space.Xs, top = Space.Xs, bottom = Space.Xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
                 Text(
                     scan.message,
                     modifier = Modifier.weight(1f),
-                    color = AppColors.OnErrorContainer,
-                    style = AppType.RowMeta,
+                    color = scheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                IconTap(AppIcons.Close, "Dismiss", AppColors.OnErrorContainer, iconSize = Dimens.IconS) { dismiss() }
+                IconButton(onClick = dismiss) {
+                    Icon(AppIcons.Close, "Dismiss", tint = scheme.onErrorContainer, modifier = Modifier.size(Dimens.IconMd))
+                }
             }
         }
         is ScanUi.Done -> {
@@ -435,77 +408,53 @@ private fun ScanStrip(scan: ScanUi, onCancel: () -> Unit) {
                 if (summary.covers > 0u) add("${summary.covers} covers")
             }
             val doneLabel = if (parts.isEmpty()) "Library up to date" else parts.joinToString(" · ")
-            val shape = AppRadii.card
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.L, vertical = Space.Compact)
-                    .clip(shape)
-                    .background(AppColors.ActiveContainer, shape)
-                    .padding(start = Space.M, end = Space.Xs, top = Space.Hair, bottom = Space.Hair),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.S),
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.S),
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = scheme.secondaryContainer),
             ) {
-                Text(
-                    doneLabel,
-                    modifier = Modifier.weight(1f),
-                    color = AppColors.OnActiveContainer,
-                    style = AppType.RowMeta,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconTap(AppIcons.Close, "Dismiss", AppColors.OnActiveContainer, iconSize = Dimens.IconS) { dismiss() }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = Space.M, end = Space.Xs, top = Space.Xs, bottom = Space.Xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.S),
+                ) {
+                    Text(
+                        doneLabel,
+                        modifier = Modifier.weight(1f),
+                        color = scheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = dismiss) {
+                        Icon(AppIcons.Close, "Dismiss", tint = scheme.onSecondaryContainer, modifier = Modifier.size(Dimens.IconMd))
+                    }
+                }
             }
         }
     }
 }
 
-/** Borderless view tab: highlighted text and an indicator dot when active. */
-@Composable
-private fun LibraryViewTab(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .heightIn(min = Dimens.Touch)
-            .pressable(pressedScale = 0.96f, role = Role.Tab, onClick = onClick)
-            .padding(vertical = Space.Compact),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.Compact),
-    ) {
-        if (active) {
-            Box(
-                Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(AppColors.Primary),
-            )
-        }
-        Text(
-            label,
-            color = if (active) AppColors.Primary else AppColors.TextDim,
-            style = if (active) AppType.ViewTabActive else AppType.ViewTab,
-            maxLines = 1,
-        )
-    }
-}
-
-/** Bottom bar in select mode: count plus Select all / Cancel / Delete. */
 @Composable
 private fun SelectionBar(count: Int, onSelectAll: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep)) {
-        AppDivider()
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Dimens.RowPadV),
-            verticalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            Text("$count selected", color = AppColors.Primary, style = AppType.Button)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                AppButton("Select all", onSelectAll, Modifier.weight(1f))
-                AppButton("Cancel", onCancel, Modifier.weight(1f))
-                AppButton("Delete", onDelete, Modifier.weight(1f), danger = true, enabled = count > 0)
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = scheme.surfaceContainer,
+        tonalElevation = 3.dp,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = scheme.outlineVariant)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.M),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                Text("$count selected", color = scheme.primary, style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                    AppOutlinedButton("Select all", onSelectAll, Modifier.weight(1f))
+                    AppOutlinedButton("Cancel", onCancel, Modifier.weight(1f))
+                    DangerButton("Delete", onDelete, Modifier.weight(1f), enabled = count > 0)
+                }
             }
         }
     }

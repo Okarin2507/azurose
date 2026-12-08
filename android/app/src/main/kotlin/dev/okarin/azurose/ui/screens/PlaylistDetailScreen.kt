@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +54,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,12 +63,12 @@ import dev.okarin.azurose.PlaylistIoUi
 import dev.okarin.azurose.media.CoverProvider
 import dev.okarin.azurose.storage.PlaylistFiles
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.AppTextField
 import dev.okarin.azurose.ui.components.ConfirmDialog
 import dev.okarin.azurose.ui.components.EmptyMessage
-import dev.okarin.azurose.ui.components.IconTap
 import dev.okarin.azurose.ui.components.LocalLikedIds
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.components.SheetAction
 import dev.okarin.azurose.ui.components.TrackActionSheet
@@ -76,14 +81,9 @@ import dev.okarin.azurose.ui.nav.PlaylistKind
 import dev.okarin.azurose.ui.nav.Route
 import dev.okarin.azurose.ui.player.dragReorder
 import dev.okarin.azurose.ui.player.rememberDragReorderState
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import dev.okarin.azurose.ui.theme.rememberReadableAccentOn
-import dev.okarin.azurose.ui.theme.withAlpha
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -91,13 +91,14 @@ import uniffi.azurose_ffi.TrackInfo
 
 /**
  * Favorites, a custom playlist, or a smart playlist: header block with Play / Shuffle, an overflow
- * menu (cover, edit, delete) and the track list. Reloads whenever the collections change.
+ * menu (cover, edit, delete) and the track list.
  */
 @Composable
 fun PlaylistDetailScreen(kind: PlaylistKind) {
     val env = LocalEnv.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
     val snapshot by env.collections.collections.collectAsStateWithLifecycle()
     val collectionsRevision by env.collections.collectionsRevision.collectAsStateWithLifecycle()
     val libraryRevision by env.library.libraryRevision.collectAsStateWithLifecycle()
@@ -120,7 +121,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
         tracks = loadedTracks
@@ -131,7 +132,6 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
         is PlaylistKind.Custom -> custom?.name ?: "Playlist"
         is PlaylistKind.Smart -> smart?.name ?: "Smart playlist"
     }
-    // The pinned bar names the kind; the playlist's own name sits in the hero below it.
     val headerTitle = when (kind) {
         PlaylistKind.Favorites -> "Favorites"
         is PlaylistKind.Custom -> "Playlist"
@@ -211,17 +211,13 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     val exportM3uLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
     ) { uri: Uri? ->
-        if (uri != null) {
-            currentEnv.collections.exportPlaylistM3u8(currentKind, uri)
-        }
+        if (uri != null) currentEnv.collections.exportPlaylistM3u8(currentKind, uri)
     }
     val exportZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri: Uri? ->
         val id = customId
-        if (uri != null && id != null) {
-            currentEnv.collections.exportPlaylistZip(id, uri)
-        }
+        if (uri != null && id != null) currentEnv.collections.exportPlaylistZip(id, uri)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         val id = customId
@@ -249,45 +245,61 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     fun pickCover() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
     Column(Modifier.fillMaxSize()) {
-        // Pinned rather than inside the hero, so Done stays reachable while reordering a long list.
-        // While reordering the hero is usually scrolled away: name the playlist in the bar then.
+        // The pinned bar names the kind; while reordering (hero scrolled away) it shows the playlist name.
         ScreenHeader(
             if (activeReordering) title else headerTitle,
             onBack = { env.nav.pop() },
         ) {
             if (loaded && !missing) {
+                // Pinned rather than inside the hero, so Done stays reachable while reordering a long list.
                 if (activeReordering) {
-                    AppButton(
+                    PrimaryButton(
                         "Done",
                         onClick = { reordering = false },
                         modifier = Modifier.padding(end = Space.Xs),
-                        primary = true,
                     )
                 }
                 if (kind is PlaylistKind.Custom && ids.isNotEmpty()) {
-                    IconTap(
-                        if (allLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                        if (allLiked) "Unlike playlist" else "Like playlist",
-                        if (allLiked) AppColors.Error else AppColors.Text,
+                    IconToggleButton(
+                        checked = allLiked,
+                        onCheckedChange = { env.collections.setTracksLiked(ids, !allLiked) },
                     ) {
-                        env.collections.setTracksLiked(ids, !allLiked)
+                        Icon(
+                            if (allLiked) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                            contentDescription = if (allLiked) "Unlike playlist" else "Like playlist",
+                            tint = if (allLiked) scheme.error else scheme.onSurface,
+                            modifier = Modifier.size(Dimens.IconMd),
+                        )
                     }
                 }
                 Box {
-                    IconTap(AppIcons.MoreVert, "More", AppColors.Text, onClick = { menuOpen = true })
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(AppIcons.MoreVert, "More", modifier = Modifier.size(Dimens.IconMd))
+                    }
                     DropdownMenu(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
-                        shape = AppRadii.menu,
-                        containerColor = AppColors.Raised,
                     ) {
                         @Composable
                         fun item(label: String, icon: ImageVector? = null, danger: Boolean = false, onClick: () -> Unit) {
                             DropdownMenuItem(
                                 leadingIcon = icon?.let { ic ->
-                                    { Icon(ic, null, tint = if (danger) AppColors.Error else AppColors.Text, modifier = Modifier.size(Dimens.IconS)) }
+                                    {
+                                        Icon(
+                                            ic,
+                                            null,
+                                            tint = if (danger) scheme.error else scheme.onSurface,
+                                            modifier = Modifier.size(Dimens.IconSm),
+                                        )
+                                    }
                                 },
-                                text = { Text(label, color = if (danger) AppColors.Error else AppColors.Text, style = AppType.RowTitle) },
+                                text = {
+                                    Text(
+                                        label,
+                                        color = if (danger) scheme.error else scheme.onSurface,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                },
                                 onClick = { menuOpen = false; onClick() },
                             )
                         }
@@ -343,17 +355,16 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
-            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, AppColors.Primary, onDismiss = null)
-            is PlaylistIoUi.Done -> IoStatusBanner(status.message, AppColors.Positive, onDismiss = { env.collections.clearIoStatus() })
-            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, AppColors.Error, onDismiss = { env.collections.clearIoStatus() }, danger = true)
+            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, scheme.primary, onDismiss = null)
+            is PlaylistIoUi.Done -> IoStatusBanner(status.message, scheme.primary, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, scheme.error, onDismiss = { env.collections.clearIoStatus() }, danger = true)
         }
 
         when {
             missing -> EmptyMessage("Playlist not found")
             list == null -> EmptyMessage("Loading…")
             else -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                // Only an active drag draws the accent (insertion marker, ghost border).
-                val insertionAccent = if (drag.isDragging) rememberReadableAccentOn(AppColors.Background) else AppColors.Line
+                val insertionAccent = if (drag.isDragging) rememberReadableAccentOn(scheme.background) else scheme.outline
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().dragReorder(drag, enabled = canReorder),
@@ -383,13 +394,12 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                                 Modifier.padding(top = Space.S),
                                                 horizontalArrangement = Arrangement.spacedBy(Space.S),
                                             ) {
-                                                AppButton(
+                                                PrimaryButton(
                                                     "Save",
                                                     onClick = ::commitRename,
-                                                    primary = true,
                                                     enabled = nameDraft.isNotBlank(),
                                                 )
-                                                AppButton("Cancel", onClick = { editingName = false })
+                                                AppOutlinedButton("Cancel", onClick = { editingName = false })
                                             }
                                         }
                                     } else {
@@ -400,15 +410,24 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                         ) {
                                             Text(
                                                 title,
-                                                color = AppColors.Text,
-                                                style = AppType.HeroTitle,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                color = scheme.onSurface,
+                                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                                textAlign = TextAlign.Center,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            IconTap(AppIcons.Edit, "Rename playlist", AppColors.TextDim, iconSize = Dimens.IconS) {
-                                                nameDraft = custom.name
-                                                editingName = true
+                                            IconButton(
+                                                onClick = {
+                                                    nameDraft = custom.name
+                                                    editingName = true
+                                                },
+                                            ) {
+                                                Icon(
+                                                    AppIcons.Edit,
+                                                    "Rename playlist",
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(Dimens.IconSm),
+                                                )
                                             }
                                         }
                                     }
@@ -419,13 +438,25 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                             coverOverlay = {
                                 when (kind) {
                                     PlaylistKind.Favorites ->
-                                        if (heroCover == null) HeroIconTile(AppIcons.Favorite, AppColors.Error)
+                                        if (heroCover == null) {
+                                            HeroIconTile(
+                                                AppIcons.Favorite,
+                                                scheme.errorContainer,
+                                                scheme.onErrorContainer,
+                                            )
+                                        }
                                     is PlaylistKind.Smart ->
-                                        if (heroCover == null) HeroIconTile(AppIcons.FilterList, AppColors.Warm)
+                                        if (heroCover == null) {
+                                            HeroIconTile(
+                                                AppIcons.FilterList,
+                                                scheme.tertiaryContainer,
+                                                scheme.onTertiaryContainer,
+                                            )
+                                        }
                                     is PlaylistKind.Custom -> Box(
                                         Modifier
                                             .matchParentSize()
-                                            .clip(AppRadii.cover)
+                                            .clip(MaterialTheme.shapes.medium)
                                             .clickable(
                                                 onClickLabel = if (heroCover == null) "Choose cover" else "Change cover",
                                                 role = Role.Button,
@@ -442,8 +473,8 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                         Text(
                                             if (heroCover == null) "Tap cover to choose an image" else "Tap cover to change",
                                             modifier = Modifier.padding(bottom = Space.M),
-                                            color = AppColors.TextMute,
-                                            style = AppType.RowMeta,
+                                            color = scheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
                                         )
                                     }
                                     DetailActionButtons(
@@ -478,7 +509,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .alpha(if (placeholder) Alpha.Faint else 1f)
+                                    .alpha(if (placeholder) 0.28f else 1f)
                                     .drawBehind {
                                         val bar = Dimens.Rule.toPx()
                                         if (indicator < 0) drawRect(insertionAccent, size = Size(size.width, bar))
@@ -509,7 +540,7 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                                     Icon(
                                         AppIcons.DragHandle,
                                         "Hold and drag to reorder",
-                                        tint = AppColors.Primary,
+                                        tint = scheme.primary,
                                         modifier = Modifier.padding(end = Space.M).size(Dimens.IconMd),
                                     )
                                 }
@@ -518,15 +549,16 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
                     }
                 }
                 if (drag.isDragging) {
+                    // Only an active drag draws the accent (insertion marker, ghost border).
                     val ghostTrack = remember(drag.draggedKey, list) { list.getOrNull(drag.fromIndex) }
                     if (ghostTrack != null) {
-                        val ghostShape = AppRadii.row
+                        val ghostShape = MaterialTheme.shapes.medium
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .offset { IntOffset(0, drag.ghostTop.roundToInt()) }
                                 .clip(ghostShape)
-                                .background(AppColors.Raised, ghostShape)
+                                .background(scheme.surfaceContainerHigh, ghostShape)
                                 .border(Dimens.Stroke, insertionAccent, ghostShape),
                         ) {
                             TrackRow(track = ghostTrack, onClick = {}, onMore = {}, showCover = true)
@@ -568,16 +600,14 @@ fun PlaylistDetailScreen(kind: PlaylistKind) {
     }
 }
 
-/** Opaque stand-in for the hero cover of Favorites and smart playlists: the kind icon on a card tinted with [tint]. */
 @Composable
-private fun BoxScope.HeroIconTile(icon: ImageVector, tint: Color) {
+private fun BoxScope.HeroIconTile(icon: ImageVector, containerColor: Color, contentColor: Color) {
     Box(
         Modifier
             .matchParentSize()
-            .background(AppColors.Card)
-            .background(tint.withAlpha(Alpha.Wash)),
+            .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.fillMaxSize(0.4f))
+        Icon(icon, null, tint = contentColor, modifier = Modifier.fillMaxSize(0.4f))
     }
 }

@@ -1,269 +1,358 @@
 package dev.okarin.azurose.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonColors
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressScale
-import dev.okarin.azurose.ui.motion.pressable
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
-import kotlin.math.max
-
-/** Mode / selection chip: Material 3 pill with secondary container fill when active. */
-@Composable
-fun AppChip(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val shape = AppRadii.control
-    val borderColor = when {
-        !enabled -> AppColors.LineSoft
-        active -> Color.Transparent
-        else -> AppColors.Line
-    }
-    val bgColor = when {
-        !enabled -> AppColors.Surface.withAlpha(0.5f)
-        active -> AppColors.ActiveContainer
-        else -> AppColors.Surface
-    }
-    val fgColor = when {
-        !enabled -> AppColors.TextMute
-        active -> AppColors.OnActiveContainer
-        else -> AppColors.TextDim
-    }
-    // The touch target is 44 dp while the ripple stays clipped to the drawn pill.
-    val source = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
-    Box(
-        modifier
-            .semantics { selected = active }
-            .pressScale(source, enabled, 0.95f)
-            .clickable(enabled = enabled, interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
-            .minimumTouchTarget(),
-    ) {
-        Text(
-            label,
-            modifier = Modifier
-                .clip(shape)
-                .then(if (enabled) Modifier.indication(source, indication) else Modifier)
-                .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
-                .background(bgColor, shape)
-                .padding(horizontal = Dimens.RowGap, vertical = Space.M),
-            color = fgColor,
-            style = AppType.Chip,
-            maxLines = 1,
-        )
-    }
-}
-
-/** Grows the touch area to at least [size] x [size] without growing what is drawn inside it. */
-private fun Modifier.minimumTouchTarget(size: Dp = Dimens.Touch): Modifier = this.layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    val minPx = size.roundToPx()
-    val w = max(placeable.width, minPx).coerceIn(constraints.minWidth, constraints.maxWidth)
-    val h = max(placeable.height, minPx).coerceIn(constraints.minHeight, constraints.maxHeight)
-    layout(w, h) { placeable.place((w - placeable.width) / 2, (h - placeable.height) / 2) }
-}
-
-/** A 44 dp circular icon button: [icon] is drawn at [iconSize] in the middle of the touch target. */
-@Composable
-fun IconTap(
-    icon: ImageVector,
-    description: String,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    iconSize: Dp = Dimens.IconL,
-    enabled: Boolean = true,
-    stateDescription: String? = null,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .size(Dimens.Touch)
-            .clip(AppRadii.icon)
-            .pressable(enabled = enabled, pressedScale = 0.9f, onClick = onClick)
-            .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, tint = tint, modifier = Modifier.size(iconSize))
-    }
-}
 
 /**
- * Material 3 pill button: filled primary for [primary], error container for [danger], or outlined
- * tonal surface for standard actions. [outlined] keeps a [danger] action in the outlined style with
- * error-coloured content, for a destructive action that sits among outlined secondary buttons.
+ * Material 3 Expressive morphing Play / Pause toggle button:
+ * transitions smoothly between a circle (paused) and a squircle (playing), with scaled icon crossfade.
  */
-@Composable
-fun AppButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    danger: Boolean = false,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-    outlined: Boolean = false,
-) {
-    val shape = AppRadii.control
-    val filledDanger = danger && !outlined
-    val fg = when {
-        !enabled -> AppColors.TextMute
-        primary -> AppColors.OnPrimary
-        filledDanger -> AppColors.OnErrorContainer
-        danger -> AppColors.Error
-        else -> AppColors.Text
-    }
-    val bg = when {
-        primary && enabled -> AppColors.Primary
-        primary && !enabled -> AppColors.Card
-        filledDanger && enabled -> AppColors.ErrorContainer
-        else -> AppColors.Surface
-    }
-    val borderColor = when {
-        primary && enabled -> Color.Transparent
-        filledDanger && enabled -> Color.Transparent
-        !enabled -> AppColors.LineSoft
-        else -> AppColors.Line
-    }
-    Row(
-        modifier
-            .heightIn(min = Dimens.Touch)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (borderColor.alpha > 0f) Modifier.border(BorderStroke(Dimens.Stroke, borderColor), shape) else Modifier)
-            .pressable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = Dimens.RowGap, vertical = Dimens.RowPadV),
-        horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(Dimens.IconS))
-        Text(
-            label,
-            color = fg,
-            style = AppType.Button,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private const val PlayPausePressedScale = 0.92f
-
-/** Circular Material 3 primary play/pause button with subtle press scale. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlayPauseButton(
     playing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = Dimens.Touch,
+    iconSize: Dp = size * 0.46f,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val base = modifier
-        .size(size)
-        .pressScale(source, pressedScale = PlayPausePressedScale)
-        .clip(CircleShape)
-        .background(AppColors.Primary, CircleShape)
-        .clickable(
-            interactionSource = source,
-            indication = LocalIndication.current,
-            role = Role.Button,
-            onClick = onClick,
-        )
-    Box(base, contentAlignment = Alignment.Center) {
-        Icon(
-            if (playing) AppIcons.Pause else AppIcons.Play,
-            contentDescription = if (playing) "Pause" else "Play",
-            tint = AppColors.OnPrimary,
-            modifier = Modifier.size(size * 0.44f),
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val description = if (playing) "Pause" else "Play"
+    FilledIconToggleButton(
+        checked = playing,
+        onCheckedChange = { onClick() },
+        // Override toggle semantics so TalkBack announces Play/Pause as a standard button rather than a checkbox.
+        modifier = modifier
+            .size(size)
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                onClick(label = description) {
+                    onClick()
+                    true
+                }
+            },
+        shapes = IconButtonDefaults.toggleableShapes(
+            shape = CircleShape,
+            pressedShape = RoundedCornerShape(size * 0.22f),
+            checkedShape = RoundedCornerShape(size * 0.28f),
+        ),
+        colors = IconButtonDefaults.filledIconToggleButtonColors(
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+            checkedContainerColor = scheme.primaryContainer,
+            checkedContentColor = scheme.onPrimaryContainer,
+        ),
+    ) {
+        AnimatedContent(
+            targetState = playing,
+            transitionSpec = {
+                (scaleIn(initialScale = 0.72f, animationSpec = motion.fastSpatialSpec()) +
+                    fadeIn(motion.fastEffectsSpec())) togetherWith
+                    (scaleOut(targetScale = 0.72f, animationSpec = motion.fastSpatialSpec()) +
+                        fadeOut(motion.fastEffectsSpec()))
+            },
+            label = "play-pause-icon",
+        ) { isPlaying ->
+            Icon(
+                imageVector = if (isPlaying) AppIcons.Pause else AppIcons.Play,
+                contentDescription = null,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/** Primary Material 3 filled button with expressive shapes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = Dimens.Touch),
+        enabled = enabled,
+    ) {
+        ButtonLabelContent(label, icon)
+    }
+}
+
+/** Material 3 filled tonal button with expressive shapes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun TonalButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = Dimens.Touch),
+        enabled = enabled,
+    ) {
+        ButtonLabelContent(label, icon)
+    }
+}
+
+/** Material 3 outlined button with expressive shapes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppOutlinedButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = Dimens.Touch),
+        enabled = enabled,
+    ) {
+        ButtonLabelContent(label, icon)
+    }
+}
+
+/** Destructive Material 3 error-container filled button. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun DangerButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = Dimens.Touch),
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = scheme.errorContainer,
+            contentColor = scheme.onErrorContainer,
+        ),
+    ) {
+        ButtonLabelContent(label, icon)
+    }
+}
+
+/** Destructive Material 3 outlined button for secondary danger actions among outlined buttons. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun DangerOutlinedButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = Dimens.Touch),
+        enabled = enabled,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+        border = BorderStroke(
+            Dimens.Stroke,
+            if (enabled) scheme.error.copy(alpha = 0.5f) else scheme.outlineVariant,
+        ),
+    ) {
+        ButtonLabelContent(label, icon)
+    }
+}
+
+@Composable
+private fun ButtonLabelContent(label: String, icon: ImageVector?) {
+    if (icon != null) {
+        Icon(icon, null, modifier = Modifier.size(Dimens.IconSm))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+    }
+    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Material 3 single-choice segmented button row for mutually exclusive options. */
+@Composable
+fun <T> SegmentedOptionsRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: SegmentedButtonColors = SegmentedButtonDefaults.colors(),
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                enabled = enabled,
+                colors = colors,
+                icon = {},
+            ) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Material 3 filter chip with an animated check leading icon when [selected]. */
+@Composable
+fun AppFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = if (selected) {
+            { Icon(AppIcons.Check, null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+        } else {
+            null
+        },
+    )
+}
+
+/** Unified Material 3 tonal pill badge for audio format, bit-perfect routing, and status tags. */
+@Composable
+fun MetadataBadge(
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = Space.Xs),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
         )
     }
 }
 
-/** Pill badge shown when audio is routed bit-perfect to a USB DAC. */
-@Composable
-fun BitPerfectBadge(modifier: Modifier = Modifier) {
-    val shape = AppRadii.tag
-    Text(
-        "Bit-perfect",
-        modifier = modifier
-            .clip(shape)
-            .background(AppColors.Positive.withAlpha(Alpha.Wash), shape)
-            .border(BorderStroke(Dimens.Stroke, AppColors.Positive.withAlpha(Alpha.Border)), shape)
-            .padding(horizontal = Space.S, vertical = Space.Hair),
-        color = AppColors.Positive,
-        style = AppType.Badge,
-        maxLines = 1,
-    )
-}
-
-/** Pill showing the track's audio format (e.g. `FLAC · 24-bit · 96 kHz`). */
-@Composable
-fun QualityPill(label: String, modifier: Modifier = Modifier) {
-    val shape = AppRadii.tag
-    Text(
-        label,
-        modifier = modifier
-            .clip(shape)
-            .background(AppColors.Surface.withAlpha(Alpha.TextOnArt), shape)
-            .border(BorderStroke(Dimens.Stroke, AppColors.Line), shape)
-            .padding(horizontal = Space.M, vertical = Space.Xs),
-        color = AppColors.TextDim,
-        style = AppType.Badge,
-        maxLines = 1,
-    )
-}
-
 /** Material 3 section header label. */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = AppColors.Primary) {
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
     Text(
-        text,
-        modifier = modifier,
+        text = text,
+        modifier = modifier.semantics { heading() },
         color = color,
-        style = AppType.Section,
+        style = MaterialTheme.typography.titleSmall,
     )
 }
 
-/** Subtle hairline horizontal divider using the active theme's soft outline token. */
+/**
+ * Material 3 continuous or stepped slider backed by [SliderState], keeping the thumb responsive
+ * while dragging and synchronized with external [value] updates when idle.
+ */
 @Composable
-fun AppDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier = modifier, thickness = Dimens.Stroke, color = AppColors.LineSoft)
+fun ControlSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val state = remember(steps, valueRange) {
+        SliderState(value = clamped, steps = steps, trackRange = valueRange)
+    }
+    SideEffect {
+        if (!state.isDragging && state.value != clamped) {
+            state.value = clamped
+        }
+    }
+    Slider(
+        state = state,
+        onValueChange = { next ->
+            state.value = next
+            onValueChange(next)
+        },
+        modifier = modifier,
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+    )
 }

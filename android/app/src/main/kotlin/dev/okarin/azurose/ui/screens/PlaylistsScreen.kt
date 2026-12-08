@@ -4,7 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,18 +12,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -35,51 +41,40 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.PlaylistIoUi
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppDivider
 import dev.okarin.azurose.ui.components.ConfirmDialog
-import dev.okarin.azurose.ui.components.IconTap
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.components.SectionTitle
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.components.pluralCount
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
 import dev.okarin.azurose.ui.motion.enterOnce
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.motion.rememberEnterScope
 import dev.okarin.azurose.ui.nav.PlaylistKind
 import dev.okarin.azurose.ui.nav.Route
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
 import kotlinx.coroutines.launch
 import uniffi.azurose_ffi.PlaylistInfo
 import uniffi.azurose_ffi.SmartPlaylistInfo
 
-/** Lead tile of a playlist row (cover or icon block). */
-private val RowTile = 56.dp
-
 /**
- * The Playlists tab: Favorites, custom playlists and smart playlists in one scrolling list, each
- * section with a New button and an empty-state hint.
+ * The Playlists tab: Favorites, custom playlists and smart playlists in one scrolling list.
  */
 @Composable
 fun PlaylistsScreen() {
     val env = LocalEnv.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
     val snapshot by env.collections.collections.collectAsStateWithLifecycle()
     val ioUi by env.collections.ioUi.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
@@ -92,9 +87,7 @@ fun PlaylistsScreen() {
 
     val currentCollections by rememberUpdatedState(env.collections)
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            currentCollections.importPlaylistFile(uri)
-        }
+        if (uri != null) currentCollections.importPlaylistFile(uri)
     }
 
     fun say(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -115,25 +108,21 @@ fun PlaylistsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Playlists") {
-            AppButton(
-                label = if (importing) "Importing…" else "Import",
+            IconButton(
                 onClick = { importSheetOpen = true },
-                modifier = Modifier.padding(end = Space.S),
-                icon = AppIcons.Upload,
                 enabled = !importing,
-            )
-            AppButton(
-                label = "Backup",
-                onClick = { backupOpen = true },
-                modifier = Modifier.padding(end = Space.Xs),
-                icon = AppIcons.Download,
-            )
+            ) {
+                Icon(AppIcons.Upload, "Import", modifier = Modifier.size(Dimens.IconMd))
+            }
+            IconButton(onClick = { backupOpen = true }) {
+                Icon(AppIcons.Download, "Backup", modifier = Modifier.size(Dimens.IconMd))
+            }
         }
         when (val status = ioUi) {
             PlaylistIoUi.Idle -> Unit
-            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, AppColors.Primary, onDismiss = null)
-            is PlaylistIoUi.Done -> IoStatusBanner(status.message, AppColors.Positive, onDismiss = { env.collections.clearIoStatus() })
-            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, AppColors.Error, onDismiss = { env.collections.clearIoStatus() }, danger = true)
+            is PlaylistIoUi.Busy -> IoStatusBanner(status.message, scheme.primary, onDismiss = null)
+            is PlaylistIoUi.Done -> IoStatusBanner(status.message, scheme.primary, onDismiss = { env.collections.clearIoStatus() })
+            is PlaylistIoUi.Failed -> IoStatusBanner(status.message, scheme.error, onDismiss = { env.collections.clearIoStatus() }, danger = true)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.Xl)) {
             item(key = "favorites", contentType = "playlist") {
@@ -141,7 +130,14 @@ fun PlaylistsScreen() {
                 ListRow(
                     onClick = { env.nav.push(Route.Playlist(PlaylistKind.Favorites)) },
                     modifier = Modifier.enterOnce(enter, "favorites"),
-                    lead = { IconBlock(AppIcons.Favorite, AppColors.Error, RowTile) },
+                    lead = {
+                        IconBlock(
+                            AppIcons.Favorite,
+                            containerColor = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer,
+                            size = Dimens.ThumbMd,
+                        )
+                    },
                     title = "Favorites",
                     subtitle = pluralCount(likedCount, "track", "tracks"),
                     menu = {
@@ -291,10 +287,6 @@ private fun PlaylistImportSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -334,29 +326,32 @@ private fun ImportOptionRow(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    val shape = AppRadii.card
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(AppColors.Surface, shape)
-            .pressable(pressedScale = 0.985f, onClick = onClick)
-            .padding(horizontal = Space.M, vertical = Space.M),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.M),
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
     ) {
-        Box(
-            Modifier
-                .size(Dimens.Touch)
-                .clip(AppRadii.cover)
-                .background(AppColors.Primary.withAlpha(Alpha.Wash)),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.fillMaxWidth().padding(Space.M),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.M),
         ) {
-            Icon(icon, null, tint = AppColors.Primary, modifier = Modifier.size(Dimens.IconM))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-            Text(title, color = AppColors.Text, style = AppType.Button, maxLines = 1)
-            Text(caption, color = AppColors.TextDim, style = AppType.RowMeta)
+            Surface(
+                modifier = Modifier.size(Dimens.Touch),
+                shape = MaterialTheme.shapes.small,
+                color = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, modifier = Modifier.size(Dimens.IconMd))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                Text(title, color = scheme.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(caption, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
@@ -364,11 +359,11 @@ private fun ImportOptionRow(
 @Composable
 private fun SectionHeader(title: String, onNew: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = 22.dp, bottom = Dimens.RowPadV),
+        Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.S),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SectionTitle(title, Modifier.weight(1f))
-        AppButton("New", onClick = onNew, icon = AppIcons.Add)
+        TonalButton("New", onClick = onNew, icon = AppIcons.Add)
     }
 }
 
@@ -377,8 +372,8 @@ private fun Hint(text: String) {
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.M),
-        color = AppColors.TextDim,
-        style = AppType.Body,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -399,7 +394,7 @@ private fun PlaylistRow(
     ListRow(
         onClick = { env.nav.push(Route.Playlist(PlaylistKind.Custom(playlist.id))) },
         modifier = modifier,
-        lead = { FramedCover(playlist.coverPath, RowTile) },
+        lead = { FramedCover(playlist.coverPath, Dimens.ThumbMd) },
         title = playlist.name,
         subtitle = pluralCount(playlist.trackIds.size, "track", "tracks"),
         menu = {
@@ -425,13 +420,21 @@ private fun SmartRow(
     onDelete: () -> Unit,
 ) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     val mode = if (playlist.matchAll) "Match all" else "Match any"
     val rules = playlist.rules.size
     ListRow(
         onClick = { env.nav.push(Route.Playlist(PlaylistKind.Smart(playlist.id))) },
         modifier = modifier,
-        lead = { IconBlock(AppIcons.FilterList, AppColors.Warm, RowTile) },
+        lead = {
+            IconBlock(
+                AppIcons.FilterList,
+                containerColor = scheme.tertiaryContainer,
+                contentColor = scheme.onTertiaryContainer,
+                size = Dimens.ThumbMd,
+            )
+        },
         title = playlist.name,
         subtitle = "$mode · $rules ${if (rules == 1) "rule" else "rules"}",
         menu = {
@@ -454,35 +457,37 @@ private fun ListRow(
     menu: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .pressable(pressedScale = 0.985f, onClick = onClick)
-                .padding(start = Space.Gutter, end = Space.Xs, top = Dimens.RowPadV, bottom = Dimens.RowPadV),
+                .heightIn(min = 72.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = Space.Gutter, end = Space.Xs, top = Space.S, bottom = Space.S),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
+            horizontalArrangement = Arrangement.spacedBy(Space.M),
         ) {
             lead()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                 Text(
                     title,
-                    color = AppColors.Text,
-                    style = AppType.RowTitle,
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     subtitle,
-                    color = AppColors.TextDim,
-                    style = AppType.RowMeta,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             menu()
         }
-        AppDivider(Modifier.padding(horizontal = Space.Gutter))
+        HorizontalDivider(Modifier.padding(horizontal = Space.Gutter), color = scheme.outlineVariant)
     }
 }
 
@@ -494,12 +499,17 @@ private fun PlaylistOverflow(
     content: @Composable () -> Unit,
 ) {
     Box {
-        IconTap(AppIcons.MoreVert, "Playlist actions", AppColors.TextDim, onClick = onOpen)
+        IconButton(onClick = onOpen) {
+            Icon(
+                AppIcons.MoreVert,
+                contentDescription = "Playlist actions",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Dimens.IconMd),
+            )
+        }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
-            shape = AppRadii.menu,
-            containerColor = AppColors.Raised,
         ) {
             content()
         }
@@ -508,16 +518,17 @@ private fun PlaylistOverflow(
 
 @Composable
 private fun MenuItem(label: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     DropdownMenuItem(
         text = {
             Text(
                 label,
                 color = when {
-                    !enabled -> AppColors.TextMute
-                    danger -> AppColors.Error
-                    else -> AppColors.Text
+                    !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+                    danger -> scheme.error
+                    else -> scheme.onSurface
                 },
-                style = AppType.RowTitle,
+                style = MaterialTheme.typography.bodyLarge,
             )
         },
         enabled = enabled,

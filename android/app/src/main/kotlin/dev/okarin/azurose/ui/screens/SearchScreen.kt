@@ -1,8 +1,7 @@
 package dev.okarin.azurose.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +17,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
@@ -43,14 +48,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppChip
-import dev.okarin.azurose.ui.components.AppDivider
+import dev.okarin.azurose.ui.components.AppFilterChip
 import dev.okarin.azurose.ui.components.ArtistAvatar
 import dev.okarin.azurose.ui.components.Cover
 import dev.okarin.azurose.ui.components.ScreenHeader
@@ -63,17 +68,11 @@ import dev.okarin.azurose.ui.components.stableKeys
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
 import dev.okarin.azurose.ui.motion.enterOnce
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.motion.rememberEnterScope
 import dev.okarin.azurose.ui.nav.PlaylistKind
 import dev.okarin.azurose.ui.nav.Route
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import uniffi.azurose_ffi.SearchResults
@@ -100,7 +99,6 @@ fun SearchScreen() {
     var results by remember { mutableStateOf<SearchResults?>(null) }
     var sheetTrack by remember { mutableStateOf<TrackInfo?>(null) }
 
-    // A rescan, delete, or playlist edit changes what exists: refresh the results of the current query too.
     val libraryRevision by env.library.libraryRevision.collectAsStateWithLifecycle()
     val collectionsRevision by env.collections.collectionsRevision.collectAsStateWithLifecycle()
     val artistPictures by env.library.artistPictures.collectAsStateWithLifecycle()
@@ -108,6 +106,7 @@ fun SearchScreen() {
         val artists = results?.artists.orEmpty()
         if (artists.isNotEmpty()) env.library.ensureArtistPictures(artists, artists.map { it.pictureKey })
     }
+    // A rescan, delete, or playlist edit changes what exists: refresh the results of the current query too.
     LaunchedEffect(query, libraryRevision, collectionsRevision) {
         if (query.isBlank()) {
             results = null
@@ -118,7 +117,7 @@ fun SearchScreen() {
             io { env.engine.searchLibrary(query) }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             NoResults
         }
     }
@@ -165,7 +164,11 @@ fun SearchScreen() {
                 )
                 counts.forEach { (tab, count) ->
                     if (tab == SearchFilter.All || count > 0) {
-                        AppChip("${tab.label} ($count)", active = filter == tab, onClick = { filter = tab })
+                        AppFilterChip(
+                            label = "${tab.label} ($count)",
+                            selected = filter == tab,
+                            onClick = { filter = tab },
+                        )
                     }
                 }
             }
@@ -218,7 +221,7 @@ fun SearchScreen() {
                             item(key = "h-artists", contentType = "section") { SectionTitle("Artists", headerPad) }
                             items(r.artists, key = { "r:${it.name}" }, contentType = { "result" }) { artist ->
                                 ResultRow(
-                                    lead = { ArtistAvatar(artistPictures[artist.pictureKey], size = Dimens.SheetCover) },
+                                    lead = { ArtistAvatar(artistPictures[artist.pictureKey], size = Dimens.ThumbSm) },
                                     title = artist.name,
                                     subtitle = "${pluralCount(artist.albumCount, "album", "albums")} · ${pluralCount(artist.trackCount, "track", "tracks")}",
                                     onClick = { env.nav.push(Route.Artist(artist.name)) },
@@ -271,87 +274,99 @@ fun SearchScreen() {
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
-    val cursor = SolidColor(AppColors.Primary)
-    val shape = AppRadii.control
-    Row(
-        Modifier
+    val cursor = SolidColor(scheme.primary)
+
+    Surface(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.Gutter, vertical = Space.Compact)
-            .clip(shape)
-            .background(AppColors.Field)
-            .border(BorderStroke(Dimens.Stroke, if (focused) AppColors.Primary else AppColors.Line), shape)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Space.Gutter, vertical = Space.S)
+            .heightIn(min = 56.dp),
+        shape = CircleShape,
+        color = scheme.surfaceContainerHigh,
+        border = if (focused) BorderStroke(Dimens.Stroke, scheme.primary.copy(alpha = 0.6f)) else null,
     ) {
-        Icon(
-            AppIcons.Search,
-            null,
-            tint = if (focused) AppColors.Primary else AppColors.TextDim,
-            modifier = Modifier.padding(start = Space.L).size(Dimens.IconMd),
-        )
-        val state = rememberSyncedTextState(query, onQueryChange)
-        BasicTextField(
-            state = state,
-            modifier = Modifier.weight(1f).padding(horizontal = Dimens.RowPadV).onFocusChanged { focused = it.isFocused },
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = AppType.FieldSearch,
-            cursorBrush = cursor,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            onKeyboardAction = KeyboardActionHandler { onSearch() },
-            decorator = TextFieldDecorator { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (state.text.isEmpty()) {
-                        Text("Search tracks, albums, artists", color = AppColors.TextMute, style = AppType.Body)
+        Row(
+            Modifier.fillMaxWidth().padding(start = Space.L, end = Space.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.M),
+        ) {
+            Icon(
+                AppIcons.Search,
+                null,
+                tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(Dimens.IconMd),
+            )
+            val state = rememberSyncedTextState(query, onQueryChange)
+            BasicTextField(
+                state = state,
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                cursorBrush = cursor,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                onKeyboardAction = KeyboardActionHandler { onSearch() },
+                decorator = TextFieldDecorator { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (state.text.isEmpty()) {
+                            Text(
+                                "Search tracks, albums, artists",
+                                color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        inner()
                     }
-                    inner()
+                },
+            )
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(AppIcons.Close, "Clear", tint = scheme.onSurfaceVariant, modifier = Modifier.size(Dimens.IconMd))
                 }
-            },
-        )
-        if (query.isNotEmpty()) {
-            Box(
-                Modifier.size(48.dp).clip(AppRadii.icon).pressable(pressedScale = 0.9f) { onQueryChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.Close, "Clear", tint = AppColors.TextDim, modifier = Modifier.size(Dimens.IconS))
             }
         }
     }
 }
 
-/** Search idle / empty state: a muted search glyph, a title and one supporting line. */
 @Composable
 private fun IdlePanel(title: String, line: String) {
-    val cardShape = AppRadii.card
-    Column(
-        Modifier
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.Gutter, vertical = Space.L)
-            .clip(cardShape)
-            .background(AppColors.Card, cardShape)
-            .padding(horizontal = Space.L, vertical = Space.Xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.M),
+            .padding(horizontal = Space.Gutter, vertical = Space.L),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
     ) {
-        Icon(AppIcons.Search, null, tint = AppColors.TextMute.withAlpha(Alpha.Faint), modifier = Modifier.size(40.dp))
-        Text(title, color = AppColors.Text, style = AppType.Section, textAlign = TextAlign.Center)
-        Text(line, color = AppColors.TextDim, style = AppType.Body, textAlign = TextAlign.Center)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.Xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Space.M),
+        ) {
+            Icon(
+                AppIcons.Search,
+                null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.size(40.dp),
+            )
+            Text(title, color = scheme.onSurface, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(line, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
     }
 }
 
-/** Square glyph used as the cover of a smart playlist result. */
 @Composable
 private fun SmartPlaylistIcon() {
-    val shape = AppRadii.cover
-    Box(
-        Modifier
-            .size(Dimens.SheetCover)
-            .clip(shape)
-            .background(AppColors.Warm.withAlpha(Alpha.Wash), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(AppIcons.FilterList, null, tint = AppColors.Warm, modifier = Modifier.size(Dimens.IconM))
-    }
+    val scheme = MaterialTheme.colorScheme
+    IconBlock(
+        AppIcons.FilterList,
+        containerColor = scheme.tertiaryContainer,
+        contentColor = scheme.onTertiaryContainer,
+        size = Dimens.ThumbSm,
+    )
 }
 
 @Composable
@@ -363,29 +378,36 @@ private fun ResultRow(
     thumb: String? = null,
     lead: (@Composable () -> Unit)? = null,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = Dimens.Touch)
-                .pressable(pressedScale = 0.985f, onClick = onClick)
+                .heightIn(min = 64.dp)
+                .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = Space.Gutter, vertical = Space.S),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.M),
         ) {
-            if (lead != null) lead() else Cover(thumb, size = Dimens.SheetCover)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+            if (lead != null) lead() else Cover(thumb, size = Dimens.ThumbSm)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                 Text(
                     title,
-                    color = AppColors.Text,
-                    style = AppType.RowTitle,
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(subtitle, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Icon(AppIcons.ChevronRight, null, tint = AppColors.TextMute, modifier = Modifier.size(Dimens.IconS))
+            Icon(AppIcons.ChevronRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Dimens.IconMd))
         }
-        AppDivider(Modifier.padding(horizontal = Space.Gutter))
+        HorizontalDivider(Modifier.padding(horizontal = Space.Gutter), color = scheme.outlineVariant)
     }
 }

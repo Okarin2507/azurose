@@ -1,20 +1,27 @@
 package dev.okarin.azurose.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,37 +31,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import dev.okarin.azurose.ui.components.AppTextField
 import dev.okarin.azurose.ui.components.Cover
-import dev.okarin.azurose.ui.components.IconTap
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
 import java.util.Locale
 
-/** Square block holding an icon, used as the "cover" of Favorites and smart playlists. */
+/** Square Material 3 tonal block holding an icon, used as the thumbnail for Favorites and smart playlists. */
 @Composable
-internal fun IconBlock(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) {
-    val shape = AppRadii.cover
-    Box(
-        modifier
-            .size(size)
-            .clip(shape)
-            .background(AppColors.Card, shape)
-            .background(tint.withAlpha(Alpha.Wash), shape),
-        contentAlignment = Alignment.Center,
+internal fun IconBlock(
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor,
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.4f))
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, null, modifier = Modifier.size(size * 0.44f))
+        }
     }
 }
 
@@ -64,7 +69,8 @@ internal fun FramedCover(path: String?, size: Dp, modifier: Modifier = Modifier)
     Cover(path, modifier, size = size, bordered = true)
 }
 
-/** Dropdown of `(key, label)` options styled like [AppTextField]; highlights while open. */
+/** Material 3 [ExposedDropdownMenuBox] of `(key, label)` options. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppDropdown(
     options: List<Pair<String, String>>,
@@ -74,56 +80,54 @@ internal fun AppDropdown(
 ) {
     var open by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selectedKey }?.second ?: selectedKey
-    val shape = AppRadii.field
-    Box(modifier) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(AppColors.Field, shape)
-                .border(BorderStroke(Dimens.Stroke, if (open) AppColors.Primary else AppColors.Line), shape)
-                .clickable { open = true }
-                .heightIn(min = Dimens.FieldHeight)
-                .padding(horizontal = Space.M),
-            horizontalArrangement = Arrangement.spacedBy(Space.S),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                label,
-                modifier = Modifier.weight(1f),
-                color = if (open) AppColors.Primary else AppColors.Text,
-                style = AppType.Input,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(AppIcons.ExpandMore, null, tint = if (open) AppColors.Primary else AppColors.TextDim, modifier = Modifier.size(Dimens.IconS))
-        }
-        DropdownMenu(
+    val scheme = MaterialTheme.colorScheme
+
+    ExposedDropdownMenuBox(
+        expanded = open,
+        onExpandedChange = { open = it },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = label,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            shape = AppRadii.menu,
-            containerColor = AppColors.Raised,
         ) {
             options.forEach { (key, text) ->
+                val isSelected = key == selectedKey
                 DropdownMenuItem(
                     text = {
                         Text(
                             text,
-                            color = if (key == selectedKey) AppColors.Primary else AppColors.Text,
-                            style = if (key == selectedKey) AppType.RowTitleActive else AppType.RowTitle,
+                            color = if (isSelected) scheme.primary else scheme.onSurface,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
                         )
                     },
                     onClick = {
                         open = false
                         onSelect(key)
                     },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
         }
     }
 }
 
-/** Dialog asking for a playlist name; the confirm button is disabled while the name is blank. */
+/** Material 3 dialog asking for a playlist or profile name. */
 @Composable
 internal fun NameDialog(
     title: String,
@@ -136,24 +140,15 @@ internal fun NameDialog(
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = AppRadii.dialog,
-        containerColor = AppColors.Raised,
-        title = {
-            Text(
-                title,
-                color = AppColors.Primary,
-                style = AppType.ScreenTitle,
-            )
-        },
+        title = { Text(title) },
         text = { AppTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = placeholder) },
         confirmButton = {
-            val ok = name.isNotBlank()
-            TextButton(onClick = { onConfirm(name.trim()) }, enabled = ok) {
-                Text(confirmLabel, color = if (ok) AppColors.Primary else AppColors.TextMute, style = AppType.Button)
+            TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) {
+                Text(confirmLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.TextDim, style = AppType.Button) }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -169,28 +164,33 @@ internal fun totalLabel(seconds: Double): String {
 /** Inline banner for playlist import/export status shared between [PlaylistsScreen] and [PlaylistDetailScreen]. */
 @Composable
 internal fun IoStatusBanner(message: String, accent: Color, onDismiss: (() -> Unit)?, danger: Boolean = false) {
-    val shape = AppRadii.card
-    val background = if (danger) AppColors.ErrorContainer else AppColors.Surface
-    val foreground = if (danger) AppColors.OnErrorContainer else accent
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.Gutter, vertical = Space.Xs)
-            .clip(shape)
-            .background(background, shape)
-            .then(if (danger) Modifier else Modifier.border(BorderStroke(Dimens.Stroke, accent), shape))
-            .padding(start = Space.M, top = Space.S, bottom = Space.S, end = if (onDismiss != null) Space.Xs else Space.M),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.S),
+    val scheme = MaterialTheme.colorScheme
+    val background = if (danger) scheme.errorContainer else scheme.surfaceContainerLow
+    val foreground = if (danger) scheme.onErrorContainer else accent
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.Xs),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = background),
+        border = if (danger) null else BorderStroke(Dimens.Stroke, accent),
     ) {
-        Text(
-            message,
-            modifier = Modifier.weight(1f),
-            color = foreground,
-            style = AppType.Body,
-        )
-        if (onDismiss != null) {
-            IconTap(AppIcons.Close, "Dismiss", foreground, iconSize = Dimens.IconS, onClick = onDismiss)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = Space.M, top = Space.S, bottom = Space.S, end = if (onDismiss != null) Space.Xs else Space.M),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            Text(
+                message,
+                modifier = Modifier.weight(1f),
+                color = foreground,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (onDismiss != null) {
+                IconButton(onClick = onDismiss) {
+                    Icon(AppIcons.Close, "Dismiss", tint = foreground, modifier = Modifier.size(Dimens.IconMd))
+                }
+            }
         }
     }
 }

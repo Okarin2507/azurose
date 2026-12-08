@@ -1,77 +1,87 @@
 package dev.okarin.azurose.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressable
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 
 /**
- * Material 3 screen title row with an optional back button, secondary [status] line under the
- * title (counts, state), and trailing [actions].
+ * Material 3 [TopAppBar] with optional back navigation, secondary [status] subtitle under the
+ * title, and trailing [actions].
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     status: String? = null,
-    actions: @Composable () -> Unit = {},
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = Dimens.HeaderHeight)
-            .padding(start = if (onBack != null) Space.Xs else Space.Gutter, end = Space.Xs, top = Space.Compact, bottom = Space.Compact),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.S),
-    ) {
-        if (onBack != null) {
-            Box(
-                Modifier.size(Dimens.Touch).clip(AppRadii.icon).pressable(pressedScale = 0.9f, onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.ArrowBack, "Back", tint = AppColors.Text, modifier = Modifier.size(Dimens.IconM))
-            }
-        }
-        Column(Modifier.weight(1f)) {
+    val scheme = MaterialTheme.colorScheme
+    TopAppBar(
+        title = {
             Text(
                 title,
-                color = AppColors.Text,
-                style = AppType.ScreenTitle,
+                modifier = Modifier.semantics { heading() },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        },
+        subtitle = {
             if (status != null) {
                 Text(
                     status,
-                    color = AppColors.Positive,
-                    style = AppType.Section,
+                    color = scheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        actions()
-    }
+        },
+        modifier = modifier,
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        AppIcons.ArrowBack,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(Dimens.IconMd),
+                    )
+                }
+            }
+        },
+        actions = actions,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = containerColor,
+            scrolledContainerColor = containerColor,
+            navigationIconContentColor = scheme.onSurface,
+            titleContentColor = scheme.onSurface,
+            actionIconContentColor = scheme.onSurface,
+        ),
+    )
 }
 
 /** Centered note for empty lists. */
@@ -80,8 +90,8 @@ fun EmptyMessage(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(Space.Xxxl), contentAlignment = Alignment.Center) {
         Text(
             text,
-            color = AppColors.TextDim,
-            style = AppType.Status,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
     }

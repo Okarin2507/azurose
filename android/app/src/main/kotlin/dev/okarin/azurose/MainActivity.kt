@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
             colorScheme = colorScheme,
             systemDark = dark,
             cover = CoverColors(),
-        ).tokens.background
+        ).chrome.background
         window.setBackgroundDrawable(initialBg.toArgb().toDrawable())
         setContent {
             AzuroseShell(

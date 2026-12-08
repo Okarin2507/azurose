@@ -2,23 +2,24 @@ package dev.okarin.azurose.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,30 +35,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dev.okarin.azurose.ui.components.AppButton
 import dev.okarin.azurose.ui.components.Cover
-import dev.okarin.azurose.ui.components.QualityPill
+import dev.okarin.azurose.ui.components.MetadataBadge
+import dev.okarin.azurose.ui.components.PrimaryButton
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
-import dev.okarin.azurose.ui.theme.LocalAccent
 import dev.okarin.azurose.ui.theme.LocalGlow
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
-import dev.okarin.azurose.ui.theme.Motion
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.motionTween
 import dev.okarin.azurose.ui.theme.rememberReadableAccentOn
 import dev.okarin.azurose.ui.theme.withAlpha
 import java.io.File
@@ -77,35 +72,31 @@ internal fun DetailActionButtons(
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Space.Gutter),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
+        horizontalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        AppButton(
-            playLabel, onPlay,
-            modifier = Modifier.weight(1f).heightIn(min = Dimens.Touch),
-            primary = true, icon = AppIcons.Play, enabled = enabled,
+        PrimaryButton(
+            playLabel,
+            onClick = onPlay,
+            modifier = Modifier.weight(1f),
+            icon = AppIcons.Play,
+            enabled = enabled,
         )
-        AppButton(
-            "Shuffle", onShuffle,
-            modifier = Modifier.weight(1f).heightIn(min = Dimens.Touch),
-            icon = AppIcons.Shuffle, enabled = enabled,
+        TonalButton(
+            "Shuffle",
+            onClick = onShuffle,
+            modifier = Modifier.weight(1f),
+            icon = AppIcons.Shuffle,
+            enabled = enabled,
         )
     }
 }
 
 /**
- * Hero block of a detail screen (album, artist, playlist): the cover blown up and blurred behind
- * everything, tinted by the cover glow and faded into the background; a large rounded cover; the
- * title (user metadata, sans), an optional artist-link row ([artistLinks] / [onArtistClick]) or
- * accent [subtitle] link, the meta line and the quality badge; then [actions] (Play / Shuffle).
- * [header] is the screen's back / menu row, drawn over the backdrop.
- *
- * Adapts to both Dark and Light color schemes: on light surfaces the blur and tint stay gentle so
- * dark text stays readable and the hero blends seamlessly into the track list below.
- *
- * [heroGlow] with [tintFromDetail] tints the backdrop from the opened detail's own cover instead of
- * the currently playing track (the artist page uses a neutral surface when it has no portrait).
+ * Hero block of a detail screen (album, artist, playlist): blurred cover backdrop tinted by the
+ * hero glow, large rounded cover, title, artist links or subtitle, metadata line, quality badge,
+ * and Play / Shuffle action buttons.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DetailHero(
     coverPath: String?,
@@ -117,7 +108,7 @@ internal fun DetailHero(
     artistLinks: List<ArtistLinkInfo> = emptyList(),
     onArtistClick: ((String) -> Unit)? = null,
     quality: String? = null,
-    coverShape: Shape = AppRadii.cover,
+    coverShape: Shape = MaterialTheme.shapes.medium,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
     coverContent: (@Composable BoxScope.() -> Unit)? = null,
     heroGlow: Color? = null,
@@ -126,15 +117,16 @@ internal fun DetailHero(
     header: @Composable () -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    val glow = if (tintFromDetail) (heroGlow ?: AppColors.Surface) else LocalGlow.current
-    val bg = AppColors.Background
-    val dark = AppColors.Dark
+    val scheme = MaterialTheme.colorScheme
+    val glow = if (tintFromDetail) (heroGlow ?: scheme.surfaceContainer) else LocalGlow.current
+    val bg = scheme.background
+    val dark = bg.luminance() < 0.5f
     val coverFile = remember(coverPath) { coverPath?.let(::File) }
-    // Glow tint at the top, fading into the background so the track list reads on a flat ground.
     // On a light surface, keep the blur and tint gentle so dark text stays crisp.
     val topGlowAlpha = if (dark) Alpha.HeroFade else 0.16f
     val midBgAlpha = if (dark) Alpha.Muted else 0.72f
     val coverScrimAlpha = if (dark) Alpha.HeroScrim else 0.16f
+    // Glow tint at the top, fading into the background so the track list reads on a flat ground.
     val tint = remember(glow, bg, topGlowAlpha, midBgAlpha) {
         Brush.verticalGradient(
             0f to glow.withAlpha(topGlowAlpha),
@@ -142,13 +134,14 @@ internal fun DetailHero(
             1f to bg,
         )
     }
-    val motion = LocalMotionEnabled.current
+    val motionEnabled = LocalMotionEnabled.current
+    val revealSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     // Saveable: the hero is a LazyColumn item, disposed when scrolled away; scrolling back must
     // not replay the entrance.
     var revealed by rememberSaveable { mutableStateOf(false) }
-    val reveal = remember { Animatable(if (motion && !revealed) 0f else 1f) }
+    val reveal = remember { Animatable(if (motionEnabled && !revealed) 0f else 1f) }
     LaunchedEffect(Unit) {
-        reveal.animateTo(1f, motionTween(Motion.HeroRevealMs, motion))
+        reveal.animateTo(1f, revealSpec)
         revealed = true
     }
 
@@ -170,10 +163,10 @@ internal fun DetailHero(
             Box(
                 Modifier
                     .padding(top = Space.S)
-                    .size(212.dp)
+                    .size(Dimens.HeroCover)
                     .graphicsLayer {
                         val p = reveal.value
-                        alpha = p
+                        alpha = p.coerceIn(0f, 1f)
                         val s = 0.94f + 0.06f * p
                         scaleX = s
                         scaleY = s
@@ -194,8 +187,8 @@ internal fun DetailHero(
                 Text(
                     title,
                     modifier = Modifier.padding(horizontal = Space.Xxl),
-                    color = AppColors.Text,
-                    style = AppType.HeroTitle,
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -204,33 +197,41 @@ internal fun DetailHero(
             if (artistLinks.isNotEmpty() && onArtistClick != null) {
                 ArtistLinkRow(artistLinks, onArtistClick, bg)
             } else if (subtitle != null) {
-                Text(
-                    subtitle,
-                    modifier = Modifier
-                        .heightIn(min = Dimens.Touch)
-                        .clip(AppRadii.tag)
-                        .then(if (onSubtitle != null) Modifier.clickable(role = Role.Button, onClick = onSubtitle) else Modifier)
-                        .wrapContentHeight(Alignment.CenterVertically)
-                        .padding(horizontal = Space.L, vertical = Space.Xs),
-                    // Only a hero with a subtitle link reads the accent.
-                    color = rememberReadableAccentOn(bg, LocalAccent.current),
-                    style = AppType.RowTitle,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // Only a hero with a subtitle link reads the accent.
+                val linkColor = rememberReadableAccentOn(bg, scheme.primary)
+                if (onSubtitle != null) {
+                    TextButton(onClick = onSubtitle) {
+                        Text(
+                            subtitle,
+                            color = linkColor,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        subtitle,
+                        modifier = Modifier.padding(horizontal = Space.L, vertical = Space.Xs),
+                        color = linkColor,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Text(
                 meta,
                 modifier = Modifier.padding(horizontal = Space.L),
-                color = AppColors.TextDim,
-                style = AppType.HeroMeta,
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (quality != null) {
                 Spacer(Modifier.height(Space.S))
-                QualityPill(quality)
+                MetadataBadge(quality, scheme.surfaceContainerHigh, scheme.onSurface)
             }
             Spacer(Modifier.height(Space.L))
             actions()
@@ -239,10 +240,6 @@ internal fun DetailHero(
     }
 }
 
-/**
- * Per-artist links of a multi-artist credit: a compact wrapped row of chips with a `+N` overflow
- * that expands the full list in place. A raw `"Alice; Bob"` string is never linked as one artist.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArtistLinkRow(links: List<ArtistLinkInfo>, onClick: (String) -> Unit, bg: Color) {
@@ -250,45 +247,38 @@ private fun ArtistLinkRow(links: List<ArtistLinkInfo>, onClick: (String) -> Unit
     var expanded by remember(links) { mutableStateOf(false) }
     val shown = if (expanded) links else links.take(visibleLimit)
     val hidden = links.size - shown.size
-    val shape = AppRadii.tag
-    val tint = rememberReadableAccentOn(bg, LocalAccent.current)
+    val scheme = MaterialTheme.colorScheme
+    val tint = rememberReadableAccentOn(bg, scheme.primary)
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.L, vertical = Space.Xs),
-        horizontalArrangement = Arrangement.spacedBy(Space.Compact, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(Space.Hair),
+        horizontalArrangement = Arrangement.spacedBy(Space.Xs, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.Center,
     ) {
         shown.forEach { link ->
-            Text(
-                link.name,
-                modifier = Modifier
-                    .heightIn(min = Dimens.Touch)
-                    .clip(shape)
-                    .pressable(pressedScale = 0.95f) { onClick(link.name) }
-                    .padding(horizontal = Space.Compact, vertical = Space.Xs)
-                    .wrapContentHeight(Alignment.CenterVertically),
-                color = tint,
-                style = AppType.RowMeta,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            TextButton(
+                onClick = { onClick(link.name) },
+                contentPadding = PaddingValues(horizontal = Space.S, vertical = Space.Xs),
+            ) {
+                Text(
+                    link.name,
+                    color = tint,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (hidden > 0) {
             val overflowLabel = if (hidden == 1) "1 more artist" else "$hidden more artists"
-            Text(
-                "+$hidden",
-                modifier = Modifier
-                    .heightIn(min = Dimens.Touch)
-                    .clip(shape)
-                    .semantics { contentDescription = overflowLabel }
-                    .pressable(pressedScale = 0.95f) { expanded = true }
-                    .padding(horizontal = Space.Compact, vertical = Space.Xs)
-                    .wrapContentHeight(Alignment.CenterVertically),
-                color = AppColors.TextDim,
-                style = AppType.Badge,
-                maxLines = 1,
-            )
+            TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.semantics { contentDescription = overflowLabel },
+                contentPadding = PaddingValues(horizontal = Space.S, vertical = Space.Xs),
+            ) {
+                Text("+$hidden", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

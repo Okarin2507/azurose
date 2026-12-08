@@ -1,7 +1,5 @@
 package dev.okarin.azurose.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -11,9 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import dev.okarin.azurose.ui.components.AppTextField
-import dev.okarin.azurose.ui.components.SectionTitle
 import dev.okarin.azurose.ui.components.digitsOnly
-import dev.okarin.azurose.ui.theme.Space
 import uniffi.azurose_ffi.AlbumSummary
 import uniffi.azurose_ffi.TagEditInfo
 import uniffi.azurose_ffi.TrackInfo
@@ -93,21 +89,18 @@ fun TagEditInfo.hasChanges(): Boolean =
     title != null || artist != null || album != null || albumArtist != null ||
         year != null || track != null || disc != null || coverImagePath != null || removeCover || lyrics != null
 
-/** Year / track / disc fields: at most four digits. Stateless, so one instance serves every field. */
 private val FourDigits = digitsOnly(4)
 
-/** A [label] above an [AppTextField] bound to [field]; [numeric] filters to digits. */
+/** A Material 3 [AppTextField] with integrated floating [label] bound to [field]. */
 @Composable
 internal fun TagFieldRow(label: String, field: TagField, modifier: Modifier = Modifier, numeric: Boolean = false) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.Compact)) {
-        SectionTitle(label)
-        AppTextField(
-            value = field.text,
-            onValueChange = { field.text = it },
-            inputTransformation = if (numeric) FourDigits else null,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = field.placeholder,
-            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
-        )
-    }
+    AppTextField(
+        value = field.text,
+        onValueChange = { field.text = it },
+        inputTransformation = if (numeric) FourDigits else null,
+        modifier = modifier.fillMaxWidth(),
+        label = label,
+        placeholder = field.placeholder,
+        keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+    )
 }

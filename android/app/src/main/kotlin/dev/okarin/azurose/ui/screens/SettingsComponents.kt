@@ -1,10 +1,8 @@
 package dev.okarin.azurose.ui.screens
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -12,22 +10,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import dev.okarin.azurose.ui.components.SectionTitle
-import dev.okarin.azurose.ui.motion.pressScale
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
-import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 
 /**
@@ -39,15 +34,16 @@ internal fun SettingsPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = AppRadii.card
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         SectionTitle(title)
-        Box(Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(AppColors.Card, shape)
                     .padding(horizontal = Space.L, vertical = Space.M),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
                 content = content,
@@ -56,24 +52,16 @@ internal fun SettingsPanel(
     }
 }
 
-/** Material 3 [Switch] in theme colors. Pass null [onCheckedChange] when a parent owns the toggle gesture. */
+/** Standard Material 3 [Switch]. Pass null [onCheckedChange] when the parent row owns the toggle gesture. */
 @Composable
 internal fun AppSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = AppColors.OnPrimary,
-            checkedTrackColor = AppColors.Primary,
-            checkedBorderColor = AppColors.Primary,
-            uncheckedThumbColor = AppColors.TextDim,
-            uncheckedTrackColor = AppColors.Field,
-            uncheckedBorderColor = AppColors.Line,
-        ),
     )
 }
 
-/** A label (and optional dim [caption]) on the left, an [AppSwitch] on the right. */
+/** A label (and optional [caption]) on the left, a Material 3 [Switch] on the right. */
 @Composable
 internal fun ToggleRow(
     label: String,
@@ -82,14 +70,12 @@ internal fun ToggleRow(
     modifier: Modifier = Modifier,
     caption: String? = null,
 ) {
-    // One toggleable node for the whole row: TalkBack reads the label and the state together.
-    // The press scale is driven from the toggle's own interaction source so the Switch role stays.
     val source = remember { MutableInteractionSource() }
+    // One toggleable node for the whole row: TalkBack reads the label and the state together.
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = Dimens.Touch)
-            .pressScale(source, pressedScale = 0.985f)
+            .heightIn(min = 56.dp)
             .toggleable(
                 value = checked,
                 interactionSource = source,
@@ -100,7 +86,7 @@ internal fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
             SettingLabel(label)
             if (caption != null) Caption(caption)
         }
@@ -110,12 +96,20 @@ internal fun ToggleRow(
 
 /** The label of a setting row (`Crossfade`, `ReplayGain`). */
 @Composable
-internal fun SettingLabel(text: String, modifier: Modifier = Modifier, color: Color = AppColors.Text) {
-    Text(text, modifier, color = color, style = AppType.Button)
+internal fun SettingLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Text(text, modifier, color = color, style = MaterialTheme.typography.bodyLarge)
 }
 
 /** A readable secondary caption line. */
 @Composable
-internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = AppColors.TextDim) {
-    Text(text, modifier, color = color, style = AppType.RowMeta)
+internal fun Caption(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Text(text, modifier, color = color, style = MaterialTheme.typography.bodySmall)
 }

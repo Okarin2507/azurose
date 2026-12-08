@@ -10,33 +10,72 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.unit.IntOffset
-import dev.okarin.azurose.ui.theme.Motion
-import dev.okarin.azurose.ui.theme.motionTween
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MotionScheme
 
-/** Where a screen change goes, which decides the direction of its transition. */
+/** Where a screen change goes, deciding the direction of its Material 3 transition. */
 enum class ScreenMove { Push, Pop, Switch }
 
 /**
- * Push slides the new screen in from the right over a short fade (the old one drifts left and
- * fades); pop is the mirror; switching tabs fades with the page rise.
+ * Screen transition driven by the active Material 3 [MotionScheme]:
+ * - [ScreenMove.Push]: horizontal slide in from the right + fade.
+ * - [ScreenMove.Pop]: mirrored horizontal slide out to the right + fade.
+ * - [ScreenMove.Switch]: subtle vertical rise + cross-fade between top-level tabs.
  */
-fun <S> AnimatedContentTransitionScope<S>.screenTransform(move: ScreenMove, enabled: Boolean): ContentTransform {
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun <S> AnimatedContentTransitionScope<S>.screenTransform(
+    move: ScreenMove,
+    motionScheme: MotionScheme,
+    enabled: Boolean,
+): ContentTransform {
     if (!enabled) return (EnterTransition.None togetherWith ExitTransition.None).using(SizeTransform(clip = false))
-    val slide = motionTween<IntOffset>(Motion.ScreenMs, true)
-    val fadeInSpec = motionTween<Float>(Motion.ScreenMs, true)
-    val fadeOutSpec = motionTween<Float>(Motion.ScreenMs / 2, true)
+    val spatial = motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val fadeInSpec = motionScheme.defaultEffectsSpec<Float>()
+    val fadeOutSpec = motionScheme.fastEffectsSpec<Float>()
     val transform = when (move) {
         ScreenMove.Push ->
-            (slideInHorizontally(slide) { it / 5 } + fadeIn(fadeInSpec)) togetherWith
-                (slideOutHorizontally(slide) { -it / 12 } + fadeOut(fadeOutSpec))
+            (slideInHorizontally(spatial) { it / 5 } + fadeIn(fadeInSpec)) togetherWith
+                (slideOutHorizontally(spatial) { -it / 12 } + fadeOut(fadeOutSpec))
         ScreenMove.Pop ->
-            (slideInHorizontally(slide) { -it / 12 } + fadeIn(fadeInSpec)) togetherWith
-                (slideOutHorizontally(slide) { it / 5 } + fadeOut(fadeOutSpec))
+            (slideInHorizontally(spatial) { -it / 12 } + fadeIn(fadeInSpec)) togetherWith
+                (slideOutHorizontally(spatial) { it / 5 } + fadeOut(fadeOutSpec))
         ScreenMove.Switch ->
-            (fadeIn(motionTween(Motion.PageEnterMs, true)) + slideInVertically(motionTween<IntOffset>(Motion.PageEnterMs, true)) { it / 60 }) togetherWith
-                fadeOut(motionTween(Motion.PageEnterMs / 2, true))
+            (fadeIn(fadeInSpec) + slideInVertically(spatial) { it / 40 }) togetherWith
+                fadeOut(fadeOutSpec)
     }
     return transform.using(SizeTransform(clip = false))
+}
+
+/** Material 3 vertical sheet expansion for opening the full-screen player. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun playerEnterTransition(motionScheme: MotionScheme, enabled: Boolean): EnterTransition {
+    if (!enabled) return EnterTransition.None
+    return slideInVertically(motionScheme.defaultSpatialSpec()) { it / 2 } +
+        fadeIn(motionScheme.defaultEffectsSpec())
+}
+
+/** Material 3 vertical sheet collapse for dismissing the full-screen player. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun playerExitTransition(motionScheme: MotionScheme, enabled: Boolean): ExitTransition {
+    if (!enabled) return ExitTransition.None
+    return slideOutVertically(motionScheme.fastSpatialSpec()) { it } +
+        fadeOut(motionScheme.fastEffectsSpec())
+}
+
+/** Directional slide + fade for the yearly Recap story slides. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun recapSlideTransform(
+    forward: Boolean,
+    motionScheme: MotionScheme,
+    enabled: Boolean,
+): ContentTransform {
+    if (!enabled) return EnterTransition.None togetherWith ExitTransition.None
+    val dir = if (forward) 1 else -1
+    val spatial = motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val fadeInSpec = motionScheme.defaultEffectsSpec<Float>()
+    val fadeOutSpec = motionScheme.fastEffectsSpec<Float>()
+    return (slideInHorizontally(spatial) { it / 6 * dir } + fadeIn(fadeInSpec)) togetherWith
+        (slideOutHorizontally(spatial) { -it / 6 * dir } + fadeOut(fadeOutSpec))
 }

@@ -1,5 +1,6 @@
 package dev.okarin.azurose.ui.motion
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -13,10 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.okarin.azurose.ui.theme.Alpha
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
 import dev.okarin.azurose.ui.theme.Motion
-import dev.okarin.azurose.ui.theme.Space
 import dev.okarin.azurose.ui.theme.withAlpha
 
 /**
@@ -24,14 +25,17 @@ import dev.okarin.azurose.ui.theme.withAlpha
  * playing). Static when paused or when motion is off, so it costs nothing idle.
  */
 @Composable
-fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = Space.Compact, active: Boolean = true) {
+fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = 6.dp, active: Boolean = true) {
     val animate = active && LocalMotionEnabled.current
     // Kept as a State and read only inside the draw lambda: the pulse redraws, never recomposes.
     val phaseState: State<Float>? = if (animate) {
         rememberInfiniteTransition(label = "pulse").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(Motion.PulseMs, easing = Motion.Ease.CubicInOut), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(
+                tween(Motion.PulseMs, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
             label = "pulse-phase",
         )
     } else {
@@ -43,7 +47,7 @@ fun PulseDot(color: Color, modifier: Modifier = Modifier, size: Dp = Space.Compa
         if (phaseState != null) {
             val phase = phaseState.value
             drawCircle(
-                color = color.withAlpha(Alpha.Faint * (1f - phase)),
+                color = color.withAlpha(0.28f * (1f - phase)),
                 radius = radius * (1f + 0.7f * phase),
                 center = c,
             )

@@ -1,14 +1,16 @@
 package dev.okarin.azurose.ui.components
 
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 
-/** Confirmation dialog used before destructive actions. */
+/** Material 3 confirmation dialog used before destructive actions. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ConfirmDialog(
     message: String,
@@ -17,26 +19,30 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     title: String = "Confirm",
 ) {
+    val scheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = AppRadii.dialog,
-        containerColor = AppColors.Raised,
         title = {
-            Text(
-                title,
-                color = AppColors.Error,
-                style = AppType.DialogTitle,
-            )
+            Text(title, color = scheme.error)
         },
-        text = { Text(message, color = AppColors.Text, style = AppType.Input) },
+        text = {
+            Text(message)
+        },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(confirmLabel, color = AppColors.Error, style = AppType.Button)
+            Button(
+                onClick = onConfirm,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                ),
+            ) {
+                Text(confirmLabel)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = AppColors.TextDim, style = AppType.Button)
+                Text("Cancel")
             }
         },
     )

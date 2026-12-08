@@ -2,10 +2,12 @@ package dev.okarin.azurose.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,9 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,19 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.ui.LocalEnv
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.nav.Route
 import dev.okarin.azurose.ui.nav.TagTarget
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -56,8 +59,8 @@ data class SheetAction(
 )
 
 /**
- * The `⋮` menu of a track: Play next, Add to queue, Favorite, Add to playlist, Edit tags, plus the
- * caller's [extraActions] (e.g. Remove from playlist).
+ * The `⋮` menu of a track: Play next, Add to queue, Favorite, Add to playlist, Go to album/artist,
+ * Edit tags, plus any caller [extraActions] (e.g. Remove from playlist).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,41 +71,36 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
     val scope = rememberCoroutineScope()
     val likedState = LocalLikedIds.current
     val isLiked by remember(track.id, likedState) { derivedStateOf { track.id in likedState.value } }
+    val scheme = MaterialTheme.colorScheme
 
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
-    ) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Space.M)) {
             Row(
-                Modifier.padding(horizontal = Space.Gutter, vertical = Dimens.RowPadV),
+                Modifier.padding(horizontal = Space.Gutter, vertical = Space.M),
                 horizontalArrangement = Arrangement.spacedBy(Space.M),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Cover(track.thumbPath, size = Dimens.SheetCover)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+                Cover(track.thumbPath, size = Dimens.ThumbMd)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Text(
                         track.title,
-                        color = AppColors.Text,
-                        style = AppType.RowTitle,
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "${track.artist} · ${track.album}",
-                        color = AppColors.TextDim,
-                        style = AppType.RowMeta,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
             if (picking) {
                 PlaylistPicker(track, onDone = { name ->
                     say("Added to $name")
@@ -145,7 +143,7 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                         }
                     } else null,
                     SheetAction("Edit tags", AppIcons.Edit) {
-                        env.nav.playerOpen = false // the editor is a screen under the full-screen player
+                        env.nav.playerOpen = false
                         env.nav.push(Route.TagEditor(TagTarget.Track(track.id)))
                         onDismiss()
                     },
@@ -161,25 +159,30 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
 
 @Composable
 fun ActionRow(action: SheetAction) {
+    val scheme = MaterialTheme.colorScheme
     val tint = when {
-        !action.enabled -> AppColors.TextMute
-        action.danger -> AppColors.Error
-        else -> AppColors.Text
+        !action.enabled -> scheme.onSurface.copy(alpha = 0.38f)
+        action.danger -> scheme.error
+        else -> scheme.onSurface
     }
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(AppRadii.row)
-            .pressable(enabled = action.enabled, pressedScale = 0.985f, onClick = action.onClick)
-            .padding(horizontal = Space.Gutter, vertical = Dimens.RowGap),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
-        verticalAlignment = Alignment.CenterVertically,
+    ListItem(
+        onClick = action.onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        enabled = action.enabled,
+        leadingContent = {
+            Icon(action.icon, contentDescription = null, modifier = Modifier.size(Dimens.IconMd))
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = tint,
+            leadingContentColor = tint,
+            disabledContentColor = tint,
+            disabledLeadingContentColor = tint,
+        ),
     ) {
-        Icon(action.icon, null, tint = tint, modifier = Modifier.size(Dimens.IconMd))
-        Text(
-            action.label,
-            color = tint,
-            style = AppType.Button,
-        )
+        Text(action.label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -192,12 +195,13 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
     val env = LocalEnv.current
     val snapshot by env.collections.collections.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
+    val scheme = MaterialTheme.colorScheme
 
     Column {
         AppTextField(
             value = name,
             onValueChange = { name = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Dimens.RowPadV),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.M),
             placeholder = "New playlist name",
         )
         ActionRow(SheetAction("Create and add", AppIcons.Add, enabled = name.isNotBlank()) {
@@ -210,44 +214,49 @@ fun PlaylistPicker(trackIds: List<String>, onDone: (playlistName: String) -> Uni
             items(snapshot?.playlists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { p ->
                 val count = p.trackIds.size
                 val contains = trackIds.isNotEmpty() && trackIds.all { it in p.trackIds }
-                val rowShape = AppRadii.row
+                val rowShape = MaterialTheme.shapes.medium
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .then(
                             if (contains) {
                                 Modifier
-                                    .padding(horizontal = Space.S, vertical = Space.Hair)
+                                    .padding(horizontal = Space.S, vertical = Space.Xxs)
                                     .clip(rowShape)
-                                    .background(AppColors.ActiveContainer, rowShape)
+                                    .background(scheme.secondaryContainer, rowShape)
                             } else {
                                 Modifier.clip(rowShape)
                             },
                         )
-                        .pressable(pressedScale = 0.985f) {
+                        .clickable(role = Role.Button) {
                             env.collections.addToPlaylist(p.id, trackIds) { onDone(p.name) }
                         }
                         .padding(horizontal = Space.Gutter, vertical = Space.M),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.RowGap),
+                    horizontalArrangement = Arrangement.spacedBy(Space.M),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(p.coverPath, size = 36.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+                    Cover(p.coverPath, size = Dimens.ThumbSm)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                         Text(
                             p.name,
-                            color = if (contains) AppColors.OnActiveContainer else AppColors.Text,
-                            style = AppType.RowTitle,
+                            color = if (contains) scheme.onSecondaryContainer else scheme.onSurface,
+                            style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             pluralCount(count, "track", "tracks"),
-                            color = if (contains) AppColors.OnActiveContainer else AppColors.TextDim,
-                            style = AppType.Badge,
+                            color = if (contains) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                     if (contains) {
-                        Icon(AppIcons.Check, "Already in playlist", tint = AppColors.OnActiveContainer, modifier = Modifier.size(Dimens.IconMd))
+                        Icon(
+                            AppIcons.Check,
+                            contentDescription = "Already in playlist",
+                            tint = scheme.onSecondaryContainer,
+                            modifier = Modifier.size(Dimens.IconMd),
+                        )
                     }
                 }
             }

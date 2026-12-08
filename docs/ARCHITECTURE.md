@@ -99,27 +99,35 @@ not committed. The generated Kotlin loads the library through JNA.
 - **Playback state** comes from `PlaybackHub` (StateFlows written by the service). Commands go the
   other way through `PlaybackClient` (`MediaController` + custom session commands), never
   through the hub.
-- **Theme** (`ui/theme/`): Material 3 only. `ThemeResolver` turns the color-scheme setting
-  (System / Dark / Light) and the playing cover's accent into a token set using the Rust
-  `ui_scheme` (Tonal Spot), cross-fades changes over 400 ms, and supplies a dark `OverArtwork`
-  set for the full-screen player. `Tokens`, `Type`, `Motion`, `ThemeTokens` hold spacing, type,
-  motion and shape roles. Icons are Material Symbols Rounded (`ui/icons/AppIcons.kt`).
-- **Motion** (`ui/motion/`): press feedback, a once-per-screen entrance cascade, pulse dot,
-  push/pop/tab transitions. Everything is gated by `LocalMotionEnabled`, which is off in Battery
-  Saver or with system animations disabled. Marquees, the AGSL backdrop glow (Android 13+) and
-  lyric polling stop when paused, backgrounded or obscured.
-- **Stats** (`ui/stats/`): `StatsScreen` (period chips with a month / year stepper, sections
+- **Theme** (`ui/theme/`): Material 3 Expressive (`MaterialExpressiveTheme` + `MotionScheme.expressive()`).
+  `ThemeResolver` turns the color-scheme setting (System / Dark / Light) and the playing cover's
+  accent into matching chrome and `OverArtwork` Material 3 `ColorScheme`s via the Rust
+  `ui_scheme` (Tonal Spot), cross-fading scheme changes over 400 ms (`Motion.ThemeFadeMs`) while
+  ambient glow and UI transitions use `MaterialTheme.motionScheme`.
+  `Tokens` holds the 4 dp spacing grid, unified icon/thumbnail dimensions and backdrop alpha levels;
+  `Theme` defines `AzuroseTypography` (with `.tabular()` / `MonoStyle`) and `AzuroseShapes`;
+  `Motion` defines `SnapMotionScheme` for reduced motion. Icons are Material Symbols Rounded
+  (`ui/icons/AppIcons.kt`).
+- **Motion** (`ui/motion/`): unified around `MaterialTheme.motionScheme` (spatial springs for
+  movement/sizing, effect springs for opacity/color) and `SnapMotionScheme` when
+  `LocalMotionEnabled` is false (Battery Saver or system animations disabled). Includes
+  once-per-screen entrance cascades, pulse indicator, tab/route/player transitions and M3
+  Expressive wavy progress/loading indicators. Marquees, wavy seek-bar phase animation, AGSL
+  backdrop glow (Android 13+) and lyric polling stop when paused, backgrounded or obscured.
+- **Stats** (`ui/stats/`): `StatsScreen` (period `FilterChip`s with a month / year stepper, sections
   Overview / Tracks / Artists / Albums / History), plain Canvas bar charts (`StatsCharts.kt`: no
-  track behind the bars, tick labels allowed to overflow into blank slots), `StatsFormat` for
-  numbers and dates, and the recaps (`Recap.kt`). The result of an import, export or clear shows
-  directly above the "Your history" panel the user acted from; the top of the list only carries
-  it when that panel is not shown. A destructive action among outlined buttons uses
-  `AppButton(danger = true, outlined = true)`; the filled error-container style is for primary
-  destructive actions.
-- **Player** (`ui/player/`): liquid-blot reveal, blurred cover backdrop (live blur on 12+, a
-  pre-blurred image from Rust on 9–11), queue with long-press drag reorder, synced lyrics with a
-  gliding highlight, and the volume/EQ sheet. The full PEQ editor is in Settings → Equalizer
-  (`PeqPanel.kt`).
+  track behind the bars, tick labels allowed to overflow into blank slots, spring growth via
+  `MotionScheme`), `StatsFormat` for numbers and dates, and the recaps (`Recap.kt`). The result
+  of an import, export or clear shows directly above the "Your history" panel the user acted from;
+  the top of the list only carries it when that panel is not shown. Destructive actions among
+  outlined buttons use `DangerOutlinedButton`; `DangerButton` (filled `errorContainer`) is used for
+  primary destructive actions.
+- **Player** (`ui/player/`): vertical sheet open/dismiss transition (`MotionScheme`) with interactive
+  drag-down dismissal on the header bar, morphing `PlayPauseButton` (`FilledIconToggleButton`
+  circle-to-squircle shape), Material 3 wavy `SeekBar` that flattens when paused or scrubbing,
+  floating card `MiniBar`, blurred cover backdrop (live blur on 12+, pre-blurred image from Rust on
+  9–11), queue with long-press drag reorder, synced lyrics with a gliding highlight, and the
+  volume/EQ sheet. The full PEQ editor is in Settings → Equalizer (`PeqPanel.kt`).
 
 ---
 

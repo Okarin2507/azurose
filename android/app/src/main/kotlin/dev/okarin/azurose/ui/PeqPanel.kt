@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +26,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -58,9 +65,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,26 +73,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.media.PlaybackHub
 import dev.okarin.azurose.media.UsbStatus
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppChip
-import dev.okarin.azurose.ui.components.AppDivider
+import dev.okarin.azurose.ui.components.AppFilterChip
 import dev.okarin.azurose.ui.components.AppMultilineTextField
-import dev.okarin.azurose.ui.components.AppSlider
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.AppTextField
 import dev.okarin.azurose.ui.components.ConfirmDialog
-import dev.okarin.azurose.ui.components.IconTap
+import dev.okarin.azurose.ui.components.ControlSlider
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.SectionTitle
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.screens.Caption
 import dev.okarin.azurose.ui.screens.NameDialog
 import dev.okarin.azurose.ui.screens.SettingLabel
 import dev.okarin.azurose.ui.screens.ToggleRow
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
+import dev.okarin.azurose.ui.theme.tabular
 import dev.okarin.azurose.ui.theme.withAlpha
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -111,10 +113,10 @@ private const val MAX_PEQ_BANDS = 32
 private const val CURVE_POINTS = 96
 private const val MIN_FREQ_HZ = 20.0
 private const val MAX_FREQ_HZ = 20_000.0
-private const val LOG_FREQ_SPAN = 6.907755278982137 // ln(20000 / 20)
+private const val LOG_FREQ_SPAN = 6.907755278982137
 private const val MIN_Q = 0.1
 private const val MAX_Q = 20.0
-private const val LOG_Q_SPAN = 5.298317366548036 // ln(20 / 0.1)
+private const val LOG_Q_SPAN = 5.298317366548036
 private const val MAX_APO_FILE_BYTES = 256 * 1024
 
 private val GRID_FREQS_HZ = doubleArrayOf(50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0)
@@ -168,7 +170,6 @@ private fun formatFreq(hz: Double): String = when {
 
 /**
  * Logarithmic 20 Hz – 20 kHz parametric EQ frequency-response curve preview.
- * Highlights the selected band's center-frequency marker in the warm accent and scales Y range dynamically.
  */
 @Composable
 fun PeqCurvePreview(
@@ -180,16 +181,17 @@ fun PeqCurvePreview(
     selectedBandIndex: Int = -1,
     showFreqLabels: Boolean = false,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val curveDb = remember(preampDb, autoPreamp, bands) {
         peqResponseCurve(preampDb, autoPreamp, bands, CURVE_POINTS.toUInt())
     }
-    val shape = AppRadii.card
-    val bg = AppColors.Surface
-    val grid = AppColors.LineSoft
-    val zeroLine = AppColors.Line
-    val curveColor = if (enabled) AppColors.Positive else AppColors.TextMute
-    val mutedDotColor = AppColors.TextMute
-    val activeDotColor = AppColors.Warm
+    val shape = MaterialTheme.shapes.medium
+    val bg = scheme.surfaceContainer
+    val grid = scheme.outlineVariant
+    val zeroLine = scheme.outline
+    val curveColor = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
+    val mutedDotColor = scheme.onSurfaceVariant.copy(alpha = 0.5f)
+    val activeDotColor = scheme.tertiary
     val fillTop = curveColor.withAlpha(if (enabled) 0.24f else 0.08f)
     val fillBottom = curveColor.withAlpha(0f)
 
@@ -290,7 +292,7 @@ fun PeqCurvePreview(
                 },
         )
         if (showFreqLabels) {
-            Spacer(Modifier.height(Space.Hair))
+            Spacer(Modifier.height(Space.Xxs))
             FrequencyAxisLabels(Modifier.fillMaxWidth())
         }
     }
@@ -301,7 +303,12 @@ private fun FrequencyAxisLabels(modifier: Modifier = Modifier) {
     Layout(
         content = {
             LABEL_FREQS.forEach { (_, text) ->
-                Text(text, color = AppColors.TextMute, style = AppType.MicroBadge, maxLines = 1)
+                Text(
+                    text,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
             }
         },
         modifier = modifier,
@@ -320,12 +327,12 @@ private fun FrequencyAxisLabels(modifier: Modifier = Modifier) {
 }
 
 /**
- * Compact Parametric EQ controls shown in the player's sound sheet: master toggle,
- * live frequency-response curve, saved profile switcher chips, and button to open the full editor.
+ * Compact Parametric EQ controls shown in the player's sound sheet.
  */
 @Composable
 fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
     val s = settings ?: return
@@ -352,7 +359,7 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
             preampDb = s.peqPreampDb,
             autoPreamp = s.peqAutoPreamp,
             enabled = active,
-            modifier = Modifier.height(76.dp),
+            modifier = Modifier.height(80.dp),
         )
         Row(
             Modifier.fillMaxWidth(),
@@ -361,30 +368,30 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
         ) {
             Text(
                 "$profileDisplay · ${s.peqBands.size} ${if (s.peqBands.size == 1) "band" else "bands"}",
-                color = if (active) AppColors.Positive else AppColors.TextDim,
-                style = AppType.Body,
+                color = if (active) scheme.primary else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 String.format(Locale.US, "Preamp %+.1f dB", effPreamp),
-                color = if (effPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
-                style = AppType.Numeric,
+                color = if (effPreamp < -0.05) scheme.tertiary else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium.tabular(),
                 maxLines = 1,
                 softWrap = false,
             )
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-            AppChip(
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+            AppFilterChip(
                 label = "Flat",
-                active = s.peqEnabled && s.peqActiveProfile.isBlank() && s.peqBands.isEmpty(),
+                selected = s.peqEnabled && s.peqActiveProfile.isBlank() && s.peqBands.isEmpty(),
                 onClick = { env.library.setPeq(true, 0.0, s.peqAutoPreamp, "", emptyList()) },
             )
             s.peqProfiles.forEach { profile ->
-                AppChip(
+                AppFilterChip(
                     label = profile.name,
-                    active = s.peqEnabled && s.peqActiveProfile.equals(profile.name, ignoreCase = true),
+                    selected = s.peqEnabled && s.peqActiveProfile.equals(profile.name, ignoreCase = true),
                     onClick = {
                         env.library.setPeq(true, profile.preampDb, false, profile.name, profile.bands)
                     },
@@ -392,7 +399,7 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
             }
         }
         if (onOpenFullEditor != null) {
-            AppButton(
+            TonalButton(
                 "Open parametric EQ",
                 onClick = onOpenFullEditor,
                 modifier = Modifier.fillMaxWidth(),
@@ -406,6 +413,7 @@ fun PeqQuickControls(onOpenFullEditor: (() -> Unit)? = null) {
 @Composable
 fun ParametricEqEditor() {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val usb by PlaybackHub.usb.collectAsStateWithLifecycle()
     val s = settings ?: return
@@ -492,16 +500,16 @@ fun ParametricEqEditor() {
         ) {
             Text(
                 "Profile: $profileDisplay",
-                color = if (active) AppColors.Positive else AppColors.TextDim,
-                style = AppType.Body,
+                color = if (active) scheme.primary else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 String.format(Locale.US, "Preamp %+.1f dB", effPreamp),
-                color = if (effPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
-                style = AppType.Numeric,
+                color = if (effPreamp < -0.05) scheme.tertiary else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge.tabular(),
                 maxLines = 1,
                 softWrap = false,
             )
@@ -516,20 +524,17 @@ fun ParametricEqEditor() {
             caption = "Automatically prevent clipping from overlapping boosts.",
         )
         if (!draftAutoPreamp) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingLabel("Preamp", Modifier.weight(1f))
                     Text(
                         String.format(Locale.US, "%+.1f dB", draftPreamp),
-                        color = if (draftPreamp < -0.05) AppColors.Warm else AppColors.TextDim,
-                        style = AppType.Numeric,
+                        color = if (draftPreamp < -0.05) scheme.tertiary else scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge.tabular(),
                     )
                 }
-                AppSlider(
+                ControlSlider(
                     value = draftPreamp.toFloat(),
-                    valueRange = -24f..12f,
-                    accent = if (active) AppColors.Positive else AppColors.TextMute,
-                    contentDescription = "Manual preamp gain",
                     onValueChange = { raw ->
                         isDragging = true
                         val next = (round(raw * 10.0) / 10.0).coerceIn(-24.0, 12.0)
@@ -537,11 +542,15 @@ fun ParametricEqEditor() {
                         draftProfile = ""
                         commitThrottled(preamp = next, profile = "")
                     },
+                    valueRange = -24f..12f,
                     onValueChangeFinished = {
                         isDragging = false
                         lastLiveCommitMs = SystemClock.elapsedRealtime()
                         commit(preamp = draftPreamp, profile = "")
                     },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Manual preamp gain" },
                 )
             }
         }
@@ -552,11 +561,11 @@ fun ParametricEqEditor() {
         ) {
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(Space.Compact),
+                horizontalArrangement = Arrangement.spacedBy(Space.S),
             ) {
-                AppChip(
+                AppFilterChip(
                     label = "Flat",
-                    active = draftProfile.isBlank() && draftBands.isEmpty(),
+                    selected = draftProfile.isBlank() && draftBands.isEmpty(),
                     onClick = {
                         expandedBand = -1
                         draftBands = emptyList()
@@ -566,9 +575,9 @@ fun ParametricEqEditor() {
                     },
                 )
                 s.peqProfiles.forEach { profile ->
-                    AppChip(
+                    AppFilterChip(
                         label = profile.name,
-                        active = draftProfile.equals(profile.name, ignoreCase = true),
+                        selected = draftProfile.equals(profile.name, ignoreCase = true),
                         onClick = {
                             expandedBand = -1
                             draftBands = profile.bands
@@ -587,24 +596,19 @@ fun ParametricEqEditor() {
                 }
             }
             if (activeSavedProfile != null) {
-                IconTap(
-                    AppIcons.Delete,
-                    "Delete saved profile",
-                    AppColors.Error,
-                    iconSize = Dimens.IconS,
-                ) {
-                    profileToDelete = activeSavedProfile.name
+                IconButton(onClick = { profileToDelete = activeSavedProfile.name }) {
+                    Icon(AppIcons.Delete, "Delete saved profile", tint = scheme.error, modifier = Modifier.size(Dimens.IconMd))
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            AppButton(
+            AppOutlinedButton(
                 "Import APO",
                 onClick = { showImport = true },
                 modifier = Modifier.weight(1f),
                 icon = AppIcons.Upload,
             )
-            AppButton(
+            TonalButton(
                 "Save profile",
                 onClick = { showSaveProfile = true },
                 modifier = Modifier.weight(1f),
@@ -612,16 +616,16 @@ fun ParametricEqEditor() {
             )
         }
         importNotice?.let { msg ->
-            Caption(msg, color = AppColors.Positive)
+            Caption(msg, color = scheme.primary)
         }
-        AppDivider()
+        HorizontalDivider(color = scheme.outlineVariant)
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             SettingLabel("Bands (${draftBands.size}/$MAX_PEQ_BANDS)", Modifier.weight(1f))
-            AppButton(
+            TonalButton(
                 "Add band",
                 onClick = {
                     if (draftBands.size < MAX_PEQ_BANDS) {
@@ -651,7 +655,6 @@ fun ParametricEqEditor() {
                     PeqBandCard(
                         band = band,
                         expanded = expandedBand == index,
-                        active = active,
                         onToggleExpand = {
                             expandedBand = if (expandedBand == index) -1 else index
                         },
@@ -695,7 +698,7 @@ fun ParametricEqEditor() {
                 }
             }
         }
-        AppButton(
+        AppOutlinedButton(
             "Reset flat",
             onClick = {
                 expandedBand = -1
@@ -798,11 +801,11 @@ fun ParametricEqEditor() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PeqBandCard(
     band: PeqBandDto,
     expanded: Boolean,
-    active: Boolean,
     onToggleExpand: () -> Unit,
     onToggleEnabled: () -> Unit,
     onChangeDraft: (PeqBandDto) -> Unit,
@@ -810,165 +813,171 @@ private fun PeqBandCard(
     onCommitBand: (PeqBandDto) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = AppRadii.row
-    val borderColor = if (expanded) AppColors.Warm else AppColors.LineSoft
-    val rowBg = AppColors.SurfaceDeep
+    val scheme = MaterialTheme.colorScheme
     val usesGain = band.filterType.usesGain()
-    val effectiveActive = active && band.enabled
     val gainText = if (!usesGain) "—" else String.format(Locale.US, "%+.1f dB", band.gainDb)
     val qText = String.format(Locale.US, "Q %.2f", band.q)
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "peq-band-chevron",
+    )
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(rowBg, shape)
-            .border(BorderStroke(Dimens.Stroke, borderColor), shape),
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.outlinedCardColors(containerColor = scheme.surfaceContainer),
+        border = BorderStroke(Dimens.Stroke, if (expanded) scheme.primary else scheme.outlineVariant),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.Touch)
-                .clickable(onClick = onToggleExpand)
-                .padding(horizontal = Space.Hair),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.Xs),
-        ) {
-            Box(
+        Column(Modifier.fillMaxWidth()) {
+            Row(
                 Modifier
-                    .size(Dimens.Touch)
-                    .clip(AppRadii.icon)
-                    .semantics {
-                        contentDescription = if (band.enabled) {
-                            "Disable band ${band.filterType.shortLabel()} ${formatFreq(band.freqHz)}"
-                        } else {
-                            "Enable band ${band.filterType.shortLabel()} ${formatFreq(band.freqHz)}"
-                        }
-                        role = Role.Switch
-                    }
-                    .pressable(pressedScale = 0.9f, onClick = onToggleEnabled),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (band.enabled) AppColors.Positive else AppColors.TextMute),
-                )
-            }
-            Text(
-                band.filterType.shortLabel(),
-                color = if (band.enabled) AppColors.Warm else AppColors.TextMute,
-                style = AppType.Badge,
-                modifier = Modifier.widthIn(min = 24.dp),
-            )
-            Text(
-                formatFreq(band.freqHz),
-                color = if (band.enabled) AppColors.Text else AppColors.TextMute,
-                style = AppType.Numeric,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                gainText,
-                color = when {
-                    !band.enabled || !usesGain -> AppColors.TextMute
-                    abs(band.gainDb) > 0.05 -> AppColors.Positive
-                    else -> AppColors.TextDim
-                },
-                style = AppType.Numeric,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = 52.dp),
-            )
-            Text(
-                qText,
-                color = AppColors.TextDim,
-                style = AppType.Numeric,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = 42.dp),
-            )
-            Icon(
-                AppIcons.ExpandMore,
-                if (expanded) "Collapse band" else "Expand band",
-                tint = AppColors.TextDim,
-                modifier = Modifier
-                    .size(Dimens.IconS)
-                    .graphicsLayer { rotationZ = if (expanded) 180f else 0f },
-            )
-            IconTap(AppIcons.Close, "Delete band", AppColors.TextDim, iconSize = Dimens.IconS, onClick = onDelete)
-        }
-        if (expanded) {
-            AppDivider()
-            Column(
-                Modifier.padding(horizontal = Space.M, vertical = Space.S),
-                verticalArrangement = Arrangement.spacedBy(Space.S),
-            ) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Space.Compact),
-                ) {
-                    PeqFilterTypeDto.entries.forEach { ft ->
-                        AppChip(
-                            label = ft.shortLabel(),
-                            active = band.filterType == ft,
-                            onClick = {
-                                val nextGain = if (ft.usesGain()) band.gainDb else 0.0
-                                onCommitBand(band.copy(filterType = ft, gainDb = nextGain))
-                            },
-                        )
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SettingLabel("Freq", Modifier.weight(1f))
-                        Text(formatFreq(band.freqHz), color = AppColors.Text, style = AppType.Numeric)
-                    }
-                    AppSlider(
-                        value = freqFraction(band.freqHz),
-                        valueRange = 0f..1f,
-                        accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
-                        contentDescription = "Band frequency",
-                        onValueChange = { onChangeDraft(band.copy(freqHz = sliderToFreq(it))) },
-                        onValueChangeFinished = onCommit,
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(
+                        onClickLabel = if (expanded) "Collapse band" else "Expand band",
+                        onClick = onToggleExpand,
                     )
+                    .padding(horizontal = Space.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.Xs),
+            ) {
+                Checkbox(
+                    checked = band.enabled,
+                    onCheckedChange = { onToggleEnabled() },
+                    modifier = Modifier.semantics {
+                        contentDescription = "Enable ${formatFreq(band.freqHz)} band"
+                    },
+                )
+                Text(
+                    band.filterType.shortLabel(),
+                    color = if (band.enabled) scheme.tertiary else scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.widthIn(min = 24.dp),
+                )
+                Text(
+                    formatFreq(band.freqHz),
+                    color = if (band.enabled) scheme.onSurface else scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    gainText,
+                    color = when {
+                        !band.enabled || !usesGain -> scheme.onSurfaceVariant
+                        abs(band.gainDb) > 0.05 -> scheme.primary
+                        else -> scheme.onSurfaceVariant
+                    },
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 56.dp),
+                )
+                Text(
+                    qText,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 44.dp),
+                )
+                Icon(
+                    AppIcons.ExpandMore,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(Dimens.IconMd)
+                        .graphicsLayer { rotationZ = chevronRot },
+                )
+                IconButton(onClick = onDelete) {
+                    Icon(AppIcons.Close, "Delete band", tint = scheme.onSurfaceVariant, modifier = Modifier.size(Dimens.IconSm))
                 }
-                if (usesGain) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            SettingLabel("Gain", Modifier.weight(1f))
-                            Text(
-                                String.format(Locale.US, "%+.1f dB", band.gainDb),
-                                color = if (abs(band.gainDb) > 0.05) AppColors.Positive else AppColors.TextDim,
-                                style = AppType.Numeric,
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = scheme.outlineVariant)
+                    Column(
+                        Modifier.padding(horizontal = Space.M, vertical = Space.S),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
+                    ) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Space.S),
+                        ) {
+                            PeqFilterTypeDto.entries.forEach { ft ->
+                                AppFilterChip(
+                                    label = ft.shortLabel(),
+                                    selected = band.filterType == ft,
+                                    onClick = {
+                                        val nextGain = if (ft.usesGain()) band.gainDb else 0.0
+                                        onCommitBand(band.copy(filterType = ft, gainDb = nextGain))
+                                    },
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                SettingLabel("Freq", Modifier.weight(1f))
+                                Text(
+                                    formatFreq(band.freqHz),
+                                    color = scheme.onSurface,
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
+                                )
+                            }
+                            ControlSlider(
+                                value = freqFraction(band.freqHz),
+                                onValueChange = { onChangeDraft(band.copy(freqHz = sliderToFreq(it))) },
+                                valueRange = 0f..1f,
+                                onValueChangeFinished = onCommit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { contentDescription = "Band frequency" },
                             )
                         }
-                        AppSlider(
-                            value = band.gainDb.toFloat(),
-                            valueRange = -24f..24f,
-                            accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
-                            contentDescription = "Band gain",
-                            onValueChange = { raw ->
-                                val g = (round(raw * 10.0) / 10.0).coerceIn(-24.0, 24.0)
-                                onChangeDraft(band.copy(gainDb = g))
-                            },
-                            onValueChangeFinished = onCommit,
-                        )
+                        if (usesGain) {
+                            Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    SettingLabel("Gain", Modifier.weight(1f))
+                                    Text(
+                                        String.format(Locale.US, "%+.1f dB", band.gainDb),
+                                        color = if (abs(band.gainDb) > 0.05) scheme.primary else scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelLarge.tabular(),
+                                    )
+                                }
+                                ControlSlider(
+                                    value = band.gainDb.toFloat(),
+                                    onValueChange = { raw ->
+                                        val g = (round(raw * 10.0) / 10.0).coerceIn(-24.0, 24.0)
+                                        onChangeDraft(band.copy(gainDb = g))
+                                    },
+                                    valueRange = -24f..24f,
+                                    onValueChangeFinished = onCommit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics { contentDescription = "Band gain" },
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                SettingLabel("Q", Modifier.weight(1f))
+                                Text(
+                                    String.format(Locale.US, "%.2f", band.q),
+                                    color = scheme.onSurface,
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
+                                )
+                            }
+                            ControlSlider(
+                                value = qFraction(band.q),
+                                onValueChange = { onChangeDraft(band.copy(q = sliderToQ(it))) },
+                                valueRange = 0f..1f,
+                                onValueChangeFinished = onCommit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { contentDescription = "Band Q factor" },
+                            )
+                        }
                     }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SettingLabel("Q", Modifier.weight(1f))
-                        Text(String.format(Locale.US, "%.2f", band.q), color = AppColors.Text, style = AppType.Numeric)
-                    }
-                    AppSlider(
-                        value = qFraction(band.q),
-                        valueRange = 0f..1f,
-                        accent = if (effectiveActive) AppColors.Positive else AppColors.TextMute,
-                        contentDescription = "Band Q factor",
-                        onValueChange = { onChangeDraft(band.copy(q = sliderToQ(it))) },
-                        onValueChangeFinished = onCommit,
-                    )
                 }
             }
         }
@@ -983,6 +992,7 @@ private fun PeqImportSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
     var profileName by rememberSaveable { mutableStateOf("") }
     var pastedText by rememberSaveable { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -1015,10 +1025,6 @@ private fun PeqImportSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -1031,7 +1037,7 @@ private fun PeqImportSheet(
         ) {
             SectionTitle("Import APO / AutoEQ")
             Caption("Import an Equalizer APO or AutoEQ .txt preset, or paste its filter lines below.")
-            AppButton(
+            PrimaryButton(
                 "Import .txt file",
                 onClick = {
                     errorMsg = null
@@ -1039,9 +1045,8 @@ private fun PeqImportSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 icon = AppIcons.Upload,
-                primary = true,
             )
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
             SettingLabel("Paste APO text")
             AppTextField(
                 value = profileName,
@@ -1059,9 +1064,9 @@ private fun PeqImportSheet(
                 placeholder = "Preamp: -6.2 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.4 dB Q 0.71",
             )
             errorMsg?.let { err ->
-                Caption(err, color = AppColors.Error)
+                Caption(err, color = scheme.error)
             }
-            AppButton(
+            PrimaryButton(
                 "Apply",
                 onClick = {
                     runCatching { peqParseApo(pastedText) }
@@ -1075,7 +1080,6 @@ private fun PeqImportSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 icon = AppIcons.Check,
-                primary = true,
                 enabled = pastedText.isNotBlank(),
             )
         }

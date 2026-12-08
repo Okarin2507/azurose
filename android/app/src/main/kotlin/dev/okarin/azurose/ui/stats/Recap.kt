@@ -1,12 +1,6 @@
 package dev.okarin.azurose.ui.stats
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,13 +14,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -54,21 +56,20 @@ import dev.okarin.azurose.RecapUi
 import dev.okarin.azurose.StatsSection
 import dev.okarin.azurose.storage.ListenArtCache
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.ArtistAvatar
 import dev.okarin.azurose.ui.components.Cover
-import dev.okarin.azurose.ui.components.IconTap
+import dev.okarin.azurose.ui.components.MetadataBadge
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.icons.AppIcons
+import dev.okarin.azurose.ui.motion.recapSlideTransform
 import dev.okarin.azurose.ui.nav.Tab
 import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
-import dev.okarin.azurose.ui.theme.Motion
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
+import dev.okarin.azurose.ui.theme.tabular
+import java.util.Calendar
 import uniffi.azurose_ffi.RecapPeriodDto
 import uniffi.azurose_ffi.RecapSummaryDto
 
@@ -116,96 +117,96 @@ private class RecapPics(val art: Map<String, String>, val pictures: Map<String, 
 
 // ---- monthly card ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecapCard(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewInStats: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onClose) {
-        val shape = AppRadii.dialog
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(AppColors.Raised, shape)
-                .verticalScroll(rememberScrollState())
-                .padding(Space.Xxl),
-            verticalArrangement = Arrangement.spacedBy(Space.L),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = scheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
         ) {
-            Text(
-                StatsFormat.recapTitle(r.period),
-                Modifier.semantics { heading() },
-                color = AppColors.Text,
-                style = AppType.DialogTitle,
-            )
-            val s = r.summary
-            if (s == null) {
-                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = AppColors.Primary)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(Space.Xxl),
+                verticalArrangement = Arrangement.spacedBy(Space.L),
+            ) {
+                Text(
+                    StatsFormat.recapTitle(r.period),
+                    Modifier.semantics { heading() },
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                val s = r.summary
+                if (s == null) {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        LoadingIndicator()
+                    }
+                } else if (s.listens == 0u) {
+                    Text("No listens this month.", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    CardBody(s, pics)
                 }
-            } else if (s.listens == 0u) {
-                Text("No listens this month.", color = AppColors.TextDim, style = AppType.Body)
-            } else {
-                CardBody(s, pics)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.End)) {
-                AppButton("Close", onClose)
-                AppButton("View in stats", onViewInStats, primary = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.End)) {
+                    TextButton(onClick = onClose) { Text("Close") }
+                    PrimaryButton("View in stats", onViewInStats)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CardBody(s: RecapSummaryDto, pics: RecapPics) {
+private fun ColumnScope.CardBody(s: RecapSummaryDto, pics: RecapPics) {
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.semantics(mergeDescendants = true) {}) {
         Text(
             StatsFormat.duration(s.totalMs),
-            color = AppColors.Primary,
-            style = AppType.HeroTitle.copy(fontSize = 34.sp, lineHeight = 40.sp, fontFeatureSettings = "tnum"),
+            color = scheme.primary,
+            style = MaterialTheme.typography.displaySmall.tabular(),
         )
         Text(
             "${StatsFormat.plays(s.listens)} · ${s.distinctTracks} tracks · ${s.distinctArtists} artists",
-            color = AppColors.TextDim,
-            style = AppType.RowMeta,
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
         )
         StatsFormat.delta(s.totalMs, s.prevTotalMs)?.let { (up, pct) ->
             Text(
                 "$pct vs ${StatsFormat.previousLabel(s.period)}",
-                color = if (up) AppColors.Positive else AppColors.Warm,
-                style = AppType.Status,
+                color = if (up) scheme.primary else scheme.tertiary,
+                style = MaterialTheme.typography.labelLarge.tabular(),
             )
         }
     }
     s.topArtists.firstOrNull()?.let { a ->
         CardLine("Top artist", a.name, StatsFormat.playsLine(a.plays, a.ms)) {
-            ArtistAvatar(pics.pictures[a.pictureKey], Dimens.SheetCover)
+            ArtistAvatar(pics.pictures[a.pictureKey], Dimens.ThumbMd)
         }
     }
     s.topTracks.firstOrNull()?.let { t ->
         CardLine("Top track", t.title, t.artist) {
-            Cover(listenCover(t.cover, pics.art, t.artist, t.album, t.title), size = Dimens.SheetCover)
+            Cover(listenCover(t.cover, pics.art, t.artist, t.album, t.title), size = Dimens.ThumbMd)
         }
     }
     s.topAlbums.firstOrNull()?.let { a ->
         CardLine("Top album", a.title, a.artist) {
-            Cover(listenCover(a.cover, pics.art, a.artist, a.title, ""), size = Dimens.SheetCover)
+            Cover(listenCover(a.cover, pics.art, a.artist, a.title, ""), size = Dimens.ThumbMd)
         }
     }
     val (name, blurb) = StatsFormat.persona(s.persona)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-        Text(
-            name,
-            Modifier
-                .clip(AppRadii.tag)
-                .background(AppColors.ActiveContainer, AppRadii.tag)
-                .padding(horizontal = Space.M, vertical = Space.Xs),
-            color = AppColors.OnActiveContainer,
-            style = AppType.RowTitle,
-        )
-        Text(blurb, Modifier.weight(1f), color = AppColors.TextDim, style = AppType.RowMeta)
+        MetadataBadge(name, scheme.secondaryContainer, scheme.onSecondaryContainer)
+        Text(blurb, Modifier.weight(1f), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
 private fun CardLine(kicker: String, title: String, meta: String, lead: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -213,9 +214,21 @@ private fun CardLine(kicker: String, title: String, meta: String, lead: @Composa
     ) {
         lead()
         Column(Modifier.weight(1f)) {
-            Text(kicker, color = AppColors.Primary, style = AppType.Label)
-            Text(title, color = AppColors.Text, style = AppType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(meta, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(kicker, color = scheme.primary, style = MaterialTheme.typography.labelMedium)
+            Text(
+                title,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                meta,
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -248,8 +261,11 @@ private fun habitTiles(s: RecapSummaryDto): List<Pair<String, String>> = buildLi
     if (s.newArtists > 0u) add(StatsFormat.thousands(s.newArtists) to "new artists discovered")
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewInStats: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -267,8 +283,8 @@ private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewI
         Box(
             Modifier
                 .fillMaxSize()
-                .background(AppColors.Background)
-                .background(Brush.verticalGradient(listOf(AppColors.Primary.withAlpha(Alpha.ArtGlow), AppColors.Background)))
+                .background(scheme.background)
+                .background(Brush.verticalGradient(listOf(scheme.primary.copy(alpha = Alpha.ArtGlow), scheme.background)))
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             Column(Modifier.fillMaxSize()) {
@@ -279,16 +295,20 @@ private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewI
                     horizontalArrangement = Arrangement.spacedBy(Space.Xs),
                 ) {
                     slides.indices.forEach { k ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(3.dp)
-                                .clip(AppRadii.control)
-                                .background(if (k <= i) AppColors.Primary else AppColors.Text.withAlpha(Alpha.Tint)),
+                        LinearProgressIndicator(
+                            progress = { if (k <= i) 1f else 0f },
+                            modifier = Modifier.weight(1f).height(4.dp),
+                            color = scheme.primary,
+                            trackColor = scheme.onSurface.copy(alpha = 0.18f),
+                            strokeCap = StrokeCap.Round,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                         )
                     }
                     if (slides.isEmpty()) Box(Modifier.weight(1f))
-                    IconTap(AppIcons.Close, "Close recap", AppColors.Text, onClick = onClose)
+                    IconButton(onClick = onClose) {
+                        Icon(AppIcons.Close, contentDescription = "Close recap", tint = scheme.onSurface)
+                    }
                 }
                 Box(
                     Modifier
@@ -300,18 +320,16 @@ private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewI
                     contentAlignment = Alignment.Center,
                 ) {
                     if (s == null) {
-                        CircularProgressIndicator(color = AppColors.Primary)
+                        LoadingIndicator()
                     } else {
                         AnimatedContent(
                             targetState = i,
                             transitionSpec = {
-                                if (!motion) {
-                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                } else {
-                                    val dir = if (targetState > initialState) 1 else -1
-                                    (slideInHorizontally(tween(Motion.ScreenMs)) { it / 6 * dir } + fadeIn(tween(Motion.ScreenMs))) togetherWith
-                                        (slideOutHorizontally(tween(Motion.ScreenMs)) { -it / 6 * dir } + fadeOut(tween(Motion.ScreenMs / 2)))
-                                }
+                                recapSlideTransform(
+                                    forward = targetState > initialState,
+                                    motionScheme = motionScheme,
+                                    enabled = motion,
+                                )
                             },
                             label = "recap-slide",
                         ) { k ->
@@ -333,21 +351,19 @@ private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewI
                     Modifier.fillMaxWidth().padding(horizontal = Space.S, vertical = Space.S),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconTap(AppIcons.ChevronLeft, "Previous slide", if (i > 0) AppColors.Text else AppColors.TextMute, enabled = i > 0, onClick = prev)
+                    IconButton(onClick = prev, enabled = i > 0) {
+                        Icon(AppIcons.ChevronLeft, contentDescription = "Previous slide")
+                    }
                     Text(
                         if (slides.isEmpty()) "" else "${i + 1} / ${slides.size}",
                         Modifier.weight(1f),
-                        color = AppColors.TextDim,
-                        style = AppType.Counter,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
                         textAlign = TextAlign.Center,
                     )
-                    IconTap(
-                        AppIcons.ChevronRight,
-                        "Next slide",
-                        if (i < slides.lastIndex) AppColors.Text else AppColors.TextMute,
-                        enabled = i < slides.lastIndex,
-                        onClick = next,
-                    )
+                    IconButton(onClick = next, enabled = i < slides.lastIndex) {
+                        Icon(AppIcons.ChevronRight, contentDescription = "Next slide")
+                    }
                 }
             }
         }
@@ -356,21 +372,31 @@ private fun RecapStory(r: RecapUi, pics: RecapPics, onClose: () -> Unit, onViewI
 
 @Composable
 private fun Kicker(text: String) {
-    Text(text.uppercase(), Modifier.semantics { heading() }, color = AppColors.Primary, style = AppType.HeroMeta)
+    Text(
+        text.uppercase(),
+        Modifier.semantics { heading() },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+    )
 }
 
 @Composable
 private fun Big(text: String, size: Int = 40) {
     Text(
         text,
-        color = AppColors.Text,
-        style = AppType.HeroTitle.copy(fontSize = size.sp, lineHeight = (size + 6).sp, fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size + 6).sp).tabular(),
     )
 }
 
 @Composable
 private fun Line(text: String, dim: Boolean = true) {
-    Text(text, color = if (dim) AppColors.TextDim else AppColors.Text, style = AppType.Body.copy(fontSize = 15.sp, lineHeight = 21.sp))
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text,
+        color = if (dim) scheme.onSurfaceVariant else scheme.onSurface,
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }
 
 @Composable
@@ -382,17 +408,18 @@ private fun ColumnScope.SlideBody(
     onClose: () -> Unit,
     onViewInStats: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     when (slide) {
         Slide.Empty -> {
             Big("$year", 72)
             Line("There is almost no listening to recap yet.")
-            AppButton("Close", onClose, primary = true)
+            PrimaryButton("Close", onClose)
         }
         Slide.Intro -> {
             Kicker("Your $year recap")
             Big("$year", 72)
             Line("${StatsFormat.thousands(s.listens)} plays across ${StatsFormat.thousands(s.distinctArtists)} artists. Here is how your year sounded.")
-            Text("Tap to begin", color = AppColors.TextMute, style = AppType.Status)
+            Text("Tap to begin", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         }
         Slide.Minutes -> {
             Kicker("Total listening")
@@ -402,7 +429,11 @@ private fun ColumnScope.SlideBody(
             val days = min / 1440.0
             Line(if (days >= 1.0) "that's %.1f days of music".format(days) else "that's %.1f hours of music".format(days * 24))
             StatsFormat.delta(s.totalMs, s.prevTotalMs)?.let { (up, pct) ->
-                Text("$pct vs ${year - 1}", color = if (up) AppColors.Positive else AppColors.Warm, style = AppType.StatusBold)
+                Text(
+                    "$pct vs ${year - 1}",
+                    color = if (up) scheme.primary else scheme.tertiary,
+                    style = MaterialTheme.typography.titleSmall.tabular(),
+                )
             }
             Line("${StatsFormat.thousands(s.listens)} plays · ${StatsFormat.thousands(s.distinctTracks)} different tracks")
         }
@@ -437,7 +468,7 @@ private fun ColumnScope.SlideBody(
             }
             s.topTracks.drop(1).take(4).forEachIndexed { k, x ->
                 StoryRow(k + 2, x.title, x.artist, StatsFormat.plays(x.plays)) {
-                    Cover(listenCover(x.cover, pics.art, x.artist, x.album, x.title), size = Dimens.RowCover)
+                    Cover(listenCover(x.cover, pics.art, x.artist, x.album, x.title), size = Dimens.ThumbSm)
                 }
             }
         }
@@ -445,7 +476,7 @@ private fun ColumnScope.SlideBody(
             Kicker("Top albums")
             s.topAlbums.take(5).forEachIndexed { k, a ->
                 StoryRow(k + 1, a.title, a.artist, StatsFormat.plays(a.plays)) {
-                    Cover(listenCover(a.cover, pics.art, a.artist, a.title, ""), size = if (k == 0) 72.dp else Dimens.RowCover)
+                    Cover(listenCover(a.cover, pics.art, a.artist, a.title, ""), size = if (k == 0) 72.dp else Dimens.ThumbSm)
                 }
             }
         }
@@ -453,7 +484,7 @@ private fun ColumnScope.SlideBody(
             Kicker("Month by month")
             val peak = s.buckets.maxByOrNull { it.ms }
             peak?.let {
-                val m = StatsFormat.local(it.startMs).get(java.util.Calendar.MONTH) + 1
+                val m = StatsFormat.local(it.startMs).get(Calendar.MONTH) + 1
                 Big("${StatsFormat.monthName(m)} was your biggest month", 26)
                 s.monthlyTop.firstOrNull { t -> t.month.toInt() == m }?.let { t ->
                     Line("On repeat: ${t.track.title} · ${t.track.artist}")
@@ -476,16 +507,22 @@ private fun ColumnScope.SlideBody(
             habitTiles(s).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
                     row.forEach { (v, l) ->
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .clip(AppRadii.card)
-                                .background(AppColors.Card.withAlpha(Alpha.ScrimMid), AppRadii.card)
-                                .padding(Space.L)
-                                .semantics(mergeDescendants = true) {},
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(
+                                containerColor = scheme.surfaceContainer.copy(alpha = Alpha.ScrimMid),
+                            ),
                         ) {
-                            Text(v, color = AppColors.Primary, style = AppType.HeroTitle.copy(fontFeatureSettings = "tnum"))
-                            Text(l, color = AppColors.TextDim, style = AppType.RowMeta)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(Space.L)
+                                    .semantics(mergeDescendants = true) {},
+                            ) {
+                                Text(v, color = scheme.primary, style = MaterialTheme.typography.headlineMedium.tabular())
+                                Text(l, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                     if (row.size == 1) Box(Modifier.weight(1f))
@@ -495,25 +532,21 @@ private fun ColumnScope.SlideBody(
         Slide.Summary -> {
             Kicker("$year in review")
             Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Text("Minutes listened", color = AppColors.Primary, style = AppType.LabelBold)
+                Text("Minutes listened", color = scheme.primary, style = MaterialTheme.typography.labelLarge)
                 Big(StatsFormat.thousands(StatsFormat.minutes(s.totalMs)), 44)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.L)) {
                 SummaryList("Top artists", s.topArtists.take(5).map { it.name }, Modifier.weight(1f))
                 SummaryList("Top tracks", s.topTracks.take(5).map { it.title }, Modifier.weight(1f))
             }
-            Text(
+            MetadataBadge(
                 StatsFormat.persona(s.persona).first,
-                Modifier
-                    .clip(AppRadii.tag)
-                    .background(AppColors.ActiveContainer, AppRadii.tag)
-                    .padding(horizontal = Space.M, vertical = Space.Xs),
-                color = AppColors.OnActiveContainer,
-                style = AppType.RowTitle,
+                scheme.secondaryContainer,
+                scheme.onSecondaryContainer,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                AppButton("Close", onClose)
-                AppButton("View in stats", onViewInStats, primary = true)
+                AppOutlinedButton("Close", onClose)
+                PrimaryButton("View in stats", onViewInStats)
             }
         }
     }
@@ -521,28 +554,56 @@ private fun ColumnScope.SlideBody(
 
 @Composable
 private fun SummaryList(title: String, names: List<String>, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-        Text(title, color = AppColors.Primary, style = AppType.LabelBold)
+        Text(title, color = scheme.primary, style = MaterialTheme.typography.titleSmall)
         names.forEachIndexed { k, n ->
-            Text("${k + 1}. $n", color = AppColors.Text, style = AppType.RowTitleSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${k + 1}. $n",
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
 private fun StoryRow(rank: Int, title: String, meta: String, trailing: String, lead: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.M),
     ) {
-        Text("$rank", Modifier.widthIn(min = 20.dp), color = AppColors.Primary, style = AppType.NumericBold)
+        Text(
+            "$rank",
+            Modifier.widthIn(min = 24.dp),
+            color = scheme.primary,
+            style = MaterialTheme.typography.titleSmall.tabular(),
+        )
         lead()
         Column(Modifier.weight(1f)) {
-            Text(title, color = AppColors.Text, style = AppType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(meta, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                meta,
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(trailing, color = AppColors.TextDim, style = AppType.Numeric)
+        Text(
+            trailing,
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium.tabular(),
+        )
     }
 }
-

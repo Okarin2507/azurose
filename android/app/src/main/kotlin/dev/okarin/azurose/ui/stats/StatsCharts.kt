@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,20 +32,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
-import dev.okarin.azurose.ui.theme.Motion
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.motionTween
-import dev.okarin.azurose.ui.theme.withAlpha
+import dev.okarin.azurose.ui.theme.tabular
 import java.util.Calendar
 import uniffi.azurose_ffi.ListenBucketDto
 
 /**
  * A plain bar chart: one bar per value, the tallest at full height, rounded tops. Tapping a bar
- * selects it (shown in [caption] above the chart); bars grow in once when motion is on.
+ * selects it (shown in [caption] above the chart); bars grow in once using [MaterialTheme.motionScheme].
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Bars(
     values: List<Float>,
@@ -52,21 +51,23 @@ private fun Bars(
     caption: (Int?) -> String,
     modifier: Modifier = Modifier,
     height: Dp = 120.dp,
-    barColor: Color = AppColors.Primary,
+    barColor: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val scheme = MaterialTheme.colorScheme
     var selected by rememberSaveable(values.size) { mutableIntStateOf(-1) }
     val motion = LocalMotionEnabled.current
+    val slowSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val grow = remember(values) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(values, motion) {
-        if (motion) grow.animateTo(1f, motionTween(Motion.ScreenMs * 2, true)) else grow.snapTo(1f)
+        if (motion) grow.animateTo(1f, slowSpec) else grow.snapTo(1f)
     }
     val max = values.maxOrNull()?.takeIf { it > 0f } ?: 1f
-    val dim = barColor.withAlpha(Alpha.Muted)
+    val dim = barColor.copy(alpha = Alpha.Muted)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
         Text(
             caption(selected.takeIf { it in values.indices }),
-            color = AppColors.TextDim,
-            style = AppType.Numeric,
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall.tabular(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -105,8 +106,8 @@ private fun Bars(
                     Text(
                         l,
                         Modifier.weight(1f).wrapContentWidth(unbounded = true),
-                        color = AppColors.TextMute,
-                        style = AppType.Counter,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,

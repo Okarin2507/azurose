@@ -1,11 +1,6 @@
 package dev.okarin.azurose.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,28 +27,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppChip
-import dev.okarin.azurose.ui.components.AppDivider
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.AppTextField
 import dev.okarin.azurose.ui.components.ConfirmDialog
+import dev.okarin.azurose.ui.components.DangerButton
 import dev.okarin.azurose.ui.components.EmptyMessage
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.components.SectionTitle
+import dev.okarin.azurose.ui.components.SegmentedOptionsRow
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.components.formatDuration
 import dev.okarin.azurose.ui.components.pluralCount
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
+import dev.okarin.azurose.ui.theme.tabular
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import uniffi.azurose_ffi.SmartFieldInfo
@@ -59,7 +58,6 @@ import uniffi.azurose_ffi.SortOption
 import uniffi.azurose_ffi.smartFields
 import uniffi.azurose_ffi.smartSorts
 
-/** Fields whose value is a number (digits keyboard). */
 private val NumericFields = setOf("bits", "rate", "year", "duration", "plays", "played", "added")
 
 private const val PreviewRows = 10
@@ -75,13 +73,14 @@ private fun blankDraft() = SmartPlaylistInfo(
 @Composable
 fun SmartPlaylistEditorScreen(id: Long) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val snapshot by env.collections.collections.collectAsStateWithLifecycle()
     val fields by produceState(emptyList<SmartFieldInfo>()) { value = io { smartFields() } }
     val sorts by produceState(emptyList<SortOption>()) { value = io { smartSorts() } }
     val sortOptions = remember(sorts) { sorts.map { it.key to it.label } }
 
-    // Saveable: rotating the device must not throw away unsaved edits.
     var saving by rememberSaveable(id) { mutableStateOf(false) }
+    // Saveable: rotating the device must not throw away unsaved edits.
     var draft by rememberSaveable(id, stateSaver = SmartDraftSaver) {
         mutableStateOf<SmartPlaylistInfo?>(if (id == 0L) blankDraft() else null)
     }
@@ -93,8 +92,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
 
     var preview by remember { mutableStateOf<SmartPreview?>(null) }
     var previewFailed by remember { mutableStateOf(false) }
-    // The name does not affect the matches, so leave it out of the key. Remembered so a recompose
-    // (a keystroke in the name field is not part of it) never restarts the preview effect.
+    // The name does not affect the matches, so leave it out of the key (typing the name never restarts the preview).
     val previewKey = remember(current) { current?.copy(name = "") }
     LaunchedEffect(previewKey) {
         val d = previewKey ?: return@LaunchedEffect
@@ -104,7 +102,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
             previewFailed = false
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             previewFailed = true
         }
     }
@@ -117,33 +115,45 @@ fun SmartPlaylistEditorScreen(id: Long) {
             missing -> EmptyMessage("Playlist not found")
             current == null -> EmptyMessage("Loading…")
             else -> Column(
-                Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.L, vertical = Dimens.RowPadV),
+                Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Space.Gutter, vertical = Space.S),
                 verticalArrangement = Arrangement.spacedBy(Space.M),
             ) {
                 SectionTitle("Name")
                 AppTextField(
-                    current.name, { draft = current.copy(name = it) },
-                    Modifier.fillMaxWidth(), placeholder = "Smart playlist name",
+                    current.name,
+                    { draft = current.copy(name = it) },
+                    Modifier.fillMaxWidth(),
+                    placeholder = "Smart playlist name",
                 )
 
-                SectionTitle("Match", Modifier.padding(top = Space.Compact))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-                    AppChip("All", current.matchAll, { draft = current.copy(matchAll = true) })
-                    AppChip("Any", !current.matchAll, { draft = current.copy(matchAll = false) })
+                SectionTitle("Match", Modifier.padding(top = Space.Xs))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.M),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SegmentedOptionsRow(
+                        options = listOf(true to "All", false to "Any"),
+                        selected = current.matchAll,
+                        onSelect = { draft = current.copy(matchAll = it) },
+                    )
                     Text(
                         "of the rules below",
-                        color = AppColors.TextDim,
-                        style = AppType.Status,
-                        modifier = Modifier.padding(start = Space.Xs),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
 
-                SectionTitle("Rules", Modifier.padding(top = Space.Compact))
+                SectionTitle("Rules", Modifier.padding(top = Space.Xs))
                 if (current.rules.isEmpty()) {
                     Text(
                         "No rules yet — every track in your library matches.",
-                        color = AppColors.TextDim,
-                        style = AppType.Body,
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 current.rules.forEachIndexed { index, rule ->
@@ -156,7 +166,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
                         onRemove = { draft = current.copy(rules = current.rules.filterIndexed { i, _ -> i != index }) },
                     )
                 }
-                AppButton(
+                TonalButton(
                     "Add rule",
                     onClick = {
                         val field = fields.first()
@@ -167,7 +177,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
                     enabled = fields.isNotEmpty(),
                 )
 
-                SectionTitle("Sort", Modifier.padding(top = Space.Compact))
+                SectionTitle("Sort", Modifier.padding(top = Space.Xs))
                 AppDropdown(
                     options = sortOptions,
                     selectedKey = current.sort,
@@ -175,7 +185,7 @@ fun SmartPlaylistEditorScreen(id: Long) {
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                SectionTitle("Limit", Modifier.padding(top = Space.Compact))
+                SectionTitle("Limit", Modifier.padding(top = Space.Xs))
                 AppTextField(
                     value = if (current.limit == 0u) "" else current.limit.toString(),
                     onValueChange = { text ->
@@ -195,27 +205,25 @@ fun SmartPlaylistEditorScreen(id: Long) {
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.RowPadV),
+                        horizontalArrangement = Arrangement.spacedBy(Space.M),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppButton("Cancel", onClick = { env.nav.pop() }, modifier = Modifier.weight(1f))
-                        AppButton(
+                        AppOutlinedButton("Cancel", onClick = { env.nav.pop() }, modifier = Modifier.weight(1f))
+                        PrimaryButton(
                             "Save",
                             onClick = {
                                 saving = true
                                 env.collections.saveSmart(current.copy(name = current.name.trim())) { env.nav.pop() }
                             },
                             modifier = Modifier.weight(1f),
-                            primary = true,
                             enabled = current.name.isNotBlank() && !saving,
                         )
                     }
                     if (id != 0L) {
-                        AppButton(
+                        DangerButton(
                             "Delete smart playlist",
                             onClick = { confirmDelete = true },
                             modifier = Modifier.fillMaxWidth(),
-                            danger = true,
                         )
                     }
                 }
@@ -237,7 +245,6 @@ fun SmartPlaylistEditorScreen(id: Long) {
     }
 }
 
-/** One rule: field and operator dropdowns, a value field when the operator needs one, and a remove button. */
 @Composable
 private fun RuleCard(
     rule: SmartRuleInfo,
@@ -245,107 +252,122 @@ private fun RuleCard(
     onChange: (SmartRuleInfo) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val fieldOptions = remember(fields) { fields.map { it.key to it.label } }
     val fieldsByKey = remember(fields) { fields.associateBy { it.key } }
     val field = fieldsByKey[rule.field]
     val opOptions = remember(field) { field?.ops.orEmpty().map { it.key to it.label } }
     val opsByKey = remember(field) { field?.ops.orEmpty().associateBy { it.key } }
     val op = opsByKey[rule.op]
-    val cardShape = AppRadii.card
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(AppColors.Surface, cardShape)
-            .border(BorderStroke(Dimens.Stroke, AppColors.Line), cardShape)
-            .padding(Space.M),
-        verticalArrangement = Arrangement.spacedBy(Space.S),
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.outlinedCardColors(containerColor = scheme.surfaceContainerLow),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
-            AppDropdown(
-                options = fieldOptions,
-                selectedKey = rule.field,
-                onSelect = { key ->
-                    if (key != rule.field) {
-                        val next = fieldsByKey[key]
-                        onChange(SmartRuleInfo(key, next?.ops?.firstOrNull()?.key.orEmpty(), ""))
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Box(Modifier.size(Dimens.Touch).clip(AppRadii.icon).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Close, "Remove rule", tint = AppColors.TextDim, modifier = Modifier.size(Dimens.IconMd))
+        Column(
+            Modifier.padding(Space.M),
+            verticalArrangement = Arrangement.spacedBy(Space.S),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+                AppDropdown(
+                    options = fieldOptions,
+                    selectedKey = rule.field,
+                    onSelect = { key ->
+                        if (key != rule.field) {
+                            val next = fieldsByKey[key]
+                            onChange(SmartRuleInfo(key, next?.ops?.firstOrNull()?.key.orEmpty(), ""))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onRemove) {
+                    Icon(AppIcons.Close, "Remove rule", tint = scheme.onSurfaceVariant, modifier = Modifier.size(Dimens.IconMd))
+                }
             }
-        }
-        AppDropdown(
-            options = opOptions,
-            selectedKey = rule.op,
-            onSelect = { onChange(rule.copy(op = it)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (op == null || op.needsValue) {
-            AppTextField(
-                value = rule.value,
-                onValueChange = { onChange(rule.copy(value = it)) },
+            AppDropdown(
+                options = opOptions,
+                selectedKey = rule.op,
+                onSelect = { onChange(rule.copy(op = it)) },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = field?.hint.orEmpty(),
-                keyboardType = if (rule.field in NumericFields) KeyboardType.Number else KeyboardType.Text,
             )
+            if (op == null || op.needsValue) {
+                AppTextField(
+                    value = rule.value,
+                    onValueChange = { onChange(rule.copy(value = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = field?.hint.orEmpty(),
+                    keyboardType = if (rule.field in NumericFields) KeyboardType.Number else KeyboardType.Text,
+                )
+            }
         }
     }
 }
 
-/** `N tracks match` plus the first few matches inside a rounded card. */
 @Composable
 private fun PreviewBlock(preview: SmartPreview?, failed: Boolean) {
-    val cardShape = AppRadii.card
-    Column(Modifier.fillMaxWidth().padding(top = Space.Compact), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = Space.Xs), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         SectionTitle("Preview")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(AppColors.Surface, cardShape)
-                .border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), cardShape)
-                .padding(Space.M),
-            verticalArrangement = Arrangement.spacedBy(Space.S),
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.outlinedCardColors(containerColor = scheme.surfaceContainerLow),
         ) {
-            when {
-                preview == null -> Text(
-                    if (failed) "Check the rules · No preview" else "Loading…",
-                    color = AppColors.TextDim, style = AppType.Body,
-                )
-                else -> {
-                    val count = preview.count.toInt()
-                    Text(
-                        if (failed) "Check the rules · Showing last result" else "${pluralCount(count, "track", "tracks")} match",
-                        color = if (failed) AppColors.TextDim else AppColors.Primary,
-                        style = AppType.CountBold,
+            Column(
+                Modifier.padding(Space.M),
+                verticalArrangement = Arrangement.spacedBy(Space.S),
+            ) {
+                when {
+                    preview == null -> Text(
+                        if (failed) "Check the rules · No preview" else "Loading…",
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (preview.tracks.isNotEmpty()) AppDivider()
-                    preview.tracks.take(PreviewRows).forEach { track ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = Space.Hair),
-                            horizontalArrangement = Arrangement.spacedBy(Space.S),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
+                    else -> {
+                        val count = preview.count.toInt()
+                        Text(
+                            if (failed) "Check the rules · Showing last result" else "${pluralCount(count, "track", "tracks")} match",
+                            color = if (failed) scheme.onSurfaceVariant else scheme.primary,
+                            style = MaterialTheme.typography.titleSmall.tabular(),
+                        )
+                        if (preview.tracks.isNotEmpty()) HorizontalDivider(color = scheme.outlineVariant)
+                        preview.tracks.take(PreviewRows).forEach { track ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = Space.Xxs),
+                                horizontalArrangement = Arrangement.spacedBy(Space.S),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        track.title,
+                                        color = scheme.onSurface,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        track.artist,
+                                        color = scheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    track.title,
-                                    color = AppColors.Text, style = AppType.PreviewTitle,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    track.artist,
-                                    color = AppColors.TextDim, style = AppType.PreviewMeta,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    formatDuration(track.durationSecs),
+                                    color = scheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
                                 )
                             }
-                            Text(formatDuration(track.durationSecs), color = AppColors.TextDim, style = AppType.Status)
                         }
-                    }
-                    if (count > PreviewRows) {
-                        Text("+ ${count - PreviewRows} more", color = AppColors.TextMute, style = AppType.Body)
+                        if (count > PreviewRows) {
+                            Text(
+                                "+ ${count - PreviewRows} more",
+                                color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 }
             }

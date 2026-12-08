@@ -5,7 +5,6 @@ import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +18,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -37,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -55,14 +59,9 @@ import dev.okarin.azurose.storage.OnlineLyricsLookup
 import dev.okarin.azurose.ui.LocalEnv
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.io
-import dev.okarin.azurose.ui.motion.pressable
-import dev.okarin.azurose.ui.theme.Alpha
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-import dev.okarin.azurose.ui.theme.withAlpha
+import dev.okarin.azurose.ui.theme.tabular
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -72,7 +71,7 @@ import uniffi.azurose_ffi.TrackInfo
  * Interactive online lyrics picker searching LRCLIB, NetEase, KuGou, and Lyrics.ovh.
  * Tapping a result saves it to the persistent lyrics cache and calls [onSaved].
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LyricPickerSheet(
     track: TrackInfo,
@@ -84,6 +83,7 @@ fun LyricPickerSheet(
     val scope = rememberCoroutineScope()
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val providers = remember(settings) { settings?.let(LyricsProviders::fromSettings) ?: LyricsProviders() }
+    val scheme = MaterialTheme.colorScheme
 
     var titleQuery by remember(track.id) { mutableStateOf(track.title) }
     var artistQuery by remember(track.id) { mutableStateOf(track.artist) }
@@ -129,10 +129,6 @@ fun LyricPickerSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -144,7 +140,7 @@ fun LyricPickerSheet(
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             SectionTitle("Online lyrics")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                 AppTextField(
                     value = titleQuery,
                     onValueChange = { titleQuery = it },
@@ -158,7 +154,7 @@ fun LyricPickerSheet(
                     placeholder = "Artist",
                 )
             }
-            AppButton(
+            TonalButton(
                 if (loading) "Searching…" else "Search providers",
                 onClick = { if (!loading && !saving) searchTick++ },
                 modifier = Modifier.fillMaxWidth(),
@@ -166,13 +162,22 @@ fun LyricPickerSheet(
                 enabled = !loading && !saving && titleQuery.isNotBlank() && providers.anyEnabled,
             )
             error?.let {
-                Text(it, color = AppColors.Error, style = AppType.Status)
+                Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
 
             when {
-                loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("Querying LRCLIB, NetEase, KuGou, and Lyrics.ovh…", color = AppColors.Warm, style = AppType.Status)
+                loading -> Column(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
+                ) {
+                    LoadingIndicator()
+                    Text(
+                        "Querying LRCLIB, NetEase, KuGou, and Lyrics.ovh…",
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     EmptyMessage(
@@ -232,60 +237,71 @@ private fun LyricCandidateCard(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val cardShape = AppRadii.card
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(AppColors.Surface, cardShape)
-            .border(BorderStroke(Dimens.Stroke, if (candidate.synced) AppColors.Positive.withAlpha(Alpha.BorderSoft) else AppColors.LineSoft), cardShape)
-            .then(if (enabled) Modifier.pressable(pressedScale = 0.985f, onClick = onClick) else Modifier)
-            .padding(Space.M),
-        verticalArrangement = Arrangement.spacedBy(Space.Xs),
+    val scheme = MaterialTheme.colorScheme
+    OutlinedCard(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.outlinedCardColors(containerColor = scheme.surfaceContainerLow),
+        border = BorderStroke(
+            Dimens.Stroke,
+            if (candidate.synced) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant,
+        ),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Space.Compact),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier.padding(Space.M),
+            verticalArrangement = Arrangement.spacedBy(Space.Xs),
         ) {
-            SourceBadge(candidate.source, AppColors.Warm)
-            SourceBadge(
-                if (candidate.synced) "Synced LRC" else "Plain",
-                if (candidate.synced) AppColors.Positive else AppColors.TextDim,
-            )
-            Spacer(Modifier.weight(1f))
-            candidate.durationSecs?.let { dur ->
-                Text(formatDuration(dur), color = AppColors.TextDim, style = AppType.Numeric)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.S),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MetadataBadge(candidate.source, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                MetadataBadge(
+                    if (candidate.synced) "Synced LRC" else "Plain",
+                    if (candidate.synced) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                    if (candidate.synced) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                candidate.durationSecs?.let { dur ->
+                    Text(
+                        formatDuration(dur),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                    )
+                }
             }
-        }
-        Text(
-            candidate.title.ifBlank { "Untitled" },
-            color = AppColors.Text,
-            style = AppType.RowTitle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val sub = listOfNotNull(
-            candidate.artist.ifBlank { null },
-            candidate.album?.ifBlank { null },
-        ).joinToString(" · ")
-        if (sub.isNotEmpty()) {
             Text(
-                sub,
-                color = AppColors.TextDim,
-                style = AppType.RowMeta,
+                candidate.title.ifBlank { "Untitled" },
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (candidate.preview.isNotEmpty()) {
-            Text(
-                candidate.preview,
-                color = AppColors.TextMute,
-                style = AppType.RowMeta,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val sub = listOfNotNull(
+                candidate.artist.ifBlank { null },
+                candidate.album?.ifBlank { null },
+            ).joinToString(" · ")
+            if (sub.isNotEmpty()) {
+                Text(
+                    sub,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (candidate.preview.isNotEmpty()) {
+                Text(
+                    candidate.preview,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -294,7 +310,7 @@ private fun LyricCandidateCard(
  * Interactive online cover picker searching iTunes, Deezer, and MusicBrainz/Cover Art Archive.
  * Downloads the high-resolution cover to a temp file and hands it to [onPickedFile].
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CoverPickerSheet(
     initialAlbum: String,
@@ -308,6 +324,7 @@ fun CoverPickerSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by env.library.settings.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
 
     var albumQuery by remember(initialAlbum) { mutableStateOf(initialAlbum) }
     var artistQuery by remember(initialArtist) { mutableStateOf(initialArtist) }
@@ -353,10 +370,6 @@ fun CoverPickerSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = AppRadii.sheet,
-        containerColor = AppColors.SurfaceDeep,
-        contentColor = AppColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = AppColors.Line) },
     ) {
         Column(
             Modifier
@@ -368,7 +381,7 @@ fun CoverPickerSheet(
             verticalArrangement = Arrangement.spacedBy(Space.S),
         ) {
             SectionTitle("Online covers")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
                 AppTextField(
                     value = albumQuery,
                     onValueChange = { albumQuery = it },
@@ -382,7 +395,7 @@ fun CoverPickerSheet(
                     placeholder = "Artist",
                 )
             }
-            AppButton(
+            TonalButton(
                 if (loading) "Searching…" else "Search covers",
                 onClick = { if (!loading && !downloading) searchTick++ },
                 modifier = Modifier.fillMaxWidth(),
@@ -390,16 +403,25 @@ fun CoverPickerSheet(
                 enabled = !loading && !downloading && (albumQuery.isNotBlank() || trackTitle.isNotBlank()),
             )
             if (downloading) {
-                Text("Downloading high-res cover…", color = AppColors.Warm, style = AppType.Status)
+                Text("Downloading high-res cover…", color = scheme.tertiary, style = MaterialTheme.typography.bodySmall)
             }
             error?.let {
-                Text(it, color = AppColors.Error, style = AppType.Status)
+                Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
 
             when {
-                loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("Querying iTunes, Deezer, and Cover Art Archive…", color = AppColors.Warm, style = AppType.Status)
+                loading -> Column(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterVertically),
+                ) {
+                    LoadingIndicator()
+                    Text(
+                        "Querying iTunes, Deezer, and Cover Art Archive…",
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 results.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     EmptyMessage("No covers found — try editing the query")
@@ -461,6 +483,7 @@ private fun CoverCandidateTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val url = candidate.thumbUrl
     val thumb by produceState<ImageBitmap?>(ThumbCache.get(url), url) {
         // Re-read per URL: produceState keeps its value when only the key changes.
@@ -472,78 +495,66 @@ private fun CoverCandidateTile(
         value = bmp
     }
 
-    val cardShape = AppRadii.card
-    val coverShape = AppRadii.cover
-    Column(
-        modifier
-            .clip(cardShape)
-            .background(AppColors.Surface, cardShape)
-            .border(BorderStroke(Dimens.Stroke, if (isBest) AppColors.Positive else AppColors.LineSoft), cardShape)
-            .then(if (enabled) Modifier.pressable(pressedScale = 0.97f, onClick = onClick) else Modifier)
-            .padding(Space.S),
-        verticalArrangement = Arrangement.spacedBy(Space.Compact),
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+        border = BorderStroke(Dimens.Stroke, if (isBest) scheme.primary else scheme.outlineVariant),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(coverShape)
-                .background(AppColors.Card, coverShape),
-            contentAlignment = Alignment.Center,
+        Column(
+            Modifier.padding(Space.S),
+            verticalArrangement = Arrangement.spacedBy(Space.Xs),
         ) {
-            val img = thumb
-            if (img != null) {
-                Image(
-                    bitmap = img,
-                    contentDescription = candidate.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Text("Loading", color = AppColors.TextMute, style = AppType.Status)
-            }
-            Row(
+            Box(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .padding(Space.Xs),
-                horizontalArrangement = Arrangement.spacedBy(Space.Xs),
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(scheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
             ) {
-                if (isBest) SourceBadge("Best", AppColors.Positive)
-                SourceBadge(candidate.source, AppColors.Warm)
+                val img = thumb
+                if (img != null) {
+                    Image(
+                        bitmap = img,
+                        contentDescription = candidate.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Text("Loading", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(Space.Xs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.Xs),
+                ) {
+                    if (isBest) {
+                        MetadataBadge("Best", scheme.primaryContainer, scheme.onPrimaryContainer)
+                    }
+                    MetadataBadge(candidate.source, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                }
             }
+            Text(
+                candidate.title.ifBlank { "Untitled" },
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(candidate.artist.ifBlank { null }, candidate.year).joinToString(" · ")
+            Text(
+                sub.ifBlank { " " },
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            candidate.title.ifBlank { "Untitled" },
-            color = AppColors.Text,
-            style = AppType.TileTitle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val sub = listOfNotNull(candidate.artist.ifBlank { null }, candidate.year).joinToString(" · ")
-        Text(
-            sub.ifBlank { " " },
-            color = AppColors.TextDim,
-            style = AppType.PreviewMeta,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
-}
-
-@Composable
-private fun SourceBadge(label: String, color: Color) {
-    val shape = AppRadii.tag
-    Text(
-        label,
-        modifier = Modifier
-            .clip(shape)
-            .background(AppColors.Background.withAlpha(Alpha.TextOnArt), shape)
-            .border(BorderStroke(Dimens.Stroke, color.withAlpha(Alpha.Border)), shape)
-            .padding(horizontal = Space.Compact, vertical = Space.Hair),
-        color = color,
-        style = AppType.MicroBadge,
-        maxLines = 1,
-    )
 }
 
 /** Decoded candidate thumbnails by URL: scrolling back up neither refetches nor re-decodes them. */

@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,20 +33,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.okarin.azurose.FetchUi
 import dev.okarin.azurose.R
@@ -49,20 +52,21 @@ import dev.okarin.azurose.ScanUi
 import dev.okarin.azurose.ui.AudioOutputSettings
 import dev.okarin.azurose.ui.LocalEnv
 import dev.okarin.azurose.ui.ParametricEqEditor
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppChip
-import dev.okarin.azurose.ui.components.AppDivider
+import dev.okarin.azurose.ui.components.AppFilterChip
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.AppTextField
-import dev.okarin.azurose.ui.components.IconTap
+import dev.okarin.azurose.ui.components.DangerButton
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.ScreenHeader
+import dev.okarin.azurose.ui.components.SegmentedOptionsRow
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.theme.AppColors
 import dev.okarin.azurose.ui.nav.Tab
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.ColorSchemes
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
+import dev.okarin.azurose.ui.theme.tabular
+import kotlinx.coroutines.delay
 import uniffi.azurose_ffi.ArtistPictureSettingsInput
 
 /** Settings tab: library sources and scan, appearance, audio, system and about panels. */
@@ -70,6 +74,7 @@ import uniffi.azurose_ffi.ArtistPictureSettingsInput
 fun SettingsScreen() {
     val env = LocalEnv.current
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val appVersion = remember { appVersionName(context) }
@@ -79,15 +84,14 @@ fun SettingsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", status = status)
-        Row(
-            Modifier
+        SegmentedOptionsRow(
+            options = listOf(0 to "General", 1 to "Equalizer"),
+            selected = section,
+            onSelect = { env.nav.settingsSection = it },
+            modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.Gutter, vertical = Space.Xs),
-            horizontalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            AppChip("General", active = section == 0, onClick = { env.nav.settingsSection = 0 })
-            AppChip("Equalizer", active = section == 1, onClick = { env.nav.settingsSection = 1 })
-        }
+                .padding(horizontal = Space.Gutter, vertical = Space.S),
+        )
         if (section == 1) {
             Column(
                 Modifier
@@ -136,16 +140,21 @@ fun SettingsScreen() {
                             }
                         }
                     }
-                    AppDivider()
+                    HorizontalDivider(color = scheme.outlineVariant)
                 }
 
                 val running = scan is ScanUi.Running
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                    AppButton("Add folder", onClick = { env.addFolder() }, modifier = Modifier.weight(1f), icon = AppIcons.CreateNewFolder)
+                    AppOutlinedButton(
+                        "Add folder",
+                        onClick = { env.addFolder() },
+                        modifier = Modifier.weight(1f),
+                        icon = AppIcons.CreateNewFolder,
+                    )
                     if (running) {
-                        AppButton("Cancel", onClick = { env.library.cancelScan() }, modifier = Modifier.weight(1f), danger = true)
+                        DangerButton("Cancel", onClick = { env.library.cancelScan() }, modifier = Modifier.weight(1f))
                     } else {
-                        AppButton("Rescan", onClick = { env.scan() }, modifier = Modifier.weight(1f), primary = true)
+                        PrimaryButton("Rescan", onClick = { env.scan() }, modifier = Modifier.weight(1f))
                     }
                 }
                 ScanStatus(scan)
@@ -156,22 +165,19 @@ fun SettingsScreen() {
                 if (s != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
                         SettingLabel("Color scheme")
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-                            listOf(
+                        SegmentedOptionsRow(
+                            options = listOf(
                                 ColorSchemes.SYSTEM to "System",
                                 ColorSchemes.DARK to "Dark",
                                 ColorSchemes.LIGHT to "Light",
-                            ).forEach { (key, label) ->
-                                AppChip(
-                                    label,
-                                    active = s.colorScheme == key,
-                                    onClick = { env.library.setColorScheme(key) },
-                                )
-                            }
-                        }
+                            ),
+                            selected = s.colorScheme,
+                            onSelect = { env.library.setColorScheme(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Caption("Follows Android or forces dark or light.")
                     }
-                    AppDivider()
+                    HorizontalDivider(color = scheme.outlineVariant)
                     ToggleRow(
                         "Dynamic cover accent",
                         s.accentFromCover,
@@ -197,7 +203,7 @@ fun SettingsScreen() {
                             { env.library.setRecapPopups(it) },
                             caption = "Offer a recap when a month or year ends.",
                         )
-                        AppButton(
+                        TonalButton(
                             "Open Stats",
                             onClick = { env.nav.selectTab(Tab.Stats) },
                             modifier = Modifier.fillMaxWidth(),
@@ -225,37 +231,37 @@ fun SettingsScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.M),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                         SettingLabel("Battery optimization")
                         Caption("Exempt the app if background playback stops.")
                     }
-                    AppButton("Open", onClick = { openBatterySettings(context) })
+                    AppOutlinedButton("Open", onClick = { openBatterySettings(context) })
                 }
             }
 
             SettingsPanel("About") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.S),
+                    horizontalArrangement = Arrangement.spacedBy(Space.M),
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_logo),
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(Dimens.IconLg),
                     )
                     Text(
                         buildAnnotatedString {
-                            withStyle(SpanStyle(color = AppColors.Text, fontWeight = FontWeight.Medium)) {
+                            withStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.Medium)) {
                                 append("Azurose")
                             }
-                            withStyle(SpanStyle(color = AppColors.TextMute)) {
+                            withStyle(SpanStyle(color = scheme.onSurfaceVariant)) {
                                 append(" · ")
                             }
-                            withStyle(SpanStyle(color = AppColors.Primary)) {
+                            withStyle(SpanStyle(color = scheme.primary)) {
                                 append("v$appVersion")
                             }
                         },
-                        style = AppType.Body,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
@@ -264,10 +270,10 @@ fun SettingsScreen() {
     }
 }
 
-/** EBU R128 ReplayGain: the auto-analyze toggle and the manual scans live together. */
 @Composable
 private fun ReplayGainPanel() {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
@@ -285,26 +291,24 @@ private fun ReplayGainPanel() {
                 { env.library.setAutoReplayGain(it) },
                 caption = "Analyze newly added tracks in the background.",
             )
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            AppButton(
+            PrimaryButton(
                 "Scan ReplayGain",
                 onClick = { env.library.scanReplayGain(forceAll = false) },
                 modifier = Modifier.weight(1f),
                 icon = AppIcons.Tune,
-                primary = true,
                 enabled = canStart,
             )
             if (runningFetch?.kind.equals("ReplayGain", ignoreCase = true)) {
-                AppButton(
+                DangerButton(
                     "Cancel",
                     onClick = { env.library.cancelFetch() },
                     modifier = Modifier.weight(1f),
-                    danger = true,
                 )
             } else {
-                AppButton(
+                AppOutlinedButton(
                     "Rescan all",
                     onClick = { env.library.scanReplayGain(forceAll = true) },
                     modifier = Modifier.weight(1f),
@@ -317,10 +321,10 @@ private fun ReplayGainPanel() {
     }
 }
 
-/** Cover providers and the batch cover fetch / resync actions. */
 @Composable
 private fun ArtworkSourcesPanel() {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
@@ -331,28 +335,28 @@ private fun ArtworkSourcesPanel() {
     SettingsPanel("Online artwork") {
         Caption("Services asked in order for missing covers.")
         settings?.let { s ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.Compact)) {
-                AppChip("iTunes", s.artworkItunes, {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                AppFilterChip("iTunes", s.artworkItunes, {
                     env.library.setArtworkSources(!s.artworkItunes, s.artworkDeezer, s.artworkMusicbrainz)
                 })
-                AppChip("Deezer", s.artworkDeezer, {
+                AppFilterChip("Deezer", s.artworkDeezer, {
                     env.library.setArtworkSources(s.artworkItunes, !s.artworkDeezer, s.artworkMusicbrainz)
                 })
-                AppChip("MusicBrainz", s.artworkMusicbrainz, {
+                AppFilterChip("MusicBrainz", s.artworkMusicbrainz, {
                     env.library.setArtworkSources(s.artworkItunes, s.artworkDeezer, !s.artworkMusicbrainz)
                 })
             }
-            AppDivider()
+            HorizontalDivider(color = scheme.outlineVariant)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            AppButton(
+            TonalButton(
                 "Fetch covers",
                 onClick = { env.library.fetchMissingCovers() },
                 modifier = Modifier.weight(1f),
                 icon = AppIcons.Image,
                 enabled = canStart,
             )
-            AppButton(
+            AppOutlinedButton(
                 "Resync covers",
                 onClick = { env.library.resyncCovers() },
                 modifier = Modifier.weight(1f),
@@ -364,10 +368,10 @@ private fun ArtworkSourcesPanel() {
     }
 }
 
-/** Persisted online lyrics provider toggles; Fetch lyrics sits right beside them. */
 @Composable
 private fun LyricsProvidersPanel() {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val scan by env.library.scan.collectAsStateWithLifecycle()
     val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
@@ -403,25 +407,24 @@ private fun LyricsProvidersPanel() {
             caption = "Plain fallback.",
         )
         if (!(s.lyricsLrclib || s.lyricsNetease || s.lyricsKugou || s.lyricsOvh)) {
-            Caption("All providers are off: online lyrics are unavailable.", color = AppColors.Warm)
+            Caption("All providers are off: online lyrics are unavailable.", color = scheme.tertiary)
         }
-        AppDivider()
-        AppButton(
+        HorizontalDivider(color = scheme.outlineVariant)
+        PrimaryButton(
             "Fetch lyrics",
             onClick = { env.library.fetchMissingLyrics() },
             modifier = Modifier.fillMaxWidth(),
             icon = AppIcons.Download,
-            primary = true,
             enabled = canStart,
         )
         FetchStatusLine("Lyrics")
     }
 }
 
-/** One line of fetch progress / result, shown only in the panel that owns that kind. */
 @Composable
 private fun FetchStatusLine(kind: String) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val fetchUi by env.library.fetchUi.collectAsStateWithLifecycle()
     when (val f = fetchUi) {
         FetchUi.Idle -> Unit
@@ -431,32 +434,27 @@ private fun FetchStatusLine(kind: String) {
             val extra = if (!f.kind.equals("ReplayGain", ignoreCase = true) && f.total > 0) " · ${f.found} found" else ""
             val head = "${f.kind} · $progress$extra"
             val detail = if (f.detail.isNotBlank()) " · ${f.detail}" else ""
-            Caption("$head$detail", color = AppColors.Primary)
+            Caption("$head$detail", color = scheme.primary)
         }
         is FetchUi.Done -> {
             if (!f.kind.equals(kind, ignoreCase = true)) return
-            Caption("Done · ${f.message}", color = AppColors.Positive)
+            Caption("Done · ${f.message}", color = scheme.primary)
         }
         is FetchUi.Failed -> {
             if (!f.kind.equals(kind, ignoreCase = true)) return
-            Caption("Failed · ${f.message}", color = AppColors.Error)
+            Caption("Failed · ${f.message}", color = scheme.error)
         }
     }
 }
 
-/**
- * Multi-source artist picture settings: the lookup chain is **NetEase → TheAudioDB → fanart.tv →
- * Discogs → Deezer**, in that order, with debounced API key / token inputs, a refresh action, and
- * misses re-queried when sources widen.
- */
 @Composable
 private fun ArtistPicturesPanel() {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val settings by env.library.settings.collectAsStateWithLifecycle()
     val s = settings ?: return
     val sources = env.library.currentArtistSources(s)
 
-    var showKeys by rememberSaveable { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var audiodbKey by remember(s.theaudiodbKey) { mutableStateOf(s.theaudiodbKey) }
     var fanartKey by remember(s.fanartKey) { mutableStateOf(s.fanartKey) }
@@ -529,82 +527,79 @@ private fun ArtistPicturesPanel() {
             { saveNow(netease = it) },
             caption = "First choice: strong on Japanese & Chinese artists and aliases.",
         )
-        AppDivider()
+        HorizontalDivider(color = scheme.outlineVariant)
         ArtistSourceRow(
             label = "TheAudioDB",
             caption = "Uses free shared key 123 by default, or your supporter key.",
             checked = s.artistTheaudiodb,
             status = when {
-                !s.artistTheaudiodb -> "Off" to AppColors.TextMute
-                sources.theaudiodbOwnKey -> "Own key" to AppColors.Positive
-                else -> "Free key" to AppColors.Positive
+                !s.artistTheaudiodb -> "Off" to scheme.onSurfaceVariant
+                sources.theaudiodbOwnKey -> "Own key" to scheme.primary
+                else -> "Free key" to scheme.primary
             },
             onCheckedChange = { saveNow(theaudiodb = it) },
         )
         if (s.artistTheaudiodb) {
-            KeyInputRow(
-                label = "TheAudioDB key",
+            AppTextField(
                 value = audiodbKey,
-                placeholder = "Optional — empty uses free key",
-                showKeys = showKeys,
-                onToggleShow = { showKeys = !showKeys },
                 onValueChange = { audiodbKey = it },
+                label = "TheAudioDB key",
+                placeholder = "Optional — empty uses free key",
+                secure = true,
             )
         }
-        AppDivider()
+        HorizontalDivider(color = scheme.outlineVariant)
         ArtistSourceRow(
             label = "fanart.tv",
             caption = "Curated artist portraits via MusicBrainz ID.",
             checked = s.artistFanart,
             status = when {
-                !s.artistFanart -> "Off" to AppColors.TextMute
-                sources.fanartHasPersonalKey -> "Ready" to AppColors.Positive
-                sources.hasBuiltinFanartKey -> "Built-in key" to AppColors.Positive
-                else -> "Needs key" to AppColors.Warm
+                !s.artistFanart -> "Off" to scheme.onSurfaceVariant
+                sources.fanartHasPersonalKey -> "Ready" to scheme.primary
+                sources.hasBuiltinFanartKey -> "Built-in key" to scheme.primary
+                else -> "Needs key" to scheme.tertiary
             },
             onCheckedChange = { saveNow(fanart = it) },
         )
         if (s.artistFanart) {
-            KeyInputRow(
-                label = "fanart.tv personal key",
+            AppTextField(
                 value = fanartKey,
-                placeholder = if (sources.hasBuiltinFanartKey) "Optional — personal API key" else "Personal API key…",
-                showKeys = showKeys,
-                onToggleShow = { showKeys = !showKeys },
                 onValueChange = { fanartKey = it },
+                label = "fanart.tv personal key",
+                placeholder = if (sources.hasBuiltinFanartKey) "Optional — personal API key" else "Personal API key…",
+                secure = true,
             )
         }
-        AppDivider()
+        HorizontalDivider(color = scheme.outlineVariant)
         ArtistSourceRow(
             label = "Discogs",
             caption = "Strong on OST composers & indie labels; needs a free Personal Access Token.",
             checked = s.artistDiscogs,
             status = when {
-                !s.artistDiscogs -> "Off" to AppColors.TextMute
-                sources.discogsReady -> "Ready" to AppColors.Positive
-                else -> "Needs token" to AppColors.Warm
+                !s.artistDiscogs -> "Off" to scheme.onSurfaceVariant
+                sources.discogsReady -> "Ready" to scheme.primary
+                else -> "Needs token" to scheme.tertiary
             },
             onCheckedChange = { saveNow(discogs = it) },
         )
         if (s.artistDiscogs) {
-            KeyInputRow(
-                label = "Discogs token",
+            AppTextField(
                 value = discogsToken,
-                placeholder = "Personal access token…",
-                showKeys = showKeys,
-                onToggleShow = { showKeys = !showKeys },
                 onValueChange = { discogsToken = it },
+                label = "Discogs token",
+                placeholder = "Personal access token…",
+                secure = true,
             )
         }
-        AppDivider()
+        HorizontalDivider(color = scheme.outlineVariant)
         ToggleRow(
             "Deezer",
             s.artistDeezer,
             { saveNow(deezer = it) },
             caption = "Last resort: fast and keyless.",
         )
-        AppDivider()
-        AppButton(
+        HorizontalDivider(color = scheme.outlineVariant)
+        TonalButton(
             "Refresh artist pictures",
             onClick = {
                 env.library.refreshArtistPictures()
@@ -615,7 +610,7 @@ private fun ArtistPicturesPanel() {
             enabled = !refreshing,
         )
         if (refreshing) {
-            Caption("Refreshing portraits from the enabled sources in the background…", color = AppColors.Primary)
+            Caption("Refreshing portraits from the enabled sources in the background…", color = scheme.primary)
         }
     }
 }
@@ -625,73 +620,45 @@ private fun ArtistSourceRow(
     label: String,
     caption: String,
     checked: Boolean,
-    status: Pair<String, androidx.compose.ui.graphics.Color>,
+    status: Pair<String, Color>,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.Hair)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
         ToggleRow(label, checked, onCheckedChange, caption = caption)
-        Text(status.first, color = status.second, style = AppType.Badge)
-    }
-}
-
-@Composable
-private fun KeyInputRow(
-    label: String,
-    value: String,
-    placeholder: String,
-    showKeys: Boolean,
-    onToggleShow: () -> Unit,
-    onValueChange: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-        SettingLabel(label, color = AppColors.TextDim)
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.S),
-        ) {
-            AppTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.weight(1f),
-                placeholder = placeholder,
-                secure = !showKeys,
-            )
-            AppButton(
-                if (showKeys) "Hide" else "Show",
-                onClick = onToggleShow,
-            )
-        }
+        Text(status.first, color = status.second, style = MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable
 private fun FolderRow(name: String, onRemove: () -> Unit) {
-    val shape = AppRadii.row
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Dimens.Touch)
-            .clip(shape)
-            .background(AppColors.SurfaceDeep, shape)
-            .padding(start = Space.M, end = Space.Xs),
-        verticalAlignment = Alignment.CenterVertically,
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.Touch),
+        shape = MaterialTheme.shapes.small,
+        color = scheme.surfaceContainer,
     ) {
-        Text(
-            name,
-            modifier = Modifier.weight(1f),
-            color = AppColors.Text,
-            style = AppType.Numeric,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        IconTap(AppIcons.Close, "Remove folder", AppColors.TextDim, iconSize = Dimens.IconS, onClick = onRemove)
+        Row(
+            Modifier.fillMaxWidth().padding(start = Space.M, end = Space.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                name,
+                modifier = Modifier.weight(1f),
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onRemove) {
+                Icon(AppIcons.Close, "Remove folder", tint = scheme.onSurfaceVariant, modifier = Modifier.size(Dimens.IconMd))
+            }
+        }
     }
 }
 
 @Composable
 private fun ScanStatus(scan: ScanUi) {
-    // A finished (or failed) scan / cover resync reports once, then the line clears itself.
+    val scheme = MaterialTheme.colorScheme
     var hidden by remember(scan) { mutableStateOf(false) }
     LaunchedEffect(scan) {
         if (scan is ScanUi.Done || scan is ScanUi.Failed) {
@@ -705,24 +672,22 @@ private fun ScanStatus(scan: ScanUi) {
         is ScanUi.Running -> {
             val phase = scan.phase.replaceFirstChar { it.titlecase() }
             val progress = if (scan.total > 0u) " · ${scan.scanned}/${scan.total}" else ""
-            Caption("$phase$progress", color = AppColors.Primary)
+            Caption("$phase$progress", color = scheme.primary)
         }
         is ScanUi.Done -> {
             val s = scan.summary
             val cov = if (s.covers > 0u) " · ${s.covers} covers" else ""
             Caption(
                 "Done · +${s.addedTracks} added · ${s.updatedTracks} updated · -${s.removedTracks} removed$cov",
-                color = AppColors.Positive,
+                color = scheme.primary,
             )
         }
-        is ScanUi.Failed -> Caption("Failed · ${scan.message}", color = AppColors.Error)
+        is ScanUi.Failed -> Caption("Failed · ${scan.message}", color = scheme.error)
     }
 }
 
-/** How long the settings scan / resync result line stays before clearing itself. */
 private const val SCAN_STATUS_AUTO_HIDE_MS = 5_000L
 
-/** `content://.../tree/primary%3AMusic` -> `primary:Music`. */
 private fun folderName(treeUri: String): String {
     val segment = runCatching { Uri.parse(treeUri).lastPathSegment }.getOrNull() ?: return treeUri
     return Uri.decode(segment)

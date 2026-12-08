@@ -2,7 +2,7 @@ package dev.okarin.azurose.ui.stats
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +24,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,8 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -51,26 +61,25 @@ import dev.okarin.azurose.StatsSection
 import dev.okarin.azurose.StatsViewModel
 import dev.okarin.azurose.storage.ListenArtCache
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
-import dev.okarin.azurose.ui.components.AppChip
+import dev.okarin.azurose.ui.components.AppFilterChip
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.ArtistAvatar
 import dev.okarin.azurose.ui.components.ConfirmDialog
 import dev.okarin.azurose.ui.components.Cover
+import dev.okarin.azurose.ui.components.DangerOutlinedButton
 import dev.okarin.azurose.ui.components.EmptyMessage
-import dev.okarin.azurose.ui.components.IconTap
+import dev.okarin.azurose.ui.components.MetadataBadge
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.components.SectionTitle
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.motion.enterOnce
-import dev.okarin.azurose.ui.motion.pressable
 import dev.okarin.azurose.ui.motion.rememberEnterScope
 import dev.okarin.azurose.ui.nav.Route
 import dev.okarin.azurose.ui.screens.Caption
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.AppType
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
+import dev.okarin.azurose.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.azurose_ffi.ListenDto
@@ -93,6 +102,7 @@ private const val POLL_MS = 20_000L
  * period, plus the history tools (import, export, clear). Everything shown comes from one
  * [RecapSummaryDto] per period, computed in Rust off the main thread.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatsScreen() {
     val env = LocalEnv.current
@@ -169,7 +179,7 @@ fun StatsScreen() {
         ) {
             if (loading) {
                 Box(Modifier.size(Dimens.Touch), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(Dimens.IconM), color = AppColors.Primary, strokeWidth = Dimens.Rule)
+                    LoadingIndicator(Modifier.size(Dimens.IconMd))
                 }
             }
         }
@@ -314,7 +324,7 @@ private fun LazyListScope.overview(
     item(key = "kpis") { Kpis(s, enter("kpis")) }
     if (s.period is RecapPeriodDto.Month || s.period is RecapPeriodDto.Year) {
         item(key = "recap") {
-            AppButton(
+            TonalButton(
                 if (s.period is RecapPeriodDto.Year) "Play your ${StatsFormat.periodLabel(s.period)} story" else "Open ${StatsFormat.periodLabel(s.period)} recap",
                 onRecap,
                 Modifier.fillMaxWidth(),
@@ -381,15 +391,15 @@ private fun PeriodPicker(period: RecapPeriodDto, info: ListensInfoDto?, vm: Stat
     val firstMonth = first?.get(java.util.Calendar.MONTH)?.plus(1) ?: tm
     Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            AppChip("4 weeks", period == RecapPeriodDto.Last4Weeks, { vm.setPeriod(RecapPeriodDto.Last4Weeks) })
-            AppChip("Month", period is RecapPeriodDto.Month, {
+            AppFilterChip("4 weeks", period == RecapPeriodDto.Last4Weeks, { vm.setPeriod(RecapPeriodDto.Last4Weeks) })
+            AppFilterChip("Month", period is RecapPeriodDto.Month, {
                 if (period !is RecapPeriodDto.Month) vm.setPeriod(RecapPeriodDto.Month(ty, tm.toUInt()))
             })
-            AppChip("6 months", period == RecapPeriodDto.Last6Months, { vm.setPeriod(RecapPeriodDto.Last6Months) })
-            AppChip("Year", period is RecapPeriodDto.Year, {
+            AppFilterChip("6 months", period == RecapPeriodDto.Last6Months, { vm.setPeriod(RecapPeriodDto.Last6Months) })
+            AppFilterChip("Year", period is RecapPeriodDto.Year, {
                 if (period !is RecapPeriodDto.Year) vm.setPeriod(RecapPeriodDto.Year(ty))
             })
-            AppChip("Lifetime", period == RecapPeriodDto.Lifetime, { vm.setPeriod(RecapPeriodDto.Lifetime) })
+            AppFilterChip("Lifetime", period == RecapPeriodDto.Lifetime, { vm.setPeriod(RecapPeriodDto.Lifetime) })
         }
         when (period) {
             is RecapPeriodDto.Month -> {
@@ -420,22 +430,26 @@ private fun PeriodPicker(period: RecapPeriodDto, info: ListensInfoDto?, vm: Stat
 @Composable
 private fun Stepper(label: String, canBack: Boolean, canNext: Boolean, onBack: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconTap(AppIcons.ChevronLeft, "Previous", if (canBack) AppColors.Text else AppColors.TextMute, enabled = canBack, onClick = onBack)
+        IconButton(onClick = onBack, enabled = canBack) {
+            Icon(AppIcons.ChevronLeft, contentDescription = "Previous")
+        }
         Text(
             label,
             Modifier.weight(1f).semantics { heading() },
-            color = AppColors.Text,
-            style = AppType.SheetTitle,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
         )
-        IconTap(AppIcons.ChevronRight, "Next", if (canNext) AppColors.Text else AppColors.TextMute, enabled = canNext, onClick = onNext)
+        IconButton(onClick = onNext, enabled = canNext) {
+            Icon(AppIcons.ChevronRight, contentDescription = "Next")
+        }
     }
 }
 
 @Composable
 private fun SectionChips(section: StatsSection, onSelect: (StatsSection) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-        StatsSection.entries.forEach { s -> AppChip(s.label, s == section, { onSelect(s) }) }
+        StatsSection.entries.forEach { s -> AppFilterChip(s.label, s == section, { onSelect(s) }) }
     }
 }
 
@@ -448,38 +462,37 @@ private fun StatsCard(
     more: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = AppRadii.card
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SectionTitle(title, Modifier.weight(1f).semantics { heading() })
+            SectionTitle(title, Modifier.weight(1f))
             if (more != null) {
-                Row(
-                    Modifier
-                        .heightIn(min = Dimens.Touch)
-                        .clip(AppRadii.control)
-                        .pressable(onClick = more)
-                        .padding(horizontal = Space.S),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("See all", color = AppColors.Primary, style = AppType.Button)
-                    Icon(AppIcons.ChevronRight, null, tint = AppColors.Primary, modifier = Modifier.size(Dimens.IconS))
+                TextButton(onClick = more) {
+                    Text("See all")
+                    Spacer(Modifier.width(Space.Xxs))
+                    Icon(AppIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(Dimens.IconSm))
                 }
             }
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(AppColors.Card, shape)
-                .padding(horizontal = Space.L, vertical = Space.M),
-            verticalArrangement = Arrangement.spacedBy(Space.M),
-            content = content,
-        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.L, vertical = Space.M),
+                verticalArrangement = Arrangement.spacedBy(Space.M),
+                content = content,
+            )
+        }
     }
 }
 
 @Composable
 private fun Kpis(s: RecapSummaryDto, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
     val delta = StatsFormat.delta(s.totalMs, s.prevTotalMs)
     val tiles = buildList {
         add(Triple("Listening time", StatsFormat.duration(s.totalMs), delta?.let { "${it.second} vs ${StatsFormat.previousLabel(s.period)}" }))
@@ -495,7 +508,12 @@ private fun Kpis(s: RecapSummaryDto, modifier: Modifier) {
                 row.forEach { (label, value, note) ->
                     val up = label == "Listening time" && delta?.first == true
                     val down = label == "Listening time" && delta?.first == false
-                    Kpi(label, value, note, if (up) AppColors.Positive else if (down) AppColors.Warm else AppColors.TextDim, Modifier.weight(1f))
+                    val noteColor = when {
+                        up -> scheme.primary
+                        down -> scheme.tertiary
+                        else -> scheme.onSurfaceVariant
+                    }
+                    Kpi(label, value, note, noteColor, Modifier.weight(1f))
                 }
             }
         }
@@ -503,55 +521,81 @@ private fun Kpis(s: RecapSummaryDto, modifier: Modifier) {
 }
 
 @Composable
-private fun Kpi(label: String, value: String, note: String?, noteColor: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    val shape = AppRadii.card
-    Column(
-        modifier
-            .clip(shape)
-            .background(AppColors.Card, shape)
-            .padding(horizontal = Space.L, vertical = Space.M)
-            .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(Space.Hair),
+private fun Kpi(label: String, value: String, note: String?, noteColor: Color, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
     ) {
-        Text(label, color = AppColors.TextDim, style = AppType.Label, maxLines = 1)
-        Text(value, color = AppColors.Text, style = AppType.HeroTitle.copy(fontFeatureSettings = "tnum"), maxLines = 1)
-        Text(note ?: " ", color = noteColor, style = AppType.Status, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.L, vertical = Space.M)
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(Space.Xxs),
+        ) {
+            Text(label, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(
+                value,
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.headlineSmall.tabular(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                note ?: " ",
+                color = noteColor,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun PersonaCard(s: RecapSummaryDto, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
     val (name, blurb) = StatsFormat.persona(s.persona)
     StatsCard("Your listening style", modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.M)) {
-            Text(
-                name,
-                Modifier
-                    .clip(AppRadii.tag)
-                    .background(AppColors.ActiveContainer, AppRadii.tag)
-                    .padding(horizontal = Space.M, vertical = Space.Xs),
-                color = AppColors.OnActiveContainer,
-                style = AppType.RowTitle,
-            )
-            Text(blurb, Modifier.weight(1f), color = AppColors.TextDim, style = AppType.Body)
+            MetadataBadge(name, scheme.secondaryContainer, scheme.onSecondaryContainer)
+            Text(blurb, Modifier.weight(1f), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
 @Composable
 private fun SourcesCard(s: RecapSummaryDto) {
+    val scheme = MaterialTheme.colorScheme
     val total = s.sources.sumOf { it.listens.toLong() }.coerceAtLeast(1)
     StatsCard("Sources") {
         s.sources.forEach { src ->
             val share = src.listens.toLong().toFloat() / total
             Column(verticalArrangement = Arrangement.spacedBy(Space.Xs)) {
-                Row {
-                    Text(StatsViewModel.sourceLabel(src.source), Modifier.weight(1f), color = AppColors.Text, style = AppType.RowTitleSoft)
-                    Text(StatsFormat.thousands(src.listens), color = AppColors.TextDim, style = AppType.Numeric)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        StatsViewModel.sourceLabel(src.source),
+                        Modifier.weight(1f),
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        StatsFormat.thousands(src.listens),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                    )
                 }
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(AppRadii.control).background(AppColors.Surface)) {
-                    Box(Modifier.fillMaxWidth(share.coerceIn(0.01f, 1f)).height(6.dp).clip(AppRadii.control).background(AppColors.Primary))
-                }
+                LinearProgressIndicator(
+                    progress = { share.coerceIn(0.01f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
             }
         }
     }
@@ -560,7 +604,7 @@ private fun SourcesCard(s: RecapSummaryDto) {
 @Composable
 private fun EmptyHistory(enabled: Boolean) {
     Column(Modifier.fillMaxWidth().padding(top = Space.Xl), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-        Text("No listening history yet", color = AppColors.Text, style = AppType.SheetTitle)
+        Text("No listening history yet", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
         Caption(
             if (enabled) {
                 "Listens are recorded once a track has played for half its length or 4 minutes. " +
@@ -572,46 +616,53 @@ private fun EmptyHistory(enabled: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TaskBanner(task: ListensTaskUi, onDismiss: () -> Unit) {
-    val shape = AppRadii.card
+    val scheme = MaterialTheme.colorScheme
     val (text, color) = when (task) {
-        is ListensTaskUi.Busy -> task.message to AppColors.Text
-        is ListensTaskUi.Done -> task.message to AppColors.Positive
-        is ListensTaskUi.Failed -> task.message to AppColors.Error
+        is ListensTaskUi.Busy -> task.message to scheme.onSurface
+        is ListensTaskUi.Done -> task.message to scheme.primary
+        is ListensTaskUi.Failed -> task.message to scheme.error
         ListensTaskUi.Idle -> return
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val details = (task as? ListensTaskUi.Done)?.details.orEmpty()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(AppColors.Card, shape)
-            .padding(start = Space.L, top = Space.Xs, bottom = Space.Xs),
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (task is ListensTaskUi.Busy) {
-                CircularProgressIndicator(Modifier.size(Dimens.IconS), color = AppColors.Primary, strokeWidth = Dimens.Rule)
-                Spacer(Modifier.width(Space.M))
-            }
-            Text(text, Modifier.weight(1f).padding(vertical = Space.M), color = color, style = AppType.RowTitleSoft)
-            if (task !is ListensTaskUi.Busy) IconTap(AppIcons.Close, "Dismiss", AppColors.TextDim, onClick = onDismiss)
-        }
-        if (details.isNotEmpty()) {
-            val shown = if (expanded) details else details.take(3)
-            shown.forEach { Caption(it, Modifier.padding(end = Space.L)) }
-            if (details.size > 3) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = Space.L, end = Space.Xs, top = Space.Xs, bottom = Space.Xs),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (task is ListensTaskUi.Busy) {
+                    LoadingIndicator(Modifier.size(Dimens.IconMd))
+                    Spacer(Modifier.width(Space.M))
+                }
                 Text(
-                    if (expanded) "Show less" else "Show all ${details.size}",
-                    Modifier
-                        .heightIn(min = Dimens.Touch)
-                        .clip(AppRadii.control)
-                        .pressable { expanded = !expanded }
-                        .padding(vertical = Space.M),
-                    color = AppColors.Primary,
-                    style = AppType.Button,
+                    text,
+                    Modifier.weight(1f).padding(vertical = Space.M),
+                    color = color,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
+                if (task !is ListensTaskUi.Busy) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(AppIcons.Close, contentDescription = "Dismiss")
+                    }
+                }
+            }
+            if (details.isNotEmpty()) {
+                val shown = if (expanded) details else details.take(3)
+                shown.forEach { Caption(it, Modifier.padding(end = Space.L)) }
+                if (details.size > 3) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Show less" else "Show all ${details.size}")
+                    }
+                }
             }
         }
     }
@@ -630,17 +681,15 @@ private fun DataPanel(info: ListensInfoDto?, tools: DataTools) {
             Caption("${StatsFormat.thousands(i.count)} ${if (i.count == 1uL) "listen" else "listens"}$range")
         }
         Caption("Import a streaming history export (JSON, CSV or the ZIP as downloaded). Export writes every listen as JSONL or CSV.")
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-            AppButton("Import", tools.onImport, Modifier.weight(1f), icon = AppIcons.Download, enabled = !tools.busy)
-        }
+        TonalButton("Import", tools.onImport, Modifier.fillMaxWidth(), icon = AppIcons.Download, enabled = !tools.busy)
         if (i != null && i.count > 0uL) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                AppButton("Export JSONL", tools.onExportJsonl, Modifier.weight(1f), icon = AppIcons.Upload, enabled = !tools.busy)
-                AppButton("Export CSV", tools.onExportCsv, Modifier.weight(1f), icon = AppIcons.Upload, enabled = !tools.busy)
+                AppOutlinedButton("Export JSONL", tools.onExportJsonl, Modifier.weight(1f), icon = AppIcons.Upload, enabled = !tools.busy)
+                AppOutlinedButton("Export CSV", tools.onExportCsv, Modifier.weight(1f), icon = AppIcons.Upload, enabled = !tools.busy)
             }
             if (i.sources.size > 1) {
                 i.sources.forEach { src ->
-                    AppButton(
+                    AppOutlinedButton(
                         "Remove ${StatsViewModel.sourceLabel(src.source)} listens (${StatsFormat.thousands(src.listens)})",
                         { tools.onClear(ClearTarget(src.source)) },
                         Modifier.fillMaxWidth(),
@@ -648,14 +697,12 @@ private fun DataPanel(info: ListensInfoDto?, tools: DataTools) {
                     )
                 }
             }
-            AppButton(
+            DangerOutlinedButton(
                 "Clear listening history",
                 { tools.onClear(ClearTarget(null)) },
                 Modifier.fillMaxWidth(),
-                danger = true,
                 icon = AppIcons.Delete,
                 enabled = !tools.busy,
-                outlined = true,
             )
         }
     }
@@ -673,11 +720,12 @@ private fun RankRow(
     onClick: (() -> Unit)?,
     lead: @Composable () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(AppRadii.row)
-            .then(if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier)
+            .clip(MaterialTheme.shapes.medium)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = Dimens.Touch)
             .padding(vertical = if (padded) Space.Xs else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -686,20 +734,37 @@ private fun RankRow(
         if (rank != null) {
             Text(
                 "$rank",
-                Modifier.widthIn(min = 22.dp),
-                color = if (rank <= 3) AppColors.Primary else AppColors.TextMute,
-                style = AppType.NumericBold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                Modifier.widthIn(min = 24.dp),
+                color = if (rank <= 3) scheme.primary else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                textAlign = TextAlign.End,
             )
         }
         lead()
         Column(Modifier.weight(1f)) {
-            Text(title.ifBlank { "Unknown" }, color = AppColors.Text, style = AppType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title.ifBlank { "Unknown" },
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (subtitle.isNotBlank()) {
-                Text(subtitle, color = AppColors.TextDim, style = AppType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    subtitle,
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        Text(trailing, color = AppColors.TextDim, style = AppType.Numeric, maxLines = 1)
+        Text(
+            trailing,
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            maxLines = 1,
+        )
     }
 }
 
@@ -710,21 +775,21 @@ internal fun listenCover(cover: String?, art: Map<String, String>, artist: Strin
 @Composable
 private fun TrackRankRow(rank: Int, t: RankedTrackDto, art: Map<String, String>, padded: Boolean = true, onClick: () -> Unit) {
     RankRow(rank, t.title, t.artist, StatsFormat.plays(t.plays), padded, if (t.id != null) onClick else null) {
-        Cover(listenCover(t.cover, art, t.artist, t.album, t.title), size = Dimens.RowCover)
+        Cover(listenCover(t.cover, art, t.artist, t.album, t.title), size = Dimens.ThumbSm)
     }
 }
 
 @Composable
 private fun ArtistRankRow(rank: Int, a: RankedArtistDto, pictures: Map<String, String>, padded: Boolean = true, onClick: () -> Unit) {
     RankRow(rank, a.name, StatsFormat.duration(a.ms), StatsFormat.plays(a.plays), padded, if (a.sampleId != null) onClick else null) {
-        ArtistAvatar(pictures[a.pictureKey], Dimens.RowCover)
+        ArtistAvatar(pictures[a.pictureKey], Dimens.ThumbSm)
     }
 }
 
 @Composable
 private fun AlbumRankRow(rank: Int, a: RankedAlbumDto, art: Map<String, String>, padded: Boolean = true, onClick: () -> Unit) {
     RankRow(rank, a.title, a.artist, StatsFormat.plays(a.plays), padded, if (a.albumKey != null) onClick else null) {
-        Cover(listenCover(a.cover, art, a.artist, a.title, ""), size = Dimens.RowCover)
+        Cover(listenCover(a.cover, art, a.artist, a.title, ""), size = Dimens.ThumbSm)
     }
 }
 
@@ -735,6 +800,6 @@ private fun HistoryRow(l: ListenDto, art: Map<String, String>, padded: Boolean =
         if (l.source != ListenSourceDto.LOCAL) append(" · ").append(StatsViewModel.sourceLabel(l.source))
     }
     RankRow(null, l.title, meta, StatsFormat.ago(l.ts), padded, if (l.id != null) onClick else null) {
-        Cover(listenCover(l.cover, art, l.artist, l.album, l.title), size = Dimens.RowCover)
+        Cover(listenCover(l.cover, art, l.artist, l.album, l.title), size = Dimens.ThumbSm)
     }
 }

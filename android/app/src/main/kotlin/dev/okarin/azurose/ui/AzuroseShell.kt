@@ -4,34 +4,26 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,21 +32,18 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,13 +53,14 @@ import dev.okarin.azurose.CollectionsViewModel
 import dev.okarin.azurose.LibraryViewModel
 import dev.okarin.azurose.StatsViewModel
 import dev.okarin.azurose.media.PlaybackHub
-import dev.okarin.azurose.ui.components.AppDivider
 import dev.okarin.azurose.ui.components.LocalIsPlaying
 import dev.okarin.azurose.ui.components.LocalLikedIds
 import dev.okarin.azurose.ui.components.LocalNowPlayingId
 import dev.okarin.azurose.ui.components.MiniBar
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.motion.ScreenMove
+import dev.okarin.azurose.ui.motion.playerEnterTransition
+import dev.okarin.azurose.ui.motion.playerExitTransition
 import dev.okarin.azurose.ui.motion.screenTransform
 import dev.okarin.azurose.ui.nav.NavState
 import dev.okarin.azurose.ui.nav.Route
@@ -90,22 +80,17 @@ import dev.okarin.azurose.ui.screens.SmartPlaylistEditorScreen
 import dev.okarin.azurose.ui.screens.TagEditorScreen
 import dev.okarin.azurose.ui.stats.RecapOverlay
 import dev.okarin.azurose.ui.stats.StatsScreen
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppType
+import dev.okarin.azurose.ui.theme.AzuroseTheme
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
-import dev.okarin.azurose.ui.theme.Motion
-import dev.okarin.azurose.ui.theme.AzuroseTheme
-import dev.okarin.azurose.ui.theme.Space
 import dev.okarin.azurose.ui.theme.ThemePrefs
-import dev.okarin.azurose.ui.theme.animatedAccent
 import dev.okarin.azurose.ui.theme.animatedTheme
-import dev.okarin.azurose.ui.theme.motionTween
 import dev.okarin.azurose.ui.theme.rememberSystemAnimationsOn
 import dev.okarin.azurose.ui.theme.resolveTheme
 import uniffi.azurose_ffi.AzuroseEngine
 
-/** The app shell: current screen, persistent mini-bar, bottom navigation, full-screen player overlay. */
+/** The app shell: current screen, floating mini-bar, Material 3 navigation bar, full-screen player. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AzuroseShell(
     engine: AzuroseEngine,
@@ -117,10 +102,18 @@ fun AzuroseShell(
     val nav = rememberSaveable(saver = NavState.Saver) { NavState() }
     val actions = rememberScanActions(library, onFolderPicked)
     val env = remember(engine, library, collections, stats, nav, actions) {
-        UiEnv(engine, (library.getApplication<android.app.Application>() as dev.okarin.azurose.AzuroseApp).player, library, collections, stats, nav, actions.scan, actions.addFolder)
+        UiEnv(
+            engine,
+            (library.getApplication<android.app.Application>() as dev.okarin.azurose.AzuroseApp).player,
+            library,
+            collections,
+            stats,
+            nav,
+            actions.scan,
+            actions.addFolder,
+        )
     }
     val target by library.accent.collectAsStateWithLifecycle()
-    val glow by animatedAccent(target.glow)
 
     BackHandler(enabled = nav.playerOpen || nav.canPop || nav.tab != Tab.Library) { nav.back() }
 
@@ -150,8 +143,8 @@ fun AzuroseShell(
     LaunchedEffect(isResumed, settings?.recapPopups, statsTab) {
         if (isResumed && statsTab && settings?.recapPopups == true) stats.checkRecapDue()
     }
-    val context = LocalContext.current
     // Until settings are loaded, keep the color scheme from the last run so cold start does not flash.
+    val context = LocalContext.current
     val savedScheme = remember { ThemePrefs.read(context) }
     val colorScheme = settings?.colorScheme ?: savedScheme
     LaunchedEffect(colorScheme) { ThemePrefs.write(context, colorScheme) }
@@ -165,10 +158,12 @@ fun AzuroseShell(
         )
     }
     val theme = animatedTheme(wantedTheme, motionEnabled)
-    // The full-screen player is drawn over artwork: light icons there in every color scheme.
-    SystemBarAppearance(lightBars = !theme.tokens.dark && !nav.playerOpen)
+    var playerDragged by remember { mutableStateOf(false) }
+    // The full-screen player is drawn over dark artwork: keep system bar icons light while resting,
+    // and follow the chrome theme as soon as drag-to-dismiss reveals the shell underneath.
+    SystemBarAppearance(lightBars = !theme.isDark && (!nav.playerOpen || playerDragged))
 
-    AzuroseTheme(theme, glow) {
+    AzuroseTheme(theme, target.glow, motionEnabled) {
         CompositionLocalProvider(
             LocalEnv provides env,
             LocalNowPlayingId provides nowPlayingId,
@@ -183,10 +178,12 @@ fun AzuroseShell(
             // part of the keyboard that really covers it (screens apply `imePadding()` themselves).
             var chromeHeightPx by remember { mutableIntStateOf(0) }
             val chromeHeight = with(LocalDensity.current) { chromeHeightPx.toDp() }
-            // While an overlay is visibly open, the shell underneath must not be reachable by TalkBack
-            // or Switch Access.
             val overlayOpen = nav.playerOpen
-            Box(Modifier.fillMaxSize().background(AppColors.Background)) {
+            val scheme = MaterialTheme.colorScheme
+            val motionScheme = MaterialTheme.motionScheme
+
+            Box(Modifier.fillMaxSize().background(scheme.background)) {
+                // While an overlay is visibly open, the shell underneath must not be reachable by TalkBack or Switch Access.
                 Column(
                     Modifier
                         .fillMaxSize()
@@ -207,17 +204,14 @@ fun AzuroseShell(
                 }
                 AnimatedVisibility(
                     visible = nav.playerOpen,
-                    // The liquid blot is the reveal; this only keeps the screen composed while it closes (420 ms).
-                    enter = androidx.compose.animation.EnterTransition.None,
-                    // Fully opaque for the whole close of the blot, then gone; at once when motion is off.
-                    exit = if (motionEnabled) {
-                        fadeOut(tween(durationMillis = 1, delayMillis = Motion.PlayerExitDelayMs))
-                    } else {
-                        ExitTransition.None
-                    },
+                    enter = playerEnterTransition(motionScheme, motionEnabled),
+                    exit = playerExitTransition(motionScheme, motionEnabled),
                 ) {
                     CompositionLocalProvider(LocalIsPlaying provides (isPlaying && isResumed)) {
-                        NowPlayingScreen(onClose = { nav.playerOpen = false })
+                        NowPlayingScreen(
+                            onClose = { nav.playerOpen = false },
+                            onDragProgress = { playerDragged = it },
+                        )
                     }
                 }
                 RecapOverlay()
@@ -226,6 +220,7 @@ fun AzuroseShell(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Content(nav: NavState) {
     val route = nav.current
@@ -240,7 +235,8 @@ private fun Content(nav: NavState) {
         seen.clear()
         seen.addAll(live)
     }
-    val motion = LocalMotionEnabled.current
+    val motionEnabled = LocalMotionEnabled.current
+    val motionScheme = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = ScreenKey(route, nav.tab, nav.depth),
         transitionSpec = {
@@ -250,7 +246,7 @@ private fun Content(nav: NavState) {
                 targetState.depth < initialState.depth -> ScreenMove.Pop
                 else -> ScreenMove.Switch
             }
-            screenTransform(move, motion)
+            screenTransform(move, motionScheme, motionEnabled)
         },
         contentKey = { it.saveKey },
         label = "screen",
@@ -283,76 +279,34 @@ private data class ScreenKey(val route: Route?, val tab: Tab, val depth: Int) {
 
 @Composable
 private fun BottomNav(nav: NavState, statsTab: Boolean) {
-    val activeIconTint = AppColors.OnActiveContainer
-    val motion = LocalMotionEnabled.current
     val tabs = remember(statsTab) { Tab.entries.filter { statsTab || it != Tab.Stats } }
-    Column(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep).navigationBarsPadding()) {
-        AppDivider()
-        Row(
-            Modifier.fillMaxWidth().height(Dimens.NavBarHeight).selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            tabs.forEach { tab ->
-                val active = nav.tab == tab
-                val icon = when (tab) {
-                    Tab.Library -> AppIcons.Album
-                    Tab.Playlists -> AppIcons.QueueMusic
-                    Tab.Search -> AppIcons.Search
-                    Tab.Stats -> AppIcons.BarChart
-                    Tab.Settings -> AppIcons.Tune
-                }
-                val tint by animateColorAsState(
-                    if (active) activeIconTint else AppColors.TextDim,
-                    motionTween(Motion.ReleaseMs, motion),
-                    label = "tab-tint",
-                )
-                val labelColor by animateColorAsState(
-                    if (active) AppColors.Text else AppColors.TextDim,
-                    motionTween(Motion.ReleaseMs, motion),
-                    label = "tab-label",
-                )
-                val pillBg by animateColorAsState(
-                    if (active) AppColors.ActiveContainer else AppColors.SurfaceDeep.copy(alpha = 0f),
-                    motionTween(Motion.ReleaseMs, motion),
-                    label = "tab-pill",
-                )
-                val lift by animateFloatAsState(if (active) 1f else 0f, motionTween(Motion.ScreenMs, motion), label = "tab-lift")
-                Column(
-                    Modifier.weight(1f).fillMaxSize().selectable(
-                        selected = active,
-                        role = Role.Tab,
-                        onClick = { nav.selectTab(tab) },
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Space.Hair, Alignment.CenterVertically),
-                ) {
-                    Box(
-                        Modifier.width(56.dp).height(28.dp).clip(CircleShape).background(pillBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // The label right below names the tab; a second description would be read twice.
-                        Icon(
-                            icon,
-                            null,
-                            tint = tint,
-                            modifier = Modifier
-                                .size(21.dp)
-                                .graphicsLayer {
-                                    val s = 1f + 0.08f * lift
-                                    scaleX = s
-                                    scaleY = s
-                                },
-                        )
-                    }
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        tabs.forEach { tab ->
+            val icon = when (tab) {
+                Tab.Library -> AppIcons.Album
+                Tab.Playlists -> AppIcons.QueueMusic
+                Tab.Search -> AppIcons.Search
+                Tab.Stats -> AppIcons.BarChart
+                Tab.Settings -> AppIcons.Tune
+            }
+            NavigationBarItem(
+                selected = nav.tab == tab,
+                onClick = { nav.selectTab(tab) },
+                icon = {
+                    // The label right below names the tab; a second description would be read twice.
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(Dimens.IconMd))
+                },
+                label = {
                     Text(
                         tab.label,
-                        color = labelColor,
-                        style = if (active) AppType.NavLabelActive else AppType.NavLabel,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -374,5 +328,5 @@ private fun SystemBarAppearance(lightBars: Boolean) {
 /** Keeps the bottom navigation-bar inset (and its backdrop) when the navigation bar itself is hidden. */
 @Composable
 private fun NavigationBarSpacer() {
-    Box(Modifier.fillMaxWidth().background(AppColors.SurfaceDeep).navigationBarsPadding())
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding())
 }

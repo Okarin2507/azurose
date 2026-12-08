@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,28 +38,26 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import dev.okarin.azurose.TagEditorViewModel
 import dev.okarin.azurose.ui.LocalEnv
-import dev.okarin.azurose.ui.components.AppButton
 import dev.okarin.azurose.ui.components.AppMultilineTextField
+import dev.okarin.azurose.ui.components.AppOutlinedButton
 import dev.okarin.azurose.ui.components.Cover
 import dev.okarin.azurose.ui.components.CoverPickerSheet
+import dev.okarin.azurose.ui.components.DangerOutlinedButton
 import dev.okarin.azurose.ui.components.EmptyMessage
 import dev.okarin.azurose.ui.components.LocalNowPlayingId
 import dev.okarin.azurose.ui.components.LyricPickerSheet
+import dev.okarin.azurose.ui.components.PrimaryButton
 import dev.okarin.azurose.ui.components.ScreenHeader
 import dev.okarin.azurose.ui.components.SectionTitle
+import dev.okarin.azurose.ui.components.TonalButton
 import dev.okarin.azurose.ui.components.pluralCount
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.nav.Route
 import dev.okarin.azurose.ui.nav.TagTarget
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
-import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 
 /**
- * Edit the tags (and cover) of one track or of every track of an album. Only fields the user
- * changed are written; session state is held in [TagEditorViewModel] so rotating during the
- * system write permission dialog or write does not lose edits or pending state.
+ * Edit the tags (and cover) of one track or of every track of an album.
  */
 @Composable
 fun TagEditorScreen(target: TagTarget, vm: TagEditorViewModel = viewModel()) {
@@ -78,7 +77,6 @@ fun TagEditorScreen(target: TagTarget, vm: TagEditorViewModel = viewModel()) {
         env.nav.pop()
         val renamed = done.renamedAlbum
         val old = (done.target as? TagTarget.Album)?.key
-        // The album screen below was opened for the old name: follow the rename.
         if (renamed != null && old != null && renamed != old && env.nav.current == Route.Album(old)) {
             env.nav.pop()
             env.nav.push(Route.Album(renamed))
@@ -113,6 +111,7 @@ private fun TagEditorBody(
     vm: TagEditorViewModel,
 ) {
     val env = LocalEnv.current
+    val scheme = MaterialTheme.colorScheme
     val tracks = data.tracks
     val albumMode = target is TagTarget.Album
 
@@ -133,7 +132,7 @@ private fun TagEditorBody(
         vm.consumeWriteRequest()
         try {
             accessLauncher.launch(IntentSenderRequest.Builder(sender).build())
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // The system cannot show the write-access dialog: do not leave the editor stuck in "saving".
             vm.onAccessDenied()
         }
@@ -153,55 +152,55 @@ private fun TagEditorBody(
                 .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.L, vertical = Space.S),
-            verticalArrangement = Arrangement.spacedBy(Dimens.RowGap),
+                .padding(horizontal = Space.Gutter, vertical = Space.S),
+            verticalArrangement = Arrangement.spacedBy(Space.M),
         ) {
             Caption(
                 if (albumMode) "${pluralCount(tracks.size, "track", "tracks")} · Changed fields apply to all tracks." else tracks[0].title,
-                color = AppColors.TextDim,
+                color = scheme.onSurfaceVariant,
             )
 
-            // Cover.
             Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.Top) {
                 val preview = vm.coverFile
-                val coverShape = AppRadii.cover
+                // Cover.
+                val coverShape = MaterialTheme.shapes.medium
                 when {
-                    vm.removeCover -> Cover(null, size = 112.dp)
+                    vm.removeCover -> Cover(null, size = 120.dp, shape = coverShape)
                     preview != null -> AsyncImage(
-                        preview, null,
+                        preview,
+                        null,
                         Modifier
-                            .size(112.dp)
+                            .size(120.dp)
                             .clip(coverShape)
-                            .background(AppColors.Card, coverShape),
+                            .background(scheme.surfaceContainerHighest, coverShape),
                         contentScale = ContentScale.Crop,
                     )
-                    else -> Cover(data.coverPath, size = 112.dp)
+                    else -> Cover(data.coverPath, size = 120.dp, shape = coverShape)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                    AppButton(
+                    TonalButton(
                         "Change cover",
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         modifier = Modifier.fillMaxWidth(),
                         icon = AppIcons.Image,
                         enabled = !vm.saving && !vm.pickingCover,
                     )
-                    AppButton(
+                    TonalButton(
                         "Fetch cover",
                         onClick = { showCoverPicker = true },
                         modifier = Modifier.fillMaxWidth(),
                         icon = AppIcons.Download,
                         enabled = !vm.saving && !vm.pickingCover,
                     )
-                    AppButton(
+                    DangerOutlinedButton(
                         "Remove cover",
                         onClick = { vm.markRemoveCover() },
                         modifier = Modifier.fillMaxWidth(),
-                        danger = true,
                         enabled = !vm.saving && !vm.pickingCover && !vm.removeCover && (data.coverPath != null || vm.coverFile != null),
                     )
                     when {
-                        vm.removeCover -> Caption("Cover will be removed.", color = AppColors.Warm)
-                        vm.coverFile != null -> Caption("New cover selected.", color = AppColors.Warm)
+                        vm.removeCover -> Caption("Cover will be removed.", color = scheme.tertiary)
+                        vm.coverFile != null -> Caption("New cover selected.", color = scheme.tertiary)
                     }
                     Caption("Cover changes apply to every track being edited.")
                 }
@@ -225,7 +224,7 @@ private fun TagEditorBody(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         SectionTitle("Lyrics")
-                        AppButton(
+                        TonalButton(
                             "Fetch lyrics",
                             onClick = { showLyricPicker = true },
                             icon = AppIcons.Download,
@@ -243,18 +242,17 @@ private fun TagEditorBody(
 
             if (touchesPlaying) Caption("Playback pauses while tags are written.")
 
-            // Status.
-            if (vm.saving) Caption("Saving ${vm.progress}/${tracks.size}", color = AppColors.Warm)
-            vm.error?.let { Caption(it, color = AppColors.Error) }
+            if (vm.saving) Caption("Saving ${vm.progress}/${tracks.size}", color = scheme.tertiary)
+            vm.error?.let { Caption(it, color = scheme.error) }
             vm.updated?.let { n ->
-                if (n > 0) Caption("${pluralCount(n, "track", "tracks")} updated", color = AppColors.Positive)
+                if (n > 0) Caption("${pluralCount(n, "track", "tracks")} updated", color = scheme.primary)
             }
             vm.failures.forEach { (track, message) ->
-                Caption("${track.title}: $message", color = AppColors.Error)
+                Caption("${track.title}: $message", color = scheme.error)
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                AppButton(
+                AppOutlinedButton(
                     "Cancel",
                     onClick = {
                         vm.clearSession()
@@ -263,11 +261,10 @@ private fun TagEditorBody(
                     modifier = Modifier.weight(1f),
                     enabled = !vm.saving,
                 )
-                AppButton(
+                PrimaryButton(
                     "Save",
                     onClick = { vm.beginSave(env.playback) },
                     modifier = Modifier.weight(1f),
-                    primary = true,
                     enabled = !vm.saving && !vm.pickingCover,
                 )
             }

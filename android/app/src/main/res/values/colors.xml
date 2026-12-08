@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches Material Light's near-white surface while the activity is still starting. -->
-    <color name="theme_window_background">#FFFDF8F5</color>
+    <!-- Matches Material Light's default Tonal Spot surface (#FFF8F6) while the activity starts. -->
+    <color name="theme_window_background">#FFFFF8F6</color>
 </resources>

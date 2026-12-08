@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -17,8 +19,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.theme.AppColors
-import dev.okarin.azurose.ui.theme.AppRadii
 import dev.okarin.azurose.ui.theme.Dimens
 import java.io.File
 
@@ -29,17 +29,18 @@ fun Cover(
     modifier: Modifier = Modifier,
     size: Dp? = null,
     bordered: Boolean = false,
-    shape: Shape = AppRadii.cover,
+    shape: Shape = MaterialTheme.shapes.small,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val file = remember(path) { path?.let(::File) }
     val sized = if (size != null) modifier.size(size) else modifier
     val base = sized
         .clip(shape)
-        .background(AppColors.Card, shape)
-        .then(if (bordered) Modifier.border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), shape) else Modifier)
+        .background(scheme.surfaceContainerHighest, shape)
+        .then(if (bordered) Modifier.border(BorderStroke(Dimens.Stroke, scheme.outlineVariant), shape) else Modifier)
     if (file == null) {
         Box(base, contentAlignment = Alignment.Center) {
-            Icon(AppIcons.Album, null, tint = AppColors.TextMute, modifier = Modifier.fillMaxSize(0.4f))
+            Icon(AppIcons.Album, null, tint = scheme.onSurfaceVariant, modifier = Modifier.fillMaxSize(0.4f))
         }
     } else {
         AsyncImage(file, null, base, contentScale = ContentScale.Crop)
@@ -55,18 +56,19 @@ fun ArtistAvatar(
     picturePath: String?,
     size: Dp,
     modifier: Modifier = Modifier,
-    shape: Shape = AppRadii.artist,
+    shape: Shape = CircleShape,
 ) {
     if (picturePath != null) {
         Cover(picturePath, modifier, size = size, shape = shape)
         return
     }
+    val scheme = MaterialTheme.colorScheme
     val base = modifier
         .size(size)
         .clip(shape)
-        .background(AppColors.Card, shape)
-        .border(BorderStroke(Dimens.Stroke, AppColors.LineSoft), shape)
+        .background(scheme.surfaceContainerHighest, shape)
+        .border(BorderStroke(Dimens.Stroke, scheme.outlineVariant), shape)
     Box(base, contentAlignment = Alignment.Center) {
-        Icon(AppIcons.Person, null, tint = AppColors.TextMute, modifier = Modifier.fillMaxSize(0.4f))
+        Icon(AppIcons.Person, null, tint = scheme.onSurfaceVariant, modifier = Modifier.fillMaxSize(0.4f))
     }
 }
