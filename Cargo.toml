@@ -1,0 +1,92 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/azurose-core",
+    "crates/azurose-audio",
+    "crates/azurose-linux",
+    "crates/azurose-app",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "EUPL-1.2"
+rust-version = "1.89"
+
+[workspace.dependencies]
+azurose-core = { path = "crates/azurose-core" }
+azurose-audio = { path = "crates/azurose-audio", default-features = false }
+azurose-linux = { path = "crates/azurose-linux", default-features = false }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+crc32fast = "1.5"
+ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
+tokio = { version = "1.50", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros", "fs", "signal"] }
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+regex = "1.11"
+rayon = "1.10"
+lofty = "0.25"
+# 0.5 needs Rust 1.97 (MSRV here is 1.89).
+material-colors = { version = "0.4", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fast_image_resize = { version = "6.2", features = ["image"] }
+notify = { version = "9.0", default-features = false }
+libloading = "0.9"
+urlencoding = "2.1"
+pipewire = "0.10"
+libspa = "0.10"
+libspa-sys = "0.10"
+zbus = { version = "6.5", default-features = false, features = ["tokio", "proxy", "service"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "file_chooser", "settings"] }
+ksni = { version = "0.3", default-features = false, features = ["tokio"] }
+# Rasterizes the antialiased EQ curve; already in the tree through resvg (iced's `svg`).
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+# GPU only (wgpu): no `tiny-skia` CPU renderer.
+iced = { version = "0.14", default-features = false, features = ["advanced", "wgpu", "crisp", "web-colors", "thread-pool", "svg", "image", "canvas", "tokio", "wayland", "x11"] }
+
+# No debuginfo for dev/test builds: it is most of target/debug and the project never steps
+# through a debugger. Release builds are made by CI (packaging/linux/install-from-ci.sh).
+[profile.dev]
+debug = 0
+
+# Keep pure-CPU image decoding, resizing, tint extraction and 2D/SVG rasterization fast in
+# dev/test builds (15-30x faster than opt-level 0) without slowing down workspace rebuilds.
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+[profile.dev.package.zune-core]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.fdeflate]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.image-webp]
+opt-level = 2
+[profile.dev.package.fast_image_resize]
+opt-level = 2
+[profile.dev.package.material-colors]
+opt-level = 2
+[profile.dev.package.tiny-skia]
+opt-level = 2
+[profile.dev.package.resvg]
+opt-level = 2
+
+[profile.test]
+debug = 0
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"

@@ -1,0 +1,60 @@
+# Maintainer: Okarin2507 <lengonhuttan2005@gmail.com>
+
+pkgname=azurose
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Native, bit-perfect music player for Linux with 32-band PEQ and Material 3 UI'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Okarin2507/azurose'
+license=('EUPL-1.2')
+depends=('gcc-libs' 'glibc' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
+makedepends=('cargo' 'clang' 'pkgconf')
+optdepends=(
+  'rsgain: ReplayGain 2.0 loudness scanning from Settings'
+  'yt-dlp: YouTube Music streaming and browser cookie import'
+  'deno: JavaScript runtime recommended for yt-dlp'
+  'nodejs: alternative JavaScript runtime for yt-dlp'
+)
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# After tagging v$pkgver on GitHub, run `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO` before pushing to AUR.
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p azurose-app
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/azurose "$pkgdir/usr/bin/azurose"
+  sed 's|@EXEC@|/usr/bin/azurose|' packaging/linux/azurose.desktop \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/azurose.desktop"
+
+  for f in \
+    16x16/apps/azurose.png 22x22/apps/azurose.png 24x24/apps/azurose.png \
+    32x32/apps/azurose.png 48x48/apps/azurose.png 64x64/apps/azurose.png \
+    128x128/apps/azurose.png 256x256/apps/azurose.png 512x512/apps/azurose.png \
+    scalable/apps/azurose.svg symbolic/apps/azurose-symbolic.svg; do
+    install -Dm644 "packaging/linux/icons/hicolor/$f" "$pkgdir/usr/share/icons/hicolor/$f"
+  done
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE.md "$pkgdir/usr/share/licenses/$pkgname/NOTICE.md"
+  install -Dm644 assets/fonts/Roboto-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Roboto-OFL.txt"
+}

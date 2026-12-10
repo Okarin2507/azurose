@@ -1,0 +1,29 @@
+[package]
+name = "azurose-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "azurose"
+path = "src/main.rs"
+
+[features]
+default = ["pipewire-bridge", "tray", "portal", "youtube-music"]
+pipewire-bridge = ["azurose-audio/pipewire-bridge"]
+tray = ["azurose-linux/tray"]
+portal = ["azurose-linux/portal"]
+youtube-music = ["azurose-linux/youtube-music"]
+
+[dependencies]
+azurose-core.workspace = true
+azurose-audio.workspace = true
+azurose-linux.workspace = true
+iced.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+image.workspace = true
+tiny-skia.workspace = true
+libc = "0.2"

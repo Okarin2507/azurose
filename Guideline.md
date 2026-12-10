@@ -1,0 +1,108 @@
+# Azurose — Contributor & Agent Guideline
+
+> Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
+> For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
+
+---
+
+## 1. Quick Mental Model
+
+Azurose is a **single-binary native Linux music player** built with Rust 2024 (`1.89+`), `iced 0.14` (`wgpu`), `libmpv`, `PipeWire`, and `ALSA`.
+
+| Crate | Owns | Forbidden Dependencies |
+|---|---|---|
+| `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer, folder watcher, 32-band PEQ math, `rsgain` runner, listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
+| `crates/azurose-audio` | `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`), Direct ALSA output & hardware mixer, PipeWire virtual volume bridge. | `azurose-core`, `iced` |
+| `crates/azurose-linux` | MPRIS2, StatusNotifierItem tray, XDG portals, single-instance socket, hybrid GPU policy, power profiles, Discord RPC, ALSA device reservation, online artwork/lyrics/playlist/YouTube Music lookups. | `iced` |
+| `crates/azurose-app` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
+
+---
+
+## 2. Non-Negotiable Invariants
+
+1. **Never block the UI thread.** `App::update` and `App::view` must never perform disk I/O, network requests, audio calls, or heavy CPU work. Dispatch via `Task::perform`, `spawn_blocking`, or a `ControllerCommand`.
+2. **Coordinator is the single source of truth.** The UI never mutates authoritative playback, queue, library, collection, stats, settings, or session state directly. Always wire `Message → ControllerCommand → Coordinator → ControllerEvent → App` mirror update.
+3. **`Track.id` is the absolute file path.** It keys playlists, favorites, stats, sessions, listens, and Android backup ZIPs. Never introduce synthetic IDs for local tracks (YouTube Music items stay strictly isolated at the `PlayableTrack` playback boundary).
+4. **Preserve on-disk & Android contracts.**
+   - `library.json` and `native-collections.json` use `camelCase`; settings, stats, and session files use `PascalCase` (unknown keys round-trip through `extra`).
+   - All core stores use `core::json_store` atomic writes + `.bak` recovery.
+   - `crates/azurose-core/src/ui_scheme.rs` and its golden test stay identical with **Azurose for Android**.
+   - Keep Android-compatible ZIP backup entry names (`native_pl_*`, `c_<hex>.*`) and `CoverPaths::hash_name`.
+5. **Preserve archive & playlist security boundaries.** Keep CRC32 checks, path-traversal/absolute-path rejection, entry/size/compression-ratio limits, and encryption rejection in `core::zip_archive` and `core::playlist_io`.
+6. **Respect Cargo feature flags.** Default features are `pipewire-bridge`, `tray`, `portal`, and `youtube-music`. Both `--all-features` and `--no-default-features` must compile and pass `clippy -D warnings`.
+7. **Tests never touch `~/.azurose`.** Use `AZUROSE_APPDIR` or `paths::with_test_app_dir`. Hardware/network tests remain `#[ignore]`.
+8. **Release naming.** Always `Azurose X.Y.Z` — never append `(Linux)` or `(Linux x64)`.
+9. **Keep docs synchronized.** Any change to module boundaries, message flow, storage formats, or subsystem behavior must update `docs/Architect.md` (and `Guideline.md` / `README.md` if user- or contributor-facing) in the same commit.
+
+---
+
+## 3. Quick-Research Index (Where to Look)
+
+Use this table to jump straight to the right module before searching the repo:
+
+| Area / Task | Start Here |
+|---|---|
+| **Entrypoint & module map** | `crates/azurose-app/src/main.rs` |
+| **App state, messages & shortcuts** | `crates/azurose-app/src/app/{mod,message,types,shortcuts,window,controller_events}.rs` |
+| **Update handlers by domain** | `crates/azurose-app/src/app/update_{playback,collections,settings,stats,tags,ytm}.rs` |
+| **Coordinator & persistence** | `crates/azurose-app/src/controller/{mod,types,persist}.rs` |
+| **Transport, queue & crossfade** | `app/update_playback.rs` → `controller/playback.rs` → `playback/{queue,crossfade}.rs` → `azurose-audio/src/mpv_engine/` |
+| **Output devices, Direct ALSA, PipeWire bridge** | `controller/audio.rs` → `azurose-audio/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
+| **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
+| **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` |
+| **Covers, artist art & online fetchers** | `azurose-core/src/covers/`, `media/{covers,cover_fetch,artist_art,listen_art,lyrics_fetch,ytm_art}.rs` |
+| **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,playlist_io/,zip_archive/}`, `azurose-linux/src/playlist_import.rs` |
+| **Listening history, Stats & Recaps** | `controller/listens.rs`, `azurose-core/src/listens/`, `features/stats/`, `features/recap/` |
+| **YouTube Music (audio, MV, cookies, lyrics)** | `controller/{ytm,ytm_video}.rs`, `azurose-linux/src/ytm/`, `features/ytm/` |
+| **M3 Expressive UI kit & design tokens** | `theme/{mod,tokens,animator,font}.rs`, `ui/{mod,buttons,layout,slider,switch,checkbox,play_button,progress,dropdown,icons,smooth_scroll,reorder,video_surface}.rs`, `motion/` |
+| **Window chrome & navigation registry** | `features/mod.rs`, `features/shell/{topbar,player_bar,mini_player,titlebar,widgets,format}.rs` |
+| **Settings & Keyboard Shortcuts** | `features/settings/{mod,general,library,online,equalizer,shortcuts}.rs`, `overlays/shortcuts_modal.rs` |
+| **Full-Screen player & synced lyrics** | `features/fullscreen/{mod,view,lyrics,reveal}.rs` |
+| **Modals, popups, context menus & toasts** | `overlays/{dialogs,popups,context_menu,toasts,cover_picker,lyric_picker,lyrics_batch,smart_modal,tag_editor,shortcuts_modal}.rs` |
+| **Desktop integration (MPRIS, tray, GPU, RPC)** | `controller/integrations.rs`, `azurose-linux/src/{mpris,tray,portal,gpu_policy,power_profile,discord_rpc/,device_reservation,single_instance}.rs` |
+| **Screenshot harness & packaging** | `crates/azurose-app/src/devshot.rs`, `packaging/linux/` |
+
+---
+
+## 4. UI / UX & Modular Extension Standards
+
+Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GPU rendering without MSAA (`.antialiasing(false)`):
+
+- **Compose from `crate::ui` and `crate::theme::t()`** — never construct raw `iced::widget::button` (always use `crate::motion::button` via `ui::*` helpers) and never hardcode hex colors.
+- **No jagged 1px rounded borders at rest.** Secondary actions use `ui::surface_button` (`surface_container_high`), filter chips use `ui::filter_chip` (borderless capsules), destructive actions use `ui::danger_button` (`error_container` / `error`), and segmented controls use `ui::segmented_buttons` / `ui::media_segmented_buttons` (floating pill track with symmetric equal-width segments). Reserve stroke borders for active focus rings (`1.5px primary`) and rectangular window chrome.
+- **Always provide hover tooltips.** Wrap every icon button, action pill, and control in `ui::m3_tooltip`, including keyboard shortcut hints where applicable (e.g. `Play (Space)`, `Shuffle: On (Ctrl+S)`).
+- **Adding a new Setting:** add the field to `azurose-core::settings::AppSettings` (PascalCase serde, lenient fallback), wire `Message` → `ControllerCommand::UpdateSettings`, and place the row in the matching module under `features/settings/{general,library,online}.rs` using `ui::setting_row(label, inline_subtitle, full_tooltip, control)`.
+- **Adding a new Keyboard Shortcut:** wire the handler in `app/shortcuts.rs` and add the entry to `SHORTCUT_GROUPS` in `features/settings/shortcuts.rs` (automatically reflected in both **Settings → Shortcuts** and the `?` overlay modal).
+- **Adding a new Feature / Future Plugin Tab:** create a self-contained module under `features/<name>/`, register its navigation metadata in `features/shell/topbar.rs::visible_nav_tabs`, and route its page view in `features/mod.rs::render_app`.
+
+---
+
+## 5. Standard Verification Workflow
+
+Run before every commit or pull request:
+
+```bash
+# 1. Unit tests across all 4 crates
+cargo test --workspace
+
+# 2. Strict lint across all feature combinations
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-features --all-targets -- -D warnings
+cargo clippy --workspace --no-default-features --all-targets -- -D warnings
+
+# 3. Visual verification via built-in screenshot harness (always use a scratch AZUROSE_APPDIR)
+cargo build -p azurose-app
+AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=/tmp/az-shots \
+  AZUROSE_SHOT_STEPS="lib,detail,settings,settingslibrary,settingsonline,eqpage,settingsshortcuts,fs" \
+  ./target/debug/azurose
+```
+
+### Building Distribution Packages
+
+```bash
+# Builds target/release/azurose once and produces .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
+packaging/linux/package-all.sh
+
+# Reuse an existing release binary:
+SKIP_BUILD=1 packaging/linux/package-all.sh
+```

@@ -1,0 +1,219 @@
+# Azurose — Architecture
+
+> **Scope:** Azurose 1.0.0 for Linux (`crates/azurose-*`).
+> For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
+> For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
+
+---
+
+## 1. System Overview
+
+Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into four crates with a strict, acyclic dependency flow so domain logic, audio DSP, Linux integrations, and GPU UI stay cleanly decoupled:
+
+```mermaid
+flowchart TB
+    APP["azurose-app<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/)"]
+    AUDIO["azurose-audio<br/>libmpv engine & SW video renderer<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge"]
+    LINUX["azurose-linux<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Discord RPC · Power profiles · Single instance<br/>Online artwork, lyrics, playlist & YTM lookups"]
+    CORE["azurose-core<br/>Domain models · Atomic JSON stores<br/>Parallel scanner · Covers · Smart playlists<br/>ZIP64 / M3U I/O · 32-band PEQ · Listens & Recaps<br/>Material 3 Tonal Spot scheme"]
+
+    APP --> AUDIO
+    APP --> LINUX
+    APP --> CORE
+    LINUX --> CORE
+```
+
+| Crate | Core Responsibilities | Forbidden Dependencies |
+|---|---|---|
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, lofty tag writer, folder watcher, 32-band RBJ biquad PEQ math, `rsgain` runner, listening history & recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
+| **`azurose-audio`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`), Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`). Loads `libmpv` and `libasound` dynamically at runtime. | `azurose-core`, `iced` |
+| **`azurose-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, Discord Rich Presence, ALSA D-Bus device reservation, glibc malloc arena cap) and all network lookups (artwork, artist photos, lyrics, public playlists, YouTube Music). | `iced` |
+| **`azurose-app`** | The `azurose` executable: iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. | — |
+
+### Cargo Feature Flags
+
+All flags are enabled by default. Both `--all-features` and `--no-default-features` must build cleanly.
+
+| Feature | Crate(s) | Purpose |
+|---|---|---|
+| `pipewire-bridge` | `azurose-audio` | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
+| `tray` | `azurose-linux` | StatusNotifierItem system tray icon (`ksni`) for background playback. |
+| `portal` | `azurose-linux` | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
+| `youtube-music` | `azurose-linux`, `azurose-app` | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import (`azurose-core` models stay ungated). |
+
+---
+
+## 2. Runtime Topology & Message Flow
+
+Azurose isolates rendering from I/O, audio, and desktop services using a strict **unidirectional actor architecture**:
+
+```mermaid
+flowchart LR
+    subgraph UI["Main Thread · iced Daemon (winit + wgpu)"]
+        Input["User Input / Shortcuts"] --> Update["App::update"]
+        Update --> View["App::view (mirrors only)"]
+    end
+
+    subgraph RT["Tokio Runtime ('azurose-rt', 3 workers, 2s bounded shutdown)"]
+        Coord["run_coordinator<br/>(Authoritative State)"]
+        Persist["Persist Worker<br/>(coalesced atomic writes)"]
+        ListenW["Listen Writer<br/>(in-order JSONL append)"]
+        Pool["spawn_blocking Pool<br/>(rayon scans, covers, tags, recaps)"]
+    end
+
+    subgraph EXT["Native / OS Threads"]
+        MPV["libmpv (main + crossfade spare)"]
+        PW["PipeWire Bridge · ALSA Mixer"]
+        DBUS["MPRIS2 · Tray · Power · Discord IPC · Watcher"]
+    end
+
+    Update -- "ControllerCommand (mpsc)" --> Coord
+    Coord -- "ControllerEvent → Message::Controller" --> Update
+    Coord --> Persist
+    Coord --> ListenW
+    Coord --> Pool
+    Coord <--> MPV
+    Coord <--> PW
+    Coord <--> DBUS
+```
+
+### Startup Sequence (`app::run`)
+
+1. **Process setup:** `limit_malloc_arenas()` caps glibc arenas before threads spawn; tracing subscriber and `native-error.log` panic hook initialize.
+2. **Graphics policy:** `AppSettings::load()` → `apply_startup_graphics_policy()` configures `WGPU_*` / Vulkan ICD environment variables (defaulting hybrid NVIDIA laptops to the iGPU).
+3. **Single instance:** `SingleInstance::acquire()` forwards CLI file arguments to an existing primary instance and exits (bypassed with `--no-single-instance`); the primary sweeps stale temp files.
+4. **First-frame polarity:** Queries the desktop light/dark preference (≤ 250 ms timeout) so the very first frame draws in the right polarity without flashing.
+5. **Daemon launch:** Starts `iced::daemon` with `.antialiasing(false)` and a capped Tokio executor. The controller subscription spawns `run_coordinator`, loads `library.json` and listening history off-thread, restores the playback session, initializes `libmpv` and desktop services, and streams `ControllerEvent`s to the UI.
+
+### Authoritative Command & Event Boundaries
+
+| Domain | `ControllerCommand` (UI → Coordinator) | `ControllerEvent` (Coordinator → UI) |
+|---|---|---|
+| **Transport & Queue** | `PlayTrackList`, `JumpToQueueIndex`, `PlayNextTracks`, `EnqueueTracks`, `RemoveQueueIndex`, `ClearQueue`, `TogglePlayPause`, `Next`, `Previous`, `ToggleShuffle`, `CycleRepeat`, `SeekSeconds`, `SetPlaybackTickMode` | `QueueUpdated`, `TrackChanged`, `PlaybackState`, `BufferingChanged`, `StreamInfoUpdated`, `YtmResolving`, `YtmVideoUpdated`, `LyricsUpdated`, `AccentPaletteChanged` |
+| **Audio & DSP** | `SetVolume`, `ToggleMute`, `SelectAudioDevice`, `RefreshDevices`, `SetEqEnabled`, `ApplyPeqProfile`, `SavePeqProfile`, `DeletePeqProfile`, `ImportPeqFile`, `ExportPeqFile`, `SetReplayGain`, `SetCrossfadeSeconds` | `VolumeState`, `DevicesUpdated`, `DirectStatus` |
+| **Collections & I/O** | `ToggleLike`, `CreatePlaylist`, `DeletePlaylist`, `RenamePlaylist`, `AddTracksToPlaylist`, `TogglePlaylistTracks`, `RemoveTrackFromPlaylist`, `Set*Order`, `SetPlaylistCover`, `SaveSmartPlaylist`, `Export*/Import*` | `CollectionsUpdated`, `LikedChanged`, `StatsUpdated` |
+| **Library & Tags** | `ScanFolders`, `ScanFiles`, `ImportPaths`, `RemoveLibraryFolder`, `RescanLibrary`, `PruneMissing`, `DeleteAlbums`, `ResyncCovers`, `SaveTags`, `ScanReplayGain`, `CancelReplayGain` | `LibraryLoaded`, `ScanProgress`, `ScanFinished`, `MissingTracks`, `TagsSaved`, `CoversInvalidated`, `CoversResynced`, `AlbumsDeleteFinished`, `ReplayGainToolStatus` |
+| **Lyrics & History** | `ReloadCurrentLyrics`, `StartLyricsBatch`, `CancelLyricsBatch`, `ComputeRecap`, `ImportListens`, `ExportListens`, `ClearListens`, `MarkRecapSeen` | `LyricsBatchProgress`, `LyricsBatchFinished`, `ListensChanged`, `RecapDue`, `RecapReady`, `ListenImportDone` |
+| **Settings & YTM** | `UpdateSettings`, `ProbeYtmTools`, `ImportYtmCookies*`, `SignOutYtm`, `StartYtmRadio`, `SetYtmVideoView`, `SetYtmVideoActive`, `Shutdown` | `SettingsSaved`, `YtmToolStatus`, `YtmAuthImporting`, `YtmAuthUpdated`, `PowerTierChanged`, `SystemColorScheme`, `TrayAvailable`, `DiscordRpcStatus`, `WindowCommand`, `Notice`, `ShutdownComplete` |
+
+- **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: ~250 ms), `Unfocused` (1 Hz), `Paused` (minimized/hidden: none). A 1.5 s `seek_guard` prevents in-flight polls from snapping the seek bar back after a seek.
+- **Clean shutdown:** `Shutdown` flushes pending store writes, restores any pinned PipeWire default sink, releases ALSA reservations, and replies `ShutdownComplete` (backed by a UI watchdog timer).
+
+---
+
+## 3. Modular Application Layout (`azurose-app`)
+
+`crates/azurose-app/src/` is organized into nine domain-focused top-level modules designed for clear ownership and future extensibility:
+
+```text
+crates/azurose-app/src/
+├── main.rs                    # Binary entrypoint & top-level module declarations
+├── devshot.rs                 # AZUROSE_SHOT automated visual regression harness
+├── app/                       # Iced App state, Message, shortcuts, view caches, update handlers
+├── controller/                # Async coordinator & domain job runners
+├── playback/                  # PlaybackQueue, PlayTracker, CrossfadeManager, library sort specs
+├── media/                     # Off-thread image/cover LRU caches & online artwork/lyrics fetchers
+├── theme/                     # Material 3 semantic color/radii tokens, ThemeAnimator, Roboto fonts
+├── motion/                    # Unified M3 cubic-bezier easing, durations, ripples, page transitions
+├── ui/                        # Centralized M3 Expressive component kit & reusable primitives
+│   ├── buttons.rs             #   Filled, tonal, borderless surface pills, uniform segmented controls, chips
+│   ├── layout.rs              #   Section cards, 2-line setting rows, keycaps, badges, tooltips, dividers
+│   ├── slider.rs / switch.rs / checkbox.rs / play_button.rs / progress.rs
+│   └── dropdown.rs / icons.rs / reorder.rs / smooth_scroll.rs / video_surface.rs
+├── overlays/                  # Floating layers: dialogs, popups, context menus, pickers, toasts, ? modal
+└── features/                  # Self-contained user-facing feature modules
+    ├── mod.rs                 #   Top-level shell composition (render_app) & navigation order
+    ├── shell/                 #   Titlebar, Topbar (declarative NavTabSpec registry), Player Bar, Mini Player
+    ├── library/               #   Albums/Tracks/Artists browsing, detail pages, virtualized grids & Search
+    ├── settings/              #   General, Library, Online, Equalizer (32-band PEQ), Shortcuts (shared catalog)
+    ├── stats/                 #   Listening statistics, rankings, history & custom charts
+    ├── fullscreen/            #   Immersive Now Playing, synced lyrics, blurred backdrop & music video view
+    ├── recap/                 #   Monthly recap card & full-screen yearly listening story
+    └── ytm/                   #   YouTube Music discovery, search, library & collection views
+```
+
+### Extensibility & Future Plugin Readiness
+
+The UI layer separates **design tokens** (`theme/`), **interactive primitives** (`ui/`), **overlay infrastructure** (`overlays/`), and **feature modules** (`features/`) cleanly:
+
+- **Zero hardcoded widget chrome in views:** Button elevation, segmented pill uniformity, card radii, tooltips, and setting row anatomy are centralized in `ui/buttons.rs` and `ui/layout.rs`. Updating the visual language changes one module, not dozens of views.
+- **Declarative navigation registry:** Top-level tabs are described via `NavTabSpec` entries in `features/shell/topbar.rs` rather than scattered index counters, providing a natural registration hook for future plugins and custom tabs.
+- **Categorized Settings modules:** Each Settings page (`general`, `library`, `online`, `equalizer`, `shortcuts`) is an independent module returning M3 section cards, allowing future plugins to contribute their own Settings cards or tabs cleanly.
+
+---
+
+## 4. Audio Engine & DSP Pipeline
+
+```mermaid
+flowchart LR
+    Src["Local File / HTTPS Stream"] --> MPV["libmpv Engine"]
+    MPV --> Shared{"Output Mode"}
+    Shared -- "Shared" --> DSP["32-Band PEQ (af) · ReplayGain · Crossfade Spare"]
+    DSP --> PW["PipeWire / PulseAudio / ALSA"]
+    Shared -- "Direct Bit-Perfect" --> Bypass["DSP & Software Vol Bypassed<br/>(verified by evaluate_bit_perfect)"]
+    Bypass --> ALSA["alsa/hw: DAC<br/>(D-Bus Device Reservation)"]
+    ALSA <--> Bridge["Hardware AlsaMixer<br/>↔ Optional PipeWire Virtual Bridge"]
+```
+
+- **Gapless playback:** The next track is pre-appended to mpv's internal playlist; `PlaybackQueue::on_mpv_advanced` reconciles state seamlessly when mpv transitions.
+- **Equal-power crossfade (`playback/crossfade.rs`):** Runs a second spare `MpvEngine` for 2–12 s overlaps on shared outputs. Consecutive tracks from the same album stay gapless, and crossfade automatically bypasses for HTTP streams and Direct ALSA mode.
+- **Direct ALSA & PipeWire bridge (`azurose-audio`):** Reserves the hardware card via D-Bus (`org.freedesktop.ReserveDevice1`), checks exclusive access, and routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`azurose-direct-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
+- **32-band Parametric EQ (`azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 2× antialiased `tiny-skia` response graph, 6 built-in presets, custom profiles, and Equalizer APO / AutoEQ `.txt` import/export.
+- **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus built-in album-batch ReplayGain 2.0 scanning via `rsgain`.
+
+---
+
+## 5. Subsystems Summary
+
+| Subsystem | Key Modules | Highlights |
+|---|---|---|
+| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
+| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
+| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), and keyless Spotify / YouTube public playlist matching. |
+| **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
+| **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
+| **YouTube Music & Music Videos** | `linux/ytm/`, `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). |
+| **Desktop & Power Integration** | `azurose-linux/`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
+
+---
+
+## 6. Persistence & On-Disk Data (`~/.azurose`)
+
+All user state lives under `~/.azurose` (overridable via `$AZUROSE_APPDIR`, which also isolates the single-instance lock):
+
+| Path | Format | Owner |
+|---|---|---|
+| `library.json` | `camelCase` — indexed albums & tracks | `core::library` |
+| `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
+| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra` | `core::settings` |
+| `native-stats.json` | `PascalCase` — play counts and last-played timestamps | `core::stats` |
+| `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position | `core::session` |
+| `listens/<year>.jsonl` | Append-only JSON Lines with metadata snapshots | `core::listens::store` |
+| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
+| `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `linux::ytm::auth` |
+| `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
+| `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
+
+**Atomic `.bak` durability (`core::json_store`):** Every store write writes `<file>.tmp`, hard-links the current file to `<file>.bak`, and atomically renames `.tmp` into place. On load, a damaged or missing primary automatically restores from `.bak` while preserving the unreadable file as `.corrupt`.
+
+---
+
+## 7. Rendering, Theme & Motion
+
+- **Material 3 Tonal Spot:** `core::ui_scheme` generates dark and light Material 3 schemes from the playing cover's extracted accent; `ThemeAnimator` smoothly cross-fades tokens across track changes.
+- **GPU Rendering (`wgpu`):** Runs exclusively on Vulkan or OpenGL with `.antialiasing(false)` for low memory overhead. Smooth curves (PEQ frequency response, wavy seek bar, circular progress spinner) are rasterized at 2× via `tiny-skia` and uploaded as straight-RGBA textures.
+- **Adaptive Motion (`motion/`):** Refresh-rate-independent Material 3 cubic-bezier curves (`Ease::Standard`, `StandardDecelerate`, `EmphasizedDecelerate`) drive press ripples, page transitions, gliding tab indicators, and smooth wheel / Wayland touchpad fling scrolling. Automatically pauses when `power-profiles-daemon` reports Power Saver.
+
+---
+
+## 8. Contracts Shared with Azurose for Android
+
+Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-android)) share the following interoperability contracts — **never break them unilaterally**:
+
+| Contract | Requirement |
+|---|---|
+| **Material 3 Scheme** | `crates/azurose-core/src/ui_scheme.rs` and its golden test are identical across both repositories. |
+| **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. |
+| **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. |
+| **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
+| **Track IDs** | Local track IDs are absolute paths; `TrackPathMapper` remaps device path prefixes on import. |

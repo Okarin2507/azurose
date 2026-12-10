@@ -1,0 +1,27 @@
+# Rust build output
+/target
+**/*.rs.bk
+dist/
+
+# Logs
+*.log
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
+
+# Local-only files: private development notes and agent-specific workflow context
+# (docs/Architect.md and Guideline.md ARE tracked; CI workflows in .github/ are tracked)
+docs/DEVELOPMENT.md
+AGENTS.md
+CLAUDE.md
+.claude/
+.agents/
+.codex/
+.cursor/
+.windsurf/
+.continue/
+.aider*

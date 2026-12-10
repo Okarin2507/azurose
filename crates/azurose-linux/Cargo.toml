@@ -1,0 +1,28 @@
+[package]
+name = "azurose-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["tray", "portal", "youtube-music"]
+tray = ["dep:ksni", "dep:image"]
+portal = ["dep:ashpd"]
+youtube-music = ["dep:libc"]
+
+[dependencies]
+azurose-core.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+zbus.workspace = true
+
+ashpd = { workspace = true, optional = true }
+ksni = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+libc = { version = "0.2", optional = true }
