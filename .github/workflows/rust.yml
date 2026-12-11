@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["legacy/**", "app/**"]
   pull_request:
     branches: [main]
+    paths-ignore: ["legacy/**", "app/**"]
   workflow_dispatch:
     inputs:
       quick:
