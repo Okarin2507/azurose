@@ -33,14 +33,14 @@ measurement. Wherever the Linux app is launched by the script, use a scratch
 
 | Field | Value |
 |---|---|
-| Date | TBD (measure on the owner's main machine) |
-| Phone (model, SoC, RAM) | TBD (measure on the owner's main machine) |
-| Android version / API level | TBD (measure on the owner's main machine) |
-| Package / applicationId | TBD (measure on the owner's main machine) |
-| Launcher activity (component) | TBD (measure on the owner's main machine) |
-| Library track count (and album count) | TBD (measure on the owner's main machine) |
-| APK measured (path and version) | TBD (measure on the owner's main machine) |
-| Exact commands used | TBD (measure on the owner's main machine) |
+| Date | 2026-12-11 |
+| Phone (model, SoC, RAM) | Xiaomi 25053RT47C, Snapdragon SM8735, 12 GB (MemTotal 11.0 GiB) |
+| Android version / API level | Android 17 (API 37), HyperOS 4.0; the owner's reference phone for P1+ Android measurements |
+| Package / applicationId | `dev.okarin.azurose` |
+| Launcher activity (component) | `dev.okarin.azurose/.MainActivity` |
+| Library track count (and album count) | 982 tracks, 104 albums (the owner's phone library) |
+| APK measured (path and version) | the installed release `base.apk` (pulled with `adb pull`), versionName 1.0.1, versionCode 172 |
+| Exact commands used | `tools/perf/android-measure.sh --pkg dev.okarin.azurose --runs 5 --apk base.apk`; playing: `--runs 1 --playing` with the queue resumed from the mini-player Play button (state checked as PLAYING in `dumpsys media_session`) |
 
 ## (a) iced 1.0.0 release binary on Linux
 
@@ -84,19 +84,17 @@ Measure with the device awake and unlocked.
 
 | Metric | Value |
 |---|---|
-| Cold start, run 1 (TotalTime) | TBD (measure on the owner's main machine) |
-| Cold start, run 2 (TotalTime) | TBD (measure on the owner's main machine) |
-| Cold start, run 3 (TotalTime) | TBD (measure on the owner's main machine) |
-| Cold start, run 4 (TotalTime) | TBD (measure on the owner's main machine) |
-| Cold start, run 5 (TotalTime) | TBD (measure on the owner's main machine) |
-| Cold start, median | TBD (measure on the owner's main machine) |
-| Cold start, min | TBD (measure on the owner's main machine) |
-| Total PSS, idle (`dumpsys meminfo`) | TBD (measure on the owner's main machine) |
-| Total PSS, playing (`dumpsys meminfo`) | TBD (measure on the owner's main machine) |
-| APK size | TBD (measure on the owner's main machine) |
-| APK native libs, `arm64-v8a` | TBD (measure on the owner's main machine) |
-| APK native libs, `armeabi-v7a` | TBD (measure on the owner's main machine) |
-| APK native libs, `x86_64` | TBD (measure on the owner's main machine) |
+| Cold start, run 1 (TotalTime) | 185 ms |
+| Cold start, run 2 (TotalTime) | 175 ms |
+| Cold start, run 3 (TotalTime) | 185 ms |
+| Cold start, run 4 (TotalTime) | 180 ms |
+| Cold start, run 5 (TotalTime) | 154 ms |
+| Cold start, median | 180 ms |
+| Cold start, min | 154 ms |
+| Total PSS, idle (`dumpsys meminfo`) | 111.51 MiB (114183 kB) |
+| Total PSS, playing (`dumpsys meminfo`) | 113.67 MiB (116396 kB) |
+| APK size | 12.02 MiB (12607714 bytes) |
+| APK native libs, `arm64-v8a` | 6.71 MiB (7035232 bytes, 3 .so files) |
 
 Delete ABI rows that the APK does not contain, and add one row per ABI it
 does contain.

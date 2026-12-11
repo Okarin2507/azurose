@@ -81,8 +81,10 @@ Proof APK: 17.4 MB release (arm64 only), cold start 988 ms on the Xiaomi 2201117
    debuggable builds only. Options: measure the Compose 1.0.1 baseline and the Flutter app as debuggable builds,
    use an emulator or another phone, or switch the Android budget to RSS. **Update:** the owner's newer phone
    (Xiaomi 25053RT47C, Android 17, HyperOS 4) does report full `dumpsys meminfo` PSS for a release build, so
-   measuring both Android apps on that phone resolves this without changing the budget. **Owner to confirm** that
-   phone as the Android baseline device.
+   measuring both Android apps on that phone resolves this without changing the budget. **Decided (owner,
+   2026-12-11):** that phone is the Android reference device. Compose 1.0.1 baseline on it (`tools/perf/baselines.md`):
+   cold start median 180 ms, PSS idle 111.5 MiB, playing 113.7 MiB, APK 12.0 MiB. For scale only, the WP1.4 toy proof
+   (Flutter + Rust + media3, not a real UI) measures cold start median 210 ms, PSS idle 96.5 MiB, APK 16.6 MiB.
 4. **Memory headroom on Linux is the main G1 risk** (section 2).
 5. **Cargokit does not honour the pinned toolchain.** It runs `rustup run stable` and its config only accepts
    `stable`, `beta` or `nightly`. The spike patches `rust_builder/cargokit/build_tool/lib/src/builder.dart` to default
@@ -115,5 +117,5 @@ Then by hand:
 1. WP1.3: run the spike on a scratch copy (`D=$(mktemp -d); cp -r ~/.azurose/. "$D"/`), once normally and once
    with `AZUROSE_SPIKE_BORDERLESS=1`, and walk through section 3. Delete `$D` afterwards.
 2. ~~WP1.4 (a)–(c)~~ done on 2026-12-11 (section 4).
-3. Android baselines (Compose 1.0.1 vs a Flutter build), after the decision on risk 3:
-   `tools/perf/android-measure.sh --pkg <package> --runs 5 --apk <apk>`.
+3. ~~Android Compose 1.0.1 baseline~~ done on 2026-12-11 (risk 3). Proposal (owner to confirm): the Flutter Android comparison waits for a real
+   Flutter Android UI (P5).
