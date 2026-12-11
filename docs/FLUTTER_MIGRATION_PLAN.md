@@ -55,7 +55,7 @@
 
 | Phase | Name | Status | Started | Done |
 |---|---|---|---|---|
-| P0 | Monorepo consolidation | In progress (owner steps left) | 2026-12-11 | |
+| P0 | Monorepo consolidation | Done | 2026-12-11 | 2026-12-11 |
 | P1 | Flutter feasibility spike + gate G1 | Not started | | |
 | P2 | Core unification and contract lock | Not started | | |
 | P3 | Engine extraction and crate restructure | Not started | | |
@@ -1721,6 +1721,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-11 | Added §3.7 UX optimization track (owner chose a unified IA, desktop first, no external feedback; four pain points: settings, queue / now playing, navigation, search) and §3.8 code organization standards. New WP4.8–4.10, gate G2, WP5.12–5.15, a revised WP5.0–5.5 and P5 brief, WP3.2 layout, §0 rule 8, D-15–D-17, O-15–O-17, R-16–R-18, Appendix B UX rows; P4 and P5 estimates raised (2.0.0 now ~4.5–7.5 months). |
 | 2026-12-11 | Made the workflow tool-neutral (D-18) and moved the shared agent docs into git (D-19): new §0 rule 9, revised rules 1–6 (coordinator, cross-family review, handoff), §1 rows. Resolved O-02/03/04/05/07/11/12/13/15/16/17 into §5.3; added the queue split and session migration to WP3.2, the r128 comparison to WP2.7, the YTM slots to §3.7 and WP10.2, and Riverpod/go_router style pins to §3.8 Dart rule 8. |
 | 2026-12-11 | P0 on branch `p0/monorepo`: Android subtree at `legacy/android`, `exclude = ["legacy"]`, CI split (WP0.2 drafted by Muse Ember 1.1 via opencode, publish job removed in review), local freeze tags, README Platforms section, `rust-toolchain.toml` 1.99.1. Verified: root `cargo test --workspace --locked` (357 passed) and `cargo build --locked` in `legacy/android/rust`, both on 1.99.1. |
+| 2026-12-11 | P0 closed: merged to `main`, `legacy-*` tags pushed, `azurose-android` archived, signing and `FANART_KEY` secrets set. CI green on `main`: Legacy Android dispatch run 48734905642 (`rust-test`, `build-apk`) and desktop Rust push run 48734883617. |
 
 ---
 
