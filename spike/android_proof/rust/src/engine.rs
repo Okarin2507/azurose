@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// to the main looper.
 #[uniffi::export(with_foreign)]
 pub trait PlaybackBackend: Send + Sync {
-    fn load(&self, uri: String, title: String);
+    /// Replaces the current item; starts playback only when `play` is true.
+    fn load(&self, uri: String, title: String, play: bool);
     fn set_playing(&self, playing: bool);
 }
 
@@ -60,7 +61,23 @@ pub fn engine() -> &'static Engine {
     })
 }
 
+/// Logs to logcat (tag `azurose-proof`) on Android, stderr elsewhere. `eprintln!` alone never
+/// reaches logcat.
 pub(crate) fn log(msg: &str) {
+    #[cfg(target_os = "android")]
+    {
+        unsafe extern "C" {
+            fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+        }
+        const ANDROID_LOG_INFO: i32 = 4;
+        if let Ok(text) = std::ffi::CString::new(msg) {
+            // SAFETY: both pointers are valid NUL-terminated strings for the duration of the call.
+            unsafe {
+                __android_log_write(ANDROID_LOG_INFO, c"azurose-proof".as_ptr(), text.as_ptr());
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
     eprintln!("[azurose-proof] {msg}");
 }
 
@@ -149,7 +166,7 @@ impl Engine {
             match effect {
                 Effect::Load(i) => {
                     let (uri, title) = TRACKS[i as usize];
-                    b.load(uri.to_owned(), title.to_owned());
+                    b.load(uri.to_owned(), title.to_owned(), true);
                 }
                 Effect::SetPlaying(p) => b.set_playing(p),
                 Effect::None => {}
@@ -184,13 +201,14 @@ impl Engine {
             s.seq += 1;
             s.clone()
         };
-        // A play request that arrived before the service existed is replayed now.
+        // A new service has an empty ExoPlayer: whenever a track was started, load it again and
+        // apply the current play/pause state (a request that arrived before the service existed,
+        // or a service recreated while paused).
         if let Some(b) = b
             && snap.started
-            && snap.playing
         {
             let (uri, title) = TRACKS[snap.index as usize];
-            b.load(uri.to_owned(), title.to_owned());
+            b.load(uri.to_owned(), title.to_owned(), snap.playing);
         }
         self.notify(&snap);
     }

@@ -47,9 +47,11 @@ class PlaybackService : MediaSessionService(), PlaybackBackend {
                 if (state == Player.STATE_ENDED) mediaAction("ended")
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                // Only report real pauses (focus loss, noisy); buffering also flips isPlaying.
-                if (!isPlaying && !player.playWhenReady) reportPlaying(false)
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The intended play state in both directions (focus loss, becoming noisy, and
+                // our own play/pause). Rust ignores a report that matches its state, so a quick
+                // pause-then-play cannot leave it stuck on "paused".
+                reportPlaying(playWhenReady)
             }
         })
         // Every transport command the session receives is routed to Rust instead of ExoPlayer.
@@ -88,9 +90,9 @@ class PlaybackService : MediaSessionService(), PlaybackBackend {
 
     // ---- PlaybackBackend (called by Rust, any thread) ----
 
-    override fun load(uri: String, title: String) {
+    override fun load(uri: String, title: String, play: Boolean) {
         main.post {
-            Log.i(TAG, "Rust -> load $title")
+            Log.i(TAG, "Rust -> load $title (play=$play)")
             player.setMediaItem(
                 MediaItem.Builder()
                     .setUri(uri)
@@ -100,7 +102,7 @@ class PlaybackService : MediaSessionService(), PlaybackBackend {
                     .build(),
             )
             player.prepare()
-            player.play()
+            player.playWhenReady = play
         }
     }
 

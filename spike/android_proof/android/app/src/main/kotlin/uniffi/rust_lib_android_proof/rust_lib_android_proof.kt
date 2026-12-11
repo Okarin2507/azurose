@@ -651,7 +651,7 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
 internal interface UniffiCallbackInterfacePlaybackBackendMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`play`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfacePlaybackBackendMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`playing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -744,7 +744,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_rust_lib_android_proof_fn_init_callback_vtable_playbackbackend(`vtable`: UniffiVTableCallbackInterfacePlaybackBackend,
     ): Unit
-    external fun uniffi_rust_lib_android_proof_fn_method_playbackbackend_load(`ptr`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rust_lib_android_proof_fn_method_playbackbackend_load(`ptr`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`play`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_rust_lib_android_proof_fn_method_playbackbackend_set_playing(`ptr`: Long,`playing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -892,7 +892,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_rust_lib_android_proof_checksum_func_unregister_backend() and 0xFFFF) != 2562) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rust_lib_android_proof_checksum_method_playbackbackend_load() and 0xFFFF) != 6265) {
+    if ((lib.uniffi_rust_lib_android_proof_checksum_method_playbackbackend_load() and 0xFFFF) != 51163) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_rust_lib_android_proof_checksum_method_playbackbackend_set_playing() and 0xFFFF) != 15027) {
@@ -1291,7 +1291,10 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
  */
 public interface PlaybackBackend {
     
-    fun `load`(`uri`: kotlin.String, `title`: kotlin.String)
+    /**
+     * Replaces the current item; starts playback only when `play` is true.
+     */
+    fun `load`(`uri`: kotlin.String, `title`: kotlin.String, `play`: kotlin.Boolean)
     
     fun `setPlaying`(`playing`: kotlin.Boolean)
     
@@ -1403,7 +1406,10 @@ open class PlaybackBackendImpl: Disposable, AutoCloseable, PlaybackBackend
         }
     }
 
-    override fun `load`(`uri`: kotlin.String, `title`: kotlin.String)
+    
+    /**
+     * Replaces the current item; starts playback only when `play` is true.
+     */override fun `load`(`uri`: kotlin.String, `title`: kotlin.String, `play`: kotlin.Boolean)
         = 
     callWithHandle {
     uniffiRustCall() { _status ->
@@ -1411,7 +1417,8 @@ open class PlaybackBackendImpl: Disposable, AutoCloseable, PlaybackBackend
         it,
         
         FfiConverterString.lower(`uri`),
-        FfiConverterString.lower(`title`),_status)
+        FfiConverterString.lower(`title`),
+        FfiConverterBoolean.lower(`play`),_status)
 }
     }
     
@@ -1449,12 +1456,13 @@ open class PlaybackBackendImpl: Disposable, AutoCloseable, PlaybackBackend
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfacePlaybackBackend {
     internal object `load`: UniffiCallbackInterfacePlaybackBackendMethod0 {
-        override fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`play`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypePlaybackBackend.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`load`(
                     FfiConverterString.lift(`uri`),
                     FfiConverterString.lift(`title`),
+                    FfiConverterBoolean.lift(`play`),
                 )
             }
             val writeReturn = { _: Unit -> Unit }

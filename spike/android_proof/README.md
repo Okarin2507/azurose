@@ -25,7 +25,7 @@ adb logcat | grep -E 'AzuroseProof|azurose-proof'
 
 | Test | How | Result (2026-12-11, Xiaomi 2201117TG, Android 16) |
 |---|---|---|
-| (d) one engine instance | logcat: `Dart attached: engine instance 0x…` vs `engine instance (Kotlin view) = 0x…` | **Pass**: both `0x79001653d8`, same pid |
+| (d) one engine instance | logcat: `Dart attached: engine instance 0x…` vs `engine instance (Kotlin view) = 0x…` | **Pass** (two builds; same instance and pid each time) |
 | (a) Activity killed while playing → playback continues | play, swipe the app away / `adb shell am kill` while backgrounded | Not run yet (phone was locked) |
 | (b) headset/Bluetooth next → Kotlin → Rust → ExoPlayer | `adb shell cmd media_session dispatch next` or a real headset while playing | Not run yet |
 | (c) reopen → Flutter re-attaches with the right state | reopen the app; seq and track must match | Not run yet |
