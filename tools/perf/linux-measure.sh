@@ -1,0 +1,511 @@
+#!/usr/bin/env bash
+# linux-measure.sh - sample a Linux process once per second and summarize it.
+#
+# Method (the same one documented in README.md, "Performance and Resource
+# Usage", and in docs/FLUTTER_MIGRATION_PLAN.md Appendix D):
+#   - PSS, RSS and Anonymous memory (kB) from /proc/<pid>/smaps_rollup
+#   - CPU % of one core from deltas of utime+stime in /proc/<pid>/stat
+#     (jiffies converted with `getconf CLK_TCK`; 100 % = one loaded core)
+#   - Thread count from the Threads: line in /proc/<pid>/status
+# Only the sampled pid itself is measured. Child processes are NOT summed;
+# a warning is printed once if the pid has children.
+#
+# Cold-start log format (AZUROSE_PERF_LOG):
+#   If the environment variable AZUROSE_PERF_LOG points to a file, the app is
+#   expected to append one line per event, e.g.:
+#
+#       first_frame <epoch_ns>
+#
+#   <epoch_ns> is a decimal integer: nanoseconds since the Unix epoch
+#   (CLOCK_REALTIME, the same value `date +%s%N` prints), taken when the
+#   first useful frame (album grid) is drawn. The line must be flushed to
+#   the file at that moment. With --cmd, this script records the exec
+#   timestamp (`date +%s%N`) just before launching, waits up to 30 s for a
+#   NEW first_frame line (lines already in the file before launch are
+#   ignored), and reports first_frame minus exec in milliseconds.
+#   (The app side that writes this log is written later, in WP1.5.)
+#
+# Safety:
+#   With --cmd this script refuses to launch unless AZUROSE_APPDIR is set
+#   to a scratch directory, and refuses if it points at ~/.azurose. It must
+#   never touch the real ~/.azurose. With --pid it only reads /proc/<pid>.
+#   The launched app's stdout and stderr are redirected to a log file next
+#   to the CSV (<csv>.app.log, e.g. idle.csv.app.log) instead of inheriting
+#   this script's streams, so a pipeline using this script (e.g.
+#   `linux-measure.sh --cmd ... | tail`) is not held open by the app. By
+#   default the launched process is terminated when sampling finishes
+#   (SIGTERM, up to 5 s, then SIGKILL) and that is printed; --keep-running
+#   leaves it running (the old behaviour). Ctrl-C (SIGINT/SIGTERM/SIGHUP)
+#   terminates it regardless.
+#
+# Usage:
+#   linux-measure.sh --cmd '/path/to/app [args]' [--label NAME]
+#                    [--duration SECS] [--out FILE.csv] [--drop-caches]
+#                    [--keep-running]
+#   linux-measure.sh --pid PID [--label NAME] [--duration SECS]
+#                    [--out FILE.csv]
+#
+set -euo pipefail
+
+PROG=${0##*/}
+HOME_DIR=${HOME:-}
+LABEL=sample
+DURATION=60
+PID=""
+CMD_STRING=""
+OUT_FILE=""
+DROP_CACHES=0
+KEEP_RUNNING=0
+APP_LOG_FILE=""
+LAUNCHED_OUTCOME=""
+LAUNCHED_PID=""
+START_KIND="warm start (caches not dropped)"
+COLD_START_MS=""
+APPDIR=${AZUROSE_APPDIR:-}
+PERF_LOG_FILE=${AZUROSE_PERF_LOG:-}
+
+usage() {
+  cat <<'EOF'
+Usage: linux-measure.sh (--pid PID | --cmd 'command ...')
+                           [--label NAME] [--duration SECS (default 60)]
+                           [--out FILE.csv] [--drop-caches] [--keep-running]
+                           [--help]
+
+Samples PSS/RSS/Anonymous memory, CPU % of one core, and thread count
+once per second from /proc/<pid>/ (see header of this script for the
+method and the AZUROSE_PERF_LOG cold-start format).
+
+  --pid PID          Sample an already-running process.
+  --cmd 'command ..' Launch the command (via bash -c), record the exec
+                     timestamp, and sample that pid. Requires a scratch
+                     AZUROSE_APPDIR in the environment. The app's
+                     stdout/stderr go to <csv>.app.log next to the CSV,
+                     and the app is terminated when sampling finishes
+                     (SIGTERM, up to 5 s, then SIGKILL), unless
+                     --keep-running is given.
+  --label NAME       Human-readable sample name (default: sample).
+  --duration SECS    Sampling duration in seconds (default: 60).
+  --out FILE.csv     Per-sample CSV output. Default:
+                     ./linux-measure-<label>-<pid>-<timestamp>.csv
+  --drop-caches      With --cmd, try `sync; echo 3 | sudo -n tee
+                     /proc/sys/vm/drop_caches` before launching; on
+                     failure continue and mark the result "warm start".
+  --keep-running     With --cmd, leave the launched app running when
+                     sampling finishes (the old behaviour; stop it with
+                     `kill <pid>`). By default it is terminated instead.
+  --help             Show this help.
+
+CSV columns: t_s,pss_kb,rss_kb,anon_kb,cpu_pct,threads
+The first sample has cpu_pct 0.00 (no previous sample to diff against)
+and is excluded from the CPU median/p95 in the summary.
+EOF
+}
+
+die() {
+  printf '%s: error: %s\n' "$PROG" "$*" >&2
+  exit 2
+}
+
+warn() {
+  printf '%s: warning: %s\n' "$PROG" "$*" >&2
+}
+
+on_signal() {
+  if [[ -n $LAUNCHED_PID ]] && kill -0 "$LAUNCHED_PID" 2>/dev/null; then
+    kill "$LAUNCHED_PID" 2>/dev/null || true
+  fi
+  exit 130
+}
+trap on_signal INT TERM HUP
+
+is_alive() {
+  local pid=$1
+  local state
+  [[ -d /proc/$pid ]] || return 1
+  state=$(awk '{ line = $0; sub(/^.*\) /, "", line); split(line, f, /[[:space:]]+/); print f[1] }' "/proc/$pid/stat" 2>/dev/null) || return 1
+  [[ -n $state && $state != Z ]]
+}
+
+# Terminate the process launched with --cmd (SIGTERM, wait up to 5 s,
+# then SIGKILL), reap it, and set LAUNCHED_OUTCOME to "terminated",
+# "exited" (it had already gone) or "kill-failed". Prints what it did.
+terminate_launched() {
+  local pid=$LAUNCHED_PID
+  local waited_tenths=0
+  local kill_tenths=0
+  if ! is_alive "$pid"; then
+    wait "$pid" 2>/dev/null || true
+    LAUNCHED_OUTCOME="exited"
+    printf '%s: launched process %s had already exited\n' "$PROG" "$pid" >&2
+    return 0
+  fi
+  printf '%s: terminating launched process %s (SIGTERM, up to 5 s, then SIGKILL)\n' "$PROG" "$pid" >&2
+  kill "$pid" 2>/dev/null || true
+  while is_alive "$pid" && (( waited_tenths < 50 )); do
+    sleep 0.1
+    waited_tenths=$((waited_tenths + 1))
+  done
+  if is_alive "$pid"; then
+    printf '%s: launched process %s did not exit within 5 s of SIGTERM; sending SIGKILL\n' "$PROG" "$pid" >&2
+    kill -9 "$pid" 2>/dev/null || true
+    while is_alive "$pid" && (( kill_tenths < 10 )); do
+      sleep 0.1
+      kill_tenths=$((kill_tenths + 1))
+    done
+  fi
+  if is_alive "$pid"; then
+    LAUNCHED_OUTCOME="kill-failed"
+    warn "launched process $pid is still running after SIGKILL; stop it with: kill -9 $pid"
+    return 0
+  fi
+  wait "$pid" 2>/dev/null || true
+  LAUNCHED_OUTCOME="terminated"
+  printf '%s: terminated launched process %s\n' "$PROG" "$pid" >&2
+}
+
+# column_stat COLUMN SKIP_FIRST PERCENTILE
+# Median (50) or p95 of a CSV column; SKIP_FIRST=1 drops the first data row
+# (used for cpu_pct, whose first sample is a placeholder 0.00). Prints 0
+# when there are no values.
+column_stat() {
+  local col=$1
+  local skip=$2
+  local pct=$3
+  awk -F, -v c="$col" -v skip="$skip" 'NR > 1 + skip { print $c }' "$OUT_FILE" |
+    sort -n |
+    awk -v pct="$pct" '
+      { a[NR] = $1 }
+      END {
+        if (NR == 0) { print 0; exit }
+        if (pct == 50) {
+          if (NR % 2 == 1) print a[(NR + 1) / 2]
+          else print (a[NR / 2] + a[NR / 2 + 1]) / 2
+        } else {
+          idx = int((NR * pct + 99) / 100)
+          if (idx < 1) idx = 1
+          if (idx > NR) idx = NR
+          print a[idx]
+        }
+      }'
+}
+
+column_max() {
+  local col=$1
+  awk -F, -v c="$col" 'NR > 1 { print $c }' "$OUT_FILE" |
+    sort -n |
+    awk '{ v = $1 } END { print (NR > 0 ? v : 0) }'
+}
+
+mb_of() {
+  local kb=$1
+  awk -v kb="$kb" 'BEGIN { printf "%.2f", kb / 1024 }'
+}
+
+pct_of() {
+  local v=$1
+  awk -v v="$v" 'BEGIN { printf "%.2f", v }'
+}
+
+while (( $# > 0 )); do
+  case $1 in
+    --pid)
+      (( $# >= 2 )) || die "--pid requires a value"
+      PID=$2
+      shift 2
+      ;;
+    --cmd)
+      (( $# >= 2 )) || die "--cmd requires a value"
+      CMD_STRING=$2
+      shift 2
+      ;;
+    --label)
+      (( $# >= 2 )) || die "--label requires a value"
+      LABEL=$2
+      shift 2
+      ;;
+    --duration)
+      (( $# >= 2 )) || die "--duration requires a value"
+      DURATION=$2
+      shift 2
+      ;;
+    --out)
+      (( $# >= 2 )) || die "--out requires a value"
+      OUT_FILE=$2
+      shift 2
+      ;;
+    --drop-caches)
+      DROP_CACHES=1
+      shift
+      ;;
+    --keep-running)
+      KEEP_RUNNING=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die "unknown argument: $1 (try --help)"
+      ;;
+  esac
+done
+
+if [[ -n $PID && -n $CMD_STRING ]]; then
+  die "use only one of --pid and --cmd"
+fi
+if [[ -z $PID && -z $CMD_STRING ]]; then
+  die "either --pid PID or --cmd 'command ...' is required (try --help)"
+fi
+if [[ -n $PID && ! $PID =~ ^[0-9]+$ ]]; then
+  die "--pid must be a positive integer, got: $PID"
+fi
+if [[ -n $PID && $PID -eq 0 ]]; then
+  die "--pid must be a positive integer, got: $PID"
+fi
+if ! [[ $DURATION =~ ^[0-9]+$ ]] || [[ $((10#$DURATION)) -eq 0 ]]; then
+  die "--duration must be a positive integer number of seconds, got: $DURATION"
+fi
+DURATION=$((10#$DURATION))
+
+if (( KEEP_RUNNING == 1 )) && [[ -n $PID ]]; then
+  warn "--keep-running ignored in --pid mode (nothing was launched by this script)"
+  KEEP_RUNNING=0
+fi
+
+# Never launch an app against the real ~/.azurose: --cmd requires a
+# scratch AZUROSE_APPDIR (see FLUTTER_MIGRATION_PLAN.md Appendix D).
+if [[ -n $CMD_STRING ]]; then
+  if [[ -z $APPDIR ]]; then
+    die "refusing to launch without AZUROSE_APPDIR: set a scratch directory first, e.g. AZUROSE_APPDIR=/tmp/azurose-perf-scratch $PROG --cmd '...'"
+  fi
+  case $APPDIR in
+    "~/.azurose"|"~/.azurose/"|"$HOME_DIR/.azurose"|"$HOME_DIR/.azurose/")
+      die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
+      ;;
+  esac
+fi
+
+for tool in awk sort date getconf; do
+  command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
+done
+CLK_TCK=$(getconf CLK_TCK 2>/dev/null || printf '100')
+if ! [[ $CLK_TCK =~ ^[0-9]+$ ]] || [[ $CLK_TCK -eq 0 ]]; then
+  CLK_TCK=100
+fi
+
+if [[ -z $OUT_FILE ]]; then
+  LABEL_SAFE=${LABEL//[^A-Za-z0-9._-]/_}
+  STAMP=$(date +%Y%m%d-%H%M%S)
+  OUT_FILE="linux-measure-${LABEL_SAFE}-$$-${STAMP}.csv"
+fi
+if ! : > "$OUT_FILE" 2>/dev/null; then
+  die "cannot write CSV file: $OUT_FILE"
+fi
+printf 't_s,pss_kb,rss_kb,anon_kb,cpu_pct,threads\n' > "$OUT_FILE"
+# The launched app's stdout/stderr go here instead of inheriting this
+# script's streams, so the app can never hold a pipeline (e.g. `| tail`)
+# open after this script exits. Only used in --cmd mode.
+if [[ -n $CMD_STRING ]]; then
+  APP_LOG_FILE="${OUT_FILE}.app.log"
+fi
+
+EXEC_NS=""
+PERF_LOG_OFFSET=0
+if [[ -n $CMD_STRING ]]; then
+  if (( DROP_CACHES == 1 )); then
+    if sync && echo 3 | sudo -n tee /proc/sys/vm/drop_caches >/dev/null 2>&1; then
+      START_KIND="cold start (page caches dropped)"
+      printf '%s: dropped page caches (cold start)\n' "$PROG" >&2
+    else
+      START_KIND="warm start (could not drop caches)"
+      warn "could not drop caches (sync / sudo -n tee failed); continuing as warm start"
+    fi
+  fi
+  if [[ -n $PERF_LOG_FILE && -f $PERF_LOG_FILE ]]; then
+    PERF_LOG_OFFSET=$(wc -c < "$PERF_LOG_FILE" 2>/dev/null || printf '0')
+    PERF_LOG_OFFSET=${PERF_LOG_OFFSET//[[:space:]]/}
+    [[ $PERF_LOG_OFFSET =~ ^[0-9]+$ ]] || PERF_LOG_OFFSET=0
+  fi
+  if ! : > "$APP_LOG_FILE" 2>/dev/null; then
+    die "cannot write app log file: $APP_LOG_FILE"
+  fi
+  EXEC_NS=$(date +%s%N)
+  bash -c "$CMD_STRING" > "$APP_LOG_FILE" 2>&1 &
+  LAUNCHED_PID=$!
+  PID=$LAUNCHED_PID
+  printf '%s: launched pid %s: %s\n' "$PROG" "$PID" "$CMD_STRING" >&2
+  printf '%s: app stdout/stderr -> %s\n' "$PROG" "$APP_LOG_FILE" >&2
+elif (( DROP_CACHES == 1 )); then
+  warn "--drop-caches ignored in --pid mode (the process is already running)"
+  START_KIND="n/a (--pid mode)"
+fi
+
+if ! is_alive "$PID"; then
+  die "process $PID is not running (or is a zombie)"
+fi
+COMM=$(cat "/proc/$PID/comm" 2>/dev/null || printf '?')
+
+# Cold start: wait up to 30 s for a new first_frame line (see header).
+if [[ -n $CMD_STRING && -n $PERF_LOG_FILE ]]; then
+  printf '%s: waiting up to 30 s for first_frame in %s\n' "$PROG" "$PERF_LOG_FILE" >&2
+  DEADLINE=$(( $(date +%s) + 30 ))
+  FIRST_FRAME_NS=""
+  while (( $(date +%s) < DEADLINE )); do
+    if [[ -f $PERF_LOG_FILE ]]; then
+      PERF_SIZE=$(wc -c < "$PERF_LOG_FILE" 2>/dev/null || printf '0')
+      PERF_SIZE=${PERF_SIZE//[[:space:]]/}
+      [[ $PERF_SIZE =~ ^[0-9]+$ ]] || PERF_SIZE=0
+      if [[ $PERF_SIZE -lt $PERF_LOG_OFFSET ]]; then
+        PERF_LOG_OFFSET=0
+      fi
+      if [[ $PERF_SIZE -gt $PERF_LOG_OFFSET ]]; then
+        FIRST_FRAME_NS=$(tail -c "+$((PERF_LOG_OFFSET + 1))" "$PERF_LOG_FILE" 2>/dev/null | awk '$1 == "first_frame" && $2 ~ /^[0-9]+$/ { print $2; exit }' || true)
+        if [[ -n $FIRST_FRAME_NS ]]; then
+          break
+        fi
+      fi
+    fi
+    if ! is_alive "$PID"; then
+      warn "process exited before a first_frame line appeared"
+      break
+    fi
+    sleep 0.2
+  done
+  if [[ -n $FIRST_FRAME_NS ]]; then
+    if [[ $FIRST_FRAME_NS -ge $EXEC_NS ]]; then
+      COLD_START_MS=$(( (FIRST_FRAME_NS - EXEC_NS) / 1000000 ))
+      printf '%s: cold start (exec -> first_frame): %s ms\n' "$PROG" "$COLD_START_MS" >&2
+    else
+      warn "first_frame timestamp $FIRST_FRAME_NS is before exec timestamp $EXEC_NS; ignoring it"
+    fi
+  else
+    warn "no new 'first_frame <epoch_ns>' line in $PERF_LOG_FILE within 30 s; cold start not measured"
+  fi
+elif [[ -n $PERF_LOG_FILE ]]; then
+  warn "AZUROSE_PERF_LOG is set but --pid mode has no exec timestamp; cold start not measured"
+fi
+
+START_NS=$(date +%s%N)
+PREV_NS=$START_NS
+PREV_JIFFIES=""
+SAMPLES=0
+WARNED_CHILDREN=0
+INCOMPLETE=0
+printf '%s: sampling pid %s (%s) for %s s, 1 sample/s -> %s\n' "$PROG" "$PID" "$COMM" "$DURATION" "$OUT_FILE" >&2
+
+while true; do
+  NOW_NS=$(date +%s%N)
+  ELAPSED_MS=$(( (NOW_NS - START_NS) / 1000000 ))
+  if (( ELAPSED_MS >= DURATION * 1000 )) && (( SAMPLES > 0 )); then
+    break
+  fi
+  if ! is_alive "$PID"; then
+    warn "process $PID exited after ${ELAPSED_MS} ms; stopping sampling"
+    INCOMPLETE=1
+    break
+  fi
+
+  SMAPS_LINE=$(awk '/^Pss:/ { pss = $2 } /^Rss:/ { rss = $2 } /^Anonymous:/ { anon = $2 } END { printf "%d %d %d", pss + 0, rss + 0, anon + 0 }' "/proc/$PID/smaps_rollup" 2>/dev/null || printf '0 0 0')
+  read -r PSS_KB RSS_KB ANON_KB <<< "$SMAPS_LINE"
+  JIFFIES=$(awk '{ line = $0; sub(/^.*\) /, "", line); split(line, f, /[[:space:]]+/); print f[12] + f[13] }' "/proc/$PID/stat" 2>/dev/null || printf '0')
+  THREADS=$(awk '/^Threads:/ { print $2 }' "/proc/$PID/status" 2>/dev/null || printf '0')
+  PSS_KB=${PSS_KB:-0}
+  RSS_KB=${RSS_KB:-0}
+  ANON_KB=${ANON_KB:-0}
+  JIFFIES=${JIFFIES:-0}
+  THREADS=${THREADS:-0}
+
+  if [[ -z $PREV_JIFFIES ]]; then
+    CPU_PCT="0.00"
+  else
+    WALL_NS=$((NOW_NS - PREV_NS))
+    JIFFY_DELTA=$((JIFFIES - PREV_JIFFIES))
+    CPU_PCT=$(awk -v d="$JIFFY_DELTA" -v t="$CLK_TCK" -v w="$WALL_NS" 'BEGIN { if (w <= 0) print "0.00"; else printf "%.2f", (d / t) / (w / 1000000000) * 100 }')
+  fi
+  PREV_NS=$NOW_NS
+  PREV_JIFFIES=$JIFFIES
+
+  T_S=$(awk -v ms="$ELAPSED_MS" 'BEGIN { printf "%d.%03d", int(ms / 1000), ms % 1000 }')
+  printf '%s,%s,%s,%s,%s,%s\n' "$T_S" "$PSS_KB" "$RSS_KB" "$ANON_KB" "$CPU_PCT" "$THREADS" >> "$OUT_FILE"
+
+  CHILDREN=$(cat "/proc/${PID}/task/"*/children 2>/dev/null || true)
+  if [[ -n $CHILDREN && $WARNED_CHILDREN -eq 0 ]]; then
+    WARNED_CHILDREN=1
+    CHILDREN_FLAT=$(printf '%s' "$CHILDREN" | tr '\n' ' ')
+    CHILDREN_FLAT=${CHILDREN_FLAT% }
+    warn "pid $PID has child process(es): $CHILDREN_FLAT; figures above are for pid $PID alone (children are not summed)"
+  fi
+
+  SAMPLES=$((SAMPLES + 1))
+  sleep 1
+done
+
+# End of sampling: terminate the launched process by default (see header);
+# --keep-running leaves it up. Done before the summary and the no-samples
+# die below so a launched app is never orphaned on those paths either.
+if [[ -n $LAUNCHED_PID ]]; then
+  if (( KEEP_RUNNING == 1 )); then
+    if is_alive "$LAUNCHED_PID"; then
+      LAUNCHED_OUTCOME="left-running"
+    else
+      wait "$LAUNCHED_PID" 2>/dev/null || true
+      LAUNCHED_OUTCOME="exited"
+    fi
+  else
+    terminate_launched
+  fi
+fi
+
+if (( SAMPLES == 0 )); then
+  die "no samples collected from pid $PID"
+fi
+
+PSS_MED=$(column_stat 2 0 50)
+RSS_MED=$(column_stat 3 0 50)
+ANON_MED=$(column_stat 4 0 50)
+CPU_MED=$(column_stat 5 1 50)
+CPU_P95=$(column_stat 5 1 95)
+THREADS_MAX=$(column_max 6)
+
+printf '\n== %s summary ==\n' "$PROG"
+printf 'Label: %s\n' "$LABEL"
+printf 'Pid: %s (%s)\n' "$PID" "$COMM"
+printf 'Start kind: %s\n' "$START_KIND"
+if [[ -n $COLD_START_MS ]]; then
+  printf 'Cold start (exec -> first_frame): %s ms\n' "$COLD_START_MS"
+fi
+printf 'Samples: %s (1 s interval, %s s requested)\n' "$SAMPLES" "$DURATION"
+printf 'PSS median: %s MB (%s kB)\n' "$(mb_of "$PSS_MED")" "$PSS_MED"
+printf 'RSS median: %s MB (%s kB)\n' "$(mb_of "$RSS_MED")" "$RSS_MED"
+printf 'Anonymous median: %s MB (%s kB)\n' "$(mb_of "$ANON_MED")" "$ANON_MED"
+printf 'CPU (%% of one core): median %s %%, p95 %s %%\n' "$(pct_of "$CPU_MED")" "$(pct_of "$CPU_P95")"
+printf 'Threads: max %s\n' "$THREADS_MAX"
+printf 'CSV: %s\n' "$OUT_FILE"
+if [[ -n $LAUNCHED_PID ]]; then
+  case $LAUNCHED_OUTCOME in
+    terminated)
+      printf 'Note: launched process %s terminated at end of sampling (SIGTERM, then SIGKILL if still running after 5 s). App stdout/stderr: %s\n' "$LAUNCHED_PID" "$APP_LOG_FILE"
+      ;;
+    kill-failed)
+      printf 'Note: launched process %s could not be terminated (still running after SIGKILL); stop it with: kill -9 %s. App stdout/stderr: %s\n' "$LAUNCHED_PID" "$LAUNCHED_PID" "$APP_LOG_FILE"
+      ;;
+    left-running)
+      printf 'Note: launched process %s left running (--keep-running); stop it with: kill %s. App stdout/stderr: %s\n' "$LAUNCHED_PID" "$LAUNCHED_PID" "$APP_LOG_FILE"
+      ;;
+    exited)
+      printf 'Note: launched process %s has exited. App stdout/stderr: %s\n' "$LAUNCHED_PID" "$APP_LOG_FILE"
+      ;;
+    *)
+      if is_alive "$LAUNCHED_PID"; then
+        printf 'Note: launched process %s left running; stop it with: kill %s. App stdout/stderr: %s\n' "$LAUNCHED_PID" "$LAUNCHED_PID" "$APP_LOG_FILE"
+      else
+        printf 'Note: launched process %s has exited. App stdout/stderr: %s\n' "$LAUNCHED_PID" "$APP_LOG_FILE"
+      fi
+      ;;
+  esac
+fi
+
+if (( INCOMPLETE == 1 )); then
+  exit 1
+fi
