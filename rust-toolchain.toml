@@ -1,0 +1,8 @@
+# One pinned toolchain for every build in this monorepo (desktop, legacy Android, CI).
+# MSRV stays `rust-version = "1.89"` in Cargo.toml; this file only pins what builds use.
+# Android builds also need NDK 27.3.13750724 (pinned in the Gradle `ndkVersion` and the CI `NDK_VERSION`);
+# Android targets are added on demand: `rustup target add aarch64-linux-android x86_64-linux-android`.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
