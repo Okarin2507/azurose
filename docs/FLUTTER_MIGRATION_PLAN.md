@@ -55,7 +55,7 @@
 
 | Phase | Name | Status | Started | Done |
 |---|---|---|---|---|
-| P0 | Monorepo consolidation | Not started | | |
+| P0 | Monorepo consolidation | In progress (owner steps left) | 2026-12-11 | |
 | P1 | Flutter feasibility spike + gate G1 | Not started | | |
 | P2 | Core unification and contract lock | Not started | | |
 | P3 | Engine extraction and crate restructure | Not started | | |
@@ -742,23 +742,23 @@ app/lib/
 
 **Goal:** both codebases live in `Okarin2507/azurose`, both keep building, and the Android repo is archived.
 
-- [ ] **WP0.1 Import Android with history.**
+- [x] **WP0.1 Import Android with history.** Imported from the owner's local repo (branch `release/1.0.0`, after committing its unreleased work as `21a4add`), not from GitHub `main`, which holds only a squashed 1.0.0 commit.
   - `git subtree add --prefix=legacy/android https://github.com/Okarin2507/azurose-android main`.
   - Add `exclude = ["legacy"]` to the root `[workspace]`.
   - Verify that `legacy/android/rust` still builds as its own workspace.
-- [ ] **WP0.2 CI split.**
+- [x] **WP0.2 CI split.** The legacy release workflow builds signed artifacts only (explicit `version_code` input, no tags or releases, because `v*` tags belong to the desktop app). Secrets copy is still an owner step.
   - Desktop `rust.yml`: path filters exclude `legacy/**` and `app/**`.
   - Move the Android workflows to `.github/workflows/legacy-android*.yml`, with paths fixed to `legacy/android/**` and
     triggers reduced to `workflow_dispatch` only (frozen).
   - Copy the secrets (`ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`, `FANART_KEY`) to the `azurose` repo settings.
     **The owner does this by hand.**
-- [ ] **WP0.3 Freeze tags.**
+- [x] **WP0.3 Freeze tags.** Tags exist locally (`legacy-desktop-1.0.0` → `3adb05e`, `legacy-android-1.0.1` → `21a4add`); pushing them is an owner step.
   - Tag the current heads `legacy-desktop-1.0.0` and `legacy-android-1.0.1`.
   - Record the existing Android `versionCode` values used in releases, because section 10.2 needs the maximum.
-- [ ] **WP0.4 Docs.**
+- [~] **WP0.4 Docs.** README done; the archive notice and archiving `azurose-android` are owner steps.
   - Root README: a short "Platforms" section pointing to `legacy/android` for now.
   - Archive notice in `azurose-android`'s README. **The owner archives the repo on GitHub.**
-- [ ] **WP0.5 Toolchain pin.** Add `rust-toolchain.toml`: pin one toolchain for builds (the Android CI uses 1.99.1;
+- [x] **WP0.5 Toolchain pin.** Add `rust-toolchain.toml`: pin one toolchain for builds (the Android CI uses 1.99.1;
   keep `rust-version = "1.89"` as MSRV in Cargo), plus the NDK version `27.3.13750724` for Android builds.
 
 **Exit:** `cargo test --workspace` is green at the root, `legacy/android` builds through `workflow_dispatch`, and
@@ -1609,6 +1609,10 @@ cargo clippy --workspace --no-default-features --all-targets -- -D warnings
   For example, 2.0.0 gives 20,000,000 + offset.
 - Before P7, confirm that `base*10` is greater than every published legacy `versionCode` (WP0.3). Android refuses
   downgrades.
+- **Recorded in WP0.3 (2026-12-11):** the only published Android release is `v1.0.0` (GitHub release "Azurose 1.0.0",
+  2026-12-09), so its base `versionCode` is 1. Split APKs give universal 10, x86_64 11 and arm64-v8a 12; the AAB is 1.
+  The **maximum published legacy `versionCode` is 12**, far below 2.0.0's 20,000,000. These values are derived from
+  the legacy release workflow and `build.gradle.kts`, not read back from the APKs.
 
 ### 10.3 Data-Safety Rules
 
@@ -1714,6 +1718,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-11 | Added §3.6 UI direction. The owner briefly chose pure M3, then settled on **M3 Expressive through official Flutter support only** (`material_ui` 1.13.0 inventory recorded). Updated D-13/D-14, WP1.2, WP4.4, WP5.0/5.1/5.3, the P5 brief, WP7.4–7.5, O-11–O-14, R-03/R-07/R-14/R-15, V-14/V-15, the P5 estimate and Appendix B. |
 | 2026-12-11 | Added §3.7 UX optimization track (owner chose a unified IA, desktop first, no external feedback; four pain points: settings, queue / now playing, navigation, search) and §3.8 code organization standards. New WP4.8–4.10, gate G2, WP5.12–5.15, a revised WP5.0–5.5 and P5 brief, WP3.2 layout, §0 rule 8, D-15–D-17, O-15–O-17, R-16–R-18, Appendix B UX rows; P4 and P5 estimates raised (2.0.0 now ~4.5–7.5 months). |
 | 2026-12-11 | Made the workflow tool-neutral (D-18) and moved the shared agent docs into git (D-19): new §0 rule 9, revised rules 1–6 (coordinator, cross-family review, handoff), §1 rows. Resolved O-02/03/04/05/07/11/12/13/15/16/17 into §5.3; added the queue split and session migration to WP3.2, the r128 comparison to WP2.7, the YTM slots to §3.7 and WP10.2, and Riverpod/go_router style pins to §3.8 Dart rule 8. |
+| 2026-12-11 | P0 on branch `p0/monorepo`: Android subtree at `legacy/android`, `exclude = ["legacy"]`, CI split (WP0.2 drafted by Muse Ember 1.1 via opencode, publish job removed in review), local freeze tags, README Platforms section, `rust-toolchain.toml` 1.99.1. Verified: root `cargo test --workspace --locked` (357 passed) and `cargo build --locked` in `legacy/android/rust`, both on 1.99.1. |
 
 ---
 
