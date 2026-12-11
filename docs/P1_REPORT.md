@@ -26,7 +26,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 
 | Metric | Threshold | Result | Status |
 |---|---|---|---|
-| Linux idle PSS, album grid after startup | ≤ ~120 MB | **TBD** on the main machine. Indicative only (HwLaptop, Xvfb + Mesa llvmpipe software GL, same 1,000-album synthetic library, both apps): iced 1.0.0 (`WGPU_BACKEND=gl`) 195 MB, Flutter spike 320 MB, **ratio ≈ 1.64×** | **At risk** |
+| Linux idle PSS, album grid after startup | ≤ ~120 MB (and ≤ 1.3× iced) | **Main machine** (Intel Iris Xe + RTX 4050, Wayland, real library 105 albums / 983 tracks, 60 s medians): iced 1.0.0 **70.6 MB** (Vulkan on Intel). Flutter spike **250.1 MB** default (≈ 3.5×); GTK's EGL loads both the NVIDIA and the Mesa GL stacks (~73 MB of driver mappings). Forcing Mesa only (`__EGL_VENDOR_LIBRARY_FILENAMES=…/50_mesa.json`): **176.5 MB** (≈ 2.5×); plus `MALLOC_ARENA_MAX=2`: 172.7 MB. Flutter playing (default EGL): 217.3 MB. Remaining Flutter cost at 176 MB: malloc heap + anon ≈ 63 MB, Mesa GL + LLVM ≈ 37 MB, Flutter engine 12.8 MB, Dart heap 7.4 MB | **Fail** |
 | Cold start to first useful frame | ≤ iced + 0.5 s | **TBD**. Both apps now log `first_frame` at the same point (first build/view with a non-empty library, before raster); iced through `spike/tools/iced-first-frame.patch` on `legacy-desktop-1.0.0` | TBD |
 | Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load | TBD |
 | EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop) | TBD |
@@ -34,7 +34,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | Android background playback without Flutter | WP1.4 (a)–(d) | **Pass**: (a)–(d) on a Xiaomi 25053RT47C (Android 17, HyperOS 4), see section 4. HyperOS swipe-away force-stops the app (risk 8) | Pass |
 | One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
 
-Memory note: the indicative 1.64× ratio is a warning, not a verdict. Software GL inflates both apps (LLVM JIT,
+Memory note (superseded by the main-machine row above, which is worse than the HwLaptop estimate): the indicative 1.64× ratio was a warning, not a verdict. Software GL inflates both apps (LLVM JIT,
 large GL buffers) and may inflate Impeller more than wgpu. If the main-machine run also misses the threshold, the
 §4/P1 optimization levers apply (renderer choice, image cache cap, `cacheWidth`, Dart heap flags, malloc arenas).
 
