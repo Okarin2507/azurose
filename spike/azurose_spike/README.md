@@ -20,7 +20,9 @@ flutter build linux --release --tree-shake-icons --split-debug-info=build/symbol
 AZUROSE_APPDIR=/tmp/azurose-spike build/linux/x64/release/bundle/azurose_spike
 ```
 
-A real library works too: point `AZUROSE_APPDIR` at a **copy** of `~/.azurose` (never the original).
+A real library works too: point `AZUROSE_APPDIR` at a **copy** of `~/.azurose`. The spike refuses to start
+without `AZUROSE_APPDIR` or with a path that overlaps `~/.azurose`. For the full gate run use
+`spike/tools/p1-measure.sh` (see `docs/P1_REPORT.md` §6).
 
 Measurement switches (all need `AZUROSE_PERF_LOG=<file>`; see `lib/perf.dart`):
 
@@ -32,17 +34,12 @@ Measurement switches (all need `AZUROSE_PERF_LOG=<file>`; see `lib/perf.dart`):
 | `AZUROSE_SPIKE_PLAY=1` | Starts album 0, for the "playing" memory sample |
 | `AZUROSE_SPIKE_FAIL=1` | Returns a Rust error and a Rust panic; both must arrive in Dart as exceptions |
 | `AZUROSE_SPIKE_EXIT=1` | Exits when the scripted checks are done |
+| `AZUROSE_SPIKE_BORDERLESS=1` | No GTK decorations; the app draws the title bar and resize edges (WP1.3) |
 
-## Findings so far (for `docs/P1_REPORT.md`)
+The flask button in the app bar opens the WP1.3 probe panel (IME field, portal chooser, drop target, MPRIS/tray
+status).
 
-1. **libmpv needs `LC_NUMERIC=C`.** GTK sets the locale from the environment; with a non-C `LC_NUMERIC` the
-   process segfaults when mpv starts. `force_c_numeric_locale()` in `rust/src/api/player.rs` fixes it. The iced app
-   never hit this because a pure Rust binary keeps the C locale.
-2. **Unwinder clash.** `libflutter_linux_gtk.so` exports LLVM libunwind's `_Unwind_*` symbols and is a DT_NEEDED
-   before `libgcc_s`, so a Rust panic **or any `anyhow` error that captures a backtrace** unwinds through the wrong
-   unwinder and segfaults. A LuaJIT error inside libmpv crashes the same way. Fix: make `libgcc_s` the first
-   DT_NEEDED of the runner (`linux/runner/CMakeLists.txt`); `AZUROSE_SPIKE_FAIL=1` verifies it (errors arrive as
-   `AnyhowException` and `PanicException`). Mpv's built-in Lua scripts must stay disabled.
-3. **Dart → Rust hop:** sync `ping` p50 ≈ 1 µs, p95 ≈ 4 µs.
-4. **Seek** (command → `time-pos` advancing past the target, libmpv, real PipeWire output): p50 ≈ 50 ms, quantized by
-   mpv's ~50 ms `time-pos` update cadence, so the true restart is ≤ 50 ms. Same engine as iced, so no regression.
+## Findings
+
+See `docs/P1_REPORT.md` §5. In short: the runner sets `LC_NUMERIC=C` after GTK startup (libmpv needs it), and
+`libgcc_s` must be the runner's first DT_NEEDED or every Rust panic and backtrace segfaults the app.

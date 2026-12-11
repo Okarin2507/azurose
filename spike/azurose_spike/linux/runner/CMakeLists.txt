@@ -23,7 +23,7 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # Azurose spike: libflutter_linux_gtk.so exports LLVM libunwind's `_Unwind_*` symbols. If it comes
 # before libgcc_s in the global lookup scope, a Rust panic or an anyhow backtrace in the bridge
 # library unwinds through the wrong unwinder and segfaults. Make libgcc_s the first DT_NEEDED.
-target_link_options(${BINARY_NAME} PRIVATE "LINKER:--no-as-needed" "-lgcc_s" "LINKER:--as-needed")
+target_link_options(${BINARY_NAME} PRIVATE "LINKER:--push-state,--no-as-needed,-lgcc_s,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 

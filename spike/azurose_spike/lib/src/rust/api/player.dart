@@ -9,10 +9,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'player.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_peq`, `emit`, `force_c_numeric_locale`, `info`, `spike`, `start_track`, `step`
+// These functions are ignored because they are not marked as `pub`: `apply_peq`, `check_app_dir`, `check_c_numeric_locale`, `emit_window`, `emit`, `info`, `spike_runtime`, `spike`, `start_track`, `step`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Queue`, `Spike`
 
-/// Loads `library.json` from `AZUROSE_APPDIR` (or `~/.azurose`) and starts libmpv.
+/// Loads `library.json` from the scratch `AZUROSE_APPDIR` and starts libmpv.
 Future<SpikeInfo> initSpike() => RustLib.instance.api.crateApiPlayerInitSpike();
 
 Stream<PlayerEvent> playerEvents() =>
@@ -46,9 +46,13 @@ Future<void> setVolume({required double volume01}) =>
 Future<void> setPeq({required bool enabled}) =>
     RustLib.instance.api.crateApiPlayerSetPeq(enabled: enabled);
 
-/// Round trip with no work, to measure the Dart → Rust → Dart hop.
+/// Round trip with no work, to measure the Dart → Rust → Dart hop (sync call, UI thread).
 BigInt ping({required BigInt x}) =>
     RustLib.instance.api.crateApiPlayerPing(x: x);
+
+/// The same through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel.
+Future<BigInt> pingAsync({required BigInt x}) =>
+    RustLib.instance.api.crateApiPlayerPingAsync(x: x);
 
 /// WP1.5 seek latency: a private libmpv instance plays `path`, then `count` absolute seeks are
 /// timed from the command until `time-pos` advances past the target (playback restarted).
@@ -128,6 +132,10 @@ sealed class PlayerEvent with _$PlayerEvent {
   const factory PlayerEvent.ended() = PlayerEvent_Ended;
   const factory PlayerEvent.error({required String message}) =
       PlayerEvent_Error;
+
+  /// Tray or MPRIS asked for a window action: "show", "toggle" or "quit".
+  const factory PlayerEvent.window({required String action}) =
+      PlayerEvent_Window;
 }
 
 class SpikeInfo {

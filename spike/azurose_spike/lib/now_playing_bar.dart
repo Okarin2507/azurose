@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/player.dart';
+import 'window_chrome.dart';
 
 /// Projection of the Rust player state. Position ticks arrive every 250 ms and are
 /// interpolated per frame by a ticker that only runs while playing (§7.3 rule 4).
@@ -63,6 +64,10 @@ class PlayerModel {
         _ticker?.stop();
       case PlayerEvent_Error(:final message):
         stderr.writeln('player error: $message');
+      case PlayerEvent_Window(:final action):
+        // Tray / MPRIS window requests (WP1.3).
+        if (action == 'quit') exit(0);
+        WindowChrome.call(action);
     }
   }
 

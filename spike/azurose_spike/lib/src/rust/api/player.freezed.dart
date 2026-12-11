@@ -56,7 +56,7 @@ extension PlayerEventPatterns on PlayerEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PlayerEvent_Position value)?  position,TResult Function( PlayerEvent_Duration value)?  duration,TResult Function( PlayerEvent_Paused value)?  paused,TResult Function( PlayerEvent_Track value)?  track,TResult Function( PlayerEvent_Ended value)?  ended,TResult Function( PlayerEvent_Error value)?  error,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PlayerEvent_Position value)?  position,TResult Function( PlayerEvent_Duration value)?  duration,TResult Function( PlayerEvent_Paused value)?  paused,TResult Function( PlayerEvent_Track value)?  track,TResult Function( PlayerEvent_Ended value)?  ended,TResult Function( PlayerEvent_Error value)?  error,TResult Function( PlayerEvent_Window value)?  window,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PlayerEvent_Position() when position != null:
@@ -65,7 +65,8 @@ return duration(_that);case PlayerEvent_Paused() when paused != null:
 return paused(_that);case PlayerEvent_Track() when track != null:
 return track(_that);case PlayerEvent_Ended() when ended != null:
 return ended(_that);case PlayerEvent_Error() when error != null:
-return error(_that);case _:
+return error(_that);case PlayerEvent_Window() when window != null:
+return window(_that);case _:
   return orElse();
 
 }
@@ -83,7 +84,7 @@ return error(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PlayerEvent_Position value)  position,required TResult Function( PlayerEvent_Duration value)  duration,required TResult Function( PlayerEvent_Paused value)  paused,required TResult Function( PlayerEvent_Track value)  track,required TResult Function( PlayerEvent_Ended value)  ended,required TResult Function( PlayerEvent_Error value)  error,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PlayerEvent_Position value)  position,required TResult Function( PlayerEvent_Duration value)  duration,required TResult Function( PlayerEvent_Paused value)  paused,required TResult Function( PlayerEvent_Track value)  track,required TResult Function( PlayerEvent_Ended value)  ended,required TResult Function( PlayerEvent_Error value)  error,required TResult Function( PlayerEvent_Window value)  window,}){
 final _that = this;
 switch (_that) {
 case PlayerEvent_Position():
@@ -92,7 +93,8 @@ return duration(_that);case PlayerEvent_Paused():
 return paused(_that);case PlayerEvent_Track():
 return track(_that);case PlayerEvent_Ended():
 return ended(_that);case PlayerEvent_Error():
-return error(_that);}
+return error(_that);case PlayerEvent_Window():
+return window(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -106,7 +108,7 @@ return error(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PlayerEvent_Position value)?  position,TResult? Function( PlayerEvent_Duration value)?  duration,TResult? Function( PlayerEvent_Paused value)?  paused,TResult? Function( PlayerEvent_Track value)?  track,TResult? Function( PlayerEvent_Ended value)?  ended,TResult? Function( PlayerEvent_Error value)?  error,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PlayerEvent_Position value)?  position,TResult? Function( PlayerEvent_Duration value)?  duration,TResult? Function( PlayerEvent_Paused value)?  paused,TResult? Function( PlayerEvent_Track value)?  track,TResult? Function( PlayerEvent_Ended value)?  ended,TResult? Function( PlayerEvent_Error value)?  error,TResult? Function( PlayerEvent_Window value)?  window,}){
 final _that = this;
 switch (_that) {
 case PlayerEvent_Position() when position != null:
@@ -115,7 +117,8 @@ return duration(_that);case PlayerEvent_Paused() when paused != null:
 return paused(_that);case PlayerEvent_Track() when track != null:
 return track(_that);case PlayerEvent_Ended() when ended != null:
 return ended(_that);case PlayerEvent_Error() when error != null:
-return error(_that);case _:
+return error(_that);case PlayerEvent_Window() when window != null:
+return window(_that);case _:
   return null;
 
 }
@@ -132,7 +135,7 @@ return error(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( double secs)?  position,TResult Function( double secs)?  duration,TResult Function( bool paused)?  paused,TResult Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)?  track,TResult Function()?  ended,TResult Function( String message)?  error,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( double secs)?  position,TResult Function( double secs)?  duration,TResult Function( bool paused)?  paused,TResult Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)?  track,TResult Function()?  ended,TResult Function( String message)?  error,TResult Function( String action)?  window,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PlayerEvent_Position() when position != null:
 return position(_that.secs);case PlayerEvent_Duration() when duration != null:
@@ -140,7 +143,8 @@ return duration(_that.secs);case PlayerEvent_Paused() when paused != null:
 return paused(_that.paused);case PlayerEvent_Track() when track != null:
 return track(_that.albumIndex,_that.trackIndex,_that.title,_that.artist,_that.album,_that.thumbPath,_that.format);case PlayerEvent_Ended() when ended != null:
 return ended();case PlayerEvent_Error() when error != null:
-return error(_that.message);case _:
+return error(_that.message);case PlayerEvent_Window() when window != null:
+return window(_that.action);case _:
   return orElse();
 
 }
@@ -158,7 +162,7 @@ return error(_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( double secs)  position,required TResult Function( double secs)  duration,required TResult Function( bool paused)  paused,required TResult Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)  track,required TResult Function()  ended,required TResult Function( String message)  error,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( double secs)  position,required TResult Function( double secs)  duration,required TResult Function( bool paused)  paused,required TResult Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)  track,required TResult Function()  ended,required TResult Function( String message)  error,required TResult Function( String action)  window,}) {final _that = this;
 switch (_that) {
 case PlayerEvent_Position():
 return position(_that.secs);case PlayerEvent_Duration():
@@ -166,7 +170,8 @@ return duration(_that.secs);case PlayerEvent_Paused():
 return paused(_that.paused);case PlayerEvent_Track():
 return track(_that.albumIndex,_that.trackIndex,_that.title,_that.artist,_that.album,_that.thumbPath,_that.format);case PlayerEvent_Ended():
 return ended();case PlayerEvent_Error():
-return error(_that.message);}
+return error(_that.message);case PlayerEvent_Window():
+return window(_that.action);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -180,7 +185,7 @@ return error(_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( double secs)?  position,TResult? Function( double secs)?  duration,TResult? Function( bool paused)?  paused,TResult? Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)?  track,TResult? Function()?  ended,TResult? Function( String message)?  error,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( double secs)?  position,TResult? Function( double secs)?  duration,TResult? Function( bool paused)?  paused,TResult? Function( int albumIndex,  int trackIndex,  String title,  String artist,  String album,  String? thumbPath,  String format)?  track,TResult? Function()?  ended,TResult? Function( String message)?  error,TResult? Function( String action)?  window,}) {final _that = this;
 switch (_that) {
 case PlayerEvent_Position() when position != null:
 return position(_that.secs);case PlayerEvent_Duration() when duration != null:
@@ -188,7 +193,8 @@ return duration(_that.secs);case PlayerEvent_Paused() when paused != null:
 return paused(_that.paused);case PlayerEvent_Track() when track != null:
 return track(_that.albumIndex,_that.trackIndex,_that.title,_that.artist,_that.album,_that.thumbPath,_that.format);case PlayerEvent_Ended() when ended != null:
 return ended();case PlayerEvent_Error() when error != null:
-return error(_that.message);case _:
+return error(_that.message);case PlayerEvent_Window() when window != null:
+return window(_that.action);case _:
   return null;
 
 }
@@ -573,6 +579,74 @@ class _$PlayerEvent_ErrorCopyWithImpl<$Res>
 @pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
   return _then(PlayerEvent_Error(
 message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PlayerEvent_Window extends PlayerEvent {
+  const PlayerEvent_Window({required this.action}): super._();
+  
+
+ final  String action;
+
+/// Create a copy of PlayerEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PlayerEvent_WindowCopyWith<PlayerEvent_Window> get copyWith => _$PlayerEvent_WindowCopyWithImpl<PlayerEvent_Window>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PlayerEvent_Window&&(identical(other.action, action) || other.action == action));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,action);
+}
+
+@override
+String toString() {
+    return 'PlayerEvent.window(action: $action)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PlayerEvent_WindowCopyWith<$Res> implements $PlayerEventCopyWith<$Res> {
+  factory $PlayerEvent_WindowCopyWith(PlayerEvent_Window value, $Res Function(PlayerEvent_Window) _then) = _$PlayerEvent_WindowCopyWithImpl;
+@useResult
+$Res call({
+ String action
+});
+
+
+
+
+}
+/// @nodoc
+class _$PlayerEvent_WindowCopyWithImpl<$Res>
+    implements $PlayerEvent_WindowCopyWith<$Res> {
+  _$PlayerEvent_WindowCopyWithImpl(this._self, this._then);
+
+  final PlayerEvent_Window _self;
+  final $Res Function(PlayerEvent_Window) _then;
+
+/// Create a copy of PlayerEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? action = null,}) {
+  return _then(PlayerEvent_Window(
+action: null == action ? _self.action : action // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

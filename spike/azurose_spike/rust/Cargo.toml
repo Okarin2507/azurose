@@ -15,6 +15,8 @@ flutter_rust_bridge = "=2.13.0"
 azurose-core = { path = "../../../crates/azurose-core" }
 # The PipeWire bridge (direct-output volume) is not part of the spike.
 azurose-audio = { path = "../../../crates/azurose-audio", default-features = false }
+# MPRIS, tray and XDG portal (WP1.3 probes); YouTube Music is not part of the spike.
+azurose-linux = { path = "../../../crates/azurose-linux", default-features = false, features = ["tray", "portal"] }
 tokio = { version = "1.50", features = ["rt-multi-thread", "sync", "time", "macros"] }
 anyhow = "1"
 libc = "0.2"

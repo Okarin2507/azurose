@@ -51,6 +51,8 @@ pub enum PlayerEvent {
     },
     Ended,
     Error { message: String },
+    /// Tray or MPRIS asked for a window action: "show", "toggle" or "quit".
+    Window { action: String },
 }
 
 struct Queue {
@@ -69,11 +71,16 @@ struct Spike {
 
 static SPIKE: OnceLock<Spike> = OnceLock::new();
 
+pub(crate) fn spike_runtime() -> Option<&'static tokio::runtime::Runtime> {
+    SPIKE.get().map(|s| &s.rt)
+}
+
 fn spike() -> anyhow::Result<&'static Spike> {
     SPIKE.get().ok_or_else(|| anyhow!("init_spike was not called"))
 }
 
 fn emit(ev: PlayerEvent) {
+    crate::api::desktop::observe(&ev);
     if let Some(s) = SPIKE.get()
         && let Ok(guard) = s.sink.lock()
         && let Some(sink) = guard.as_ref()
@@ -83,13 +90,25 @@ fn emit(ev: PlayerEvent) {
 }
 
 /// GTK (Flutter's Linux embedder) calls `setlocale(LC_ALL, "")`; libmpv refuses to start (and the
-/// process crashes) unless LC_NUMERIC is "C". The iced app never had this problem because a pure
-/// Rust binary keeps the C locale. P4 finding: the real bridge must do this before mpv_create.
-fn force_c_numeric_locale() {
-    // SAFETY: called before any mpv thread exists; the string is a valid NUL-terminated literal.
-    unsafe {
-        libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+/// process crashes) unless LC_NUMERIC is "C". The iced app never hit this because a pure Rust
+/// binary keeps the C locale. The runner sets it right after GTK startup, before any engine or
+/// mpv thread exists (`linux/runner/my_application.cc`); here we only check, since calling
+/// setlocale while other threads run is a data race. P4 must keep both.
+fn check_c_numeric_locale() -> anyhow::Result<()> {
+    // SAFETY: a NULL locale argument only queries; the returned C string is copied immediately.
+    let current = unsafe {
+        let p = libc::setlocale(libc::LC_NUMERIC, std::ptr::null());
+        if p.is_null() {
+            return Err(anyhow!("setlocale query failed"));
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    };
+    if current != "C" && current != "POSIX" {
+        return Err(anyhow!(
+            "LC_NUMERIC is {current:?}; libmpv needs \"C\" (the runner must set it after GTK init)"
+        ));
     }
+    Ok(())
 }
 
 #[frb(init)]
@@ -97,16 +116,39 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-/// Loads `library.json` from `AZUROSE_APPDIR` (or `~/.azurose`) and starts libmpv.
+/// House rule 5: the spike only ever opens a scratch copy. `LibraryStore::load` can write (it
+/// restores `library.json` from its backup), so refuse a missing `AZUROSE_APPDIR` and any path
+/// that is, contains or lies inside the real `~/.azurose`.
+fn check_app_dir() -> anyhow::Result<()> {
+    let dir = std::env::var_os("AZUROSE_APPDIR")
+        .filter(|d| !d.is_empty())
+        .ok_or_else(|| anyhow!("set AZUROSE_APPDIR to a scratch copy; the spike never opens ~/.azurose"))?;
+    let dir = std::fs::canonicalize(&dir)
+        .with_context(|| format!("AZUROSE_APPDIR {} does not exist", dir.to_string_lossy()))?;
+    if let Some(home) = std::env::var_os("HOME") {
+        let real = std::path::Path::new(&home).join(".azurose");
+        let real = std::fs::canonicalize(&real).unwrap_or(real);
+        if dir.starts_with(&real) || real.starts_with(&dir) {
+            return Err(anyhow!(
+                "AZUROSE_APPDIR {} overlaps ~/.azurose; use a scratch copy",
+                dir.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Loads `library.json` from the scratch `AZUROSE_APPDIR` and starts libmpv.
 pub fn init_spike() -> anyhow::Result<SpikeInfo> {
     if let Some(s) = SPIKE.get() {
         return Ok(info(s, 0.0));
     }
+    check_app_dir()?;
     let started = Instant::now();
     let albums = LibraryStore::load().context("loading library.json")?;
     let load_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    force_c_numeric_locale();
+    check_c_numeric_locale()?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .thread_name("spike-rt")
@@ -163,6 +205,12 @@ fn info(s: &Spike, load_ms: f64) -> SpikeInfo {
         app_dir: azurose_core::CoverPaths::app_dir().display().to_string(),
         load_ms,
     }
+}
+
+pub(crate) fn emit_window(action: &str) {
+    emit(PlayerEvent::Window {
+        action: action.to_owned(),
+    });
 }
 
 pub fn player_events(sink: StreamSink<PlayerEvent>) -> anyhow::Result<()> {
@@ -329,9 +377,14 @@ fn apply_peq(engine: &mut MpvEngine, enabled: bool, sample_rate: i32) {
     engine.set_peq_filters(enabled, false, -4.0, &bands, Some(sample_rate));
 }
 
-/// Round trip with no work, to measure the Dart → Rust → Dart hop.
+/// Round trip with no work, to measure the Dart → Rust → Dart hop (sync call, UI thread).
 #[frb(sync)]
 pub fn ping(x: u64) -> u64 {
+    x
+}
+
+/// The same through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel.
+pub fn ping_async(x: u64) -> u64 {
     x
 }
 
@@ -339,7 +392,8 @@ pub fn ping(x: u64) -> u64 {
 /// timed from the command until `time-pos` advances past the target (playback restarted).
 /// `ao` is the mpv audio output, e.g. "pipewire,pulse,alsa", or "null" on a machine without audio.
 pub fn bench_seek(path: String, count: u32, ao: String) -> anyhow::Result<Vec<f64>> {
-    force_c_numeric_locale();
+    // No setlocale here: init_spike already did it before any mpv thread existed, and changing
+    // the locale while other threads run is a data race. A bare `cargo test` keeps the C locale.
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -396,8 +450,9 @@ pub fn bench_seek(path: String, count: u32, ao: String) -> anyhow::Result<Vec<f6
             // toggles too fast to be observed reliably. Playback has restarted once `time-pos`
             // moves on from the target; that is restart + at most one audio-frame update.
             let mut at_target = false;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
-                match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+                match tokio::time::timeout_at(deadline, rx.recv()).await {
                     Ok(Some(MpvEventMsg::PropertyChange { name, data })) if name == "time-pos" => {
                         let Some(p) = data.as_f64() else { continue };
                         if (p - target).abs() < 0.002 {

@@ -8,7 +8,12 @@ import 'src/rust/api/player.dart';
 // WP1.5 instrumentation. Everything is off unless `AZUROSE_PERF_LOG` is set.
 //
 // Log lines (one per line, appended to `$AZUROSE_PERF_LOG`):
-//   first_frame <epoch_ns>                    read by tools/perf/linux-measure.sh
+//   first_frame <epoch_ns>                    read by tools/perf/linux-measure.sh. Marked in the
+//                                             first post-frame callback: after build/layout,
+//                                             before raster and before covers decode. The iced
+//                                             patch (spike/tools/iced-first-frame.patch) marks the
+//                                             first view() with a non-empty library, the same point.
+//   ping_async n=<n> p50_us=<us> ...          the same hop through the frb worker pool
 //   frames n=<n> p50=<ms> p95=<ms> p99=<ms> max=<ms> over16=<n>   build+raster per frame
 //   ping n=<n> p50_us=<us> p95_us=<us>        Dart → Rust → Dart sync hop
 //   seek n=<n> p50=<ms> p95=<ms> max=<ms>     command → playback restarted (bench_seek)
@@ -55,6 +60,7 @@ class Perf {
   Future<void> runScriptedChecks(ScrollController scroll) async {
     if (_log == null) return;
     _pingBench();
+    await _pingAsyncBench();
     if (_env['AZUROSE_SPIKE_PLAY'] == '1') {
       await playAlbum(albumIndex: 0, trackIndex: 0);
     }
@@ -102,6 +108,22 @@ class Perf {
     _write('ping n=${us.length} p50_us=${_pct(us, 50)} p95_us=${_pct(us, 95)}');
   }
 
+  // seek / set_volume / set_peq are async frb calls through the worker pool, not sync calls.
+  Future<void> _pingAsyncBench() async {
+    final us = <double>[];
+    final sw = Stopwatch()..start();
+    for (var i = 0; i < 500; i++) {
+      final t0 = sw.elapsedMicroseconds;
+      await pingAsync(x: BigInt.from(i));
+      us.add((sw.elapsedMicroseconds - t0).toDouble());
+    }
+    us.sort();
+    _write(
+      'ping_async n=${us.length} p50_us=${_pct(us, 50)} '
+      'p95_us=${_pct(us, 95)} max_us=${us.last}',
+    );
+  }
+
   Future<void> _scrollBench(ScrollController scroll) async {
     _frames.clear();
     _recording = true;
@@ -118,7 +140,9 @@ class Perf {
       duration: Duration(milliseconds: ms),
       curve: Curves.linear,
     );
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    // Frame timings are delivered in batches (about once a second in release builds); wait for
+    // the batch that holds the last scroll frames before closing the window.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
     _recording = false;
     final over = _frames.where((f) => f > 16).length;
     _write(

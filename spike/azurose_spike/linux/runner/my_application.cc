@@ -2,7 +2,91 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <clocale>
+#include <cstdlib>
+#include <cstring>
+
 #include "flutter/generated_plugin_registrant.h"
+
+// ---- Azurose spike (WP1.3): borderless window + "azurose/window" method channel ----
+// AZUROSE_SPIKE_BORDERLESS=1 removes the decorations; Dart then drives move/resize/min/max/close
+// through the channel. GTK needs the pointer press that started a drag (button, root position,
+// time; on Wayland the serial behind it), so the last press is kept from a global event handler.
+
+static GtkWindow* g_window = nullptr;
+static GdkEvent* g_last_press = nullptr;
+
+static void spike_event_handler(GdkEvent* event, gpointer) {
+  if (event->type == GDK_BUTTON_PRESS) {
+    g_clear_pointer(&g_last_press, gdk_event_free);
+    g_last_press = gdk_event_copy(event);
+  }
+  gtk_main_do_event(event);
+}
+
+static GdkWindowEdge edge_from_name(const gchar* name) {
+  static const struct {
+    const char* name;
+    GdkWindowEdge edge;
+  } kEdges[] = {
+      {"n", GDK_WINDOW_EDGE_NORTH},      {"s", GDK_WINDOW_EDGE_SOUTH},
+      {"e", GDK_WINDOW_EDGE_EAST},       {"w", GDK_WINDOW_EDGE_WEST},
+      {"ne", GDK_WINDOW_EDGE_NORTH_EAST}, {"nw", GDK_WINDOW_EDGE_NORTH_WEST},
+      {"se", GDK_WINDOW_EDGE_SOUTH_EAST}, {"sw", GDK_WINDOW_EDGE_SOUTH_WEST},
+  };
+  for (const auto& e : kEdges) {
+    if (name != nullptr && strcmp(name, e.name) == 0) return e.edge;
+  }
+  return GDK_WINDOW_EDGE_SOUTH_EAST;
+}
+
+static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                             gpointer) {
+  const gchar* method = fl_method_call_get_name(call);
+  FlValue* args = fl_method_call_get_args(call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  GdkEventButton* press =
+      g_last_press != nullptr ? &g_last_press->button : nullptr;
+
+  if (strcmp(method, "isBorderless") == 0) {
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(
+        fl_value_new_bool(!gtk_window_get_decorated(g_window))));
+  } else if (strcmp(method, "startMove") == 0 && press != nullptr) {
+    gtk_window_begin_move_drag(g_window, press->button, press->x_root,
+                               press->y_root, press->time);
+  } else if (strcmp(method, "startResize") == 0 && press != nullptr) {
+    const gchar* edge = (args != nullptr && fl_value_get_type(args) ==
+                                                FL_VALUE_TYPE_STRING)
+                            ? fl_value_get_string(args)
+                            : "se";
+    gtk_window_begin_resize_drag(g_window, edge_from_name(edge), press->button,
+                                 press->x_root, press->y_root, press->time);
+  } else if (strcmp(method, "minimize") == 0) {
+    gtk_window_iconify(g_window);
+  } else if (strcmp(method, "toggleMaximize") == 0) {
+    if (gtk_window_is_maximized(g_window)) {
+      gtk_window_unmaximize(g_window);
+    } else {
+      gtk_window_maximize(g_window);
+    }
+  } else if (strcmp(method, "close") == 0) {
+    gtk_window_close(g_window);
+  } else if (strcmp(method, "show") == 0) {
+    gtk_widget_show(GTK_WIDGET(g_window));
+    gtk_window_present(g_window);
+  } else if (strcmp(method, "toggle") == 0) {
+    if (gtk_widget_get_visible(GTK_WIDGET(g_window))) {
+      gtk_widget_hide(GTK_WIDGET(g_window));
+    } else {
+      gtk_widget_show(GTK_WIDGET(g_window));
+      gtk_window_present(g_window);
+    }
+  }
+  if (response == nullptr) {
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  }
+  fl_method_call_respond(call, response, nullptr);
+}
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -34,6 +118,12 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "azurose_spike");
+  g_window = window;
+  const char* borderless = getenv("AZUROSE_SPIKE_BORDERLESS");
+  if (borderless != nullptr && strcmp(borderless, "1") == 0) {
+    gtk_window_set_decorated(window, FALSE);
+  }
+  gdk_event_handler_set(spike_event_handler, nullptr, nullptr);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -55,6 +145,14 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  FlEngine* engine = fl_view_get_engine(view);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  FlMethodChannel* channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(engine), "azurose/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(channel, window_method_cb, nullptr,
+                                            nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -87,6 +185,9 @@ static void my_application_startup(GApplication* application) {
   // Perform any actions required at application startup.
 
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  // GTK just set the locale from the environment; libmpv requires LC_NUMERIC=C. Doing it here,
+  // before the Flutter engine or any mpv thread exists, avoids a setlocale data race.
+  setlocale(LC_NUMERIC, "C");
 }
 
 // Implements GApplication::shutdown.
