@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.MonoStyle
-
 /**
  * Single-line Material 3 outlined text field. When [secure] is true, renders
  * [OutlinedSecureTextField] with an integrated visibility toggle trailing icon.

@@ -60,6 +60,7 @@ fn one(v: &Value) -> Option<Listen> {
         artist,
         album: String::new(),
         dur: 0,
+        vid: None,
         id: None,
         src: ListenSource::YouTubeMusic,
     })

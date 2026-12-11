@@ -24,10 +24,10 @@ object Dimens {
     val Stroke = 1.dp
     val Rule = 2.dp
 
-    val IconSm = 18.dp
-    val IconMd = 24.dp
-    val IconLg = 28.dp
-    val IconXl = 34.dp
+    val IconSm = 16.dp
+    val IconMd = 20.dp
+    val IconLg = 24.dp
+    val IconXl = 28.dp
 
     val ThumbSm = 48.dp
     val ThumbMd = 56.dp

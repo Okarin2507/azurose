@@ -10,7 +10,9 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
 use super::CoverError;
-use super::encode::{ImageLimits, MAX_COVER_FILE_BYTES, MAX_FULL_COVER_EDGE, encode_capped_full_with_ext};
+use super::encode::{
+    ImageLimits, MAX_COVER_FILE_BYTES, MAX_FULL_COVER_EDGE, encode_capped_full_with_ext,
+};
 use super::hash::sha256_hex_prefix;
 use crate::library::try_delete;
 use crate::paths::CoverPaths;
@@ -51,8 +53,10 @@ fn prepare_cover_cow(data: &[u8]) -> Result<(Cow<'_, [u8]>, String, &'static str
 
     let (final_bytes, ext): (Cow<'_, [u8]>, &'static str) = if w.max(h) <= MAX_FULL_COVER_EDGE
         && orient == Orientation::NoTransforms
-        && matches!(fmt, Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP))
-    {
+        && matches!(
+            fmt,
+            Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
+        ) {
         let ext = match fmt {
             Some(ImageFormat::Png) => "png",
             Some(ImageFormat::WebP) => "webp",
@@ -246,7 +250,9 @@ impl PlaylistCovers {
         let bytes = s.as_bytes();
         // Compare bytes: slicing the str at `len - 9` can fall inside a multi-byte character. When the
         // suffix matches (it is ASCII), the cut is on a character boundary.
-        if bytes.len() >= SUFFIX.len() && bytes[bytes.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX) {
+        if bytes.len() >= SUFFIX.len()
+            && bytes[bytes.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
+        {
             let sibling = PathBuf::from(format!("{}_thumb.jpg", &s[..s.len() - SUFFIX.len()]));
             if sibling.exists() {
                 return sibling;

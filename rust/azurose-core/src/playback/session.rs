@@ -49,26 +49,43 @@ impl PlaybackQueue {
     }
 
     /// The playback state alone (current track, position, shuffle, repeat), without the queue.
+    ///
+    /// YouTube Music items are RAM-only: the index counts library tracks only, and a streamed
+    /// current track is saved as "no current track" at position 0.
     pub fn session_state(&self, position_s: f64) -> SessionState {
-        SessionState {
-            current_id: self.current().map(|t| t.id.clone()),
-            index: self.index.map(|i| i as i32).unwrap_or(-1),
-            position: position_s.max(0.0),
-            shuffle: self.shuffle,
-            repeat_mode: self.repeat.as_i32(),
+        let cur = self.index.filter(|&i| i < self.tracks.len());
+        match cur
+            .map(|i| (i, &self.tracks[i]))
+            .filter(|(_, t)| !t.is_ytm())
+        {
+            Some((i, track)) => SessionState {
+                current_id: Some(track.id.clone()),
+                index: self.tracks[..i].iter().filter(|t| !t.is_ytm()).count() as i32,
+                position: position_s.max(0.0),
+                shuffle: self.shuffle,
+                repeat_mode: self.repeat.as_i32(),
+            },
+            None => SessionState {
+                current_id: None,
+                index: -1,
+                position: 0.0,
+                shuffle: self.shuffle,
+                repeat_mode: self.repeat.as_i32(),
+            },
         }
     }
 
     /// `(state, play order ids, ids of the queue from before shuffle)`; the last is empty when
-    /// there is none.
+    /// there is none. Only library track ids are saved.
     pub fn to_session(&self, position_s: f64) -> (SessionState, Vec<String>, Vec<String>) {
         let state = self.session_state(position_s);
-        let active_ids = self.tracks.iter().map(|t| t.id.clone()).collect();
+        let local_id = |t: &Track| (!t.is_ytm()).then(|| t.id.clone());
+        let active_ids = self.tracks.iter().filter_map(local_id).collect();
         let original_ids = self
             .unshuffled
             .iter()
             .flatten()
-            .map(|t| t.id.clone())
+            .filter_map(local_id)
             .collect();
         (state, active_ids, original_ids)
     }

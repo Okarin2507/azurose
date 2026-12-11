@@ -46,7 +46,11 @@ pub fn extract_cover_palette(path: &Path) -> Option<CoverPalette> {
     ))
 }
 
-pub(crate) fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: u32) -> CoverPalette {
+pub(crate) fn extract_cover_palette_from_rgb(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+) -> CoverPalette {
     const BINS: usize = 24;
     if width == 0 || height == 0 || pixels.len() < 3 {
         return CoverPalette::DEFAULT;
@@ -69,7 +73,10 @@ pub(crate) fn extract_cover_palette_from_rgb(pixels: &[u8], width: u32, height: 
         while x < width {
             // u64 / checked: `width * height * 3` overflows a 32-bit `usize` for big dimensions.
             let idx = (u64::from(y) * u64::from(width) + u64::from(x)) * 3;
-            let Some(idx) = usize::try_from(idx).ok().filter(|i| i.saturating_add(2) < pixels.len()) else {
+            let Some(idx) = usize::try_from(idx)
+                .ok()
+                .filter(|i| i.saturating_add(2) < pixels.len())
+            else {
                 break;
             };
             let r = pixels[idx] as f64;

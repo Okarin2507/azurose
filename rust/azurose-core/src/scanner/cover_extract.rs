@@ -94,8 +94,14 @@ pub(super) fn find_and_save_cover(
 
 fn read_embedded_picture(source_file: &Path, ctx: &ScanCtx<'_>) -> Option<Vec<u8>> {
     // The same parser as `parse_guarded`, so the same panic guard: a bad file has no cover.
-    catch_unwind(AssertUnwindSafe(|| read_embedded_picture_unguarded(source_file, ctx))).unwrap_or_else(|_| {
-        error_log::write("scanner", &format!("panic while reading the cover of {}", source_file.display()));
+    catch_unwind(AssertUnwindSafe(|| {
+        read_embedded_picture_unguarded(source_file, ctx)
+    }))
+    .unwrap_or_else(|_| {
+        error_log::write(
+            "scanner",
+            &format!("panic while reading the cover of {}", source_file.display()),
+        );
         None
     })
 }
@@ -145,7 +151,10 @@ fn read_folder_image(folder: &Path, folder_images: &mut FolderImageCache) -> Opt
     None
 }
 
-pub(super) fn save_cover(data: &[u8], cache: &mut HashMap<[u8; 32], String>) -> Option<(String, String)> {
+pub(super) fn save_cover(
+    data: &[u8],
+    cache: &mut HashMap<[u8; 32], String>,
+) -> Option<(String, String)> {
     if !ImageLimits::is_sane_bytes(data) {
         return None;
     }

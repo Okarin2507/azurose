@@ -104,7 +104,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "azurose-core"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "fast_image_resize",
  "image",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "azurose-ffi"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "azurose-core",
  "azurose-usb",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "azurose-usb"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "libc",
  "thiserror",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "uniffi",
 ]

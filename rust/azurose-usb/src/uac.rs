@@ -7,7 +7,9 @@
 use std::os::unix::io::RawFd;
 
 use crate::UsbAudioError;
-use crate::descriptors::{ClockRoute, FeatureUnit, ParsedUsbAudio, StreamAltSetting, Uac1SampleRates, UacVersion};
+use crate::descriptors::{
+    ClockRoute, FeatureUnit, ParsedUsbAudio, StreamAltSetting, Uac1SampleRates, UacVersion,
+};
 use crate::usbfs;
 
 // USB bmRequestType constants for Audio Class control transfers.
@@ -195,7 +197,8 @@ pub fn parse_uac2_rate_range(buf: &[u8]) -> (Vec<RateSubrange>, Vec<u32>) {
         }
         let min = u32::from_le_bytes([buf[base], buf[base + 1], buf[base + 2], buf[base + 3]]);
         let max = u32::from_le_bytes([buf[base + 4], buf[base + 5], buf[base + 6], buf[base + 7]]);
-        let res = u32::from_le_bytes([buf[base + 8], buf[base + 9], buf[base + 10], buf[base + 11]]);
+        let res =
+            u32::from_le_bytes([buf[base + 8], buf[base + 9], buf[base + 10], buf[base + 11]]);
         if min == 0 || max < min {
             continue;
         }
@@ -384,11 +387,14 @@ pub fn configure_hardware_stream(
                     &mut pin_buf,
                     CTRL_TIMEOUT_MS,
                 )
-                .map_err(|e| UsbAudioError::ControlFailed(format!("clock selector {sel_id} pin {pin}: {e}")))?;
+                .map_err(|e| {
+                    UsbAudioError::ControlFailed(format!("clock selector {sel_id} pin {pin}: {e}"))
+                })?;
             }
 
             let clock_id = clock.route.clock_source.id;
-            let pre_set_ok = set_uac2_sample_rate(fd, parsed.ac_interface, clock_id, sample_rate).is_ok();
+            let pre_set_ok =
+                set_uac2_sample_rate(fd, parsed.ac_interface, clock_id, sample_rate).is_ok();
 
             // 2. Activate the chosen streaming altsetting.
             usbfs::set_interface(fd, alt.interface_number, alt.alt_setting).map_err(|e| {
@@ -446,7 +452,9 @@ pub fn configure_hardware_stream(
                     &mut rate_bytes,
                     CTRL_TIMEOUT_MS,
                 )
-                .map_err(|e| UsbAudioError::ControlFailed(format!("UAC1 SET_CUR {sample_rate} Hz: {e}")))?;
+                .map_err(|e| {
+                    UsbAudioError::ControlFailed(format!("UAC1 SET_CUR {sample_rate} Hz: {e}"))
+                })?;
 
                 // Best-effort readback verification (not all UAC1 DACs implement GET_CUR).
                 let mut readback = [0u8; 3];
@@ -474,7 +482,12 @@ pub fn configure_hardware_stream(
     }
 }
 
-fn set_uac2_sample_rate(fd: RawFd, ac_if: u8, clock_id: u8, sample_rate: u32) -> Result<(), UsbAudioError> {
+fn set_uac2_sample_rate(
+    fd: RawFd,
+    ac_if: u8,
+    clock_id: u8,
+    sample_rate: u32,
+) -> Result<(), UsbAudioError> {
     let mut rate_bytes = sample_rate.to_le_bytes();
     let w_index = (u16::from(clock_id) << 8) | u16::from(ac_if);
     usbfs::control_transfer(
@@ -575,10 +588,26 @@ pub fn probe_hardware_volume(
             let mut mn = [0u8; 2];
             let mut mx = [0u8; 2];
             let mut rs = [0u8; 2];
-            usbfs::control_transfer(fd, REQ_CLASS_IF_IN, UAC1_GET_MIN, w_value, w_index, &mut mn, CTRL_TIMEOUT_MS)
-                .ok()?;
-            usbfs::control_transfer(fd, REQ_CLASS_IF_IN, UAC1_GET_MAX, w_value, w_index, &mut mx, CTRL_TIMEOUT_MS)
-                .ok()?;
+            usbfs::control_transfer(
+                fd,
+                REQ_CLASS_IF_IN,
+                UAC1_GET_MIN,
+                w_value,
+                w_index,
+                &mut mn,
+                CTRL_TIMEOUT_MS,
+            )
+            .ok()?;
+            usbfs::control_transfer(
+                fd,
+                REQ_CLASS_IF_IN,
+                UAC1_GET_MAX,
+                w_value,
+                w_index,
+                &mut mx,
+                CTRL_TIMEOUT_MS,
+            )
+            .ok()?;
             let res = usbfs::control_transfer(
                 fd,
                 REQ_CLASS_IF_IN,
@@ -602,12 +631,24 @@ pub fn probe_hardware_volume(
     };
 
     let mut cur_buf = [0u8; 2];
-    let cur_req = if ver == UacVersion::Uac2 { UAC2_CUR } else { UAC1_GET_CUR };
-    let cur_raw = usbfs::control_transfer(fd, REQ_CLASS_IF_IN, cur_req, w_value, w_index, &mut cur_buf, CTRL_TIMEOUT_MS)
-        .ok()
-        .filter(|&n| n == 2)
-        .map(|_| i16::from_le_bytes(cur_buf).clamp(min_raw, max_raw))
-        .unwrap_or(max_raw);
+    let cur_req = if ver == UacVersion::Uac2 {
+        UAC2_CUR
+    } else {
+        UAC1_GET_CUR
+    };
+    let cur_raw = usbfs::control_transfer(
+        fd,
+        REQ_CLASS_IF_IN,
+        cur_req,
+        w_value,
+        w_index,
+        &mut cur_buf,
+        CTRL_TIMEOUT_MS,
+    )
+    .ok()
+    .filter(|&n| n == 2)
+    .map(|_| i16::from_le_bytes(cur_buf).clamp(min_raw, max_raw))
+    .unwrap_or(max_raw);
 
     let mut info = VolumeControlInfo {
         unit_id: fu.unit_id,
@@ -647,7 +688,11 @@ pub fn set_hardware_volume_raw(
 ) -> Result<(), UsbAudioError> {
     let clamped = raw_q8_8.clamp(info.min_raw, info.max_raw);
     let w_index = (u16::from(info.unit_id) << 8) | u16::from(info.ac_interface);
-    let req = if info.uac_version == UacVersion::Uac2 { UAC2_CUR } else { UAC1_SET_CUR };
+    let req = if info.uac_version == UacVersion::Uac2 {
+        UAC2_CUR
+    } else {
+        UAC1_SET_CUR
+    };
     for &ch in info.volume_channels() {
         let mut bytes = clamped.to_le_bytes();
         usbfs::control_transfer(
@@ -673,12 +718,24 @@ pub(crate) fn set_feature_mute(
     muted: bool,
 ) -> Result<(), UsbAudioError> {
     let w_index = (u16::from(fu.unit_id) << 8) | u16::from(ac_if);
-    let req = if ver == UacVersion::Uac2 { UAC2_CUR } else { UAC1_SET_CUR };
+    let req = if ver == UacVersion::Uac2 {
+        UAC2_CUR
+    } else {
+        UAC1_SET_CUR
+    };
     let val = u8::from(muted);
     let mut result = Ok(());
     if fu.master_mute {
         let mut buf = [val];
-        if let Err(e) = usbfs::control_transfer(fd, REQ_CLASS_IF_OUT, req, FU_MUTE_CONTROL, w_index, &mut buf, CTRL_TIMEOUT_MS) {
+        if let Err(e) = usbfs::control_transfer(
+            fd,
+            REQ_CLASS_IF_OUT,
+            req,
+            FU_MUTE_CONTROL,
+            w_index,
+            &mut buf,
+            CTRL_TIMEOUT_MS,
+        ) {
             result = Err(UsbAudioError::ControlFailed(format!("FU mute master: {e}")));
         }
     }
@@ -704,11 +761,29 @@ pub(crate) fn set_feature_mute(
 }
 
 /// Reads back a Feature Unit mute control (`cn` 0 = master). `None` when the DAC does not answer.
-fn get_feature_mute(fd: RawFd, ac_if: u8, ver: UacVersion, fu: &FeatureUnit, cn: u8) -> Option<bool> {
+fn get_feature_mute(
+    fd: RawFd,
+    ac_if: u8,
+    ver: UacVersion,
+    fu: &FeatureUnit,
+    cn: u8,
+) -> Option<bool> {
     let w_index = (u16::from(fu.unit_id) << 8) | u16::from(ac_if);
-    let req = if ver == UacVersion::Uac2 { UAC2_CUR } else { UAC1_GET_CUR };
+    let req = if ver == UacVersion::Uac2 {
+        UAC2_CUR
+    } else {
+        UAC1_GET_CUR
+    };
     let mut buf = [0u8];
-    match usbfs::control_transfer(fd, REQ_CLASS_IF_IN, req, FU_MUTE_CONTROL | u16::from(cn), w_index, &mut buf, CTRL_TIMEOUT_MS) {
+    match usbfs::control_transfer(
+        fd,
+        REQ_CLASS_IF_IN,
+        req,
+        FU_MUTE_CONTROL | u16::from(cn),
+        w_index,
+        &mut buf,
+        CTRL_TIMEOUT_MS,
+    ) {
         Ok(1) => Some(buf[0] != 0),
         _ => None,
     }
@@ -761,7 +836,9 @@ mod tests {
     #[test]
     fn parses_uac2_discrete_and_stepped_rate_ranges() {
         // 8 discrete audiophile rates (EPZ TP35 Pro / CS43198 style: 44.1k .. 384k).
-        let expected = [44_100u32, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000];
+        let expected = [
+            44_100u32, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000,
+        ];
         let mut buf = Vec::new();
         buf.extend_from_slice(&(expected.len() as u16).to_le_bytes());
         for r in expected {

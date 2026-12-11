@@ -137,7 +137,7 @@ fun TrackRow(
                     Icon(
                         AppIcons.Favorite,
                         contentDescription = "Favorite",
-                        tint = scheme.error,
+                        tint = scheme.primary,
                         modifier = Modifier.size(Dimens.IconSm),
                     )
                 }
@@ -147,14 +147,7 @@ fun TrackRow(
                     style = MaterialTheme.typography.labelMedium.tabular(),
                     maxLines = 1,
                 )
-                IconButton(onClick = onMore, modifier = Modifier.size(Dimens.Touch)) {
-                    Icon(
-                        AppIcons.MoreVert,
-                        contentDescription = "More",
-                        tint = metaColor,
-                        modifier = Modifier.size(Dimens.IconMd),
-                    )
-                }
+                HintIconButton(AppIcons.MoreVert, "More", onClick = onMore, modifier = Modifier.size(Dimens.Touch), tint = metaColor)
             }
         }
         HorizontalDivider(

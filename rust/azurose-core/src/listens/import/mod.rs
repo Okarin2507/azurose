@@ -323,6 +323,7 @@ mod tests {
                 artist: "A".into(),
                 album: "".into(),
                 dur: 5,
+                vid: None,
                 id: Some("/home/x/a.flac".into()),
                 src: ListenSource::Local,
             },

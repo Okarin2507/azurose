@@ -9,22 +9,37 @@ use crate::scanner::{SafFile, ScanOptions, ScanSources, Scanner, is_saf_path};
 use crate::testing::{DirOpener, Fixture, TestEnv, set_replaygain, write_flac};
 
 fn quick() -> ScanOptions {
-    ScanOptions { max_threads: Some(2), ..ScanOptions::default() }
+    ScanOptions {
+        max_threads: Some(2),
+        ..ScanOptions::default()
+    }
 }
 
 #[test]
 fn directory_scan_writes_library_and_covers() {
     let env = TestEnv::new("dir-scan");
-    write_flac(&env.music.join("Alpha/01.flac"), &Fixture::new("One", "Artist X", "Alpha", 1).with_cover());
-    write_flac(&env.music.join("Alpha/02.flac"), &Fixture::new("Two", "Artist X", "Alpha", 2));
-    write_flac(&env.music.join("Beta/01.flac"), &Fixture::new("Solo", "Artist Y", "Beta", 1));
+    write_flac(
+        &env.music.join("Alpha/01.flac"),
+        &Fixture::new("One", "Artist X", "Alpha", 1).with_cover(),
+    );
+    write_flac(
+        &env.music.join("Alpha/02.flac"),
+        &Fixture::new("Two", "Artist X", "Alpha", 2),
+    );
+    write_flac(
+        &env.music.join("Beta/01.flac"),
+        &Fixture::new("Solo", "Artist Y", "Beta", 1),
+    );
 
     let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
     assert_eq!(res.added_tracks, 3);
     assert_eq!(res.new_albums, 2);
     assert_eq!(res.covers, 1, "only Alpha has artwork");
 
-    assert!(LibraryStore::library_path().exists(), "library.json written");
+    assert!(
+        LibraryStore::library_path().exists(),
+        "library.json written"
+    );
 
     let albums = LibraryStore::load().unwrap();
     let alpha = albums.iter().find(|a| a.name == "Alpha").expect("Alpha");
@@ -35,7 +50,10 @@ fn directory_scan_writes_library_and_covers() {
     assert_eq!(alpha.year, 2021);
     assert_eq!(alpha.tracks[0].sample_rate, 44100);
     assert!(alpha.tracks[0].play_uri.starts_with("file://"));
-    let thumb = alpha.cover_thumb_path.as_deref().expect("Alpha thumb cover");
+    let thumb = alpha
+        .cover_thumb_path
+        .as_deref()
+        .expect("Alpha thumb cover");
     let full = alpha.cover_full_path.as_deref().expect("Alpha full cover");
     assert_eq!(thumb, full, "single content-addressed cover file");
     assert!(thumb.exists(), "thumb cover exists on disk");
@@ -75,7 +93,10 @@ fn explicit_files_with_roots_report_and_prune_missing() {
     assert_eq!(res.removed_tracks, 0);
     assert_eq!(LibraryStore::load().unwrap()[0].tracks.len(), 2);
 
-    let prune = ScanOptions { prune_missing: true, ..quick() };
+    let prune = ScanOptions {
+        prune_missing: true,
+        ..quick()
+    };
     let res = Scanner::scan_sources(&sources, None, prune, None, None).unwrap();
     assert_eq!(res.removed_tracks, 1);
     assert_eq!(LibraryStore::load().unwrap()[0].tracks.len(), 1);
@@ -86,7 +107,10 @@ fn explicit_files_without_roots_never_report_missing() {
     let env = TestEnv::new("no-roots");
     let a = env.music.join("01.flac");
     write_flac(&a, &Fixture::new("One", "X", "Alpha", 1));
-    let sources = ScanSources { files: vec![a.clone()], ..ScanSources::default() };
+    let sources = ScanSources {
+        files: vec![a.clone()],
+        ..ScanSources::default()
+    };
     Scanner::scan_sources(&sources, None, quick(), None, None).unwrap();
     fs::remove_file(&a).unwrap();
     let res = Scanner::scan_sources(&ScanSources::default(), None, quick(), None, None).unwrap();
@@ -106,8 +130,14 @@ fn saf(doc_id: &str, name: &str, env: &TestEnv) -> SafFile {
 #[test]
 fn saf_documents_scan_through_opener_with_logical_ids() {
     let env = TestEnv::new("saf");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf Album", 1).with_cover());
-    write_flac(&env.music.join("s2.flac"), &Fixture::new("S Two", "Z", "Saf Album", 2));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf Album", 1).with_cover(),
+    );
+    write_flac(
+        &env.music.join("s2.flac"),
+        &Fixture::new("S Two", "Z", "Saf Album", 2),
+    );
     let opener = DirOpener(env.music.clone());
 
     let mut sources = ScanSources {
@@ -133,7 +163,10 @@ fn saf_documents_scan_through_opener_with_logical_ids() {
     let t = &albums[0].tracks[0];
     assert!(is_saf_path(&t.file_path), "{}", t.file_path);
     assert_eq!(t.file_path, "/saf/primary:Music/Saf Album/01.flac");
-    assert_eq!(t.play_uri, "test://s1.flac", "playback uses the content URI");
+    assert_eq!(
+        t.play_uri, "test://s1.flac",
+        "playback uses the content URI"
+    );
 
     // Same mtime/size from SAF => untouched on rescan.
     let again = Scanner::scan_sources(&sources, Some(&opener), quick(), None, None).unwrap();
@@ -148,7 +181,10 @@ fn saf_documents_scan_through_opener_with_logical_ids() {
 #[test]
 fn saf_without_opener_skips_files_instead_of_failing() {
     let env = TestEnv::new("saf-no-opener");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf Album", 1));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf Album", 1),
+    );
     let sources = ScanSources {
         saf_files: vec![saf("primary:Music/01.flac", "s1.flac", &env)],
         ..ScanSources::default()
@@ -161,31 +197,57 @@ fn saf_without_opener_skips_files_instead_of_failing() {
 fn progress_reports_counts() {
     let env = TestEnv::new("progress");
     for i in 1..=4 {
-        write_flac(&env.music.join(format!("A/{i:02}.flac")), &Fixture::new(&format!("T{i}"), "X", "A", i));
+        write_flac(
+            &env.music.join(format!("A/{i:02}.flac")),
+            &Fixture::new(&format!("T{i}"), "X", "A", i),
+        );
     }
     let mut events = Vec::new();
     let mut cb = |p: crate::scanner::ScanProgress| events.push((p.phase, p.scanned, p.total));
-    Scanner::scan(std::slice::from_ref(&env.music), quick(), None, Some(&mut cb)).unwrap();
+    Scanner::scan(
+        std::slice::from_ref(&env.music),
+        quick(),
+        None,
+        Some(&mut cb),
+    )
+    .unwrap();
     assert!(events.contains(&("scanning", 4, 4)), "{events:?}");
 }
 
 #[test]
 fn cancelled_scan_saves_nothing() {
     let env = TestEnv::new("cancel");
-    write_flac(&env.music.join("A/01.flac"), &Fixture::new("T", "X", "A", 1));
+    write_flac(
+        &env.music.join("A/01.flac"),
+        &Fixture::new("T", "X", "A", 1),
+    );
     let cancel = AtomicBool::new(true);
-    let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), Some(&cancel), None).unwrap();
+    let res = Scanner::scan(
+        std::slice::from_ref(&env.music),
+        quick(),
+        Some(&cancel),
+        None,
+    )
+    .unwrap();
     assert!(res.cancelled);
     assert!(!res.changed());
-    assert!(!LibraryStore::library_path().exists(), "cancelled scan saves nothing");
+    assert!(
+        !LibraryStore::library_path().exists(),
+        "cancelled scan saves nothing"
+    );
 }
 
 #[test]
 fn poisoned_library_lock_does_not_block_later_scans() {
     let env = TestEnv::new("poison");
-    write_flac(&env.music.join("01.flac"), &Fixture::new("One", "X", "Alpha", 1));
+    write_flac(
+        &env.music.join("01.flac"),
+        &Fixture::new("One", "X", "Alpha", 1),
+    );
     let _ = std::thread::spawn(|| {
-        let _g = LibraryStore::write_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _g = LibraryStore::write_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         panic!("simulated tag-parser panic");
     })
     .join();
@@ -200,8 +262,14 @@ fn poisoned_library_lock_does_not_block_later_scans() {
 fn saf_volume_root_tree_detects_missing_tracks() {
     // Picking a volume root gives the tree id "primary:", whose children are "primary:Music/..".
     let env = TestEnv::new("saf-volume-root");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf", 1));
-    write_flac(&env.music.join("s2.flac"), &Fixture::new("S Two", "Z", "Saf", 2));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf", 1),
+    );
+    write_flac(
+        &env.music.join("s2.flac"),
+        &Fixture::new("S Two", "Z", "Saf", 2),
+    );
     let opener = DirOpener(env.music.clone());
     let mut sources = ScanSources {
         saf_files: vec![
@@ -220,7 +288,10 @@ fn saf_volume_root_tree_detects_missing_tracks() {
 #[test]
 fn overlapping_sources_parse_each_file_once() {
     let env = TestEnv::new("overlap");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf", 1));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf", 1),
+    );
     let a = env.music.join("Alpha/01.flac");
     write_flac(&a, &Fixture::new("One", "X", "Alpha", 1));
     let opener = DirOpener(env.music.clone());
@@ -242,7 +313,11 @@ fn overlapping_sources_parse_each_file_once() {
     let res = Scanner::scan_sources(&sources, Some(&opener), quick(), None, Some(&mut cb)).unwrap();
     assert_eq!(res.added_tracks, 2);
     assert!(totals.iter().all(|&t| t == 2), "{totals:?}");
-    let total: usize = LibraryStore::load().unwrap().iter().map(|al| al.tracks.len()).sum();
+    let total: usize = LibraryStore::load()
+        .unwrap()
+        .iter()
+        .map(|al| al.tracks.len())
+        .sum();
     assert_eq!(total, 2);
 }
 
@@ -252,7 +327,10 @@ fn replaygain_tags_are_scanned_and_old_libraries_are_reparsed_once() {
     let a = env.music.join("Alpha/01.flac");
     write_flac(&a, &Fixture::new("One", "X", "Alpha", 1));
     set_replaygain(&a, ("-6.54 dB", "0.987654"), Some(("-8.10 dB", "1.000000")));
-    write_flac(&env.music.join("Alpha/02.flac"), &Fixture::new("Two", "X", "Alpha", 2));
+    write_flac(
+        &env.music.join("Alpha/02.flac"),
+        &Fixture::new("Two", "X", "Alpha", 2),
+    );
 
     let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
     assert_eq!(res.added_tracks, 2);
@@ -261,7 +339,10 @@ fn replaygain_tags_are_scanned_and_old_libraries_are_reparsed_once() {
     assert_eq!(t1.replay_gain.track_gain_db, Some(-6.54));
     assert_eq!(t1.replay_gain.track_peak, Some(0.987654));
     assert_eq!(t1.replay_gain.album_gain_db, Some(-8.10));
-    assert!(albums[0].tracks[1].replay_gain.is_empty(), "untagged track has no gain");
+    assert!(
+        albums[0].tracks[1].replay_gain.is_empty(),
+        "untagged track has no gain"
+    );
 
     // A library written before the scanner read ReplayGain: no schema marker, no gain.
     let path = LibraryStore::library_path();
@@ -274,17 +355,28 @@ fn replaygain_tags_are_scanned_and_old_libraries_are_reparsed_once() {
         }
     }
     fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
-    assert!(LibraryStore::load().unwrap()[0].tracks[0].replay_gain.is_empty());
+    assert!(
+        LibraryStore::load().unwrap()[0].tracks[0]
+            .replay_gain
+            .is_empty()
+    );
 
     let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
     assert_eq!(res.updated_tracks, 2, "both tracks re-parsed once: {res:?}");
     assert_eq!(res.added_tracks, 0);
     let albums = LibraryStore::load().unwrap();
-    assert_eq!(albums[0].tracks.len(), 2, "no duplicates after the re-parse");
+    assert_eq!(
+        albums[0].tracks.len(),
+        2,
+        "no duplicates after the re-parse"
+    );
     assert_eq!(albums[0].tracks[0].replay_gain.track_gain_db, Some(-6.54));
 
     let again = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
-    assert!(!again.changed(), "the marker stops further re-parsing: {again:?}");
+    assert!(
+        !again.changed(),
+        "the marker stops further re-parsing: {again:?}"
+    );
 }
 
 #[test]
@@ -299,23 +391,45 @@ fn unparseable_files_are_not_retried_until_they_change() {
     let phases = |env: &TestEnv| {
         let mut seen = Vec::new();
         let mut cb = |p: crate::scanner::ScanProgress| seen.push(p.phase);
-        Scanner::scan(std::slice::from_ref(&env.music), quick(), None, Some(&mut cb)).unwrap();
+        Scanner::scan(
+            std::slice::from_ref(&env.music),
+            quick(),
+            None,
+            Some(&mut cb),
+        )
+        .unwrap();
         seen
     };
-    assert!(phases(&env).contains(&"scanning"), "the first scan tries to parse it");
-    assert!(!phases(&env).contains(&"scanning"), "the second scan leaves it alone");
-    assert_eq!(LibraryStore::load().unwrap()[0].tracks.len(), 1, "its old entry is kept");
+    assert!(
+        phases(&env).contains(&"scanning"),
+        "the first scan tries to parse it"
+    );
+    assert!(
+        !phases(&env).contains(&"scanning"),
+        "the second scan leaves it alone"
+    );
+    assert_eq!(
+        LibraryStore::load().unwrap()[0].tracks.len(),
+        1,
+        "its old entry is kept"
+    );
 
     // Fixing the file makes it eligible again.
     write_flac(&a, &Fixture::new("One (fixed)", "X", "Alpha", 1));
     assert!(phases(&env).contains(&"scanning"));
-    assert_eq!(LibraryStore::load().unwrap()[0].tracks[0].title, "One (fixed)");
+    assert_eq!(
+        LibraryStore::load().unwrap()[0].tracks[0].title,
+        "One (fixed)"
+    );
 }
 
 #[test]
 fn files_that_could_not_be_opened_are_retried_but_corrupt_ones_are_not() {
     let env = TestEnv::new("unavailable");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf", 1));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf", 1),
+    );
     let opener = DirOpener(env.music.clone());
     let sources = ScanSources {
         saf_files: vec![saf("primary:Music/01.flac", "s1.flac", &env)],
@@ -338,13 +452,19 @@ fn files_that_could_not_be_opened_are_retried_but_corrupt_ones_are_not() {
     let res = Scanner::scan_sources(&sources, None, quick(), None, None).unwrap();
     assert_eq!(res.updated_tracks, 0);
     let res = Scanner::scan_sources(&sources, Some(&opener), quick(), None, None).unwrap();
-    assert_eq!(res.updated_tracks, 1, "the retry succeeds once the document opens: {res:?}");
+    assert_eq!(
+        res.updated_tracks, 1,
+        "the retry succeeds once the document opens: {res:?}"
+    );
 }
 
 #[test]
 fn resync_covers_clears_cache_and_reextracts_without_pruning() {
     let env = TestEnv::new("resync-covers");
-    write_flac(&env.music.join("Alpha/01.flac"), &Fixture::new("One", "Artist X", "Alpha", 1).with_cover());
+    write_flac(
+        &env.music.join("Alpha/01.flac"),
+        &Fixture::new("One", "Artist X", "Alpha", 1).with_cover(),
+    );
     Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
 
     let albums = LibraryStore::load().unwrap();
@@ -357,7 +477,10 @@ fn resync_covers_clears_cache_and_reextracts_without_pruning() {
 
     let res = Scanner::scan(
         std::slice::from_ref(&env.music),
-        ScanOptions { resync_covers: true, ..quick() },
+        ScanOptions {
+            resync_covers: true,
+            ..quick()
+        },
         None,
         None,
     )
@@ -385,31 +508,66 @@ fn dsd_files_scan_with_id3_tags_diin_text_and_embedded_cover() {
     // DSD128 DFF, no ID3: title / artist come from DIIN.
     let dff_path = env.music.join("Other/02.dff");
     fs::create_dir_all(dff_path.parent().unwrap()).unwrap();
-    fs::write(&dff_path, dff(5_644_800, 2, b"DSD ", 4000, None, Some(("Dff Song", "Dff Artist")))).unwrap();
+    fs::write(
+        &dff_path,
+        dff(
+            5_644_800,
+            2,
+            b"DSD ",
+            4000,
+            None,
+            Some(("Dff Song", "Dff Artist")),
+        ),
+    )
+    .unwrap();
     // A DST-compressed DFF is not a track.
-    fs::write(env.music.join("Other/03.dff"), dff(2_822_400, 2, b"DST ", 100, None, None)).unwrap();
+    fs::write(
+        env.music.join("Other/03.dff"),
+        dff(2_822_400, 2, b"DST ", 100, None, None),
+    )
+    .unwrap();
 
     let res = Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
     assert_eq!(res.added_tracks, 2, "{res:?}");
     assert_eq!(res.covers, 1, "APIC read from the DSF's ID3 tag");
 
     let albums = LibraryStore::load().unwrap();
-    let album = albums.iter().find(|a| a.name == "Dsd Album").expect("DSF album");
+    let album = albums
+        .iter()
+        .find(|a| a.name == "Dsd Album")
+        .expect("DSF album");
     let t = &album.tracks[0];
-    assert_eq!((t.title.as_str(), t.artist.as_str()), ("Dsf Song", "Dsd Artist"));
+    assert_eq!(
+        (t.title.as_str(), t.artist.as_str()),
+        ("Dsf Song", "Dsd Artist")
+    );
     assert_eq!(t.codec, "DSD64");
-    assert_eq!((t.sample_rate, t.bits_per_sample, t.channels), (2_822_400, 1, 2));
+    assert_eq!(
+        (t.sample_rate, t.bits_per_sample, t.channels),
+        (2_822_400, 1, 2)
+    );
     assert!((t.duration - 1.0).abs() < 1e-9, "{}", t.duration);
-    assert!(album.cover_full_path.as_deref().is_some_and(|p| p.is_file()));
+    assert!(
+        album
+            .cover_full_path
+            .as_deref()
+            .is_some_and(|p| p.is_file())
+    );
 
     let t = albums
         .iter()
         .flat_map(|a| &a.tracks)
         .find(|t| t.file_path.ends_with("02.dff"))
         .expect("DFF track");
-    assert_eq!((t.title.as_str(), t.artist.as_str()), ("Dff Song", "Dff Artist"));
+    assert_eq!(
+        (t.title.as_str(), t.artist.as_str()),
+        ("Dff Song", "Dff Artist")
+    );
     assert_eq!(t.codec, "DSD128");
-    assert_eq!((t.sample_rate, t.bits_per_sample, t.channels), (5_644_800, 1, 2));
+    assert_eq!(
+        (t.sample_rate, t.bits_per_sample, t.channels),
+        (5_644_800, 1, 2)
+    );
     assert!((t.duration - 4000.0 / 2.0 * 8.0 / 5_644_800.0).abs() < 1e-12);
 
     // Unchanged DSD files are not re-parsed.

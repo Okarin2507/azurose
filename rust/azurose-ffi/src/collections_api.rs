@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use azurose_core::settings::{KEY_USE_MEDIA_STORE, normalize_library_view};
 use azurose_core::{
     CollectionsData, CollectionsStore, CoverPaths, PlaylistCovers, PlaylistData, SmartPlaylistData,
-    SmartPlaylists, SmartRule, delete_unreferenced_covers_with_extra, ensure_default_smart_playlists,
-    extract_cover_palette, library::LibraryMap, now_ms,
+    SmartPlaylists, SmartRule, delete_unreferenced_covers_with_extra,
+    ensure_default_smart_playlists, extract_cover_palette, library::LibraryMap, now_ms,
 };
 
 use crate::dto::{PlaylistInfo, SmartPlaylistInfo, TrackInfo};
@@ -65,7 +65,11 @@ fn rgb(c: [u8; 3]) -> u32 {
 #[uniffi::export]
 pub fn cover_palette(path: String) -> PaletteInfo {
     let p = extract_cover_palette(Path::new(&path)).unwrap_or_default();
-    PaletteInfo { accent: rgb(p.accent), glow: rgb(p.glow), vivid: p.vivid }
+    PaletteInfo {
+        accent: rgb(p.accent),
+        glow: rgb(p.glow),
+        vivid: p.vivid,
+    }
 }
 
 #[uniffi::export]
@@ -94,7 +98,10 @@ pub fn smart_fields() -> Vec<SmartFieldInfo> {
 pub fn library_sorts() -> Vec<SortOption> {
     azurose_core::LibrarySort::ALL
         .iter()
-        .map(|s| SortOption { key: s.as_str().to_owned(), label: s.label().to_owned() })
+        .map(|s| SortOption {
+            key: s.as_str().to_owned(),
+            label: s.label().to_owned(),
+        })
         .collect()
 }
 
@@ -102,7 +109,10 @@ pub fn library_sorts() -> Vec<SortOption> {
 pub fn smart_sorts() -> Vec<SortOption> {
     SmartPlaylists::SORTS
         .iter()
-        .map(|(k, l)| SortOption { key: (*k).to_owned(), label: (*l).to_owned() })
+        .map(|(k, l)| SortOption {
+            key: (*k).to_owned(),
+            label: (*l).to_owned(),
+        })
         .collect()
 }
 
@@ -124,7 +134,11 @@ fn smart_data(p: &SmartPlaylistInfo) -> SmartPlaylistData {
         rules: p
             .rules
             .iter()
-            .map(|r| SmartRule { field: r.field.clone(), op: r.op.clone(), value: r.value.clone() })
+            .map(|r| SmartRule {
+                field: r.field.clone(),
+                op: r.op.clone(),
+                value: r.value.clone(),
+            })
             .collect(),
         sort: p.sort.clone(),
         limit: p.limit as usize,
@@ -136,8 +150,7 @@ fn smart_data(p: &SmartPlaylistInfo) -> SmartPlaylistData {
 pub(crate) fn fresh_id(data: &CollectionsData) -> i64 {
     let mut id = now_ms();
     let used = |id: i64| {
-        data.playlists.iter().any(|p| p.id == id)
-            || data.smart.iter().flatten().any(|s| s.id == id)
+        data.playlists.iter().any(|p| p.id == id) || data.smart.iter().flatten().any(|s| s.id == id)
     };
     while used(id) {
         // Wraps instead of overflowing when a stored id sits at i64::MAX.
@@ -162,14 +175,24 @@ impl AzuroseEngine {
 
     pub fn set_liked(&self, track_id: String, liked: bool) {
         if let Err(e) = self.set_tracks_liked(vec![track_id], liked) {
-            azurose_core::error_log::write("collections", &format!("could not save native-collections.json: {e}"));
+            azurose_core::error_log::write(
+                "collections",
+                &format!("could not save native-collections.json: {e}"),
+            );
         }
     }
 
     /// Adds (or removes) a whole batch of favorites in one `native-collections.json` write and
     /// returns the full liked list.
-    pub fn set_tracks_liked(&self, track_ids: Vec<String>, liked: bool) -> Result<Vec<String>, EngineError> {
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+    pub fn set_tracks_liked(
+        &self,
+        track_ids: Vec<String>,
+        liked: bool,
+    ) -> Result<Vec<String>, EngineError> {
+        let _guard = self
+            .collections_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let mut data = CollectionsStore::load();
         let mut changed = ensure_default_smart_playlists(&mut data);
         if liked {
@@ -187,7 +210,8 @@ impl AzuroseEngine {
             changed |= data.liked.len() != before;
         }
         if changed {
-            CollectionsStore::try_save(&data).map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
+            CollectionsStore::try_save(&data)
+                .map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
             self.store_collections(&data);
         }
         Ok(data.liked)
@@ -215,10 +239,16 @@ impl AzuroseEngine {
 
     /// Creates a playlist and fills it with `track_ids` in one collections write. Unknown ids are
     /// dropped and duplicates collapsed (the remote-import path hands over matched library ids).
-    pub fn create_playlist_with_tracks(&self, name: String, track_ids: Vec<String>) -> Result<PlaylistInfo, EngineError> {
+    pub fn create_playlist_with_tracks(
+        &self,
+        name: String,
+        track_ids: Vec<String>,
+    ) -> Result<PlaylistInfo, EngineError> {
         let name = name.trim().to_owned();
         if name.is_empty() {
-            return Err(EngineError::InvalidArgument("playlist name cannot be empty".into()));
+            return Err(EngineError::InvalidArgument(
+                "playlist name cannot be empty".into(),
+            ));
         }
         let data = self.library()?;
         let lookup = data.lookup();
@@ -228,7 +258,10 @@ impl AzuroseEngine {
             .filter(|id| !id.is_empty() && lookup.contains(id) && seen.insert(id.clone()))
             .collect();
 
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = self
+            .collections_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let mut collections = CollectionsStore::load();
         ensure_default_smart_playlists(&mut collections);
         let playlist = PlaylistData {
@@ -239,7 +272,8 @@ impl AzuroseEngine {
         };
         let info = playlist_info(playlist.clone());
         collections.playlists.push(playlist);
-        CollectionsStore::try_save(&collections).map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
+        CollectionsStore::try_save(&collections)
+            .map_err(|e| EngineError::Library(format!("could not save collections: {e}")))?;
         self.store_collections(&collections);
         Ok(info)
     }
@@ -248,7 +282,9 @@ impl AzuroseEngine {
     pub fn rename_playlist(&self, id: i64, name: String) -> Result<(), EngineError> {
         let name = name.trim().to_owned();
         if name.is_empty() {
-            return Err(EngineError::InvalidArgument("playlist name cannot be empty".into()));
+            return Err(EngineError::InvalidArgument(
+                "playlist name cannot be empty".into(),
+            ));
         }
         self.update_collections(|d| {
             if let Some(p) = d.playlists.iter_mut().find(|p| p.id == id) {
@@ -263,7 +299,12 @@ impl AzuroseEngine {
         // never be parsed while playlist edits wait behind the lock.
         let album_refs = self.album_cover_refs();
         let _ = self.update_collections_checked(
-            |d| d.playlists.iter().position(|p| p.id == id).map(|at| d.playlists.remove(at).cover_art),
+            |d| {
+                d.playlists
+                    .iter()
+                    .position(|p| p.id == id)
+                    .map(|at| d.playlists.remove(at).cover_art)
+            },
             |d, cover| {
                 // Only now that the playlist is gone from the file—and while still holding `collections_lock`—
                 // delete its cover if no album or remaining playlist shares it.
@@ -275,7 +316,12 @@ impl AzuroseEngine {
                     }
                     candidates.push(full);
                     if let Some(album_refs) = &album_refs {
-                        delete_unreferenced_covers_with_extra(&candidates, &LibraryMap::new(), d, album_refs);
+                        delete_unreferenced_covers_with_extra(
+                            &candidates,
+                            &LibraryMap::new(),
+                            d,
+                            album_refs,
+                        );
                     }
                 }
             },
@@ -319,7 +365,11 @@ impl AzuroseEngine {
 
     /// Sets the cover from an image file (jpg/png/webp), or removes it with `None`.
     /// Returns the stored cover path.
-    pub fn set_playlist_cover(&self, id: i64, image_path: Option<String>) -> Result<Option<String>, EngineError> {
+    pub fn set_playlist_cover(
+        &self,
+        id: i64,
+        image_path: Option<String>,
+    ) -> Result<Option<String>, EngineError> {
         // Decoding, resizing and hashing are slow: do them before taking the lock, so
         // playlist and favorite edits are not held up behind an image.
         let prepared = match &image_path {
@@ -359,7 +409,12 @@ impl AzuroseEngine {
                     }
                     candidates.push(full);
                     if let Some(album_refs) = &album_refs {
-                        delete_unreferenced_covers_with_extra(&candidates, &LibraryMap::new(), d, album_refs);
+                        delete_unreferenced_covers_with_extra(
+                            &candidates,
+                            &LibraryMap::new(),
+                            d,
+                            album_refs,
+                        );
                     }
                 }
             },
@@ -421,7 +476,11 @@ impl AzuroseEngine {
         let tracks = self.evaluate_smart(&smart_data(&playlist))?;
         Ok(SmartPreview {
             count: tracks.len() as u32,
-            tracks: tracks.iter().take(PREVIEW_TRACKS).map(TrackInfo::from).collect(),
+            tracks: tracks
+                .iter()
+                .take(PREVIEW_TRACKS)
+                .map(TrackInfo::from)
+                .collect(),
         })
     }
 
@@ -429,17 +488,29 @@ impl AzuroseEngine {
     pub fn smart_playlist_tracks(&self, id: i64) -> Result<Vec<TrackInfo>, EngineError> {
         // One cached read of the collections serves both the playlist definition and the favorites.
         let data = self.collections();
-        let Some(s) = data.smart.as_deref().unwrap_or_default().iter().find(|s| s.id == id) else {
+        let Some(s) = data
+            .smart
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|s| s.id == id)
+        else {
             return Ok(Vec::new());
         };
         let liked: HashSet<&str> = data.liked.iter().map(String::as_str).collect();
-        Ok(self.evaluate_smart_with(s, &liked)?.iter().map(TrackInfo::from).collect())
+        Ok(self
+            .evaluate_smart_with(s, &liked)?
+            .iter()
+            .map(TrackInfo::from)
+            .collect())
     }
 
     // ---- settings the UI owns -------------------------------------------------------------
 
     pub fn set_library_sort(&self, sort: String) {
-        self.update_settings_field(|s| s.library_sort = azurose_core::canonical_library_sort(&sort).to_owned());
+        self.update_settings_field(|s| {
+            s.library_sort = azurose_core::canonical_library_sort(&sort).to_owned()
+        });
     }
 
     /// `"albums"` or `"artists"`.
@@ -454,7 +525,10 @@ impl AzuroseEngine {
 
     pub fn set_use_media_store(&self, enabled: bool) {
         self.update_settings_field(|s| {
-            s.extra.insert(KEY_USE_MEDIA_STORE.to_owned(), serde_json::Value::Bool(enabled));
+            s.extra.insert(
+                KEY_USE_MEDIA_STORE.to_owned(),
+                serde_json::Value::Bool(enabled),
+            );
         });
     }
 
@@ -467,12 +541,19 @@ impl AzuroseEngine {
 #[cfg(test)]
 impl AzuroseEngine {
     pub fn playlist(&self, id: i64) -> Option<PlaylistInfo> {
-        CollectionsStore::load().playlists.into_iter().find(|p| p.id == id).map(playlist_info)
+        CollectionsStore::load()
+            .playlists
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(playlist_info)
     }
 }
 
 impl AzuroseEngine {
-    fn evaluate_smart(&self, playlist: &SmartPlaylistData) -> Result<Vec<azurose_core::Track>, EngineError> {
+    fn evaluate_smart(
+        &self,
+        playlist: &SmartPlaylistData,
+    ) -> Result<Vec<azurose_core::Track>, EngineError> {
         let collections = self.collections();
         let liked: HashSet<&str> = collections.liked.iter().map(String::as_str).collect();
         self.evaluate_smart_with(playlist, &liked)
@@ -485,8 +566,17 @@ impl AzuroseEngine {
     ) -> Result<Vec<azurose_core::Track>, EngineError> {
         let data = self.library()?;
         let stats = self.play_stats();
-        let entries = data.albums.iter().flat_map(|a| a.tracks.iter().map(move |t| (t, a)));
-        Ok(SmartPlaylists::evaluate(playlist, entries, |id| stats.get(id), |id| liked.contains(id), now_ms()))
+        let entries = data
+            .albums
+            .iter()
+            .flat_map(|a| a.tracks.iter().map(move |t| (t, a)));
+        Ok(SmartPlaylists::evaluate(
+            playlist,
+            entries,
+            |id| stats.get(id),
+            |id| liked.contains(id),
+            now_ms(),
+        ))
     }
 
     /// The cover paths referenced by the cached library's albums, loaded *before* a caller takes
@@ -512,17 +602,35 @@ mod tests {
     use crate::dto::{ScanRequest, SmartRuleInfo};
 
     fn setup(env: &TestEnv) -> std::sync::Arc<AzuroseEngine> {
-        write_flac(&env.music.join("A/01.flac"), &Fixture::new("a1", "Alice", "A", 1).with_cover());
-        write_flac(&env.music.join("A/02.flac"), &Fixture::new("a2", "Alice", "A", 2));
-        write_flac(&env.music.join("B/01.flac"), &Fixture::new("b1", "Bob", "B", 1));
+        write_flac(
+            &env.music.join("A/01.flac"),
+            &Fixture::new("a1", "Alice", "A", 1).with_cover(),
+        );
+        write_flac(
+            &env.music.join("A/02.flac"),
+            &Fixture::new("a2", "Alice", "A", 2),
+        );
+        write_flac(
+            &env.music.join("B/01.flac"),
+            &Fixture::new("b1", "Bob", "B", 1),
+        );
         let lib = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
-        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        let req = ScanRequest {
+            dirs: vec![env.music.to_string_lossy().into_owned()],
+            ..ScanRequest::default()
+        };
         lib.scan_sources(req, None, None).unwrap();
         lib
     }
 
     fn ids(lib: &AzuroseEngine, album: &str) -> Vec<String> {
-        lib.get_album_detail(album.into()).unwrap().unwrap().tracks.into_iter().map(|t| t.id).collect()
+        lib.get_album_detail(album.into())
+            .unwrap()
+            .unwrap()
+            .tracks
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
     }
 
     #[test]
@@ -540,12 +648,22 @@ mod tests {
         lib.remove_from_playlist(p.id, a[0].clone());
         lib.rename_playlist(q.id, "Gym 2".into()).unwrap();
         let c = lib.load_collections();
-        assert_eq!(c.playlists.iter().find(|x| x.id == p.id).unwrap().track_ids, vec![a[1].clone()]);
-        assert_eq!(c.playlists.iter().find(|x| x.id == q.id).unwrap().name, "Gym 2");
+        assert_eq!(
+            c.playlists.iter().find(|x| x.id == p.id).unwrap().track_ids,
+            vec![a[1].clone()]
+        );
+        assert_eq!(
+            c.playlists.iter().find(|x| x.id == q.id).unwrap().name,
+            "Gym 2"
+        );
 
         lib.set_liked(a[0].clone(), true);
         lib.set_liked(a[0].clone(), true);
-        assert_eq!(lib.load_collections().liked, vec![a[0].clone()], "liked once");
+        assert_eq!(
+            lib.load_collections().liked,
+            vec![a[0].clone()],
+            "liked once"
+        );
         lib.set_liked(a[0].clone(), false);
         assert!(lib.load_collections().liked.is_empty());
 
@@ -583,13 +701,26 @@ mod tests {
         azurose_core::testing::write_png(&img1, [10, 120, 200]);
         azurose_core::testing::write_png(&img2, [210, 40, 80]);
 
-        let first = lib.set_playlist_cover(id, Some(img1.to_string_lossy().into_owned())).unwrap().unwrap();
+        let first = lib
+            .set_playlist_cover(id, Some(img1.to_string_lossy().into_owned()))
+            .unwrap()
+            .unwrap();
         assert!(Path::new(&first).exists());
-        let second = lib.set_playlist_cover(id, Some(img2.to_string_lossy().into_owned())).unwrap().unwrap();
+        let second = lib
+            .set_playlist_cover(id, Some(img2.to_string_lossy().into_owned()))
+            .unwrap()
+            .unwrap();
         assert_ne!(first, second);
         assert!(!Path::new(&first).exists(), "the old cover file is deleted");
-        assert!(lib.set_playlist_cover(id, Some("/nope/missing.png".into())).is_err());
-        assert_eq!(lib.playlist(id).unwrap().cover_path.as_deref(), Some(second.as_str()), "a failed set keeps the cover");
+        assert!(
+            lib.set_playlist_cover(id, Some("/nope/missing.png".into()))
+                .is_err()
+        );
+        assert_eq!(
+            lib.playlist(id).unwrap().cover_path.as_deref(),
+            Some(second.as_str()),
+            "a failed set keeps the cover"
+        );
         lib.set_playlist_cover(id, None).unwrap();
         assert!(lib.playlist(id).unwrap().cover_path.is_none());
         assert!(!Path::new(&second).exists());
@@ -603,7 +734,11 @@ mod tests {
             id: 0,
             name: " Alice only ".into(),
             match_all: true,
-            rules: vec![SmartRuleInfo { field: "artist".into(), op: "is".into(), value: "alice".into() }],
+            rules: vec![SmartRuleInfo {
+                field: "artist".into(),
+                op: "is".into(),
+                value: "alice".into(),
+            }],
             sort: "title".into(),
             limit: 0,
         };
@@ -616,12 +751,21 @@ mod tests {
         open.rules[0].value = "  ".into();
         assert_eq!(lib.smart_preview(open).unwrap().count, 3);
         p.limit = 1;
-        assert_eq!(lib.smart_preview(p.clone()).unwrap().count, 1, "limit applies");
+        assert_eq!(
+            lib.smart_preview(p.clone()).unwrap().count,
+            1,
+            "limit applies"
+        );
         p.limit = 0;
 
         let id = lib.save_smart_playlist(p.clone());
         assert_ne!(id, 0);
-        let saved = lib.load_collections().smart.into_iter().find(|s| s.id == id).unwrap();
+        let saved = lib
+            .load_collections()
+            .smart
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap();
         assert_eq!(saved.name, "Alice only");
         assert_eq!(lib.smart_playlist_tracks(id).unwrap().len(), 2);
 
@@ -639,8 +783,16 @@ mod tests {
     #[test]
     fn smart_catalog() {
         let fields = smart_fields();
-        assert!(fields.iter().any(|f| f.key == "liked" && f.ops.iter().all(|o| !o.needs_value)));
-        assert!(fields.iter().all(|f| f.ops.iter().all(|o| !o.label.is_empty())));
+        assert!(
+            fields
+                .iter()
+                .any(|f| f.key == "liked" && f.ops.iter().all(|o| !o.needs_value))
+        );
+        assert!(
+            fields
+                .iter()
+                .all(|f| f.ops.iter().all(|o| !o.label.is_empty()))
+        );
         assert!(smart_sorts().iter().any(|s| s.key == "random"));
         let sorts = library_sorts();
         assert_eq!(sorts.len(), 12);
@@ -655,33 +807,57 @@ mod tests {
         let b = ids(&lib, "B");
 
         assert_eq!(
-            lib.set_tracks_liked(vec![a[0].clone(), a[1].clone(), b[0].clone()], true).unwrap(),
+            lib.set_tracks_liked(vec![a[0].clone(), a[1].clone(), b[0].clone()], true)
+                .unwrap(),
             vec![a[0].clone(), a[1].clone(), b[0].clone()],
             "the full liked list is returned"
         );
         assert_eq!(
-            lib.set_tracks_liked(vec![a[0].clone(), a[0].clone()], true).unwrap().len(),
+            lib.set_tracks_liked(vec![a[0].clone(), a[0].clone()], true)
+                .unwrap()
+                .len(),
             3,
             "batch likes never duplicate"
         );
         assert_eq!(
-            lib.set_tracks_liked(vec![a[1].clone(), "/missing.flac".into()], false).unwrap(),
+            lib.set_tracks_liked(vec![a[1].clone(), "/missing.flac".into()], false)
+                .unwrap(),
             vec![a[0].clone(), b[0].clone()]
         );
 
         let playlist = lib
-            .create_playlist_with_tracks("  Remote Mix ".into(), vec![a[1].clone(), a[1].clone(), "/missing.flac".into(), b[0].clone()])
+            .create_playlist_with_tracks(
+                "  Remote Mix ".into(),
+                vec![
+                    a[1].clone(),
+                    a[1].clone(),
+                    "/missing.flac".into(),
+                    b[0].clone(),
+                ],
+            )
             .unwrap();
         assert_eq!(playlist.name, "Remote Mix");
-        assert_eq!(playlist.track_ids, vec![a[1].clone(), b[0].clone()], "unknown ids dropped, duplicates collapsed");
+        assert_eq!(
+            playlist.track_ids,
+            vec![a[1].clone(), b[0].clone()],
+            "unknown ids dropped, duplicates collapsed"
+        );
         assert!(matches!(
             lib.create_playlist_with_tracks("   ".into(), Vec::new()),
             Err(EngineError::InvalidArgument(_))
         ));
 
-        assert!(matches!(lib.rename_playlist(playlist.id, "  ".into()), Err(EngineError::InvalidArgument(_))));
-        assert_eq!(lib.playlist(playlist.id).unwrap().name, "Remote Mix", "an empty rename changes nothing");
-        lib.rename_playlist(playlist.id, " Renamed ".into()).unwrap();
+        assert!(matches!(
+            lib.rename_playlist(playlist.id, "  ".into()),
+            Err(EngineError::InvalidArgument(_))
+        ));
+        assert_eq!(
+            lib.playlist(playlist.id).unwrap().name,
+            "Remote Mix",
+            "an empty rename changes nothing"
+        );
+        lib.rename_playlist(playlist.id, " Renamed ".into())
+            .unwrap();
         assert_eq!(lib.playlist(playlist.id).unwrap().name, "Renamed");
 
         // Crossfade stays clamped in the settings it shares.
@@ -724,22 +900,41 @@ mod tests {
         let img2 = env.root.join("pic2.png");
         azurose_core::testing::write_png(&img1, [10, 120, 200]);
         azurose_core::testing::write_png(&img2, [220, 50, 30]);
-        let old = lib.set_playlist_cover(id, Some(img1.to_string_lossy().into_owned())).unwrap().unwrap();
+        let old = lib
+            .set_playlist_cover(id, Some(img1.to_string_lossy().into_owned()))
+            .unwrap()
+            .unwrap();
         let covers_before = std::fs::read_dir(CoverPaths::cover_dir()).unwrap().count();
 
-        let Some(_ro) = ReadOnlyAppDir::new(&env.app_dir) else { return };
-        let err = lib.set_playlist_cover(id, Some(img2.to_string_lossy().into_owned())).unwrap_err();
+        let Some(_ro) = ReadOnlyAppDir::new(&env.app_dir) else {
+            return;
+        };
+        let err = lib
+            .set_playlist_cover(id, Some(img2.to_string_lossy().into_owned()))
+            .unwrap_err();
         assert!(err.to_string().contains("could not save"), "{err}");
-        assert!(Path::new(&old).exists(), "the old cover survives a failed save");
-        assert_eq!(lib.playlist(id).unwrap().cover_path.as_deref(), Some(old.as_str()));
+        assert!(
+            Path::new(&old).exists(),
+            "the old cover survives a failed save"
+        );
+        assert_eq!(
+            lib.playlist(id).unwrap().cover_path.as_deref(),
+            Some(old.as_str())
+        );
         let covers_after = std::fs::read_dir(CoverPaths::cover_dir()).unwrap().count();
-        assert_eq!(covers_before, covers_after, "the new files were not left behind as orphans");
+        assert_eq!(
+            covers_before, covers_after,
+            "the new files were not left behind as orphans"
+        );
 
         // Removing the cover fails the same way and keeps the file; deleting the playlist too.
         assert!(lib.set_playlist_cover(id, None).is_err());
         assert!(Path::new(&old).exists());
         lib.delete_playlist(id);
-        assert!(Path::new(&old).exists(), "the cover of a playlist that is still saved is kept");
+        assert!(
+            Path::new(&old).exists(),
+            "the cover of a playlist that is still saved is kept"
+        );
         assert!(lib.playlist(id).is_some());
     }
 
@@ -750,16 +945,30 @@ mod tests {
         let id = lib.create_playlist("P".into()).id;
         let img = env.root.join("pic.png");
         azurose_core::testing::write_png(&img, [90, 20, 20]);
-        let cover = lib.set_playlist_cover(id, Some(img.to_string_lossy().into_owned())).unwrap().unwrap();
+        let cover = lib
+            .set_playlist_cover(id, Some(img.to_string_lossy().into_owned()))
+            .unwrap()
+            .unwrap();
         assert!(Path::new(&cover).exists());
         lib.delete_playlist(id);
         assert!(lib.playlist(id).is_none());
         assert!(!Path::new(&cover).exists());
         lib.delete_playlist(id); // unknown id: nothing happens
         // Setting a cover on a playlist that does not exist discards the files it made.
-        let before = std::fs::read_dir(CoverPaths::cover_dir()).map(|d| d.count()).unwrap_or(0);
-        assert_eq!(lib.set_playlist_cover(999, Some(img.to_string_lossy().into_owned())).unwrap(), None);
-        assert_eq!(std::fs::read_dir(CoverPaths::cover_dir()).map(|d| d.count()).unwrap_or(0), before);
+        let before = std::fs::read_dir(CoverPaths::cover_dir())
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(
+            lib.set_playlist_cover(999, Some(img.to_string_lossy().into_owned()))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            std::fs::read_dir(CoverPaths::cover_dir())
+                .map(|d| d.count())
+                .unwrap_or(0),
+            before
+        );
     }
 
     #[test]
@@ -774,18 +983,27 @@ mod tests {
         // `create_playlist` cannot return an error to Kotlin; the failure must at least be visible.
         let _ = lib.create_playlist("Lost".into());
         let log = std::fs::read_to_string(azurose_core::error_log::file_path()).unwrap_or_default();
-        assert!(log.contains("could not save native-collections.json"), "{log}");
+        assert!(
+            log.contains("could not save native-collections.json"),
+            "{log}"
+        );
     }
 
     #[test]
     fn fresh_ids_skip_used_ones_and_never_overflow() {
         let mut d = CollectionsData::default();
-        d.playlists.push(PlaylistData { id: i64::MAX, ..PlaylistData::default() });
+        d.playlists.push(PlaylistData {
+            id: i64::MAX,
+            ..PlaylistData::default()
+        });
         let id = fresh_id(&d);
         assert_ne!(id, i64::MAX);
         let mut d = CollectionsData::default();
         let now = now_ms();
-        d.playlists.push(PlaylistData { id: now, ..PlaylistData::default() });
+        d.playlists.push(PlaylistData {
+            id: now,
+            ..PlaylistData::default()
+        });
         assert!(fresh_id(&d) >= now);
     }
 
@@ -851,7 +1069,10 @@ mod tests {
         lib.reorder_liked_track(0, 2);
         lib.reorder_liked_track(1, 1); // no-op
         lib.reorder_liked_track(9, 0); // out of bounds
-        assert_eq!(lib.load_collections().liked, vec![all[1].clone(), all[2].clone(), all[0].clone()]);
+        assert_eq!(
+            lib.load_collections().liked,
+            vec![all[1].clone(), all[2].clone(), all[0].clone()]
+        );
 
         let pl = lib.create_playlist("Order".into());
         lib.add_to_playlist(pl.id, all.clone());
@@ -875,16 +1096,29 @@ mod tests {
             .thumb_path
             .expect("Album A has cover");
         let p_id = lib.create_playlist("Shared With Album".into()).id;
-        let stored = lib.set_playlist_cover(p_id, Some(album_cover.clone())).unwrap().unwrap();
-        assert_eq!(stored, album_cover, "identical normalized cover reuses album file");
+        let stored = lib
+            .set_playlist_cover(p_id, Some(album_cover.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            stored, album_cover,
+            "identical normalized cover reuses album file"
+        );
 
         lib.set_playlist_cover(p_id, None).unwrap();
-        assert!(Path::new(&album_cover).is_file(), "clearing playlist cover must keep album cover");
+        assert!(
+            Path::new(&album_cover).is_file(),
+            "clearing playlist cover must keep album cover"
+        );
 
         // Deleting the playlist referencing an album cover also preserves the album cover.
         let p2_id = lib.create_playlist("Shared Two".into()).id;
-        lib.set_playlist_cover(p2_id, Some(album_cover.clone())).unwrap();
+        lib.set_playlist_cover(p2_id, Some(album_cover.clone()))
+            .unwrap();
         lib.delete_playlist(p2_id);
-        assert!(Path::new(&album_cover).is_file(), "deleting playlist must keep album cover");
+        assert!(
+            Path::new(&album_cover).is_file(),
+            "deleting playlist must keep album cover"
+        );
     }
 }

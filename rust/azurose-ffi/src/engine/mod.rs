@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use azurose_core::library::LibraryStore;
 use azurose_core::listens::{ListenHistory, ListenStore};
 use azurose_core::settings::{
-    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
-    DEFAULT_USB_WARMUP_MS, MAX_USB_WARMUP_MS, normalize_replay_gain, normalize_usb_dsd_mode,
+    DEFAULT_USB_WARMUP_MS, KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE,
+    KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE, MAX_USB_WARMUP_MS,
+    normalize_replay_gain, normalize_usb_dsd_mode,
 };
+use azurose_core::ytm::{YtmQuality, YtmVideoMaxHeight};
 use azurose_core::{
     Album, AppSettings, ArtistSummary, CollectionsData, CollectionsStore, CoverPaths, FileOpener,
     LibrarySort, MAX_PEQ_PROFILES, PeqProfile, PlayStats, PlaylistCovers, SafFile, ScanOptions,
@@ -71,7 +73,8 @@ impl LibraryData {
     /// Track id -> `(album index, track index)` into `albums`; built once per library generation.
     /// Positions, not clones: copying `(Track, Album)` per track was quadratic in an album's size.
     pub(crate) fn track_index(&self) -> &TrackIndex {
-        self.track_index.get_or_init(|| build_track_index(&self.albums))
+        self.track_index
+            .get_or_init(|| build_track_index(&self.albums))
     }
 
     /// Id -> track lookup over this library.
@@ -171,7 +174,9 @@ impl AzuroseEngine {
             collections_cache: RwLock::new(None),
             settings_lock: Mutex::new(()),
             collections_lock: Mutex::new(()),
-            history: Arc::new(ListenHistory::new(ListenStore::dir(), || AppSettings::load().listening_stats)),
+            history: Arc::new(ListenHistory::new(ListenStore::dir(), || {
+                AppSettings::load().listening_stats
+            })),
         })
     }
 
@@ -182,10 +187,17 @@ impl AzuroseEngine {
         let canonical = canonical_library_sort(&sort);
         let sort = LibrarySort::from_key(canonical);
         let artists = data.artists();
-        let stats = if sort.uses_stats() { self.play_stats() } else { Arc::new(PlayStats::default()) };
+        let stats = if sort.uses_stats() {
+            self.play_stats()
+        } else {
+            Arc::new(PlayStats::default())
+        };
         // One pass over the play stats serves both orders.
         let (album_order, artist_order) = sort_library(&data.albums, artists, sort, &stats);
-        let albums = album_order.into_iter().map(|i| AlbumSummary::from(&data.albums[i])).collect();
+        let albums = album_order
+            .into_iter()
+            .map(|i| AlbumSummary::from(&data.albums[i]))
+            .collect();
         let artists = artist_order
             .into_iter()
             .map(|i| ArtistInfo::new(&artists[i]))
@@ -220,7 +232,12 @@ impl AzuroseEngine {
     /// need one `get_album_detail` round trip per album.
     pub fn all_tracks(&self) -> Result<Vec<TrackInfo>, EngineError> {
         let data = self.library()?;
-        Ok(data.albums.iter().flat_map(|a| a.tracks.iter()).map(TrackInfo::from).collect())
+        Ok(data
+            .albums
+            .iter()
+            .flat_map(|a| a.tracks.iter())
+            .map(TrackInfo::from)
+            .collect())
     }
 
     /// Resolves track ids (favorites, playlists, queue) to full track records, in the given order.
@@ -228,7 +245,10 @@ impl AzuroseEngine {
     pub fn get_tracks(&self, ids: Vec<String>) -> Result<Vec<TrackInfo>, EngineError> {
         let data = self.library()?;
         let lookup = data.lookup();
-        Ok(ids.iter().filter_map(|id| lookup.get(id).map(TrackInfo::from)).collect())
+        Ok(ids
+            .iter()
+            .filter_map(|id| lookup.get(id).map(TrackInfo::from))
+            .collect())
     }
 
     pub fn search_library(&self, query: String) -> Result<SearchResults, EngineError> {
@@ -288,13 +308,23 @@ impl AzuroseEngine {
                 rules: s
                     .rules
                     .iter()
-                    .map(|r| SmartRuleInfo { field: r.field.clone(), op: r.op.clone(), value: r.value.clone() })
+                    .map(|r| SmartRuleInfo {
+                        field: r.field.clone(),
+                        op: r.op.clone(),
+                        value: r.value.clone(),
+                    })
                     .collect(),
                 sort: s.sort.clone(),
                 limit: s.limit as u32,
             })
             .collect();
-        Ok(SearchResults { albums, artists, tracks, playlists, smart_playlists })
+        Ok(SearchResults {
+            albums,
+            artists,
+            tracks,
+            playlists,
+            smart_playlists,
+        })
     }
 
     /// Removes whole albums (and their cached covers), then prunes only the deleted albums'
@@ -330,7 +360,10 @@ impl AzuroseEngine {
         let mut migrated_playlists = 0u32;
         let mut replaced_pl_paths = Vec::new();
         let col_snapshot = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let mut col = CollectionsStore::load();
             let before: Vec<Option<String>> =
                 col.playlists.iter().map(|p| p.cover_art.clone()).collect();
@@ -354,11 +387,17 @@ impl AzuroseEngine {
         let res = core_deduplicate_and_sweep_covers(Some(&col_snapshot), None)?;
         let mut extra_removed = 0u32;
         if !replaced_pl_paths.is_empty() {
-            let candidates: Vec<PathBuf> = replaced_pl_paths.into_iter().filter(|p| p.exists()).collect();
+            let candidates: Vec<PathBuf> = replaced_pl_paths
+                .into_iter()
+                .filter(|p| p.exists())
+                .collect();
             if !candidates.is_empty() {
                 let library = LibraryStore::load_raw().unwrap_or_default();
                 let current_col = {
-                    let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+                    let _guard = self
+                        .collections_lock
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
                     CollectionsStore::load()
                 };
                 delete_unreferenced_covers(&candidates, &library, &current_col);
@@ -385,7 +424,11 @@ impl AzuroseEngine {
         listener: Option<Arc<dyn ScanProgressListener>>,
         opener: Option<Arc<dyn UriOpener>>,
     ) -> Result<ScanSummary, EngineError> {
-        if self.scanning.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if self
+            .scanning
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
             return Err(EngineError::ScanInProgress);
         }
         let _guard = ScanGuard(&self.scanning);
@@ -408,7 +451,11 @@ impl AzuroseEngine {
             saf_roots: request.saf_roots,
         };
         let options = ScanOptions {
-            prune_missing: if request.resync_covers { false } else { request.prune_missing },
+            prune_missing: if request.resync_covers {
+                false
+            } else {
+                request.prune_missing
+            },
             force: request.force || request.resync_covers,
             resync_covers: request.resync_covers,
             max_threads: None,
@@ -481,7 +528,11 @@ impl AzuroseEngine {
                     rules: s
                         .rules
                         .iter()
-                        .map(|r| SmartRuleInfo { field: r.field.clone(), op: r.op.clone(), value: r.value.clone() })
+                        .map(|r| SmartRuleInfo {
+                            field: r.field.clone(),
+                            op: r.op.clone(),
+                            value: r.value.clone(),
+                        })
                         .collect(),
                     sort: s.sort.clone(),
                     limit: s.limit as u32,
@@ -496,9 +547,17 @@ impl AzuroseEngine {
             .extra
             .get(KEY_SAF_TREES)
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default();
-        let use_media_store = s.extra.get(KEY_USE_MEDIA_STORE).and_then(Value::as_bool).unwrap_or(true);
+        let use_media_store = s
+            .extra
+            .get(KEY_USE_MEDIA_STORE)
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         SettingsSnapshot {
             volume: s.volume,
             library_sort: canonical_library_sort(&s.library_sort).to_owned(),
@@ -522,15 +581,30 @@ impl AzuroseEngine {
             library_folders: s.library_folders,
             saf_trees,
             use_media_store,
-            usb_bit_perfect: s.extra.get(KEY_USB_BIT_PERFECT).and_then(Value::as_bool).unwrap_or(false),
-            usb_dsd_mode: normalize_usb_dsd_mode(s.extra.get(KEY_USB_DSD_MODE).and_then(Value::as_str).unwrap_or("auto"))
-                .to_owned(),
+            usb_bit_perfect: s
+                .extra
+                .get(KEY_USB_BIT_PERFECT)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            usb_dsd_mode: normalize_usb_dsd_mode(
+                s.extra
+                    .get(KEY_USB_DSD_MODE)
+                    .and_then(Value::as_str)
+                    .unwrap_or("auto"),
+            )
+            .to_owned(),
             usb_warmup_ms: s
                 .extra
                 .get(KEY_USB_WARMUP_MS)
                 .and_then(Value::as_i64)
-                .map_or(DEFAULT_USB_WARMUP_MS, |v| v.clamp(0, i64::from(MAX_USB_WARMUP_MS)) as i32),
-            usb_keep_alive: s.extra.get(KEY_USB_KEEP_ALIVE).and_then(Value::as_bool).unwrap_or(true),
+                .map_or(DEFAULT_USB_WARMUP_MS, |v| {
+                    v.clamp(0, i64::from(MAX_USB_WARMUP_MS)) as i32
+                }),
+            usb_keep_alive: s
+                .extra
+                .get(KEY_USB_KEEP_ALIVE)
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
             scan_on_startup: s.scan_on_startup,
             auto_replay_gain: s.auto_replay_gain,
             artwork_itunes: s.artwork_itunes,
@@ -550,7 +624,33 @@ impl AzuroseEngine {
             lyrics_ovh: s.lyrics_ovh,
             listening_stats: s.listening_stats,
             recap_popups: s.recap_popups,
+            ytm_enabled: s.ytm_enabled,
+            ytm_quality: quality_key(s.ytm_quality).to_owned(),
+            ytm_autoplay_radio: s.ytm_autoplay_radio,
+            ytm_video_max_height: s.ytm_video_max_height.height(),
         }
+    }
+
+    /// YouTube Music settings in one write. Unknown quality / height values keep the defaults.
+    pub fn set_ytm_settings(
+        &self,
+        enabled: bool,
+        quality: String,
+        autoplay_radio: bool,
+        video_max_height: u32,
+    ) {
+        let quality = crate::ytm_api::quality_from_key(&quality);
+        let height = match video_max_height {
+            0..=480 => YtmVideoMaxHeight::P480,
+            481..=720 => YtmVideoMaxHeight::P720,
+            _ => YtmVideoMaxHeight::P1080,
+        };
+        self.update_settings(|settings| {
+            settings.ytm_enabled = enabled;
+            settings.ytm_quality = quality;
+            settings.ytm_autoplay_radio = autoplay_radio;
+            settings.ytm_video_max_height = height;
+        });
     }
 
     /// Enables/disables the four online lyrics providers in one settings write.
@@ -659,7 +759,8 @@ impl AzuroseEngine {
 
     pub fn set_usb_bit_perfect(&self, enabled: bool) {
         self.update_settings(|s| {
-            s.extra.insert(KEY_USB_BIT_PERFECT.to_owned(), Value::Bool(enabled));
+            s.extra
+                .insert(KEY_USB_BIT_PERFECT.to_owned(), Value::Bool(enabled));
         });
     }
 
@@ -667,7 +768,8 @@ impl AzuroseEngine {
     pub fn set_usb_dsd_mode(&self, mode: String) {
         let mode = normalize_usb_dsd_mode(&mode).to_owned();
         self.update_settings(|s| {
-            s.extra.insert(KEY_USB_DSD_MODE.to_owned(), Value::String(mode));
+            s.extra
+                .insert(KEY_USB_DSD_MODE.to_owned(), Value::String(mode));
         });
     }
 
@@ -675,13 +777,15 @@ impl AzuroseEngine {
     pub fn set_usb_warmup_ms(&self, ms: i32) {
         let ms = ms.clamp(0, MAX_USB_WARMUP_MS);
         self.update_settings(|s| {
-            s.extra.insert(KEY_USB_WARMUP_MS.to_owned(), Value::from(ms));
+            s.extra
+                .insert(KEY_USB_WARMUP_MS.to_owned(), Value::from(ms));
         });
     }
 
     pub fn set_usb_keep_alive(&self, enabled: bool) {
         self.update_settings(|s| {
-            s.extra.insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(enabled));
+            s.extra
+                .insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(enabled));
         });
     }
 
@@ -717,9 +821,14 @@ impl AzuroseEngine {
     pub fn save_settings(&self, settings: SettingsSnapshot) {
         let _guard = self.settings_lock.lock().unwrap_or_else(|p| p.into_inner());
         let mut s = AppSettings::load();
-        s.volume = if settings.volume.is_finite() { settings.volume.clamp(0.0, 1.0) } else { 0.5 };
+        s.volume = if settings.volume.is_finite() {
+            settings.volume.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
         s.library_sort = canonical_library_sort(&settings.library_sort).to_owned();
-        s.library_view = azurose_core::settings::normalize_library_view(&settings.library_view).to_owned();
+        s.library_view =
+            azurose_core::settings::normalize_library_view(&settings.library_view).to_owned();
         s.replay_gain = normalize_replay_gain(&settings.replay_gain).to_owned();
         s.accent_from_cover = settings.accent_from_cover;
         s.color_scheme = azurose_core::ColorSchemePref::parse(&settings.color_scheme);
@@ -754,8 +863,14 @@ impl AzuroseEngine {
             KEY_SAF_TREES.to_owned(),
             Value::Array(settings.saf_trees.into_iter().map(Value::String).collect()),
         );
-        s.extra.insert(KEY_USE_MEDIA_STORE.to_owned(), Value::Bool(settings.use_media_store));
-        s.extra.insert(KEY_USB_BIT_PERFECT.to_owned(), Value::Bool(settings.usb_bit_perfect));
+        s.extra.insert(
+            KEY_USE_MEDIA_STORE.to_owned(),
+            Value::Bool(settings.use_media_store),
+        );
+        s.extra.insert(
+            KEY_USB_BIT_PERFECT.to_owned(),
+            Value::Bool(settings.usb_bit_perfect),
+        );
         s.extra.insert(
             KEY_USB_DSD_MODE.to_owned(),
             Value::String(normalize_usb_dsd_mode(&settings.usb_dsd_mode).to_owned()),
@@ -764,9 +879,21 @@ impl AzuroseEngine {
             KEY_USB_WARMUP_MS.to_owned(),
             Value::from(settings.usb_warmup_ms.clamp(0, MAX_USB_WARMUP_MS)),
         );
-        s.extra.insert(KEY_USB_KEEP_ALIVE.to_owned(), Value::Bool(settings.usb_keep_alive));
+        s.extra.insert(
+            KEY_USB_KEEP_ALIVE.to_owned(),
+            Value::Bool(settings.usb_keep_alive),
+        );
         s.save();
         // Recording follows the saved switch at once, not after the next restart.
         self.history.set_enabled(settings.listening_stats);
+    }
+}
+
+/// The `YtmQuality` setting value (`low` / `normal` / `high`), as stored in `native-settings.json`.
+fn quality_key(q: YtmQuality) -> &'static str {
+    match q {
+        YtmQuality::Low => "low",
+        YtmQuality::Normal => "normal",
+        YtmQuality::High => "high",
     }
 }

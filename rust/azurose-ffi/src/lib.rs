@@ -17,11 +17,12 @@ mod engine;
 mod error;
 mod listens_api;
 mod lyrics_api;
-mod playlist_import_api;
 mod player;
+mod playlist_import_api;
 mod replay_gain_api;
 mod tags_api;
 mod usb_audio;
+mod ytm_api;
 
 pub use appearance_api::*;
 pub use artist_api::*;
@@ -40,6 +41,7 @@ pub use playlist_import_api::*;
 pub use replay_gain_api::*;
 pub use tags_api::*;
 pub use usb_audio::*;
+pub use ytm_api::*;
 
 uniffi::setup_scaffolding!();
 

@@ -41,7 +41,9 @@ pub(super) fn scan_locked(
         if let Some(tracks) = &album.tracks {
             for (idx, t) in tracks.iter().enumerate() {
                 if let Some(fp) = &t.file_path {
-                    by_path.entry(fp.to_lowercase()).or_insert((key.clone(), idx));
+                    by_path
+                        .entry(fp.to_lowercase())
+                        .or_insert((key.clone(), idx));
                 }
             }
         }
@@ -119,7 +121,12 @@ pub(super) fn scan_locked(
         }
         let threads = options
             .max_threads
-            .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(4))
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(4)
+                    .min(4)
+            })
             .max(1);
         let done = AtomicUsize::new(0);
         let pool = rayon::ThreadPoolBuilder::new()
@@ -160,7 +167,10 @@ pub(super) fn scan_locked(
                 }
             }
             worker.join().unwrap_or_else(|_| {
-                error_log::write("scanner", "tag-parsing worker panicked; scan results are partial");
+                error_log::write(
+                    "scanner",
+                    "tag-parsing worker panicked; scan results are partial",
+                );
                 Vec::new()
             })
         });
@@ -186,7 +196,10 @@ pub(super) fn scan_locked(
     }
 
     if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-        return Ok(ScanResult { cancelled: true, ..ScanResult::default() });
+        return Ok(ScanResult {
+            cancelled: true,
+            ..ScanResult::default()
+        });
     }
 
     // A file that was due for a re-parse and opened, but whose tags cannot be read (corrupt), must
@@ -194,15 +207,22 @@ pub(super) fn scan_locked(
     // Files that could not even be opened are left alone and retried.
     if !changed.is_empty() {
         for low in changed.iter().filter(|low| unparseable.contains(*low)) {
-            let Some((album_key, _)) = by_path.get(low) else { continue };
+            let Some((album_key, _)) = by_path.get(low) else {
+                continue;
+            };
             let stamp = stamps.get(low).copied();
-            let Some(tracks) = library.get_mut(album_key).and_then(|a| a.tracks.as_mut()) else { continue };
+            let Some(tracks) = library.get_mut(album_key).and_then(|a| a.tracks.as_mut()) else {
+                continue;
+            };
             for t in tracks.iter_mut().filter(|t| {
-                t.file_path.as_ref().is_some_and(|fp| {
-                    fp == low || fp.to_lowercase() == *low
-                })
+                t.file_path
+                    .as_ref()
+                    .is_some_and(|fp| fp == low || fp.to_lowercase() == *low)
             }) {
-                t.extra.insert(SCAN_SCHEMA_KEY.to_owned(), serde_json::Value::from(SCAN_SCHEMA));
+                t.extra.insert(
+                    SCAN_SCHEMA_KEY.to_owned(),
+                    serde_json::Value::from(SCAN_SCHEMA),
+                );
                 if let Some((m, s)) = stamp {
                     t.mtime = Some(m);
                     t.size = Some(s);
@@ -239,16 +259,18 @@ pub(super) fn scan_locked(
     // Lowercased paths pulled out above: re-added below and counted as updates.
     let mut updated_paths: HashSet<String> = HashSet::new();
     for (old_key, lows) in reparsed_by_album {
-        let Some(old_album) = library.get_mut(&old_key) else { continue };
+        let Some(old_album) = library.get_mut(&old_key) else {
+            continue;
+        };
         if old_album.tracks.is_none() {
             continue;
         }
         folder_cache.insert(old_key.clone(), AlbumFolders::from_album(old_album));
         if let Some(tracks) = &mut old_album.tracks {
             tracks.retain(|t| {
-                t.file_path.as_ref().is_none_or(|fp| {
-                    !lows.contains(fp) && !lows.contains(&fp.to_lowercase())
-                })
+                t.file_path
+                    .as_ref()
+                    .is_none_or(|fp| !lows.contains(fp) && !lows.contains(&fp.to_lowercase()))
             });
         }
         touched.insert(old_key);
@@ -375,8 +397,11 @@ pub(super) fn scan_locked(
             tracks.sort_by(|a, b| {
                 let da = if a.disc_number <= 0 { 1 } else { a.disc_number };
                 let db = if b.disc_number <= 0 { 1 } else { b.disc_number };
-                da.cmp(&db)
-                    .then_with(|| a.track_number.unwrap_or(0).cmp(&b.track_number.unwrap_or(0)))
+                da.cmp(&db).then_with(|| {
+                    a.track_number
+                        .unwrap_or(0)
+                        .cmp(&b.track_number.unwrap_or(0))
+                })
             });
         }
     }
@@ -409,7 +434,13 @@ pub(super) fn scan_locked(
         }
         let pic_src = picture_source.get(&key).map(String::as_str);
         if let Some(album) = library.get(&key)
-            && let Some((thumb, full)) = find_and_save_cover(album, pic_src, ctx, &mut cover_dedup_cache, &mut folder_images)
+            && let Some((thumb, full)) = find_and_save_cover(
+                album,
+                pic_src,
+                ctx,
+                &mut cover_dedup_cache,
+                &mut folder_images,
+            )
             && let Some(album_mut) = library.get_mut(&key)
         {
             let new_thumb_local = CoverPaths::to_local_path(Some(&thumb));

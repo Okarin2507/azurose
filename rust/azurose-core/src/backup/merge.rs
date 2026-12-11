@@ -26,9 +26,8 @@ pub(super) fn merge_playlists(
                         || p.name.trim().is_empty())
             })
         {
-            ex.track_ids = dedupe_preserving_order(
-                ex.track_ids.iter().cloned().chain(imp.track_ids),
-            );
+            ex.track_ids =
+                dedupe_preserving_order(ex.track_ids.iter().cloned().chain(imp.track_ids));
             if ex.name.trim().is_empty() && !imp.name.trim().is_empty() {
                 ex.name = imp.name;
             }
@@ -58,7 +57,10 @@ pub(super) fn claim_id(used: &mut HashSet<i64>, wanted: i64) -> i64 {
     id
 }
 
-pub(super) fn merge_smart_playlists(existing: &mut Vec<SmartPlaylistData>, imported: Vec<SmartPlaylistData>) {
+pub(super) fn merge_smart_playlists(
+    existing: &mut Vec<SmartPlaylistData>,
+    imported: Vec<SmartPlaylistData>,
+) {
     let mut used_ids: HashSet<i64> = existing.iter().map(|s| s.id).collect();
     for mut imp in imported {
         if imp.id != 0

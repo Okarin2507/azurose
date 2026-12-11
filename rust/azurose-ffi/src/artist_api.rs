@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use azurose_core::{UNKNOWN_ARTIST, VARIOUS_ARTISTS, artist_key, split_artists as core_split_artists};
+use azurose_core::{
+    UNKNOWN_ARTIST, VARIOUS_ARTISTS, artist_key, split_artists as core_split_artists,
+};
 
 use crate::engine::AzuroseEngine;
 use crate::error::EngineError;
@@ -17,7 +19,10 @@ pub struct ArtistLinkInfo {
 /// Splits a multi-artist credit into individual names (`"Alice; Bob"` -> `["Alice", "Bob"]`).
 #[uniffi::export]
 pub fn split_artists(raw: String) -> Vec<String> {
-    core_split_artists(&raw).into_iter().map(str::to_owned).collect()
+    core_split_artists(&raw)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `UNKNOWN_ARTIST` when the credit cannot be split into anything.
@@ -143,7 +148,10 @@ mod tests {
         // Unsplit / blank credits fall back to the generic artist page.
         assert_eq!(
             artist_links("   "),
-            vec![ArtistLinkInfo { name: UNKNOWN_ARTIST.into(), key: artist_key(UNKNOWN_ARTIST) }]
+            vec![ArtistLinkInfo {
+                name: UNKNOWN_ARTIST.into(),
+                key: artist_key(UNKNOWN_ARTIST)
+            }]
         );
     }
 
@@ -166,14 +174,22 @@ mod tests {
         scan(&lib, &env);
 
         let ids = lib.get_artist_track_ids("  ALICE ".into()).unwrap();
-        assert_eq!(ids.len(), 3, "each track appears once even with a repeated credit");
+        assert_eq!(
+            ids.len(),
+            3,
+            "each track appears once even with a repeated credit"
+        );
         // The artist page orders albums newest first: Second, Third, First.
         let titles: Vec<String> = ids
             .iter()
             .map(|id| lib.get_tracks(vec![id.clone()]).unwrap()[0].title.clone())
             .collect();
         assert_eq!(titles, ["Two", "Three", "One"]);
-        assert!(lib.get_artist_track_ids("nobody".into()).unwrap().is_empty());
+        assert!(
+            lib.get_artist_track_ids("nobody".into())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -204,18 +220,30 @@ mod tests {
         // Album artist "Alice; Bob": Alice exists on the artist page, so the album credit wins.
         assert_eq!(
             lib.resolve_artist_for_track(id_of("Guest")),
-            Some(ArtistLinkInfo { name: "Alice".into(), key: "alice".into() })
+            Some(ArtistLinkInfo {
+                name: "Alice".into(),
+                key: "alice".into()
+            })
         );
         // Generic album artist: the first track artist that exists is used.
         assert_eq!(
             lib.resolve_artist_for_track(id_of("Comp")),
-            Some(ArtistLinkInfo { name: "Bob".into(), key: "bob".into() })
+            Some(ArtistLinkInfo {
+                name: "Bob".into(),
+                key: "bob".into()
+            })
         );
         // Generic album artist, track artist not grouped: the first non-generic split name.
         assert_eq!(
             lib.resolve_artist_for_track(id_of("Loose")),
-            Some(ArtistLinkInfo { name: "Dana".into(), key: "dana".into() })
+            Some(ArtistLinkInfo {
+                name: "Dana".into(),
+                key: "dana".into()
+            })
         );
-        assert!(lib.resolve_artist_for_track("/not/in/library.flac".into()).is_none());
+        assert!(
+            lib.resolve_artist_for_track("/not/in/library.flac".into())
+                .is_none()
+        );
     }
 }

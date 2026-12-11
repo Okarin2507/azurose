@@ -111,7 +111,8 @@ pub fn select_alt_setting(
     alts.iter()
         .filter(|alt| {
             // Channel compatibility: exact match, or mono duplicated to stereo.
-            let ch_ok = alt.channels == input_channels || (input_channels == 1 && alt.channels == 2);
+            let ch_ok =
+                alt.channels == input_channels || (input_channels == 1 && alt.channels == 2);
             alt.is_pcm()
                 && ch_ok
                 && alt_supports_uac1_rate(alt, uac_version, sample_rate)
@@ -129,9 +130,20 @@ pub fn select_alt_setting(
             } else {
                 u8::MAX - alt.bit_resolution
             };
-            let subslot_overhead = alt.subslot_bytes.saturating_mul(8).saturating_sub(alt.bit_resolution);
+            let subslot_overhead = alt
+                .subslot_bytes
+                .saturating_mul(8)
+                .saturating_sub(alt.bit_resolution);
             let no_feedback = u8::from(alt.feedback_endpoint.is_none());
-            (ch_mismatch, truncates, tight, bit_distance, subslot_overhead, no_feedback, alt.alt_setting)
+            (
+                ch_mismatch,
+                truncates,
+                tight,
+                bit_distance,
+                subslot_overhead,
+                no_feedback,
+                alt.alt_setting,
+            )
         })
 }
 
@@ -147,12 +159,17 @@ pub enum DsdTransport {
 }
 
 /// Wire frame rate of `dsd_rate` (1-bit samples per channel per second) on `alt` via `transport`.
-pub fn dsd_wire_rate(dsd_rate: u32, transport: DsdTransport, alt: &StreamAltSetting) -> Option<u32> {
+pub fn dsd_wire_rate(
+    dsd_rate: u32,
+    transport: DsdTransport,
+    alt: &StreamAltSetting,
+) -> Option<u32> {
     let bits_per_frame = match transport {
         DsdTransport::Native => 8 * u32::from(alt.subslot_bytes),
         DsdTransport::Dop => 16,
     };
-    (bits_per_frame > 0 && dsd_rate.is_multiple_of(bits_per_frame)).then(|| dsd_rate / bits_per_frame)
+    (bits_per_frame > 0 && dsd_rate.is_multiple_of(bits_per_frame))
+        .then(|| dsd_rate / bits_per_frame)
 }
 
 /// Picks the alternate setting that carries `dsd_rate` / `channels` via `transport`, or `None`.
@@ -172,7 +189,9 @@ pub fn select_dsd_alt_setting(
             DsdTransport::Dop => alt.is_pcm() && alt.bit_resolution >= 24 && alt.subslot_bytes >= 3,
         })
         .filter_map(|alt| dsd_wire_rate(dsd_rate, transport, alt).map(|r| (alt, r)))
-        .filter(|&(alt, rate)| rate_ok(alt, rate) && packet_fit(alt, rate, speed) != PacketFit::TooSmall)
+        .filter(|&(alt, rate)| {
+            rate_ok(alt, rate) && packet_fit(alt, rate, speed) != PacketFit::TooSmall
+        })
         .min_by_key(|&(alt, rate)| {
             let tight = u8::from(packet_fit(alt, rate, speed) != PacketFit::Headroom);
             // Native: the widest word (fewest wire frames). DoP: the tightest container.
@@ -180,7 +199,12 @@ pub fn select_dsd_alt_setting(
                 DsdTransport::Native => 4u8.saturating_sub(alt.subslot_bytes),
                 DsdTransport::Dop => alt.subslot_bytes,
             };
-            (tight, size_pref, u8::from(alt.feedback_endpoint.is_none()), alt.alt_setting)
+            (
+                tight,
+                size_pref,
+                u8::from(alt.feedback_endpoint.is_none()),
+                alt.alt_setting,
+            )
         })
 }
 
@@ -372,19 +396,57 @@ mod tests {
         }
 
         let mut wire16 = Vec::new();
-        assert_eq!(pack_pcm_to_wire(&float_bytes, InputPcmFormat::PcmFloat32Le, 1, 1, 2, &mut wire16), 65536);
+        assert_eq!(
+            pack_pcm_to_wire(
+                &float_bytes,
+                InputPcmFormat::PcmFloat32Le,
+                1,
+                1,
+                2,
+                &mut wire16
+            ),
+            65536
+        );
         let mut wire24 = Vec::new();
-        assert_eq!(pack_pcm_to_wire(&float_bytes, InputPcmFormat::PcmFloat32Le, 1, 1, 3, &mut wire24), 65536);
+        assert_eq!(
+            pack_pcm_to_wire(
+                &float_bytes,
+                InputPcmFormat::PcmFloat32Le,
+                1,
+                1,
+                3,
+                &mut wire24
+            ),
+            65536
+        );
         let mut wire32 = Vec::new();
-        assert_eq!(pack_pcm_to_wire(&float_bytes, InputPcmFormat::PcmFloat32Le, 1, 1, 4, &mut wire32), 65536);
+        assert_eq!(
+            pack_pcm_to_wire(
+                &float_bytes,
+                InputPcmFormat::PcmFloat32Le,
+                1,
+                1,
+                4,
+                &mut wire32
+            ),
+            65536
+        );
 
         for (idx, s) in (i16::MIN..=i16::MAX).enumerate() {
             let got16 = i16::from_le_bytes([wire16[idx * 2], wire16[idx * 2 + 1]]);
             assert_eq!(got16, s, "S16 mismatch at {s}");
 
             let exp_le = (i32::from(s) << 16).to_le_bytes();
-            assert_eq!(&wire24[idx * 3..idx * 3 + 3], &exp_le[1..4], "S24_3LE mismatch at {s}");
-            assert_eq!(&wire32[idx * 4..idx * 4 + 4], &exp_le[0..4], "S32_LE mismatch at {s}");
+            assert_eq!(
+                &wire24[idx * 3..idx * 3 + 3],
+                &exp_le[1..4],
+                "S24_3LE mismatch at {s}"
+            );
+            assert_eq!(
+                &wire32[idx * 4..idx * 4 + 4],
+                &exp_le[0..4],
+                "S32_LE mismatch at {s}"
+            );
         }
     }
 
@@ -409,14 +471,36 @@ mod tests {
             float_bytes.extend_from_slice(&f.to_le_bytes());
         }
         let mut wire24 = Vec::new();
-        pack_pcm_to_wire(&float_bytes, InputPcmFormat::PcmFloat32Le, 1, 1, 3, &mut wire24);
+        pack_pcm_to_wire(
+            &float_bytes,
+            InputPcmFormat::PcmFloat32Le,
+            1,
+            1,
+            3,
+            &mut wire24,
+        );
         let mut wire32 = Vec::new();
-        pack_pcm_to_wire(&float_bytes, InputPcmFormat::PcmFloat32Le, 1, 1, 4, &mut wire32);
+        pack_pcm_to_wire(
+            &float_bytes,
+            InputPcmFormat::PcmFloat32Le,
+            1,
+            1,
+            4,
+            &mut wire32,
+        );
 
         for (i, &s) in samples.iter().enumerate() {
             let exp_msb = (s << 8).to_le_bytes();
-            assert_eq!(&wire24[i * 3..i * 3 + 3], &exp_msb[1..4], "24-bit wire mismatch for {s}");
-            assert_eq!(&wire32[i * 4..i * 4 + 4], &exp_msb[0..4], "32-bit wire mismatch for {s}");
+            assert_eq!(
+                &wire24[i * 3..i * 3 + 3],
+                &exp_msb[1..4],
+                "24-bit wire mismatch for {s}"
+            );
+            assert_eq!(
+                &wire32[i * 4..i * 4 + 4],
+                &exp_msb[0..4],
+                "32-bit wire mismatch for {s}"
+            );
         }
     }
 
@@ -425,13 +509,22 @@ mod tests {
         // 24-bit packed LE input: [0x11, 0x22, 0x33] (0x332211)
         let in24 = [0x11u8, 0x22, 0x33];
         let mut out32_stereo = Vec::new();
-        assert_eq!(pack_pcm_to_wire(&in24, InputPcmFormat::Pcm24Le, 1, 2, 4, &mut out32_stereo), 1);
-        assert_eq!(out32_stereo, vec![0x00, 0x11, 0x22, 0x33, 0x00, 0x11, 0x22, 0x33]);
+        assert_eq!(
+            pack_pcm_to_wire(&in24, InputPcmFormat::Pcm24Le, 1, 2, 4, &mut out32_stereo),
+            1
+        );
+        assert_eq!(
+            out32_stereo,
+            vec![0x00, 0x11, 0x22, 0x33, 0x00, 0x11, 0x22, 0x33]
+        );
 
         // 32-bit LE passthrough
         let in32 = [0x78u8, 0x56, 0x34, 0x12, 0xF0, 0xDE, 0xBC, 0x9A];
         let mut out32 = Vec::new();
-        assert_eq!(pack_pcm_to_wire(&in32, InputPcmFormat::Pcm32Le, 2, 2, 4, &mut out32), 1);
+        assert_eq!(
+            pack_pcm_to_wire(&in32, InputPcmFormat::Pcm32Le, 2, 2, 4, &mut out32),
+            1
+        );
         assert_eq!(out32, in32);
     }
 
@@ -439,33 +532,112 @@ mod tests {
     fn alt_setting_selection_matches_bit_depth_and_uac1_rates() {
         let uac2 = parse_raw_descriptors(&sample_uac2_dac_descriptors(), None).unwrap();
         // 16-bit track picks 16-bit alt 3
-        let a16 = select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 44_100, 2, 16).unwrap();
-        assert_eq!((a16.alt_setting, a16.bit_resolution, a16.subslot_bytes), (3, 16, 2));
+        let a16 = select_alt_setting(
+            &uac2.alt_settings,
+            UacVersion::Uac2,
+            UsbSpeed::High,
+            44_100,
+            2,
+            16,
+        )
+        .unwrap();
+        assert_eq!(
+            (a16.alt_setting, a16.bit_resolution, a16.subslot_bytes),
+            (3, 16, 2)
+        );
         // 24-bit track picks 24-bit alt 1
-        let a24 = select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 192_000, 2, 24).unwrap();
-        assert_eq!((a24.alt_setting, a24.bit_resolution, a24.subslot_bytes), (1, 24, 3));
+        let a24 = select_alt_setting(
+            &uac2.alt_settings,
+            UacVersion::Uac2,
+            UsbSpeed::High,
+            192_000,
+            2,
+            24,
+        )
+        .unwrap();
+        assert_eq!(
+            (a24.alt_setting, a24.bit_resolution, a24.subslot_bytes),
+            (1, 24, 3)
+        );
         // 32-bit track picks 32-bit alt 2
-        let a32 = select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 384_000, 2, 32).unwrap();
-        assert_eq!((a32.alt_setting, a32.bit_resolution, a32.subslot_bytes), (2, 32, 4));
+        let a32 = select_alt_setting(
+            &uac2.alt_settings,
+            UacVersion::Uac2,
+            UsbSpeed::High,
+            384_000,
+            2,
+            32,
+        )
+        .unwrap();
+        assert_eq!(
+            (a32.alt_setting, a32.bit_resolution, a32.subslot_bytes),
+            (2, 32, 4)
+        );
 
         let uac1 = parse_raw_descriptors(&sample_uac1_dac_descriptors(), None).unwrap();
-        assert!(select_alt_setting(&uac1.alt_settings, UacVersion::Uac1, UsbSpeed::Full, 96_000, 2, 24).is_some());
+        assert!(
+            select_alt_setting(
+                &uac1.alt_settings,
+                UacVersion::Uac1,
+                UsbSpeed::Full,
+                96_000,
+                2,
+                24
+            )
+            .is_some()
+        );
         // 192 kHz is NOT in the UAC1 discrete rate list -> rejected (no resampling!)
-        assert!(select_alt_setting(&uac1.alt_settings, UacVersion::Uac1, UsbSpeed::Full, 192_000, 2, 24).is_none());
+        assert!(
+            select_alt_setting(
+                &uac1.alt_settings,
+                UacVersion::Uac1,
+                UsbSpeed::Full,
+                192_000,
+                2,
+                24
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn pcm_selection_ignores_native_dsd_alts_and_undersized_endpoints() {
         let uac2 = parse_raw_descriptors(&sample_uac2_dsd_dac_descriptors(), None).unwrap();
         for bits in [16, 24, 32] {
-            let alt = select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 96_000, 2, bits).unwrap();
+            let alt = select_alt_setting(
+                &uac2.alt_settings,
+                UacVersion::Uac2,
+                UsbSpeed::High,
+                96_000,
+                2,
+                bits,
+            )
+            .unwrap();
             assert!(alt.is_pcm(), "{bits}-bit picked a DSD alt");
         }
         // 768 kHz 24-bit stereo needs 96 frames * 6 B = 576 B per microframe: alt 1 (384 B) is too
         // small, so the 32-bit alt 2 (512 B) is too, and nothing fits.
-        assert!(select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 768_000, 2, 24).is_none());
+        assert!(
+            select_alt_setting(
+                &uac2.alt_settings,
+                UacVersion::Uac2,
+                UsbSpeed::High,
+                768_000,
+                2,
+                24
+            )
+            .is_none()
+        );
         // 384 kHz 24-bit: alt 1 needs 48 * 6 = 288 B (fits with headroom).
-        let a = select_alt_setting(&uac2.alt_settings, UacVersion::Uac2, UsbSpeed::High, 384_000, 2, 24).unwrap();
+        let a = select_alt_setting(
+            &uac2.alt_settings,
+            UacVersion::Uac2,
+            UsbSpeed::High,
+            384_000,
+            2,
+            24,
+        )
+        .unwrap();
         assert_eq!(a.alt_setting, 1);
     }
 
@@ -473,9 +645,15 @@ mod tests {
     fn packet_fit_grades_headroom() {
         let uac2 = parse_raw_descriptors(&sample_uac2_dac_descriptors(), None).unwrap();
         let alt1 = &uac2.alt_settings[0]; // 24-bit stereo, 384 B per microframe
-        assert_eq!(packet_fit(alt1, 384_000, UsbSpeed::High), PacketFit::Headroom); // 48 -> 49 frames
+        assert_eq!(
+            packet_fit(alt1, 384_000, UsbSpeed::High),
+            PacketFit::Headroom
+        ); // 48 -> 49 frames
         assert_eq!(packet_fit(alt1, 512_000, UsbSpeed::High), PacketFit::Tight); // 64 * 6 = 384, +2% does not fit
-        assert_eq!(packet_fit(alt1, 520_000, UsbSpeed::High), PacketFit::TooSmall);
+        assert_eq!(
+            packet_fit(alt1, 520_000, UsbSpeed::High),
+            PacketFit::TooSmall
+        );
     }
 
     #[test]
@@ -483,11 +661,27 @@ mod tests {
         let parsed = parse_raw_descriptors(&sample_uac2_pure_dsd_dac_descriptors(), None).unwrap();
         // No PCM alternate setting exists: PCM configuration returns None (and `configure` maps
         // that to a clean error instead of panicking).
-        assert!(select_alt_setting(&parsed.alt_settings, UacVersion::Uac2, UsbSpeed::High, 96_000, 2, 24).is_none());
+        assert!(
+            select_alt_setting(
+                &parsed.alt_settings,
+                UacVersion::Uac2,
+                UsbSpeed::High,
+                96_000,
+                2,
+                24
+            )
+            .is_none()
+        );
         let any = |_: &StreamAltSetting, _: u32| true;
-        let (alt, rate) =
-            select_dsd_alt_setting(&parsed.alt_settings, DsdTransport::Native, UsbSpeed::High, 2_822_400, 2, any)
-                .unwrap();
+        let (alt, rate) = select_dsd_alt_setting(
+            &parsed.alt_settings,
+            DsdTransport::Native,
+            UsbSpeed::High,
+            2_822_400,
+            2,
+            any,
+        )
+        .unwrap();
         assert_eq!((alt.alt_setting, alt.subslot_bytes, rate), (1, 4, 88_200));
     }
 
@@ -495,16 +689,62 @@ mod tests {
     fn dsd_alt_selection_native_and_dop() {
         let uac2 = parse_raw_descriptors(&sample_uac2_dsd_dac_descriptors(), None).unwrap();
         let any = |_: &StreamAltSetting, _: u32| true;
-        let (n, rate) = select_dsd_alt_setting(&uac2.alt_settings, DsdTransport::Native, UsbSpeed::High, 2_822_400, 2, any).unwrap();
+        let (n, rate) = select_dsd_alt_setting(
+            &uac2.alt_settings,
+            DsdTransport::Native,
+            UsbSpeed::High,
+            2_822_400,
+            2,
+            any,
+        )
+        .unwrap();
         assert_eq!((n.alt_setting, rate), (4, 88_200));
-        let (d, rate) = select_dsd_alt_setting(&uac2.alt_settings, DsdTransport::Dop, UsbSpeed::High, 2_822_400, 2, any).unwrap();
+        let (d, rate) = select_dsd_alt_setting(
+            &uac2.alt_settings,
+            DsdTransport::Dop,
+            UsbSpeed::High,
+            2_822_400,
+            2,
+            any,
+        )
+        .unwrap();
         assert_eq!((d.alt_setting, d.subslot_bytes, rate), (1, 3, 176_400));
         // No native DSD alt on a PCM-only DAC; a rejected clock rate is never chosen.
         let pcm_only = parse_raw_descriptors(&sample_uac2_dac_descriptors(), None).unwrap();
-        assert!(select_dsd_alt_setting(&pcm_only.alt_settings, DsdTransport::Native, UsbSpeed::High, 2_822_400, 2, any).is_none());
-        assert!(select_dsd_alt_setting(&uac2.alt_settings, DsdTransport::Dop, UsbSpeed::High, 2_822_400, 2, |_, r| r != 176_400).is_none());
+        assert!(
+            select_dsd_alt_setting(
+                &pcm_only.alt_settings,
+                DsdTransport::Native,
+                UsbSpeed::High,
+                2_822_400,
+                2,
+                any
+            )
+            .is_none()
+        );
+        assert!(
+            select_dsd_alt_setting(
+                &uac2.alt_settings,
+                DsdTransport::Dop,
+                UsbSpeed::High,
+                2_822_400,
+                2,
+                |_, r| r != 176_400
+            )
+            .is_none()
+        );
         // DoP DSD256 at 705.6 kHz needs 89 frames * 6 B per microframe: too much for alt 1 (384 B).
-        assert!(select_dsd_alt_setting(&uac2.alt_settings, DsdTransport::Dop, UsbSpeed::High, 11_289_600, 2, any).is_none());
+        assert!(
+            select_dsd_alt_setting(
+                &uac2.alt_settings,
+                DsdTransport::Dop,
+                UsbSpeed::High,
+                11_289_600,
+                2,
+                any
+            )
+            .is_none()
+        );
     }
 
     #[test]

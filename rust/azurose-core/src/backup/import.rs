@@ -20,12 +20,12 @@ use super::{
     MAX_BACKUP_JSON_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES, MAX_BACKUP_LISTEN_FILES,
     MAX_BACKUP_LISTENS_TOTAL_BYTES, PLAYLIST_COVER_PREFIX,
 };
-use crate::listens::Listen;
-use crate::listens::store::parse_year_lines;
 use crate::collections::{CollectionsData, CollectionsStore, PlaylistData, SmartPlaylistData};
 use crate::covers::{ImageLimits, PlaylistCovers, delete_unreferenced_covers};
 use crate::library::LibraryStore;
 use crate::library_view::ensure_default_smart_playlists;
+use crate::listens::Listen;
+use crate::listens::store::parse_year_lines;
 use crate::models::Album;
 use crate::paths::CoverPaths;
 use crate::settings::AppSettings;
@@ -79,8 +79,14 @@ pub fn validate_and_prepare_import(
         ("native-stats.json", &bundle.stats_json),
         ("native-settings.json", &bundle.settings_json),
     ] {
-        if raw.as_ref().is_some_and(|r| r.len() > MAX_BACKUP_JSON_BYTES) {
-            return Err(BackupError::TooLarge { what, limit: "16 MiB".to_owned() });
+        if raw
+            .as_ref()
+            .is_some_and(|r| r.len() > MAX_BACKUP_JSON_BYTES)
+        {
+            return Err(BackupError::TooLarge {
+                what,
+                limit: "16 MiB".to_owned(),
+            });
         }
     }
     if bundle.playlist_covers.len() > MAX_BACKUP_COVER_COUNT {
@@ -115,12 +121,14 @@ pub fn validate_and_prepare_import(
     };
 
     let parsed_settings = match &bundle.settings_json {
-        Some(raw) => Some(AppSettings::parse_lenient(raw).ok_or_else(|| {
-            BackupError::InvalidJson {
-                file: "native-settings.json",
-                message: "Expected a JSON object".to_owned(),
-            }
-        })?),
+        Some(raw) => {
+            Some(
+                AppSettings::parse_lenient(raw).ok_or_else(|| BackupError::InvalidJson {
+                    file: "native-settings.json",
+                    message: "Expected a JSON object".to_owned(),
+                })?,
+            )
+        }
         None => None,
     };
 
@@ -210,9 +218,8 @@ pub fn validate_and_prepare_import(
             .playlists
             .into_iter()
             .map(|mut p| {
-                p.track_ids = dedupe_preserving_order(
-                    p.track_ids.iter().map(|id| resolve_track(id)),
-                );
+                p.track_ids =
+                    dedupe_preserving_order(p.track_ids.iter().map(|id| resolve_track(id)));
                 let raw_cover_basename = extract_cover_basename(p.cover_art.as_deref())
                     .filter(|b| validate_cover_filename(b).is_ok())
                     .map(|b| stored_playlist_cover_name(&b));
@@ -234,8 +241,7 @@ pub fn validate_and_prepare_import(
     let stats = parsed_stats.map(|imp_stats| {
         let mut mapped_tracks: HashMap<String, PlayStat> =
             HashMap::with_capacity(imp_stats.tracks.len());
-        let mut ci_index: HashMap<String, String> =
-            HashMap::with_capacity(imp_stats.tracks.len());
+        let mut ci_index: HashMap<String, String> = HashMap::with_capacity(imp_stats.tracks.len());
         for (raw_id, stat) in imp_stats.tracks {
             let dst_id = resolve_track(&raw_id);
             merge_stat_entry_indexed(&mut mapped_tracks, &mut ci_index, dst_id, stat);
@@ -297,11 +303,17 @@ pub fn parse_listen_files(files: &[BackupListenFile]) -> Result<Option<Vec<Liste
             });
         }
         if f.bytes.len() > MAX_BACKUP_LISTEN_FILE_BYTES {
-            return Err(BackupError::TooLarge { what: "A listening-history file", limit: "32 MiB".to_owned() });
+            return Err(BackupError::TooLarge {
+                what: "A listening-history file",
+                limit: "32 MiB".to_owned(),
+            });
         }
         total = total.saturating_add(f.bytes.len());
         if total > MAX_BACKUP_LISTENS_TOTAL_BYTES {
-            return Err(BackupError::TooLarge { what: "The listening history", limit: "128 MiB".to_owned() });
+            return Err(BackupError::TooLarge {
+                what: "The listening history",
+                limit: "128 MiB".to_owned(),
+            });
         }
         let (parsed, _foreign, _torn) = parse_year_lines(&String::from_utf8_lossy(&f.bytes));
         listens.extend(parsed);
@@ -387,9 +399,8 @@ impl PreparedImport {
                 current.extra.insert(k, v);
             }
         } else {
-            current.liked = dedupe_preserving_order(
-                current.liked.iter().cloned().chain(imp_col.liked),
-            );
+            current.liked =
+                dedupe_preserving_order(current.liked.iter().cloned().chain(imp_col.liked));
             merge_playlists(
                 &mut current.playlists,
                 mapped_playlists,

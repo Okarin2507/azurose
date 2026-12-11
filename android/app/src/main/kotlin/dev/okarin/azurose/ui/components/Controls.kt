@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-
 /**
  * Material 3 Expressive morphing Play / Pause toggle button:
  * transitions smoothly between a circle (paused) and a squircle (playing), with scaled icon crossfade.

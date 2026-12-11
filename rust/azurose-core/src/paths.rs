@@ -187,8 +187,9 @@ mod tests {
 
     #[test]
     fn to_local_path_handles_file_urls_and_queries() {
-        let p = CoverPaths::to_local_path(Some("file:///home/okarin/.azurose/covers/a%20b.jpg?t=123"))
-            .unwrap();
+        let p =
+            CoverPaths::to_local_path(Some("file:///home/okarin/.azurose/covers/a%20b.jpg?t=123"))
+                .unwrap();
         assert_eq!(p, PathBuf::from("/home/okarin/.azurose/covers/a b.jpg"));
         // Plain Linux filenames with `?` must not be truncated.
         assert_eq!(
@@ -196,10 +197,7 @@ mod tests {
             Some(PathBuf::from("/music/What?/01.flac"))
         );
         let url = CoverPaths::to_file_url(Path::new("/home/okarin/My Covers/a #1?.jpg"));
-        assert_eq!(
-            url,
-            "file:///home/okarin/My%20Covers/a%20%231%3F.jpg"
-        );
+        assert_eq!(url, "file:///home/okarin/My%20Covers/a%20%231%3F.jpg");
         assert_eq!(
             CoverPaths::to_local_path(Some(&url)),
             Some(PathBuf::from("/home/okarin/My Covers/a #1?.jpg"))
@@ -211,8 +209,17 @@ mod tests {
     #[test]
     fn to_local_path_never_panics_on_non_ascii_input() {
         // Byte 7 falls inside a multi-byte character in each of these.
-        for raw in ["音楽/カバー.jpg", "あいう", "é音楽音楽", "日本語のパス/トラック.flac", "ファイル"] {
-            assert_eq!(CoverPaths::to_local_path(Some(raw)), Some(PathBuf::from(raw)));
+        for raw in [
+            "音楽/カバー.jpg",
+            "あいう",
+            "é音楽音楽",
+            "日本語のパス/トラック.flac",
+            "ファイル",
+        ] {
+            assert_eq!(
+                CoverPaths::to_local_path(Some(raw)),
+                Some(PathBuf::from(raw))
+            );
         }
         assert_eq!(
             CoverPaths::to_local_path(Some("FILE:///music/%E9%9F%B3%E6%A5%BD.flac")),

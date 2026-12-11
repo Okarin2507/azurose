@@ -107,7 +107,10 @@ impl CollectionsStore {
 
     pub fn save(data: &CollectionsData) {
         if let Err(e) = Self::try_save(data) {
-            crate::error_log::write("collections", &format!("could not save native-collections.json: {e}"));
+            crate::error_log::write(
+                "collections",
+                &format!("could not save native-collections.json: {e}"),
+            );
         }
     }
 
@@ -137,7 +140,11 @@ fn de_usize_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> 
         Some(Value::Number(n)) => n
             .as_u64()
             .map(|x| usize::try_from(x).unwrap_or(usize::MAX))
-            .or_else(|| n.as_i64().filter(|&x| x > 0).map(|x| usize::try_from(x).unwrap_or(usize::MAX)))
+            .or_else(|| {
+                n.as_i64()
+                    .filter(|&x| x > 0)
+                    .map(|x| usize::try_from(x).unwrap_or(usize::MAX))
+            })
             .unwrap_or(0),
         Some(Value::String(s)) => s
             .trim()
@@ -176,15 +183,24 @@ mod tests {
             serde_json::from_str(r#"{"smart":[{"id":1,"limit":18446744073709551615},{"id":2,"limit":"9000000000"},{"id":3,"limit":"-4"}]}"#)
                 .unwrap();
         let smart = data.smart.unwrap();
-        assert_eq!(smart[0].limit, usize::try_from(u64::MAX).unwrap_or(usize::MAX));
-        assert_eq!(smart[1].limit, usize::try_from(9_000_000_000u64).unwrap_or(usize::MAX));
+        assert_eq!(
+            smart[0].limit,
+            usize::try_from(u64::MAX).unwrap_or(usize::MAX)
+        );
+        assert_eq!(
+            smart[1].limit,
+            usize::try_from(9_000_000_000u64).unwrap_or(usize::MAX)
+        );
         assert_eq!(smart[2].limit, 0);
     }
 
     #[test]
     fn damaged_collections_come_back_from_the_backup() {
         let _env = crate::testing::TestEnv::new("collections-recover");
-        let mut d = CollectionsData { liked: vec!["/a".to_owned()], ..Default::default() };
+        let mut d = CollectionsData {
+            liked: vec!["/a".to_owned()],
+            ..Default::default()
+        };
         CollectionsStore::try_save(&d).unwrap();
         d.liked.push("/b".to_owned());
         CollectionsStore::try_save(&d).unwrap();

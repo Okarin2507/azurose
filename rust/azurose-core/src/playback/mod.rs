@@ -9,9 +9,9 @@ mod editing;
 mod navigation;
 mod queue;
 mod session;
-mod tracker;
 #[cfg(test)]
 mod tests;
+mod tracker;
 
 pub use crossfade::CrossfadeMath;
 pub use tracker::PlayTracker;
@@ -44,7 +44,6 @@ impl RepeatMode {
             Self::One => Self::Off,
         }
     }
-
 }
 
 static SHUFFLE_NONCE: AtomicU64 = AtomicU64::new(0x9e37_79b9_7f4a_7c15);

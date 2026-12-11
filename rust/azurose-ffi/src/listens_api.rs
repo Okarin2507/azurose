@@ -11,7 +11,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use azurose_core::listens::import::{self, ParsedFile};
-use azurose_core::listens::recap::{self, Bucket, Persona, RankedAlbum, RankedArtist, RankedTrack, RecapPeriod};
+use azurose_core::listens::recap::{
+    self, Bucket, Persona, RankedAlbum, RankedArtist, RankedTrack, RecapPeriod,
+};
 use azurose_core::listens::time::{month_key, to_local};
 use azurose_core::listens::{Listen, ListenSource, ListenStore, RecapSummary, norm_key};
 use azurose_core::playlist_import::{LocalTrackRef, RemoteTrack, match_remote_tracks_many};
@@ -35,7 +37,10 @@ pub enum RecapPeriodDto {
 impl From<RecapPeriodDto> for RecapPeriod {
     fn from(p: RecapPeriodDto) -> Self {
         match p {
-            RecapPeriodDto::Month { year, month } => RecapPeriod::Month { year, month: month.clamp(1, 12) },
+            RecapPeriodDto::Month { year, month } => RecapPeriod::Month {
+                year,
+                month: month.clamp(1, 12),
+            },
             RecapPeriodDto::Year { year } => RecapPeriod::Year(year),
             RecapPeriodDto::Last4Weeks => RecapPeriod::Last4Weeks,
             RecapPeriodDto::Last6Months => RecapPeriod::Last6Months,
@@ -163,7 +168,11 @@ pub struct ListenBucketDto {
 
 impl From<Bucket> for ListenBucketDto {
     fn from(b: Bucket) -> Self {
-        Self { start_ms: b.start_ms, ms: b.ms, plays: b.plays }
+        Self {
+            start_ms: b.start_ms,
+            ms: b.ms,
+            plays: b.plays,
+        }
     }
 }
 
@@ -287,7 +296,9 @@ impl Covers<'_> {
 
     fn of(&self, id: Option<&str>) -> Option<String> {
         let t = self.lookup.get(id?)?;
-        t.cover_thumb_path.as_deref().map(|p| p.to_string_lossy().into_owned())
+        t.cover_thumb_path
+            .as_deref()
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     fn album_key(&self, id: Option<&str>) -> Option<String> {
@@ -296,7 +307,15 @@ impl Covers<'_> {
 
     fn track(&self, t: RankedTrack) -> RankedTrackDto {
         let cover = self.of(t.id.as_deref());
-        RankedTrackDto { title: t.title, artist: t.artist, album: t.album, id: self.live(t.id), plays: t.plays, ms: t.ms, cover }
+        RankedTrackDto {
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            id: self.live(t.id),
+            plays: t.plays,
+            ms: t.ms,
+            cover,
+        }
     }
 
     fn artist(&self, a: RankedArtist) -> RankedArtistDto {
@@ -316,7 +335,15 @@ impl Covers<'_> {
     fn album(&self, a: RankedAlbum) -> RankedAlbumDto {
         let cover = self.of(a.id.as_deref());
         let album_key = self.album_key(a.id.as_deref());
-        RankedAlbumDto { title: a.title, artist: a.artist, id: self.live(a.id), plays: a.plays, ms: a.ms, cover, album_key }
+        RankedAlbumDto {
+            title: a.title,
+            artist: a.artist,
+            id: self.live(a.id),
+            plays: a.plays,
+            ms: a.ms,
+            cover,
+            album_key,
+        }
     }
 
     fn listen(&self, l: Listen) -> ListenDto {
@@ -347,7 +374,11 @@ fn summary_dto(s: RecapSummary, period: RecapPeriod, covers: &Covers<'_>) -> Rec
         distinct_artists: s.distinct_artists,
         distinct_albums: s.distinct_albums,
         top_tracks: s.top_tracks.into_iter().map(|t| covers.track(t)).collect(),
-        top_artists: s.top_artists.into_iter().map(|a| covers.artist(a)).collect(),
+        top_artists: s
+            .top_artists
+            .into_iter()
+            .map(|a| covers.artist(a))
+            .collect(),
         top_albums: s.top_albums.into_iter().map(|a| covers.album(a)).collect(),
         hours: s.hours.to_vec(),
         weekdays: s.weekdays.to_vec(),
@@ -361,14 +392,20 @@ fn summary_dto(s: RecapSummary, period: RecapPeriod, covers: &Covers<'_>) -> Rec
         monthly_top: s
             .monthly_top
             .into_iter()
-            .map(|(month, t)| MonthTopDto { month, track: covers.track(t) })
+            .map(|(month, t)| MonthTopDto {
+                month,
+                track: covers.track(t),
+            })
             .collect(),
         prev_total_ms: s.prev_total_ms,
         persona: s.persona.into(),
         sources: s
             .sources
             .into_iter()
-            .map(|(src, n)| SourceCountDto { source: src.into(), listens: n })
+            .map(|(src, n)| SourceCountDto {
+                source: src.into(),
+                listens: n,
+            })
             .collect(),
         recent: s.recent.into_iter().map(|l| covers.listen(l)).collect(),
     }
@@ -381,7 +418,11 @@ fn parse_files(files: &[ListenImportFile]) -> (Vec<ListenImportFileReport>, Vec<
     let mut all = Vec::new();
     for f in files {
         match import::parse_path(Path::new(&f.path)) {
-            Ok(ParsedFile { format, listens, skipped }) => {
+            Ok(ParsedFile {
+                format,
+                listens,
+                skipped,
+            }) => {
                 reports.push(ListenImportFileReport {
                     name: f.name.clone(),
                     format: Some(format.label().to_owned()),
@@ -461,7 +502,9 @@ fn apply_recap_seen(settings: &mut AppSettings, period: RecapPeriod, now: i64) -
         return false;
     }
     match period {
-        RecapPeriod::Month { year, month } if month_key(year, month) > settings.recap_seen_month => {
+        RecapPeriod::Month { year, month }
+            if month_key(year, month) > settings.recap_seen_month =>
+        {
             settings.recap_seen_month = month_key(year, month);
             true
         }
@@ -482,14 +525,24 @@ fn source_counts(store: &ListenStore) -> Vec<SourceCountDto> {
         }
     }
     counts.sort_by_key(|c| std::cmp::Reverse(c.1));
-    counts.into_iter().map(|(s, n)| SourceCountDto { source: s.into(), listens: n }).collect()
+    counts
+        .into_iter()
+        .map(|(s, n)| SourceCountDto {
+            source: s.into(),
+            listens: n,
+        })
+        .collect()
 }
 
 fn write_export(store: &ListenStore, dest: &Path, csv: bool) -> std::io::Result<usize> {
     let tmp = azurose_core::fsutil::unique_sibling(dest);
     let res = (|| -> std::io::Result<usize> {
         let mut w = BufWriter::new(std::fs::File::create(&tmp)?);
-        let n = if csv { import::export_csv(store.iter(), &mut w)? } else { import::export_jsonl(store.iter(), &mut w)? };
+        let n = if csv {
+            import::export_csv(store.iter(), &mut w)?
+        } else {
+            import::export_jsonl(store.iter(), &mut w)?
+        };
         w.flush()?;
         drop(w);
         std::fs::rename(&tmp, dest)?;
@@ -533,16 +586,23 @@ impl AzuroseEngine {
         let summary = recap::summarize(&store, period, now_ms());
         drop(store);
         let data = self.library()?;
-        let covers = Covers { lookup: data.lookup() };
+        let covers = Covers {
+            lookup: data.lookup(),
+        };
         Ok(summary_dto(summary, period, &covers))
     }
 
     /// Imports downloaded history files (Spotify, Apple Music, Last.fm, ListenBrainz, YouTube
     /// Music, an Azurose export). Detection is by content. Imported listens are matched to
     /// library tracks and never change play counts.
-    pub fn listens_import(&self, files: Vec<ListenImportFile>) -> Result<ListenImportReportDto, EngineError> {
+    pub fn listens_import(
+        &self,
+        files: Vec<ListenImportFile>,
+    ) -> Result<ListenImportReportDto, EngineError> {
         if files.len() > MAX_IMPORT_FILES {
-            return Err(EngineError::InvalidArgument(format!("at most {MAX_IMPORT_FILES} files per import")));
+            return Err(EngineError::InvalidArgument(format!(
+                "at most {MAX_IMPORT_FILES} files per import"
+            )));
         }
         let epoch = self.history.epoch();
         let (reports, mut listens) = parse_files(&files);
@@ -559,7 +619,13 @@ impl AzuroseEngine {
                 matched: matched as u32,
                 discarded: false,
             },
-            None => ListenImportReportDto { files: reports, added: 0, duplicates: 0, matched: 0, discarded: true },
+            None => ListenImportReportDto {
+                files: reports,
+                added: 0,
+                duplicates: 0,
+                matched: 0,
+                discarded: true,
+            },
         })
     }
 
@@ -569,7 +635,9 @@ impl AzuroseEngine {
         // Changes sent before the export (a listen that just finished) are included.
         self.history.flush(Duration::from_secs(5));
         let store = self.history.snapshot();
-        write_export(&store, Path::new(&path), csv).map(|n| n as u32).map_err(io_err)
+        write_export(&store, Path::new(&path), csv)
+            .map(|n| n as u32)
+            .map_err(io_err)
     }
 
     /// Deletes the whole history, or only the listens imported from `source`.
@@ -588,7 +656,13 @@ impl AzuroseEngine {
             return None;
         }
         let store = self.history.snapshot();
-        recap::recap_due(&store, now_ms(), &settings.recap_seen_month, settings.recap_seen_year).map(Into::into)
+        recap::recap_due(
+            &store,
+            now_ms(),
+            &settings.recap_seen_month,
+            settings.recap_seen_year,
+        )
+        .map(Into::into)
     }
 
     /// Marks a finished month/year recap as seen so it is not offered again. A period that has
@@ -612,7 +686,8 @@ impl AzuroseEngine {
 
     /// Waits up to `timeout_ms` for pending history writes (service shutdown).
     pub fn listens_flush(&self, timeout_ms: u32) -> bool {
-        self.history.flush(Duration::from_millis(u64::from(timeout_ms)))
+        self.history
+            .flush(Duration::from_millis(u64::from(timeout_ms)))
     }
 
     /// Label of a period (`March 2026`, `2026`, `Lifetime`, …), for pickers.
@@ -637,10 +712,19 @@ mod tests {
     use crate::player::PlayerEngine;
 
     fn engine(env: &TestEnv) -> std::sync::Arc<AzuroseEngine> {
-        write_flac(&env.music.join("A/01.flac"), &Fixture::new("Song", "Artist", "Album", 1));
-        write_flac(&env.music.join("A/02.flac"), &Fixture::new("Other", "Artist", "Album", 2));
+        write_flac(
+            &env.music.join("A/01.flac"),
+            &Fixture::new("Song", "Artist", "Album", 1),
+        );
+        write_flac(
+            &env.music.join("A/02.flac"),
+            &Fixture::new("Other", "Artist", "Album", 2),
+        );
         let lib = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
-        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        let req = ScanRequest {
+            dirs: vec![env.music.to_string_lossy().into_owned()],
+            ..ScanRequest::default()
+        };
         lib.scan_sources(req, None, None).unwrap();
         lib
     }
@@ -649,11 +733,32 @@ mod tests {
     fn recap_seen_ignores_unfinished_periods() {
         let now = local_midnight_ms(2026, 12, 6);
         let mut st = AppSettings::default();
-        assert!(!apply_recap_seen(&mut st, RecapPeriod::Month { year: 2026, month: 12 }, now));
+        assert!(!apply_recap_seen(
+            &mut st,
+            RecapPeriod::Month {
+                year: 2026,
+                month: 12
+            },
+            now
+        ));
         assert!(!apply_recap_seen(&mut st, RecapPeriod::Year(2026), now));
-        assert!(apply_recap_seen(&mut st, RecapPeriod::Month { year: 2026, month: 11 }, now));
+        assert!(apply_recap_seen(
+            &mut st,
+            RecapPeriod::Month {
+                year: 2026,
+                month: 11
+            },
+            now
+        ));
         assert_eq!(st.recap_seen_month, month_key(2026, 11));
-        assert!(!apply_recap_seen(&mut st, RecapPeriod::Month { year: 2026, month: 10 }, now));
+        assert!(!apply_recap_seen(
+            &mut st,
+            RecapPeriod::Month {
+                year: 2026,
+                month: 10
+            },
+            now
+        ));
         assert!(apply_recap_seen(&mut st, RecapPeriod::Year(2025), now));
         assert_eq!(st.recap_seen_year, 2025);
     }
@@ -667,7 +772,12 @@ mod tests {
             album: "Album".into(),
             duration_s: 200.0,
         }];
-        let mk = |ts, title: &str| Listen { ts, title: title.into(), artist: "Artist".into(), ..Default::default() };
+        let mk = |ts, title: &str| Listen {
+            ts,
+            title: title.into(),
+            artist: "Artist".into(),
+            ..Default::default()
+        };
         let mut v = vec![mk(1, "Song"), mk(2, "Song"), mk(3, "Else")];
         assert_eq!(link_to_library(&mut v, &local), 2);
         assert_eq!(v[0].id.as_deref(), Some("/m/song.flac"));
@@ -701,13 +811,27 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(3));
         let s = lib.listens_recap(RecapPeriodDto::Lifetime).unwrap();
         let l = &s.recent[0];
-        assert_eq!((l.title.as_str(), l.artist.as_str(), l.album.as_str()), ("Song", "Artist", "Album"));
+        assert_eq!(
+            (l.title.as_str(), l.artist.as_str(), l.album.as_str()),
+            ("Song", "Artist", "Album")
+        );
         assert_eq!(l.source, ListenSourceDto::Local);
         assert!(l.id.is_some());
-        assert!((800..=1000).contains(&l.ms), "heard time includes the time after the count: {}", l.ms);
+        assert!(
+            (800..=1000).contains(&l.ms),
+            "heard time includes the time after the count: {}",
+            l.ms
+        );
         assert_eq!(s.top_tracks[0].plays, 1);
         // Play counts are untouched by the history.
-        assert_eq!(lib.load_stats().tracks.values().map(|t| t.count).sum::<i32>(), 1);
+        assert_eq!(
+            lib.load_stats()
+                .tracks
+                .values()
+                .map(|t| t.count)
+                .sum::<i32>(),
+            1
+        );
 
         // A skipped track is not a listen; finishing twice records once.
         p.on_position(0.1, 1.0, true).unwrap();
@@ -733,7 +857,15 @@ mod tests {
         assert!(!info.enabled);
         assert_eq!(info.count, 0);
         assert!(lib.listens_recap_due().is_none());
-        assert_eq!(lib.load_stats().tracks.values().map(|t| t.count).sum::<i32>(), 1, "play counts still work");
+        assert_eq!(
+            lib.load_stats()
+                .tracks
+                .values()
+                .map(|t| t.count)
+                .sum::<i32>(),
+            1,
+            "play counts still work"
+        );
     }
 
     #[test]
@@ -743,28 +875,43 @@ mod tests {
         let file = env.root.join("lastfm.csv");
         std::fs::write(&file, "Artist,Album,Track,Date\nArtist,Album,Song,01 Mar 2025 10:00\nNobody,X,Unknown,02 Mar 2025 10:00\n").unwrap();
         let r = lib
-            .listens_import(vec![ListenImportFile { name: "lastfm.csv".into(), path: file.to_string_lossy().into_owned() }])
+            .listens_import(vec![ListenImportFile {
+                name: "lastfm.csv".into(),
+                path: file.to_string_lossy().into_owned(),
+            }])
             .unwrap();
         assert_eq!(r.files[0].error, None, "{:?}", r.files[0]);
         assert_eq!((r.added, r.duplicates, r.matched), (2, 0, 1));
         let again = lib
-            .listens_import(vec![ListenImportFile { name: "lastfm.csv".into(), path: file.to_string_lossy().into_owned() }])
+            .listens_import(vec![ListenImportFile {
+                name: "lastfm.csv".into(),
+                path: file.to_string_lossy().into_owned(),
+            }])
             .unwrap();
         assert_eq!((again.added, again.duplicates), (0, 2));
 
         let info = lib.listens_info();
         assert_eq!(info.count, 2);
         assert_eq!(info.sources[0].source, ListenSourceDto::LastFm);
-        let s = lib.listens_recap(RecapPeriodDto::Year { year: 2025 }).unwrap();
+        let s = lib
+            .listens_recap(RecapPeriodDto::Year { year: 2025 })
+            .unwrap();
         let song = s.top_tracks.iter().find(|t| t.title == "Song").unwrap();
         assert!(song.id.is_some(), "matched to the library track");
 
         let out = env.root.join("export.jsonl");
-        assert_eq!(lib.listens_export(out.to_string_lossy().into_owned(), false).unwrap(), 2);
+        assert_eq!(
+            lib.listens_export(out.to_string_lossy().into_owned(), false)
+                .unwrap(),
+            2
+        );
         lib.listens_clear(None).unwrap();
         assert_eq!(lib.listens_info().count, 0);
         let back = lib
-            .listens_import(vec![ListenImportFile { name: "export.jsonl".into(), path: out.to_string_lossy().into_owned() }])
+            .listens_import(vec![ListenImportFile {
+                name: "export.jsonl".into(),
+                path: out.to_string_lossy().into_owned(),
+            }])
             .unwrap();
         assert_eq!(back.added, 2);
         assert_eq!(back.files[0].format.as_deref(), Some("Azurose export"));
@@ -773,7 +920,10 @@ mod tests {
         assert_eq!(lib.listens_info().count, 0);
 
         let bad = lib
-            .listens_import(vec![ListenImportFile { name: "missing".into(), path: "/nope/missing.json".into() }])
+            .listens_import(vec![ListenImportFile {
+                name: "missing".into(),
+                path: "/nope/missing.json".into(),
+            }])
             .unwrap();
         assert!(bad.files[0].error.is_some());
     }
@@ -783,9 +933,15 @@ mod tests {
         let env = TestEnv::new("listens-seen");
         let lib = engine(&env);
         let today = lib.listens_today();
-        assert!(!lib.listens_mark_recap_seen(RecapPeriodDto::Month { year: today[0], month: today[1] as u32 }));
+        assert!(!lib.listens_mark_recap_seen(RecapPeriodDto::Month {
+            year: today[0],
+            month: today[1] as u32
+        }));
         assert!(lib.listens_mark_recap_seen(RecapPeriodDto::Year { year: today[0] - 1 }));
-        assert!(!lib.listens_mark_recap_seen(RecapPeriodDto::Year { year: today[0] - 1 }), "already seen");
+        assert!(
+            !lib.listens_mark_recap_seen(RecapPeriodDto::Year { year: today[0] - 1 }),
+            "already seen"
+        );
         assert_eq!(AppSettings::load().recap_seen_year, today[0] - 1);
     }
 }

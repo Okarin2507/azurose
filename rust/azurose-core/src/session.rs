@@ -61,21 +61,29 @@ impl SessionStore {
     pub fn save_state(state: &SessionState) {
         match serde_json::to_string(state) {
             Ok(json) => write_atomic(&Self::state_path(), &json),
-            Err(e) => crate::error_log::write("session", &format!("could not encode the session state: {e}")),
+            Err(e) => crate::error_log::write(
+                "session",
+                &format!("could not encode the session state: {e}"),
+            ),
         }
     }
 
     pub fn save_queue(ids: &[String]) {
         match serde_json::to_string(ids) {
             Ok(json) => write_atomic(&Self::queue_path(), &json),
-            Err(e) => crate::error_log::write("session", &format!("could not encode the queue: {e}")),
+            Err(e) => {
+                crate::error_log::write("session", &format!("could not encode the queue: {e}"))
+            }
         }
     }
 
     pub fn save_original_queue(ids: &[String]) {
         match serde_json::to_string(ids) {
             Ok(json) => write_atomic(&Self::original_queue_path(), &json),
-            Err(e) => crate::error_log::write("session", &format!("could not encode the original queue: {e}")),
+            Err(e) => crate::error_log::write(
+                "session",
+                &format!("could not encode the original queue: {e}"),
+            ),
         }
     }
 }
@@ -89,7 +97,10 @@ fn write_atomic(path: &std::path::Path, json: &str) {
         return;
     }
     if let Err(e) = crate::fsutil::write_atomic(path, json.as_bytes()) {
-        crate::error_log::write("session", &format!("could not write {}: {e}", path.display()));
+        crate::error_log::write(
+            "session",
+            &format!("could not write {}: {e}", path.display()),
+        );
     }
 }
 
@@ -114,9 +125,20 @@ mod tests {
         SessionStore::save_original_queue(&["/m/z.flac".to_owned()]);
         let (loaded, queue) = SessionStore::load().expect("saved");
         assert_eq!(loaded.current_id.as_deref(), Some("/m/音楽.flac"));
-        assert_eq!((loaded.index, loaded.position, loaded.shuffle, loaded.repeat_mode), (1, 12.5, true, 2));
+        assert_eq!(
+            (
+                loaded.index,
+                loaded.position,
+                loaded.shuffle,
+                loaded.repeat_mode
+            ),
+            (1, 12.5, true, 2)
+        );
         assert_eq!(queue, ids);
-        assert_eq!(SessionStore::load_original_queue().unwrap(), vec!["/m/z.flac".to_owned()]);
+        assert_eq!(
+            SessionStore::load_original_queue().unwrap(),
+            vec!["/m/z.flac".to_owned()]
+        );
         // No temp files are left behind.
         let leftovers = fs::read_dir(CoverPaths::app_dir())
             .unwrap()
@@ -150,7 +172,10 @@ mod tests {
         .join();
         assert!(GATE.is_poisoned());
         SessionStore::save_queue(&["/a".to_owned()]);
-        assert_eq!(fs::read_to_string(SessionStore::queue_path()).unwrap(), r#"["/a"]"#);
+        assert_eq!(
+            fs::read_to_string(SessionStore::queue_path()).unwrap(),
+            r#"["/a"]"#
+        );
     }
 
     #[test]

@@ -18,9 +18,9 @@ pub use gc::{
     referenced_cover_paths,
 };
 pub use hash::{sha256, sha256_hex_prefix};
+pub use palette::{CoverPalette, MIN_ACCENT_LUMINANCE, extract_cover_palette};
 #[cfg(test)]
 pub(crate) use palette::{extract_cover_palette_from_rgb, relative_luminance};
-pub use palette::{CoverPalette, MIN_ACCENT_LUMINANCE, extract_cover_palette};
 pub use store::{
     PlaylistCovers, PreparedCover, SavedCover, blurred_backdrop, prepare_cover_bytes,
     save_cover_bytes, write_prepared_cover,

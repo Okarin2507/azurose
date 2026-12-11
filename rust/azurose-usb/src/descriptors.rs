@@ -303,7 +303,9 @@ pub fn parse_raw_descriptors(
     preferred_config: Option<u8>,
 ) -> Result<ParsedUsbAudio, UsbAudioError> {
     if raw.len() < 18 {
-        return Err(UsbAudioError::InvalidDescriptors("descriptor buffer shorter than 18 bytes".into()));
+        return Err(UsbAudioError::InvalidDescriptors(
+            "descriptor buffer shorter than 18 bytes".into(),
+        ));
     }
 
     let mut vendor_id = 0u16;
@@ -331,7 +333,11 @@ pub fn parse_raw_descriptors(
                 let config_val = raw[offset + 5];
                 let end = (offset + total_len).min(raw.len());
                 configs.push((config_val, &raw[offset..end]));
-                offset = if total_len >= b_len { end } else { offset + b_len };
+                offset = if total_len >= b_len {
+                    end
+                } else {
+                    offset + b_len
+                };
             }
             _ => {
                 offset += b_len;
@@ -340,7 +346,9 @@ pub fn parse_raw_descriptors(
     }
 
     if configs.is_empty() {
-        return Err(UsbAudioError::InvalidDescriptors("no USB configuration descriptor found".into()));
+        return Err(UsbAudioError::InvalidDescriptors(
+            "no USB configuration descriptor found".into(),
+        ));
     }
 
     // Try preferred config first (if present), then any remaining configurations.
@@ -353,7 +361,10 @@ pub fn parse_raw_descriptors(
         }
     }
     for &c in &configs {
-        if !ordered.iter().any(|o| o.0 == c.0 && o.1.as_ptr() == c.1.as_ptr()) {
+        if !ordered
+            .iter()
+            .any(|o| o.0 == c.0 && o.1.as_ptr() == c.1.as_ptr())
+        {
             ordered.push(c);
         }
     }
@@ -406,7 +417,9 @@ impl PendingAlt {
         let feedback = self
             .feedback_endpoints
             .iter()
-            .find(|(ep, explicit)| *explicit || (out_ep.synch_address != 0 && ep.address == out_ep.synch_address))
+            .find(|(ep, explicit)| {
+                *explicit || (out_ep.synch_address != 0 && ep.address == out_ep.synch_address)
+            })
             .or_else(|| {
                 // Some UAC1/UAC2 async DACs omit usage bits on their sole IN iso endpoint in an OUT altsetting.
                 if out_ep.sync_type == IsoSyncType::Asynchronous {
@@ -490,7 +503,11 @@ fn parse_configuration(
                 let proto = d[7];
 
                 if cls == CLASS_AUDIO && subcls == SUBCLASS_AUDIOCONTROL {
-                    let ver = if proto == PROTO_UAC2 { UacVersion::Uac2 } else { UacVersion::Uac1 };
+                    let ver = if proto == PROTO_UAC2 {
+                        UacVersion::Uac2
+                    } else {
+                        UacVersion::Uac1
+                    };
                     if ac_interface.is_none() {
                         ac_interface = Some(iface_num);
                         uac_version = Some(ver);
@@ -782,9 +799,12 @@ fn parse_as_descriptor(d: &[u8], ver: UacVersion, alt: &mut PendingAlt) {
                 alt.terminal_link = Some(d[3]);
                 let format_type = d[5];
                 let bm_formats = u32::from_le_bytes([d[6], d[7], d[8], d[9]]);
-                alt.is_pcm = format_type == FORMAT_TYPE_I && (bm_formats & UAC2_FORMAT_PCM_BIT) != 0;
+                alt.is_pcm =
+                    format_type == FORMAT_TYPE_I && (bm_formats & UAC2_FORMAT_PCM_BIT) != 0;
                 // An alt that also offers PCM is used as PCM; RAW_DATA alone marks native DSD.
-                alt.is_raw_dsd = !alt.is_pcm && format_type == FORMAT_TYPE_I && (bm_formats & UAC2_FORMAT_RAW_DATA_BIT) != 0;
+                alt.is_raw_dsd = !alt.is_pcm
+                    && format_type == FORMAT_TYPE_I
+                    && (bm_formats & UAC2_FORMAT_RAW_DATA_BIT) != 0;
                 alt.channels = d[10];
             }
             _ => {}
@@ -832,7 +852,11 @@ fn pick_best_as_interface(alts: &[StreamAltSetting], topology: &AudioTopology) -
     // with no PCM alternate setting at all (pure native DSD) falls back to `RAW_DATA` groups.
     let any_pcm = alts.iter().any(StreamAltSetting::is_pcm);
     let playable = |a: &StreamAltSetting| a.is_pcm() || (!any_pcm && a.is_raw_dsd());
-    let mut best_if = alts.iter().find(|a| playable(a)).unwrap_or(&alts[0]).interface_number;
+    let mut best_if = alts
+        .iter()
+        .find(|a| playable(a))
+        .unwrap_or(&alts[0])
+        .interface_number;
     let mut best_score = (0u8, 0u8, 0u8);
 
     let mut seen: Vec<u8> = Vec::new();
@@ -889,7 +913,12 @@ fn resolve_clock_routes(terminal_link: u8, topology: &AudioTopology) -> Vec<Cloc
     }
 
     // Prefer programmable internal clocks first.
-    routes.sort_by_key(|r| (u8::from(!r.clock_source.freq_programmable()), r.selector.is_some()));
+    routes.sort_by_key(|r| {
+        (
+            u8::from(!r.clock_source.freq_programmable()),
+            r.selector.is_some(),
+        )
+    });
     routes
 }
 
@@ -904,7 +933,10 @@ fn collect_clock_routes(
         return;
     }
     if let Some(&cs) = topology.clock_sources.iter().find(|c| c.id == entity_id) {
-        if !out.iter().any(|r| r.clock_source.id == cs.id && r.selector == selector) {
+        if !out
+            .iter()
+            .any(|r| r.clock_source.id == cs.id && r.selector == selector)
+        {
             out.push(ClockRoute {
                 clock_source: cs,
                 selector,
@@ -920,7 +952,11 @@ fn collect_clock_routes(
         }
         return;
     }
-    if let Some(mul) = topology.clock_multipliers.iter().find(|m| m.id == entity_id) {
+    if let Some(mul) = topology
+        .clock_multipliers
+        .iter()
+        .find(|m| m.id == entity_id)
+    {
         collect_clock_routes(mul.source_id, selector, topology, out, depth + 1);
     }
 }
@@ -970,7 +1006,11 @@ fn reaches_terminal(
     if entity_id == target_terminal {
         return true;
     }
-    if let Some(fu) = topology.feature_units.iter().find(|f| f.unit_id == entity_id) {
+    if let Some(fu) = topology
+        .feature_units
+        .iter()
+        .find(|f| f.unit_id == entity_id)
+    {
         if reaches_terminal(fu.source_id, target_terminal, topology, found_fu, depth + 1) {
             if found_fu.is_none() || fu.has_volume() {
                 *found_fu = Some(fu.clone());
@@ -979,7 +1019,11 @@ fn reaches_terminal(
         }
         return false;
     }
-    if let Some((_, sources)) = topology.extra_sources.iter().find(|(id, _)| *id == entity_id) {
+    if let Some((_, sources)) = topology
+        .extra_sources
+        .iter()
+        .find(|(id, _)| *id == entity_id)
+    {
         for &src in sources {
             if reaches_terminal(src, target_terminal, topology, found_fu, depth + 1) {
                 return true;
@@ -1012,26 +1056,114 @@ pub(crate) mod tests {
     /// A UAC2 DAC that exposes *only* a native-DSD (`RAW_DATA`) playback alternate setting.
     pub(crate) fn sample_uac2_pure_dsd_dac_descriptors() -> Vec<u8> {
         let mut dev = vec![
-            18, DESC_DEVICE, 0x00, 0x02, // bcdUSB 2.00
-            0xEF, 0x02, 0x01, 64,        // IAD misc class, ep0 64B
-            0x34, 0x12, 0x78, 0x56,      // VID 0x1234, PID 0x5678
-            0x00, 0x01, 1, 2, 3, 1,      // bNumConfigurations = 1
+            18,
+            DESC_DEVICE,
+            0x00,
+            0x02, // bcdUSB 2.00
+            0xEF,
+            0x02,
+            0x01,
+            64, // IAD misc class, ep0 64B
+            0x34,
+            0x12,
+            0x78,
+            0x56, // VID 0x1234, PID 0x5678
+            0x00,
+            0x01,
+            1,
+            2,
+            3,
+            1, // bNumConfigurations = 1
         ];
         let mut cfg = Vec::new();
         // AC interface 0 (UAC2) with one programmable Clock Source and a USB Streaming terminal.
-        cfg.extend_from_slice(&[9, DESC_INTERFACE, 0, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOCONTROL, PROTO_UAC2, 0]);
+        cfg.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            0,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOCONTROL,
+            PROTO_UAC2,
+            0,
+        ]);
         cfg.extend_from_slice(&[9, DESC_CS_INTERFACE, 0x01, 0x00, 0x02, 0x01, 64, 0, 0]);
         cfg.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SOURCE, 41, 0x03, 0x07, 0, 0]);
         cfg.extend_from_slice(&[
-            17, DESC_CS_INTERFACE, AC_INPUT_TERMINAL, 1, 0x01, 0x01, 0, 41, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            17,
+            DESC_CS_INTERFACE,
+            AC_INPUT_TERMINAL,
+            1,
+            0x01,
+            0x01,
+            0,
+            41,
+            2,
+            3,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
         ]);
-        cfg.extend_from_slice(&[12, DESC_CS_INTERFACE, AC_OUTPUT_TERMINAL, 2, 0x02, 0x03, 0, 1, 41, 0, 0, 0]);
+        cfg.extend_from_slice(&[
+            12,
+            DESC_CS_INTERFACE,
+            AC_OUTPUT_TERMINAL,
+            2,
+            0x02,
+            0x03,
+            0,
+            1,
+            41,
+            0,
+            0,
+            0,
+        ]);
         // AS interface 1: alt 0 (idle) and alt 1 (native DSD, RAW_DATA, 4-byte subslot).
-        cfg.extend_from_slice(&[9, DESC_INTERFACE, 1, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
-        cfg.extend_from_slice(&[9, DESC_INTERFACE, 1, 1, 1, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
+        cfg.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            1,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            PROTO_UAC2,
+            0,
+        ]);
+        cfg.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            1,
+            1,
+            1,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            PROTO_UAC2,
+            0,
+        ]);
         let raw = UAC2_FORMAT_RAW_DATA_BIT.to_le_bytes();
         cfg.extend_from_slice(&[
-            16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, raw[0], raw[1], raw[2], raw[3], 2, 4, 0, 0, 0, 0,
+            16,
+            DESC_CS_INTERFACE,
+            AS_GENERAL,
+            1,
+            0,
+            FORMAT_TYPE_I,
+            raw[0],
+            raw[1],
+            raw[2],
+            raw[3],
+            2,
+            4,
+            0,
+            0,
+            0,
+            0,
         ]);
         cfg.extend_from_slice(&[6, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, 4, 32]);
         cfg.extend_from_slice(&[7, DESC_ENDPOINT, 0x01, 0x05, 0x00, 0x04, 1]);
@@ -1046,55 +1178,164 @@ pub(crate) mod tests {
 
     fn build_uac2_dac_descriptors(with_dsd: bool) -> Vec<u8> {
         let mut dev = vec![
-            18, DESC_DEVICE, 0x00, 0x02, // bcdUSB 2.00
-            0xEF, 0x02, 0x01, 64,        // IAD misc class, ep0 64B
-            0x34, 0x12, 0x78, 0x56,      // VID 0x1234, PID 0x5678
-            0x00, 0x01, 1, 2, 3, 1,      // bNumConfigurations = 1
+            18,
+            DESC_DEVICE,
+            0x00,
+            0x02, // bcdUSB 2.00
+            0xEF,
+            0x02,
+            0x01,
+            64, // IAD misc class, ep0 64B
+            0x34,
+            0x12,
+            0x78,
+            0x56, // VID 0x1234, PID 0x5678
+            0x00,
+            0x01,
+            1,
+            2,
+            3,
+            1, // bNumConfigurations = 1
         ];
 
         let mut cfg_body = Vec::new();
         // Interface 0, Alt 0: AudioControl UAC2
-        cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 0, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOCONTROL, PROTO_UAC2, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            0,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOCONTROL,
+            PROTO_UAC2,
+            0,
+        ]);
         // AC Header (UAC2)
         cfg_body.extend_from_slice(&[9, DESC_CS_INTERFACE, 0x01, 0x00, 0x02, 0x01, 64, 0, 0]);
         // Clock Source ID=41, internal programmable, SamFreq RW + ClockValid RO (0b0111 = 0x07)
         cfg_body.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SOURCE, 41, 0x03, 0x07, 0, 0]);
         // Input Terminal ID=1, USB Streaming (0x0101), bCSourceID=41, 2ch
         cfg_body.extend_from_slice(&[
-            17, DESC_CS_INTERFACE, AC_INPUT_TERMINAL, 1, 0x01, 0x01, 0, 41, 2, 0x03, 0, 0, 0, 0, 0, 0, 0,
+            17,
+            DESC_CS_INTERFACE,
+            AC_INPUT_TERMINAL,
+            1,
+            0x01,
+            0x01,
+            0,
+            41,
+            2,
+            0x03,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
         ]);
         // Feature Unit ID=10, bSourceID=1, master mute RW (0x03), ch1 vol RW (0x0C), ch2 vol RW (0x0C)
         cfg_body.extend_from_slice(&[
-            18, DESC_CS_INTERFACE, AC_FEATURE_UNIT, 10, 1,
-            0x03, 0, 0, 0, // master: mute RW
-            0x0C, 0, 0, 0, // ch1: volume RW
-            0x0C, 0, 0, 0, // ch2: volume RW
-            0,             // iFeature
+            18,
+            DESC_CS_INTERFACE,
+            AC_FEATURE_UNIT,
+            10,
+            1,
+            0x03,
+            0,
+            0,
+            0, // master: mute RW
+            0x0C,
+            0,
+            0,
+            0, // ch1: volume RW
+            0x0C,
+            0,
+            0,
+            0, // ch2: volume RW
+            0, // iFeature
         ]);
         // Output Terminal ID=2, Headphones (0x0302), bSourceID=10, bCSourceID=41
-        cfg_body.extend_from_slice(&[12, DESC_CS_INTERFACE, AC_OUTPUT_TERMINAL, 2, 0x02, 0x03, 0, 10, 41, 0, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            12,
+            DESC_CS_INTERFACE,
+            AC_OUTPUT_TERMINAL,
+            2,
+            0x02,
+            0x03,
+            0,
+            10,
+            41,
+            0,
+            0,
+            0,
+        ]);
 
         // Interface 1, Alt 0: AudioStreaming zero bandwidth
-        cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 1, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            1,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            PROTO_UAC2,
+            0,
+        ]);
 
         // Helper for UAC2 AS altsetting
-        let push_alt_fmt = |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16, bm_formats: u32| {
-            buf.extend_from_slice(&[9, DESC_INTERFACE, 1, alt, 2, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
-            // AS_GENERAL (16 bytes): terminal=1, controls=0, formatType=1, bmFormats, channels=2
-            let f = bm_formats.to_le_bytes();
-            buf.extend_from_slice(&[
-                16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, f[0], f[1], f[2], f[3], 2, 3, 0, 0, 0, 0,
-            ]);
-            // FORMAT_TYPE I (6 bytes): subslot, bitResolution
-            buf.extend_from_slice(&[6, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, subslot, bits]);
-            // Iso Async OUT EP 0x01, bInterval=1 (125us microframes)
-            let mps_le = mps.to_le_bytes();
-            buf.extend_from_slice(&[7, DESC_ENDPOINT, 0x01, 0x05, mps_le[0], mps_le[1], 1]);
-            // CS_ENDPOINT EP_GENERAL
-            buf.extend_from_slice(&[8, DESC_CS_ENDPOINT, EP_GENERAL, 0, 0, 0, 0, 0]);
-            // Explicit Feedback IN EP 0x81 (usage=0b01 -> 0x11), mps=4, bInterval=4
-            buf.extend_from_slice(&[7, DESC_ENDPOINT, 0x81, 0x11, 4, 0, 4]);
-        };
+        let push_alt_fmt =
+            |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16, bm_formats: u32| {
+                buf.extend_from_slice(&[
+                    9,
+                    DESC_INTERFACE,
+                    1,
+                    alt,
+                    2,
+                    CLASS_AUDIO,
+                    SUBCLASS_AUDIOSTREAMING,
+                    PROTO_UAC2,
+                    0,
+                ]);
+                // AS_GENERAL (16 bytes): terminal=1, controls=0, formatType=1, bmFormats, channels=2
+                let f = bm_formats.to_le_bytes();
+                buf.extend_from_slice(&[
+                    16,
+                    DESC_CS_INTERFACE,
+                    AS_GENERAL,
+                    1,
+                    0,
+                    FORMAT_TYPE_I,
+                    f[0],
+                    f[1],
+                    f[2],
+                    f[3],
+                    2,
+                    3,
+                    0,
+                    0,
+                    0,
+                    0,
+                ]);
+                // FORMAT_TYPE I (6 bytes): subslot, bitResolution
+                buf.extend_from_slice(&[
+                    6,
+                    DESC_CS_INTERFACE,
+                    AS_FORMAT_TYPE,
+                    FORMAT_TYPE_I,
+                    subslot,
+                    bits,
+                ]);
+                // Iso Async OUT EP 0x01, bInterval=1 (125us microframes)
+                let mps_le = mps.to_le_bytes();
+                buf.extend_from_slice(&[7, DESC_ENDPOINT, 0x01, 0x05, mps_le[0], mps_le[1], 1]);
+                // CS_ENDPOINT EP_GENERAL
+                buf.extend_from_slice(&[8, DESC_CS_ENDPOINT, EP_GENERAL, 0, 0, 0, 0, 0]);
+                // Explicit Feedback IN EP 0x81 (usage=0b01 -> 0x11), mps=4, bInterval=4
+                buf.extend_from_slice(&[7, DESC_ENDPOINT, 0x81, 0x11, 4, 0, 4]);
+            };
 
         let push_alt = |buf: &mut Vec<u8>, alt: u8, subslot: u8, bits: u8, mps: u16| {
             push_alt_fmt(buf, alt, subslot, bits, mps, UAC2_FORMAT_PCM_BIT);
@@ -1108,7 +1349,17 @@ pub(crate) mod tests {
 
         let total = (9 + cfg_body.len()) as u16;
         let total_le = total.to_le_bytes();
-        dev.extend_from_slice(&[9, DESC_CONFIGURATION, total_le[0], total_le[1], 2, 1, 0, 0x80, 100]);
+        dev.extend_from_slice(&[
+            9,
+            DESC_CONFIGURATION,
+            total_le[0],
+            total_le[1],
+            2,
+            1,
+            0,
+            0x80,
+            100,
+        ]);
         dev.extend_from_slice(&cfg_body);
         dev
     }
@@ -1116,29 +1367,116 @@ pub(crate) mod tests {
     /// Builds a realistic UAC1 DAC descriptor (like DragonFly / UAC1 mode dongles).
     pub(crate) fn sample_uac1_dac_descriptors() -> Vec<u8> {
         let mut dev = vec![
-            18, DESC_DEVICE, 0x10, 0x01, // bcdUSB 1.10
-            0, 0, 0, 64,
-            0xAC, 0x05, 0x01, 0x00,
-            0x00, 0x01, 1, 2, 3, 1,
+            18,
+            DESC_DEVICE,
+            0x10,
+            0x01, // bcdUSB 1.10
+            0,
+            0,
+            0,
+            64,
+            0xAC,
+            0x05,
+            0x01,
+            0x00,
+            0x00,
+            0x01,
+            1,
+            2,
+            3,
+            1,
         ];
         let mut cfg_body = Vec::new();
         // AC Interface 0 (UAC1)
-        cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 0, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOCONTROL, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            0,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOCONTROL,
+            0,
+            0,
+        ]);
         // AC Header
         cfg_body.extend_from_slice(&[9, DESC_CS_INTERFACE, 0x01, 0x00, 0x01, 30, 0, 1, 1]);
         // Input Terminal ID=1, USB Streaming
-        cfg_body.extend_from_slice(&[12, DESC_CS_INTERFACE, AC_INPUT_TERMINAL, 1, 0x01, 0x01, 0, 2, 3, 0, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            12,
+            DESC_CS_INTERFACE,
+            AC_INPUT_TERMINAL,
+            1,
+            0x01,
+            0x01,
+            0,
+            2,
+            3,
+            0,
+            0,
+            0,
+        ]);
         // Feature Unit ID=2, source=1, ctrlSize=1, master=mute+vol(0x03), ch1=0, ch2=0
-        cfg_body.extend_from_slice(&[10, DESC_CS_INTERFACE, AC_FEATURE_UNIT, 2, 1, 1, 0x03, 0, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            10,
+            DESC_CS_INTERFACE,
+            AC_FEATURE_UNIT,
+            2,
+            1,
+            1,
+            0x03,
+            0,
+            0,
+            0,
+        ]);
         // Output Terminal ID=3, Headphones, source=2
-        cfg_body.extend_from_slice(&[9, DESC_CS_INTERFACE, AC_OUTPUT_TERMINAL, 3, 0x02, 0x03, 0, 2, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_CS_INTERFACE,
+            AC_OUTPUT_TERMINAL,
+            3,
+            0x02,
+            0x03,
+            0,
+            2,
+            0,
+        ]);
 
         // AS Interface 1, Alt 0
-        cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 1, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            1,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            0,
+            0,
+        ]);
         // AS Interface 1, Alt 1: 24-bit 3-byte, discrete 44.1 / 48 / 88.2 / 96 kHz
-        cfg_body.extend_from_slice(&[9, DESC_INTERFACE, 1, 1, 1, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, 0, 0]);
+        cfg_body.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            1,
+            1,
+            1,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            0,
+            0,
+        ]);
         cfg_body.extend_from_slice(&[7, DESC_CS_INTERFACE, AS_GENERAL, 1, 1, 0x01, 0x00]);
-        let mut fmt = vec![8 + 4 * 3, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, 2, 3, 24, 4];
+        let mut fmt = vec![
+            8 + 4 * 3,
+            DESC_CS_INTERFACE,
+            AS_FORMAT_TYPE,
+            FORMAT_TYPE_I,
+            2,
+            3,
+            24,
+            4,
+        ];
         for r in [44_100u32, 48_000, 88_200, 96_000] {
             let b = r.to_le_bytes();
             fmt.extend_from_slice(&b[..3]);
@@ -1152,7 +1490,17 @@ pub(crate) mod tests {
 
         let total = (9 + cfg_body.len()) as u16;
         let total_le = total.to_le_bytes();
-        dev.extend_from_slice(&[9, DESC_CONFIGURATION, total_le[0], total_le[1], 2, 1, 0, 0x80, 50]);
+        dev.extend_from_slice(&[
+            9,
+            DESC_CONFIGURATION,
+            total_le[0],
+            total_le[1],
+            2,
+            1,
+            0,
+            0x80,
+            50,
+        ]);
         dev.extend_from_slice(&cfg_body);
         dev
     }
@@ -1170,8 +1518,14 @@ pub(crate) mod tests {
         assert_eq!(parsed.alt_settings.len(), 3);
         assert_eq!(parsed.alt_settings[0].subslot_bytes, 3);
         assert_eq!(parsed.alt_settings[0].bit_resolution, 24);
-        assert_eq!(parsed.alt_settings[0].out_endpoint.sync_type, IsoSyncType::Asynchronous);
-        assert_eq!(parsed.alt_settings[0].feedback_endpoint.unwrap().address, 0x81);
+        assert_eq!(
+            parsed.alt_settings[0].out_endpoint.sync_type,
+            IsoSyncType::Asynchronous
+        );
+        assert_eq!(
+            parsed.alt_settings[0].feedback_endpoint.unwrap().address,
+            0x81
+        );
         assert_eq!(parsed.clock_routes.len(), 1);
         assert_eq!(parsed.clock_routes[0].clock_source.id, 41);
         assert!(parsed.clock_routes[0].clock_source.freq_programmable());
@@ -1186,8 +1540,15 @@ pub(crate) mod tests {
         let parsed = parse_raw_descriptors(&sample_uac2_dsd_dac_descriptors(), None).unwrap();
         assert_eq!(parsed.alt_settings.len(), 4);
         assert_eq!(parsed.alt_settings.iter().filter(|a| a.is_pcm()).count(), 3);
-        let dsd = parsed.alt_settings.iter().find(|a| a.is_raw_dsd()).expect("DSD alt");
-        assert_eq!((dsd.alt_setting, dsd.subslot_bytes, dsd.channels), (4, 4, 2));
+        let dsd = parsed
+            .alt_settings
+            .iter()
+            .find(|a| a.is_raw_dsd())
+            .expect("DSD alt");
+        assert_eq!(
+            (dsd.alt_setting, dsd.subslot_bytes, dsd.channels),
+            (4, 4, 2)
+        );
         assert_eq!(dsd.frame_bytes(), 8);
         assert_eq!(dsd.feedback_endpoint.unwrap().address, 0x81);
     }
@@ -1205,7 +1566,9 @@ pub(crate) mod tests {
         assert_eq!(alt.out_endpoint.sync_type, IsoSyncType::Adaptive);
         assert_eq!(
             alt.uac1_rates,
-            Some(Uac1SampleRates::Discrete(vec![44_100, 48_000, 88_200, 96_000]))
+            Some(Uac1SampleRates::Discrete(vec![
+                44_100, 48_000, 88_200, 96_000
+            ]))
         );
         let fu = parsed.feature_unit.unwrap();
         assert_eq!(fu.unit_id, 2);
@@ -1223,7 +1586,10 @@ pub(crate) mod tests {
         let alt = &parsed.alt_settings[0];
         assert!(alt.is_raw_dsd());
         assert!(!alt.is_pcm());
-        assert_eq!((alt.alt_setting, alt.channels, alt.subslot_bytes), (1, 2, 4));
+        assert_eq!(
+            (alt.alt_setting, alt.channels, alt.subslot_bytes),
+            (1, 2, 4)
+        );
         assert_eq!(alt.feedback_endpoint.unwrap().address, 0x81);
     }
 
@@ -1248,23 +1614,103 @@ pub(crate) mod tests {
         let mut raw = sample_uac2_dac_descriptors();
         // Build a compact UAC2 descriptor with Clock Selector 50 -> Clock Sources 41 & 42.
         raw.clear();
-        raw.extend_from_slice(&[18, DESC_DEVICE, 0, 2, 0xEF, 2, 1, 64, 1, 0, 2, 0, 0, 1, 0, 0, 0, 1]);
+        raw.extend_from_slice(&[
+            18,
+            DESC_DEVICE,
+            0,
+            2,
+            0xEF,
+            2,
+            1,
+            64,
+            1,
+            0,
+            2,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            1,
+        ]);
         let mut cfg = Vec::new();
-        cfg.extend_from_slice(&[9, DESC_INTERFACE, 0, 0, 0, CLASS_AUDIO, SUBCLASS_AUDIOCONTROL, PROTO_UAC2, 0]);
+        cfg.extend_from_slice(&[
+            9,
+            DESC_INTERFACE,
+            0,
+            0,
+            0,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOCONTROL,
+            PROTO_UAC2,
+            0,
+        ]);
         cfg.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SOURCE, 41, 0x01, 0x01, 0, 0]); // fixed RO
         cfg.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SOURCE, 42, 0x03, 0x03, 0, 0]); // programmable RW
         cfg.extend_from_slice(&[8, DESC_CS_INTERFACE, AC_CLOCK_SELECTOR, 50, 2, 41, 42, 0x03]);
         cfg.extend_from_slice(&[
-            17, DESC_CS_INTERFACE, AC_INPUT_TERMINAL, 1, 0x01, 0x01, 0, 50, 2, 3, 0, 0, 0, 0, 0, 0, 0,
+            17,
+            DESC_CS_INTERFACE,
+            AC_INPUT_TERMINAL,
+            1,
+            0x01,
+            0x01,
+            0,
+            50,
+            2,
+            3,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
         ]);
-        cfg.extend_from_slice(&[9, DESC_INTERFACE, 1, 1, 1, CLASS_AUDIO, SUBCLASS_AUDIOSTREAMING, PROTO_UAC2, 0]);
         cfg.extend_from_slice(&[
-            16, DESC_CS_INTERFACE, AS_GENERAL, 1, 0, FORMAT_TYPE_I, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+            9,
+            DESC_INTERFACE,
+            1,
+            1,
+            1,
+            CLASS_AUDIO,
+            SUBCLASS_AUDIOSTREAMING,
+            PROTO_UAC2,
+            0,
+        ]);
+        cfg.extend_from_slice(&[
+            16,
+            DESC_CS_INTERFACE,
+            AS_GENERAL,
+            1,
+            0,
+            FORMAT_TYPE_I,
+            1,
+            0,
+            0,
+            0,
+            2,
+            3,
+            0,
+            0,
+            0,
+            0,
         ]);
         cfg.extend_from_slice(&[6, DESC_CS_INTERFACE, AS_FORMAT_TYPE, FORMAT_TYPE_I, 4, 32]);
         cfg.extend_from_slice(&[7, DESC_ENDPOINT, 0x01, 0x05, 0, 2, 1]);
         let total = (9 + cfg.len()) as u16;
-        raw.extend_from_slice(&[9, DESC_CONFIGURATION, total.to_le_bytes()[0], total.to_le_bytes()[1], 2, 1, 0, 0x80, 50]);
+        raw.extend_from_slice(&[
+            9,
+            DESC_CONFIGURATION,
+            total.to_le_bytes()[0],
+            total.to_le_bytes()[1],
+            2,
+            1,
+            0,
+            0x80,
+            50,
+        ]);
         raw.extend_from_slice(&cfg);
 
         let parsed = parse_raw_descriptors(&raw, None).unwrap();

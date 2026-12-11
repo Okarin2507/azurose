@@ -54,7 +54,10 @@ pub struct TrackDto {
     pub duration: f64,
     pub file_path: Option<String>,
     pub src: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "de_opt_i32_lenient")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_opt_i32_lenient"
+    )]
     pub track_number: Option<i32>,
     #[serde(deserialize_with = "de_i32_lenient")]
     pub disc_number: i32,
@@ -65,9 +68,15 @@ pub struct TrackDto {
     pub bits_per_sample: i32,
     #[serde(deserialize_with = "de_i32_lenient")]
     pub channels: i32,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "de_opt_i64_lenient")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_opt_i64_lenient"
+    )]
     pub mtime: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "de_opt_i64_lenient")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_opt_i64_lenient"
+    )]
     pub size: Option<i64>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -199,9 +208,16 @@ impl LibraryStore {
 
     /// Saves `image_bytes` into the content-addressed cover store and assigns it as the cover of
     /// `album_name` in `library.json`, sweeping any unreferenced old cover files.
-    pub fn set_album_cover(album_name: &str, image_bytes: &[u8]) -> Result<Option<PathBuf>, LibraryError> {
-        let saved = crate::covers::save_cover_bytes(image_bytes)
-            .map_err(|e| LibraryError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?;
+    pub fn set_album_cover(
+        album_name: &str,
+        image_bytes: &[u8],
+    ) -> Result<Option<PathBuf>, LibraryError> {
+        let saved = crate::covers::save_cover_bytes(image_bytes).map_err(|e| {
+            LibraryError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                e.to_string(),
+            ))
+        })?;
         let url = CoverPaths::to_file_url(&saved);
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut library = Self::load_raw_locked()?;
@@ -226,7 +242,8 @@ impl LibraryStore {
         if updates.is_empty() {
             return Ok(0);
         }
-        let map: HashMap<&str, ReplayGain> = updates.iter().map(|(id, rg)| (id.as_str(), *rg)).collect();
+        let map: HashMap<&str, ReplayGain> =
+            updates.iter().map(|(id, rg)| (id.as_str(), *rg)).collect();
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut library = Self::load_raw_locked()?;
         let mut updated = 0usize;
@@ -255,7 +272,8 @@ impl LibraryStore {
                         if let Some(v) = rg.album_peak.filter(|x| x.is_finite() && *x >= 0.0) {
                             obj.insert("albumPeak".to_owned(), serde_json::json!(v));
                         }
-                        t.extra.insert(REPLAY_GAIN_KEY.to_owned(), Value::Object(obj));
+                        t.extra
+                            .insert(REPLAY_GAIN_KEY.to_owned(), Value::Object(obj));
                     }
                     updated += 1;
                 }
@@ -357,6 +375,7 @@ pub fn map_album(a: AlbumDto) -> Album {
                 channels: t.channels,
                 cover_thumb_path: thumb.clone(),
                 cover_full_path: full.clone(),
+                ytm: None,
             })
         })
         .collect();
@@ -421,7 +440,10 @@ fn de_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
 fn de_opt_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i32>, D::Error> {
     let v = Option::<Value>::deserialize(d)?;
     Ok(match v {
-        Some(Value::Number(n)) => n.as_i64().map(|x| x as i32).or_else(|| n.as_f64().map(|x| x as i32)),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(|x| x as i32)
+            .or_else(|| n.as_f64().map(|x| x as i32)),
         Some(Value::String(s)) => s.trim().parse::<i32>().ok(),
         _ => None,
     })
@@ -472,6 +494,7 @@ mod tests {
             channels: 0,
             cover_thumb_path: None,
             cover_full_path: None,
+            ytm: None,
         }
     }
 
@@ -503,7 +526,9 @@ mod tests {
     }
 
     fn library_json(name: &str) -> String {
-        format!(r#"{{"{name}":{{"name":"{name}","artist":"X","tracks":[{{"id":"/m/{name}.flac","filePath":"/m/{name}.flac"}}]}}}}"#)
+        format!(
+            r#"{{"{name}":{{"name":"{name}","artist":"X","tracks":[{{"id":"/m/{name}.flac","filePath":"/m/{name}.flac"}}]}}}}"#
+        )
     }
 
     #[test]
@@ -518,15 +543,24 @@ mod tests {
         assert!(LibraryStore::damaged_path().exists());
         assert!(LibraryStore::restored_from_backup());
         // The live file is valid again.
-        assert!(serde_json::from_slice::<LibraryMap>(&fs::read(dir.join("library.json")).unwrap()).is_ok());
+        assert!(
+            serde_json::from_slice::<LibraryMap>(&fs::read(dir.join("library.json")).unwrap())
+                .is_ok()
+        );
     }
 
     #[test]
     fn damaged_library_without_a_backup_is_an_error_and_is_kept_aside() {
         let _env = TestEnv::new("library-corrupt");
         fs::write(LibraryStore::library_path(), "not json").unwrap();
-        assert!(matches!(LibraryStore::load_raw(), Err(LibraryError::Corrupt)));
-        assert_eq!(fs::read_to_string(LibraryStore::damaged_path()).unwrap(), "not json");
+        assert!(matches!(
+            LibraryStore::load_raw(),
+            Err(LibraryError::Corrupt)
+        ));
+        assert_eq!(
+            fs::read_to_string(LibraryStore::damaged_path()).unwrap(),
+            "not json"
+        );
         // A missing library is just empty.
         fs::remove_file(LibraryStore::library_path()).unwrap();
         assert!(LibraryStore::load_raw().unwrap().is_empty());
@@ -535,13 +569,20 @@ mod tests {
     #[test]
     fn save_raw_keeps_the_previous_version_as_backup() {
         let _env = TestEnv::new("library-save");
-        let _g = LibraryStore::write_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _g = LibraryStore::write_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let first: LibraryMap = serde_json::from_str(&library_json("First")).unwrap();
         let second: LibraryMap = serde_json::from_str(&library_json("Second")).unwrap();
         LibraryStore::save_raw(&first).unwrap();
         LibraryStore::save_raw(&second).unwrap();
-        assert!(LibraryStore::load_raw_locked().unwrap().contains_key("Second"));
-        let backup: LibraryMap = serde_json::from_slice(&fs::read(LibraryStore::backup_path()).unwrap()).unwrap();
+        assert!(
+            LibraryStore::load_raw_locked()
+                .unwrap()
+                .contains_key("Second")
+        );
+        let backup: LibraryMap =
+            serde_json::from_slice(&fs::read(LibraryStore::backup_path()).unwrap()).unwrap();
         assert!(backup.contains_key("First"));
     }
 
@@ -549,11 +590,16 @@ mod tests {
     fn delete_albums_takes_the_lock_once_and_removes_entries() {
         let _env = TestEnv::new("library-delete");
         {
-            let _g = LibraryStore::write_lock().lock().unwrap_or_else(|p| p.into_inner());
+            let _g = LibraryStore::write_lock()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let lib: LibraryMap = serde_json::from_str(&library_json("Gone")).unwrap();
             LibraryStore::save_raw(&lib).unwrap();
         }
-        assert_eq!(LibraryStore::delete_albums(&["Gone".to_owned(), "Nope".to_owned()]).unwrap(), 1);
+        assert_eq!(
+            LibraryStore::delete_albums(&["Gone".to_owned(), "Nope".to_owned()]).unwrap(),
+            1
+        );
         assert!(LibraryStore::load().unwrap().is_empty());
     }
 }

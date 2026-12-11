@@ -17,16 +17,22 @@ use crate::models::{ReplayGain, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 
 /// Opens `path` (real file or SAF document) and reads its tags. Mirrors `Probe::open`: the type is
 /// taken from the extension when known, otherwise guessed from the content.
-pub(super) fn read_tagged(path: &Path, ctx: &ScanCtx<'_>, read_cover: bool) -> Result<TaggedFile, ParseFailure> {
+pub(super) fn read_tagged(
+    path: &Path,
+    ctx: &ScanCtx<'_>,
+    read_cover: bool,
+) -> Result<TaggedFile, ParseFailure> {
     if is_dsd_path(path) {
         return read_dsd(path, ctx, read_cover).map(|(tagged, _)| tagged);
     }
     let file = ctx.open(path).ok_or(ParseFailure::Unavailable)?;
-    let mut probe = Probe::new(BufReader::new(file))
-        .options(ParseOptions::new().read_cover_art(read_cover));
+    let mut probe =
+        Probe::new(BufReader::new(file)).options(ParseOptions::new().read_cover_art(read_cover));
     probe = match FileType::from_path(path) {
         Some(ft) => probe.set_file_type(ft),
-        None => probe.guess_file_type().map_err(|_| ParseFailure::Unparseable)?,
+        None => probe
+            .guess_file_type()
+            .map_err(|_| ParseFailure::Unparseable)?,
     };
     probe.read().map_err(|_| ParseFailure::Unparseable)
 }
@@ -42,7 +48,11 @@ fn is_dsd_path(path: &Path) -> bool {
 /// ID3v2-only "MPEG" buffer (properties off, so no audio frame is required). Without one, a DFF's
 /// `DIIN` title / artist fill an otherwise empty tag. The returned `TaggedFile` carries no
 /// properties: they are in the `DsdFileInfo`.
-fn read_dsd(path: &Path, ctx: &ScanCtx<'_>, read_cover: bool) -> Result<(TaggedFile, DsdFileInfo), ParseFailure> {
+fn read_dsd(
+    path: &Path,
+    ctx: &ScanCtx<'_>,
+    read_cover: bool,
+) -> Result<(TaggedFile, DsdFileInfo), ParseFailure> {
     let mut file = BufReader::new(ctx.open(path).ok_or(ParseFailure::Unavailable)?);
     let info = dsd_file::probe(&mut file).map_err(|e| match e {
         dsd_file::DsdFileError::Io(_) => ParseFailure::Unavailable,
@@ -78,7 +88,11 @@ fn parse_id3_blob(mut blob: Vec<u8>, read_cover: bool) -> Option<TaggedFile> {
     blob.resize(blob.len() + 128, 0);
     Probe::new(Cursor::new(blob))
         .set_file_type(FileType::Mpeg)
-        .options(ParseOptions::new().read_properties(false).read_cover_art(read_cover))
+        .options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(read_cover),
+        )
         .read()
         .ok()
 }
@@ -97,7 +111,10 @@ pub(super) fn parse_guarded(path: &Path, ctx: &ScanCtx<'_>) -> Result<Parsed, Pa
     match catch_unwind(AssertUnwindSafe(|| parse_file(path, ctx))) {
         Ok(parsed) => parsed,
         Err(_) => {
-            error_log::write("scanner", &format!("panic while parsing {}", path.display()));
+            error_log::write(
+                "scanner",
+                &format!("panic while parsing {}", path.display()),
+            );
             Err(ParseFailure::Unparseable)
         }
     }
@@ -216,7 +233,10 @@ pub(super) fn track_extra(rg: &ReplayGain) -> serde_json::Map<String, serde_json
 /// `"-6.54 dB"`, `"+3 dB"`, `"0.988"` -> the leading number.
 pub(super) fn parse_tag_number(raw: &str) -> Option<f32> {
     // The unit is optional and may touch the number ("-6.54dB").
-    let number = raw.trim().trim_end_matches(|c: char| c.is_alphabetic()).trim();
+    let number = raw
+        .trim()
+        .trim_end_matches(|c: char| c.is_alphabetic())
+        .trim();
     number.parse::<f32>().ok().filter(|v| v.is_finite())
 }
 

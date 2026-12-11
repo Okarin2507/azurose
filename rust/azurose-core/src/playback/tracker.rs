@@ -91,7 +91,10 @@ mod tests {
         t.reset(Some("/a.flac".into()));
         assert!(t.take_finished().is_none());
         assert_eq!(play(&mut t, 0.0, 80), 1);
-        assert_eq!(t.peek_finished().map(|(id, _)| id).as_deref(), Some("/a.flac"));
+        assert_eq!(
+            t.peek_finished().map(|(id, _)| id).as_deref(),
+            Some("/a.flac")
+        );
         let (id, heard) = t.take_finished().unwrap();
         assert_eq!(id, "/a.flac");
         assert!((heard - 80.0).abs() < 1e-6);

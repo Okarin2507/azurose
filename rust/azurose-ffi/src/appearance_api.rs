@@ -121,7 +121,9 @@ pub struct SavedCustomArtistPicture {
 pub fn artist_picture_state(key: String) -> ArtistPictureState {
     let resolved = resolve_artist_image_path(&key);
     ArtistPictureState {
-        path: resolved.as_ref().map(|(path, _)| path.to_string_lossy().into_owned()),
+        path: resolved
+            .as_ref()
+            .map(|(path, _)| path.to_string_lossy().into_owned()),
         is_custom: resolved.is_some_and(|(_, custom)| custom),
     }
 }
@@ -150,13 +152,20 @@ pub fn save_artist_picture(key: String, bytes: Vec<u8>) -> Result<String, Engine
 /// Stores a user-picked artist picture as `c_<hash>.jpg` (it wins over auto-fetched pictures and
 /// survives cache refreshes), and forgets this artist's recorded miss.
 #[uniffi::export]
-pub fn save_custom_artist_picture(key: String, bytes: Vec<u8>) -> Result<SavedCustomArtistPicture, EngineError> {
-    let (path, bytes) = save_custom_artist_image(&key, &bytes).map_err(|e| EngineError::Library(e.to_string()))?;
+pub fn save_custom_artist_picture(
+    key: String,
+    bytes: Vec<u8>,
+) -> Result<SavedCustomArtistPicture, EngineError> {
+    let (path, bytes) =
+        save_custom_artist_image(&key, &bytes).map_err(|e| EngineError::Library(e.to_string()))?;
     let mut misses = ArtistImageMisses::load();
     if misses.misses.remove(&key).is_some()
         && let Err(e) = misses.save()
     {
-        azurose_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
+        azurose_core::error_log::write(
+            "artist-images",
+            &format!("could not save misses.json: {e}"),
+        );
     }
     Ok(SavedCustomArtistPicture {
         path: path.to_string_lossy().into_owned(),
@@ -181,7 +190,10 @@ pub fn clear_artist_pictures() -> Result<u32, EngineError> {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Keys among `keys` that missed recently (no picture anywhere) and should not be asked again yet.
@@ -189,14 +201,19 @@ fn now_secs() -> u64 {
 pub fn artist_picture_recent_misses(keys: Vec<String>) -> Vec<String> {
     let misses = ArtistImageMisses::load();
     let now = now_secs();
-    keys.into_iter().filter(|k| misses.is_fresh(k, now)).collect()
+    keys.into_iter()
+        .filter(|k| misses.is_fresh(k, now))
+        .collect()
 }
 
 /// Remembers that no service had a picture of this artist (asked again after 30 days).
 #[uniffi::export]
 pub fn record_artist_picture_miss(key: String) {
     if let Err(e) = ArtistImageMisses::record(&key, now_secs()) {
-        azurose_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
+        azurose_core::error_log::write(
+            "artist-images",
+            &format!("could not save misses.json: {e}"),
+        );
     }
 }
 
@@ -204,7 +221,10 @@ pub fn record_artist_picture_miss(key: String) {
 #[uniffi::export]
 pub fn record_artist_picture_misses(keys: Vec<String>) {
     if let Err(e) = ArtistImageMisses::record_many(&keys, now_secs()) {
-        azurose_core::error_log::write("artist-images", &format!("could not save misses.json: {e}"));
+        azurose_core::error_log::write(
+            "artist-images",
+            &format!("could not save misses.json: {e}"),
+        );
     }
 }
 
@@ -212,7 +232,10 @@ pub fn record_artist_picture_misses(keys: Vec<String>) {
 #[uniffi::export]
 pub fn clear_artist_picture_misses() {
     if let Err(e) = ArtistImageMisses::clear() {
-        azurose_core::error_log::write("artist-images", &format!("could not clear misses.json: {e}"));
+        azurose_core::error_log::write(
+            "artist-images",
+            &format!("could not clear misses.json: {e}"),
+        );
     }
 }
 
@@ -225,7 +248,10 @@ const FANART_PROJECT_KEY: &str = match option_env!("AZUROSE_FANART_KEY") {
 /// Returns the sanitized compile-time fanart.tv project key, or empty string if this build has none.
 #[uniffi::export]
 pub fn fanart_project_key() -> String {
-    let clean: String = FANART_PROJECT_KEY.chars().filter(|c| !c.is_control()).collect();
+    let clean: String = FANART_PROJECT_KEY
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     let trimmed = clean.trim();
     if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_alphanumeric()) {
         trimmed.to_owned()
@@ -290,7 +316,13 @@ mod tests {
         let key = "daft punk".to_owned();
         let bytes = png(&env);
 
-        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState { path: None, is_custom: false });
+        assert_eq!(
+            artist_picture_state(key.clone()),
+            ArtistPictureState {
+                path: None,
+                is_custom: false
+            }
+        );
         assert!(artist_picture_path(key.clone()).is_none());
 
         // An auto-fetched picture is the active one until the user picks a custom one.
@@ -298,17 +330,23 @@ mod tests {
         let state = artist_picture_state(key.clone());
         assert_eq!(state.path.as_deref(), Some(auto.as_str()));
         assert!(!state.is_custom);
-        assert_eq!(artist_picture_path(key.clone()).as_deref(), Some(auto.as_str()));
+        assert_eq!(
+            artist_picture_path(key.clone()).as_deref(),
+            Some(auto.as_str())
+        );
 
         record_artist_picture_misses(vec![key.clone(), "other".into()]);
         assert!(artist_picture_recent_misses(vec![key.clone()]).contains(&key));
         let saved = save_custom_artist_picture(key.clone(), bytes).unwrap();
         assert!(saved.path.ends_with(".jpg") && !saved.bytes.is_empty());
         assert!(Path::new(&saved.path).is_file());
-        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState {
-            path: Some(saved.path.clone()),
-            is_custom: true,
-        });
+        assert_eq!(
+            artist_picture_state(key.clone()),
+            ArtistPictureState {
+                path: Some(saved.path.clone()),
+                is_custom: true,
+            }
+        );
         assert!(
             !artist_picture_recent_misses(vec![key.clone()]).contains(&key),
             "saving a custom picture forgets the miss"
@@ -318,21 +356,33 @@ mod tests {
         let removed = clear_artist_pictures().unwrap();
         assert!(removed >= 1);
         assert!(!Path::new(&auto).exists());
-        assert_eq!(artist_picture_state(key.clone()).path.as_deref(), Some(saved.path.as_str()));
+        assert_eq!(
+            artist_picture_state(key.clone()).path.as_deref(),
+            Some(saved.path.as_str())
+        );
         let auto = save_artist_picture(key.clone(), std::fs::read(&saved.path).unwrap()).unwrap();
         assert!(remove_custom_artist_picture(key.clone()).unwrap());
-        assert_eq!(artist_picture_state(key.clone()), ArtistPictureState {
-            path: Some(auto.clone()),
-            is_custom: false,
-        });
+        assert_eq!(
+            artist_picture_state(key.clone()),
+            ArtistPictureState {
+                path: Some(auto.clone()),
+                is_custom: false,
+            }
+        );
         assert!(!remove_custom_artist_picture(key.clone()).unwrap());
 
         // Batch state preserves order and reports both artists.
         assert_eq!(
             artist_picture_states(vec![key.clone(), "nobody".into()]),
             vec![
-                ArtistPictureState { path: Some(auto), is_custom: false },
-                ArtistPictureState { path: None, is_custom: false },
+                ArtistPictureState {
+                    path: Some(auto),
+                    is_custom: false
+                },
+                ArtistPictureState {
+                    path: None,
+                    is_custom: false
+                },
             ]
         );
         assert!(save_custom_artist_picture("broken".into(), b"not an image".to_vec()).is_err());

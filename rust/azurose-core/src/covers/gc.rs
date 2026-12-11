@@ -56,10 +56,8 @@ pub fn delete_unreferenced_covers_with_extra(
     }
     let mut referenced = referenced_cover_paths(library, collections);
     referenced.extend(extra_refs.iter().cloned());
-    let referenced_blurs: HashSet<PathBuf> = referenced
-        .iter()
-        .filter_map(|p| blur_path_for(p))
-        .collect();
+    let referenced_blurs: HashSet<PathBuf> =
+        referenced.iter().filter_map(|p| blur_path_for(p)).collect();
     let cover_dir = CoverPaths::cover_dir();
     for p in candidates {
         if CoverPaths::is_managed_cover_file(&cover_dir, p) && !referenced.contains(p) {
@@ -212,10 +210,8 @@ pub fn deduplicate_and_sweep_covers(
     {
         referenced.extend(guard.iter().cloned());
     }
-    let referenced_blurs: HashSet<PathBuf> = referenced
-        .iter()
-        .filter_map(|p| blur_path_for(p))
-        .collect();
+    let referenced_blurs: HashSet<PathBuf> =
+        referenced.iter().filter_map(|p| blur_path_for(p)).collect();
 
     let cutoff = sweep_started.checked_sub(Duration::from_secs(5));
     // One `cover_dir` clone per sweep instead of a lock + `PathBuf` per file.

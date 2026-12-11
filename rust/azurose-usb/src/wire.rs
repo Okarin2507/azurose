@@ -60,7 +60,11 @@ impl DopStamper {
 
     /// Writes the marker byte of every sample of every frame in `buf`, continuing the sequence.
     pub fn stamp(&mut self, kind: WireKind, buf: &mut [u8]) {
-        let WireKind::Dop { subslot_bytes, channels } = kind else {
+        let WireKind::Dop {
+            subslot_bytes,
+            channels,
+        } = kind
+        else {
             return;
         };
         let k = usize::from(subslot_bytes);
@@ -90,13 +94,22 @@ mod tests {
         fill_silence(WireKind::NativeDsd, &mut b);
         assert_eq!(b, [DSD_SILENCE; 8]);
         let mut d = [7u8; 8];
-        fill_silence(WireKind::Dop { subslot_bytes: 4, channels: 2 }, &mut d);
+        fill_silence(
+            WireKind::Dop {
+                subslot_bytes: 4,
+                channels: 2,
+            },
+            &mut d,
+        );
         assert_eq!(d, [0, 0x69, 0x69, 7, 0, 0x69, 0x69, 7]);
     }
 
     #[test]
     fn dop_markers_alternate_per_frame_across_calls() {
-        let kind = WireKind::Dop { subslot_bytes: 3, channels: 2 };
+        let kind = WireKind::Dop {
+            subslot_bytes: 3,
+            channels: 2,
+        };
         let mut st = DopStamper::default();
         let mut a = [0u8; 12]; // two frames
         st.stamp(kind, &mut a);

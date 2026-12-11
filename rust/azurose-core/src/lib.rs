@@ -24,17 +24,18 @@ pub mod smart;
 pub mod stats;
 pub mod tag_writer;
 pub mod ui_scheme;
+pub mod ytm;
 
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod testing;
 #[cfg(test)]
 mod scan_tests;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod testing;
 
 pub use backup::{
     BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupImportReport,
-    BackupListenFile, listen_files_for_backup,
-    MapOutcome, TrackPathMapper, export_backup_bundle, export_playlist_backup_bundle,
-    extract_cover_basename, normalize_path_segments, remap_stored_collections, remap_stored_stats,
+    BackupListenFile, MapOutcome, TrackPathMapper, export_backup_bundle,
+    export_playlist_backup_bundle, extract_cover_basename, listen_files_for_backup,
+    normalize_path_segments, remap_stored_collections, remap_stored_stats,
     saved_backup_source_roots, validate_and_prepare_import,
 };
 pub use collections::{
@@ -43,9 +44,9 @@ pub use collections::{
 pub use covers::{
     CoverDedupResult, CoverPalette, ImageLimits, MIN_ACCENT_LUMINANCE, PlaylistCovers,
     PreparedCover, SavedCover, blurred_backdrop, collect_playlist_cover_paths,
-    deduplicate_and_sweep_covers, delete_unreferenced_covers, delete_unreferenced_covers_with_extra,
-    extract_cover_palette, migrate_playlist_covers, prepare_cover_bytes, referenced_cover_paths,
-    save_cover_bytes, write_prepared_cover,
+    deduplicate_and_sweep_covers, delete_unreferenced_covers,
+    delete_unreferenced_covers_with_extra, extract_cover_palette, migrate_playlist_covers,
+    prepare_cover_bytes, referenced_cover_paths, save_cover_bytes, write_prepared_cover,
 };
 pub use fsutil::now_ms;
 pub use library::{AlbumDto, LibraryStore, TrackDto, TrackIndex, TrackLookup, build_track_index};
@@ -55,7 +56,7 @@ pub use library_view::{
 };
 pub use lyrics::{LyricLine, LyricsDoc, LyricsLoader};
 pub use m3u::{
-    MAX_M3U_BYTES, M3uEntry, M3uError, M3uMatchResult, ParsedM3u, export_m3u8, match_m3u_playlist,
+    M3uEntry, M3uError, M3uMatchResult, MAX_M3U_BYTES, ParsedM3u, export_m3u8, match_m3u_playlist,
     parse_m3u, sanitize_export_filename,
 };
 pub use models::{
@@ -65,10 +66,10 @@ pub use models::{
 pub use paths::CoverPaths;
 pub use peq::{
     ApoImportResult, BiquadCoeffs, MAX_APO_TEXT_BYTES, MAX_PEQ_BANDS, MAX_PEQ_PROFILES,
-    PEQ_DEFAULT_Q, PEQ_MAX_FREQ_HZ, PEQ_MAX_GAIN_DB, PEQ_MAX_PREAMP_DB, PEQ_MAX_Q,
-    PEQ_MIN_FREQ_HZ, PEQ_MIN_GAIN_DB, PEQ_MIN_PREAMP_DB, PEQ_MIN_Q, PeqBand, PeqFilterType,
-    PeqProfile, biquad_coeffs, biquad_mag_db, effective_preamp_db, format_apo, parse_apo,
-    response_curve_db, sanitize_peq_bands, sanitize_peq_preamp_db, sanitize_peq_profiles,
+    PEQ_DEFAULT_Q, PEQ_MAX_FREQ_HZ, PEQ_MAX_GAIN_DB, PEQ_MAX_PREAMP_DB, PEQ_MAX_Q, PEQ_MIN_FREQ_HZ,
+    PEQ_MIN_GAIN_DB, PEQ_MIN_PREAMP_DB, PEQ_MIN_Q, PeqBand, PeqFilterType, PeqProfile,
+    biquad_coeffs, biquad_mag_db, effective_preamp_db, format_apo, parse_apo, response_curve_db,
+    sanitize_peq_bands, sanitize_peq_preamp_db, sanitize_peq_profiles,
 };
 pub use playback::{CrossfadeMath, PlayTracker, PlaybackQueue, PlayerAdvance, RepeatMode};
 pub use scanner::{
@@ -76,9 +77,7 @@ pub use scanner::{
     is_saf_path, saf_logical_path,
 };
 pub use session::{SessionState, SessionStore};
-pub use settings::{
-    AppSettings, ColorSchemePref, LIBRARY_SORT_KEYS, canonical_library_sort,
-};
+pub use settings::{AppSettings, ColorSchemePref, LIBRARY_SORT_KEYS, canonical_library_sort};
 pub use smart::{Codecs, SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
 pub use tag_writer::{TagEdit, TagWriter};

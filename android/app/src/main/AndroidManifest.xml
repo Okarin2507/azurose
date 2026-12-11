@@ -27,8 +27,17 @@
     <!-- Direct USB audio driver (UAC1/UAC2 over USB Host). Optional so non-OTG devices can install. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- Discover the user's default browser when opening music.youtube.com for cookie sign-in. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
-        android:name=".AzuroseApp"
+        android:name=".app.AzuroseApp"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         tools:ignore="DataExtractionRules,MissingIntentFilterForMediaSearch"
@@ -44,13 +53,13 @@
         <!-- Album art for other apps' media UIs. Exported on purpose: it serves only the cover cache,
              read-only (CoverProvider checks every path). -->
         <provider
-            android:name=".media.CoverProvider"
+            android:name=".playback.CoverProvider"
             android:authorities="${applicationId}.covers"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
         <service
-            android:name=".media.AzuroseMediaService"
+            android:name=".playback.AzuroseMediaService"
             android:exported="true"
             tools:ignore="ExportedService"
             android:foregroundServiceType="mediaPlayback">
@@ -61,7 +70,7 @@
         </service>
 
         <activity
-            android:name=".MainActivity"
+            android:name=".app.MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -69,10 +78,34 @@
             </intent-filter>
         </activity>
 
+        <!-- In-app Google sign-in for YouTube Music. Cookies capture into noBackupFilesDir and wipe on exit. -->
+        <activity
+            android:name=".online.ytm.YtmLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Confirming share target for importing a cookies.txt export or cookie text. -->
+        <activity
+            android:name=".online.ytm.YtmShareImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:label="@string/ytm_share_import_label"
+            android:theme="@style/Theme.Azurose.Dialog">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
         <!-- Registered USB audio handler: lets Android remember the DAC permission ("Always open").
              Invisible and outside the app's task, so plugging the DAC in never brings the UI up. -->
         <activity
-            android:name=".media.UsbAttachActivity"
+            android:name=".playback.usb.UsbAttachActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"

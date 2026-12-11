@@ -36,6 +36,7 @@ fn mk_track(id: &str, file_path: &str, album: &str) -> Track {
         channels: 2,
         cover_thumb_path: None,
         cover_full_path: None,
+        ytm: None,
     }
 }
 
@@ -164,8 +165,16 @@ fn merge_is_idempotent_and_preserves_android_settings() {
     let albums = vec![mk_album(
         "A",
         vec![
-            mk_track("/storage/0/Music/A/01.flac", "/storage/0/Music/A/01.flac", "A"),
-            mk_track("/storage/0/Music/A/02.flac", "/storage/0/Music/A/02.flac", "A"),
+            mk_track(
+                "/storage/0/Music/A/01.flac",
+                "/storage/0/Music/A/01.flac",
+                "A",
+            ),
+            mk_track(
+                "/storage/0/Music/A/02.flac",
+                "/storage/0/Music/A/02.flac",
+                "A",
+            ),
         ],
     )];
 
@@ -255,13 +264,25 @@ fn merge_is_idempotent_and_preserves_android_settings() {
     assert!(s.eq_enabled && s.eq_preset == "BASS");
     assert_eq!(s.replay_gain, "album");
     assert!(!s.accent_from_cover);
-    assert_eq!(s.extra.get("DiscordClientId"), Some(&Value::from("12345")), "desktop keys ride along in extra");
+    assert_eq!(
+        s.extra.get("DiscordClientId"),
+        Some(&Value::from("12345")),
+        "desktop keys ride along in extra"
+    );
     assert_eq!(
         s.extra.get("AndroidSafTrees"),
-        Some(&Value::Array(vec![Value::String("content://tree/1".to_owned())]))
+        Some(&Value::Array(vec![Value::String(
+            "content://tree/1".to_owned()
+        )]))
     );
-    assert_eq!(s.extra.get("AndroidUseMediaStore"), Some(&Value::Bool(false)));
-    assert_eq!(s.extra.get("AndroidUsbBitPerfect"), Some(&Value::Bool(true)));
+    assert_eq!(
+        s.extra.get("AndroidUseMediaStore"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        s.extra.get("AndroidUsbBitPerfect"),
+        Some(&Value::Bool(true))
+    );
     assert_eq!(
         saved_backup_source_roots(&s),
         vec!["/home/okarin/Music".to_owned()]
@@ -424,11 +445,16 @@ fn replace_mode_preserves_content_cover_shared_with_album() {
     let shared_path = crate::covers::save_cover_bytes(&fs::read(&shared_img).unwrap()).unwrap();
     let shared_url = CoverPaths::to_file_url(&shared_path);
 
-    let mut album = mk_album("Album Shared", vec![mk_track("/m/s.flac", "/m/s.flac", "Album Shared")]);
+    let mut album = mk_album(
+        "Album Shared",
+        vec![mk_track("/m/s.flac", "/m/s.flac", "Album Shared")],
+    );
     album.cover_thumb_path = Some(shared_path.clone());
     album.cover_full_path = Some(shared_path.clone());
     {
-        let _g = LibraryStore::write_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _g = LibraryStore::write_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let map: crate::library::LibraryMap = serde_json::from_str(&format!(
             r#"{{"Album Shared":{{"name":"Album Shared","artist":"Artist","coverArt":"{shared_url}","coverArtFull":"{shared_url}","tracks":[{{"id":"/m/s.flac","filePath":"/m/s.flac"}}]}}}}"#,
         ))
@@ -459,7 +485,10 @@ fn replace_mode_preserves_content_cover_shared_with_album() {
         },
     )
     .unwrap();
-    assert!(shared_path.exists(), "cover referenced by an album must survive replace import");
+    assert!(
+        shared_path.exists(),
+        "cover referenced by an album must survive replace import"
+    );
 }
 
 #[test]
@@ -499,8 +528,16 @@ fn post_scan_remap_resolves_unmatched_desktop_ids() {
     let albums = vec![mk_album(
         "Alb",
         vec![
-            mk_track("/saf/primary:Music/flat.flac", "/saf/primary:Music/flat.flac", "Alb"),
-            mk_track("/saf/primary:Music/Alb/01.flac", "/saf/primary:Music/Alb/01.flac", "Alb"),
+            mk_track(
+                "/saf/primary:Music/flat.flac",
+                "/saf/primary:Music/flat.flac",
+                "Alb",
+            ),
+            mk_track(
+                "/saf/primary:Music/Alb/01.flac",
+                "/saf/primary:Music/Alb/01.flac",
+                "Alb",
+            ),
         ],
     )];
     let settings = AppSettings::load();
@@ -562,7 +599,11 @@ fn export_and_validation_rejects_bad_json_empty_and_traversal_covers() {
 
     // Empty bundle rejected.
     assert!(matches!(
-        import_backup_bundle(BackupBundle::default(), &[], &BackupImportOptions::default()),
+        import_backup_bundle(
+            BackupBundle::default(),
+            &[],
+            &BackupImportOptions::default()
+        ),
         Err(BackupError::EmptyBackup)
     ));
 
@@ -642,8 +683,14 @@ fn export_bundle_captures_json_and_local_playlist_covers() {
     assert!(bundle.collections_json.is_some());
     assert!(bundle.stats_json.is_some());
     assert!(bundle.settings_json.is_some());
-    assert_eq!(bundle.playlist_covers.len(), 1, "single content-addressed cover exported");
-    assert!(CoverPaths::is_content_cover_file(&CoverPaths::cover_dir().join(&bundle.playlist_covers[0].name)));
+    assert_eq!(
+        bundle.playlist_covers.len(),
+        1,
+        "single content-addressed cover exported"
+    );
+    assert!(CoverPaths::is_content_cover_file(
+        &CoverPaths::cover_dir().join(&bundle.playlist_covers[0].name)
+    ));
 }
 
 #[test]
@@ -651,39 +698,75 @@ fn oversized_json_payloads_and_cover_counts_are_rejected_cleanly() {
     let big = format!("{{\"liked\":[\"{}\"]}}", "a".repeat(MAX_BACKUP_JSON_BYTES));
     let opts = BackupImportOptions::default();
     for bundle in [
-        BackupBundle { collections_json: Some(big.clone()), ..Default::default() },
-        BackupBundle { stats_json: Some(big.clone()), ..Default::default() },
-        BackupBundle { settings_json: Some(big), ..Default::default() },
+        BackupBundle {
+            collections_json: Some(big.clone()),
+            ..Default::default()
+        },
+        BackupBundle {
+            stats_json: Some(big.clone()),
+            ..Default::default()
+        },
+        BackupBundle {
+            settings_json: Some(big),
+            ..Default::default()
+        },
     ] {
-        let err = validate_and_prepare_import(bundle, &[], &opts).err().expect("too large");
+        let err = validate_and_prepare_import(bundle, &[], &opts)
+            .err()
+            .expect("too large");
         assert!(matches!(err, BackupError::TooLarge { .. }), "{err}");
         assert!(err.to_string().contains("too large"), "{err}");
     }
     let covers = (0..=MAX_BACKUP_COVER_COUNT)
-        .map(|i| BackupCoverFile { name: format!("native_pl_{i}_1_full.jpg"), bytes: vec![0] })
+        .map(|i| BackupCoverFile {
+            name: format!("native_pl_{i}_1_full.jpg"),
+            bytes: vec![0],
+        })
         .collect();
     let bundle = BackupBundle {
         collections_json: Some("{}".to_owned()),
         playlist_covers: covers,
         ..Default::default()
     };
-    let err = validate_and_prepare_import(bundle, &[], &opts).err().expect("too many covers");
+    let err = validate_and_prepare_import(bundle, &[], &opts)
+        .err()
+        .expect("too many covers");
     assert!(matches!(err, BackupError::TooLarge { .. }), "{err}");
     // A payload right under the cap still goes through the normal parsing.
-    let ok = BackupBundle { collections_json: Some("{}".to_owned()), ..Default::default() };
+    let ok = BackupBundle {
+        collections_json: Some("{}".to_owned()),
+        ..Default::default()
+    };
     assert!(validate_and_prepare_import(ok, &[], &opts).is_ok());
 }
 
 #[test]
 fn merging_playlists_with_the_largest_id_does_not_panic() {
-    let mk = |id: i64, name: &str| PlaylistData { id, name: name.to_owned(), ..Default::default() };
+    let mk = |id: i64, name: &str| PlaylistData {
+        id,
+        name: name.to_owned(),
+        ..Default::default()
+    };
     let mut existing = vec![mk(i64::MAX, "max")];
     let mut replaced = Vec::new();
-    merge_playlists(&mut existing, vec![mk(7, "seven"), mk(0, "zero")], &mut replaced);
+    merge_playlists(
+        &mut existing,
+        vec![mk(7, "seven"), mk(0, "zero")],
+        &mut replaced,
+    );
     let ids: HashSet<i64> = existing.iter().map(|p| p.id).collect();
     assert_eq!(ids.len(), 3);
-    let mut smart = vec![SmartPlaylistData { id: i64::MAX, ..Default::default() }];
-    merge_smart_playlists(&mut smart, vec![SmartPlaylistData { id: 0, ..Default::default() }]);
+    let mut smart = vec![SmartPlaylistData {
+        id: i64::MAX,
+        ..Default::default()
+    }];
+    merge_smart_playlists(
+        &mut smart,
+        vec![SmartPlaylistData {
+            id: 0,
+            ..Default::default()
+        }],
+    );
     assert_eq!(smart.len(), 2);
 }
 
@@ -775,6 +858,7 @@ fn remapping_stats_keeps_case_insensitive_lookup_fresh() {
             channels: 0,
             cover_thumb_path: None,
             cover_full_path: None,
+            ytm: None,
         }],
     }];
     let mapper = TrackPathMapper::from_albums(&albums, &["/old".to_owned()]);
@@ -822,7 +906,11 @@ fn desktop_content_addressed_covers_are_validated_normalized_and_pruned_safely()
     let report = import_backup_bundle(bundle, &[], &BackupImportOptions::default()).unwrap();
     assert_eq!(report.covers_restored, 1);
     assert!(CoverPaths::cover_dir().join(&norm_ref_name).is_file());
-    assert!(!CoverPaths::cover_dir().join(format!("c_{orphan_hash}.png")).exists());
+    assert!(
+        !CoverPaths::cover_dir()
+            .join(format!("c_{orphan_hash}.png"))
+            .exists()
+    );
 
     let col = CollectionsStore::load();
     assert_eq!(
@@ -884,7 +972,10 @@ fn export_playlist_backup_bundle_exports_only_that_playlist_and_its_cover() {
     assert_eq!(parsed.playlists.len(), 1);
     assert_eq!(parsed.playlists[0].id, 55);
     assert_eq!(parsed.playlists[0].name, "Single Export");
-    assert_eq!(parsed.playlists[0].track_ids, vec!["/m/01.flac", "/m/02.flac"]);
+    assert_eq!(
+        parsed.playlists[0].track_ids,
+        vec!["/m/01.flac", "/m/02.flac"]
+    );
 }
 
 #[test]
@@ -895,10 +986,7 @@ fn merge_playlists_avoids_merging_unrelated_playlists_with_colliding_id() {
         track_ids: tracks.iter().map(|s| (*s).to_owned()).collect(),
         ..Default::default()
     };
-    let mut existing = vec![
-        mk(1, "Gym", &["/a.flac"]),
-        mk(2, "   ", &["/d.flac"]),
-    ];
+    let mut existing = vec![mk(1, "Gym", &["/a.flac"]), mk(2, "   ", &["/d.flac"])];
     let mut replaced = Vec::new();
     merge_playlists(
         &mut existing,
@@ -991,9 +1079,20 @@ fn relative_desktop_cover_path_shared_cover_protection_and_smart_collision_safet
     };
     import_backup_bundle(second_bundle, &[], &BackupImportOptions::default()).unwrap();
 
-    assert!(path1.is_file(), "shared cover still referenced by playlist 20 must remain");
-    assert_eq!(fs::read(&path1).unwrap(), bytes1, "existing content cover must not be overwritten");
-    assert!(CoverPaths::cover_dir().join(format!("c_{hash2}.png")).is_file());
+    assert!(
+        path1.is_file(),
+        "shared cover still referenced by playlist 20 must remain"
+    );
+    assert_eq!(
+        fs::read(&path1).unwrap(),
+        bytes1,
+        "existing content cover must not be overwritten"
+    );
+    assert!(
+        CoverPaths::cover_dir()
+            .join(format!("c_{hash2}.png"))
+            .is_file()
+    );
 
     let col = CollectionsStore::load();
     let smart = col.smart.unwrap();

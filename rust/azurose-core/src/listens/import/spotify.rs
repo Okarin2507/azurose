@@ -39,6 +39,7 @@ fn run(
             artist: text(field(o, &[names[1]])),
             album: text(field(o, &[names[2]])),
             dur: 0,
+            vid: None,
             id: None,
             src: ListenSource::Spotify,
         });

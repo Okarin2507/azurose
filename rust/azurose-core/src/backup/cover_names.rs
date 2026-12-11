@@ -13,9 +13,7 @@ fn is_content_addressed_cover(name: &str) -> bool {
         return false;
     };
     hex.len() == 24
-        && hex
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         && PlaylistCovers::EXTENSIONS
             .iter()
             .any(|e| e.eq_ignore_ascii_case(ext))

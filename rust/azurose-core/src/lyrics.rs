@@ -45,7 +45,9 @@ impl LyricsLoader {
     /// App-private cache path for online-fetched lyrics of `track_id`.
     pub fn cache_path(track_id: &str) -> PathBuf {
         let hash = sha256_hex_prefix(track_id.as_bytes());
-        CoverPaths::app_dir().join("lyrics_cache").join(format!("{hash}.lrc"))
+        CoverPaths::app_dir()
+            .join("lyrics_cache")
+            .join(format!("{hash}.lrc"))
     }
 
     /// Loads previously fetched & cached lyrics for `track_id`, if present.
@@ -63,7 +65,11 @@ impl LyricsLoader {
         }
         let bytes = fs::read(&path).ok()?;
         let text = decode_text(&bytes);
-        if text.trim().is_empty() { None } else { Some(text) }
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
 
     /// Saves fetched lyrics text into the app-private lyrics cache (atomic write).
@@ -126,18 +132,29 @@ impl LyricsLoader {
         let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let tagged = Probe::new(std::io::Cursor::new(blob))
                 .set_file_type(lofty::file::FileType::Mpeg)
-                .options(ParseOptions::new().read_properties(false).read_cover_art(false))
+                .options(
+                    ParseOptions::new()
+                        .read_properties(false)
+                        .read_cover_art(false),
+                )
                 .read()
                 .ok()?;
             let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
             tag.get_string(ItemKey::Lyrics).map(str::to_owned)
         }))
         .ok()??;
-        if text.trim().is_empty() { None } else { Some(text) }
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
 
     /// Raw embedded lyrics text from any seekable reader.
-    pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(mut reader: R, hint: &Path) -> Option<String> {
+    pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(
+        mut reader: R,
+        hint: &Path,
+    ) -> Option<String> {
         if hint
             .extension()
             .and_then(|e| e.to_str())
@@ -146,8 +163,11 @@ impl LyricsLoader {
             return Self::load_dsd_embedded(&mut reader);
         }
         let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut probe = Probe::new(reader)
-                .options(ParseOptions::new().read_properties(false).read_cover_art(false));
+            let mut probe = Probe::new(reader).options(
+                ParseOptions::new()
+                    .read_properties(false)
+                    .read_cover_art(false),
+            );
             probe = match lofty::file::FileType::from_path(hint) {
                 Some(ft) => probe.set_file_type(ft),
                 None => probe.guess_file_type().ok()?,
@@ -157,12 +177,19 @@ impl LyricsLoader {
             tag.get_string(ItemKey::Lyrics).map(str::to_owned)
         }))
         .ok()??;
-        if text.trim().is_empty() { None } else { Some(text) }
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
     }
 
     /// Lyrics stored in the audio file's tag, read from any seekable source (a SAF document opened
     /// through a file descriptor). `hint` is the file name, used to pick the tag format.
-    pub fn load_embedded<R: std::io::Read + std::io::Seek>(reader: R, hint: &Path) -> Option<LyricsDoc> {
+    pub fn load_embedded<R: std::io::Read + std::io::Seek>(
+        reader: R,
+        hint: &Path,
+    ) -> Option<LyricsDoc> {
         let text = Self::load_raw_embedded(reader, hint)?;
         Self::parse(&text, "TAG")
     }
@@ -210,7 +237,10 @@ impl LyricsLoader {
 
             let body = INLINE_WORD_RX.replace_all(rest, "").trim().to_owned();
             for time in times {
-                synced.push(LyricLine { time, text: body.clone() });
+                synced.push(LyricLine {
+                    time,
+                    text: body.clone(),
+                });
             }
         }
 
@@ -300,36 +330,71 @@ mod tests {
         set_lyrics(&song, "[00:01.00]from the tag\n[00:02.00]second");
 
         let doc = LyricsLoader::load(&song).expect("tag lyrics");
-        assert_eq!((doc.source, doc.is_synced, doc.lines.len()), ("TAG", true, 2));
+        assert_eq!(
+            (doc.source, doc.is_synced, doc.lines.len()),
+            ("TAG", true, 2)
+        );
 
         // A reader (what a SAF document gives us) reads the same embedded lyrics.
         let bytes = std::fs::read(&song).unwrap();
-        let from_reader = LyricsLoader::load_embedded(std::io::Cursor::new(bytes), Path::new("x.flac")).unwrap();
+        let from_reader =
+            LyricsLoader::load_embedded(std::io::Cursor::new(bytes), Path::new("x.flac")).unwrap();
         assert_eq!(from_reader.lines, doc.lines);
 
         std::fs::write(song.with_extension("lrc"), "[00:05.00]from the sidecar").unwrap();
         let doc = LyricsLoader::load(&song).unwrap();
-        assert_eq!((doc.source, doc.lines[0].text.as_str()), ("LRC", "from the sidecar"));
+        assert_eq!(
+            (doc.source, doc.lines[0].text.as_str()),
+            ("LRC", "from the sidecar")
+        );
     }
 
     #[test]
     fn non_finite_and_huge_offsets_are_ignored_or_clamped() {
         for bad in ["NaN", "inf", "-inf", "Infinity"] {
-            let doc = LyricsLoader::parse(&format!("[offset:{bad}]\n[00:10.00]line"), "LRC").unwrap();
-            assert!((doc.lines[0].time - 10.0).abs() < 1e-9, "{bad}: {}", doc.lines[0].time);
+            let doc =
+                LyricsLoader::parse(&format!("[offset:{bad}]\n[00:10.00]line"), "LRC").unwrap();
+            assert!(
+                (doc.lines[0].time - 10.0).abs() < 1e-9,
+                "{bad}: {}",
+                doc.lines[0].time
+            );
         }
         let doc = LyricsLoader::parse("[offset:99999999]\n[05:00.00]line", "LRC").unwrap();
-        assert_eq!(doc.lines[0].time, 0.0, "clamped to 10 minutes, then floored at 0");
+        assert_eq!(
+            doc.lines[0].time, 0.0,
+            "clamped to 10 minutes, then floored at 0"
+        );
         let doc = LyricsLoader::parse("[offset:-99999999]\n[00:10.00]line", "LRC").unwrap();
-        assert!((doc.lines[0].time - 610.0).abs() < 1e-9, "{}", doc.lines[0].time);
+        assert!(
+            (doc.lines[0].time - 610.0).abs() < 1e-9,
+            "{}",
+            doc.lines[0].time
+        );
         assert!(doc.lines[0].time.is_finite());
     }
 
     #[test]
     fn only_leading_timestamps_stamp_a_line() {
-        let doc = LyricsLoader::parse("[00:01.00]\n[00:02.00] [00:03.00]sung twice\n[00:04.00]before [00:05.00] after", "LRC").unwrap();
-        let got: Vec<(i64, &str)> = doc.lines.iter().map(|l| (l.time as i64, l.text.as_str())).collect();
-        assert_eq!(got, vec![(1, ""), (2, "sung twice"), (3, "sung twice"), (4, "before [00:05.00] after")]);
+        let doc = LyricsLoader::parse(
+            "[00:01.00]\n[00:02.00] [00:03.00]sung twice\n[00:04.00]before [00:05.00] after",
+            "LRC",
+        )
+        .unwrap();
+        let got: Vec<(i64, &str)> = doc
+            .lines
+            .iter()
+            .map(|l| (l.time as i64, l.text.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (1, ""),
+                (2, "sung twice"),
+                (3, "sung twice"),
+                (4, "before [00:05.00] after")
+            ]
+        );
         // Text before a mid-line stamp is never dropped: without leading stamps the line is plain.
         let plain = LyricsLoader::parse("Hello [00:05.00] world", "TAG").unwrap();
         assert!(!plain.is_synced);
@@ -369,13 +434,28 @@ mod tests {
         let mut big = String::from("[00:01.00]line\n");
         big.push_str(&"x".repeat(MAX_LRC_BYTES as usize));
         std::fs::write(song.with_extension("lrc"), big).unwrap();
-        assert!(LyricsLoader::load(&song).is_none(), "neither a sidecar nor a tag: no lyrics");
+        assert!(
+            LyricsLoader::load(&song).is_none(),
+            "neither a sidecar nor a tag: no lyrics"
+        );
     }
 
     #[test]
     fn garbage_audio_reads_as_no_lyrics() {
-        assert!(LyricsLoader::load_embedded(std::io::Cursor::new(vec![0u8; 64]), Path::new("x.flac")).is_none());
-        assert!(LyricsLoader::load_embedded(std::io::Cursor::new(b"fLaC\xff\xff\xff".to_vec()), Path::new("x.flac")).is_none());
-        assert!(LyricsLoader::load_embedded(std::io::Cursor::new(Vec::new()), Path::new("noext")).is_none());
+        assert!(
+            LyricsLoader::load_embedded(std::io::Cursor::new(vec![0u8; 64]), Path::new("x.flac"))
+                .is_none()
+        );
+        assert!(
+            LyricsLoader::load_embedded(
+                std::io::Cursor::new(b"fLaC\xff\xff\xff".to_vec()),
+                Path::new("x.flac")
+            )
+            .is_none()
+        );
+        assert!(
+            LyricsLoader::load_embedded(std::io::Cursor::new(Vec::new()), Path::new("noext"))
+                .is_none()
+        );
     }
 }

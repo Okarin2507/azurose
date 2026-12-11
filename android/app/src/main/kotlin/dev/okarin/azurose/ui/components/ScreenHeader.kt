@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
-
 /**
  * Material 3 [TopAppBar] with optional back navigation, secondary [status] subtitle under the
  * title, and trailing [actions].

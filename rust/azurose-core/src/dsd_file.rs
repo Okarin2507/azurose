@@ -100,9 +100,9 @@ pub fn read_id3_blob<R: Read + Seek>(r: &mut R, info: &DsdFileInfo) -> Option<Ve
         return None;
     }
     // The size is synchsafe (7 bits per byte) and excludes the header and the optional footer.
-    let body = header[6..10]
-        .iter()
-        .try_fold(0u64, |acc, &b| (b & 0x80 == 0).then_some((acc << 7) | u64::from(b)))?;
+    let body = header[6..10].iter().try_fold(0u64, |acc, &b| {
+        (b & 0x80 == 0).then_some((acc << 7) | u64::from(b))
+    })?;
     let footer = if header[5] & 0x10 != 0 { 10 } else { 0 };
     // A tag that claims more than its container holds is cut to the container: lofty then reports
     // it as broken instead of this reading past it.
@@ -173,7 +173,11 @@ fn probe_dsf<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, 
     let lsb_first = match bits_per_sample {
         1 => true,
         8 => false,
-        _ => return Err(DsdFileError::Malformed("bits per sample is neither 1 nor 8")),
+        _ => {
+            return Err(DsdFileError::Malformed(
+                "bits per sample is neither 1 nor 8",
+            ));
+        }
     };
     if block_size == 0 || block_size > 1 << 20 {
         return Err(DsdFileError::Malformed("bad block size"));
@@ -196,12 +200,17 @@ fn probe_dsf<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, 
     let present = stream_len.saturating_sub(data_offset);
     // A truncated file keeps only its whole block groups, so readers can always de-interleave.
     let group = u64::from(block_size) * u64::from(channels);
-    let data_len = if present < declared { present - present % group } else { declared };
+    let data_len = if present < declared {
+        present - present % group
+    } else {
+        declared
+    };
     let samples_per_channel = sample_count.min(data_len / u64::from(channels) * 8);
 
     // The metadata pointer leads to an ID3v2 tag that runs to the end of the file.
-    let id3 = (metadata_pointer != 0 && metadata_pointer >= data_offset && metadata_pointer < stream_len)
-        .then(|| (metadata_pointer, stream_len - metadata_pointer));
+    let id3 =
+        (metadata_pointer != 0 && metadata_pointer >= data_offset && metadata_pointer < stream_len)
+            .then(|| (metadata_pointer, stream_len - metadata_pointer));
 
     Ok(DsdFileInfo {
         container: DsdContainer::Dsf,
@@ -259,7 +268,10 @@ fn probe_dff<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, 
             _ => {}
         }
         // Payloads are padded to an even length.
-        match payload.checked_add(size).and_then(|e| e.checked_add(size & 1)) {
+        match payload
+            .checked_add(size)
+            .and_then(|e| e.checked_add(size & 1))
+        {
             Some(next) if next > pos => pos = next,
             _ => break,
         }
@@ -279,7 +291,8 @@ fn probe_dff<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, 
         .channels
         .ok_or(DsdFileError::Malformed("missing channel count"))
         .and_then(|c| valid_channels(u32::from(c)))?;
-    let (data_offset, data_len) = sound.ok_or(DsdFileError::Malformed("missing DSD sound data chunk"))?;
+    let (data_offset, data_len) =
+        sound.ok_or(DsdFileError::Malformed("missing DSD sound data chunk"))?;
 
     Ok(DsdFileInfo {
         container: DsdContainer::Dff,
@@ -298,7 +311,11 @@ fn probe_dff<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, 
 
 /// Reads the chunk header at `pos`: (id, payload offset, declared payload size). `None` when no
 /// complete header fits before `end`.
-fn chunk_header<R: Read + Seek>(r: &mut R, pos: u64, end: u64) -> Result<Option<([u8; 4], u64, u64)>, DsdFileError> {
+fn chunk_header<R: Read + Seek>(
+    r: &mut R,
+    pos: u64,
+    end: u64,
+) -> Result<Option<([u8; 4], u64, u64)>, DsdFileError> {
     if pos.checked_add(12).is_none_or(|h| h > end) {
         return Ok(None);
     }
@@ -309,7 +326,11 @@ fn chunk_header<R: Read + Seek>(r: &mut R, pos: u64, end: u64) -> Result<Option<
     Ok(Some((id, pos + 12, be_u64(&h[4..12]))))
 }
 
-fn read_dff_prop<R: Read + Seek>(r: &mut R, payload: u64, len: u64) -> Result<DffProp, DsdFileError> {
+fn read_dff_prop<R: Read + Seek>(
+    r: &mut R,
+    payload: u64,
+    len: u64,
+) -> Result<DffProp, DsdFileError> {
     if len < 4 {
         return Err(DsdFileError::Malformed("PROP chunk too short"));
     }
@@ -441,7 +462,12 @@ pub(crate) mod fixtures {
     }
 
     /// [`id3_tag`] plus an `APIC` front cover holding `png`.
-    pub fn id3_tag_with_cover(title: &str, artist: &str, album: Option<&str>, png: Option<&[u8]>) -> Vec<u8> {
+    pub fn id3_tag_with_cover(
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        png: Option<&[u8]>,
+    ) -> Vec<u8> {
         let mut frames = Vec::new();
         let mut frame = |id: &[u8; 4], body: &[u8]| {
             frames.extend_from_slice(id);
@@ -466,11 +492,23 @@ pub(crate) mod fixtures {
     }
 
     fn synchsafe(n: u32) -> [u8; 4] {
-        [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f]
+        [
+            (n >> 21) as u8 & 0x7f,
+            (n >> 14) as u8 & 0x7f,
+            (n >> 7) as u8 & 0x7f,
+            n as u8 & 0x7f,
+        ]
     }
 
     /// A DSF file: `channels` x `groups` blocks of `block` bytes, `samples` per channel, LSB-first.
-    pub fn dsf(rate: u32, channels: u32, samples: u64, block: u32, groups: u64, id3: Option<&[u8]>) -> Vec<u8> {
+    pub fn dsf(
+        rate: u32,
+        channels: u32,
+        samples: u64,
+        block: u32,
+        groups: u64,
+        id3: Option<&[u8]>,
+    ) -> Vec<u8> {
         let data_bytes = groups * u64::from(block) * u64::from(channels);
         let data_chunk = 12 + data_bytes;
         let data_end = 28 + 52 + data_chunk;
@@ -538,7 +576,14 @@ pub(crate) mod fixtures {
         body.extend(dff_chunk(b"FVER", &0x0105_0000u32.to_be_bytes()));
         body.extend(dff_chunk(b"PROP", &prop));
         let sound: Vec<u8> = (0..data_bytes).map(|i| i as u8).collect();
-        body.extend(dff_chunk(if compression == b"DST " { b"DST " } else { b"DSD " }, &sound));
+        body.extend(dff_chunk(
+            if compression == b"DST " {
+                b"DST "
+            } else {
+                b"DSD "
+            },
+            &sound,
+        ));
         if let Some((title, artist)) = diin {
             let mut d = diin_text(b"DIAR", artist);
             d.extend(diin_text(b"DITI", title));
@@ -622,7 +667,10 @@ mod tests {
         assert_eq!(info.data_len, 2 * 4096);
         assert_eq!(info.samples_per_channel, 4096 * 8);
         for len in [10, 40, 85] {
-            assert!(matches!(probe_bytes(&b[..len]), Err(DsdFileError::Truncated)), "{len}");
+            assert!(
+                matches!(probe_bytes(&b[..len]), Err(DsdFileError::Truncated)),
+                "{len}"
+            );
         }
     }
 
@@ -652,7 +700,10 @@ mod tests {
         assert_eq!(info.channels, 2);
         assert_eq!(info.data_len, 1000);
         assert_eq!(info.samples_per_channel, 1000 / 2 * 8);
-        assert_eq!(&b[info.data_offset as usize - 12..info.data_offset as usize - 8], b"DSD ");
+        assert_eq!(
+            &b[info.data_offset as usize - 12..info.data_offset as usize - 8],
+            b"DSD "
+        );
         assert_eq!(b[info.data_offset as usize], 0);
         assert_eq!(b[info.data_offset as usize + 999], (999 % 256) as u8);
         assert_eq!(info.block_size_per_channel, 0);
@@ -666,7 +717,14 @@ mod tests {
     #[test]
     fn dff_with_id3_and_diin() {
         let tag = id3_tag("Song", "Band", Some("Album"));
-        let b = dff(11_289_600, 2, b"DSD ", 64, Some(&tag), Some(("Dff Title", "Dff Artist")));
+        let b = dff(
+            11_289_600,
+            2,
+            b"DSD ",
+            64,
+            Some(&tag),
+            Some(("Dff Title", "Dff Artist")),
+        );
         let info = probe_bytes(&b).unwrap();
         assert_eq!(info.dsd_rate, 11_289_600);
         assert_eq!(info.data_len, 64);
@@ -688,7 +746,10 @@ mod tests {
     fn dff_truncated_inputs_error_or_clamp() {
         let b = dff(2_822_400, 2, b"DSD ", 1000, None, None);
         assert!(matches!(probe_bytes(&b[..2]), Err(DsdFileError::NotDsd)));
-        assert!(matches!(probe_bytes(&b[..10]), Err(DsdFileError::Truncated)));
+        assert!(matches!(
+            probe_bytes(&b[..10]),
+            Err(DsdFileError::Truncated)
+        ));
         // Cut inside PROP: no sound data chunk.
         assert!(probe_bytes(&b[..60]).is_err());
         // Cut inside the sound data: clamped.
@@ -702,7 +763,10 @@ mod tests {
 
     #[test]
     fn garbage_is_not_dsd() {
-        assert!(matches!(probe_bytes(b"fLaC\0\0\0\0"), Err(DsdFileError::NotDsd)));
+        assert!(matches!(
+            probe_bytes(b"fLaC\0\0\0\0"),
+            Err(DsdFileError::NotDsd)
+        ));
         assert!(matches!(probe_bytes(b""), Err(DsdFileError::NotDsd)));
         let mut b = dff(2_822_400, 2, b"DSD ", 10, None, None);
         b[12..16].copy_from_slice(b"AIFF");
@@ -716,7 +780,11 @@ mod tests {
         let mut info = probe_bytes(&b).unwrap();
         let (off, _) = info.id3.unwrap();
         info.id3 = Some((off + 1, 20));
-        assert_eq!(read_id3_blob(&mut Cursor::new(&b), &info), None, "not at an ID3 header");
+        assert_eq!(
+            read_id3_blob(&mut Cursor::new(&b), &info),
+            None,
+            "not at an ID3 header"
+        );
         // A header claiming a > 16 MiB tag in a container that is that large.
         let mut big = tag.clone();
         big[6..10].copy_from_slice(&[0x08, 0x00, 0x00, 0x00]);

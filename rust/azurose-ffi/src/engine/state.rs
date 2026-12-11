@@ -1,6 +1,6 @@
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use azurose_core::library::LibraryStore;
 use azurose_core::settings::KEY_SAF_TREES;
@@ -9,7 +9,7 @@ use azurose_core::{
 };
 use serde_json::Value;
 
-use super::{LibraryData, AzuroseEngine};
+use super::{AzuroseEngine, LibraryData};
 use crate::error::EngineError;
 
 impl AzuroseEngine {
@@ -24,7 +24,10 @@ impl AzuroseEngine {
     /// Like [`Self::update_collections`], but the closure says whether it changed anything: when it
     /// did not, the file is left untouched.
     pub(crate) fn update_collections_if(&self, change: impl FnOnce(&mut CollectionsData) -> bool) {
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = self
+            .collections_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let mut data = CollectionsStore::load();
         let defaults_created = ensure_default_smart_playlists(&mut data);
         if change(&mut data) || defaults_created {
@@ -47,7 +50,10 @@ impl AzuroseEngine {
         change: impl FnOnce(&mut CollectionsData) -> Option<T>,
         after_save: impl FnOnce(&CollectionsData, T),
     ) -> Result<bool, EngineError> {
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = self
+            .collections_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let mut data = CollectionsStore::load();
         let defaults_created = ensure_default_smart_playlists(&mut data);
         let Some(token) = change(&mut data) else {
@@ -57,7 +63,10 @@ impl AzuroseEngine {
             return Ok(false);
         };
         CollectionsStore::try_save(&data).map_err(|e| {
-            azurose_core::error_log::write("collections", &format!("could not save native-collections.json: {e}"));
+            azurose_core::error_log::write(
+                "collections",
+                &format!("could not save native-collections.json: {e}"),
+            );
             EngineError::Library(format!("could not save collections: {e}"))
         })?;
         self.store_collections(&data);
@@ -83,7 +92,11 @@ impl AzuroseEngine {
                 .extra
                 .get(KEY_SAF_TREES)
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default();
             change(&mut trees);
             s.extra.insert(
@@ -114,7 +127,10 @@ impl AzuroseEngine {
 
     /// `native-collections.json` changed: the next reader reloads it.
     pub(crate) fn invalidate_collections_cache(&self) {
-        *self.collections_cache.write().unwrap_or_else(|p| p.into_inner()) = None;
+        *self
+            .collections_cache
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     pub(crate) fn scan_running(&self) -> bool {
@@ -123,7 +139,12 @@ impl AzuroseEngine {
 
     /// The play stats, parsed once per invalidation (instead of once per sort/smart playlist).
     pub(crate) fn play_stats(&self) -> Arc<PlayStats> {
-        if let Some(stats) = self.stats_cache.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        if let Some(stats) = self
+            .stats_cache
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
             return Arc::clone(stats);
         }
         let stats_gen = self.stats_generation.load(Ordering::SeqCst);
@@ -140,12 +161,25 @@ impl AzuroseEngine {
     /// The collections, parsed once per invalidation. Creates the default smart playlists (a
     /// write) on first access, exactly like [`Self::load_collections`] always did.
     pub(crate) fn collections(&self) -> Arc<CollectionsData> {
-        if let Some(data) = self.collections_cache.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        if let Some(data) = self
+            .collections_cache
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
             return Arc::clone(data);
         }
         // Creating the default smart playlists is a write: hold the same lock as every other edit.
-        let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(data) = self.collections_cache.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        let _guard = self
+            .collections_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(data) = self
+            .collections_cache
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
             return Arc::clone(data);
         }
         let mut data = CollectionsStore::load();
@@ -153,12 +187,18 @@ impl AzuroseEngine {
             CollectionsStore::save(&data);
         }
         let data = Arc::new(data);
-        *self.collections_cache.write().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&data));
+        *self
+            .collections_cache
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&data));
         data
     }
 
     pub(crate) fn store_collections(&self, data: &CollectionsData) {
-        *self.collections_cache.write().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(data.clone()));
+        *self
+            .collections_cache
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(data.clone()));
     }
 
     /// Drops only the specifically deleted track ids from collections and play stats, leaving
@@ -224,6 +264,10 @@ impl AzuroseEngine {
     }
 
     fn cached(&self) -> Option<Arc<LibraryData>> {
-        self.cache.read().unwrap_or_else(|p| p.into_inner()).as_ref().map(Arc::clone)
+        self.cache
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(Arc::clone)
     }
 }

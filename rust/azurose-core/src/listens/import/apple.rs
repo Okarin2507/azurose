@@ -63,6 +63,7 @@ pub(super) fn parse_activity(t: &Table) -> Option<ParsedFile> {
             artist,
             album: cell(row, album_c).to_string(),
             dur: clamp_u32(num(cell(row, len_c)).unwrap_or(0)),
+            vid: None,
             id: None,
             src: ListenSource::AppleMusic,
         });
@@ -129,6 +130,7 @@ pub(super) fn parse_daily(t: &Table) -> Option<ParsedFile> {
                 artist: artist.clone(),
                 album: String::new(),
                 dur: 0,
+                vid: None,
                 id: None,
                 src: ListenSource::AppleMusic,
             });

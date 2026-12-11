@@ -6,7 +6,7 @@ plugins {
 }
 
 val splitApks = providers.gradleProperty("splitApks").map { it.toBoolean() }.getOrElse(false)
-val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.0.1")
+val releaseVersionName = providers.gradleProperty("versionName").getOrElse("1.0.0")
 val releaseVersionCode = providers.gradleProperty("versionCode").map { it.toInt() }.getOrElse(1)
 
 // providers.environmentVariable (not System.getenv) so Gradle tracks the values as configuration-cache inputs.
@@ -88,6 +88,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // A release build (R8, no debuggable overhead) that installs over "Azurose Dev": for
+        // measuring memory and CPU without touching the user's release install.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -95,7 +104,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        // VERSION_NAME for the online lookups' User-Agent.
+        buildConfig = true
+    }
 
     lint {
         // lintDebug is clean (0 errors, 0 warnings): keep it that way.
@@ -154,8 +167,14 @@ dependencies {
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.okhttp)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.androidx.javascriptengine)
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.jna) { artifact { type = "aar" } }
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

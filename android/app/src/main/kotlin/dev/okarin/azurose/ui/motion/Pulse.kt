@@ -19,7 +19,6 @@ import dev.okarin.azurose.ui.theme.Alpha
 import dev.okarin.azurose.ui.theme.LocalMotionEnabled
 import dev.okarin.azurose.ui.theme.Motion
 import dev.okarin.azurose.ui.theme.withAlpha
-
 /**
  * A circular playing-status dot with a soft halo that breathes while [active] (something is
  * playing). Static when paused or when motion is off, so it costs nothing idle.

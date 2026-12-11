@@ -33,7 +33,12 @@ impl TestEnv {
         let app_dir = root.join("app");
         let music = root.join("music");
         CoverPaths::set_app_dir(app_dir.clone());
-        Self { _guard: guard, root, app_dir, music }
+        Self {
+            _guard: guard,
+            root,
+            app_dir,
+            music,
+        }
     }
 }
 
@@ -83,7 +88,16 @@ pub struct Fixture<'a> {
 
 impl<'a> Fixture<'a> {
     pub fn new(title: &'a str, artist: &'a str, album: &'a str, track: u32) -> Self {
-        Self { title, artist, album, album_artist: None, track, year: 2021, cover: false, seconds: 1 }
+        Self {
+            title,
+            artist,
+            album,
+            album_artist: None,
+            track,
+            year: 2021,
+            cover: false,
+            seconds: 1,
+        }
     }
 
     pub fn with_cover(mut self) -> Self {
@@ -144,7 +158,8 @@ pub fn set_replaygain(path: &Path, track: (&str, &str), album: Option<(&str, &st
         tag.insert_text(ItemKey::ReplayGainAlbumGain, gain.to_owned());
         tag.insert_text(ItemKey::ReplayGainAlbumPeak, peak.to_owned());
     }
-    tag.save_to_path(path, WriteOptions::default()).expect("save");
+    tag.save_to_path(path, WriteOptions::default())
+        .expect("save");
 }
 
 /// Writes embedded lyrics (ID3/Vorbis `LYRICS`) into an already tagged file.
@@ -157,7 +172,8 @@ pub fn set_lyrics(path: &Path, text: &str) {
     let mut tagged = Probe::open(path).expect("open").read().expect("read");
     let tag = tagged.primary_tag_mut().expect("tag");
     tag.insert_text(ItemKey::Lyrics, text.to_owned());
-    tag.save_to_path(path, WriteOptions::default()).expect("save");
+    tag.save_to_path(path, WriteOptions::default())
+        .expect("save");
 }
 
 static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -169,7 +185,8 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(label: &str) -> Self {
         let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("azurose-tmp-{label}-{}-{n}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("azurose-tmp-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("create test temp dir");
         Self(path)

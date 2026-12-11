@@ -48,17 +48,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okarin.azurose.storage.ArtworkCandidate
-import dev.okarin.azurose.storage.ArtworkProviders
-import dev.okarin.azurose.storage.ArtworkQuery
-import dev.okarin.azurose.storage.LyricCandidate
-import dev.okarin.azurose.storage.LyricQuery
-import dev.okarin.azurose.storage.LyricsProviders
-import dev.okarin.azurose.storage.OnlineArtworkLookup
-import dev.okarin.azurose.storage.OnlineLyricsLookup
-import dev.okarin.azurose.ui.LocalEnv
+import dev.okarin.azurose.app.LocalEnv
+import dev.okarin.azurose.app.io
+import dev.okarin.azurose.online.artwork.ArtworkCandidate
+import dev.okarin.azurose.online.artwork.ArtworkProviders
+import dev.okarin.azurose.online.artwork.ArtworkQuery
+import dev.okarin.azurose.online.artwork.OnlineArtworkLookup
+import dev.okarin.azurose.online.lyrics.LyricCandidate
+import dev.okarin.azurose.online.lyrics.LyricQuery
+import dev.okarin.azurose.online.lyrics.LyricsProviders
+import dev.okarin.azurose.online.lyrics.OnlineLyricsLookup
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.io
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import dev.okarin.azurose.ui.theme.tabular
@@ -258,7 +258,7 @@ private fun LyricCandidateCard(
                 horizontalArrangement = Arrangement.spacedBy(Space.S),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MetadataBadge(candidate.source, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                MetadataBadge(candidate.source, scheme.secondaryContainer, scheme.onSecondaryContainer)
                 MetadataBadge(
                     if (candidate.synced) "Synced LRC" else "Plain",
                     if (candidate.synced) scheme.secondaryContainer else scheme.surfaceContainerHighest,
@@ -403,7 +403,7 @@ fun CoverPickerSheet(
                 enabled = !loading && !downloading && (albumQuery.isNotBlank() || trackTitle.isNotBlank()),
             )
             if (downloading) {
-                Text("Downloading high-res cover…", color = scheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                Text("Downloading high-res cover…", color = scheme.primary, style = MaterialTheme.typography.bodySmall)
             }
             error?.let {
                 Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall)
@@ -535,7 +535,7 @@ private fun CoverCandidateTile(
                     if (isBest) {
                         MetadataBadge("Best", scheme.primaryContainer, scheme.onPrimaryContainer)
                     }
-                    MetadataBadge(candidate.source, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                    MetadataBadge(candidate.source, scheme.secondaryContainer, scheme.onSecondaryContainer)
                 }
             }
             Text(

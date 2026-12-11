@@ -21,8 +21,22 @@ import coil3.compose.AsyncImage
 import dev.okarin.azurose.ui.icons.AppIcons
 import dev.okarin.azurose.ui.theme.Dimens
 import java.io.File
+import uniffi.azurose_ffi.TrackInfo
 
-/** Cover art from a cache file, or an album glyph when there is none. */
+/** What Coil loads for a cover string: an https URL (YouTube Music artwork) as is, else a file. */
+fun coverModel(path: String?): Any? = when {
+    path == null -> null
+    path.startsWith("https://") -> path
+    else -> File(path)
+}
+
+/** Small cover of a track: YouTube Music artwork for streams, the cached thumbnail otherwise. */
+val TrackInfo.thumbCover: String? get() = ytm?.artworkUrl ?: thumbPath
+
+/** Large cover of a track (Now Playing): full-size art when there is one. */
+val TrackInfo.fullCover: String? get() = ytm?.artworkUrl ?: fullPath ?: thumbPath
+
+/** Cover art from a cache file or an https URL, or an album glyph when there is none. */
 @Composable
 fun Cover(
     path: String?,
@@ -32,7 +46,7 @@ fun Cover(
     shape: Shape = MaterialTheme.shapes.small,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val file = remember(path) { path?.let(::File) }
+    val file = remember(path) { coverModel(path) }
     val sized = if (size != null) modifier.size(size) else modifier
     val base = sized
         .clip(shape)

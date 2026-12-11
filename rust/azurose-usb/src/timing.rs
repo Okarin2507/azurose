@@ -320,7 +320,10 @@ mod tests {
         // Alternating erratic spikes never build a consistent streak and never move the clock.
         for i in 0..40 {
             let v = if i % 2 == 0 { spike_hi } else { spike_lo };
-            assert!(!p.apply_feedback(&v.to_le_bytes()), "erratic spike must be rejected");
+            assert!(
+                !p.apply_feedback(&v.to_le_bytes()),
+                "erratic spike must be rejected"
+            );
         }
         assert_eq!(p.current_fp16(), steady);
 
@@ -337,7 +340,10 @@ mod tests {
         for _ in 0..(FB_RELOCK_STREAK - 1) {
             assert!(!p.apply_feedback(&shifted.to_le_bytes()));
         }
-        assert!(p.apply_feedback(&shifted.to_le_bytes()), "sustained shift must re-lock");
+        assert!(
+            p.apply_feedback(&shifted.to_le_bytes()),
+            "sustained shift must re-lock"
+        );
         for _ in 0..FB_MEDIAN_LEN {
             assert!(p.apply_feedback(&shifted.to_le_bytes()));
         }
@@ -355,6 +361,10 @@ mod tests {
             p.apply_feedback(&v.to_le_bytes());
         }
         let mean = i64::from(lo + hi) / 2;
-        assert!((i64::from(p.current_fp16()) - mean).abs() <= 12, "{} vs {mean}", p.current_fp16());
+        assert!(
+            (i64::from(p.current_fp16()) - mean).abs() <= 12,
+            "{} vs {mean}",
+            p.current_fp16()
+        );
     }
 }

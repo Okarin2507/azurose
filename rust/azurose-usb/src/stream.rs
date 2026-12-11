@@ -115,9 +115,11 @@ impl StreamHealthCounters {
         if obs.bus_gap {
             self.bus_gaps.fetch_add(1, Ordering::Relaxed);
         }
-        self.min_headroom_us.fetch_min(obs.headroom_us, Ordering::Relaxed);
+        self.min_headroom_us
+            .fetch_min(obs.headroom_us, Ordering::Relaxed);
         if let Some(interval) = obs.wake_interval_us {
-            self.max_wake_interval_us.fetch_max(interval, Ordering::Relaxed);
+            self.max_wake_interval_us
+                .fetch_max(interval, Ordering::Relaxed);
         }
     }
 }
@@ -235,13 +237,19 @@ const FLUSH_WAIT: Duration = Duration::from_millis(300);
 /// Number of OUT URBs needed to keep [`TARGET_QUEUE_US`] of bus time queued.
 fn out_urb_count(urb_us: u64) -> usize {
     let wanted = TARGET_QUEUE_US.div_ceil(urb_us.max(1));
-    usize::try_from(wanted).unwrap_or(MAX_OUT_URBS).clamp(MIN_OUT_URBS, MAX_OUT_URBS)
+    usize::try_from(wanted)
+        .unwrap_or(MAX_OUT_URBS)
+        .clamp(MIN_OUT_URBS, MAX_OUT_URBS)
 }
 
 /// Packet count of one OUT URB and the largest data buffer it can ever carry for this endpoint
 /// geometry (~4 ms of bus time). Shared by the configure path (scratch pre-allocation) and the
 /// iso thread (URB allocation) so both always agree.
-pub(crate) fn out_urb_geometry(speed: UsbSpeed, ep: &IsoEndpoint, frame_bytes: usize) -> (usize, usize) {
+pub(crate) fn out_urb_geometry(
+    speed: UsbSpeed,
+    ep: &IsoEndpoint,
+    frame_bytes: usize,
+) -> (usize, usize) {
     let pps = packets_per_sec(speed, ep.interval);
     // 32 packets on HS (8000/s) or 4 packets on FS (1000/s).
     let packets_per_urb = ((pps / 250).clamp(2, 32)) as usize;
@@ -552,7 +560,9 @@ impl FillState {
 
         let real_frames = (real_bytes / fb) as u64;
         if real_frames > 0 {
-            shared.submitted_real_frames.fetch_add(real_frames, Ordering::Relaxed);
+            shared
+                .submitted_real_frames
+                .fetch_add(real_frames, Ordering::Relaxed);
             // Real audio is (about to be) on the bus: the stream is not parked, whatever the loop
             // top last published.
             shared.idle.store(false, Ordering::Release);
@@ -602,7 +612,10 @@ impl OutPool {
     }
 
     fn real_on_bus(&self) -> bool {
-        self.in_flight.iter().zip(&self.real_frames).any(|(&f, &r)| f && r > 0)
+        self.in_flight
+            .iter()
+            .zip(&self.real_frames)
+            .any(|(&f, &r)| f && r > 0)
             || self.pending.is_some_and(|p| self.real_frames[p] > 0)
     }
 
@@ -613,7 +626,8 @@ impl OutPool {
     }
 
     fn idle_slot(&self) -> Option<usize> {
-        (0..self.urbs.len()).find(|&i| !self.in_flight[i] && Some(i) != self.pending && self.urbs[i].is_some())
+        (0..self.urbs.len())
+            .find(|&i| !self.in_flight[i] && Some(i) != self.pending && self.urbs[i].is_some())
     }
 }
 
@@ -639,13 +653,17 @@ impl<T> std::ops::Deref for LeakOnPanic<T> {
     type Target = T;
 
     fn deref(&self) -> &T {
-        self.0.as_ref().expect("LeakOnPanic value is only taken on unwind")
+        self.0
+            .as_ref()
+            .expect("LeakOnPanic value is only taken on unwind")
     }
 }
 
 impl<T> std::ops::DerefMut for LeakOnPanic<T> {
     fn deref_mut(&mut self) -> &mut T {
-        self.0.as_mut().expect("LeakOnPanic value is only taken on unwind")
+        self.0
+            .as_mut()
+            .expect("LeakOnPanic value is only taken on unwind")
     }
 }
 
@@ -699,7 +717,10 @@ impl DepthControl {
     /// The controller refused one more URB with `accepted` in flight. With nothing in flight it is
     /// not a depth limit at all (the caller counts it towards a dead device instead).
     fn rejected(&mut self, accepted: usize, shared: &StreamShared) {
-        shared.health.submit_failures.fetch_add(1, Ordering::Relaxed);
+        shared
+            .health
+            .submit_failures
+            .fetch_add(1, Ordering::Relaxed);
         if accepted == 0 {
             return;
         }
@@ -768,13 +789,17 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
 
     let fd = params.fd;
     let pps = packets_per_sec(params.speed, params.out_ep.interval);
-    let (packets_per_urb, max_urb_bytes) = out_urb_geometry(params.speed, &params.out_ep, params.frame_bytes);
+    let (packets_per_urb, max_urb_bytes) =
+        out_urb_geometry(params.speed, &params.out_ep, params.frame_bytes);
     let urb_us = (packets_per_urb as u64 * 1_000_000) / u64::from(pps.max(1));
     // Ring bytes one URB consumes at the nominal rate, plus ~3% for async feedback running fast.
-    let urb_nominal_frames = (u64::from(params.sample_rate) * packets_per_urb as u64).div_ceil(u64::from(pps.max(1)));
-    let urb_need_bytes =
-        usize::try_from(urb_nominal_frames + urb_nominal_frames / 32 + 1).unwrap_or(usize::MAX) * params.frame_bytes;
-    let prebuffer_frames = usize::try_from(frames_for_us(params.sample_rate, PREBUFFER_US)).unwrap_or(usize::MAX);
+    let urb_nominal_frames =
+        (u64::from(params.sample_rate) * packets_per_urb as u64).div_ceil(u64::from(pps.max(1)));
+    let urb_need_bytes = usize::try_from(urb_nominal_frames + urb_nominal_frames / 32 + 1)
+        .unwrap_or(usize::MAX)
+        * params.frame_bytes;
+    let prebuffer_frames =
+        usize::try_from(frames_for_us(params.sample_rate, PREBUFFER_US)).unwrap_or(usize::MAX);
     let prebuffer_bytes = (prebuffer_frames * params.frame_bytes)
         .max(urb_need_bytes * 2)
         .min(shared.ring.capacity() / 2)
@@ -813,18 +838,30 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
         pending: None,
     };
 
-    let mut fb_urbs: LeakOnPanic<Vec<Option<IsoUrb>>> = LeakOnPanic::new(if let Some(fb) = params.fb_ep {
-        let fb_pkt_len = usize::from(fb.max_packet_size).clamp(3, 8);
-        (0..FB_URB_COUNT)
-            .map(|i| Some(IsoUrb::new(fb.address, 1, fb_pkt_len, make_tag(generation, FB_TAG_OFFSET + i))))
-            .collect()
-    } else {
-        Vec::new()
-    });
+    let mut fb_urbs: LeakOnPanic<Vec<Option<IsoUrb>>> =
+        LeakOnPanic::new(if let Some(fb) = params.fb_ep {
+            let fb_pkt_len = usize::from(fb.max_packet_size).clamp(3, 8);
+            (0..FB_URB_COUNT)
+                .map(|i| {
+                    Some(IsoUrb::new(
+                        fb.address,
+                        1,
+                        fb_pkt_len,
+                        make_tag(generation, FB_TAG_OFFSET + i),
+                    ))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        });
     let mut fb_in_flight = [false; FB_URB_COUNT];
     let mut fb_since: [Option<Instant>; FB_URB_COUNT] = [None; FB_URB_COUNT];
     shared.health.feedback.store(
-        if params.fb_ep.is_some() { FEEDBACK_ACQUIRING } else { FEEDBACK_NONE },
+        if params.fb_ep.is_some() {
+            FEEDBACK_ACQUIRING
+        } else {
+            FEEDBACK_NONE
+        },
         Ordering::Relaxed,
     );
 
@@ -838,7 +875,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
         last_frames: 0,
     };
     let mut depth = DepthControl::new(out_count, Arc::clone(&params.depth_limit));
-    shared.health.queue_depth_us.store(depth.cap as u64 * urb_us, Ordering::Relaxed);
+    shared
+        .health
+        .queue_depth_us
+        .store(depth.cap as u64 * urb_us, Ordering::Relaxed);
 
     let mut fatal_disconnect = false;
     let mut watch = QueueWatch::new(urb_us);
@@ -849,7 +889,14 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
 
     'outer: while !shared.stop.load(Ordering::Acquire) {
         if shared.flush_req.load(Ordering::SeqCst) {
-            if !discard_queued_audio(fd, generation, &mut out, &mut fb_in_flight, &mut fill.stamper, &shared) {
+            if !discard_queued_audio(
+                fd,
+                generation,
+                &mut out,
+                &mut fb_in_flight,
+                &mut fill.stamper,
+                &shared,
+            ) {
                 fatal_disconnect = true;
                 break;
             }
@@ -897,7 +944,9 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                     None => break,
                 },
             };
-            let Some(urb) = out.urbs[slot].as_mut() else { break };
+            let Some(urb) = out.urbs[slot].as_mut() else {
+                break;
+            };
             if fresh {
                 out.real_frames[slot] = fill.fill(urb, &mut pacer, &shared);
                 out.frames[slot] = fill.last_frames;
@@ -919,7 +968,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                     // the same pending URB while the queue drains must not ratchet it down.
                     if fresh {
                         depth.rejected(in_flight, &shared);
-                        shared.health.queue_depth_us.store(depth.cap as u64 * urb_us, Ordering::Relaxed);
+                        shared
+                            .health
+                            .queue_depth_us
+                            .store(depth.cap as u64 * urb_us, Ordering::Relaxed);
                     }
                     if in_flight == 0 {
                         // Nothing at all is accepted: retry once after the poll, then give up
@@ -936,14 +988,23 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
         }
 
         let bus_running = out.in_flight_count() > 0;
-        shared.warming_up.store(fill.silence_left > 0 && !paused, Ordering::Relaxed);
-        shared.standby.store(paused && bus_running && !out.real_on_bus(), Ordering::Relaxed);
-        shared.idle.store(paused && !out.real_on_bus(), Ordering::Release);
+        shared
+            .warming_up
+            .store(fill.silence_left > 0 && !paused, Ordering::Relaxed);
+        shared.standby.store(
+            paused && bus_running && !out.real_on_bus(),
+            Ordering::Relaxed,
+        );
+        shared
+            .idle
+            .store(paused && !out.real_on_bus(), Ordering::Release);
         maybe_publish_drained(&shared, &out);
 
         // Feedback only matters while audio flows; with an empty queue it restarts with the first
         // OUT URB.
-        if bus_running && submit_idle_fb(fd, &mut fb_urbs, &mut fb_in_flight, &mut fb_since).is_err() {
+        if bus_running
+            && submit_idle_fb(fd, &mut fb_urbs, &mut fb_in_flight, &mut fb_since).is_err()
+        {
             fatal_disconnect = true;
             break;
         }
@@ -1046,10 +1107,17 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                         let len = (pkt.actual_length as usize).min(urb.data().len());
                         if pacer.apply_feedback(&urb.data()[..len]) {
                             shared.health.feedback.store(
-                                if pacer.feedback_locked() { FEEDBACK_LOCKED } else { FEEDBACK_ACQUIRING },
+                                if pacer.feedback_locked() {
+                                    FEEDBACK_LOCKED
+                                } else {
+                                    FEEDBACK_ACQUIRING
+                                },
                                 Ordering::Relaxed,
                             );
-                            shared.health.drift_ppm.store(pacer.drift_ppm(), Ordering::Relaxed);
+                            shared
+                                .health
+                                .drift_ppm
+                                .store(pacer.drift_ppm(), Ordering::Relaxed);
                         }
                     }
                 }
@@ -1076,7 +1144,9 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                 out.in_flight[tag] = false;
                 let completed_real = std::mem::take(&mut out.real_frames[tag]);
                 if completed_real > 0 {
-                    shared.played_frames.fetch_add(completed_real, Ordering::Release);
+                    shared
+                        .played_frames
+                        .fetch_add(completed_real, Ordering::Release);
                 }
                 let st = out.urbs[tag].as_ref().map_or(0, IsoUrb::status);
                 if st == -libc::ENODEV || st == -libc::ESHUTDOWN {
@@ -1111,7 +1181,9 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                     // Shrinking (pause / out of audio): leave this URB idle.
                     continue;
                 }
-                let Some(urb) = out.urbs[tag].as_mut() else { continue };
+                let Some(urb) = out.urbs[tag].as_mut() else {
+                    continue;
+                };
                 out.real_frames[tag] = fill.fill(urb, &mut pacer, &shared);
                 out.frames[tag] = fill.last_frames;
                 match submit(fd, urb) {
@@ -1126,7 +1198,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                     Submit::Rejected => {
                         out.pending = Some(tag);
                         depth.rejected(in_flight, &shared);
-                        shared.health.queue_depth_us.store(depth.cap as u64 * urb_us, Ordering::Relaxed);
+                        shared
+                            .health
+                            .queue_depth_us
+                            .store(depth.cap as u64 * urb_us, Ordering::Relaxed);
                     }
                 }
             }
@@ -1135,7 +1210,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
         if fatal_disconnect {
             break;
         }
-        shared.idle.store(shared.paused.load(Ordering::Acquire) && !out.real_on_bus(), Ordering::Release);
+        shared.idle.store(
+            shared.paused.load(Ordering::Acquire) && !out.real_on_bus(),
+            Ordering::Release,
+        );
 
         // A feedback URB the controller never completes would silently freeze clock tracking.
         for (i, since) in fb_since.iter_mut().enumerate() {
@@ -1181,7 +1259,9 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
     }
 
     let deadline = Instant::now() + Duration::from_millis(250);
-    while (out.in_flight.iter().any(|&f| f) || fb_in_flight.iter().any(|&f| f)) && Instant::now() < deadline {
+    while (out.in_flight.iter().any(|&f| f) || fb_in_flight.iter().any(|&f| f))
+        && Instant::now() < deadline
+    {
         match usbfs::reap_urb_ndelay(fd) {
             Ok(Some(raw_tag)) => {
                 let Some(tag) = tag_index(raw_tag, generation) else {
@@ -1224,7 +1304,8 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
 
 /// End of stream is reached once the ring is empty and no real audio is queued on the bus.
 fn maybe_publish_drained(shared: &StreamShared, out: &OutPool) {
-    if shared.eos.load(Ordering::Acquire) && shared.ring.available_read() == 0 && !out.real_on_bus() {
+    if shared.eos.load(Ordering::Acquire) && shared.ring.available_read() == 0 && !out.real_on_bus()
+    {
         shared.publish_drained();
     }
 }
@@ -1260,10 +1341,13 @@ fn discard_queued_audio(
     }
     stamper.skip(skipped_frames);
     let deadline = Instant::now() + Duration::from_millis(100);
-    while (0..out.urbs.len()).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline {
+    while (0..out.urbs.len()).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline
+    {
         match usbfs::reap_urb_ndelay(fd) {
             Ok(Some(raw)) => {
-                let Some(tag) = tag_index(raw, generation) else { continue };
+                let Some(tag) = tag_index(raw, generation) else {
+                    continue;
+                };
                 if tag >= FB_TAG_OFFSET {
                     // Resubmitted by the next prime pass.
                     if let Some(f) = fb_in_flight.get_mut(tag - FB_TAG_OFFSET) {
@@ -1333,7 +1417,10 @@ mod tests {
     fn tags_from_another_thread_generation_are_ignored() {
         let generation = next_thread_gen();
         assert_eq!(tag_index(make_tag(generation, 23), generation), Some(23));
-        assert_eq!(tag_index(make_tag(generation, FB_TAG_OFFSET + 1), generation), Some(FB_TAG_OFFSET + 1));
+        assert_eq!(
+            tag_index(make_tag(generation, FB_TAG_OFFSET + 1), generation),
+            Some(FB_TAG_OFFSET + 1)
+        );
         assert_eq!(tag_index(make_tag(generation + 1, 23), generation), None);
         // Legacy-style untagged values never match a non-zero generation.
         assert_eq!(tag_index(5, generation), None);
@@ -1454,7 +1541,11 @@ mod tests {
     fn queue_is_shallow_while_silent_and_empty_after_standby() {
         assert_eq!(target_depth(24, true, false), 24);
         assert_eq!(target_depth(24, false, false), SILENCE_QUEUE_URBS);
-        assert_eq!(target_depth(5, false, false), 5, "never deeper than the controller allows");
+        assert_eq!(
+            target_depth(5, false, false),
+            5,
+            "never deeper than the controller allows"
+        );
         assert_eq!(target_depth(24, false, true), 0);
     }
 
@@ -1515,8 +1606,16 @@ mod tests {
         let mut fs = fill_state(WireKind::NativeDsd, 8, 100);
         let (mut urb, mut pacer) = urb_for(8);
         assert_eq!(fs.fill(&mut urb, &mut pacer, &shared), 0);
-        assert!(urb.data()[..96 * 8].iter().all(|&b| b == crate::wire::DSD_SILENCE));
-        assert_eq!(shared.ring.available_read(), 1024, "warm-up keeps the audio queued");
+        assert!(
+            urb.data()[..96 * 8]
+                .iter()
+                .all(|&b| b == crate::wire::DSD_SILENCE)
+        );
+        assert_eq!(
+            shared.ring.available_read(),
+            1024,
+            "warm-up keeps the audio queued"
+        );
         assert_eq!(fs.silence_left, 4, "100 - 96 frames of warm-up left");
         // Second URB: the last 4 warm-up frames, then real audio from the next one on.
         assert_eq!(fs.fill(&mut urb, &mut pacer, &shared), 0);
@@ -1528,7 +1627,10 @@ mod tests {
     fn running_dry_pads_with_format_silence_and_closes_the_gate() {
         let shared = StreamShared::new(4096);
         shared.ring.write(&[0x11; 6 * 11]); // 11 DoP frames (prebuffer of 64 B reached)
-        let wire = WireKind::Dop { subslot_bytes: 3, channels: 2 };
+        let wire = WireKind::Dop {
+            subslot_bytes: 3,
+            channels: 2,
+        };
         let mut fs = fill_state(wire, 6, 0);
         let (mut urb, mut pacer) = urb_for(6);
         assert_eq!(fs.fill(&mut urb, &mut pacer, &shared), 11);
@@ -1537,7 +1639,10 @@ mod tests {
         // Real frames keep their DSD bytes, padding is DoP silence, every frame carries a marker.
         assert_eq!(&data[..2], &[0x11, 0x11]);
         assert_eq!(&data[66..68], &[0x69, 0x69]);
-        assert_eq!((data[2], data[8], data[68], data[74]), (0x05, 0xFA, 0xFA, 0x05));
+        assert_eq!(
+            (data[2], data[8], data[68], data[74]),
+            (0x05, 0xFA, 0xFA, 0x05)
+        );
         // With the gate closed and too little queued, the next URB is silence only.
         shared.ring.write(&[0x22; 12]);
         assert_eq!(fs.fill(&mut urb, &mut pacer, &shared), 0);
@@ -1552,7 +1657,10 @@ mod tests {
         let mut fs = fill_state(WireKind::Pcm, 4, 10);
         let (mut urb, mut pacer) = urb_for(4);
         assert_eq!(fs.fill(&mut urb, &mut pacer, &shared), 0);
-        assert_eq!(fs.silence_left, 10, "standby silence does not count as warm-up");
+        assert_eq!(
+            fs.silence_left, 10,
+            "standby silence does not count as warm-up"
+        );
         assert!(urb.data()[..96 * 4].iter().all(|&b| b == 0));
     }
 
@@ -1566,6 +1674,9 @@ mod tests {
         assert!(fs.may_grow_real(&shared, 772));
         let empty = StreamShared::new(4096);
         empty.eos.store(true, Ordering::Release);
-        assert!(fs.may_grow_real(&empty, 772), "the EOS tail always goes out");
+        assert!(
+            fs.may_grow_real(&empty, 772),
+            "the EOS tail always goes out"
+        );
     }
 }

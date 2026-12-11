@@ -183,10 +183,7 @@ mod tests {
     use serde_json::Value;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "rusty-fsutil-{name}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("rusty-fsutil-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -213,7 +210,11 @@ mod tests {
         save_with_backup(&dest, &dir.join("a.json.bak"), b"three").unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"three");
         assert_eq!(fs::read(dir.join("a.json.bak")).unwrap(), b"two");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "only the two real files remain");
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            2,
+            "only the two real files remain"
+        );
         // A write into a missing directory fails and cleans up after itself.
         assert!(write_atomic(&dir.join("missing/x"), b"z").is_err());
         let _ = fs::remove_dir_all(&dir);
@@ -271,9 +272,15 @@ mod tests {
         // No backup and nothing parseable.
         fs::remove_file(&bak).unwrap();
         fs::write(&path, b"{oops").unwrap();
-        assert_eq!(load_json_with_backup::<Value>(&path, &bak, &corrupt), JsonLoad::Corrupt);
+        assert_eq!(
+            load_json_with_backup::<Value>(&path, &bak, &corrupt),
+            JsonLoad::Corrupt
+        );
         fs::remove_file(&path).unwrap();
-        assert_eq!(load_json_with_backup::<Value>(&path, &bak, &corrupt), JsonLoad::Missing);
+        assert_eq!(
+            load_json_with_backup::<Value>(&path, &bak, &corrupt),
+            JsonLoad::Missing
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -46,7 +46,7 @@ pub struct MaterialScheme {
     pub inverse_on_surface: [u8; 3],
 }
 
-/// The seed a scheme is generated from: the cover's accent, or the fixed default accent when the
+/// The seed a scheme is generated from: the cover's accent, or the default accent when the
 /// cover has no usable hue.
 pub fn scheme_seed(accent: [u8; 3], vivid: bool) -> [u8; 3] {
     if vivid {

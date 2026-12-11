@@ -87,7 +87,10 @@ fn thumb_for_handles_non_ascii_paths_and_existing_sibling() {
     fs::write(&thumb, b"y").unwrap();
     assert_eq!(PlaylistCovers::thumb_for(&full), thumb);
     assert_eq!(PlaylistCovers::thumb_for(Path::new("a")), Path::new("a"));
-    assert_eq!(PlaylistCovers::thumb_for(Path::new("あいう_full.jp")), Path::new("あいう_full.jp"));
+    assert_eq!(
+        PlaylistCovers::thumb_for(Path::new("あいう_full.jp")),
+        Path::new("あいう_full.jp")
+    );
 }
 
 #[test]
@@ -100,17 +103,33 @@ fn blurred_backdrop_stays_inside_the_cover_cache_and_is_cached() {
     let blur = blurred_backdrop(&outside).expect("blur");
     assert_eq!(blur.parent(), Some(CoverPaths::cover_dir().as_path()));
     assert!(fs::metadata(&blur).unwrap().len() > 0);
-    assert_eq!(fs::read_dir(outside.parent().unwrap()).unwrap().count(), 1, "nothing beside the source");
-    assert_eq!(blurred_backdrop(&outside), Some(blur.clone()), "second call reuses it");
+    assert_eq!(
+        fs::read_dir(outside.parent().unwrap()).unwrap().count(),
+        1,
+        "nothing beside the source"
+    );
+    assert_eq!(
+        blurred_backdrop(&outside),
+        Some(blur.clone()),
+        "second call reuses it"
+    );
     // A cover inside the cache keeps `<name>_blur.jpg` beside it.
     fs::create_dir_all(CoverPaths::cover_dir()).unwrap();
     let cached = CoverPaths::cover_dir().join("c_0123456789abcdef01234567.png");
     crate::testing::write_png(&cached, [10, 200, 10]);
     let blur2 = blurred_backdrop(&cached).expect("blur");
-    assert_eq!(blur2, CoverPaths::cover_dir().join("c_0123456789abcdef01234567_blur.jpg"));
+    assert_eq!(
+        blur2,
+        CoverPaths::cover_dir().join("c_0123456789abcdef01234567_blur.jpg")
+    );
     // A 0-byte leftover is rebuilt, not trusted.
     fs::write(&blur2, b"").unwrap();
-    assert!(fs::metadata(blurred_backdrop(&cached).unwrap()).unwrap().len() > 0);
+    assert!(
+        fs::metadata(blurred_backdrop(&cached).unwrap())
+            .unwrap()
+            .len()
+            > 0
+    );
     // Not an image: nothing is cached.
     let junk = env.music.join("junk.png");
     fs::write(&junk, b"not an image").unwrap();
@@ -142,10 +161,16 @@ fn playlist_cover_deduplicates_content_and_delete_removes_file_and_blur() {
     PlaylistCovers::delete(Some(&CoverPaths::to_file_url(&other)));
     assert!(other.exists());
     // Rejected inputs create nothing.
-    assert!(matches!(PlaylistCovers::save(Path::new("/x/y.gif")), Err(CoverError::UnsupportedFormat)));
+    assert!(matches!(
+        PlaylistCovers::save(Path::new("/x/y.gif")),
+        Err(CoverError::UnsupportedFormat)
+    ));
     let junk = env.music.join("junk.png");
     fs::write(&junk, b"nope").unwrap();
-    assert!(matches!(PlaylistCovers::save(&junk), Err(CoverError::InsaneImage)));
+    assert!(matches!(
+        PlaylistCovers::save(&junk),
+        Err(CoverError::InsaneImage)
+    ));
 }
 
 #[test]
@@ -167,8 +192,15 @@ fn misnamed_png_and_webp_with_jpg_extension_sniff_by_content() {
     let blur = blurred_backdrop(&misnamed_png).expect("blur from PNG bytes in .jpg");
     assert!(fs::metadata(blur).unwrap().len() > 0);
     let saved_from_png_jpg = PlaylistCovers::save(&misnamed_png).expect("playlist cover");
-    let saved_png_bytes = fs::read(CoverPaths::to_local_path(Some(&saved_from_png_jpg)).unwrap()).unwrap();
-    assert!(ImageReader::new(Cursor::new(&saved_png_bytes)).with_guessed_format().unwrap().format().is_some());
+    let saved_png_bytes =
+        fs::read(CoverPaths::to_local_path(Some(&saved_from_png_jpg)).unwrap()).unwrap();
+    assert!(
+        ImageReader::new(Cursor::new(&saved_png_bytes))
+            .with_guessed_format()
+            .unwrap()
+            .format()
+            .is_some()
+    );
 
     let mut webp_buf = Cursor::new(Vec::new());
     DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([220, 60, 40])))
@@ -180,7 +212,11 @@ fn misnamed_png_and_webp_with_jpg_extension_sniff_by_content() {
     assert!(ImageLimits::is_sane_path(&misnamed_webp));
     assert!(extract_cover_palette(&misnamed_webp).is_some());
     let saved_from_webp_jpg = PlaylistCovers::save(&misnamed_webp).expect("webp cover");
-    assert!(CoverPaths::to_local_path(Some(&saved_from_webp_jpg)).unwrap().exists());
+    assert!(
+        CoverPaths::to_local_path(Some(&saved_from_webp_jpg))
+            .unwrap()
+            .exists()
+    );
 }
 
 fn dims_of(bytes: &[u8]) -> (u32, u32) {
@@ -202,7 +238,11 @@ fn capped_full_keeps_alpha_as_png_and_opaque_as_jpeg() {
     rgba.put_pixel(0, 0, image::Rgba([255, 0, 0, 0]));
     let out = encode_capped_full(&DynamicImage::ImageRgba8(rgba), MAX_FULL_COVER_EDGE, 90).unwrap();
     assert!(out.starts_with(&[0x89, b'P', b'N', b'G']));
-    let img = ImageReader::new(Cursor::new(&out)).with_guessed_format().unwrap().decode().unwrap();
+    let img = ImageReader::new(Cursor::new(&out))
+        .with_guessed_format()
+        .unwrap()
+        .decode()
+        .unwrap();
     assert_eq!((img.width(), img.height()), (720, 360));
     assert!(img.color().has_alpha());
 
@@ -216,8 +256,14 @@ fn sha256_matches_nist_vectors() {
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
-    assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        hex(&sha256(b"")),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        hex(&sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }
 
 #[test]
@@ -225,11 +271,9 @@ fn save_cover_bytes_handles_exif_rotation_dedup_and_refcounting() {
     let _env = crate::testing::TestEnv::new("covers-exif-refcount");
     let raw_jpg = encode_capped_jpeg(&blank(200, 100), u32::MAX, 88).unwrap();
     let app1_payload: Vec<u8> = vec![
-        b'E', b'x', b'i', b'f', 0, 0,
-        b'I', b'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
-        0x01, 0x00,
-        0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
+        b'E', b'x', b'i', b'f', 0, 0, b'I', b'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
     ];
     let seg_len = (app1_payload.len() + 2) as u16;
     let mut exif_jpg = Vec::with_capacity(raw_jpg.len() + app1_payload.len() + 4);
@@ -248,21 +292,33 @@ fn save_cover_bytes_handles_exif_rotation_dedup_and_refcounting() {
     assert!(blur.exists());
 
     let mut lib = LibraryMap::new();
-    lib.insert("A".to_owned(), crate::library::AlbumDto {
-        cover_art: Some(shared_url.clone()),
-        cover_art_full: Some(shared_url.clone()),
-        ..Default::default()
-    });
+    lib.insert(
+        "A".to_owned(),
+        crate::library::AlbumDto {
+            cover_art: Some(shared_url.clone()),
+            cover_art_full: Some(shared_url.clone()),
+            ..Default::default()
+        },
+    );
     let mut cols = CollectionsData::default();
     cols.playlists.push(crate::collections::PlaylistData {
-        id: 1, name: "P".to_owned(), cover_art: Some(shared_url), ..Default::default()
+        id: 1,
+        name: "P".to_owned(),
+        cover_art: Some(shared_url),
+        ..Default::default()
     });
     lib.shift_remove("A");
     delete_unreferenced_covers(std::slice::from_ref(&p1), &lib, &cols);
-    assert!(p1.exists() && blur.exists(), "playlist ref keeps cover and blur");
+    assert!(
+        p1.exists() && blur.exists(),
+        "playlist ref keeps cover and blur"
+    );
     cols.playlists.clear();
     delete_unreferenced_covers(std::slice::from_ref(&p1), &lib, &cols);
-    assert!(!p1.exists() && !blur.exists(), "deleting last ref cleans both cover and blur");
+    assert!(
+        !p1.exists() && !blur.exists(),
+        "deleting last ref cleans both cover and blur"
+    );
 }
 
 #[test]
@@ -281,7 +337,16 @@ fn deduplicate_and_sweep_migrates_legacy_pairs_and_keeps_playlists() {
     fs::write(&legacy_b_thumb, &shared_img).unwrap();
     fs::write(&legacy_b_full, &shared_img).unwrap();
 
-    let pl_img = encode_capped_jpeg(&DynamicImage::ImageRgb8(image::RgbImage::from_pixel(300, 300, image::Rgb([10, 200, 30]))), u32::MAX, 90).unwrap();
+    let pl_img = encode_capped_jpeg(
+        &DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            300,
+            300,
+            image::Rgb([10, 200, 30]),
+        )),
+        u32::MAX,
+        90,
+    )
+    .unwrap();
     let pl_legacy_full = cover_dir.join("native_pl_1_999_full.jpg");
     let pl_legacy_thumb = cover_dir.join("native_pl_1_999_thumb.jpg");
     fs::write(&pl_legacy_full, &pl_img).unwrap();
@@ -289,29 +354,42 @@ fn deduplicate_and_sweep_migrates_legacy_pairs_and_keeps_playlists() {
 
     let orphan = cover_dir.join("deadbeef_full.jpg");
     fs::write(&orphan, &shared_img).unwrap();
-    OpenOptions::new().write(true).open(&orphan).unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&orphan)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
     let fresh_orphan = cover_dir.join("freshbeef_full.jpg");
     fs::write(&fresh_orphan, &shared_img).unwrap();
 
     let mut lib = LibraryMap::new();
-    lib.insert("Album A".to_owned(), crate::library::AlbumDto {
-        name: Some("Album A".to_owned()),
-        cover_art: Some(CoverPaths::to_file_url(&legacy_a_thumb)),
-        cover_art_full: Some(CoverPaths::to_file_url(&legacy_a_full)),
-        ..Default::default()
-    });
-    lib.insert("Album B".to_owned(), crate::library::AlbumDto {
-        name: Some("Album B".to_owned()),
-        cover_art: Some(CoverPaths::to_file_url(&legacy_b_thumb)),
-        cover_art_full: Some(CoverPaths::to_file_url(&legacy_b_full)),
-        ..Default::default()
-    });
+    lib.insert(
+        "Album A".to_owned(),
+        crate::library::AlbumDto {
+            name: Some("Album A".to_owned()),
+            cover_art: Some(CoverPaths::to_file_url(&legacy_a_thumb)),
+            cover_art_full: Some(CoverPaths::to_file_url(&legacy_a_full)),
+            ..Default::default()
+        },
+    );
+    lib.insert(
+        "Album B".to_owned(),
+        crate::library::AlbumDto {
+            name: Some("Album B".to_owned()),
+            cover_art: Some(CoverPaths::to_file_url(&legacy_b_thumb)),
+            cover_art_full: Some(CoverPaths::to_file_url(&legacy_b_full)),
+            ..Default::default()
+        },
+    );
     LibraryStore::save_raw(&lib).unwrap();
 
     let mut cols = CollectionsData::default();
     cols.playlists.push(crate::collections::PlaylistData {
-        id: 1, name: "PL".to_owned(), cover_art: Some(CoverPaths::to_file_url(&pl_legacy_full)), ..Default::default()
+        id: 1,
+        name: "PL".to_owned(),
+        cover_art: Some(CoverPaths::to_file_url(&pl_legacy_full)),
+        ..Default::default()
     });
     assert!(migrate_playlist_covers(&mut cols));
     CollectionsStore::save(&cols);
@@ -324,8 +402,12 @@ fn deduplicate_and_sweep_migrates_legacy_pairs_and_keeps_playlists() {
     assert!(fresh_orphan.exists(), "<5s orphan kept during grace window");
 
     let updated_lib = LibraryStore::load_raw().unwrap();
-    assert_eq!(updated_lib["Album A"].cover_art, updated_lib["Album B"].cover_art);
-    let dedup_path = CoverPaths::to_local_path(updated_lib["Album A"].cover_art.as_deref()).unwrap();
+    assert_eq!(
+        updated_lib["Album A"].cover_art,
+        updated_lib["Album B"].cover_art
+    );
+    let dedup_path =
+        CoverPaths::to_local_path(updated_lib["Album A"].cover_art.as_deref()).unwrap();
     assert_eq!(dims_of(&fs::read(&dedup_path).unwrap()), (720, 720));
 }
 
@@ -335,10 +417,13 @@ fn deduplicate_and_sweep_recovers_damaged_library_without_deadlocking() {
     fs::create_dir_all(CoverPaths::cover_dir()).unwrap();
 
     let mut lib = LibraryMap::new();
-    lib.insert("Album A".to_owned(), crate::library::AlbumDto {
-        name: Some("Album A".to_owned()),
-        ..Default::default()
-    });
+    lib.insert(
+        "Album A".to_owned(),
+        crate::library::AlbumDto {
+            name: Some("Album A".to_owned()),
+            ..Default::default()
+        },
+    );
     // Two saves so `library.json.bak` holds a good copy, then damage `library.json`.
     LibraryStore::save_raw(&lib).unwrap();
     LibraryStore::save_raw(&lib).unwrap();
@@ -357,7 +442,10 @@ fn deduplicate_and_sweep_recovers_damaged_library_without_deadlocking() {
 
     let res = run().expect("recovered from .bak");
     assert_eq!(res.migrated_albums, 0);
-    assert!(LibraryStore::load_raw().unwrap().contains_key("Album A"), "library.json restored from .bak");
+    assert!(
+        LibraryStore::load_raw().unwrap().contains_key("Album A"),
+        "library.json restored from .bak"
+    );
 
     // Damaged with no usable backup: reports corruption promptly instead of blocking.
     fs::write(LibraryStore::library_path(), b"{ not json").unwrap();

@@ -92,6 +92,9 @@ pub struct TrackInfo {
     pub replay_gain_track_peak: Option<f32>,
     pub replay_gain_album_db: Option<f32>,
     pub replay_gain_album_peak: Option<f32>,
+    /// Set for a YouTube Music queue item (`id` = `file_path` = `ytm:<video_id>`, `play_uri` =
+    /// `ytm://<video_id>`): never pass it to library, collection or tag calls.
+    pub ytm: Option<crate::ytm_api::YtmTrackInfo>,
 }
 
 impl TrackInfo {
@@ -129,6 +132,7 @@ impl From<&Track> for TrackInfo {
             replay_gain_track_peak: t.replay_gain.track_peak,
             replay_gain_album_db: t.replay_gain.album_gain_db,
             replay_gain_album_peak: t.replay_gain.album_peak,
+            ytm: t.ytm.as_deref().map(Into::into),
         }
     }
 }
@@ -323,4 +327,12 @@ pub struct SettingsSnapshot {
     pub listening_stats: bool,
     /// Offer the monthly card / yearly story automatically (`RecapPopups`).
     pub recap_popups: bool,
+    /// YouTube Music (`YtmEnabled`, off by default).
+    pub ytm_enabled: bool,
+    /// `"low"`, `"normal"` or `"high"` (`YtmQuality`).
+    pub ytm_quality: String,
+    /// Keep playing similar tracks when a YouTube Music queue ends (`YtmAutoplayRadio`).
+    pub ytm_autoplay_radio: bool,
+    /// Tallest music-video stream: 480, 720 or 1080 (`YtmVideoMaxHeight`).
+    pub ytm_video_max_height: u32,
 }

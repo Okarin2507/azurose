@@ -51,9 +51,13 @@ pub fn sanitize_export_filename(name: &str, ext: &str) -> String {
             || ch == '\u{007f}';
         cleaned.push(if forbidden { '_' } else { ch });
     }
-    let trimmed = cleaned.trim().trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
+    let trimmed = cleaned
+        .trim()
+        .trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
     let truncated: String = trimmed.chars().take(80).collect();
-    let stem = truncated.trim().trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
+    let stem = truncated
+        .trim()
+        .trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
     let final_stem = if stem.is_empty() { "playlist" } else { stem };
     let clean_ext = ext.trim().trim_start_matches('.');
     if clean_ext.is_empty() {
@@ -335,7 +339,8 @@ struct MetaIndex {
 
 impl MetaIndex {
     fn build(tracks: &[&Track], album_names: &[&str]) -> Self {
-        let mut by_artist_title_album: HashMap<(String, String, String), Vec<usize>> = HashMap::new();
+        let mut by_artist_title_album: HashMap<(String, String, String), Vec<usize>> =
+            HashMap::new();
         let mut by_artist_title: HashMap<(String, String), Vec<usize>> = HashMap::new();
         for (idx, (track, album_name)) in tracks.iter().zip(album_names).enumerate() {
             let norm_title = normalize_meta(&track.title);
@@ -375,7 +380,8 @@ impl MetaIndex {
         duration_secs: Option<i64>,
     ) -> Option<(String, Tier)> {
         let candidates = if !norm_album.is_empty() {
-            self.by_artist_title_album.get(&(norm_artist, norm_title, norm_album))
+            self.by_artist_title_album
+                .get(&(norm_artist, norm_title, norm_album))
         } else if !norm_artist.is_empty() {
             self.by_artist_title.get(&(norm_artist, norm_title))
         } else {
@@ -441,15 +447,33 @@ pub fn match_m3u_playlist(
             MapOutcome::Exact(id) => Some((id, Tier::Exact)),
             MapOutcome::Remapped(id) => Some((id, Tier::Remapped)),
             MapOutcome::Unmatched(_) => {
-                let norm_title = entry.title.as_deref().map(normalize_meta).unwrap_or_default();
-                let norm_artist = entry.artist.as_deref().map(normalize_meta).unwrap_or_default();
-                let norm_album = entry.album.as_deref().map(normalize_meta).unwrap_or_default();
+                let norm_title = entry
+                    .title
+                    .as_deref()
+                    .map(normalize_meta)
+                    .unwrap_or_default();
+                let norm_artist = entry
+                    .artist
+                    .as_deref()
+                    .map(normalize_meta)
+                    .unwrap_or_default();
+                let norm_album = entry
+                    .album
+                    .as_deref()
+                    .map(normalize_meta)
+                    .unwrap_or_default();
                 if norm_title.is_empty() {
                     None
                 } else {
                     let index = meta_index
                         .get_or_insert_with(|| MetaIndex::build(&local_tracks, &local_album_names));
-                    index.lookup(norm_artist, norm_title, norm_album, &local_tracks, entry.duration_secs)
+                    index.lookup(
+                        norm_artist,
+                        norm_title,
+                        norm_album,
+                        &local_tracks,
+                        entry.duration_secs,
+                    )
                 }
             }
         };
@@ -513,6 +537,7 @@ mod tests {
             channels: 2,
             cover_thumb_path: None,
             cover_full_path: None,
+            ytm: None,
         }
     }
 
@@ -567,7 +592,12 @@ mod tests {
             "My _ Best_ Mix_ _2025.m3u8"
         );
         assert_eq!(sanitize_export_filename("...___...", "zip"), "playlist.zip");
-        assert_eq!(sanitize_export_filename(&"音".repeat(100), "m3u8").chars().count(), 80 + 5);
+        assert_eq!(
+            sanitize_export_filename(&"音".repeat(100), "m3u8")
+                .chars()
+                .count(),
+            80 + 5
+        );
     }
 
     #[test]
@@ -702,7 +732,14 @@ D:\\DesktopMusic\\Box\\CD1\\02.flac
     fn match_m3u_rejects_empty_and_zero_matches() {
         let albums = vec![mk_album(
             "A",
-            vec![mk_track("/m/01.flac", "/m/01.flac", "One", "Art", "A", 100.0)],
+            vec![mk_track(
+                "/m/01.flac",
+                "/m/01.flac",
+                "One",
+                "Art",
+                "A",
+                100.0,
+            )],
         )];
 
         assert!(matches!(
@@ -711,7 +748,12 @@ D:\\DesktopMusic\\Box\\CD1\\02.flac
         ));
 
         assert!(matches!(
-            match_m3u_playlist("#EXTM3U\n#EXTINF:90,Unknown - Nope\n/nope/missing.flac\n", None, &albums, &[]),
+            match_m3u_playlist(
+                "#EXTM3U\n#EXTINF:90,Unknown - Nope\n/nope/missing.flac\n",
+                None,
+                &albums,
+                &[]
+            ),
             Err(M3uError::NoTracksMatched { total_entries: 1 })
         ));
     }

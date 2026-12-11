@@ -19,7 +19,11 @@ fn replay_gain_tag_values_parse() {
     assert_eq!(parse_tag_number("-6.54 dB"), Some(-6.54));
     assert_eq!(parse_tag_number("+3 dB"), Some(3.0));
     assert_eq!(parse_tag_number("  0.988 "), Some(0.988));
-    assert_eq!(parse_tag_number("-6.54dB"), Some(-6.54), "unit glued to the number");
+    assert_eq!(
+        parse_tag_number("-6.54dB"),
+        Some(-6.54),
+        "unit glued to the number"
+    );
     assert_eq!(parse_tag_number("-6.54 DB"), Some(-6.54));
     assert_eq!(parse_tag_number("nonsense"), None);
     assert_eq!(parse_tag_number("inf"), None);
@@ -27,7 +31,7 @@ fn replay_gain_tag_values_parse() {
     assert_eq!(parse_r128_gain("0"), Some(5.0));
     assert_eq!(parse_r128_gain("-1280"), Some(0.0));
     assert_eq!(parse_r128_gain("x"), None);
-    assert_eq!(parse_r128_gain("99999"), None, "outside i16"); 
+    assert_eq!(parse_r128_gain("99999"), None, "outside i16");
 }
 
 #[test]
@@ -137,7 +141,10 @@ fn offline_roots_report_missing_tracks_and_prune_only_on_request() {
     let mut by_path = HashMap::new();
     for (key, album) in &library {
         for (idx, t) in album.tracks.iter().flatten().enumerate() {
-            by_path.insert(t.file_path.as_ref().unwrap().to_lowercase(), (key.clone(), idx));
+            by_path.insert(
+                t.file_path.as_ref().unwrap().to_lowercase(),
+                (key.clone(), idx),
+            );
         }
     }
     let found = walk_paths(&[empty_mount.clone(), absent.clone(), healthy.clone()]);
@@ -187,9 +194,15 @@ fn alac_in_an_m4a_is_told_apart_from_aac() {
     assert_eq!(codec_name(FileType::Mp4, m4a, Some(16)), "ALAC");
     assert_eq!(codec_name(FileType::Mp4, m4a, Some(24)), "ALAC");
     assert_eq!(codec_name(FileType::Mp4, m4a, None), "AAC");
-    assert_eq!(codec_name(FileType::Mp4, Path::new("/m/song.alac"), None), "ALAC");
+    assert_eq!(
+        codec_name(FileType::Mp4, Path::new("/m/song.alac"), None),
+        "ALAC"
+    );
     assert_eq!(codec_name(FileType::Flac, m4a, Some(16)), "FLAC");
-    assert_eq!(codec_name(FileType::Aac, Path::new("/m/a.aac"), None), "AAC");
+    assert_eq!(
+        codec_name(FileType::Aac, Path::new("/m/a.aac"), None),
+        "AAC"
+    );
     assert_eq!(crate::Codecs::short("ALAC", "/m/song.m4a"), "ALAC");
 }
 
@@ -240,9 +253,13 @@ fn save_cover_keeps_small_png_and_webp_in_their_own_format() {
     assert!(url_png.ends_with(".png"), "{url_png}");
 
     let mut webp_buf = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([90, 120, 200])))
-        .write_to(&mut webp_buf, image::ImageFormat::WebP)
-        .expect("encode WebP");
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        4,
+        4,
+        image::Rgb([90, 120, 200]),
+    ))
+    .write_to(&mut webp_buf, image::ImageFormat::WebP)
+    .expect("encode WebP");
     let (url_webp, _) = save_cover(&webp_buf.into_inner(), &mut cache).expect("saved WebP");
     assert!(url_webp.ends_with(".webp"), "{url_webp}");
 }

@@ -150,6 +150,9 @@ mod tests {
         assert_eq!(ring.read_available(&mut out2), 3500);
         assert_eq!(&out2[..1000], &chunk[2000..]);
         assert_eq!(&out2[1000..3500], &chunk2[..]);
-        assert!(out2[3500..].iter().all(|&b| b == 0xFF), "the caller owns the silent tail");
+        assert!(
+            out2[3500..].iter().all(|&b| b == 0xFF),
+            "the caller owns the silent tail"
+        );
     }
 }

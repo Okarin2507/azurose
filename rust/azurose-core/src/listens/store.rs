@@ -128,7 +128,10 @@ impl ListenStore {
                 Ok(b) => b,
                 Err(e) => {
                     if e.kind() != io::ErrorKind::NotFound {
-                        crate::error_log::write("listens", &format!("cannot read {}: {e}", path.display()));
+                        crate::error_log::write(
+                            "listens",
+                            &format!("cannot read {}: {e}", path.display()),
+                        );
                         store.poisoned.insert(file_year);
                     }
                     continue;
@@ -382,7 +385,10 @@ impl ListenStore {
         let mut skipped: Vec<i32> = Vec::new();
         for &y in years {
             if self.poisoned.contains(&y) {
-                crate::error_log::write("listens", &format!("not rewriting {y}.jsonl, it could not be read earlier"));
+                crate::error_log::write(
+                    "listens",
+                    &format!("not rewriting {y}.jsonl, it could not be read earlier"),
+                );
                 skipped.push(y);
                 continue;
             }
@@ -712,5 +718,47 @@ mod tests {
             l(t + 60_000, "Song", "A", ListenSource::LastFm),
         ]);
         assert_eq!((r.added, r.duplicates), (2, 1));
+    }
+
+    /// Ported verbatim from desktop `listens/store.rs`: a live YouTube Music play is a `Local`
+    /// listen carrying `Vid`, dedupes against a Takeout import and survives clearing imports.
+    #[test]
+    fn live_ytm_listen_uses_local_source_dedupes_takeout_and_survives_clear() {
+        let dir = TempDir::new("listens-ytm-live");
+        let t = utc(2026, 3, 1, 14);
+        let mut live = l(t, "Usseewa", "Ado", ListenSource::Local);
+        live.vid = Some("Qp3b-RXtz4w".into());
+        live.ms = 180_000;
+
+        let json = serde_json::to_string(&live).unwrap();
+        assert!(json.contains(r#""Vid":"Qp3b-RXtz4w""#));
+        let plain = l(t, "Plain", "Ado", ListenSource::Local);
+        assert!(!serde_json::to_string(&plain).unwrap().contains("\"Vid\""));
+
+        let mut s = ListenStore::new();
+        s.push_local(live.clone());
+
+        let takeout = l(t + 90_000, "Usseewa", "Ado", ListenSource::YouTubeMusic);
+        let r = s.merge(vec![takeout]);
+        assert_eq!((r.added, r.duplicates), (0, 1));
+
+        let old_takeout = l(t - 600_000, "Odo", "Ado", ListenSource::YouTubeMusic);
+        assert_eq!(s.merge(vec![old_takeout]).added, 1);
+        assert_eq!(s.len(), 2);
+
+        let touched = s.remove_source(ListenSource::YouTubeMusic);
+        assert_eq!(touched, vec![2026]);
+        assert_eq!(s.len(), 1);
+        let remaining = s.iter().next().unwrap();
+        assert_eq!(remaining.src, ListenSource::Local);
+        assert_eq!(remaining.vid.as_deref(), Some("Qp3b-RXtz4w"));
+
+        s.save_years(&dir, &[2026]).unwrap();
+        let reloaded = ListenStore::load_from(&dir);
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(
+            reloaded.iter().next().unwrap().vid.as_deref(),
+            Some("Qp3b-RXtz4w")
+        );
     }
 }

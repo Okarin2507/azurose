@@ -34,8 +34,10 @@ android/app/release/
 *.sw?
 *.log
 
-# Local agent notes
+# Local-only notes (as in the desktop repository)
 CLAUDE.md
+AGENTS.md
+docs/DEVELOPMENT.md
 
 # Device test screenshots
 screenshots/

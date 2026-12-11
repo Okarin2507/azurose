@@ -12,9 +12,9 @@ use azurose_usb::descriptors::UacVersion;
 use azurose_usb::format::{DsdTransport, InputPcmFormat};
 use azurose_usb::timing::UsbSpeed;
 use azurose_usb::{
-    ActiveStreamInfo, HardwareVolumeState, PendingUnmute, StreamHealth, StreamTelemetry, UsbAudioError,
-    UsbDeviceCapabilities, UsbDeviceControl, UsbDeviceProfile, UsbStreamControl, WarmupConfig,
-    inspect_interfaces_with_config,
+    ActiveStreamInfo, HardwareVolumeState, PendingUnmute, StreamHealth, StreamTelemetry,
+    UsbAudioError, UsbDeviceCapabilities, UsbDeviceControl, UsbDeviceProfile, UsbStreamControl,
+    WarmupConfig, inspect_interfaces_with_config,
 };
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -36,9 +36,7 @@ impl From<UsbAudioError> for UsbDriverError {
         match e {
             UsbAudioError::UnsupportedSampleRate { .. }
             | UsbAudioError::SampleRateRejected { .. }
-            | UsbAudioError::UnsupportedDsd { .. } => {
-                Self::UnsupportedRate(e.to_string())
-            }
+            | UsbAudioError::UnsupportedDsd { .. } => Self::UnsupportedRate(e.to_string()),
             UsbAudioError::Disconnected => Self::Disconnected(e.to_string()),
             other => Self::Failed(other.to_string()),
         }
@@ -248,7 +246,10 @@ pub fn usb_inspect_interfaces(
     raw_descriptors: Vec<u8>,
     preferred_config: Option<u8>,
 ) -> Result<Vec<u8>, UsbDriverError> {
-    Ok(inspect_interfaces_with_config(&raw_descriptors, preferred_config)?)
+    Ok(inspect_interfaces_with_config(
+        &raw_descriptors,
+        preferred_config,
+    )?)
 }
 
 /// Native bit-perfect UAC1/UAC2 USB audio driver session.
@@ -315,14 +316,18 @@ impl UsbAudioDriver {
 
     /// Lock-free: whether `dsd_rate` (1-bit rate per channel) with `channels` can be sent via `transport`.
     pub fn supports_dsd(&self, dsd_rate: u32, channels: u8, transport: UsbDsdTransport) -> bool {
-        self.inner.profile.supports_dsd(dsd_rate, channels, transport.into())
+        self.inner
+            .profile
+            .supports_dsd(dsd_rate, channels, transport.into())
     }
 
     /// Silence sent before the first audio of a new stream (rate / format change, first play),
     /// letting the DAC lock and unmute so the start of the track is not swallowed. DSD gets twice
     /// as much (at least 400 ms); 0 turns warm-up and the transition mute off.
     pub fn set_warmup_ms(&self, pcm_ms: u32) {
-        self.inner.stream().set_warmup(WarmupConfig::from_pcm_ms(pcm_ms));
+        self.inner
+            .stream()
+            .set_warmup(WarmupConfig::from_pcm_ms(pcm_ms));
     }
 
     pub fn configure(
@@ -333,7 +338,13 @@ impl UsbAudioDriver {
         source_bits: u8,
     ) -> Result<UsbStreamSpecDto, UsbDriverError> {
         self.inner.configure_with(|stream, control| {
-            stream.configure(control, sample_rate, channels, pcm_encoding.into(), source_bits)
+            stream.configure(
+                control,
+                sample_rate,
+                channels,
+                pcm_encoding.into(),
+                source_bits,
+            )
         })
     }
 
@@ -344,8 +355,9 @@ impl UsbAudioDriver {
         channels: u8,
         transport: UsbDsdTransport,
     ) -> Result<UsbStreamSpecDto, UsbDriverError> {
-        self.inner
-            .configure_with(|stream, control| stream.configure_dsd(control, dsd_rate, channels, transport.into()))
+        self.inner.configure_with(|stream, control| {
+            stream.configure_dsd(control, dsd_rate, channels, transport.into())
+        })
     }
 
     /// Starts (or resumes) the stream. Only the stream half is locked: starting never issues EP0
@@ -410,17 +422,26 @@ impl UsbAudioDriver {
     }
 
     pub fn hardware_volume(&self) -> Option<UsbHardwareVolumeDto> {
-        self.inner.control().hardware_volume().map(UsbHardwareVolumeDto::from)
+        self.inner
+            .control()
+            .hardware_volume()
+            .map(UsbHardwareVolumeDto::from)
     }
 
-    pub fn set_hardware_volume(&self, normalized: f32) -> Result<Option<UsbHardwareVolumeDto>, UsbDriverError> {
+    pub fn set_hardware_volume(
+        &self,
+        normalized: f32,
+    ) -> Result<Option<UsbHardwareVolumeDto>, UsbDriverError> {
         let mut control = self.inner.control();
         self.inner.ensure_open()?;
         let updated = control.set_hardware_volume(normalized)?;
         Ok(updated.map(UsbHardwareVolumeDto::from))
     }
 
-    pub fn set_replay_gain_db(&self, gain_db: f32) -> Result<Option<UsbHardwareVolumeDto>, UsbDriverError> {
+    pub fn set_replay_gain_db(
+        &self,
+        gain_db: f32,
+    ) -> Result<Option<UsbHardwareVolumeDto>, UsbDriverError> {
         let mut control = self.inner.control();
         self.inner.ensure_open()?;
         let updated = control.set_replay_gain_db(gain_db)?;
@@ -460,7 +481,10 @@ impl DriverInner {
 
     fn configure_with(
         &self,
-        f: impl FnOnce(&mut UsbStreamControl, &UsbDeviceControl) -> Result<ActiveStreamInfo, UsbAudioError>,
+        f: impl FnOnce(
+            &mut UsbStreamControl,
+            &UsbDeviceControl,
+        ) -> Result<ActiveStreamInfo, UsbAudioError>,
     ) -> Result<UsbStreamSpecDto, UsbDriverError> {
         let control = self.control();
         self.ensure_open()?;
@@ -523,7 +547,10 @@ impl DriverInner {
 
     /// Cheap `Arc` snapshot: the lock is held only for the clone, never across a syscall.
     fn telemetry(&self) -> Option<Arc<StreamTelemetry>> {
-        self.telemetry.read().unwrap_or_else(|p| p.into_inner()).clone()
+        self.telemetry
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     fn set_telemetry(&self, telemetry: Option<StreamTelemetry>) {

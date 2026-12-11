@@ -98,7 +98,11 @@ impl LoweredDirs {
     fn new(dirs: &[PathBuf]) -> Self {
         Self(
             dirs.iter()
-                .map(|d| d.to_string_lossy().trim_end_matches(['/', '\\']).to_lowercase())
+                .map(|d| {
+                    d.to_string_lossy()
+                        .trim_end_matches(['/', '\\'])
+                        .to_lowercase()
+                })
                 .collect(),
         )
     }

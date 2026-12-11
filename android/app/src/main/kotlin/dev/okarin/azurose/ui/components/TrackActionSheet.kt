@@ -40,10 +40,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.okarin.azurose.ui.LocalEnv
+import dev.okarin.azurose.app.LocalEnv
+import dev.okarin.azurose.app.Route
+import dev.okarin.azurose.app.TagTarget
 import dev.okarin.azurose.ui.icons.AppIcons
-import dev.okarin.azurose.ui.nav.Route
-import dev.okarin.azurose.ui.nav.TagTarget
 import dev.okarin.azurose.ui.theme.Dimens
 import dev.okarin.azurose.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -82,7 +82,7 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                 horizontalArrangement = Arrangement.spacedBy(Space.M),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Cover(track.thumbPath, size = Dimens.ThumbMd)
+                Cover(track.thumbCover, size = Dimens.ThumbMd)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.Xxs)) {
                     Text(
                         track.title,
@@ -111,7 +111,7 @@ fun TrackActionSheet(track: TrackInfo, onDismiss: () -> Unit, extraActions: List
                     SheetAction("Play next", AppIcons.PlaylistPlay) {
                         env.playback.playNext(listOf(track.id)); say("Plays next"); onDismiss()
                     },
-                    SheetAction("Add to queue", AppIcons.QueueMusic) {
+                    SheetAction("Add to queue", AppIcons.PlaylistAdd) {
                         env.playback.enqueue(listOf(track.id)); say("Added to queue"); onDismiss()
                     },
                     SheetAction(

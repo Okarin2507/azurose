@@ -154,7 +154,10 @@ pub(super) fn merge_split_albums(
             .album_artist
             .as_deref()
             .is_some_and(|a| same_artist(&who, a))
-            || split.artist.as_deref().is_some_and(|a| same_artist(&who, a));
+            || split
+                .artist
+                .as_deref()
+                .is_some_and(|a| same_artist(&who, a));
         if !matches_who {
             continue;
         }
@@ -203,8 +206,16 @@ pub(super) fn merge_split_albums(
         if target.year == 0 {
             target.year = split_owned.year;
         }
-        let t_at = if target.added_at == 0 { i64::MAX } else { target.added_at };
-        let s_at = if split_owned.added_at == 0 { i64::MAX } else { split_owned.added_at };
+        let t_at = if target.added_at == 0 {
+            i64::MAX
+        } else {
+            target.added_at
+        };
+        let s_at = if split_owned.added_at == 0 {
+            i64::MAX
+        } else {
+            split_owned.added_at
+        };
         let min_at = t_at.min(s_at);
         target.added_at = if min_at == i64::MAX { 0 } else { min_at };
 
@@ -242,7 +253,10 @@ fn same_album(
     if folders.is_same_folder(&r.file_path) {
         return true;
     }
-    if let Some(aa) = album.album_artist.as_deref().filter(|s| !s.trim().is_empty())
+    if let Some(aa) = album
+        .album_artist
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
         && let Some(ra) = r.album_artist.as_deref().filter(|s| !s.trim().is_empty())
     {
         return same_artist(aa, ra);

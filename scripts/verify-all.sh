@@ -67,7 +67,7 @@ for abi in arm64-v8a x86_64; do
 done
 
 echo "==> [3/6] Android lintDebug, assembleDebug"
-(cd "$ROOT/android" && ./gradlew lintDebug assembleDebug)
+(cd "$ROOT/android" && ./gradlew lintDebug testDebugUnitTest assembleDebug)
 
 echo "==> [4/6] Release ABI split APKs + AAB (R8 + shrinkResources)"
 rm -rf "$ROOT/android/app/build/outputs/apk/release" "$ROOT/android/app/build/outputs/bundle/release"

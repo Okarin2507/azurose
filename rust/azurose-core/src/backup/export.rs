@@ -7,9 +7,9 @@ use super::{
     MAX_BACKUP_COVER_COUNT, MAX_BACKUP_COVERS_TOTAL_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES,
     MAX_BACKUP_LISTEN_FILES, MAX_BACKUP_LISTENS_TOTAL_BYTES,
 };
-use crate::listens::ListenStore;
 use crate::collections::{CollectionsData, PlaylistData};
 use crate::covers::PlaylistCovers;
+use crate::listens::ListenStore;
 use crate::paths::CoverPaths;
 use crate::settings::AppSettings;
 use crate::stats::PlayStats;
@@ -20,12 +20,11 @@ pub fn export_backup_bundle(
     stats: &PlayStats,
     settings: &AppSettings,
 ) -> Result<BackupBundle, BackupError> {
-    let collections_json = serde_json::to_string_pretty(collections).map_err(|e| {
-        BackupError::InvalidJson {
+    let collections_json =
+        serde_json::to_string_pretty(collections).map_err(|e| BackupError::InvalidJson {
             file: "native-collections.json",
             message: e.to_string(),
-        }
-    })?;
+        })?;
     let stats_json = serde_json::to_string_pretty(stats).map_err(|e| BackupError::InvalidJson {
         file: "native-stats.json",
         message: e.to_string(),
@@ -61,13 +60,22 @@ pub fn listen_files_for_backup(store: &ListenStore) -> Result<Vec<BackupListenFi
     let mut out = Vec::with_capacity(years.len());
     for (year, bytes) in years {
         if bytes.len() > MAX_BACKUP_LISTEN_FILE_BYTES {
-            return Err(BackupError::TooLarge { what: "A listening-history year", limit: "32 MiB".to_owned() });
+            return Err(BackupError::TooLarge {
+                what: "A listening-history year",
+                limit: "32 MiB".to_owned(),
+            });
         }
         total = total.saturating_add(bytes.len());
         if total > MAX_BACKUP_LISTENS_TOTAL_BYTES {
-            return Err(BackupError::TooLarge { what: "The listening history", limit: "128 MiB".to_owned() });
+            return Err(BackupError::TooLarge {
+                what: "The listening history",
+                limit: "128 MiB".to_owned(),
+            });
         }
-        out.push(BackupListenFile { name: format!("{year}.jsonl"), bytes });
+        out.push(BackupListenFile {
+            name: format!("{year}.jsonl"),
+            bytes,
+        });
     }
     Ok(out)
 }
@@ -81,12 +89,11 @@ pub fn export_playlist_backup_bundle(playlist: &PlaylistData) -> Result<BackupBu
         smart: None,
         extra: serde_json::Map::new(),
     };
-    let collections_json = serde_json::to_string_pretty(&single).map_err(|e| {
-        BackupError::InvalidJson {
+    let collections_json =
+        serde_json::to_string_pretty(&single).map_err(|e| BackupError::InvalidJson {
             file: "native-collections.json",
             message: e.to_string(),
-        }
-    })?;
+        })?;
     let playlist_covers = collect_playlist_covers(&single.playlists);
 
     Ok(BackupBundle {
@@ -117,7 +124,11 @@ fn collect_playlist_covers(playlists: &[PlaylistData]) -> Vec<BackupCoverFile> {
             if playlist_covers.len() >= MAX_BACKUP_COVER_COUNT {
                 return playlist_covers;
             }
-            let Some(name) = candidate.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            let Some(name) = candidate
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_owned)
+            else {
                 continue;
             };
             if validate_cover_filename(&name).is_err() || !seen_names.insert(name.clone()) {

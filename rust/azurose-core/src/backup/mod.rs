@@ -1,7 +1,8 @@
 use thiserror::Error;
 
 use crate::settings::{
-    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS, KEY_USE_MEDIA_STORE,
+    KEY_SAF_TREES, KEY_USB_BIT_PERFECT, KEY_USB_DSD_MODE, KEY_USB_KEEP_ALIVE, KEY_USB_WARMUP_MS,
+    KEY_USE_MEDIA_STORE,
 };
 
 mod cover_names;
@@ -14,11 +15,11 @@ mod remap;
 mod tests;
 
 pub use cover_names::extract_cover_basename;
+pub use export::listen_files_for_backup;
 pub use export::{export_backup_bundle, export_playlist_backup_bundle};
 #[cfg(test)]
 pub use import::import_backup_bundle;
 pub use import::{PreparedImport, parse_listen_files, validate_and_prepare_import};
-pub use export::listen_files_for_backup;
 pub use path_mapper::{MapOutcome, TrackPathMapper, normalize_path_segments};
 pub use remap::{remap_stored_collections, remap_stored_stats, saved_backup_source_roots};
 
@@ -64,8 +65,9 @@ pub struct BackupListenFile {
 impl BackupListenFile {
     /// Only `<digits>.jsonl` names (the on-disk year files) are accepted.
     pub fn is_valid_name(name: &str) -> bool {
-        name.strip_suffix(".jsonl")
-            .is_some_and(|stem| (1..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit()))
+        name.strip_suffix(".jsonl").is_some_and(|stem| {
+            (1..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit())
+        })
     }
 }
 

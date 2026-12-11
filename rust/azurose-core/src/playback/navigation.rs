@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::crossfade::CrossfadeMath;
-use super::{PlayerAdvance, PlaybackQueue, RepeatMode, shuffle_slice};
+use super::{PlaybackQueue, PlayerAdvance, RepeatMode, shuffle_slice};
 use crate::Track;
 
 impl PlaybackQueue {

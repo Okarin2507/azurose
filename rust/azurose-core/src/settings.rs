@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use crate::fsutil::{JsonLoad, load_with_backup_locked};
 use crate::paths::CoverPaths;
 use crate::peq::{PeqBand, PeqProfile};
+use crate::ytm::{YtmQuality, YtmVideoMaxHeight};
 
 static WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -98,6 +99,15 @@ pub struct AppSettings {
     pub recap_seen_month: String,
     /// Year of the last yearly recap shown (0 when none yet).
     pub recap_seen_year: i32,
+    /// Opt-in YouTube Music integration (off by default). Same keys and values as desktop; the
+    /// desktop-only `YtmDiscordButton`, `YtmConnectBannerDismissed` and `YtmVideoPanel*` keys
+    /// round-trip through `extra`.
+    pub ytm_enabled: bool,
+    pub ytm_quality: YtmQuality,
+    /// Keep playing similar tracks when a YouTube Music queue runs out.
+    pub ytm_autoplay_radio: bool,
+    /// Tallest music-video stream in Now Playing.
+    pub ytm_video_max_height: YtmVideoMaxHeight,
 
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -144,6 +154,10 @@ impl Default for AppSettings {
             recap_popups: true,
             recap_seen_month: String::new(),
             recap_seen_year: 0,
+            ytm_enabled: false,
+            ytm_quality: YtmQuality::High,
+            ytm_autoplay_radio: true,
+            ytm_video_max_height: YtmVideoMaxHeight::P1080,
             extra: Map::new(),
         }
     }
@@ -194,7 +208,13 @@ pub fn normalize_usb_dsd_mode(mode: &str) -> &'static str {
 pub fn sanitize_eq_gains(gains: impl IntoIterator<Item = f64>) -> Vec<f64> {
     gains
         .into_iter()
-        .map(|g| if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 })
+        .map(|g| {
+            if g.is_finite() {
+                g.clamp(-12.0, 12.0)
+            } else {
+                0.0
+            }
+        })
         .collect()
 }
 
@@ -209,7 +229,11 @@ pub fn normalize_replay_gain(mode: &str) -> &'static str {
 
 /// `"albums"` / `"artists"`; anything else is `"albums"`.
 pub fn normalize_library_view(view: &str) -> &'static str {
-    if view == "artists" { "artists" } else { "albums" }
+    if view == "artists" {
+        "artists"
+    } else {
+        "albums"
+    }
 }
 
 /// Maps a stored sort key to one of [`LIBRARY_SORT_KEYS`]: the old Rust `title_asc` reads as
@@ -293,7 +317,10 @@ impl AppSettings {
 
     pub fn save(&self) {
         if let Err(e) = self.try_save() {
-            crate::error_log::write("settings", &format!("could not save native-settings.json: {e}"));
+            crate::error_log::write(
+                "settings",
+                &format!("could not save native-settings.json: {e}"),
+            );
         }
     }
 
@@ -310,6 +337,57 @@ impl AppSettings {
 mod tests {
     use super::*;
 
+    /// Ported from desktop `settings.rs` (`ytm_settings_roundtrip_and_lenient_fallback`): the
+    /// keys and values must stay identical across both builds.
+    #[test]
+    fn ytm_settings_roundtrip_and_lenient_fallback() {
+        let def = AppSettings::default();
+        assert!(!def.ytm_enabled);
+        assert_eq!(def.ytm_quality, YtmQuality::High);
+        assert!(def.ytm_autoplay_radio);
+        assert_eq!(def.ytm_video_max_height, YtmVideoMaxHeight::P1080);
+
+        let set = AppSettings {
+            ytm_enabled: true,
+            ytm_quality: YtmQuality::Normal,
+            ytm_autoplay_radio: false,
+            ytm_video_max_height: YtmVideoMaxHeight::P720,
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_string(&set).unwrap();
+        assert!(json.contains(r#""YtmEnabled":true"#));
+        assert!(json.contains(r#""YtmQuality":"normal""#));
+        assert!(json.contains(r#""YtmAutoplayRadio":false"#));
+        assert!(json.contains(r#""YtmVideoMaxHeight":"720p""#));
+        let back = AppSettings::parse_lenient(&json).unwrap();
+        assert!(back.ytm_enabled);
+        assert_eq!(back.ytm_quality, YtmQuality::Normal);
+        assert!(!back.ytm_autoplay_radio);
+        assert_eq!(back.ytm_video_max_height, YtmVideoMaxHeight::P720);
+
+        let bad = AppSettings::parse_lenient(
+            r#"{"YtmEnabled":"yes","YtmQuality":"lossless","YtmAutoplayRadio":false,"YtmVideoMaxHeight":"4k"}"#,
+        )
+        .unwrap();
+        assert!(!bad.ytm_enabled);
+        assert_eq!(bad.ytm_quality, YtmQuality::High);
+        assert!(!bad.ytm_autoplay_radio);
+        assert_eq!(bad.ytm_video_max_height, YtmVideoMaxHeight::P1080);
+
+        // Desktop-only YouTube Music keys survive an Android round trip untouched.
+        let desktop = r#"{"YtmDiscordButton":false,"YtmConnectBannerDismissed":true,"YtmVideoPanelHidden":true,"YtmVideoPanelHintShown":true}"#;
+        let parsed = AppSettings::parse_lenient(desktop).unwrap();
+        let again = serde_json::to_string(&parsed).unwrap();
+        for key in [
+            r#""YtmDiscordButton":false"#,
+            r#""YtmConnectBannerDismissed":true"#,
+            r#""YtmVideoPanelHidden":true"#,
+            r#""YtmVideoPanelHintShown":true"#,
+        ] {
+            assert!(again.contains(key), "{key}");
+        }
+    }
+
     #[test]
     fn color_scheme_round_trips_and_defaults_when_missing_or_unknown() {
         let old = AppSettings::parse_lenient(r#"{"Volume":0.4}"#).unwrap();
@@ -324,8 +402,7 @@ mod tests {
         let back = AppSettings::parse_lenient(&json).unwrap();
         assert_eq!(back.color_scheme, ColorSchemePref::Light);
 
-        let odd =
-            AppSettings::parse_lenient(r#"{"ColorScheme":"sepia","Volume":0.4}"#).unwrap();
+        let odd = AppSettings::parse_lenient(r#"{"ColorScheme":"sepia","Volume":0.4}"#).unwrap();
         assert_eq!(odd.color_scheme, ColorSchemePref::System);
         assert_eq!(odd.volume, 0.4);
     }
@@ -422,8 +499,19 @@ mod tests {
             assert_eq!(back.library_sort, key);
             assert_eq!(canonical_library_sort(key), key);
             // The desktop keys of the fixture survive the round trip through `extra`.
-            for desktop_key in ["AudioDevice", "MinimizeToTray", "SidebarVisible", "WatchFolders", "MiniX", "MiniY"] {
-                assert_eq!(back.extra.get(desktop_key), s.extra.get(desktop_key), "{desktop_key}");
+            for desktop_key in [
+                "AudioDevice",
+                "MinimizeToTray",
+                "SidebarVisible",
+                "WatchFolders",
+                "MiniX",
+                "MiniY",
+            ] {
+                assert_eq!(
+                    back.extra.get(desktop_key),
+                    s.extra.get(desktop_key),
+                    "{desktop_key}"
+                );
                 assert!(back.extra.contains_key(desktop_key), "{desktop_key}");
             }
         }
@@ -436,7 +524,10 @@ mod tests {
         // One wrongly typed known field + 1_000 unknown keys.
         let mut obj = serde_json::Map::new();
         for i in 0..1_000 {
-            obj.insert(format!("Unknown{i}"), serde_json::json!({"n": i, "pad": "x".repeat(20)}));
+            obj.insert(
+                format!("Unknown{i}"),
+                serde_json::json!({"n": i, "pad": "x".repeat(20)}),
+            );
         }
         obj.insert("Volume".to_owned(), serde_json::json!("loud"));
         obj.insert("LibrarySort".to_owned(), serde_json::json!("plays_desc"));
@@ -445,7 +536,10 @@ mod tests {
         let s = AppSettings::parse_lenient(&text).expect("lenient");
         assert_eq!(s.volume, 0.5, "the bad field falls back to its default");
         assert_eq!(s.library_sort, "plays_desc");
-        assert!(s.eq_gains.is_empty(), "a field with a bad element is dropped as a whole");
+        assert!(
+            s.eq_gains.is_empty(),
+            "a field with a bad element is dropped as a whole"
+        );
         assert_eq!(s.extra.len(), 1_000);
     }
 
@@ -482,10 +576,19 @@ mod tests {
 
     #[test]
     fn lenient_parse_keeps_valid_fields_in_any_key_order() {
-        let a = AppSettings::parse_lenient(r#"{"CrossfadeSeconds":"x","Volume":0.9,"EqEnabled":true,"MiniX":"no"}"#).unwrap();
-        let b = AppSettings::parse_lenient(r#"{"MiniX":"no","EqEnabled":true,"Volume":0.9,"CrossfadeSeconds":"x"}"#).unwrap();
+        let a = AppSettings::parse_lenient(
+            r#"{"CrossfadeSeconds":"x","Volume":0.9,"EqEnabled":true,"MiniX":"no"}"#,
+        )
+        .unwrap();
+        let b = AppSettings::parse_lenient(
+            r#"{"MiniX":"no","EqEnabled":true,"Volume":0.9,"CrossfadeSeconds":"x"}"#,
+        )
+        .unwrap();
         for s in [a, b] {
-            assert_eq!((s.volume, s.eq_enabled, s.crossfade_seconds), (0.9, true, 0));
+            assert_eq!(
+                (s.volume, s.eq_enabled, s.crossfade_seconds),
+                (0.9, true, 0)
+            );
             assert_eq!(s.extra.get("MiniX"), Some(&Value::from("no")));
         }
     }
@@ -511,13 +614,22 @@ mod tests {
         assert_eq!(v["RecapSeenYear"], 2025);
         let back: AppSettings = serde_json::from_value(v).unwrap();
         assert!(!back.listening_stats && !back.recap_popups);
-        assert_eq!((back.recap_seen_month.as_str(), back.recap_seen_year), ("2026-11", 2025));
-        assert!(!back.extra.contains_key("ListeningStats"), "typed, not an extra key");
+        assert_eq!(
+            (back.recap_seen_month.as_str(), back.recap_seen_year),
+            ("2026-11", 2025)
+        );
+        assert!(
+            !back.extra.contains_key("ListeningStats"),
+            "typed, not an extra key"
+        );
     }
 
     #[test]
     fn settings_sanitizers() {
-        assert_eq!(sanitize_eq_gains([f64::NAN, f64::INFINITY, -99.0, 5.5, 99.0]), vec![0.0, 0.0, -12.0, 5.5, 12.0]);
+        assert_eq!(
+            sanitize_eq_gains([f64::NAN, f64::INFINITY, -99.0, 5.5, 99.0]),
+            vec![0.0, 0.0, -12.0, 5.5, 12.0]
+        );
         assert_eq!(normalize_replay_gain("track"), "track");
         assert_eq!(normalize_replay_gain("album"), "album");
         assert_eq!(normalize_replay_gain("TRACK"), "no");
@@ -528,17 +640,32 @@ mod tests {
     #[test]
     fn damaged_settings_are_recovered_from_backup_and_save_keeps_a_backup() {
         let _env = crate::testing::TestEnv::new("settings-recover");
-        let mut s = AppSettings { volume: 0.2, ..Default::default() };
+        let mut s = AppSettings {
+            volume: 0.2,
+            ..Default::default()
+        };
         s.try_save().unwrap();
         s.volume = 0.7;
         s.try_save().unwrap();
         fs::write(AppSettings::file_path(), "{ broken").unwrap();
-        assert_eq!(AppSettings::load().volume, 0.2, "the backup is the previous save");
+        assert_eq!(
+            AppSettings::load().volume,
+            0.2,
+            "the backup is the previous save"
+        );
         assert!(AppSettings::corrupt_path().exists());
-        assert_eq!(AppSettings::load().volume, 0.2, "and it was put back as the live file");
+        assert_eq!(
+            AppSettings::load().volume,
+            0.2,
+            "and it was put back as the live file"
+        );
         // A missing live file (not just a damaged one) also recovers from the backup.
         fs::remove_file(AppSettings::file_path()).unwrap();
-        assert_eq!(AppSettings::load().volume, 0.2, "the missing file is restored");
+        assert_eq!(
+            AppSettings::load().volume,
+            0.2,
+            "the missing file is restored"
+        );
         assert!(AppSettings::file_path().exists());
         fs::remove_file(AppSettings::backup_path()).unwrap();
         fs::write(AppSettings::file_path(), "[]").unwrap();
@@ -596,7 +723,9 @@ mod tests {
         assert_eq!(back.peq_profiles.len(), 1);
 
         // Bad PeqBands falls back cleanly without breaking the rest.
-        let bad = AppSettings::parse_lenient(r#"{"PeqEnabled":true,"PeqBands":"bad","Volume":0.8}"#).unwrap();
+        let bad =
+            AppSettings::parse_lenient(r#"{"PeqEnabled":true,"PeqBands":"bad","Volume":0.8}"#)
+                .unwrap();
         assert!(bad.peq_enabled);
         assert!(bad.peq_bands.is_empty());
         assert_eq!(bad.volume, 0.8);

@@ -24,6 +24,7 @@ fn mk_track(id: &str, album: &str, duration: f64) -> Track {
         channels: 2,
         cover_thumb_path: Some(PathBuf::from("/tmp/a.jpg")),
         cover_full_path: None,
+        ytm: None,
     }
 }
 
@@ -53,18 +54,27 @@ fn ids(q: &PlaybackQueue) -> Vec<&str> {
 
 fn upcoming(q: &PlaybackQueue) -> Vec<&str> {
     let cur = q.index().unwrap();
-    q.tracks()[cur + 1..].iter().map(|t| t.id.as_str()).collect()
+    q.tracks()[cur + 1..]
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect()
 }
 
 fn queue_of(n: usize, start: usize) -> PlaybackQueue {
     let mut q = PlaybackQueue::default();
-    let tracks = (1..=n).map(|i| mk_track(&format!("t{i}"), "A", 200.0)).collect();
+    let tracks = (1..=n)
+        .map(|i| mk_track(&format!("t{i}"), "A", 200.0))
+        .collect();
     q.set_queue(tracks, Some(start));
     q
 }
 
 fn order(q: &PlaybackQueue) -> String {
-    q.tracks().iter().map(|t| t.id.as_str()).collect::<Vec<_>>().join(" ")
+    q.tracks()
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[test]
@@ -99,7 +109,11 @@ fn moving_the_current_track_makes_the_index_follow_it() {
     assert_eq!(q.index(), Some(3));
     assert_eq!(q.current().unwrap().id, "t2");
     assert_eq!(q.hand_len(), 0);
-    assert_eq!(q.auto_next_index(), None, "nothing follows the track that was moved to the end");
+    assert_eq!(
+        q.auto_next_index(),
+        None,
+        "nothing follows the track that was moved to the end"
+    );
 }
 
 #[test]
@@ -118,7 +132,10 @@ fn dropping_inside_the_hand_line_joins_it_and_leaving_it_shrinks_it() {
     assert_eq!(order(&q), "t1 h1 h2 t2 t3 t4 t5 t6");
     assert_eq!(q.hand_len(), 2);
 
-    assert!(q.move_item(5, 2), "an ordinary track dropped between h1 and h2");
+    assert!(
+        q.move_item(5, 2),
+        "an ordinary track dropped between h1 and h2"
+    );
     assert_eq!(order(&q), "t1 h1 t4 h2 t2 t3 t5 t6");
     assert_eq!(q.hand_len(), 3, "it joined the line");
 
@@ -126,18 +143,27 @@ fn dropping_inside_the_hand_line_joins_it_and_leaving_it_shrinks_it() {
     assert_eq!(order(&q), "t1 t4 h2 t2 t3 t5 h1 t6");
     assert_eq!(q.hand_len(), 2, "the line shrank");
 
-    assert!(q.move_item(2, 1), "reordering inside the line keeps its length");
+    assert!(
+        q.move_item(2, 1),
+        "reordering inside the line keeps its length"
+    );
     assert_eq!(order(&q), "t1 h2 t4 t2 t3 t5 h1 t6");
     assert_eq!(q.hand_len(), 2);
 
-    assert!(q.move_item(1, 2), "a line track dragged DOWN onto the last slot of the line stays in it");
+    assert!(
+        q.move_item(1, 2),
+        "a line track dragged DOWN onto the last slot of the line stays in it"
+    );
     assert_eq!(order(&q), "t1 t4 h2 t2 t3 t5 h1 t6");
     assert_eq!(q.hand_len(), 2);
     assert!(q.move_item(2, 1), "and back up");
     assert_eq!(order(&q), "t1 h2 t4 t2 t3 t5 h1 t6");
     assert_eq!(q.hand_len(), 2);
 
-    assert!(q.move_item(7, 3), "dropped right after the line is not part of it");
+    assert!(
+        q.move_item(7, 3),
+        "dropped right after the line is not part of it"
+    );
     assert_eq!(order(&q), "t1 h2 t4 t6 t2 t3 t5 h1");
     assert_eq!(q.hand_len(), 2);
 }
@@ -154,7 +180,11 @@ fn moves_never_touch_the_queue_from_before_shuffle() {
     assert_eq!(q.index(), Some(0));
     q.set_shuffle(false);
     let album: Vec<String> = lib[0].tracks.iter().map(|t| t.id.clone()).collect();
-    assert_eq!(ids(&q), album, "back to the album order, whatever was dragged around meanwhile");
+    assert_eq!(
+        ids(&q),
+        album,
+        "back to the album order, whatever was dragged around meanwhile"
+    );
 }
 
 #[test]
@@ -233,7 +263,10 @@ fn restored_shuffled_session_keeps_active_order_and_unshuffled_restores_when_off
         .collect();
     let mut q = PlaybackQueue::default();
     q.restore_session(&lookup, &state, &saved, Some(&orig));
-    assert_eq!(ids(&q), saved.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(
+        ids(&q),
+        saved.iter().map(String::as_str).collect::<Vec<_>>()
+    );
     assert_eq!(q.current().unwrap().id, "/a/3");
     let (_, active, original) = q.to_session(12.0);
     assert_eq!(active, saved);
@@ -263,7 +296,10 @@ fn hand_queue_add_appends_to_line_and_play_next_goes_first() {
     assert_eq!(q.hand_len(), 2);
 
     assert!(!q.play_next(vec![mk_track("/y/1", "Y", 200.0)]));
-    assert_eq!(upcoming(&q), vec!["/y/1", "/x/1", "/x/2", "/a/2", "/a/3", "/a/4"]);
+    assert_eq!(
+        upcoming(&q),
+        vec!["/y/1", "/x/1", "/x/2", "/a/2", "/a/3", "/a/4"]
+    );
     assert_eq!(q.hand_len(), 3);
 
     // Playing on in order uses the line up one track at a time.
@@ -271,7 +307,10 @@ fn hand_queue_add_appends_to_line_and_play_next_goes_first() {
     assert_eq!(q.current().unwrap().id, "/y/1");
     assert_eq!(q.hand_len(), 2);
     q.enqueue(vec![mk_track("/x/3", "X", 200.0)]);
-    assert_eq!(upcoming(&q), vec!["/x/1", "/x/2", "/x/3", "/a/2", "/a/3", "/a/4"]);
+    assert_eq!(
+        upcoming(&q),
+        vec!["/x/1", "/x/2", "/x/3", "/a/2", "/a/3", "/a/4"]
+    );
 
     // A jump out of order ends the line.
     let a3 = q.tracks().iter().position(|t| t.id == "/a/3").unwrap();
@@ -291,7 +330,10 @@ fn hand_queue_in_shuffle_also_lands_in_the_queue_from_before() {
     q.play_next(vec![mk_track("/y/1", "Y", 200.0)]);
     assert_eq!(&upcoming(&q)[..2], &["/y/1", "/x/1"]);
     q.set_shuffle(false);
-    assert_eq!(ids(&q), vec!["/a/1", "/y/1", "/x/1", "/a/2", "/a/3", "/a/4"]);
+    assert_eq!(
+        ids(&q),
+        vec!["/a/1", "/y/1", "/x/1", "/a/2", "/a/3", "/a/4"]
+    );
 }
 
 #[test]
@@ -308,7 +350,12 @@ fn remove_at_handles_duplicate_ids_and_hand_line() {
     let mut q = PlaybackQueue::default();
     let dup = mk_track("/d/1", "D", 200.0);
     q.set_queue(
-        vec![mk_track("/a/1", "A", 200.0), dup.clone(), mk_track("/a/2", "A", 200.0), dup.clone()],
+        vec![
+            mk_track("/a/1", "A", 200.0),
+            dup.clone(),
+            mk_track("/a/2", "A", 200.0),
+            dup.clone(),
+        ],
         Some(0),
     );
     // Removing the second copy keeps the first one where it is.
@@ -318,7 +365,12 @@ fn remove_at_handles_duplicate_ids_and_hand_line() {
     // In shuffle, the queue from before keeps as many copies as the play order still has.
     let mut q = PlaybackQueue::default();
     q.set_queue(
-        vec![mk_track("/a/1", "A", 200.0), dup.clone(), mk_track("/a/2", "A", 200.0), dup.clone()],
+        vec![
+            mk_track("/a/1", "A", 200.0),
+            dup.clone(),
+            mk_track("/a/2", "A", 200.0),
+            dup.clone(),
+        ],
         Some(0),
     );
     q.set_shuffle(true);
@@ -330,7 +382,10 @@ fn remove_at_handles_duplicate_ids_and_hand_line() {
     // Removing a hand-queued track shortens the line.
     let mut q = PlaybackQueue::default();
     q.set_queue(lib[0].tracks.clone(), Some(0));
-    q.enqueue(vec![mk_track("/x/1", "X", 200.0), mk_track("/x/2", "X", 200.0)]);
+    q.enqueue(vec![
+        mk_track("/x/1", "X", 200.0),
+        mk_track("/x/2", "X", 200.0),
+    ]);
     assert!(q.remove_at(1));
     assert_eq!(q.hand_len(), 1);
     q.enqueue(vec![mk_track("/x/3", "X", 200.0)]);
@@ -483,7 +538,10 @@ fn enqueue_racing_player_advance_reloads_the_hand_queued_track() {
         other => panic!("expected B to follow, got {other:?}"),
     }
     // Last track, nothing handed, repeat off: mpv moving on means stop.
-    assert!(matches!(q.on_player_advanced("Z", None), PlayerAdvance::Stop));
+    assert!(matches!(
+        q.on_player_advanced("Z", None),
+        PlayerAdvance::Stop
+    ));
 }
 
 #[test]
@@ -523,7 +581,9 @@ fn gapless_wrap_of_a_repeating_shuffled_queue_deals_a_new_round() {
 #[test]
 fn remove_tracks_by_id_updates_indices_and_stops_when_current_deleted() {
     let mut q = PlaybackQueue::default();
-    let tracks: Vec<Track> = (0..5).map(|i| mk_track(&format!("t{i}"), "X", 100.0)).collect();
+    let tracks: Vec<Track> = (0..5)
+        .map(|i| mk_track(&format!("t{i}"), "X", 100.0))
+        .collect();
     q.set_queue(tracks, Some(1));
     q.enqueue(vec![mk_track("t3", "Y", 100.0), mk_track("h2", "Y", 100.0)]);
     // Remove t0 (before current t1) and t3 (in hand queue) -> t1 stays current at index 0.
@@ -561,10 +621,16 @@ fn all_track_ids_includes_tracks_only_in_unshuffled_queue() {
         repeat_mode: 0,
     };
     let active: Vec<String> = ["/a/3", "/a/1"].iter().map(|s| (*s).to_owned()).collect();
-    let orig: Vec<String> = ["/a/1", "/a/2", "/a/3"].iter().map(|s| (*s).to_owned()).collect();
+    let orig: Vec<String> = ["/a/1", "/a/2", "/a/3"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     let mut q = PlaybackQueue::default();
     q.restore_session(&lookup, &state, &active, Some(&orig));
-    assert!(q.tracks().iter().all(|t| t.id != "/a/2"), "/a/2 is not in the active queue");
+    assert!(
+        q.tracks().iter().all(|t| t.id != "/a/2"),
+        "/a/2 is not in the active queue"
+    );
 
     let all_before: HashSet<&str> = q.all_track_ids().collect();
     assert_eq!(all_before, HashSet::from(["/a/1", "/a/2", "/a/3"]));
@@ -578,4 +644,106 @@ fn all_track_ids_includes_tracks_only_in_unshuffled_queue() {
     assert_eq!(all_after, HashSet::from(["/a/1", "/a/3"]));
     q.set_shuffle(false);
     assert_eq!(ids(&q), vec!["/a/1", "/a/3"]);
+}
+
+fn ytm(vid: &str) -> Track {
+    Track::from_ytm(&crate::ytm::YtmTrack::new(
+        vid, vid, "Artist", "Album", 200.0, None, None, None, None,
+    ))
+}
+
+#[test]
+fn session_keeps_library_tracks_only_and_zeroes_a_streamed_current() {
+    let mut q = PlaybackQueue::default();
+    q.set_queue(
+        vec![
+            ytm("aaaaaaaaaaa"),
+            mk_track("/m/1.flac", "A", 200.0),
+            ytm("bbbbbbbbbbb"),
+            mk_track("/m/2.flac", "A", 200.0),
+        ],
+        Some(3),
+    );
+    let (state, active, original) = q.to_session(42.0);
+    assert_eq!(active, ["/m/1.flac", "/m/2.flac"]);
+    assert!(original.is_empty());
+    assert_eq!(
+        (state.current_id.as_deref(), state.index, state.position),
+        (Some("/m/2.flac"), 1, 42.0)
+    );
+    assert!(q.all_track_ids().all(|id| !id.starts_with("ytm:")));
+
+    q.jump_to(2);
+    let state = q.session_state(42.0);
+    assert_eq!(
+        (state.current_id, state.index, state.position),
+        (None, -1, 0.0)
+    );
+}
+
+#[test]
+fn remove_ytm_tracks_keeps_a_library_current_or_reports_it_removed() {
+    let mut q = PlaybackQueue::default();
+    q.set_queue(
+        vec![
+            ytm("aaaaaaaaaaa"),
+            mk_track("/m/1.flac", "A", 200.0),
+            ytm("bbbbbbbbbbb"),
+        ],
+        Some(1),
+    );
+    assert_eq!(q.remove_ytm_tracks(), (true, false));
+    assert_eq!(ids(&q), ["/m/1.flac"]);
+    assert_eq!(q.current().map(|t| t.id.as_str()), Some("/m/1.flac"));
+
+    let mut q = PlaybackQueue::default();
+    q.set_queue(
+        vec![mk_track("/m/1.flac", "A", 200.0), ytm("aaaaaaaaaaa")],
+        Some(1),
+    );
+    assert_eq!(q.remove_ytm_tracks(), (true, true));
+    assert_eq!(q.remove_ytm_tracks(), (false, false));
+}
+
+#[test]
+fn radio_appends_after_everything_and_starts_an_empty_queue() {
+    let mut q = PlaybackQueue::default();
+    assert!(q.append_auto(vec![ytm("aaaaaaaaaaa"), ytm("bbbbbbbbbbb")]));
+    assert_eq!(q.current().map(|t| t.id.as_str()), Some("ytm:aaaaaaaaaaa"));
+    assert!(!q.append_auto(vec![ytm("ccccccccccc")]));
+    assert_eq!(
+        ids(&q),
+        ["ytm:aaaaaaaaaaa", "ytm:bbbbbbbbbbb", "ytm:ccccccccccc"]
+    );
+    assert!(!q.append_auto(Vec::new()));
+}
+
+#[test]
+fn streams_never_crossfade() {
+    let local = mk_track("/m/1.flac", "A", 200.0);
+    let stream = ytm("aaaaaaaaaaa");
+    assert!(CrossfadeMath::should_crossfade(
+        5,
+        RepeatMode::Off,
+        false,
+        true,
+        &local,
+        &mk_track("/m/2.flac", "B", 200.0)
+    ));
+    assert!(!CrossfadeMath::should_crossfade(
+        5,
+        RepeatMode::Off,
+        false,
+        true,
+        &local,
+        &stream
+    ));
+    assert!(!CrossfadeMath::should_crossfade(
+        5,
+        RepeatMode::Off,
+        false,
+        true,
+        &stream,
+        &local
+    ));
 }

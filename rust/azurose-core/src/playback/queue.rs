@@ -40,7 +40,10 @@ impl PlaybackQueue {
 
     pub fn can_go_next(&self) -> bool {
         match self.index {
-            Some(i) => i + 1 < self.tracks.len() || (self.repeat == RepeatMode::All && !self.tracks.is_empty()),
+            Some(i) => {
+                i + 1 < self.tracks.len()
+                    || (self.repeat == RepeatMode::All && !self.tracks.is_empty())
+            }
             None => !self.tracks.is_empty(),
         }
     }
@@ -56,7 +59,11 @@ impl PlaybackQueue {
     /// hand-queued track; a jump anywhere else ends the line (what it skipped stays as ordinary tracks).
     fn note_track_change(&mut self, new_index: usize) {
         let in_order = self.index.is_some_and(|i| i + 1 == new_index);
-        self.hand = if in_order { self.hand.saturating_sub(1) } else { 0 };
+        self.hand = if in_order {
+            self.hand.saturating_sub(1)
+        } else {
+            0
+        };
     }
 
     pub(super) fn set_index(&mut self, new_index: usize) {

@@ -96,7 +96,9 @@ impl ListenHistory {
     }
 
     pub fn set_enabled(&self, on: bool) {
-        self.shared.enabled.store(if on { 1 } else { 2 }, Ordering::SeqCst);
+        self.shared
+            .enabled
+            .store(if on { 1 } else { 2 }, Ordering::SeqCst);
     }
 
     /// Forget the cached setting (the settings file was replaced, e.g. by a backup restore).
@@ -133,7 +135,11 @@ impl ListenHistory {
     /// is dropped instead of bringing cleared listens back). Blocking.
     pub fn merge(&self, listens: Vec<Listen>, epoch: u64) -> io::Result<Option<MergeReport>> {
         let (reply, rx) = mpsc::channel();
-        self.send(Msg::Merge { listens, epoch, reply });
+        self.send(Msg::Merge {
+            listens,
+            epoch,
+            reply,
+        });
         rx.recv().map_err(|_| worker_gone())?
     }
 
@@ -200,12 +206,18 @@ fn worker(shared: Arc<Shared>, rx: Receiver<Msg>) {
         match msg {
             Msg::Append(listen) => {
                 if shared.enabled() {
-                    log_err("appending a listen", ListenStore::append_to_disk(&shared.dir, &listen));
+                    log_err(
+                        "appending a listen",
+                        ListenStore::append_to_disk(&shared.dir, &listen),
+                    );
                     shared.update(|s| {
                         s.push_local(*listen);
                     });
                 }
-                log_err("removing the pending listen", remove_if_exists(&shared.pending_path()));
+                log_err(
+                    "removing the pending listen",
+                    remove_if_exists(&shared.pending_path()),
+                );
             }
             Msg::Pending(listen) => {
                 let path = shared.pending_path();
@@ -215,7 +227,11 @@ fn worker(shared: Arc<Shared>, rx: Receiver<Msg>) {
                 };
                 log_err("saving the pending listen", r);
             }
-            Msg::Merge { listens, epoch, reply } => {
+            Msg::Merge {
+                listens,
+                epoch,
+                reply,
+            } => {
                 let store = shared.ensure_loaded();
                 if shared.epoch.load(Ordering::SeqCst) != epoch {
                     let _ = reply.send(Ok(None));
@@ -252,14 +268,19 @@ fn worker(shared: Arc<Shared>, rx: Receiver<Msg>) {
                 shared.epoch.fetch_add(1, Ordering::SeqCst);
                 let r = match source {
                     None => {
-                        let r = ListenStore::clear(&shared.dir).and_then(|()| remove_if_exists(&shared.pending_path()));
+                        let r = ListenStore::clear(&shared.dir)
+                            .and_then(|()| remove_if_exists(&shared.pending_path()));
                         shared.update(ListenStore::clear_memory);
                         r
                     }
                     Some(src) => {
                         let mut kept = ListenStore::clone(&shared.ensure_loaded());
                         let years = kept.remove_source(src);
-                        let saved = if years.is_empty() { Ok(()) } else { kept.save_years(&shared.dir, &years) };
+                        let saved = if years.is_empty() {
+                            Ok(())
+                        } else {
+                            kept.save_years(&shared.dir, &years)
+                        };
                         if saved.is_ok() {
                             shared.replace_store(kept);
                         }
@@ -288,7 +309,12 @@ impl Shared {
             _ => {
                 let on = (self.enabled_loader)();
                 // Only fill in "unknown": a concurrent `set_enabled` wins.
-                let _ = self.enabled.compare_exchange(0, if on { 1 } else { 2 }, Ordering::SeqCst, Ordering::SeqCst);
+                let _ = self.enabled.compare_exchange(
+                    0,
+                    if on { 1 } else { 2 },
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                );
                 on
             }
         }
@@ -324,7 +350,10 @@ impl Shared {
         {
             let report = store.merge(vec![listen.clone()]);
             if report.added > 0 {
-                log_err("recovering the pending listen", ListenStore::append_to_disk(&self.dir, &listen));
+                log_err(
+                    "recovering the pending listen",
+                    ListenStore::append_to_disk(&self.dir, &listen),
+                );
             }
         }
         log_err("removing the pending listen", remove_if_exists(&path));
@@ -441,16 +470,30 @@ mod tests {
         let h = ListenHistory::new(dir.to_path_buf(), on);
         assert_eq!(h.snapshot().len(), 1, "recovered");
         assert!(!dir.join(PENDING_FILE).exists());
-        assert_eq!(ListenHistory::new(dir.to_path_buf(), on).snapshot().len(), 1, "on disk, once");
+        assert_eq!(
+            ListenHistory::new(dir.to_path_buf(), on).snapshot().len(),
+            1,
+            "on disk, once"
+        );
 
         // Finished but the checkpoint was not removed yet (died in between): still one listen.
         let h = ListenHistory::new(dir.to_path_buf(), on);
         h.set_pending(Some(local(T0 + 900_000, "next")));
         h.record(local(T0 + 900_000, "next"));
         flushed(&h);
-        assert!(!dir.join(PENDING_FILE).exists(), "finishing removes the checkpoint");
-        fs::write(dir.join(PENDING_FILE), serde_json::to_vec(&local(T0 + 900_000, "next")).unwrap()).unwrap();
-        assert_eq!(ListenHistory::new(dir.to_path_buf(), on).snapshot().len(), 2);
+        assert!(
+            !dir.join(PENDING_FILE).exists(),
+            "finishing removes the checkpoint"
+        );
+        fs::write(
+            dir.join(PENDING_FILE),
+            serde_json::to_vec(&local(T0 + 900_000, "next")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            ListenHistory::new(dir.to_path_buf(), on).snapshot().len(),
+            2
+        );
     }
 
     #[test]
@@ -466,17 +509,28 @@ mod tests {
         assert_eq!((r.added, r.duplicates), (1, 0));
         let r = h.merge(vec![spotify.clone()], epoch).unwrap().unwrap();
         assert_eq!((r.added, r.duplicates), (0, 1), "re-import is idempotent");
-        assert_eq!(ListenHistory::new(dir.to_path_buf(), on).snapshot().len(), 2, "saved");
+        assert_eq!(
+            ListenHistory::new(dir.to_path_buf(), on).snapshot().len(),
+            2,
+            "saved"
+        );
 
         h.clear(Some(ListenSource::Spotify)).unwrap();
         assert_eq!(h.snapshot().len(), 1);
-        assert!(h.merge(vec![spotify], epoch).unwrap().is_none(), "stale import after a clear");
+        assert!(
+            h.merge(vec![spotify], epoch).unwrap().is_none(),
+            "stale import after a clear"
+        );
 
         let rev = h.revision();
         h.clear(None).unwrap();
         assert!(h.revision() > rev);
         assert!(h.snapshot().is_empty());
-        assert!(ListenHistory::new(dir.to_path_buf(), on).snapshot().is_empty());
+        assert!(
+            ListenHistory::new(dir.to_path_buf(), on)
+                .snapshot()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -484,10 +538,15 @@ mod tests {
         let dir = TempDir::new("history-replace");
         let h = ListenHistory::new(dir.to_path_buf(), on);
         h.record(local(T0, "old"));
-        let r = h.replace(vec![local(T0 + 86_400_000 * 400, "restored")]).unwrap();
+        let r = h
+            .replace(vec![local(T0 + 86_400_000 * 400, "restored")])
+            .unwrap();
         assert_eq!(r.added, 1);
         let back = ListenHistory::new(dir.to_path_buf(), on).snapshot();
-        assert_eq!(back.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(), ["restored"]);
+        assert_eq!(
+            back.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
+            ["restored"]
+        );
     }
 
     #[test]
@@ -499,7 +558,11 @@ mod tests {
         h.replace(vec![local(T0 + 86_400_000, "restored")]).unwrap();
         assert!(!dir.join(PENDING_FILE).exists(), "replace");
         drop(h);
-        assert_eq!(ListenHistory::new(dir.to_path_buf(), on).snapshot().len(), 1, "not recovered after a crash");
+        assert_eq!(
+            ListenHistory::new(dir.to_path_buf(), on).snapshot().len(),
+            1,
+            "not recovered after a crash"
+        );
 
         let h = ListenHistory::new(dir.to_path_buf(), on);
         h.set_pending(Some(local(T0 + 2 * 86_400_000, "again")));
@@ -508,7 +571,11 @@ mod tests {
         assert!(dir.join(PENDING_FILE).exists(), "another source keeps it");
         h.clear(Some(ListenSource::Local)).unwrap();
         assert!(!dir.join(PENDING_FILE).exists(), "clearing local listens");
-        assert!(ListenHistory::new(dir.to_path_buf(), on).snapshot().is_empty());
+        assert!(
+            ListenHistory::new(dir.to_path_buf(), on)
+                .snapshot()
+                .is_empty()
+        );
     }
 
     #[test]

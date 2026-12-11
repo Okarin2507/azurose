@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex};
 
 use azurose_core::listens::{Listen, ListenHistory, ListenSource};
 use azurose_core::{
-    PlayerAdvance, PlayStats, PlayTracker, PlaybackQueue, RepeatMode, SessionStore, Track, now_ms,
+    PlayStats, PlayTracker, PlaybackQueue, PlayerAdvance, RepeatMode, SessionStore, Track, now_ms,
 };
 
 use crate::dto::TrackInfo;
-use crate::engine::{LibraryData, AzuroseEngine};
+use crate::engine::{AzuroseEngine, LibraryData};
 use crate::error::EngineError;
+use crate::ytm_api::YtmTrackInfo;
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PlayerState {
@@ -139,10 +140,16 @@ impl PlayerEngine {
     // ---- starting playback ------------------------------------------------------------------
 
     /// Queue = the album, playing from `start_index` (or random start when `None` in shuffle).
-    pub fn play_album(&self, key: String, start_index: Option<u32>) -> Result<PlayerState, EngineError> {
+    pub fn play_album(
+        &self,
+        key: String,
+        start_index: Option<u32>,
+    ) -> Result<PlayerState, EngineError> {
         self.with(|data, inner, _| {
             if let Some(album) = data.album(&key) {
-                inner.queue.set_queue(album.tracks.clone(), start_index.map(|i| i as usize));
+                inner
+                    .queue
+                    .set_queue(album.tracks.clone(), start_index.map(|i| i as usize));
                 inner.changed(true, true);
             }
             Ok(inner.snapshot())
@@ -163,11 +170,17 @@ impl PlayerEngine {
 
     /// Queue = these tracks (favorites, a playlist, search results), starting at `start_index`
     /// (or random start when `None` in shuffle).
-    pub fn play_tracks(&self, ids: Vec<String>, start_index: Option<u32>) -> Result<PlayerState, EngineError> {
+    pub fn play_tracks(
+        &self,
+        ids: Vec<String>,
+        start_index: Option<u32>,
+    ) -> Result<PlayerState, EngineError> {
         self.with(|data, inner, _| {
             let tracks = resolve(data, &ids);
             if !tracks.is_empty() {
-                inner.queue.set_queue(tracks, start_index.map(|i| i as usize));
+                inner
+                    .queue
+                    .set_queue(tracks, start_index.map(|i| i as usize));
                 inner.changed(true, true);
             }
             Ok(inner.snapshot())
@@ -267,7 +280,10 @@ impl PlayerEngine {
     /// still the intended next track.
     pub fn on_player_advanced(&self, file_path: String) -> Result<AdvanceResult, EngineError> {
         self.with(|_, inner, _| {
-            let kind = match inner.queue.on_player_advanced(&file_path, inner.handed_next) {
+            let kind = match inner
+                .queue
+                .on_player_advanced(&file_path, inner.handed_next)
+            {
                 PlayerAdvance::Followed(_) => AdvanceKind::Followed,
                 PlayerAdvance::Reload(_) => AdvanceKind::Reload,
                 PlayerAdvance::Stop => AdvanceKind::Stop,
@@ -276,7 +292,10 @@ impl PlayerEngine {
             if !matches!(kind, AdvanceKind::Stop) {
                 inner.changed(false, true);
             }
-            Ok(AdvanceResult { kind, state: inner.snapshot() })
+            Ok(AdvanceResult {
+                kind,
+                state: inner.snapshot(),
+            })
         })
     }
 
@@ -293,7 +312,11 @@ impl PlayerEngine {
 
     /// The crossfade length (0 = off) and whether output is direct (bit-perfect USB), which
     /// disables it. Takes effect on the next state.
-    pub fn set_crossfade(&self, seconds: i32, direct_output: bool) -> Result<PlayerState, EngineError> {
+    pub fn set_crossfade(
+        &self,
+        seconds: i32,
+        direct_output: bool,
+    ) -> Result<PlayerState, EngineError> {
         self.with(|_, inner, _| {
             let seconds = seconds.clamp(0, 12);
             if inner.crossfade_seconds != seconds || inner.direct_output != direct_output {
@@ -345,6 +368,93 @@ impl PlayerEngine {
         })
     }
 
+    // ---- YouTube Music -------------------------------------------------------------------
+
+    /// Replaces the queue with YouTube Music tracks (invalid video ids are skipped).
+    pub fn play_ytm(
+        &self,
+        tracks: Vec<YtmTrackInfo>,
+        start_index: Option<u32>,
+    ) -> Result<PlayerState, EngineError> {
+        let list = ytm_tracks(&tracks);
+        if list.is_empty() {
+            return self.state();
+        }
+        self.with_queue(|inner| {
+            let start = start_index.map(|i| (i as usize).min(list.len() - 1));
+            inner.queue.set_queue(list, start.or(Some(0)));
+            inner.changed(true, true);
+            Ok(inner.snapshot())
+        })
+    }
+
+    /// Queues YouTube Music tracks right after the current one (`at_front`) or behind the
+    /// hand-queued line.
+    pub fn enqueue_ytm(
+        &self,
+        tracks: Vec<YtmTrackInfo>,
+        at_front: bool,
+    ) -> Result<QueueEditResult, EngineError> {
+        let list = ytm_tracks(&tracks);
+        self.with_queue(|inner| {
+            if list.is_empty() {
+                return Ok(QueueEditResult {
+                    state: inner.snapshot(),
+                    started_new_queue: false,
+                });
+            }
+            let started = if at_front {
+                inner.queue.play_next(list)
+            } else {
+                inner.queue.enqueue(list)
+            };
+            inner.changed(true, false);
+            Ok(QueueEditResult {
+                state: inner.snapshot(),
+                started_new_queue: started,
+            })
+        })
+    }
+
+    /// Appends Autoplay Radio tracks at the end of the queue, skipping ones already queued.
+    pub fn append_ytm_radio(
+        &self,
+        tracks: Vec<YtmTrackInfo>,
+    ) -> Result<QueueEditResult, EngineError> {
+        self.with_queue(|inner| {
+            let queued: HashSet<&str> =
+                inner.queue.tracks().iter().map(|t| t.id.as_str()).collect();
+            let list: Vec<Track> = ytm_tracks(&tracks)
+                .into_iter()
+                .filter(|t| !queued.contains(t.id.as_str()))
+                .collect();
+            if list.is_empty() {
+                return Ok(QueueEditResult {
+                    state: inner.snapshot(),
+                    started_new_queue: false,
+                });
+            }
+            let started = inner.queue.append_auto(list);
+            inner.changed(true, started);
+            Ok(QueueEditResult {
+                state: inner.snapshot(),
+                started_new_queue: started,
+            })
+        })
+    }
+
+    /// Drops every YouTube Music item (the feature was turned off).
+    pub fn remove_ytm_tracks(&self) -> Result<PlayerState, EngineError> {
+        self.with_queue(|inner| {
+            let (changed, _) = inner.queue.remove_ytm_tracks();
+            if changed {
+                inner.handed_next = None;
+                inner.changed(true, false);
+            }
+            Ok(inner.snapshot())
+        })
+    }
+
     // ---- play counting ------------------------------------------------------------------
 
     /// A track began playing (also a repeat-one loop): restart the listening timer.
@@ -366,20 +476,35 @@ impl PlayerEngine {
 
     /// Feed the playback position (poll at most every second, only while playing). Returns `true`
     /// when the track was counted as played (50% or 4 min) and `native-stats.json` was updated.
-    pub fn on_position(&self, position_s: f64, duration_s: f64, is_playing: bool) -> Result<bool, EngineError> {
+    pub fn on_position(
+        &self,
+        position_s: f64,
+        duration_s: f64,
+        is_playing: bool,
+    ) -> Result<bool, EngineError> {
         // Decide under the lock, record after releasing it: `PlayStats::update` reads, rewrites and
         // backs up native-stats.json (and waits for any import holding its lock), and every other
         // player call would queue up behind that.
         let counted = self.with_queue(|inner| {
             if is_playing && inner.listen_start.is_none() && inner.listen_track.is_some() {
-                let pos_ms = if position_s.is_finite() { (position_s.max(0.0) * 1000.0) as i64 } else { 0 };
+                let pos_ms = if position_s.is_finite() {
+                    (position_s.max(0.0) * 1000.0) as i64
+                } else {
+                    0
+                };
                 inner.listen_start = Some(now_ms() - pos_ms);
             }
-            Ok(inner.tracker.on_time_pos(position_s, duration_s, is_playing))
+            Ok(inner
+                .tracker
+                .on_time_pos(position_s, duration_s, is_playing))
         })?;
         let Some(id) = counted else {
             return Ok(false);
         };
+        // YouTube Music plays go to the listening history only, never to `native-stats.json`.
+        if azurose_core::ytm::video_id_of(&id).is_some() {
+            return Ok(false);
+        }
         PlayStats::update(|stats| stats.record_now(&id));
         self.library.invalidate_stats_cache();
         Ok(true)
@@ -434,12 +559,18 @@ impl PlayerEngine {
         };
         let original = SessionStore::load_original_queue();
         self.with(|data, inner, _| {
-            let current = inner.queue.restore_session(&data.lookup(), &state, &ids, original.as_deref());
+            let current =
+                inner
+                    .queue
+                    .restore_session(&data.lookup(), &state, &ids, original.as_deref());
             if current.is_none() {
                 return Ok(None);
             }
             inner.changed(false, true);
-            Ok(Some(RestoredSession { state: inner.snapshot(), position_s: state.position.max(0.0) }))
+            Ok(Some(RestoredSession {
+                state: inner.snapshot(),
+                position_s: state.position.max(0.0),
+            }))
         })
     }
 }
@@ -448,7 +579,10 @@ impl PlayerEngine {
     /// For calls that never read the library (position polls, session saves): they run on the
     /// player's main thread every second, so they must not wait for `library.json` to be re-parsed
     /// after a scan.
-    fn with_queue<R>(&self, f: impl FnOnce(&mut Inner) -> Result<R, EngineError>) -> Result<R, EngineError> {
+    fn with_queue<R>(
+        &self,
+        f: impl FnOnce(&mut Inner) -> Result<R, EngineError>,
+    ) -> Result<R, EngineError> {
         let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut inner)
     }
@@ -458,7 +592,10 @@ impl PlayerEngine {
             let tracks = resolve(data, &ids);
             if tracks.is_empty() {
                 // Nothing to add (unknown ids): not a change, so no revision bump and no dirty queue.
-                return Ok(QueueEditResult { state: inner.snapshot(), started_new_queue: false });
+                return Ok(QueueEditResult {
+                    state: inner.snapshot(),
+                    started_new_queue: false,
+                });
             }
             let started = if at_front {
                 inner.queue.play_next(tracks)
@@ -466,7 +603,10 @@ impl PlayerEngine {
                 inner.queue.enqueue(tracks)
             };
             inner.changed(true, false);
-            Ok(QueueEditResult { state: inner.snapshot(), started_new_queue: started })
+            Ok(QueueEditResult {
+                state: inner.snapshot(),
+                started_new_queue: started,
+            })
         })
     }
 
@@ -502,9 +642,22 @@ impl PlayerEngine {
     }
 }
 
+/// Queue items for YouTube Music tracks with a valid video id, de-duplicated in order.
+fn ytm_tracks(tracks: &[YtmTrackInfo]) -> Vec<Track> {
+    let mut seen = HashSet::new();
+    tracks
+        .iter()
+        .filter_map(YtmTrackInfo::to_core)
+        .filter(|t| seen.insert(t.video_id.clone()))
+        .map(|t| Track::from_ytm(&t))
+        .collect()
+}
+
 fn resolve(data: &LibraryData, ids: &[String]) -> Vec<Track> {
     let lookup = data.lookup();
-    ids.iter().filter_map(|id| lookup.get(id).cloned()).collect()
+    ids.iter()
+        .filter_map(|id| lookup.get(id).cloned())
+        .collect()
 }
 
 impl Inner {
@@ -546,16 +699,28 @@ impl Inner {
 
     fn build_listen(&self, id: &str, heard_s: f64) -> Option<Listen> {
         let track = self.listen_track.as_ref().filter(|t| t.id == id)?;
-        let ms = if heard_s.is_finite() { (heard_s.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32 } else { 0 };
-        let dur = if track.duration.is_finite() { (track.duration.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32 } else { 0 };
+        let ms = if heard_s.is_finite() {
+            (heard_s.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32
+        } else {
+            0
+        };
+        let dur = if track.duration.is_finite() {
+            (track.duration.max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32
+        } else {
+            0
+        };
         Some(Listen {
-            ts: self.listen_start.unwrap_or_else(|| now_ms() - i64::from(ms)),
+            ts: self
+                .listen_start
+                .unwrap_or_else(|| now_ms() - i64::from(ms)),
             ms,
             title: track.title.clone(),
             artist: track.artist.clone(),
             album: track.album.clone(),
             dur,
-            id: Some(id.to_owned()),
+            // A streamed YouTube Music play keeps its video id instead of a library path.
+            id: (!track.is_ytm()).then(|| id.to_owned()),
+            vid: track.ytm.as_ref().map(|y| y.video_id.clone()),
             src: ListenSource::Local,
         })
     }
@@ -582,7 +747,9 @@ impl Inner {
             previous: previous.map(|i| TrackInfo::from(&tracks[i])),
             next: next_index.map(|i| TrackInfo::from(&tracks[i])),
             loop_current,
-            crossfade_applies: next_index.is_some_and(|n| q.crossfade_applies(n, self.crossfade_seconds, self.direct_output)),
+            crossfade_applies: next_index.is_some_and(|n| {
+                q.crossfade_applies(n, self.crossfade_seconds, self.direct_output)
+            }),
             index: cur.map(|i| i as i32).unwrap_or(-1),
             queue_len: tracks.len() as u32,
             hand_len: q.hand_len() as u32,
@@ -607,11 +774,17 @@ mod tests {
         for (album, artist, n) in [("A", "X", 3), ("B", "Y", 2)] {
             for i in 1..=n {
                 let name = format!("{}{i}", album.to_lowercase());
-                write_flac(&env.music.join(format!("{album}/{i:02}.flac")), &Fixture::new(&name, artist, album, i as u32));
+                write_flac(
+                    &env.music.join(format!("{album}/{i:02}.flac")),
+                    &Fixture::new(&name, artist, album, i as u32),
+                );
             }
         }
         let lib = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
-        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        let req = ScanRequest {
+            dirs: vec![env.music.to_string_lossy().into_owned()],
+            ..ScanRequest::default()
+        };
         lib.scan_sources(req, None, None).unwrap();
         let player = PlayerEngine::new(lib.clone());
         (lib, player)
@@ -623,7 +796,11 @@ mod tests {
 
     fn id_of(lib: &AzuroseEngine, title: &str) -> String {
         let hits = lib.search_library(title.to_owned()).unwrap();
-        hits.tracks.into_iter().find(|t| t.title == title).expect("track").id
+        hits.tracks
+            .into_iter()
+            .find(|t| t.title == title)
+            .expect("track")
+            .id
     }
 
     #[test]
@@ -633,14 +810,24 @@ mod tests {
         assert!(p.state().unwrap().current.is_none());
 
         let s = p.play_album("A".into(), Some(0)).unwrap();
-        assert_eq!((title(&s.previous), title(&s.current), title(&s.next)), ("-", "a1", "a2"));
+        assert_eq!(
+            (title(&s.previous), title(&s.current), title(&s.next)),
+            ("-", "a1", "a2")
+        );
         assert_eq!((s.index, s.queue_len), (0, 3));
         assert!(s.can_next && !s.can_previous && !s.loop_current);
 
         let s = p.step_next(false).unwrap();
-        assert_eq!((title(&s.previous), title(&s.current), title(&s.next)), ("a1", "a2", "a3"));
+        assert_eq!(
+            (title(&s.previous), title(&s.current), title(&s.next)),
+            ("a1", "a2", "a3")
+        );
         let s = p.step_next(false).unwrap();
-        assert_eq!((title(&s.current), title(&s.next)), ("a3", "-"), "repeat off ends the queue");
+        assert_eq!(
+            (title(&s.current), title(&s.next)),
+            ("a3", "-"),
+            "repeat off ends the queue"
+        );
         assert!(!s.can_next);
         let s = p.step_prev().unwrap();
         assert_eq!(title(&s.current), "a2");
@@ -654,22 +841,38 @@ mod tests {
         let env = TestEnv::new("player-hand");
         let (lib, p) = setup(&env);
         let started = p.enqueue(vec![id_of(&lib, "b1")]).unwrap();
-        assert!(started.started_new_queue, "nothing was queued: this starts playback");
+        assert!(
+            started.started_new_queue,
+            "nothing was queued: this starts playback"
+        );
         assert_eq!(title(&started.state.current), "b1");
 
         p.play_album("A".into(), Some(0)).unwrap();
         let r = p.play_next(vec![id_of(&lib, "b2")]).unwrap();
         assert!(!r.started_new_queue);
-        assert_eq!((title(&r.state.current), title(&r.state.next)), ("a1", "b2"));
+        assert_eq!(
+            (title(&r.state.current), title(&r.state.next)),
+            ("a1", "b2")
+        );
         assert_eq!(r.state.hand_len, 1);
         let r = p.enqueue(vec![id_of(&lib, "b1")]).unwrap();
-        assert_eq!(title(&r.state.next), "b2", "enqueue goes behind the hand line");
+        assert_eq!(
+            title(&r.state.next),
+            "b2",
+            "enqueue goes behind the hand line"
+        );
         assert_eq!(r.state.queue_len, 5);
 
         let s = p.step_next(false).unwrap();
-        assert_eq!((title(&s.current), s.hand_len, title(&s.next)), ("b2", 1, "b1"));
+        assert_eq!(
+            (title(&s.current), s.hand_len, title(&s.next)),
+            ("b2", 1, "b1")
+        );
         let page = p.queue_page(1, 2).unwrap();
-        assert_eq!(page.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["b2", "b1"]);
+        assert_eq!(
+            page.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+            ["b2", "b1"]
+        );
     }
 
     #[test]
@@ -688,11 +891,18 @@ mod tests {
         p.play_next(vec![id_of(&lib, "b1")]).unwrap();
         let r = p.on_player_advanced(handed).unwrap();
         assert!(matches!(r.kind, AdvanceKind::Reload), "{:?}", r.kind);
-        assert_eq!(title(&r.state.current), "b1", "the hand-queued track is not skipped");
+        assert_eq!(
+            title(&r.state.current),
+            "b1",
+            "the hand-queued track is not skipped"
+        );
 
         p.play_album("A".into(), Some(2)).unwrap();
         let r = p.on_player_advanced("/anything".into()).unwrap();
-        assert!(matches!(r.kind, AdvanceKind::Stop), "nothing follows the last track");
+        assert!(
+            matches!(r.kind, AdvanceKind::Stop),
+            "nothing follows the last track"
+        );
     }
 
     #[test]
@@ -707,7 +917,10 @@ mod tests {
         assert!(!p.on_position(0.3, 1.0, true).unwrap());
         p.play_next(vec![id_of(&lib, "b1")]).unwrap(); // must not wipe the 0.3 s already heard
         assert!(p.on_position(0.6, 1.0, true).unwrap(), "counted");
-        assert!(!p.on_position(0.9, 1.0, true).unwrap(), "only once per play");
+        assert!(
+            !p.on_position(0.9, 1.0, true).unwrap(),
+            "only once per play"
+        );
 
         let stats = lib.load_stats();
         assert_eq!(stats.tracks[&id].count, 1);
@@ -715,8 +928,108 @@ mod tests {
         // Seeking or pausing never counts.
         p.step_next(false).unwrap();
         assert!(!p.on_position(0.0, 1.0, true).unwrap());
-        assert!(!p.on_position(100.0, 1.0, true).unwrap(), "a jump is a seek");
-        assert!(!p.on_position(100.4, 1.0, false).unwrap(), "paused time is not listening time");
+        assert!(
+            !p.on_position(100.0, 1.0, true).unwrap(),
+            "a jump is a seek"
+        );
+        assert!(
+            !p.on_position(100.4, 1.0, false).unwrap(),
+            "paused time is not listening time"
+        );
+    }
+
+    fn ytm(vid: &str) -> YtmTrackInfo {
+        YtmTrackInfo {
+            video_id: vid.into(),
+            title: format!("yt {vid}"),
+            artist: "Ado".into(),
+            album: "Kyougen".into(),
+            duration_secs: 1.0,
+            artwork_url: None,
+            artist_browse_id: None,
+            album_browse_id: None,
+            playlist_id: None,
+        }
+    }
+
+    #[test]
+    fn ytm_plays_skip_play_counts_record_vid_and_survive_library_refresh() {
+        let env = TestEnv::new("player-ytm");
+        let (lib, p) = setup(&env);
+        let s = p
+            .play_ytm(
+                vec![
+                    ytm("Qp3b-RXtz4w"),
+                    ytm("bad id"),
+                    ytm("Qp3b-RXtz4w"),
+                    ytm("dQw4w9WgXcQ"),
+                ],
+                Some(0),
+            )
+            .unwrap();
+        assert_eq!(s.queue_len, 2, "invalid and duplicate ids are dropped");
+        let cur = s.current.unwrap();
+        assert_eq!(
+            (cur.id.as_str(), cur.play_uri.as_str()),
+            ("ytm:Qp3b-RXtz4w", "ytm://Qp3b-RXtz4w")
+        );
+        assert_eq!(
+            cur.ytm.as_ref().map(|y| y.video_id.as_str()),
+            Some("Qp3b-RXtz4w")
+        );
+
+        // A library change folded into the queue must keep the streamed items.
+        p.enqueue(vec![id_of(&lib, "a1")]).unwrap();
+        lib.scan_sources(
+            ScanRequest {
+                dirs: vec![env.music.to_string_lossy().into_owned()],
+                ..ScanRequest::default()
+            },
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(p.state().unwrap().queue_len, 3);
+
+        assert!(!p.on_position(0.0, 1.0, true).unwrap());
+        assert!(
+            !p.on_position(0.6, 1.0, true).unwrap(),
+            "a stream never updates native-stats.json"
+        );
+        assert!(
+            lib.load_stats()
+                .tracks
+                .keys()
+                .all(|k| !k.starts_with("ytm:"))
+        );
+        p.step_next(false).unwrap();
+        lib.history.flush(std::time::Duration::from_secs(5));
+        let store = lib.history.snapshot();
+        let listen = store
+            .iter()
+            .find(|l| l.vid.is_some())
+            .expect("listen recorded");
+        assert_eq!(
+            (listen.vid.as_deref(), listen.id.as_deref()),
+            (Some("Qp3b-RXtz4w"), None)
+        );
+        assert_eq!(listen.src, ListenSource::Local);
+
+        p.save_session(30.0).unwrap();
+        let fresh = PlayerEngine::new(lib.clone());
+        let r = fresh
+            .restore_session()
+            .unwrap()
+            .expect("library tracks restored");
+        assert_eq!(r.state.queue_len, 1, "streams are RAM-only");
+
+        let s = p
+            .append_ytm_radio(vec![ytm("dQw4w9WgXcQ"), ytm("Ue1qZ9VGcuQ")])
+            .unwrap()
+            .state;
+        assert_eq!(s.queue_len, 4, "already queued radio tracks are skipped");
+        let s = p.remove_ytm_tracks().unwrap();
+        assert_eq!(s.queue_len, 1);
     }
 
     #[test]
@@ -735,7 +1048,10 @@ mod tests {
         let r = fresh.restore_session().unwrap().expect("restored");
         // Queue after the edits: [b1, a3 (hand-queued), b2]; one step on is a3.
         assert_eq!(title(&r.state.current), "a3");
-        assert_eq!((r.position_s, r.state.repeat, r.state.queue_len), (12.5, 1, 3));
+        assert_eq!(
+            (r.position_s, r.state.repeat, r.state.queue_len),
+            (12.5, 1, 3)
+        );
         assert_eq!(title(&r.state.next), "b2");
 
         // Album B is deleted before the app comes back: the saved track is gone.
@@ -743,7 +1059,11 @@ mod tests {
         let fresh = PlayerEngine::new(lib.clone());
         let r = fresh.restore_session().unwrap().expect("a queue is left");
         assert_eq!(r.state.queue_len, 1);
-        assert_eq!(title(&r.state.current), "a3", "falls back to a surviving track");
+        assert_eq!(
+            title(&r.state.current),
+            "a3",
+            "falls back to a surviving track"
+        );
 
         // And a running queue drops tracks that vanish from the library.
         p.play_album("A".into(), Some(0)).unwrap();
@@ -777,31 +1097,48 @@ mod tests {
             }
         }
         let lib = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
-        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        let req = ScanRequest {
+            dirs: vec![env.music.to_string_lossy().into_owned()],
+            ..ScanRequest::default()
+        };
         lib.scan_sources(req, None, None).unwrap();
         let p = PlayerEngine::new(lib.clone());
 
         let s = p.play_album("A".into(), Some(0)).unwrap();
         assert!(!s.crossfade_applies, "off by default");
-        assert!(!p.set_crossfade(4, false).unwrap().crossfade_applies, "an album heard in order stays gapless");
+        assert!(
+            !p.set_crossfade(4, false).unwrap().crossfade_applies,
+            "an album heard in order stays gapless"
+        );
 
         // The next track comes from another album: now it fades.
-        let b1 = lib.search_library("b1".into()).unwrap().tracks[0].id.clone();
+        let b1 = lib.search_library("b1".into()).unwrap().tracks[0]
+            .id
+            .clone();
         let s = p.play_next(vec![b1]).unwrap().state;
         assert_eq!(title(&s.next), "b1");
         assert!(s.crossfade_applies);
-        assert!(!p.set_crossfade(4, true).unwrap().crossfade_applies, "never on direct USB output");
+        assert!(
+            !p.set_crossfade(4, true).unwrap().crossfade_applies,
+            "never on direct USB output"
+        );
         assert!(p.set_crossfade(4, false).unwrap().crossfade_applies);
         assert!(!p.set_crossfade(0, false).unwrap().crossfade_applies);
         p.set_crossfade(4, false).unwrap();
-        assert!(!p.set_repeat(2).unwrap().crossfade_applies, "repeat one loops, no fade");
+        assert!(
+            !p.set_repeat(2).unwrap().crossfade_applies,
+            "repeat one loops, no fade"
+        );
         p.set_repeat(0).unwrap();
 
         // A shuffled queue is not "an album in order": it fades between tracks of the same album too.
         let s = p.toggle_shuffle().unwrap();
         assert!(s.shuffle && s.crossfade_applies);
         // Tracks shorter than twice the fade plus two seconds do not fade.
-        assert!(p.set_crossfade(12, false).unwrap().crossfade_applies, "60 s >= 26 s");
+        assert!(
+            p.set_crossfade(12, false).unwrap().crossfade_applies,
+            "60 s >= 26 s"
+        );
     }
 
     #[test]
@@ -817,7 +1154,10 @@ mod tests {
         let r = p.play_next(Vec::new()).unwrap();
         assert_eq!(r.state.revision, s.revision);
         p.save_session(1.0).unwrap();
-        assert!(!SessionStore::queue_path().exists(), "the queue was not marked dirty");
+        assert!(
+            !SessionStore::queue_path().exists(),
+            "the queue was not marked dirty"
+        );
     }
 
     #[test]
@@ -831,7 +1171,10 @@ mod tests {
         let r = p.on_player_advanced("/anything".into()).unwrap();
         assert!(matches!(r.kind, AdvanceKind::Stop));
         assert_eq!(r.state.revision, before);
-        assert!(p.on_position(0.6, 1.0, true).unwrap(), "the 0.3 s already heard still counts");
+        assert!(
+            p.on_position(0.6, 1.0, true).unwrap(),
+            "the 0.3 s already heard still counts"
+        );
     }
 
     #[test]
@@ -846,7 +1189,11 @@ mod tests {
         std::fs::remove_file(&queue).unwrap();
         p.save_session(2.0).unwrap();
         assert!(!queue.exists());
-        assert_eq!(SessionStore::load().map(|(s, _)| s.position), None, "no queue file: no session");
+        assert_eq!(
+            SessionStore::load().map(|(s, _)| s.position),
+            None,
+            "no queue file: no session"
+        );
         // An edit makes it dirty again, and one save cleans it.
         p.enqueue(vec![id_of(&lib, "b1")]).unwrap();
         p.save_session(3.0).unwrap();
@@ -862,7 +1209,10 @@ mod tests {
         let env = TestEnv::new("player-save-race");
         let (lib, p) = setup(&env);
         p.play_album("A".into(), Some(0)).unwrap();
-        let extra: Vec<String> = ["a2", "a3", "b1", "b2"].iter().map(|t| id_of(&lib, t)).collect();
+        let extra: Vec<String> = ["a2", "a3", "b1", "b2"]
+            .iter()
+            .map(|t| id_of(&lib, t))
+            .collect();
         std::thread::scope(|s| {
             let saver = s.spawn(|| {
                 for i in 0..40 {
@@ -903,9 +1253,16 @@ mod tests {
             // ...but must not keep the queue locked while it waits.
             let started = std::time::Instant::now();
             let state = p.state().unwrap();
-            assert!(started.elapsed() < std::time::Duration::from_millis(400), "{:?}", started.elapsed());
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(400),
+                "{:?}",
+                started.elapsed()
+            );
             assert_eq!(title(&state.current), "a1");
-            assert!(counter.join().unwrap().unwrap(), "the play was counted once the lock was free");
+            assert!(
+                counter.join().unwrap().unwrap(),
+                "the play was counted once the lock was free"
+            );
         });
     }
 
@@ -922,7 +1279,11 @@ mod tests {
         assert_eq!(state.queue_len, 3, "b1 vanished from the queue");
         // The player entering the previously handed file is still understood.
         let r = p.on_player_advanced(handed).unwrap();
-        assert!(matches!(r.kind, AdvanceKind::Followed | AdvanceKind::Reload), "{:?}", r.kind);
+        assert!(
+            matches!(r.kind, AdvanceKind::Followed | AdvanceKind::Reload),
+            "{:?}",
+            r.kind
+        );
         assert_eq!(title(&r.state.current), "a2");
     }
 
@@ -940,7 +1301,12 @@ mod tests {
         lib.delete_albums(vec!["B".into()]).unwrap();
         let s = p.set_shuffle(false).unwrap();
         assert_eq!(s.queue_len, 3);
-        let titles: Vec<String> = p.queue_page(0, 10).unwrap().into_iter().map(|t| t.title).collect();
+        let titles: Vec<String> = p
+            .queue_page(0, 10)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
         assert_eq!(titles, vec!["a1", "a2", "a3"]);
     }
 }

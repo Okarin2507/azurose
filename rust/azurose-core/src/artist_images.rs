@@ -254,7 +254,10 @@ mod tests {
     fn custom_artist_image_is_preferred_and_survives_clear_and_auto_save() {
         let _env = TestEnv::new("artist-custom");
         let auto = save_artist_image("daft punk", &png(200, 200, [1, 2, 3])).unwrap();
-        assert_eq!(resolve_artist_image_path("daft punk"), Some((auto.clone(), false)));
+        assert_eq!(
+            resolve_artist_image_path("daft punk"),
+            Some((auto.clone(), false))
+        );
 
         let (custom, bytes) =
             save_custom_artist_image("daft punk", &png(320, 200, [9, 8, 7])).unwrap();
@@ -262,12 +265,18 @@ mod tests {
         assert_eq!(custom, custom_artist_image_path("daft punk"));
         let img = image::open(&custom).unwrap();
         assert_eq!((img.width(), img.height()), (200, 200), "square and capped");
-        assert_eq!(resolve_artist_image_path("daft punk"), Some((custom.clone(), true)));
+        assert_eq!(
+            resolve_artist_image_path("daft punk"),
+            Some((custom.clone(), true))
+        );
 
         // A library rescan / automatic refresh may save the auto picture again; the custom one wins.
         let auto_again = save_artist_image("daft punk", &png(180, 180, [5, 5, 5])).unwrap();
         assert_eq!(auto_again, auto);
-        assert_eq!(resolve_artist_image_path("daft punk"), Some((custom.clone(), true)));
+        assert_eq!(
+            resolve_artist_image_path("daft punk"),
+            Some((custom.clone(), true))
+        );
 
         let keep = artist_image_dir().join("notes.txt");
         fs::write(&keep, b"keep").unwrap();
@@ -325,7 +334,11 @@ mod tests {
         assert!(m.is_fresh("new", 1_000 + MISS_RETRY_SECS + 5));
         assert!(!m.is_fresh("new", 1_000 + 2 * MISS_RETRY_SECS));
         assert!(!m.is_fresh("other", 0));
-        assert!(fs::read_to_string(artist_image_dir().join("misses.json")).unwrap().contains("\"misses\""));
+        assert!(
+            fs::read_to_string(artist_image_dir().join("misses.json"))
+                .unwrap()
+                .contains("\"misses\"")
+        );
         ArtistImageMisses::clear().unwrap();
         assert!(ArtistImageMisses::load().misses.is_empty());
     }

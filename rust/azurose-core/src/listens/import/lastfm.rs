@@ -36,6 +36,7 @@ fn listen(artist: &str, album: &str, title: &str, date: &str) -> Option<Listen> 
         artist: artist.to_string(),
         album: album.to_string(),
         dur: 0,
+        vid: None,
         id: None,
         src: ListenSource::LastFm,
     })

@@ -70,8 +70,14 @@ impl TagWriter {
         fs::copy(&dest, &tmp).map_err(|e| TagWriteError::Lofty(e.to_string()))?;
 
         let outcome = catch_unwind(AssertUnwindSafe(|| Self::edit_in_place(&tmp, edit, cover)))
-            .unwrap_or_else(|_| Err(TagWriteError::Lofty("the tag library failed on this file".to_owned())));
-        match outcome.and_then(|()| fs::rename(&tmp, &dest).map_err(|e| TagWriteError::Lofty(e.to_string()))) {
+            .unwrap_or_else(|_| {
+                Err(TagWriteError::Lofty(
+                    "the tag library failed on this file".to_owned(),
+                ))
+            });
+        match outcome
+            .and_then(|()| fs::rename(&tmp, &dest).map_err(|e| TagWriteError::Lofty(e.to_string())))
+        {
             Ok(()) => Ok(()),
             Err(e) => {
                 let _ = fs::remove_file(&tmp);
@@ -80,7 +86,11 @@ impl TagWriter {
         }
     }
 
-    fn edit_in_place(path: &Path, edit: &TagEdit, cover: Option<Picture>) -> Result<(), TagWriteError> {
+    fn edit_in_place(
+        path: &Path,
+        edit: &TagEdit,
+        cover: Option<Picture>,
+    ) -> Result<(), TagWriteError> {
         let mut tagged = Probe::open(path)
             .map_err(|e| TagWriteError::Lofty(e.to_string()))?
             .read()
@@ -196,20 +206,31 @@ fn load_cover(image_path: &Path) -> Result<Picture, TagWriteError> {
         return Err(TagWriteError::BadCover("not a file".to_owned()));
     }
     if meta.len() > MAX_TAG_COVER_BYTES {
-        return Err(TagWriteError::BadCover(format!("larger than {} MiB", MAX_TAG_COVER_BYTES / (1024 * 1024))));
+        return Err(TagWriteError::BadCover(format!(
+            "larger than {} MiB",
+            MAX_TAG_COVER_BYTES / (1024 * 1024)
+        )));
     }
     if !crate::covers::ImageLimits::is_sane_path(image_path) {
-        return Err(TagWriteError::BadCover("unreadable, unsupported or too many pixels".to_owned()));
+        return Err(TagWriteError::BadCover(
+            "unreadable, unsupported or too many pixels".to_owned(),
+        ));
     }
     // Read at most the cap (+1 to notice growth since the size check), never an unbounded stream.
     let mut bytes = Vec::new();
-    File::open(image_path)?.take(MAX_TAG_COVER_BYTES + 1).read_to_end(&mut bytes)?;
+    File::open(image_path)?
+        .take(MAX_TAG_COVER_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_TAG_COVER_BYTES {
-        return Err(TagWriteError::BadCover("larger than the size limit".to_owned()));
+        return Err(TagWriteError::BadCover(
+            "larger than the size limit".to_owned(),
+        ));
     }
-    catch_unwind(AssertUnwindSafe(|| Picture::from_reader(&mut Cursor::new(bytes))))
-        .map_err(|_| TagWriteError::Lofty("the tag library failed on this image".to_owned()))?
-        .map_err(|e| TagWriteError::Lofty(e.to_string()))
+    catch_unwind(AssertUnwindSafe(|| {
+        Picture::from_reader(&mut Cursor::new(bytes))
+    }))
+    .map_err(|_| TagWriteError::Lofty("the tag library failed on this image".to_owned()))?
+    .map_err(|e| TagWriteError::Lofty(e.to_string()))
 }
 
 #[cfg(test)]
@@ -235,7 +256,13 @@ mod tests {
     }
 
     fn read_tag(path: &Path) -> lofty::tag::Tag {
-        Probe::open(path).unwrap().read().unwrap().primary_tag().cloned().expect("tag")
+        Probe::open(path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .primary_tag()
+            .cloned()
+            .expect("tag")
     }
 
     #[test]
@@ -243,11 +270,19 @@ mod tests {
         let (_env, song) = flac_in("tag-clear");
         TagWriter::write(
             &song,
-            &TagEdit { album_artist: Some("AA".into()), year: Some(1999), disc: Some(2), ..Default::default() },
+            &TagEdit {
+                album_artist: Some("AA".into()),
+                year: Some(1999),
+                disc: Some(2),
+                ..Default::default()
+            },
         )
         .unwrap();
         let t = read_tag(&song);
-        assert_eq!((t.title().as_deref(), t.artist().as_deref()), (Some("Old"), Some("Old Artist")));
+        assert_eq!(
+            (t.title().as_deref(), t.artist().as_deref()),
+            (Some("Old"), Some("Old Artist"))
+        );
         assert_eq!(t.date().map(|d| d.year), Some(1999));
         assert_eq!(t.disk(), Some(2));
         TagWriter::write(
@@ -277,9 +312,23 @@ mod tests {
         let (env, song) = flac_in("tag-cover");
         let img = env.music.join("cover.png");
         crate::testing::write_png(&img, [10, 20, 30]);
-        TagWriter::write(&song, &TagEdit { cover_image: Some(img), ..Default::default() }).unwrap();
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                cover_image: Some(img),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(read_tag(&song).pictures().len(), 1);
-        TagWriter::write(&song, &TagEdit { remove_cover: true, ..Default::default() }).unwrap();
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                remove_cover: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(read_tag(&song).pictures().is_empty());
     }
 
@@ -293,12 +342,24 @@ mod tests {
         let junk = env.music.join("junk.png");
         fs::write(&junk, b"definitely not an image").unwrap();
         for cover in [huge, junk, env.music.join("missing.png"), env.music.clone()] {
-            let edit = TagEdit { title: Some("Changed".into()), cover_image: Some(cover), ..Default::default() };
+            let edit = TagEdit {
+                title: Some("Changed".into()),
+                cover_image: Some(cover),
+                ..Default::default()
+            };
             assert!(TagWriter::write(&song, &edit).is_err());
         }
-        assert_eq!(fs::read(&song).unwrap(), before, "a refused edit changes nothing");
+        assert_eq!(
+            fs::read(&song).unwrap(),
+            before,
+            "a refused edit changes nothing"
+        );
         let strays = fs::read_dir(&env.music).unwrap().filter(|e| {
-            e.as_ref().unwrap().file_name().to_string_lossy().contains(".tmp")
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".tmp")
         });
         assert_eq!(strays.count(), 0, "no temp copies are left behind");
     }
@@ -308,7 +369,16 @@ mod tests {
         let env = crate::testing::TestEnv::new("tag-garbage");
         let bad = env.music.join("bad.flac");
         fs::write(&bad, b"this is not audio at all").unwrap();
-        assert!(TagWriter::write(&bad, &TagEdit { title: Some("x".into()), ..Default::default() }).is_err());
+        assert!(
+            TagWriter::write(
+                &bad,
+                &TagEdit {
+                    title: Some("x".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
         assert_eq!(fs::read(&bad).unwrap(), b"this is not audio at all");
         assert_eq!(fs::read_dir(&env.music).unwrap().count(), 1);
         // A missing file is an error too, not a panic.
@@ -323,12 +393,25 @@ mod tests {
             let path = env.music.join(name);
             let bytes = crate::dsd_file::fixtures::dsf(2_822_400, 2, 8, 4096, 1, Some(&tag));
             fs::write(&path, &bytes).unwrap();
-            let err = TagWriter::write(&path, &TagEdit { title: Some("x".into()), ..Default::default() });
-            assert!(matches!(err, Err(TagWriteError::ReadOnly)), "{name}: {err:?}");
+            let err = TagWriter::write(
+                &path,
+                &TagEdit {
+                    title: Some("x".into()),
+                    ..Default::default()
+                },
+            );
+            assert!(
+                matches!(err, Err(TagWriteError::ReadOnly)),
+                "{name}: {err:?}"
+            );
             assert_eq!(err.unwrap_err().to_string(), "DSD tags are read-only");
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
-        assert_eq!(fs::read_dir(&env.music).unwrap().count(), 2, "no temp copies");
+        assert_eq!(
+            fs::read_dir(&env.music).unwrap().count(),
+            2,
+            "no temp copies"
+        );
     }
 
     #[test]
@@ -336,8 +419,21 @@ mod tests {
         let (env, song) = flac_in("tag-symlink");
         let link = env.music.join("link.flac");
         std::os::unix::fs::symlink(&song, &link).unwrap();
-        TagWriter::write(&link, &TagEdit { title: Some("Via link".into()), ..Default::default() }).unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link survives");
+        TagWriter::write(
+            &link,
+            &TagEdit {
+                title: Some("Via link".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link survives"
+        );
         assert_eq!(read_tag(&song).title().as_deref(), Some("Via link"));
     }
 }

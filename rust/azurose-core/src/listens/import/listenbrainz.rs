@@ -44,6 +44,7 @@ fn one(v: &Value) -> Option<Listen> {
         artist: text(field(meta, &["artist_name"])),
         album: text(field(meta, &["release_name"])),
         dur: clamp_u32(dur),
+        vid: None,
         id: None,
         src: ListenSource::ListenBrainz,
     })

@@ -114,7 +114,8 @@ impl R128BatchScanner {
     pub fn finish_album(&self) -> R128AlbumSummaryDto {
         let mut g = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let finished = std::mem::take(&mut g.finished);
-        let (album_gain_db, album_peak) = compute_album_replay_gain_iter(finished.iter().map(|(_, r)| r));
+        let (album_gain_db, album_peak) =
+            compute_album_replay_gain_iter(finished.iter().map(|(_, r)| r));
         let tracks = finished
             .into_iter()
             .map(|(track_id, r)| R128TrackSummaryDto {
@@ -141,7 +142,10 @@ impl Default for R128BatchScanner {
 #[uniffi::export]
 impl AzuroseEngine {
     /// Persists scanned EBU R128 ReplayGain values directly into `library.json`.
-    pub fn apply_replay_gain_results(&self, entries: Vec<ReplayGainUpdateDto>) -> Result<u32, EngineError> {
+    pub fn apply_replay_gain_results(
+        &self,
+        entries: Vec<ReplayGainUpdateDto>,
+    ) -> Result<u32, EngineError> {
         if self.scan_running() {
             return Err(EngineError::ScanInProgress);
         }

@@ -189,7 +189,10 @@ mod tests {
         let curve = peq_response_curve(-4.2, false, parsed.bands.clone(), 64);
         assert_eq!(curve.len(), 64);
         let peak = curve.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        assert!(peak > 0.0 && peak < 1.0, "expected +5 - 4.2 = +0.8 dB peak, got {peak}");
+        assert!(
+            peak > 0.0 && peak < 1.0,
+            "expected +5 - 4.2 = +0.8 dB peak, got {peak}"
+        );
 
         let formatted = peq_format_apo(-4.2, parsed.bands);
         assert!(formatted.contains("Preamp: -4.2 dB"));

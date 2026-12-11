@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Debug builds carry the ".dev" applicationIdSuffix (they install beside the release app);
 # AZUROSE_PKG=dev.okarin.azurose drives an installed release build instead.
 PKG="${AZUROSE_PKG:-dev.okarin.azurose.dev}"
-ACTIVITY="$PKG/dev.okarin.azurose.MainActivity"
+ACTIVITY="$PKG/dev.okarin.azurose.app.MainActivity"
 APK_PATH="$ROOT/android/app/build/outputs/apk/debug/azurose-debug.apk"
 # World-writable-by-shell scratch dir; avoids littering the user-visible /sdcard.
 REMOTE_UI_XML="/data/local/tmp/azurose_ui.xml"
@@ -330,6 +330,25 @@ cmd_logcat() {
   grep -iE 'azurose|AndroidRuntime|FATAL|Compose' <<<"$log" || true
 }
 
+cmd_mem() {
+  # Memory and CPU of the running app, for the README's resource table. Sample with the
+  # release-optimised build (`./gradlew assembleBenchmark`), the app in the state being measured.
+  local seconds="${1:-30}"
+  select_serial
+  local pid
+  pid="$(adb_cmd shell pidof "$PKG" | tr -d '\r' || true)"
+  [[ -n "$pid" ]] || { echo "error: $PKG is not running" >&2; exit 1; }
+  echo "== $PKG (pid $pid)"
+  adb_cmd shell dumpsys meminfo "$PKG" | grep -E '^ +(Native Heap|Dalvik Heap|TOTAL PSS|TOTAL RSS|TOTAL:)|Java Heap:|Native Heap:|Graphics:|Code:|TOTAL PSS:' || true
+  # CPU: process ticks over the window; 100 % = one fully loaded core.
+  local hz=100 t0 t1
+  t0="$(adb_cmd shell cat "/proc/$pid/stat" | awk '{print $14 + $15}')"
+  sleep "$seconds"
+  t1="$(adb_cmd shell cat "/proc/$pid/stat" | awk '{print $14 + $15}')"
+  awk -v a="$t0" -v b="$t1" -v s="$seconds" -v hz="$hz" 'BEGIN { printf "CPU over %ss: %.1f %% of one core\n", s, (b - a) / hz / s * 100 }'
+  echo "Threads: $(adb_cmd shell ls "/proc/$pid/task" | wc -l)"
+}
+
 cmd_tour() {
   local out_dir="$ROOT/screenshots/$(date +%Y%m%d_%H%M%S)"
   while [[ $# -gt 0 ]]; do
@@ -543,6 +562,7 @@ Commands:
   tap <text|desc | x y>    Tap matching node or raw coordinates
   tour [--out dir]         Capture read-only screenshot tour across all screens
   logcat                   Show recent Azurose / crash logcat lines
+  mem [seconds]            Memory (dumpsys meminfo) and average CPU of the running app
   help                     Show this help
 EOF
 }
@@ -575,6 +595,7 @@ case "$SUBCMD" in
   tap) cmd_tap "$@" ;;
   tour) cmd_tour "$@" ;;
   logcat) cmd_logcat "$@" ;;
+  mem) cmd_mem "$@" ;;
   help|-h|--help) usage ;;
   *) echo "error: unknown command '$SUBCMD'" >&2; usage >&2; exit 1 ;;
 esac

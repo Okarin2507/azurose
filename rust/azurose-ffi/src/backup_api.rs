@@ -6,12 +6,12 @@ use std::collections::HashSet;
 use azurose_core::backup::parse_listen_files;
 use azurose_core::{
     AppSettings, BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupListenFile,
-    listen_files_for_backup,
     CollectionsData, CollectionsStore, PlayStats, PlaylistData, SmartPlaylists, Track,
-    TrackPathMapper, backup::{MAX_BACKUP_COVER_COUNT, MAX_BACKUP_JSON_BYTES},
-    export_backup_bundle, export_m3u8, export_playlist_backup_bundle, match_m3u_playlist, now_ms,
-    remap_stored_collections, remap_stored_stats, saved_backup_source_roots,
-    validate_and_prepare_import,
+    TrackPathMapper,
+    backup::{MAX_BACKUP_COVER_COUNT, MAX_BACKUP_JSON_BYTES},
+    export_backup_bundle, export_m3u8, export_playlist_backup_bundle, listen_files_for_backup,
+    match_m3u_playlist, now_ms, remap_stored_collections, remap_stored_stats,
+    saved_backup_source_roots, validate_and_prepare_import,
 };
 
 use crate::engine::AzuroseEngine;
@@ -110,16 +110,28 @@ fn bundle_to_dto(bundle: BackupBundle) -> BackupBundleDto {
         listen_files: bundle
             .listen_files
             .into_iter()
-            .map(|f| BackupListenEntry { name: f.name, bytes: f.bytes })
+            .map(|f| BackupListenEntry {
+                name: f.name,
+                bytes: f.bytes,
+            })
             .collect(),
     }
 }
 
 fn dto_listen_files(files: Vec<BackupListenEntry>) -> Vec<BackupListenFile> {
-    files.into_iter().map(|f| BackupListenFile { name: f.name, bytes: f.bytes }).collect()
+    files
+        .into_iter()
+        .map(|f| BackupListenFile {
+            name: f.name,
+            bytes: f.bytes,
+        })
+        .collect()
 }
 
-fn build_exported_m3u<'a>(name: &str, tracks: impl IntoIterator<Item = &'a Track>) -> ExportedM3uDto {
+fn build_exported_m3u<'a>(
+    name: &str,
+    tracks: impl IntoIterator<Item = &'a Track>,
+) -> ExportedM3uDto {
     let collected: Vec<&Track> = tracks.into_iter().collect();
     let content = export_m3u8(name, collected.iter().copied());
     ExportedM3uDto {
@@ -134,7 +146,10 @@ impl AzuroseEngine {
     /// compatible with the desktop `~/.azurose` directory.
     pub fn export_backup(&self) -> Result<BackupBundleDto, EngineError> {
         let collections = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             CollectionsStore::load()
         };
         let settings = {
@@ -142,17 +157,22 @@ impl AzuroseEngine {
             AppSettings::load()
         };
         let stats = PlayStats::load_locked();
-        let mut bundle = export_backup_bundle(&collections, &stats, &settings).map_err(map_backup_err)?;
+        let mut bundle =
+            export_backup_bundle(&collections, &stats, &settings).map_err(map_backup_err)?;
         // A listen that just finished is still on its way to disk: include it.
         self.history.flush(std::time::Duration::from_secs(5));
-        bundle.listen_files = listen_files_for_backup(&self.history.snapshot()).map_err(map_backup_err)?;
+        bundle.listen_files =
+            listen_files_for_backup(&self.history.snapshot()).map_err(map_backup_err)?;
         Ok(bundle_to_dto(bundle))
     }
 
     /// Exports a single custom playlist and its cover(s) as a desktop-compatible backup bundle.
     pub fn export_playlist_backup(&self, playlist_id: i64) -> Result<BackupBundleDto, EngineError> {
         let playlist = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             CollectionsStore::load()
                 .playlists
                 .into_iter()
@@ -167,7 +187,10 @@ impl AzuroseEngine {
     pub fn export_favorites_m3u8(&self) -> Result<ExportedM3uDto, EngineError> {
         let lib = self.library()?;
         let liked = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             CollectionsStore::load().liked
         };
         let lookup = lib.lookup();
@@ -179,7 +202,10 @@ impl AzuroseEngine {
     pub fn export_playlist_m3u8(&self, playlist_id: i64) -> Result<ExportedM3uDto, EngineError> {
         let lib = self.library()?;
         let playlist = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             CollectionsStore::load()
                 .playlists
                 .into_iter()
@@ -199,14 +225,19 @@ impl AzuroseEngine {
     pub fn export_smart_playlist_m3u8(&self, smart_id: i64) -> Result<ExportedM3uDto, EngineError> {
         let lib = self.library()?;
         let (smart, liked) = {
-            let _guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let col = CollectionsStore::load();
             let smart = col
                 .smart
                 .unwrap_or_default()
                 .into_iter()
                 .find(|s| s.id == smart_id)
-                .ok_or_else(|| EngineError::Library(format!("smart playlist {smart_id} not found")))?;
+                .ok_or_else(|| {
+                    EngineError::Library(format!("smart playlist {smart_id} not found"))
+                })?;
             let liked: HashSet<String> = col.liked.into_iter().collect();
             (smart, liked)
         };
@@ -230,7 +261,11 @@ impl AzuroseEngine {
     ) -> Result<M3uImportReportDto, EngineError> {
         let lib = self.library()?;
         let mut source_roots = Vec::new();
-        if let Some(root) = source_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(root) = source_root
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             source_roots.push(root.to_owned());
         }
         let saved_roots = {
@@ -252,7 +287,10 @@ impl AzuroseEngine {
         .map_err(|e| EngineError::Library(e.to_string()))?;
 
         let playlist_id = {
-            let _col_guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _col_guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let mut col = CollectionsStore::load();
             azurose_core::ensure_default_smart_playlists(&mut col);
             let id = crate::collections_api::fresh_id(&col);
@@ -281,7 +319,10 @@ impl AzuroseEngine {
 
     /// Inspects a backup bundle before applying it so UI confirmation dialogs can warn
     /// clearly in Replace mode and detect single-playlist exports.
-    pub fn inspect_backup_bundle(&self, bundle: BackupBundleDto) -> Result<BackupPreviewDto, EngineError> {
+    pub fn inspect_backup_bundle(
+        &self,
+        bundle: BackupBundleDto,
+    ) -> Result<BackupPreviewDto, EngineError> {
         if bundle.collections_json.is_none()
             && bundle.stats_json.is_none()
             && bundle.settings_json.is_none()
@@ -297,7 +338,10 @@ impl AzuroseEngine {
             ("native-stats.json", &bundle.stats_json),
             ("native-settings.json", &bundle.settings_json),
         ] {
-            if raw.as_ref().is_some_and(|r| r.len() > MAX_BACKUP_JSON_BYTES) {
+            if raw
+                .as_ref()
+                .is_some_and(|r| r.len() > MAX_BACKUP_JSON_BYTES)
+            {
                 return Err(map_backup_err(BackupError::TooLarge {
                     what,
                     limit: "16 MiB".to_owned(),
@@ -312,14 +356,12 @@ impl AzuroseEngine {
         }
 
         let col = match &bundle.collections_json {
-            Some(raw) => Some(
-                serde_json::from_str::<CollectionsData>(raw).map_err(|e| {
-                    map_backup_err(BackupError::InvalidJson {
-                        file: "native-collections.json",
-                        message: e.to_string(),
-                    })
-                })?,
-            ),
+            Some(raw) => Some(serde_json::from_str::<CollectionsData>(raw).map_err(|e| {
+                map_backup_err(BackupError::InvalidJson {
+                    file: "native-collections.json",
+                    message: e.to_string(),
+                })
+            })?),
             None => None,
         };
         if let Some(raw) = &bundle.stats_json {
@@ -342,25 +384,30 @@ impl AzuroseEngine {
         let has_collections = col.is_some();
         let has_stats = bundle.stats_json.is_some();
         let has_settings = bundle.settings_json.is_some();
-        let (liked_count, playlist_count, smart_playlist_count, is_single_playlist_export, single_playlist_name) =
-            match col {
-                Some(c) => {
-                    let single = !has_stats
-                        && !has_settings
-                        && c.playlists.len() == 1
-                        && c.liked.is_empty()
-                        && c.smart.is_none();
-                    let name = single.then(|| c.playlists[0].name.clone());
-                    (
-                        c.liked.len() as u32,
-                        c.playlists.len() as u32,
-                        c.smart.as_ref().map_or(0, Vec::len) as u32,
-                        single,
-                        name,
-                    )
-                }
-                None => (0, 0, 0, false, None),
-            };
+        let (
+            liked_count,
+            playlist_count,
+            smart_playlist_count,
+            is_single_playlist_export,
+            single_playlist_name,
+        ) = match col {
+            Some(c) => {
+                let single = !has_stats
+                    && !has_settings
+                    && c.playlists.len() == 1
+                    && c.liked.is_empty()
+                    && c.smart.is_none();
+                let name = single.then(|| c.playlists[0].name.clone());
+                (
+                    c.liked.len() as u32,
+                    c.playlists.len() as u32,
+                    c.smart.as_ref().map_or(0, Vec::len) as u32,
+                    single,
+                    name,
+                )
+            }
+            None => (0, 0, 0, false, None),
+        };
 
         Ok(BackupPreviewDto {
             has_collections,
@@ -404,12 +451,15 @@ impl AzuroseEngine {
             replace,
             source_root_override: source_root,
         };
-        let mut prepared =
-            validate_and_prepare_import(core_bundle, &lib.albums, &options).map_err(map_backup_err)?;
+        let mut prepared = validate_and_prepare_import(core_bundle, &lib.albums, &options)
+            .map_err(map_backup_err)?;
         let (restored_names, covers_restored) = prepared.write_covers().map_err(map_backup_err)?;
 
         let (collections_imported, liked_count, playlist_count, smart_playlist_count) = {
-            let _col_guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _col_guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let mut collections = CollectionsStore::load();
             let imported = prepared
                 .apply_collections(&mut collections, &restored_names)
@@ -438,7 +488,9 @@ impl AzuroseEngine {
         let settings_imported = {
             let _set_guard = self.settings_lock.lock().unwrap_or_else(|p| p.into_inner());
             let mut settings = AppSettings::load();
-            prepared.apply_settings(&mut settings).map_err(map_backup_err)?
+            prepared
+                .apply_settings(&mut settings)
+                .map_err(map_backup_err)?
         };
         // "Track listening history" may have come with the backup.
         self.history.reload_enabled();
@@ -447,12 +499,17 @@ impl AzuroseEngine {
         let mut listens_added = 0u32;
         if let Some(listens) = prepared.take_listens() {
             listens_in_backup = listens.len() as u32;
-            let io = |e: std::io::Error| EngineError::Library(format!("could not restore the listening history: {e}"));
+            let io = |e: std::io::Error| {
+                EngineError::Library(format!("could not restore the listening history: {e}"))
+            };
             listens_added = if prepared.is_replace() {
                 self.history.replace(listens).map_err(io)?.added as u32
             } else {
                 let epoch = self.history.epoch();
-                self.history.merge(listens, epoch).map_err(io)?.map_or(0, |r| r.added as u32)
+                self.history
+                    .merge(listens, epoch)
+                    .map_err(io)?
+                    .map_or(0, |r| r.added as u32)
             };
         }
 
@@ -491,7 +548,10 @@ impl AzuroseEngine {
 
         // Quick pre-check: avoid allocating TrackPathMapper when all saved IDs already exist locally.
         let has_foreign_col = {
-            let _col_guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _col_guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let col = CollectionsStore::load();
             col.liked.iter().any(|id| !index.contains_key(id))
                 || col
@@ -500,9 +560,8 @@ impl AzuroseEngine {
                     .any(|p| p.track_ids.iter().any(|id| !index.contains_key(id)))
         };
 
-        let has_foreign_stats = PlayStats::with_lock(|stats| {
-            stats.tracks.keys().any(|id| !index.contains_key(id))
-        });
+        let has_foreign_stats =
+            PlayStats::with_lock(|stats| stats.tracks.keys().any(|id| !index.contains_key(id)));
 
         if !has_foreign_col && !has_foreign_stats {
             return Ok(0);
@@ -512,11 +571,15 @@ impl AzuroseEngine {
         let mut total = 0usize;
 
         if has_foreign_col {
-            let _col_guard = self.collections_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _col_guard = self
+                .collections_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
             let mut col = CollectionsStore::load();
             let n = remap_stored_collections(&mut col, &mapper);
             if n > 0 {
-                CollectionsStore::try_save(&col).map_err(|e| EngineError::Library(e.to_string()))?;
+                CollectionsStore::try_save(&col)
+                    .map_err(|e| EngineError::Library(e.to_string()))?;
                 self.invalidate_collections_cache();
                 total += n;
             }
@@ -552,11 +615,23 @@ mod tests {
     #[test]
     fn listening_history_travels_in_the_backup_with_remapped_ids() {
         let env = TestEnv::new("ffi-backup-listens");
-        write_flac(&env.music.join("Artist/Album/01.flac"), &Fixture::new("Song One", "Artist", "Album", 1));
+        write_flac(
+            &env.music.join("Artist/Album/01.flac"),
+            &Fixture::new("Song One", "Artist", "Album", 1),
+        );
         let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
-        let req = ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() };
+        let req = ScanRequest {
+            dirs: vec![env.music.to_string_lossy().into_owned()],
+            ..ScanRequest::default()
+        };
         engine.scan_sources(req, None, None).unwrap();
-        let local_id = engine.get_album_detail("Album".into()).unwrap().unwrap().tracks[0].id.clone();
+        let local_id = engine
+            .get_album_detail("Album".into())
+            .unwrap()
+            .unwrap()
+            .tracks[0]
+            .id
+            .clone();
 
         // A desktop backup: settings name the desktop music root, the history uses desktop paths.
         let desktop = |ts: i64| {
@@ -564,17 +639,39 @@ mod tests {
                 r#"{{"Ts":{ts},"Ms":200000,"Title":"Song One","Artist":"Artist","Album":"Album","Id":"/home/okarin/Music/Artist/Album/01.flac","Src":"local"}}"#
             )
         };
-        let year_2025 = format!("{}\n{}\n{{\"torn\n", desktop(1_740_000_000_000), desktop(1_740_000_600_000));
+        let year_2025 = format!(
+            "{}\n{}\n{{\"torn\n",
+            desktop(1_740_000_000_000),
+            desktop(1_740_000_600_000)
+        );
         let bundle = BackupBundleDto {
-            settings_json: Some(r#"{"LibraryFolders":["/home/okarin/Music"],"RecapSeenYear":2025}"#.into()),
-            listen_files: vec![BackupListenEntry { name: "2025.jsonl".into(), bytes: year_2025.into_bytes() }],
+            settings_json: Some(
+                r#"{"LibraryFolders":["/home/okarin/Music"],"RecapSeenYear":2025}"#.into(),
+            ),
+            listen_files: vec![BackupListenEntry {
+                name: "2025.jsonl".into(),
+                bytes: year_2025.into_bytes(),
+            }],
             ..Default::default()
         };
-        assert_eq!(engine.inspect_backup_bundle(bundle.clone()).unwrap().listen_count, 2);
+        assert_eq!(
+            engine
+                .inspect_backup_bundle(bundle.clone())
+                .unwrap()
+                .listen_count,
+            2
+        );
         let r = engine.import_backup(bundle.clone(), false, None).unwrap();
         assert_eq!((r.listens_in_backup, r.listens_added), (2, 2));
-        let s = engine.listens_recap(crate::RecapPeriodDto::Lifetime).unwrap();
-        assert!(s.recent.iter().all(|l| l.id.as_deref() == Some(local_id.as_str())), "ids remapped to this device");
+        let s = engine
+            .listens_recap(crate::RecapPeriodDto::Lifetime)
+            .unwrap();
+        assert!(
+            s.recent
+                .iter()
+                .all(|l| l.id.as_deref() == Some(local_id.as_str())),
+            "ids remapped to this device"
+        );
         assert_eq!(AppSettings::load().recap_seen_year, 2025);
 
         // Merging the same backup again adds nothing.
@@ -585,18 +682,29 @@ mod tests {
         let out = engine.export_backup().unwrap();
         assert_eq!(out.listen_files.len(), 1);
         assert_eq!(out.listen_files[0].name, "2025.jsonl");
-        assert_eq!(String::from_utf8_lossy(&out.listen_files[0].bytes).lines().count(), 2);
+        assert_eq!(
+            String::from_utf8_lossy(&out.listen_files[0].bytes)
+                .lines()
+                .count(),
+            2
+        );
 
         // Replace swaps the history; a bad entry name is refused before anything changes.
         let one = BackupBundleDto {
-            listen_files: vec![BackupListenEntry { name: "2024.jsonl".into(), bytes: desktop(1_710_000_000_000).into_bytes() }],
+            listen_files: vec![BackupListenEntry {
+                name: "2024.jsonl".into(),
+                bytes: desktop(1_710_000_000_000).into_bytes(),
+            }],
             ..Default::default()
         };
         let r = engine.import_backup(one, true, None).unwrap();
         assert_eq!(r.listens_added, 1);
         assert_eq!(engine.listens_info().count, 1);
         let evil = BackupBundleDto {
-            listen_files: vec![BackupListenEntry { name: "../x.jsonl".into(), bytes: Vec::new() }],
+            listen_files: vec![BackupListenEntry {
+                name: "../x.jsonl".into(),
+                bytes: Vec::new(),
+            }],
             ..Default::default()
         };
         assert!(engine.import_backup(evil, true, None).is_err());
@@ -716,7 +824,11 @@ mod tests {
         };
 
         let pre = engine
-            .import_backup(desktop_bundle, false, Some("/home/okarin/DesktopMusic".into()))
+            .import_backup(
+                desktop_bundle,
+                false,
+                Some("/home/okarin/DesktopMusic".into()),
+            )
             .unwrap();
         assert_eq!(pre.tracks_unmatched, 1);
 
@@ -760,7 +872,11 @@ mod tests {
         };
         engine.scan_sources(req, None, None).unwrap();
 
-        let tracks = engine.get_album_detail("Album".into()).unwrap().unwrap().tracks;
+        let tracks = engine
+            .get_album_detail("Album".into())
+            .unwrap()
+            .unwrap()
+            .tracks;
         engine.set_liked(tracks[0].id.clone(), true);
         let custom = engine.create_playlist("My / Mix?".into());
         engine.add_to_playlist(custom.id, vec![tracks[0].id.clone(), tracks[1].id.clone()]);
@@ -790,7 +906,10 @@ mod tests {
         assert_eq!(report.unmatched, 1);
 
         let imported = engine.playlist(report.playlist_id).unwrap();
-        assert_eq!(imported.track_ids, vec![tracks[0].id.clone(), tracks[1].id.clone()]);
+        assert_eq!(
+            imported.track_ids,
+            vec![tracks[0].id.clone(), tracks[1].id.clone()]
+        );
 
         // Zero-match M3U fails without creating an empty playlist.
         let before_count = engine.load_collections().playlists.len();
@@ -823,7 +942,13 @@ mod tests {
                 None,
             )
             .unwrap();
-        let t_id = engine.get_album_detail("Album".into()).unwrap().unwrap().tracks[0].id.clone();
+        let t_id = engine
+            .get_album_detail("Album".into())
+            .unwrap()
+            .unwrap()
+            .tracks[0]
+            .id
+            .clone();
 
         engine.set_liked(t_id.clone(), true);
         let p1 = engine.create_playlist("Keep Me".into());
@@ -850,9 +975,22 @@ mod tests {
 
         let col = engine.load_collections();
         assert_eq!(col.liked, vec![t_id]);
-        assert!(col.playlists.iter().any(|p| p.id == p1.id && p.name == "Keep Me"));
-        let restored = col.playlists.iter().find(|p| p.name == "Export Me").unwrap();
-        assert!(restored.cover_path.as_deref().is_some_and(|p| std::path::Path::new(p).is_file()));
+        assert!(
+            col.playlists
+                .iter()
+                .any(|p| p.id == p1.id && p.name == "Keep Me")
+        );
+        let restored = col
+            .playlists
+            .iter()
+            .find(|p| p.name == "Export Me")
+            .unwrap();
+        assert!(
+            restored
+                .cover_path
+                .as_deref()
+                .is_some_and(|p| std::path::Path::new(p).is_file())
+        );
     }
 
     #[test]
@@ -864,11 +1002,20 @@ mod tests {
         let preview = engine.inspect_backup_bundle(single).unwrap();
         assert!(preview.is_single_playlist_export);
         assert_eq!(preview.single_playlist_name.as_deref(), Some("Solo List"));
-        assert_eq!((preview.playlist_count, preview.liked_count, preview.smart_playlist_count), (1, 0, 0));
+        assert_eq!(
+            (
+                preview.playlist_count,
+                preview.liked_count,
+                preview.smart_playlist_count
+            ),
+            (1, 0, 0)
+        );
 
         let full = engine.export_backup().unwrap();
         let full_preview = engine.inspect_backup_bundle(full).unwrap();
         assert!(!full_preview.is_single_playlist_export);
-        assert!(full_preview.has_stats && full_preview.has_settings && full_preview.has_collections);
+        assert!(
+            full_preview.has_stats && full_preview.has_settings && full_preview.has_collections
+        );
     }
 }

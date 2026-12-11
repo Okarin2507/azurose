@@ -3,9 +3,9 @@
 //! response bodies over, so parsing and matching stay offline-testable.
 
 use azurose_core::playlist_import::{
-    self as core, LocalTrackRef, MatchedRemoteTrack as CoreMatched, PlaylistImportError, RemoteMatchReport as CoreReport,
-    RemotePlaylist as CorePlaylist, RemotePlaylistPage as CorePage, RemotePlaylistSource as CoreSource,
-    RemoteTrack as CoreTrack,
+    self as core, LocalTrackRef, MatchedRemoteTrack as CoreMatched, PlaylistImportError,
+    RemoteMatchReport as CoreReport, RemotePlaylist as CorePlaylist,
+    RemotePlaylistPage as CorePage, RemotePlaylistSource as CoreSource, RemoteTrack as CoreTrack,
 };
 
 use crate::engine::AzuroseEngine;
@@ -107,8 +107,16 @@ pub struct RemoteMatchReportDto {
 impl From<CoreReport> for RemoteMatchReportDto {
     fn from(report: CoreReport) -> Self {
         Self {
-            matched: report.matched.into_iter().map(MatchedRemoteTrackDto::from).collect(),
-            unmatched: report.unmatched.into_iter().map(RemoteTrackDto::from).collect(),
+            matched: report
+                .matched
+                .into_iter()
+                .map(MatchedRemoteTrackDto::from)
+                .collect(),
+            unmatched: report
+                .unmatched
+                .into_iter()
+                .map(RemoteTrackDto::from)
+                .collect(),
         }
     }
 }
@@ -137,7 +145,11 @@ pub fn parse_spotify_embed_html(html: String) -> Result<RemotePlaylistDto, Engin
     let playlist: CorePlaylist = core::parse_spotify_embed_html(&html).map_err(parse_error)?;
     Ok(RemotePlaylistDto {
         title: playlist.name,
-        tracks: playlist.tracks.into_iter().map(RemoteTrackDto::from).collect(),
+        tracks: playlist
+            .tracks
+            .into_iter()
+            .map(RemoteTrackDto::from)
+            .collect(),
     })
 }
 
@@ -165,7 +177,10 @@ fn page_to_dto(page: CorePage) -> Result<RemotePlaylistPageDto, EngineError> {
 impl AzuroseEngine {
     /// Fuzzy-matches remote playlist tracks against the cached local library, one local track per
     /// remote entry. `unmatched` keeps the remote records the caller may let the user fix up.
-    pub fn match_remote_tracks(&self, remote: Vec<RemoteTrackDto>) -> Result<RemoteMatchReportDto, EngineError> {
+    pub fn match_remote_tracks(
+        &self,
+        remote: Vec<RemoteTrackDto>,
+    ) -> Result<RemoteMatchReportDto, EngineError> {
         let data = self.library()?;
         let local: Vec<LocalTrackRef> = data
             .albums
@@ -227,7 +242,13 @@ mod tests {
             ..ScanRequest::default()
         };
         lib.scan_sources(req, None, None).unwrap();
-        let local_id = lib.get_album_detail("Persona 5 OST".into()).unwrap().unwrap().tracks[0].id.clone();
+        let local_id = lib
+            .get_album_detail("Persona 5 OST".into())
+            .unwrap()
+            .unwrap()
+            .tracks[0]
+            .id
+            .clone();
 
         let report = lib
             .match_remote_tracks(vec![

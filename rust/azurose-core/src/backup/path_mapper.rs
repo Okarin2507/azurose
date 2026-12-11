@@ -171,7 +171,10 @@ impl TrackPathMapper {
                 best_len = common;
                 best_id = Some(&cand.id);
                 tied = false;
-            } else if common == best_len && common >= min_required && best_id != Some(cand.id.as_str()) {
+            } else if common == best_len
+                && common >= min_required
+                && best_id != Some(cand.id.as_str())
+            {
                 tied = true;
             }
         }
@@ -197,9 +200,7 @@ fn is_generic_disc_folder(seg: &str) -> bool {
     } else {
         return false;
     };
-    let rest = rest
-        .strip_prefix([' ', '_', '-'])
-        .unwrap_or(rest);
+    let rest = rest.strip_prefix([' ', '_', '-']).unwrap_or(rest);
     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
 }
 

@@ -208,7 +208,12 @@ impl R128Analyzer {
     /// non-finite result skips that sample. `stereo_fast` selects the 2-channel path that keeps
     /// both channels' biquad state and the peak in locals instead of indexing `self.filters`.
     #[inline(always)]
-    fn feed_pcm<const BPS: usize>(&mut self, bytes: &[u8], stereo_fast: bool, decode: fn(&[u8]) -> f64) {
+    fn feed_pcm<const BPS: usize>(
+        &mut self,
+        bytes: &[u8],
+        stereo_fast: bool,
+        decode: fn(&[u8]) -> f64,
+    ) {
         if stereo_fast && self.channels == 2 {
             let (mut l_pre, mut l_rlb) = self.filters[0];
             let (mut r_pre, mut r_rlb) = self.filters[1];
@@ -272,7 +277,8 @@ impl R128Analyzer {
             self.cur_hop_energy = 0.0;
             self.frames_in_hop = 0;
             if self.hop_count >= 4 {
-                let block_mean = 0.25 * (self.hop_ring[0] + self.hop_ring[1] + self.hop_ring[2] + self.hop_ring[3]);
+                let block_mean = 0.25
+                    * (self.hop_ring[0] + self.hop_ring[1] + self.hop_ring[2] + self.hop_ring[3]);
                 self.block_energies.push(block_mean);
             }
         }
@@ -281,7 +287,8 @@ impl R128Analyzer {
     /// Finalizes integrated loudness, ReplayGain 2.0 track gain, and sample peak.
     pub fn finish(mut self) -> R128TrackResult {
         if self.block_energies.is_empty() && self.total_frames > 0 {
-            self.block_energies.push(self.total_energy / (self.total_frames as f64));
+            self.block_energies
+                .push(self.total_energy / (self.total_frames as f64));
         }
         let lufs = integrated_loudness_lufs(&self.block_energies);
         let gain_db = lufs
@@ -377,11 +384,7 @@ mod tests {
             let mut analyzer = R128Analyzer::new(sr, 2);
             analyzer.feed_s16le(&pcm);
             let res = analyzer.finish();
-            assert!(
-                (res.peak - 0.5).abs() < 0.01,
-                "sr={sr} peak={}",
-                res.peak
-            );
+            assert!((res.peak - 0.5).abs() < 0.01, "sr={sr} peak={}", res.peak);
             assert!(
                 (res.integrated_lufs - (-6.0)).abs() < 0.6,
                 "sr={sr} lufs={}",
@@ -418,8 +421,12 @@ mod tests {
         // The borrowed-iterator form pools identically to a contiguous copy of all blocks.
         let (iter_gain, iter_peak) = compute_album_replay_gain_iter([&l_res, &q_res]);
         assert_eq!((iter_gain, iter_peak), (alb_gain, alb_peak));
-        let pooled: Vec<f64> = [&l_res, &q_res].iter().flat_map(|t| t.block_energies.clone()).collect();
-        let expected = (REPLAYGAIN_TARGET_LUFS - integrated_loudness_lufs(&pooled).unwrap()).clamp(-40.0, 24.0);
+        let pooled: Vec<f64> = [&l_res, &q_res]
+            .iter()
+            .flat_map(|t| t.block_energies.clone())
+            .collect();
+        let expected = (REPLAYGAIN_TARGET_LUFS - integrated_loudness_lufs(&pooled).unwrap())
+            .clamp(-40.0, 24.0);
         assert!((f64::from(alb_gain) - expected).abs() < 1e-4);
     }
 
@@ -441,15 +448,33 @@ mod tests {
     }
 
     fn assert_close(a: &R128TrackResult, b: &R128TrackResult, tol: f32, what: &str) {
-        assert!((a.integrated_lufs - b.integrated_lufs).abs() < tol, "{what}: lufs {} vs {}", a.integrated_lufs, b.integrated_lufs);
-        assert!((a.gain_db - b.gain_db).abs() < tol, "{what}: gain {} vs {}", a.gain_db, b.gain_db);
-        assert!((a.peak - b.peak).abs() < 0.001, "{what}: peak {} vs {}", a.peak, b.peak);
+        assert!(
+            (a.integrated_lufs - b.integrated_lufs).abs() < tol,
+            "{what}: lufs {} vs {}",
+            a.integrated_lufs,
+            b.integrated_lufs
+        );
+        assert!(
+            (a.gain_db - b.gain_db).abs() < tol,
+            "{what}: gain {} vs {}",
+            a.gain_db,
+            b.gain_db
+        );
+        assert!(
+            (a.peak - b.peak).abs() < 0.001,
+            "{what}: peak {} vs {}",
+            a.peak,
+            b.peak
+        );
     }
 
     #[test]
     fn all_pcm_formats_agree_on_loudness_and_peak() {
         let samples = sine_samples(48_000, 0.5, 1.5);
-        let s16: Vec<u8> = samples.iter().flat_map(|v| ((v * 32_767.0).round() as i16).to_le_bytes()).collect();
+        let s16: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| ((v * 32_767.0).round() as i16).to_le_bytes())
+            .collect();
         let s24: Vec<u8> = samples
             .iter()
             .flat_map(|v| {
@@ -457,14 +482,24 @@ mod tests {
                 [b[0], b[1], b[2]]
             })
             .collect();
-        let s32: Vec<u8> = samples.iter().flat_map(|v| ((v * 2_147_483_647.0).round() as i32).to_le_bytes()).collect();
-        let f32le: Vec<u8> = samples.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+        let s32: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| ((v * 2_147_483_647.0).round() as i32).to_le_bytes())
+            .collect();
+        let f32le: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| (*v as f32).to_le_bytes())
+            .collect();
 
         let r16 = analyze(2, |a| a.feed_s16le(&s16));
         let r24 = analyze(2, |a| a.feed_s24le(&s24));
         let r32 = analyze(2, |a| a.feed_s32le(&s32));
         let rf = analyze(2, |a| a.feed_f32le(&f32le));
-        assert!((r16.integrated_lufs - (-6.0)).abs() < 0.6, "lufs={}", r16.integrated_lufs);
+        assert!(
+            (r16.integrated_lufs - (-6.0)).abs() < 0.6,
+            "lufs={}",
+            r16.integrated_lufs
+        );
         assert_close(&r16, &r24, 0.01, "s24le");
         assert_close(&r16, &r32, 0.01, "s32le");
         assert_close(&r16, &rf, 0.01, "f32le");
@@ -474,15 +509,23 @@ mod tests {
     fn s24le_sign_extends_negative_samples() {
         // -0.5 full scale (0xC00000) must read as a negative half-scale peak, not +0.75.
         let neg_half = (-4_194_304i32).to_le_bytes();
-        let r = analyze(1, |a| a.feed_s24le(&[neg_half[0], neg_half[1], neg_half[2]]));
+        let r = analyze(1, |a| {
+            a.feed_s24le(&[neg_half[0], neg_half[1], neg_half[2]])
+        });
         assert!((r.peak - 0.5).abs() < 1e-6, "peak={}", r.peak);
     }
 
     #[test]
     fn stereo_fast_path_matches_general_path() {
         let samples = sine_samples(48_000, 0.3, 1.2);
-        let s16: Vec<u8> = samples.iter().flat_map(|v| ((v * 32_767.0).round() as i16).to_le_bytes()).collect();
-        let f32le: Vec<u8> = samples.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+        let s16: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| ((v * 32_767.0).round() as i16).to_le_bytes())
+            .collect();
+        let f32le: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| (*v as f32).to_le_bytes())
+            .collect();
 
         let fast16 = analyze(2, |a| a.feed_pcm::<2>(&s16, true, decode_s16le));
         let slow16 = analyze(2, |a| a.feed_pcm::<2>(&s16, false, decode_s16le));
@@ -502,20 +545,34 @@ mod tests {
     #[test]
     fn non_finite_float_samples_are_ignored() {
         let samples = sine_samples(48_000, 0.5, 1.0);
-        let clean: Vec<u8> = samples.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+        let clean: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| (*v as f32).to_le_bytes())
+            .collect();
         let mut dirty = clean.clone();
-        for (i, bad) in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY].into_iter().cycle().take(30).enumerate() {
+        for (i, bad) in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY]
+            .into_iter()
+            .cycle()
+            .take(30)
+            .enumerate()
+        {
             let at = (i * 997 + 13) * 4;
             dirty[at..at + 4].copy_from_slice(&bad.to_le_bytes());
         }
         let r_clean = analyze(2, |a| a.feed_f32le(&clean));
         let r_dirty = analyze(2, |a| a.feed_f32le(&dirty));
-        assert!(r_dirty.peak.is_finite() && r_dirty.gain_db.is_finite() && r_dirty.integrated_lufs.is_finite());
+        assert!(
+            r_dirty.peak.is_finite()
+                && r_dirty.gain_db.is_finite()
+                && r_dirty.integrated_lufs.is_finite()
+        );
         assert!(r_dirty.peak <= 0.5 + 1e-3, "peak={}", r_dirty.peak);
         assert_close(&r_clean, &r_dirty, 0.1, "nan/inf");
 
         // A buffer of only non-finite samples behaves like silence.
-        let junk: Vec<u8> = std::iter::repeat_n(f32::NAN.to_le_bytes(), 48_000).flatten().collect();
+        let junk: Vec<u8> = std::iter::repeat_n(f32::NAN.to_le_bytes(), 48_000)
+            .flatten()
+            .collect();
         let r_junk = analyze(2, |a| a.feed_f32le(&junk));
         assert_eq!((r_junk.gain_db, r_junk.peak), (0.0, 0.0));
     }
@@ -524,8 +581,16 @@ mod tests {
     fn short_track_under_400ms_uses_whole_track_fallback() {
         let pcm = sine_s16le(48_000, 997.0, 0.5, 0.2);
         let r = analyze(2, |a| a.feed_s16le(&pcm));
-        assert_eq!(r.block_energies.len(), 1, "one fallback block for a 200 ms track");
-        assert!((r.integrated_lufs - (-6.0)).abs() < 1.0, "lufs={}", r.integrated_lufs);
+        assert_eq!(
+            r.block_energies.len(),
+            1,
+            "one fallback block for a 200 ms track"
+        );
+        assert!(
+            (r.integrated_lufs - (-6.0)).abs() < 1.0,
+            "lufs={}",
+            r.integrated_lufs
+        );
         assert!((r.gain_db - (-12.0)).abs() < 1.0, "gain={}", r.gain_db);
 
         // Partial frames at the end of a buffer are dropped, never read out of bounds.

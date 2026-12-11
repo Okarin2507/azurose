@@ -147,6 +147,9 @@ pub struct Track {
     pub channels: i32,
     pub cover_thumb_path: Option<PathBuf>,
     pub cover_full_path: Option<PathBuf>,
+    /// Set only for a YouTube Music queue item (`id` = `file_path` = `ytm:<video_id>`). Such
+    /// tracks live in RAM only: never in the library, collections, stats, sessions or backups.
+    pub ytm: Option<Box<crate::ytm::YtmTrack>>,
 }
 
 /// `2.8 MHz` for a DSD bit rate (at least 1 MHz), `None` for PCM rates.
@@ -155,6 +158,35 @@ fn dsd_rate_label(sample_rate: i32) -> Option<String> {
 }
 
 impl Track {
+    /// A play-queue item for a YouTube Music track.
+    pub fn from_ytm(item: &crate::ytm::YtmTrack) -> Self {
+        let id = item.queue_id();
+        Self {
+            id: id.clone(),
+            title: item.title.clone(),
+            artist: item.artist.clone(),
+            album: item.album.clone(),
+            duration: item.duration,
+            file_path: id,
+            play_uri: format!("ytm://{}", item.video_id),
+            replay_gain: ReplayGain::default(),
+            track_number: 0,
+            disc_number: 0,
+            codec: String::new(),
+            sample_rate: 0,
+            bits_per_sample: 0,
+            channels: 2,
+            cover_thumb_path: None,
+            cover_full_path: None,
+            ytm: Some(Box::new(item.clone())),
+        }
+    }
+
+    /// A streamed YouTube Music item rather than a library file.
+    pub fn is_ytm(&self) -> bool {
+        self.ytm.is_some()
+    }
+
     /// Canonical short codec (`FLAC`, `ALAC`, `AAC`, …) as a `Cow`: known codecs borrow a static
     /// label, so displaying a library no longer allocates one `String` per track. Unknown codecs
     /// (and a missing codec with an unknown extension) are upper-cased once into the owned arm.
@@ -219,7 +251,10 @@ impl Track {
     pub fn album_quality_label(tracks: &[Track]) -> Option<String> {
         let first = tracks.first()?;
         let first_codec = first.short_codec();
-        let mixed = tracks.iter().skip(1).any(|t| t.short_codec() != first_codec);
+        let mixed = tracks
+            .iter()
+            .skip(1)
+            .any(|t| t.short_codec() != first_codec);
         let mut parts = vec![if mixed {
             "Mixed".to_owned()
         } else {
@@ -326,8 +361,7 @@ static PRIMARY_ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\x00|[;；、]|\s+[/／×]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+").unwrap()
 });
 
-static AMP_ARTIST_SEP_RX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s+&\s+|＆").unwrap());
+static AMP_ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+&\s+|＆").unwrap());
 
 fn is_preserved_artist(s: &str) -> bool {
     PRESERVED_ARTIST_EXCEPTIONS
@@ -500,6 +534,7 @@ mod tests {
             channels: 0,
             cover_thumb_path: None,
             cover_full_path: None,
+            ytm: None,
         }
     }
 
@@ -509,7 +544,10 @@ mod tests {
         t.sample_rate = 2_822_400;
         t.bits_per_sample = 1;
         assert_eq!(t.quality_label(), "DSD64 · 2.8 MHz");
-        assert_eq!(Track::album_quality_label(&[t]).as_deref(), Some("DSD64 · 2.8 MHz"));
+        assert_eq!(
+            Track::album_quality_label(&[t]).as_deref(),
+            Some("DSD64 · 2.8 MHz")
+        );
         let mut pcm = codec_track("FLAC", "/a.flac");
         pcm.sample_rate = 96_000;
         pcm.bits_per_sample = 24;
@@ -570,10 +608,7 @@ mod tests {
             split_artists("Ado (feat. B'z) & C"),
             vec!["Ado", "B'z", "C"]
         );
-        assert_eq!(
-            split_artists("Ado (feat. B'z), C"),
-            vec!["Ado", "B'z", "C"]
-        );
+        assert_eq!(split_artists("Ado (feat. B'z), C"), vec!["Ado", "B'z", "C"]);
         assert_eq!(
             split_artists("milet × Aimer × 幾田りら"),
             vec!["milet", "Aimer", "幾田りら"]
@@ -582,20 +617,38 @@ mod tests {
             split_artists("Wuthering Waves, Aurora Sky & Laura Shigihara"),
             vec!["Wuthering Waves", "Aurora Sky", "Laura Shigihara"]
         );
-        assert_eq!(split_artists("HOYO-MiX，陈致逸"), vec!["HOYO-MiX", "陈致逸"]);
+        assert_eq!(
+            split_artists("HOYO-MiX，陈致逸"),
+            vec!["HOYO-MiX", "陈致逸"]
+        );
         assert_eq!(split_artists("Revo & 梶浦由記"), vec!["Revo", "梶浦由記"]);
         // Preserves whitelisted slash/comma/ampersand artists, "X & The Y" bands, and non-separator substrings.
         assert_eq!(split_artists("AC/DC"), vec!["AC/DC"]);
-        assert_eq!(split_artists("AC/DC; Metallica"), vec!["AC/DC", "Metallica"]);
-        assert_eq!(split_artists("AC/DC / Metallica"), vec!["AC/DC", "Metallica"]);
+        assert_eq!(
+            split_artists("AC/DC; Metallica"),
+            vec!["AC/DC", "Metallica"]
+        );
+        assert_eq!(
+            split_artists("AC/DC / Metallica"),
+            vec!["AC/DC", "Metallica"]
+        );
         assert_eq!(split_artists("22/7"), vec!["22/7"]);
-        assert_eq!(split_artists("Simon & Garfunkel"), vec!["Simon & Garfunkel"]);
+        assert_eq!(
+            split_artists("Simon & Garfunkel"),
+            vec!["Simon & Garfunkel"]
+        );
         assert_eq!(
             split_artists("Ado, Simon & Garfunkel"),
             vec!["Ado", "Simon & Garfunkel"]
         );
-        assert_eq!(split_artists("Tyler, The Creator"), vec!["Tyler, The Creator"]);
-        assert_eq!(split_artists("Earth, Wind & Fire"), vec!["Earth, Wind & Fire"]);
+        assert_eq!(
+            split_artists("Tyler, The Creator"),
+            vec!["Tyler, The Creator"]
+        );
+        assert_eq!(
+            split_artists("Earth, Wind & Fire"),
+            vec!["Earth, Wind & Fire"]
+        );
         assert_eq!(
             split_artists("Tom Petty & The Heartbreakers"),
             vec!["Tom Petty & The Heartbreakers"]
@@ -638,8 +691,18 @@ mod tests {
         assert!(needs_artist_split("Daft Punk feat. Pharrell"));
     }
 
-    fn rg(track: Option<f32>, tpeak: Option<f32>, album: Option<f32>, apeak: Option<f32>) -> ReplayGain {
-        ReplayGain { track_gain_db: track, track_peak: tpeak, album_gain_db: album, album_peak: apeak }
+    fn rg(
+        track: Option<f32>,
+        tpeak: Option<f32>,
+        album: Option<f32>,
+        apeak: Option<f32>,
+    ) -> ReplayGain {
+        ReplayGain {
+            track_gain_db: track,
+            track_peak: tpeak,
+            album_gain_db: album,
+            album_peak: apeak,
+        }
     }
 
     #[test]
@@ -651,15 +714,31 @@ mod tests {
         assert_eq!(tags.factor("no"), 1.0);
         assert_eq!(tags.factor("anything-else"), 1.0);
         // Album mode without album tags uses the track tags; no tags at all is unity.
-        assert!(near(rg(Some(-6.0), None, None, None).factor("album"), 10f32.powf(-6.0 / 20.0)));
+        assert!(near(
+            rg(Some(-6.0), None, None, None).factor("album"),
+            10f32.powf(-6.0 / 20.0)
+        ));
         assert_eq!(rg(None, Some(0.5), None, None).factor("track"), 1.0);
         // A boost that would clip is limited to 1 / peak.
-        assert!(near(rg(Some(6.0), Some(0.8), None, None).factor("track"), 1.25));
+        assert!(near(
+            rg(Some(6.0), Some(0.8), None, None).factor("track"),
+            1.25
+        ));
         // Without a peak the boost is applied as is.
-        assert!(near(rg(Some(6.0), None, None, None).factor("track"), 10f32.powf(6.0 / 20.0)));
+        assert!(near(
+            rg(Some(6.0), None, None, None).factor("track"),
+            10f32.powf(6.0 / 20.0)
+        ));
         // Garbage never poisons the output: huge gains are clamped, not infinite.
-        assert!(rg(Some(1000.0), None, None, None).factor("track").is_finite());
-        assert!(near(rg(Some(1000.0), None, None, None).factor("track"), 10f32.powf(24.0 / 20.0)));
+        assert!(
+            rg(Some(1000.0), None, None, None)
+                .factor("track")
+                .is_finite()
+        );
+        assert!(near(
+            rg(Some(1000.0), None, None, None).factor("track"),
+            10f32.powf(24.0 / 20.0)
+        ));
         assert_eq!(rg(Some(f32::NAN), None, None, None).factor("track"), 1.0);
     }
 }

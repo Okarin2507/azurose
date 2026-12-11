@@ -187,7 +187,12 @@ impl DsdToPcm {
     /// up to DSD512 and beyond). `out_rate` must be `dsd_rate / 2^k` with k in 3..=9, and at
     /// least 32 kHz. `gain_db` applies to the output. DSD's 0 dB reference is 50 % modulation,
     /// so callers normally pass +6.0.
-    pub fn new(dsd_rate: u32, channels: u16, out_rate: u32, gain_db: f32) -> Result<Self, DsdPcmError> {
+    pub fn new(
+        dsd_rate: u32,
+        channels: u16,
+        out_rate: u32,
+        gain_db: f32,
+    ) -> Result<Self, DsdPcmError> {
         if channels == 0 || channels > MAX_CHANNELS {
             return Err(DsdPcmError::Channels(channels));
         }
@@ -221,7 +226,11 @@ impl DsdToPcm {
                     .enumerate()
                     .map(|(s, h)| HalfBandState::new(h, BLOCK_FRAMES >> s))
                     .collect();
-                ChannelState { s1, hb, tmp: Vec::with_capacity(BLOCK_FRAMES + 4) }
+                ChannelState {
+                    s1,
+                    hb,
+                    tmp: Vec::with_capacity(BLOCK_FRAMES + 4),
+                }
             })
             .collect();
 
@@ -358,12 +367,16 @@ fn bit_stage(lut: &[[f64; 256]], s1: &[u8], dst: &mut Vec<f64>) {
 }
 
 fn bit_stage_fixed<const G: usize>(lut: &[[f64; 256]], s1: &[u8], dst: &mut Vec<f64>) {
-    let Ok(lut) = <&[[f64; 256]; G]>::try_from(lut) else { unreachable!("table count") };
+    let Ok(lut) = <&[[f64; 256]; G]>::try_from(lut) else {
+        unreachable!("table count")
+    };
     let n = (s1.len() + 1).saturating_sub(G);
     let start = dst.len();
     dst.resize(start + n, 0.0);
     for (o, i) in dst[start..].iter_mut().zip(0..n) {
-        let Ok(w) = <&[u8; G]>::try_from(&s1[i..i + G]) else { unreachable!() };
+        let Ok(w) = <&[u8; G]>::try_from(&s1[i..i + G]) else {
+            unreachable!()
+        };
         // Two independent sums shorten the floating-point dependency chain.
         let (mut a, mut b) = (0.0, 0.0);
         let mut g = 0;
@@ -397,8 +410,7 @@ fn decimation_log2(dsd_rate: u32, out_rate: u32) -> Option<u32> {
     if out_rate < MIN_OUT_RATE {
         return None;
     }
-    (MIN_LOG2_FACTOR..=MAX_LOG2_FACTOR)
-        .find(|&k| u64::from(out_rate) << k == u64::from(dsd_rate))
+    (MIN_LOG2_FACTOR..=MAX_LOG2_FACTOR).find(|&k| u64::from(out_rate) << k == u64::from(dsd_rate))
 }
 
 /// Upper edge of the flat, alias-free band at the final rate: 22 kHz when the output rate
@@ -479,7 +491,11 @@ fn design_halfband(out_rate: f64, fp: f64) -> HalfBand {
     let side: f64 = 2.0 * coeffs.iter().sum::<f64>();
     coeffs.iter_mut().for_each(|c| *c *= 0.5 / side);
     let kernel = coeffs.iter().chain(coeffs.iter().rev()).copied().collect();
-    HalfBand { coeffs, len, kernel }
+    HalfBand {
+        coeffs,
+        len,
+        kernel,
+    }
 }
 
 /// Group delay of the whole chain in output frames. Output frame `m` nominally stands for DSD
@@ -586,7 +602,11 @@ mod tests {
 
     /// Channel `c` of interleaved PCM as floats (full scale 1.0).
     fn channel(pcm: &[i32], channels: usize, c: usize) -> Vec<f64> {
-        pcm.iter().skip(c).step_by(channels).map(|&s| f64::from(s) / f64::from(i32::MAX)).collect()
+        pcm.iter()
+            .skip(c)
+            .step_by(channels)
+            .map(|&s| f64::from(s) / f64::from(i32::MAX))
+            .collect()
     }
 
     /// Least-squares sine fit at `freq` (normalised to the sample rate) over a whole number of
@@ -661,11 +681,18 @@ mod tests {
     fn sine_decodes_at_right_amplitude_and_latency() {
         let amp = 0.4;
         let f0 = 1_000.0;
-        for (dsd, out_rate, channels) in [(DSD64, 88_200, 2), (DSD64, 44_100, 1), (DSD64 * 2, 44_100, 2)]
-        {
+        for (dsd, out_rate, channels) in [
+            (DSD64, 88_200, 2),
+            (DSD64, 44_100, 1),
+            (DSD64 * 2, 44_100, 2),
+        ] {
             let fs = f64::from(dsd);
             let frames = dsd as usize / 8 / 2; // 0.5 s
-            let input = dsm2(|t| amp * (2.0 * PI * f0 * t as f64 / fs).sin(), frames, channels);
+            let input = dsm2(
+                |t| amp * (2.0 * PI * f0 * t as f64 / fs).sin(),
+                frames,
+                channels,
+            );
             let mut dec = DsdToPcm::new(dsd, channels as u16, out_rate, 6.0).unwrap();
             let pcm = decode_all(&mut dec, &input);
             let skip = 2_000;
@@ -676,13 +703,19 @@ mod tests {
                 let x = channel(&pcm, channels, c);
                 let (a, phase, resid) = fit_sine(&x[skip..skip + len], w);
                 let err_db = db(a / want).abs();
-                assert!(err_db < 0.02, "{dsd}->{out_rate}: amplitude {a} vs {want} ({err_db} dB)");
+                assert!(
+                    err_db < 0.02,
+                    "{dsd}->{out_rate}: amplitude {a} vs {want} ({err_db} dB)"
+                );
                 // y[skip + m] = A sin(w (skip + m - latency)), so the fitted phase is w (skip - latency).
                 let expected = 2.0 * PI * w * (skip as f64 - dec.latency);
                 let diff = (phase - expected).rem_euclid(2.0 * PI);
                 let diff = if diff > PI { diff - 2.0 * PI } else { diff };
                 let lat_err = diff.abs() / (2.0 * PI * w);
-                assert!(lat_err < 0.05, "{dsd}->{out_rate}: latency off by {lat_err} frames");
+                assert!(
+                    lat_err < 0.05,
+                    "{dsd}->{out_rate}: latency off by {lat_err} frames"
+                );
                 if out_rate == 44_100 {
                     // Limited by the test's 2nd-order modulator (~15 dB better per doubled rate).
                     let snr = db(a / 2f64.sqrt() / resid);
@@ -705,7 +738,10 @@ mod tests {
                 assert!(!pcm.is_empty());
                 let peak = pcm.iter().map(|&s| f64::from(s).abs()).fold(0.0, f64::max);
                 let peak_db = db(peak.max(1.0) / f64::from(i32::MAX));
-                assert!(peak_db < -100.0, "{dsd}->{out_rate} round {round}: {peak_db} dBFS");
+                assert!(
+                    peak_db < -100.0,
+                    "{dsd}->{out_rate} round {round}: {peak_db} dBFS"
+                );
                 decode_all(&mut dec, &Rng(7).bytes(999));
                 dec.reset();
             }
@@ -714,9 +750,12 @@ mod tests {
 
     #[test]
     fn chunked_input_matches_one_shot() {
-        for (dsd, out_rate, channels) in
-            [(DSD64, 88_200, 3usize), (DSD64 * 4, 44_100, 2), (DSD64, DSD64 / 8, 1), (DSD64_48 * 2, 48_000, 2)]
-        {
+        for (dsd, out_rate, channels) in [
+            (DSD64, 88_200, 3usize),
+            (DSD64 * 4, 44_100, 2),
+            (DSD64, DSD64 / 8, 1),
+            (DSD64_48 * 2, 48_000, 2),
+        ] {
             let input = Rng(42).bytes(channels * (3 * BLOCK_FRAMES + 1234));
             let mut whole = DsdToPcm::new(dsd, channels as u16, out_rate, 6.0).unwrap();
             let expected = decode_all(&mut whole, &input);
@@ -801,16 +840,43 @@ mod tests {
     #[test]
     fn invalid_arguments_are_rejected() {
         use DsdPcmError::*;
-        assert_eq!(DsdToPcm::new(DSD64, 0, 88_200, 6.0).unwrap_err(), Channels(0));
-        assert_eq!(DsdToPcm::new(DSD64, 9, 88_200, 6.0).unwrap_err(), Channels(9));
+        assert_eq!(
+            DsdToPcm::new(DSD64, 0, 88_200, 6.0).unwrap_err(),
+            Channels(0)
+        );
+        assert_eq!(
+            DsdToPcm::new(DSD64, 9, 88_200, 6.0).unwrap_err(),
+            Channels(9)
+        );
         assert_eq!(DsdToPcm::new(0, 2, 88_200, 6.0).unwrap_err(), DsdRate(0));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, DSD64 / 4, 6.0), Err(OutRate { .. })));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, 96_000, 6.0), Err(OutRate { .. })));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, DSD64 / 128, 6.0), Err(OutRate { .. })));
-        assert!(matches!(DsdToPcm::new(DSD64 * 16, 2, DSD64 * 16 / 1024, 6.0), Err(OutRate { .. })));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, 0, 6.0), Err(OutRate { .. })));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, 88_200, f32::NAN), Err(Gain(_))));
-        assert!(matches!(DsdToPcm::new(DSD64, 2, 88_200, 100.0), Err(Gain(_))));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, DSD64 / 4, 6.0),
+            Err(OutRate { .. })
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, 96_000, 6.0),
+            Err(OutRate { .. })
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, DSD64 / 128, 6.0),
+            Err(OutRate { .. })
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64 * 16, 2, DSD64 * 16 / 1024, 6.0),
+            Err(OutRate { .. })
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, 0, 6.0),
+            Err(OutRate { .. })
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, 88_200, f32::NAN),
+            Err(Gain(_))
+        ));
+        assert!(matches!(
+            DsdToPcm::new(DSD64, 2, 88_200, 100.0),
+            Err(Gain(_))
+        ));
         let ok = DsdToPcm::new(DSD64, 2, 88_200, 6.0).unwrap();
         assert_eq!((ok.out_rate(), ok.channels()), (88_200, 2));
         assert!(ok.latency_frames() > 0);
@@ -836,7 +902,11 @@ mod tests {
                 for &b in std::iter::repeat_n(&IDLE_BYTE, h1.len() / 8 - 1)
                     .chain(input.iter().skip(c).step_by(channels))
                 {
-                    bits.extend((0..8).rev().map(|i| if b >> i & 1 == 1 { 1.0 } else { -1.0 }));
+                    bits.extend(
+                        (0..8)
+                            .rev()
+                            .map(|i| if b >> i & 1 == 1 { 1.0 } else { -1.0 }),
+                    );
                 }
                 let pre = h1.len() - 8; // bits of idle history
                 let mut x: Vec<f64> = (0..frames)
@@ -850,14 +920,22 @@ mod tests {
                     let mut s = vec![0.0; hb.len - 2];
                     s.extend_from_slice(&x);
                     x = (0..x.len() / 2)
-                        .map(|m| taps.iter().enumerate().map(|(t, &c)| c * s[2 * m + t]).sum())
+                        .map(|m| {
+                            taps.iter()
+                                .enumerate()
+                                .map(|(t, &c)| c * s[2 * m + t])
+                                .sum()
+                        })
                         .collect();
                 }
                 let ours = channel(&got, channels, c);
                 assert_eq!(ours.len(), x.len());
                 for (m, (&a, &b)) in ours.iter().zip(&x).enumerate() {
                     let diff = (a * f64::from(i32::MAX) - b * scale).abs();
-                    assert!(diff <= 2.0, "{dsd}->{out_rate} ch{c} frame {m}: off by {diff} LSB");
+                    assert!(
+                        diff <= 2.0,
+                        "{dsd}->{out_rate} ch{c} frame {m}: off by {diff} LSB"
+                    );
                 }
             }
         }
@@ -901,7 +979,11 @@ mod tests {
             }
 
             // Composite passband ripple of the whole chain.
-            let band = if dec.halfbands.is_empty() { STAGE1_KEEP_HZ } else { fp };
+            let band = if dec.halfbands.is_empty() {
+                STAGE1_KEEP_HZ
+            } else {
+                fp
+            };
             let mut ripple: f64 = 0.0;
             for i in 0..=400 {
                 let f = band * i as f64 / 400.0;
@@ -911,7 +993,10 @@ mod tests {
                 }
                 ripple = ripple.max(db(g).abs());
             }
-            assert!(ripple < 0.01, "{dsd}->{out_rate}: composite ripple {ripple} dB");
+            assert!(
+                ripple < 0.01,
+                "{dsd}->{out_rate}: composite ripple {ripple} dB"
+            );
             max_ripple = max_ripple.max(ripple);
             println!(
                 "{dsd} -> {out_rate}: {} | flat to {fp} Hz, latency {:.2} frames",

@@ -15,8 +15,13 @@ impl CrossfadeMath {
         current: &Track,
         next: &Track,
     ) -> bool {
-        // Direct output: one stream on the card.
-        if crossfade_seconds <= 0 || repeat == RepeatMode::One || is_direct {
+        // Direct output: one stream on the card. Network streams start late and unpredictably.
+        if crossfade_seconds <= 0
+            || repeat == RepeatMode::One
+            || is_direct
+            || current.is_ytm()
+            || next.is_ytm()
+        {
             return false;
         }
         // An album heard in order stays gapless.

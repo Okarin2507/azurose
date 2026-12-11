@@ -86,7 +86,8 @@ impl PlaybackQueue {
                     new_index = Some(c_removed);
                     // Dropped inside the line, or (when it came out of the line) on its last slot,
                     // it is in the line; dropped right behind a line it was never part of, it is not.
-                    new_hand = hand_removed + usize::from(to <= c_removed + hand_removed + usize::from(in_line));
+                    new_hand = hand_removed
+                        + usize::from(to <= c_removed + hand_removed + usize::from(in_line));
                 }
             }
         }
@@ -143,12 +144,44 @@ impl PlaybackQueue {
         self.hand = 0;
     }
 
-    /// Track IDs referenced by either the active play order or the saved unshuffled queue.
+    /// Library track IDs referenced by either the active play order or the saved unshuffled queue
+    /// (never the RAM-only `ytm:` ids of YouTube Music items).
     pub fn all_track_ids(&self) -> impl Iterator<Item = &str> {
         self.tracks
             .iter()
+            .chain(self.unshuffled.iter().flat_map(|v| v.iter()))
+            .filter(|t| !t.is_ytm())
             .map(|t| t.id.as_str())
-            .chain(self.unshuffled.iter().flat_map(|v| v.iter()).map(|t| t.id.as_str()))
+    }
+
+    /// Drops every YouTube Music item (YouTube Music was turned off).
+    /// Returns `(queue_changed, current_was_removed)`.
+    pub fn remove_ytm_tracks(&mut self) -> (bool, bool) {
+        let ids: HashSet<String> = self
+            .tracks
+            .iter()
+            .chain(self.unshuffled.iter().flat_map(|v| v.iter()))
+            .filter(|t| t.is_ytm())
+            .map(|t| t.id.clone())
+            .collect();
+        self.remove_tracks_by_id(&ids)
+    }
+
+    /// Appends automatically found tracks (YouTube Music radio) after everything queued.
+    /// Starts a new queue when nothing is playing; returns `true` then.
+    pub fn append_auto(&mut self, list: Vec<Track>) -> bool {
+        if list.is_empty() {
+            return false;
+        }
+        if self.index.filter(|&i| i < self.tracks.len()).is_none() {
+            self.set_queue(list, Some(0));
+            return true;
+        }
+        if let Some(back) = self.unshuffled.as_mut() {
+            back.extend(list.iter().cloned());
+        }
+        Arc::make_mut(&mut self.tracks).extend(list);
+        false
     }
 
     /// Drops all tracks whose id is in `ids`, keeping `index` and `hand` consistent when the current

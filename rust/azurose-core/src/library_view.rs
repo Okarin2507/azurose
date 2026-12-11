@@ -154,10 +154,7 @@ fn sort_albums_by(albums: &[Album], sort: LibrarySort, plays: Option<&[(i64, i64
         }),
         LibrarySort::PlayedAsc => idx.sort_by_cached_key(|&i| {
             let (last, _) = played(i);
-            (
-                if last > 0 { last } else { i64::MAX },
-                albums[i].added_at,
-            )
+            (if last > 0 { last } else { i64::MAX }, albums[i].added_at)
         }),
         LibrarySort::PlaysDesc => idx.sort_by_cached_key(|&i| {
             let (last, count) = played(i);
@@ -174,7 +171,12 @@ fn sort_albums_by(albums: &[Album], sort: LibrarySort, plays: Option<&[(i64, i64
 /// The artists in the library sort (`SortedArtists` of the original): names alphabetically, dates by the
 /// artist's newest album. `albums` is the slice the artists were grouped from.
 #[cfg(test)]
-fn sort_artists(artists: &[ArtistSummary], albums: &[Album], sort: LibrarySort, stats: &PlayStats) -> Vec<usize> {
+fn sort_artists(
+    artists: &[ArtistSummary],
+    albums: &[Album],
+    sort: LibrarySort,
+    stats: &PlayStats,
+) -> Vec<usize> {
     let plays = sort.uses_stats().then(|| plays_table(albums, stats));
     sort_artists_by(artists, albums, sort, plays.as_deref())
 }
@@ -193,19 +195,30 @@ fn sort_artists_by(
             .fold((0i64, 0i64), |(l, c), (al, ac)| (l.max(al), c + ac))
     };
     match sort {
-        LibrarySort::NameAsc | LibrarySort::ArtistAsc => idx.sort_by_cached_key(|&i| fold(&artists[i].name)),
+        LibrarySort::NameAsc | LibrarySort::ArtistAsc => {
+            idx.sort_by_cached_key(|&i| fold(&artists[i].name))
+        }
         LibrarySort::NameDesc | LibrarySort::ArtistDesc => {
             idx.sort_by_cached_key(|&i| Reverse(fold(&artists[i].name)))
         }
         // Keys walk each artist's albums: compute them once per artist, not once per comparison.
         LibrarySort::AddedAsc => idx.sort_by_cached_key(|&i| {
-            artists[i].albums(albums).map(|a| a.added_at).min().unwrap_or(0)
+            artists[i]
+                .albums(albums)
+                .map(|a| a.added_at)
+                .min()
+                .unwrap_or(0)
         }),
-        LibrarySort::YearDesc => {
-            idx.sort_by_cached_key(|&i| Reverse(artists[i].albums(albums).map(|a| a.year).max().unwrap_or(0)))
-        }
+        LibrarySort::YearDesc => idx.sort_by_cached_key(|&i| {
+            Reverse(artists[i].albums(albums).map(|a| a.year).max().unwrap_or(0))
+        }),
         LibrarySort::YearAsc => idx.sort_by_cached_key(|&i| {
-            artists[i].albums(albums).map(|a| a.year).filter(|y| *y > 0).min().unwrap_or(i32::MAX)
+            artists[i]
+                .albums(albums)
+                .map(|a| a.year)
+                .filter(|y| *y > 0)
+                .min()
+                .unwrap_or(i32::MAX)
         }),
         LibrarySort::PlayedDesc => {
             idx.sort_by_cached_key(|&i| (Reverse(plays_of(&artists[i]).0), fold(&artists[i].name)))
@@ -342,6 +355,7 @@ mod tests {
                 channels: 2,
                 cover_thumb_path: None,
                 cover_full_path: None,
+                ytm: None,
             }],
         }
     }
@@ -355,9 +369,18 @@ mod tests {
         ];
         let stats = PlayStats::default();
 
-        assert_eq!(sort_albums(&albums, LibrarySort::AddedDesc, &stats), vec![1, 2, 0]);
-        assert_eq!(sort_albums(&albums, LibrarySort::NameAsc, &stats), vec![1, 2, 0]);
-        assert_eq!(sort_albums(&albums, LibrarySort::NameDesc, &stats), vec![0, 2, 1]);
+        assert_eq!(
+            sort_albums(&albums, LibrarySort::AddedDesc, &stats),
+            vec![1, 2, 0]
+        );
+        assert_eq!(
+            sort_albums(&albums, LibrarySort::NameAsc, &stats),
+            vec![1, 2, 0]
+        );
+        assert_eq!(
+            sort_albums(&albums, LibrarySort::NameDesc, &stats),
+            vec![0, 2, 1]
+        );
         assert_eq!(search_albums(&albums, "jaz"), vec![2]);
 
         let artists = group_artists(&albums);
@@ -368,7 +391,10 @@ mod tests {
         // Newest album first (year, then added): Zebra 2024 before alpha 2022.
         assert_eq!(artists[0].album_indices, vec![0, 1]);
         assert_eq!(search_artists(&artists, "miles"), vec![1]);
-        assert_eq!(sort_artists(&artists, &albums, LibrarySort::NameDesc, &stats), vec![1, 0]);
+        assert_eq!(
+            sort_artists(&artists, &albums, LibrarySort::NameDesc, &stats),
+            vec![1, 0]
+        );
     }
 
     #[test]
@@ -380,16 +406,29 @@ mod tests {
         ];
         let stats = PlayStats::default();
         for sort in LibrarySort::ALL {
-            if matches!(sort, LibrarySort::NameAsc | LibrarySort::NameDesc | LibrarySort::ArtistAsc | LibrarySort::ArtistDesc) {
+            if matches!(
+                sort,
+                LibrarySort::NameAsc
+                    | LibrarySort::NameDesc
+                    | LibrarySort::ArtistAsc
+                    | LibrarySort::ArtistDesc
+            ) {
                 continue;
             }
-            assert_eq!(sort_albums(&albums, sort, &stats), vec![0, 1, 2], "{sort:?}");
+            assert_eq!(
+                sort_albums(&albums, sort, &stats),
+                vec![0, 1, 2],
+                "{sort:?}"
+            );
         }
     }
 
     #[test]
     fn unicode_case_folds_and_sort_keys_roundtrip() {
-        let albums = vec![mk_album("Élan", "Äther", 2001, 1, "x"), mk_album("b", "äther", 2002, 2, "y")];
+        let albums = vec![
+            mk_album("Élan", "Äther", 2001, 1, "x"),
+            mk_album("b", "äther", 2002, 2, "y"),
+        ];
         assert_eq!(group_artists(&albums).len(), 1);
         assert_eq!(search_albums(&albums, &fold("ÉLAN")), vec![0]);
         for s in LibrarySort::ALL {
@@ -452,7 +491,13 @@ mod tests {
     #[test]
     fn group_artists_splits_collaborations_and_merges_shared_artists() {
         let albums = vec![
-            mk_album("SMT III", "アトラスサウンドチーム; ATLUS GAME MUSIC", 2003, 10, "Fierce Battle"),
+            mk_album(
+                "SMT III",
+                "アトラスサウンドチーム; ATLUS GAME MUSIC",
+                2003,
+                10,
+                "Fierce Battle",
+            ),
             mk_album("PGR 1", "战双帕弥什/GhostFinal", 2022, 20, "Lamia"),
             mk_album(
                 "PGR 2",

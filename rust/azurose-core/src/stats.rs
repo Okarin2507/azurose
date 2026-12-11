@@ -62,7 +62,9 @@ impl PlayStats {
 
     fn ci_lookup(&self, id: &str) -> Option<&String> {
         let len = self.tracks.len();
-        let (built_for, index) = self.ci_index.get_or_init(|| (len, build_ci_index(&self.tracks)));
+        let (built_for, index) = self
+            .ci_index
+            .get_or_init(|| (len, build_ci_index(&self.tracks)));
         if *built_for != len {
             // `tracks` was edited directly since the index was built: scan until `invalidate_index()`
             // (stats are reloaded per call, so this is a rare, short-lived state).
@@ -97,7 +99,9 @@ impl PlayStats {
             if let Some((built_for, index)) = self.ci_index.get_mut()
                 && *built_for == len_before
             {
-                index.entry(key.to_ascii_lowercase()).or_insert_with(|| key.clone());
+                index
+                    .entry(key.to_ascii_lowercase())
+                    .or_insert_with(|| key.clone());
                 *built_for = len_before + 1;
             }
         }
@@ -158,7 +162,9 @@ impl PlayStats {
 fn build_ci_index(tracks: &HashMap<String, PlayStat>) -> HashMap<String, String> {
     let mut index = HashMap::with_capacity(tracks.len());
     for k in tracks.keys() {
-        index.entry(k.to_ascii_lowercase()).or_insert_with(|| k.clone());
+        index
+            .entry(k.to_ascii_lowercase())
+            .or_insert_with(|| k.clone());
     }
     index
 }
@@ -214,10 +220,18 @@ mod tests {
         let mut stats = PlayStats::default();
         stats.record_at("/a/One.flac", 1);
         assert!(stats.get("/a/one.flac").is_some()); // builds the index
-        stats.tracks.insert("/a/Two.flac".to_owned(), PlayStat { count: 5, last: 2 });
-        assert_eq!(stats.get("/a/two.flac").unwrap().count, 5, "a changed length is noticed");
+        stats
+            .tracks
+            .insert("/a/Two.flac".to_owned(), PlayStat { count: 5, last: 2 });
+        assert_eq!(
+            stats.get("/a/two.flac").unwrap().count,
+            5,
+            "a changed length is noticed"
+        );
         stats.tracks.remove("/a/One.flac");
-        stats.tracks.insert("/a/Three.flac".to_owned(), PlayStat { count: 1, last: 3 });
+        stats
+            .tracks
+            .insert("/a/Three.flac".to_owned(), PlayStat { count: 1, last: 3 });
         stats.invalidate_index();
         assert!(stats.get("/a/one.flac").is_none());
         assert!(stats.get("/a/three.flac").is_some());
@@ -242,7 +256,13 @@ mod tests {
     #[test]
     fn count_saturates_instead_of_overflowing() {
         let mut stats = PlayStats::default();
-        stats.tracks.insert("x".to_owned(), PlayStat { count: i32::MAX, last: 0 });
+        stats.tracks.insert(
+            "x".to_owned(),
+            PlayStat {
+                count: i32::MAX,
+                last: 0,
+            },
+        );
         stats.record_at("x", 5);
         assert_eq!(stats.tracks["x"].count, i32::MAX);
     }
@@ -270,8 +290,15 @@ mod tests {
         fs::write(PlayStats::file_path(), "{ not json").unwrap();
         let loaded = PlayStats::load();
         assert_eq!(loaded.tracks["/a/1.flac"].count, 1, "the backup is used");
-        assert!(PlayStats::corrupt_path().exists(), "the damaged file is kept aside");
-        assert_eq!(PlayStats::load().tracks["/a/1.flac"].count, 1, "and the live file was restored");
+        assert!(
+            PlayStats::corrupt_path().exists(),
+            "the damaged file is kept aside"
+        );
+        assert_eq!(
+            PlayStats::load().tracks["/a/1.flac"].count,
+            1,
+            "and the live file was restored"
+        );
         // No backup and nothing parseable: start empty rather than failing.
         fs::remove_file(PlayStats::backup_path()).unwrap();
         fs::write(PlayStats::file_path(), "garbage").unwrap();

@@ -187,7 +187,10 @@ pub fn sanitize_peq_bands(bands: impl IntoIterator<Item = PeqBand>) -> Vec<PeqBa
 pub fn sanitize_peq_profiles(profiles: impl IntoIterator<Item = PeqProfile>) -> Vec<PeqProfile> {
     let mut cleaned: Vec<PeqProfile> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let valid: Vec<PeqProfile> = profiles.into_iter().filter_map(PeqProfile::sanitized).collect();
+    let valid: Vec<PeqProfile> = profiles
+        .into_iter()
+        .filter_map(PeqProfile::sanitized)
+        .collect();
     for profile in valid.into_iter().rev() {
         let key = profile.name.to_ascii_lowercase();
         if seen.insert(key) {
@@ -300,8 +303,7 @@ pub fn biquad_mag_db(c: &BiquadCoeffs, freq_hz: f64, sample_rate: f64) -> f64 {
         - 4.0 * (c.b0 * c.b1 + 4.0 * c.b0 * c.b2 + c.b1 * c.b2) * phi
         + 16.0 * c.b0 * c.b2 * phi * phi)
         .max(1e-24);
-    let den = ((1.0 + c.a1 + c.a2).powi(2)
-        - 4.0 * (c.a1 + 4.0 * c.a2 + c.a1 * c.a2) * phi
+    let den = ((1.0 + c.a1 + c.a2).powi(2) - 4.0 * (c.a1 + 4.0 * c.a2 + c.a1 * c.a2) * phi
         + 16.0 * c.a2 * phi * phi)
         .max(1e-24);
     10.0 * (num / den).log10()
@@ -757,9 +759,27 @@ mod tests {
         assert!(biquad_mag_db(&hp_c, 10_000.0, fs).abs() < 0.05);
 
         // Disabled / Nyquist / zero-gain bands bypass cleanly.
-        assert!(biquad_coeffs(&PeqBand { enabled: false, ..pk }, fs).is_none());
+        assert!(
+            biquad_coeffs(
+                &PeqBand {
+                    enabled: false,
+                    ..pk
+                },
+                fs
+            )
+            .is_none()
+        );
         assert!(biquad_coeffs(&PeqBand { gain_db: 0.0, ..pk }, fs).is_none());
-        assert!(biquad_coeffs(&PeqBand { freq_hz: 20_000.0, ..pk }, 32_000.0).is_none());
+        assert!(
+            biquad_coeffs(
+                &PeqBand {
+                    freq_hz: 20_000.0,
+                    ..pk
+                },
+                32_000.0
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -861,10 +881,26 @@ mod tests {
         assert_eq!(band.q, PEQ_DEFAULT_Q);
 
         let profiles = sanitize_peq_profiles([
-            PeqProfile { name: "   ".into(), preamp_db: 0.0, bands: vec![] },
-            PeqProfile { name: "HD600".into(), preamp_db: -2.0, bands: vec![] },
-            PeqProfile { name: "IE600".into(), preamp_db: -4.0, bands: vec![] },
-            PeqProfile { name: " hd600 ".into(), preamp_db: -5.5, bands: vec![] },
+            PeqProfile {
+                name: "   ".into(),
+                preamp_db: 0.0,
+                bands: vec![],
+            },
+            PeqProfile {
+                name: "HD600".into(),
+                preamp_db: -2.0,
+                bands: vec![],
+            },
+            PeqProfile {
+                name: "IE600".into(),
+                preamp_db: -4.0,
+                bands: vec![],
+            },
+            PeqProfile {
+                name: " hd600 ".into(),
+                preamp_db: -5.5,
+                bands: vec![],
+            },
         ]);
         assert_eq!(profiles.len(), 2);
         assert_eq!(profiles[0].name, "IE600");

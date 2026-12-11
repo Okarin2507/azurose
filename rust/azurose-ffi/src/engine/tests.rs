@@ -23,13 +23,25 @@ impl ScanProgressListener for Events {
 }
 
 fn dir_request(env: &TestEnv) -> ScanRequest {
-    ScanRequest { dirs: vec![env.music.to_string_lossy().into_owned()], ..ScanRequest::default() }
+    ScanRequest {
+        dirs: vec![env.music.to_string_lossy().into_owned()],
+        ..ScanRequest::default()
+    }
 }
 
 fn seed(env: &TestEnv) {
-    write_flac(&env.music.join("Alpha/01.flac"), &Fixture::new("One", "Artist X", "Alpha", 1).with_cover());
-    write_flac(&env.music.join("Alpha/02.flac"), &Fixture::new("Two", "Artist X", "Alpha", 2));
-    write_flac(&env.music.join("Beta/01.flac"), &Fixture::new("Solo", "Artist Y", "Beta", 1));
+    write_flac(
+        &env.music.join("Alpha/01.flac"),
+        &Fixture::new("One", "Artist X", "Alpha", 1).with_cover(),
+    );
+    write_flac(
+        &env.music.join("Alpha/02.flac"),
+        &Fixture::new("Two", "Artist X", "Alpha", 2),
+    );
+    write_flac(
+        &env.music.join("Beta/01.flac"),
+        &Fixture::new("Solo", "Artist Y", "Beta", 1),
+    );
 }
 
 #[test]
@@ -39,26 +51,52 @@ fn scan_then_browse_snapshots() {
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
 
     let events = Arc::new(Events::default());
-    let summary = engine.scan_sources(dir_request(&env), Some(events.clone()), None).unwrap();
-    assert_eq!((summary.added_tracks, summary.new_albums, summary.covers), (3, 2, 1));
+    let summary = engine
+        .scan_sources(dir_request(&env), Some(events.clone()), None)
+        .unwrap();
+    assert_eq!(
+        (summary.added_tracks, summary.new_albums, summary.covers),
+        (3, 2, 1)
+    );
     assert!(!summary.cancelled);
     assert!(!engine.is_scanning());
-    assert!(events.0.lock().unwrap().iter().any(|(p, s, t)| p == "scanning" && s == t && *t == 3));
+    assert!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(p, s, t)| p == "scanning" && s == t && *t == 3)
+    );
 
     assert!(env.app_dir.join("library.json").exists());
 
     let snap = engine.load_library_snapshot("name_asc".into()).unwrap();
     assert_eq!(snap.track_count, 3);
-    assert_eq!(snap.albums.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Alpha", "Beta"]);
+    assert_eq!(
+        snap.albums
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Beta"]
+    );
     assert_eq!(snap.artists.len(), 2);
     assert_eq!(snap.sort, "name_asc");
     let alpha_thumb = snap.albums[0].thumb_path.as_deref().expect("Alpha thumb");
     assert!(std::path::Path::new(alpha_thumb).exists());
-    assert!(CoverPaths::is_content_cover_file(std::path::Path::new(alpha_thumb)));
+    assert!(CoverPaths::is_content_cover_file(std::path::Path::new(
+        alpha_thumb
+    )));
     assert!(snap.albums[1].thumb_path.is_none());
-    assert_eq!(snap.albums[0].quality_label.as_deref(), Some("FLAC · 16-bit · 44.1 kHz"));
+    assert_eq!(
+        snap.albums[0].quality_label.as_deref(),
+        Some("FLAC · 16-bit · 44.1 kHz")
+    );
     // Unknown sort keys fall back to the default instead of failing.
-    assert_eq!(engine.load_library_snapshot("bogus".into()).unwrap().sort, "added_desc");
+    assert_eq!(
+        engine.load_library_snapshot("bogus".into()).unwrap().sort,
+        "added_desc"
+    );
 
     let detail = engine.get_album_detail("Alpha".into()).unwrap().unwrap();
     assert_eq!(detail.tracks.len(), 2);
@@ -66,22 +104,50 @@ fn scan_then_browse_snapshots() {
     assert!(detail.tracks[0].play_uri.starts_with("file://"));
     assert!(engine.get_album_detail("Nope".into()).unwrap().is_none());
 
-    let artist = engine.get_artist_detail("artist x".into()).unwrap().unwrap();
+    let artist = engine
+        .get_artist_detail("artist x".into())
+        .unwrap()
+        .unwrap();
     assert_eq!(artist.artist.track_count, 2);
     assert_eq!(artist.albums[0].name, "Alpha");
 
     let hits = engine.search_library("SOLO".into()).unwrap();
     assert_eq!(hits.tracks.len(), 1);
-    assert!(engine.search_library("   ".into()).unwrap().albums.is_empty());
+    assert!(
+        engine
+            .search_library("   ".into())
+            .unwrap()
+            .albums
+            .is_empty()
+    );
     let by_artist = engine.search_library("artist y".into()).unwrap();
     assert_eq!(by_artist.artists.len(), 1);
 
-    let ids = vec![detail.tracks[1].id.clone(), "missing".into(), detail.tracks[0].id.clone()];
+    let ids = vec![
+        detail.tracks[1].id.clone(),
+        "missing".into(),
+        detail.tracks[0].id.clone(),
+    ];
     let got = engine.get_tracks(ids).unwrap();
-    assert_eq!(got.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Two", "One"]);
+    assert_eq!(
+        got.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+        ["Two", "One"]
+    );
 
-    assert_eq!(engine.delete_albums(vec!["Beta".into(), "Nope".into()]).unwrap(), 1);
-    assert_eq!(engine.load_library_snapshot("name_asc".into()).unwrap().albums.len(), 1);
+    assert_eq!(
+        engine
+            .delete_albums(vec!["Beta".into(), "Nope".into()])
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        engine
+            .load_library_snapshot("name_asc".into())
+            .unwrap()
+            .albums
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -94,7 +160,10 @@ fn saf_scan_through_foreign_style_fd_opener() {
         }
     }
     let env = TestEnv::new("engine-saf");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf", 1).with_cover());
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf", 1).with_cover(),
+    );
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     let req = ScanRequest {
         saf_files: vec![SafDocument {
@@ -106,9 +175,15 @@ fn saf_scan_through_foreign_style_fd_opener() {
         saf_roots: vec!["primary:Music".into()],
         ..ScanRequest::default()
     };
-    let s = engine.scan_sources(req, None, Some(Arc::new(Opener(env.music.clone())))).unwrap();
+    let s = engine
+        .scan_sources(req, None, Some(Arc::new(Opener(env.music.clone()))))
+        .unwrap();
     assert_eq!((s.added_tracks, s.covers), (1, 1));
-    let t = &engine.get_album_detail("Saf".into()).unwrap().unwrap().tracks[0];
+    let t = &engine
+        .get_album_detail("Saf".into())
+        .unwrap()
+        .unwrap()
+        .tracks[0];
     assert_eq!(t.id, "/saf/primary:Music/Saf/01.flac");
     assert_eq!(t.play_uri, "test://s1.flac");
 }
@@ -122,7 +197,10 @@ fn a_negative_or_missing_fd_from_the_opener_skips_the_file() {
         }
     }
     let env = TestEnv::new("engine-bad-fd");
-    write_flac(&env.music.join("s1.flac"), &Fixture::new("S One", "Z", "Saf", 1));
+    write_flac(
+        &env.music.join("s1.flac"),
+        &Fixture::new("S One", "Z", "Saf", 1),
+    );
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     let req = || ScanRequest {
         saf_files: vec![SafDocument {
@@ -136,8 +214,13 @@ fn a_negative_or_missing_fd_from_the_opener_skips_the_file() {
     };
     // Negative fds and the process's own stdin/stdout/stderr are never a document.
     for fd in [Some(-1), Some(0), Some(1), Some(2), None] {
-        let s = engine.scan_sources(req(), None, Some(Arc::new(Broken(fd)))).unwrap();
-        assert_eq!(s.added_tracks, 0, "fd {fd:?} must be treated as 'could not open'");
+        let s = engine
+            .scan_sources(req(), None, Some(Arc::new(Broken(fd))))
+            .unwrap();
+        assert_eq!(
+            s.added_tracks, 0,
+            "fd {fd:?} must be treated as 'could not open'"
+        );
     }
 }
 
@@ -197,13 +280,24 @@ fn settings_round_trip_keeps_unknown_keys_and_android_fields() {
     assert!(!again.use_media_store);
     assert_eq!(again.crossfade_seconds, 12, "clamped to the 0..=12 range");
     assert_eq!(
-        (again.lyrics_lrclib, again.lyrics_netease, again.lyrics_kugou, again.lyrics_ovh),
+        (
+            again.lyrics_lrclib,
+            again.lyrics_netease,
+            again.lyrics_kugou,
+            again.lyrics_ovh
+        ),
         (false, true, false, true)
     );
     assert!((again.volume - 0.8).abs() < 1e-9);
     let raw = std::fs::read_to_string(env.app_dir.join("native-settings.json")).unwrap();
-    assert!(raw.contains("FutureKey"), "unknown keys survive a save: {raw}");
-    assert!(raw.contains("alsa/hw:0"), "desktop-only keys survive a save: {raw}");
+    assert!(
+        raw.contains("FutureKey"),
+        "unknown keys survive a save: {raw}"
+    );
+    assert!(
+        raw.contains("alsa/hw:0"),
+        "desktop-only keys survive a save: {raw}"
+    );
 }
 
 #[test]
@@ -235,11 +329,25 @@ fn field_and_ui_setters_touch_only_their_fields() {
     engine.set_library_view("whatever".into());
     let s = engine.load_settings();
     assert!(s.peq_enabled && !s.peq_auto_preamp && s.usb_bit_perfect);
-    assert_eq!((s.peq_active_profile.as_str(), s.peq_bands.len(), s.replay_gain.as_str()), ("HD600", 1, "album"));
+    assert_eq!(
+        (
+            s.peq_active_profile.as_str(),
+            s.peq_bands.len(),
+            s.replay_gain.as_str()
+        ),
+        ("HD600", 1, "album")
+    );
     assert_eq!(s.peq_preamp_db, -4.5);
-    assert_eq!((s.library_sort.as_str(), s.library_view.as_str()), ("year_desc", "albums"));
+    assert_eq!(
+        (s.library_sort.as_str(), s.library_view.as_str()),
+        ("year_desc", "albums")
+    );
     assert!(!s.accent_from_cover && !s.use_media_store);
-    assert_eq!(s.saf_trees, vec!["content://tree/1"], "other fields survive");
+    assert_eq!(
+        s.saf_trees,
+        vec!["content://tree/1"],
+        "other fields survive"
+    );
     engine.set_replay_gain("loudest".into());
     assert_eq!(engine.load_settings().replay_gain, "no");
 
@@ -282,14 +390,24 @@ fn lyrics_provider_toggles_default_on_and_persist() {
     engine.set_lyrics_providers(false, true, false, true);
     let s = engine.load_settings();
     assert_eq!(
-        (s.lyrics_lrclib, s.lyrics_netease, s.lyrics_kugou, s.lyrics_ovh),
+        (
+            s.lyrics_lrclib,
+            s.lyrics_netease,
+            s.lyrics_kugou,
+            s.lyrics_ovh
+        ),
         (false, true, false, true)
     );
     // A fresh engine reading the same app dir sees the persisted toggles.
     let again = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     let s = again.load_settings();
     assert_eq!(
-        (s.lyrics_lrclib, s.lyrics_netease, s.lyrics_kugou, s.lyrics_ovh),
+        (
+            s.lyrics_lrclib,
+            s.lyrics_netease,
+            s.lyrics_kugou,
+            s.lyrics_ovh
+        ),
         (false, true, false, true)
     );
 }
@@ -300,28 +418,59 @@ fn delete_albums_prunes_collections_and_stats() {
     seed(&env);
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     engine.scan_sources(dir_request(&env), None, None).unwrap();
-    let alpha = engine.get_album_detail("Alpha".into()).unwrap().unwrap().tracks;
-    let beta = engine.get_album_detail("Beta".into()).unwrap().unwrap().tracks;
+    let alpha = engine
+        .get_album_detail("Alpha".into())
+        .unwrap()
+        .unwrap()
+        .tracks;
+    let beta = engine
+        .get_album_detail("Beta".into())
+        .unwrap()
+        .unwrap()
+        .tracks;
     let (keep, removed) = (alpha[0].id.clone(), beta[0].id.clone());
 
-    engine.set_tracks_liked(vec![keep.clone(), removed.clone()], true).unwrap();
-    let playlist = engine.create_playlist_with_tracks("Mix".into(), vec![keep.clone(), removed.clone()]).unwrap();
+    engine
+        .set_tracks_liked(vec![keep.clone(), removed.clone()], true)
+        .unwrap();
+    let playlist = engine
+        .create_playlist_with_tracks("Mix".into(), vec![keep.clone(), removed.clone()])
+        .unwrap();
     PlayStats::update(|stats| stats.record_at(&removed, 100));
 
     // Warm both caches so the delete has to invalidate them.
-    assert_eq!(engine.load_library_snapshot("plays_desc".into()).unwrap().albums.len(), 2);
+    assert_eq!(
+        engine
+            .load_library_snapshot("plays_desc".into())
+            .unwrap()
+            .albums
+            .len(),
+        2
+    );
     engine.load_collections();
 
     assert_eq!(engine.delete_albums(vec!["Beta".into()]).unwrap(), 1);
     let collections = engine.load_collections();
     assert_eq!(collections.liked, vec![keep.clone()]);
     assert_eq!(
-        collections.playlists.iter().find(|p| p.id == playlist.id).unwrap().track_ids,
+        collections
+            .playlists
+            .iter()
+            .find(|p| p.id == playlist.id)
+            .unwrap()
+            .track_ids,
         vec![keep]
     );
     let stats = engine.load_stats();
     assert!(!stats.tracks.contains_key(&removed) && stats.tracks.is_empty());
-    assert_eq!(engine.load_library_snapshot("plays_desc".into()).unwrap().albums.len(), 1);
+    assert_eq!(
+        engine
+            .load_library_snapshot("plays_desc".into())
+            .unwrap()
+            .albums
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -329,12 +478,18 @@ fn usb_dsd_warmup_and_keep_alive_settings_default_normalize_and_clamp() {
     let env = TestEnv::new("engine-usb-extras");
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     let s = engine.load_settings();
-    assert_eq!((s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive), ("auto", 300, true));
+    assert_eq!(
+        (s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive),
+        ("auto", 300, true)
+    );
     engine.set_usb_dsd_mode("DoP".into());
     engine.set_usb_warmup_ms(99_999);
     engine.set_usb_keep_alive(false);
     let s = engine.load_settings();
-    assert_eq!((s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive), ("dop", 2000, false));
+    assert_eq!(
+        (s.usb_dsd_mode.as_str(), s.usb_warmup_ms, s.usb_keep_alive),
+        ("dop", 2000, false)
+    );
     engine.set_usb_dsd_mode("bogus".into());
     engine.set_usb_warmup_ms(-5);
     let s = engine.load_settings();
@@ -371,13 +526,23 @@ fn cancelled_scan_is_reported_and_non_finite_volume_is_sanitised() {
     }
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     let s = engine
-        .scan_sources(dir_request(&env), Some(Arc::new(CancelOnFirst(engine.clone()))), None)
+        .scan_sources(
+            dir_request(&env),
+            Some(Arc::new(CancelOnFirst(engine.clone()))),
+            None,
+        )
         .unwrap();
     assert!(s.cancelled);
     assert_eq!(s.added_tracks, 0);
     assert!(!env.app_dir.join("library.json").exists());
     // A later scan starts with a fresh cancel flag.
-    assert_eq!(engine.scan_sources(dir_request(&env), None, None).unwrap().added_tracks, 3);
+    assert_eq!(
+        engine
+            .scan_sources(dir_request(&env), None, None)
+            .unwrap()
+            .added_tracks,
+        3
+    );
 
     let mut st = engine.load_settings();
     st.volume = f64::NAN;
@@ -436,32 +601,75 @@ fn peq_params_and_enum_settings_are_sanitised_on_save() {
     engine.save_settings(snapshot);
     let s = engine.load_settings();
     assert_eq!(s.peq_preamp_db, 0.0);
-    assert_eq!((s.replay_gain.as_str(), s.library_view.as_str()), ("no", "albums"));
+    assert_eq!(
+        (s.replay_gain.as_str(), s.library_view.as_str()),
+        ("no", "albums")
+    );
     let mut snapshot = engine.load_settings();
     snapshot.replay_gain = "album".into();
     snapshot.library_view = "artists".into();
     engine.save_settings(snapshot);
     let s = engine.load_settings();
-    assert_eq!((s.replay_gain.as_str(), s.library_view.as_str()), ("album", "artists"));
+    assert_eq!(
+        (s.replay_gain.as_str(), s.library_view.as_str()),
+        ("album", "artists")
+    );
 }
 
 #[test]
 fn search_and_lookup_handle_non_ascii_libraries() {
     let env = TestEnv::new("engine-unicode");
-    write_flac(&env.music.join("jp/01.flac"), &Fixture::new("残夢", "Ado あど", "狂言", 1));
-    write_flac(&env.music.join("fr/01.flac"), &Fixture::new("Élan Vital", "Café Tacvba", "Éléphant", 1));
-    write_flac(&env.music.join("en/01.flac"), &Fixture::new("Plain Song", "Plain Artist", "Plain", 1));
+    write_flac(
+        &env.music.join("jp/01.flac"),
+        &Fixture::new("残夢", "Ado あど", "狂言", 1),
+    );
+    write_flac(
+        &env.music.join("fr/01.flac"),
+        &Fixture::new("Élan Vital", "Café Tacvba", "Éléphant", 1),
+    );
+    write_flac(
+        &env.music.join("en/01.flac"),
+        &Fixture::new("Plain Song", "Plain Artist", "Plain", 1),
+    );
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     engine.scan_sources(dir_request(&env), None, None).unwrap();
     assert_eq!(engine.search_library("残".into()).unwrap().tracks.len(), 1);
-    assert_eq!(engine.search_library("ÉLAN".into()).unwrap().tracks.len(), 1);
-    assert_eq!(engine.search_library("café".into()).unwrap().tracks.len(), 1);
-    assert_eq!(engine.search_library("plain SONG".into()).unwrap().tracks.len(), 1);
-    assert_eq!(engine.search_library("あど".into()).unwrap().artists.len(), 1);
+    assert_eq!(
+        engine.search_library("ÉLAN".into()).unwrap().tracks.len(),
+        1
+    );
+    assert_eq!(
+        engine.search_library("café".into()).unwrap().tracks.len(),
+        1
+    );
+    assert_eq!(
+        engine
+            .search_library("plain SONG".into())
+            .unwrap()
+            .tracks
+            .len(),
+        1
+    );
+    assert_eq!(
+        engine.search_library("あど".into()).unwrap().artists.len(),
+        1
+    );
     // Smart playlist and codec filters with non-ASCII text must not panic either.
-    let ids: Vec<String> = engine.search_library("a".into()).unwrap().tracks.into_iter().map(|t| t.id).collect();
+    let ids: Vec<String> = engine
+        .search_library("a".into())
+        .unwrap()
+        .tracks
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
     assert!(!ids.is_empty());
-    assert_eq!(engine.get_tracks(ids.iter().rev().cloned().collect()).unwrap().len(), ids.len());
+    assert_eq!(
+        engine
+            .get_tracks(ids.iter().rev().cloned().collect())
+            .unwrap()
+            .len(),
+        ids.len()
+    );
 }
 
 #[test]
@@ -469,7 +677,10 @@ fn get_tracks_on_a_big_single_album_library_is_fast_and_ordered() {
     // One album with many tracks used to blow up the track index (every track cloned its album).
     let env = TestEnv::new("engine-big-album");
     for i in 1..=60 {
-        write_flac(&env.music.join(format!("big/{i:02}.flac")), &Fixture::new(&format!("t{i}"), "VA", "Big", i));
+        write_flac(
+            &env.music.join(format!("big/{i:02}.flac")),
+            &Fixture::new(&format!("t{i}"), "VA", "Big", i),
+        );
     }
     let engine = AzuroseEngine::new(env.app_dir.to_string_lossy().into_owned());
     engine.scan_sources(dir_request(&env), None, None).unwrap();
@@ -499,7 +710,10 @@ fn library_snapshot_sorts_by_plays_with_one_stats_pass() {
     assert_eq!(snap.albums[0].name, "Beta");
     assert_eq!(snap.artists[0].name, "Artist Y");
     let snap = engine.load_library_snapshot("played_desc".into()).unwrap();
-    assert_eq!((snap.albums[0].name.as_str(), snap.artists[0].name.as_str()), ("Beta", "Artist Y"));
+    assert_eq!(
+        (snap.albums[0].name.as_str(), snap.artists[0].name.as_str()),
+        ("Beta", "Artist Y")
+    );
 }
 
 #[test]
@@ -516,7 +730,12 @@ fn search_library_returns_matching_playlists_and_smart_playlists() {
     assert_eq!(mix.playlists[0].name, "Night Drive Mix");
 
     let smart = engine.search_library("favorite".into()).unwrap();
-    assert!(smart.smart_playlists.iter().any(|s| s.name == "Forgotten Favorites"));
+    assert!(
+        smart
+            .smart_playlists
+            .iter()
+            .any(|s| s.name == "Forgotten Favorites")
+    );
 }
 
 #[test]
@@ -573,7 +792,9 @@ fn concurrent_cache_misses_share_one_library_load() {
     engine.scan_sources(dir_request(&env), None, None).unwrap();
     engine.invalidate_cache();
     let loaded: Vec<_> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..8).map(|_| scope.spawn(|| engine.library().unwrap())).collect();
+        let handles: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| engine.library().unwrap()))
+            .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
     // Every caller got the same cached allocation: the file was parsed once.
@@ -591,8 +812,16 @@ fn delete_albums_prunes_only_deleted_tracks_and_preserves_unmatched_backup_ids()
     assert!(snap.albums.len() >= 2);
     let victim = &snap.albums[0];
     let survivor = &snap.albums[1];
-    let victim_tracks = engine.get_album_detail(victim.key.clone()).unwrap().unwrap().tracks;
-    let survivor_tracks = engine.get_album_detail(survivor.key.clone()).unwrap().unwrap().tracks;
+    let victim_tracks = engine
+        .get_album_detail(victim.key.clone())
+        .unwrap()
+        .unwrap()
+        .tracks;
+    let survivor_tracks = engine
+        .get_album_detail(survivor.key.clone())
+        .unwrap()
+        .unwrap()
+        .tracks;
     let victim_id = victim_tracks[0].id.clone();
     let survivor_id = survivor_tracks[0].id.clone();
     let foreign_backup_id = "/desktop/music/Unscanned/01.flac".to_owned();
@@ -603,11 +832,19 @@ fn delete_albums_prunes_only_deleted_tracks_and_preserves_unmatched_backup_ids()
     // 3. an unmatched desktop-backup ID awaiting a later scan (must NOT be wiped).
     let pl = engine.create_playlist("Mix".into());
     CollectionsStore::save(&CollectionsData {
-        liked: vec![victim_id.clone(), survivor_id.clone(), foreign_backup_id.clone()],
+        liked: vec![
+            victim_id.clone(),
+            survivor_id.clone(),
+            foreign_backup_id.clone(),
+        ],
         playlists: vec![azurose_core::PlaylistData {
             id: pl.id,
             name: pl.name,
-            track_ids: vec![victim_id.clone(), survivor_id.clone(), foreign_backup_id.clone()],
+            track_ids: vec![
+                victim_id.clone(),
+                survivor_id.clone(),
+                foreign_backup_id.clone(),
+            ],
             ..Default::default()
         }],
         ..Default::default()

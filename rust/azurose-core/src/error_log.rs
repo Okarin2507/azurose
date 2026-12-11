@@ -86,7 +86,10 @@ mod tests {
         old.push(".old");
         assert!(PathBuf::from(old).exists(), "the big file moved aside");
         let text = fs::read_to_string(file_path()).unwrap();
-        assert!(text.contains("after rotation") && text.len() < 200, "{text}");
+        assert!(
+            text.contains("after rotation") && text.len() < 200,
+            "{text}"
+        );
     }
 
     #[test]
@@ -98,7 +101,10 @@ mod tests {
         })
         .join();
         write("ctx", "still works");
-        assert!(fs::read_to_string(file_path()).unwrap().contains("still works"));
+        assert!(
+            fs::read_to_string(file_path())
+                .unwrap()
+                .contains("still works")
+        );
     }
-
 }

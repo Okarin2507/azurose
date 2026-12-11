@@ -317,12 +317,26 @@ enum CompiledRule {
     Artist(TextOp, String),
     Album(TextOp, String),
     /// `true` = "is not"; the value is the normalized short codec name.
-    Codec { negate: bool, short: String },
-    Number { field: NumField, op: NumOp, n: f64, tolerance: f64 },
+    Codec {
+        negate: bool,
+        short: String,
+    },
+    Number {
+        field: NumField,
+        op: NumOp,
+        n: f64,
+        tolerance: f64,
+    },
     PlayedNever,
     /// `inside` = "within" (else "not within"), over the last `days` days.
-    Played { inside: bool, days: f64 },
-    Added { inside: bool, days: f64 },
+    Played {
+        inside: bool,
+        days: f64,
+    },
+    Added {
+        inside: bool,
+        days: f64,
+    },
     Liked(bool),
     /// Unknown field/op or unparseable value: matches nothing.
     Never,
@@ -345,7 +359,12 @@ impl CompiledRule {
                 _ => return Self::Never,
             };
             match parse_decimal(v) {
-                Some(n) => Self::Number { field, op, n, tolerance },
+                Some(n) => Self::Number {
+                    field,
+                    op,
+                    n,
+                    tolerance,
+                },
                 None => Self::Never,
             }
         };
@@ -374,7 +393,14 @@ impl CompiledRule {
         }
     }
 
-    fn matches<'a, FStats, FLiked>(&self, t: &Track, a: &Album, stats: &FStats, liked: &FLiked, now_ms: i64) -> bool
+    fn matches<'a, FStats, FLiked>(
+        &self,
+        t: &Track,
+        a: &Album,
+        stats: &FStats,
+        liked: &FLiked,
+        now_ms: i64,
+    ) -> bool
     where
         FStats: Fn(&str) -> Option<&'a PlayStat>,
         FLiked: Fn(&str) -> bool,
@@ -393,7 +419,12 @@ impl CompiledRule {
                 let same = Codecs::short(&t.codec, &t.file_path).eq_ignore_ascii_case(short);
                 same != *negate
             }
-            Self::Number { field, op, n, tolerance } => {
+            Self::Number {
+                field,
+                op,
+                n,
+                tolerance,
+            } => {
                 let value = match field {
                     NumField::Bits => t.bits_per_sample as f64,
                     NumField::RateKhz => t.sample_rate as f64 / 1000.0,
@@ -507,6 +538,7 @@ mod tests {
             channels: 2,
             cover_thumb_path: None,
             cover_full_path: None,
+            ytm: None,
         };
         let album = Album {
             name: "Kyogen".to_owned(),
@@ -559,7 +591,11 @@ mod tests {
     }
 
     fn rule(field: &str, op: &str, value: &str) -> SmartRule {
-        SmartRule { field: field.to_owned(), op: op.to_owned(), value: value.to_owned() }
+        SmartRule {
+            field: field.to_owned(),
+            op: op.to_owned(),
+            value: value.to_owned(),
+        }
     }
 
     fn lib_of(n: usize) -> (Vec<Album>, Vec<Track>) {
@@ -575,7 +611,12 @@ mod tests {
         (albums, tracks)
     }
 
-    fn run(pl: &SmartPlaylistData, albums: &[Album], stats: &std::collections::HashMap<String, PlayStat>, now: i64) -> Vec<String> {
+    fn run(
+        pl: &SmartPlaylistData,
+        albums: &[Album],
+        stats: &std::collections::HashMap<String, PlayStat>,
+        now: i64,
+    ) -> Vec<String> {
         SmartPlaylists::evaluate_albums(pl, albums, |id| stats.get(id), &HashSet::new(), now)
             .into_iter()
             .map(|t| t.id)
@@ -586,9 +627,27 @@ mod tests {
     fn every_sort_mode_orders_and_limits() {
         let (albums, _) = lib_of(6);
         let mut stats = std::collections::HashMap::new();
-        stats.insert("3".to_owned(), PlayStat { count: 9, last: 500 });
-        stats.insert("1".to_owned(), PlayStat { count: 9, last: 900 });
-        stats.insert("4".to_owned(), PlayStat { count: 2, last: 1_000 });
+        stats.insert(
+            "3".to_owned(),
+            PlayStat {
+                count: 9,
+                last: 500,
+            },
+        );
+        stats.insert(
+            "1".to_owned(),
+            PlayStat {
+                count: 9,
+                last: 900,
+            },
+        );
+        stats.insert(
+            "4".to_owned(),
+            PlayStat {
+                count: 2,
+                last: 1_000,
+            },
+        );
         let now = 1_700_100_000_000;
         let mk = |sort: &str, limit: usize| SmartPlaylistData {
             id: 7,
@@ -597,14 +656,31 @@ mod tests {
             ..SmartPlaylistData::default()
         };
         // Most played: count desc, ties by most recent; unplayed keep library order after them.
-        assert_eq!(run(&mk("plays_desc", 0), &albums, &stats, now), ["1", "3", "4", "0", "2", "5"]);
-        assert_eq!(run(&mk("played_desc", 0), &albums, &stats, now), ["4", "1", "3", "0", "2", "5"]);
-        assert_eq!(run(&mk("added_desc", 3), &albums, &stats, now), ["5", "4", "3"]);
+        assert_eq!(
+            run(&mk("plays_desc", 0), &albums, &stats, now),
+            ["1", "3", "4", "0", "2", "5"]
+        );
+        assert_eq!(
+            run(&mk("played_desc", 0), &albums, &stats, now),
+            ["4", "1", "3", "0", "2", "5"]
+        );
+        assert_eq!(
+            run(&mk("added_desc", 3), &albums, &stats, now),
+            ["5", "4", "3"]
+        );
         // Titles are T00..T06 in a scrambled order; sorted case-insensitively and stable for ties.
         let by_title = run(&mk("title", 0), &albums, &stats, now);
         let titles: Vec<String> = by_title
             .iter()
-            .map(|id| albums.iter().find(|a| a.tracks[0].id == *id).unwrap().tracks[0].title.to_lowercase())
+            .map(|id| {
+                albums
+                    .iter()
+                    .find(|a| a.tracks[0].id == *id)
+                    .unwrap()
+                    .tracks[0]
+                    .title
+                    .to_lowercase()
+            })
             .collect();
         let mut sorted = titles.clone();
         sorted.sort();
@@ -617,7 +693,10 @@ mod tests {
         all.sort();
         assert_eq!(all, ["0", "1", "2", "3", "4", "5"]);
         // Album order (and unknown sort keys) leave the library order alone.
-        assert_eq!(run(&mk("album", 0), &albums, &stats, now), ["0", "1", "2", "3", "4", "5"]);
+        assert_eq!(
+            run(&mk("album", 0), &albums, &stats, now),
+            ["0", "1", "2", "3", "4", "5"]
+        );
         assert_eq!(run(&mk("bogus", 2), &albums, &stats, now), ["0", "1"]);
     }
 
@@ -626,9 +705,18 @@ mod tests {
         let (albums, _) = lib_of(500);
         let mut stats = std::collections::HashMap::new();
         for i in (0..500).step_by(2) {
-            stats.insert(format!("{i}"), PlayStat { count: i % 17, last: i64::from(i) });
+            stats.insert(
+                format!("{i}"),
+                PlayStat {
+                    count: i % 17,
+                    last: i64::from(i),
+                },
+            );
         }
-        let pl = SmartPlaylistData { sort: "plays_desc".to_owned(), ..SmartPlaylistData::default() };
+        let pl = SmartPlaylistData {
+            sort: "plays_desc".to_owned(),
+            ..SmartPlaylistData::default()
+        };
         let out = run(&pl, &albums, &stats, 1_700_100_000_000);
         assert_eq!(out.len(), 500);
         let first = &stats[&out[0]];
@@ -640,16 +728,26 @@ mod tests {
         let (t, mut a) = sample_track("9", 24, 96000, "FLAC");
         a.added_at = 1_700_000_000_000;
         let now = a.added_at + 10 * 86_400_000;
-        let stat = PlayStat { count: 5, last: now - 40 * 86_400_000 };
+        let stat = PlayStat {
+            count: 5,
+            last: now - 40 * 86_400_000,
+        };
         let eval = |rules: Vec<SmartRule>, match_all: bool| {
-            let pl = SmartPlaylistData { match_all, rules, ..SmartPlaylistData::default() };
+            let pl = SmartPlaylistData {
+                match_all,
+                rules,
+                ..SmartPlaylistData::default()
+            };
             !SmartPlaylists::evaluate(&pl, [(&t, &a)], |_| Some(&stat), |_| true, now).is_empty()
         };
         assert!(eval(vec![rule("title", "contains", "TRACK")], true));
         assert!(eval(vec![rule("artist", "is", "ado")], true));
         assert!(!eval(vec![rule("album", "not_contains", "kyo")], true));
         assert!(eval(vec![rule("codec", "is_not", "mp3")], true));
-        assert!(eval(vec![rule("plays", "gte", "5"), rule("plays", "lte", "5")], true));
+        assert!(eval(
+            vec![rule("plays", "gte", "5"), rule("plays", "lte", "5")],
+            true
+        ));
         assert!(eval(vec![rule("year", "eq", "2022")], true));
         assert!(eval(vec![rule("duration", "gte", "3")], true));
         assert!(eval(vec![rule("added", "within", "30")], true));
@@ -658,15 +756,27 @@ mod tests {
         assert!(!eval(vec![rule("played", "never", "")], true));
         assert!(eval(vec![rule("liked", "yes", "")], true));
         // Any-match mode: one failing rule is enough to keep the track when another passes.
-        assert!(eval(vec![rule("title", "is", "nope"), rule("year", "eq", "2022")], false));
-        assert!(!eval(vec![rule("title", "is", "nope"), rule("year", "eq", "2022")], true));
+        assert!(eval(
+            vec![rule("title", "is", "nope"), rule("year", "eq", "2022")],
+            false
+        ));
+        assert!(!eval(
+            vec![rule("title", "is", "nope"), rule("year", "eq", "2022")],
+            true
+        ));
     }
 
     #[test]
     fn within_survives_non_finite_days_and_extreme_timestamps() {
         // Non-finite day counts compile to a rule that matches nothing, "within" or not.
-        assert!(matches!(CompiledRule::compile(&rule("added", "within", "NaN")), CompiledRule::Never));
-        assert!(matches!(CompiledRule::compile(&rule("played", "not_within", "inf")), CompiledRule::Never));
+        assert!(matches!(
+            CompiledRule::compile(&rule("added", "within", "NaN")),
+            CompiledRule::Never
+        ));
+        assert!(matches!(
+            CompiledRule::compile(&rule("played", "not_within", "inf")),
+            CompiledRule::Never
+        ));
         assert!(matches!(
             CompiledRule::compile(&rule("added", "within", "1,5")),
             CompiledRule::Added { inside: true, days } if days == 1.5
@@ -679,7 +789,10 @@ mod tests {
 
     #[test]
     fn short_codec_never_panics_on_non_ascii_descriptions() {
-        assert_eq!(Codecs::short("あいうえおかきくけこ", ""), "あいうえおかきく");
+        assert_eq!(
+            Codecs::short("あいうえおかきくけこ", ""),
+            "あいうえおかきく"
+        );
         assert_eq!(Codecs::short("音楽", ""), "音楽");
         assert_eq!(Codecs::short("Ünïcödé Cödëc Nämé", ""), "ÜNïCöDé");
         assert_eq!(Codecs::short("あいう", "/x/y.xyz"), "XYZ");

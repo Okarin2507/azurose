@@ -3,4 +3,9 @@
     <style name="Theme.Azurose" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/theme_window_background</item>
     </style>
+    <style name="Theme.Azurose.Dialog" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
 </resources>

@@ -195,7 +195,8 @@ pub fn reconnect_kernel_driver(fd: RawFd, interface: u8) {
 /// `EINTR` is retried internally against the original deadline (recomputing the remaining time),
 /// so a signal never shortens the wait and never leaks out as a spurious `Ok(0)`.
 pub fn poll_urb_ready(fd: RawFd, timeout_ms: i32) -> io::Result<i16> {
-    let deadline = (timeout_ms >= 0).then(|| Instant::now() + Duration::from_millis(timeout_ms as u64));
+    let deadline =
+        (timeout_ms >= 0).then(|| Instant::now() + Duration::from_millis(timeout_ms as u64));
     loop {
         let remaining = match deadline {
             Some(deadline) => {
@@ -284,14 +285,22 @@ impl IsoUrb {
 
     pub fn packets_mut(&mut self) -> &mut [UsbdevfsIsoPacketDesc] {
         unsafe {
-            let base = self.ptr.as_ptr().add(size_of::<UsbdevfsUrb>()).cast::<UsbdevfsIsoPacketDesc>();
+            let base = self
+                .ptr
+                .as_ptr()
+                .add(size_of::<UsbdevfsUrb>())
+                .cast::<UsbdevfsIsoPacketDesc>();
             std::slice::from_raw_parts_mut(base, self.num_packets)
         }
     }
 
     pub fn packets(&self) -> &[UsbdevfsIsoPacketDesc] {
         unsafe {
-            let base = self.ptr.as_ptr().add(size_of::<UsbdevfsUrb>()).cast::<UsbdevfsIsoPacketDesc>();
+            let base = self
+                .ptr
+                .as_ptr()
+                .add(size_of::<UsbdevfsUrb>())
+                .cast::<UsbdevfsIsoPacketDesc>();
             std::slice::from_raw_parts(base, self.num_packets)
         }
     }

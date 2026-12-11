@@ -23,8 +23,8 @@ pub mod time;
 
 use serde::{Deserialize, Serialize};
 
-pub use recap::{RecapPeriod, RecapSummary};
 pub use history::ListenHistory;
+pub use recap::{RecapPeriod, RecapSummary};
 pub use store::{ListenStore, MergeReport};
 
 /// Where a listen came from.
@@ -81,6 +81,9 @@ pub struct Listen {
     /// The local `Track.id` (absolute path) when the listen maps to a library track.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Optional 11-char YouTube video id when played directly from YouTube Music.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vid: Option<String>,
     pub src: ListenSource,
 }
 

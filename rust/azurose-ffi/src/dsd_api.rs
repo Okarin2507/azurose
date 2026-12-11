@@ -30,10 +30,20 @@ impl DsdPcmDecoder {
     /// `dsd_rate / 2^k` with k in 3..=9 and at least 32 kHz (see [`dsd_pcm_rate`]). `gain_db`
     /// applies to the output. DSD's 0 dB reference is 50 % modulation, so pass +6.0.
     #[uniffi::constructor]
-    pub fn new(dsd_rate: u32, channels: u16, out_rate: u32, gain_db: f32) -> Result<Self, DsdDecodeError> {
+    pub fn new(
+        dsd_rate: u32,
+        channels: u16,
+        out_rate: u32,
+        gain_db: f32,
+    ) -> Result<Self, DsdDecodeError> {
         let decoder = DsdToPcm::new(dsd_rate, channels, out_rate, gain_db)
             .map_err(|e| DsdDecodeError::Invalid(e.to_string()))?;
-        Ok(Self { state: Mutex::new(DecoderState { decoder, pcm: Vec::new() }) })
+        Ok(Self {
+            state: Mutex::new(DecoderState {
+                decoder,
+                pcm: Vec::new(),
+            }),
+        })
     }
 
     /// Takes interleaved DSD_U8 (one byte per channel per 8 DSD samples, MSB first) and returns
@@ -100,8 +110,10 @@ impl DsdPcmDecoder {
 /// rate fits.
 #[uniffi::export]
 pub fn dsd_pcm_rate(dsd_rate: u32, max_rate: u32, accepted_rates: Vec<u32>) -> u32 {
-    pick_pcm_rate(dsd_rate, max_rate, |r| accepted_rates.is_empty() || accepted_rates.contains(&r))
-        .unwrap_or(0)
+    pick_pcm_rate(dsd_rate, max_rate, |r| {
+        accepted_rates.is_empty() || accepted_rates.contains(&r)
+    })
+    .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -127,12 +139,21 @@ mod tests {
         assert_eq!(last, i32::MAX);
         dec.reset();
         let out = dec.process(vec![0x69; 400]);
-        assert!(out.chunks(4).all(|b| i32::from_le_bytes(b.try_into().unwrap()).abs() < 1 << 16));
+        assert!(
+            out.chunks(4)
+                .all(|b| i32::from_le_bytes(b.try_into().unwrap()).abs() < 1 << 16)
+        );
     }
 
     #[test]
     fn invalid_arguments_are_errors() {
-        assert!(matches!(DsdPcmDecoder::new(DSD64, 2, 96_000, 6.0), Err(DsdDecodeError::Invalid(_))));
-        assert!(matches!(DsdPcmDecoder::new(DSD64, 0, 88_200, 6.0), Err(DsdDecodeError::Invalid(_))));
+        assert!(matches!(
+            DsdPcmDecoder::new(DSD64, 2, 96_000, 6.0),
+            Err(DsdDecodeError::Invalid(_))
+        ));
+        assert!(matches!(
+            DsdPcmDecoder::new(DSD64, 0, 88_200, 6.0),
+            Err(DsdDecodeError::Invalid(_))
+        ));
     }
 }
