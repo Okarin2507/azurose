@@ -746,16 +746,16 @@ app/lib/
   - `git subtree add --prefix=legacy/android https://github.com/Okarin2507/azurose-android main`.
   - Add `exclude = ["legacy"]` to the root `[workspace]`.
   - Verify that `legacy/android/rust` still builds as its own workspace.
-- [x] **WP0.2 CI split.** The legacy release workflow builds signed artifacts only (explicit `version_code` input, no tags or releases, because `v*` tags belong to the desktop app). Secrets copy is still an owner step.
+- [x] **WP0.2 CI split.** The legacy release workflow builds signed artifacts only (explicit `version_code` input, no tags or releases, because `v*` tags belong to the desktop app). Secrets copied to `azurose` on 2026-12-11 (recovered from the `azurose-android` secrets; keystore verified against the 1.0.0 APK signer).
   - Desktop `rust.yml`: path filters exclude `legacy/**` and `app/**`.
   - Move the Android workflows to `.github/workflows/legacy-android*.yml`, with paths fixed to `legacy/android/**` and
     triggers reduced to `workflow_dispatch` only (frozen).
   - Copy the secrets (`ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`, `FANART_KEY`) to the `azurose` repo settings.
     **The owner does this by hand.**
-- [x] **WP0.3 Freeze tags.** Tags exist locally (`legacy-desktop-1.0.0` → `3adb05e`, `legacy-android-1.0.1` → `21a4add`); pushing them is an owner step.
+- [x] **WP0.3 Freeze tags.** Tags `legacy-desktop-1.0.0` → `3adb05e` and `legacy-android-1.0.1` → `21a4add`, pushed with the P0 merge.
   - Tag the current heads `legacy-desktop-1.0.0` and `legacy-android-1.0.1`.
   - Record the existing Android `versionCode` values used in releases, because section 10.2 needs the maximum.
-- [~] **WP0.4 Docs.** README done; the archive notice and archiving `azurose-android` are owner steps.
+- [x] **WP0.4 Docs.** README section, archive notice (`azurose-android` `c450e5c`), and the repo archived on GitHub.
   - Root README: a short "Platforms" section pointing to `legacy/android` for now.
   - Archive notice in `azurose-android`'s README. **The owner archives the repo on GitHub.**
 - [x] **WP0.5 Toolchain pin.** Add `rust-toolchain.toml`: pin one toolchain for builds (the Android CI uses 1.99.1;
@@ -1611,7 +1611,9 @@ cargo clippy --workspace --no-default-features --all-targets -- -D warnings
   downgrades.
 - **Recorded in WP0.3 (2026-12-11):** the only published Android release is `v1.0.0` (GitHub release "Azurose 1.0.0",
   2026-12-09), so its base `versionCode` is 1. Split APKs give universal 10, x86_64 11 and arm64-v8a 12; the AAB is 1.
-  The **maximum published legacy `versionCode` is 12**, far below 2.0.0's 20,000,000. These values are derived from
+  The **maximum published legacy `versionCode` is 12**, far below 2.0.0's 20,000,000. Note: the owner's phone once ran
+  a locally built 1.0.1 with `versionCode` 22 under the earlier Retrograde name; if that install is the same app ID, the
+  floor is 22, still far below 2.0.0. These values are derived from
   the legacy release workflow and `build.gradle.kts`, not read back from the APKs.
 
 ### 10.3 Data-Safety Rules
