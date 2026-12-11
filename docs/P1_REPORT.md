@@ -31,7 +31,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load | TBD |
 | EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop) | TBD |
 | Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | **TBD** (needs a GPU). Xvfb software rendering gave p50 33 ms, which says nothing about real hardware | TBD |
-| Android background playback without Flutter | WP1.4 (a)–(d) | (d) pass; (a)–(c) not run yet (phone locked) | Partial |
+| Android background playback without Flutter | WP1.4 (a)–(d) | **Pass**: (a)–(d) on a Xiaomi 25053RT47C (Android 17, HyperOS 4), see section 4. HyperOS swipe-away force-stops the app (risk 8) | Pass |
 | One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
 
 Memory note: the indicative 1.64× ratio is a warning, not a verdict. Software GL inflates both apps (LLVM JIT,
@@ -56,12 +56,13 @@ The spike has a probe for each item. Open the probe panel with the flask button 
 
 | Test | Result |
 |---|---|
-| (a) Activity killed while playing → playback continues | Not run (phone locked during the session) |
-| (b) Headset/Bluetooth next → Kotlin → Rust → ExoPlayer | Not run |
-| (c) Reopen → Flutter re-attaches with the correct state | Not run |
-| (d) One engine instance | **Pass** |
+| (a) Activity killed while playing → playback continues | **Pass.** Back on the root Activity finishes it (no history record left); the same pid keeps playing, the session stays PLAYING and its position keeps advancing. Note: `am kill` cannot kill the process while the foreground service runs (correct), HyperOS ignores "Don't keep activities", and swiping the task away in recents force-stops the whole package (risk 8) |
+| (b) Headset/Bluetooth next → Kotlin → Rust → ExoPlayer | **Pass.** `cmd media_session dispatch next` → `session command -> Rust: next` → `act next` → `Rust -> load …`, both with the UI open and with the Activity destroyed |
+| (c) Reopen → Flutter re-attaches with the correct state | **Pass.** After a `next` with no UI, reopening re-attaches Dart to the same engine instance and pid, and the UI shows the engine's seq 5, track 1/3, Playing |
+| (d) One engine instance | **Pass** (now on two phones) |
 
-Proof APK: 17.4 MB release (arm64 only), cold start 988 ms (`am start -W`). Rust logs reach logcat under the tag
+Proof APK: 17.4 MB release (arm64 only), cold start 988 ms on the Xiaomi 2201117TG and 406 ms on the 25053RT47C
+(`am start -W`, TotalTime). Rust logs reach logcat under the tag
 `azurose-proof`.
 
 ## 5. Risks and Findings
@@ -78,8 +79,10 @@ Proof APK: 17.4 MB release (arm64 only), cold start 988 ms (`am start -W`). Rust
 3. **Android PSS for release builds is not measurable on the owner's phone.** On this Android 16 phone,
    `dumpsys meminfo` prints only its header and `procstats` reports PSS as 0 (RSS only). `run-as` works for
    debuggable builds only. Options: measure the Compose 1.0.1 baseline and the Flutter app as debuggable builds,
-   use an emulator or another phone, or switch the Android budget to RSS. **Owner decision needed** before the
-   Android numbers.
+   use an emulator or another phone, or switch the Android budget to RSS. **Update:** the owner's newer phone
+   (Xiaomi 25053RT47C, Android 17, HyperOS 4) does report full `dumpsys meminfo` PSS for a release build, so
+   measuring both Android apps on that phone resolves this without changing the budget. **Owner to confirm** that
+   phone as the Android baseline device.
 4. **Memory headroom on Linux is the main G1 risk** (section 2).
 5. **Cargokit does not honour the pinned toolchain.** It runs `rustup run stable` and its config only accepts
    `stable`, `beta` or `nightly`. The spike patches `rust_builder/cargokit/build_tool/lib/src/builder.dart` to default
@@ -88,6 +91,10 @@ Proof APK: 17.4 MB release (arm64 only), cold start 988 ms (`am start -W`). Rust
    fine for transport commands but rules out chatty async calls on hot paths (P4 bridge design, §8).
 7. The frb template lockfile pins old crates (`syn` 2.0.39), which breaks uniffi 0.32's macros. A plain
    `cargo update` fixes it; P4 starts from a fresh lockfile.
+8. **HyperOS swipe-away force-stops the package.** On the 25053RT47C the launcher's `SwipeUpClean` runs a
+   force-stop when the task is swiped out of recents, which also kills the foreground media service. No app
+   architecture survives that (the Compose app should be exposed the same way; not tested here); users avoid it by locking the app in
+   recents. It is an OEM behaviour, not a WP1.4 failure, but P5 should document it for users.
 
 ## 6. Owner Steps on the Main Machine
 
@@ -107,6 +114,6 @@ Then by hand:
 
 1. WP1.3: run the spike on a scratch copy (`D=$(mktemp -d); cp -r ~/.azurose/. "$D"/`), once normally and once
    with `AZUROSE_SPIKE_BORDERLESS=1`, and walk through section 3. Delete `$D` afterwards.
-2. WP1.4 (a)–(c) with the phone unlocked (`spike/android_proof/README.md`).
+2. ~~WP1.4 (a)–(c)~~ done on 2026-12-11 (section 4).
 3. Android baselines (Compose 1.0.1 vs a Flutter build), after the decision on risk 3:
    `tools/perf/android-measure.sh --pkg <package> --runs 5 --apk <apk>`.

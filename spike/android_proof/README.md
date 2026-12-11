@@ -23,11 +23,11 @@ adb logcat | grep -E 'AzuroseProof|azurose-proof'
 
 ## Tests (WP1.4)
 
-| Test | How | Result (2026-12-11, Xiaomi 2201117TG, Android 16) |
+| Test | How | Result (2026-12-11; (d) on Xiaomi 2201117TG Android 16 and 25053RT47C Android 17, (a)–(c) on the 25053RT47C) |
 |---|---|---|
 | (d) one engine instance | logcat: `Dart attached: engine instance 0x…` vs `engine instance (Kotlin view) = 0x…` | **Pass** (two builds; same instance and pid each time) |
-| (a) Activity killed while playing → playback continues | play, swipe the app away / `adb shell am kill` while backgrounded | Not run yet (phone was locked) |
-| (b) headset/Bluetooth next → Kotlin → Rust → ExoPlayer | `adb shell cmd media_session dispatch next` or a real headset while playing | Not run yet |
-| (c) reopen → Flutter re-attaches with the right state | reopen the app; seq and track must match | Not run yet |
+| (a) Activity killed while playing → playback continues | play, then Back on the root Activity (finishes it). Not recents swipe: HyperOS force-stops the package | **Pass**: same pid keeps playing |
+| (b) headset/Bluetooth next → Kotlin → Rust → ExoPlayer | `adb shell cmd media_session dispatch next` or a real headset while playing | **Pass**, with and without the Activity |
+| (c) reopen → Flutter re-attaches with the right state | reopen the app; seq and track must match | **Pass**: same instance and pid, seq 5, track 1/3 |
 
-Cold start of this release APK (`am start -W`, TotalTime): 988 ms. APK: 17.4 MB (arm64 only).
+Cold start of this release APK (`am start -W`, TotalTime): 988 ms (2201117TG), 406 ms (25053RT47C). APK: 17.4 MB (arm64 only).
