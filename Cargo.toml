@@ -6,6 +6,8 @@ members = [
     "crates/azurose-linux",
     "crates/azurose-app",
 ]
+# The legacy Android app keeps its own Rust workspace (legacy/android/rust) until P2 merges the cores.
+exclude = ["legacy"]
 
 [workspace.package]
 version = "1.0.0"
