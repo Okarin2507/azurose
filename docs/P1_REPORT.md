@@ -31,6 +31,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load | TBD |
 | EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop) | TBD |
 | Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | **TBD** (needs a GPU). Xvfb software rendering gave p50 33 ms, which says nothing about real hardware | TBD |
+| Android idle PSS (album grid, reference phone) | ≤ 1.2× Compose 1.0.1 | Flutter probe 128.9 MiB vs Compose 116.4 MiB = **1.11×** idle; after a full scroll 196.1 vs 249.1 MiB = 0.79× (section 4) | Pass (probe) |
 | Android background playback without Flutter | WP1.4 (a)–(d) | **Pass**: (a)–(d) on a Xiaomi 25053RT47C (Android 17, HyperOS 4), see section 4. HyperOS swipe-away force-stops the app (risk 8) | Pass |
 | One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
 
@@ -64,6 +65,28 @@ The spike has a probe for each item. Open the probe panel with the flask button 
 Proof APK: 17.4 MB release (arm64 only), cold start 988 ms on the Xiaomi 2201117TG and 406 ms on the 25053RT47C
 (`am start -W`, TotalTime). Rust logs reach logcat under the tag
 `azurose-proof`.
+
+### Android memory probe (2026-12-11, reference phone)
+
+The proof app gained an album grid shaped like the Compose Library screen (`lib/library_probe.dart`: 2-column cover
+cards, mini player, navigation bar; covers decoded with `cacheWidth` = cell width × DPR). It shows the owner's
+desktop library (105 albums, 100 cover files) pushed to the app's external files dir; the Compose app shows the
+phone library (104 albums). Same procedure for both, 3 runs each: force-stop, cold start, 10 s, `dumpsys meminfo`
+TOTAL PSS (idle); then 18 swipes down and 18 up through the whole grid, 10 s, TOTAL PSS (scrolled).
+
+| | Idle PSS, runs (median) | After full scroll, runs (median) |
+|---|---|---|
+| Compose 1.0.1 | 117.2 / 116.2 / 116.4 MiB (**116.4 MiB**) | 255.6 / 220.4 / 249.1 MiB (**249.1 MiB**) |
+| Flutter probe | 154.5 / 128.9 / 128.3 MiB (**128.9 MiB**) | 205.8 / 190.3 / 196.1 MiB (**196.1 MiB**) |
+| Ratio Flutter / Compose | **1.11×** (budget ≤ 1.2×) | **0.79×** |
+
+`dumpsys meminfo` App Summary after the last scrolled run: Compose Graphics 159.7 MiB of 242.8 MiB; Flutter Graphics
+74.6 MiB of 164.7 MiB. The Compose app keeps far more decoded cover memory after scrolling (likely larger decode
+sizes; not investigated). The first Flutter run is an outlier (+26 MiB, first start after install).
+
+Not in the Flutter probe, so the real app will add to it: the real Rust engine and library in memory
+(`libazurose_ffi.so` is 6.5 MiB of code), other screens, and the real data layer. The Compose idle sample here is
+higher than the 111.5 MiB single sample in `tools/perf/baselines.md` (different session; same app).
 
 ## 5. Risks and Findings
 

@@ -31,3 +31,18 @@ adb logcat | grep -E 'AzuroseProof|azurose-proof'
 | (c) reopen → Flutter re-attaches with the right state | reopen the app; seq and track must match | **Pass**: same instance and pid, seq 5, track 1/3 |
 
 Cold start of this release APK (`am start -W`, TotalTime): 988 ms (2201117TG), 406 ms (25053RT47C). APK: 17.4 MB (arm64 only).
+
+## Memory probe (P1, RAM comparison with the Compose app)
+
+When `lib/albums.json` exists in the app's external files dir, the app opens an album grid shaped like the Compose
+Library screen (`lib/library_probe.dart`); the flask button opens the proof screen. Install and start the app once
+(it creates the dir with the right owner), then push a library: `albums.json` is a list of
+`{name, artist, year, tracks, cover}` and `covers/` holds the cover files:
+
+```sh
+adb push <dir with albums.json and covers/> /sdcard/Android/data/dev.okarin.android_proof/files/
+adb shell mv /sdcard/Android/data/dev.okarin.android_proof/files/<dir> /sdcard/Android/data/dev.okarin.android_proof/files/lib
+```
+
+Do not push the dir before the app has started once: a dir created by `adb` is owned by the shell and the app cannot
+read it. Results: `docs/P1_REPORT.md` section 4.

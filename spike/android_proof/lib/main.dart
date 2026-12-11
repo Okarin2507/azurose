@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'library_probe.dart';
 import 'src/rust/api/proof.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -34,6 +35,8 @@ class ProofHome extends StatefulWidget {
 class _ProofHomeState extends State<ProofHome> {
   late ProofState _s = widget.initial;
   StreamSubscription<ProofState>? _sub;
+  final List<ProbeAlbum>? _albums = loadProbeAlbums();
+  bool _showProof = false;
 
   @override
   void initState() {
@@ -49,9 +52,22 @@ class _ProofHomeState extends State<ProofHome> {
 
   @override
   Widget build(BuildContext context) {
+    final albums = _albums;
+    if (albums != null && !_showProof) {
+      return LibraryProbe(
+        albums: albums,
+        state: _s,
+        onOpenProof: () => setState(() => _showProof = true),
+      );
+    }
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Azurose WP1.4 proof')),
+      appBar: AppBar(
+        title: const Text('Azurose WP1.4 proof'),
+        leading: albums == null
+            ? null
+            : BackButton(onPressed: () => setState(() => _showProof = false)),
+      ),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
