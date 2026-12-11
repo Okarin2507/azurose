@@ -107,10 +107,17 @@ Record the exact commands actually used in the context tables above. The
 canonical procedure (Appendix D) they should follow is:
 
 ```sh
-# Linux, idle (script launches the app; it is left running afterwards):
-AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
+# Linux: never point AZUROSE_APPDIR at ~/.azurose itself. Work on a copy
+# in a fresh mktemp directory instead (the copy may contain YouTube Music
+# auth files, so delete it afterwards with the `rm -rf "$D"` below):
+D=$(mktemp -d) && cp -r ~/.azurose/. "$D"/
+
+# Linux, idle (script launches the app; --keep-running leaves it running
+# afterwards so the --pid samples below can measure the same process --
+# by default the script terminates the app when sampling finishes):
+AZUROSE_APPDIR="$D" \
   tools/perf/linux-measure.sh --cmd '/path/to/azurose-1.0.0' \
-  --label iced-1.0.0-idle --duration 60 --out iced-idle.csv
+  --label iced-1.0.0-idle --duration 60 --out iced-idle.csv --keep-running
 
 # Linux, playing FLAC and fullscreen (app already running; note its pid):
 tools/perf/linux-measure.sh --pid <pid> --label iced-1.0.0-playing \
@@ -118,10 +125,14 @@ tools/perf/linux-measure.sh --pid <pid> --label iced-1.0.0-playing \
 tools/perf/linux-measure.sh --pid <pid> --label iced-1.0.0-fullscreen \
   --duration 60 --out iced-fullscreen.csv
 
-# Linux, cold start (only with an app that writes AZUROSE_PERF_LOG):
-AZUROSE_APPDIR=/tmp/azurose-perf-scratch AZUROSE_PERF_LOG=/tmp/azurose-perf.log \
+# Linux, cold start (only with an app that writes AZUROSE_PERF_LOG; stop
+# the still-running app above first):
+AZUROSE_APPDIR="$D" AZUROSE_PERF_LOG=/tmp/azurose-perf.log \
   tools/perf/linux-measure.sh --cmd '/path/to/azurose-1.0.0' \
   --label iced-1.0.0-coldstart --duration 60 --drop-caches
+
+# Delete the scratch copy (it may contain YouTube Music auth files):
+rm -rf "$D"
 
 # Android, idle + cold start:
 tools/perf/android-measure.sh --pkg <package> --runs 5 \

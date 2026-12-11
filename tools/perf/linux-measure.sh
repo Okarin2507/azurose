@@ -273,17 +273,43 @@ if (( KEEP_RUNNING == 1 )) && [[ -n $PID ]]; then
   KEEP_RUNNING=0
 fi
 
+# resolve_path PATH: print PATH resolved with realpath -m (resolving
+# symlinks and "." / ".." / duplicate slashes, even for paths that do not
+# exist yet); fall back to readlink -f when realpath is unavailable.
+resolve_path() {
+  if command -v realpath >/dev/null 2>&1; then
+    realpath -m -- "$1"
+  elif command -v readlink >/dev/null 2>&1; then
+    readlink -f -- "$1" 2>/dev/null || readlink -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 # Never launch an app against the real ~/.azurose: --cmd requires a
 # scratch AZUROSE_APPDIR (see FLUTTER_MIGRATION_PLAN.md Appendix D).
 if [[ -n $CMD_STRING ]]; then
   if [[ -z $APPDIR ]]; then
     die "refusing to launch without AZUROSE_APPDIR: set a scratch directory first, e.g. AZUROSE_APPDIR=/tmp/azurose-perf-scratch $PROG --cmd '...'"
   fi
-  case $APPDIR in
-    "~/.azurose"|"~/.azurose/"|"$HOME_DIR/.azurose"|"$HOME_DIR/.azurose/")
-      die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
-      ;;
-  esac
+  APPDIR_INPUT=$APPDIR
+  if [[ $APPDIR_INPUT == "~" ]]; then
+    APPDIR_INPUT=$HOME_DIR
+  elif [[ $APPDIR_INPUT == "~/"* ]]; then
+    APPDIR_INPUT=$HOME_DIR/${APPDIR_INPUT#~/}
+  fi
+  APPDIR_RESOLVED=$(resolve_path "$APPDIR_INPUT" || printf '%s\n' "$APPDIR_INPUT")
+  REAL_AZUROSE_RESOLVED=$(resolve_path "$HOME_DIR/.azurose" || printf '%s\n' "$HOME_DIR/.azurose")
+  if [[ -z $APPDIR_RESOLVED || -z $REAL_AZUROSE_RESOLVED ]]; then
+    APPDIR_RESOLVED=$APPDIR_INPUT
+    REAL_AZUROSE_RESOLVED=$HOME_DIR/.azurose
+  fi
+  if [[ $APPDIR_RESOLVED == "$REAL_AZUROSE_RESOLVED" \
+     || $APPDIR_RESOLVED == "$REAL_AZUROSE_RESOLVED"/* \
+     || $REAL_AZUROSE_RESOLVED == "$APPDIR_RESOLVED"/* ]]; then
+    die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
+  fi
+  unset APPDIR_INPUT APPDIR_RESOLVED REAL_AZUROSE_RESOLVED
 fi
 
 for tool in awk sort date getconf; do
