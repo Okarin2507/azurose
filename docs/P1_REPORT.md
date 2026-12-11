@@ -3,10 +3,11 @@
 Status: **draft, gate G1 not decided.** The spike code and the scripts were written and tested on a secondary
 laptop (HwLaptop: i5-6200U, 8 GB, no desktop session for the build user, Xvfb only). The owner decided
 (2026-12-11) that the Linux measurements and the desktop integration checks run on the owner's main machine with the
-real library. Every cell marked **TBD** below comes from that run.
+real library. Every cell marked **TBD** below comes from that run (section 6).
 
-Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/android_proof` (Android),
-`spike/tools/gen_library.py` (synthetic library). Scripts kept after the spike: `tools/perf/`.
+Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/android_proof` (Android), `spike/tools/`
+(synthetic library generator, iced `first_frame` patch, one-shot measurement script). Scripts kept after the spike:
+`tools/perf/`.
 
 ## 1. Versions
 
@@ -17,20 +18,21 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | flutter_rust_bridge | 2.13.0 (cargokit) |
 | uniffi (Android proof) | 0.32 (same as `legacy/android`) |
 | media3 / JNA | 1.11.1 / 5.19.1 (same as `legacy/android`) |
-| Rust | 1.99.1 (pinned) |
+| Rust | 1.99.1. Cargokit ignores `rust-toolchain.toml` and builds with `stable`; the spike patches Cargokit to default to 1.99.1 (verified in the built `.so`: rustc `58cf8f9c3`). See risk 5 |
 | Linux renderer | Impeller (OpenGL ES backend) is the default on Linux in 3.50.3; a Skia comparison is **TBD** |
+| Third-party plugin (spike only) | `desktop_drop` 0.9.2, for the drag-and-drop probe (Flutter has no file-drop API on Linux) |
 
 ## 2. Gate G1 Metrics (§7.1)
 
 | Metric | Threshold | Result | Status |
 |---|---|---|---|
 | Linux idle PSS, album grid after startup | ≤ ~120 MB | **TBD** on the main machine. Indicative only (HwLaptop, Xvfb + Mesa llvmpipe software GL, same 1,000-album synthetic library, both apps): iced 1.0.0 (`WGPU_BACKEND=gl`) 195 MB, Flutter spike 320 MB, **ratio ≈ 1.64×** | **At risk** |
-| Cold start to first useful frame | ≤ iced + 0.5 s | **TBD**. Indicative: Flutter spike 1.06 s exec → first frame on Xvfb | TBD |
-| Seek latency, command → playback restarted | < ~50 ms | p50 ≈ 50 ms, p95 ≈ 50–100 ms (libmpv, PipeWire output, 16/44.1 and 24/96 FLAC). Quantized by mpv's ~50 ms `time-pos` updates; same engine as iced, so no regression. Dart → Rust hop: p50 1 µs, p95 4 µs | Pass (engine-bound) |
-| EQ / volume latency | < ~50 ms | Same engine calls as iced (`set_peq_filters`, `set_volume`), plus the 1 µs hop | Pass by construction; audible check **TBD** |
+| Cold start to first useful frame | ≤ iced + 0.5 s | **TBD**. Both apps now log `first_frame` at the same point (first build/view with a non-empty library, before raster); iced through `spike/tools/iced-first-frame.patch` on `legacy-desktop-1.0.0` | TBD |
+| Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load | TBD |
+| EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop) | TBD |
 | Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | **TBD** (needs a GPU). Xvfb software rendering gave p50 33 ms, which says nothing about real hardware | TBD |
 | Android background playback without Flutter | WP1.4 (a)–(d) | (d) pass; (a)–(c) not run yet (phone locked) | Partial |
-| One native library, both bindings (V-01) | Works | **Pass**: one `.so`, Dart and Kotlin both see engine `0x79001653d8` in the same pid | Pass |
+| One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
 
 Memory note: the indicative 1.64× ratio is a warning, not a verdict. Software GL inflates both apps (LLVM JIT,
 large GL buffers) and may inflate Impeller more than wgpu. If the main-machine run also misses the threshold, the
@@ -38,15 +40,17 @@ large GL buffers) and may inflate Impeller more than wgpu. If the main-machine r
 
 ## 3. WP1.3 Linux Desktop Integration Checks (main machine, all TBD)
 
-| Check | Result |
-|---|---|
-| Borderless window with custom drag and resize (Wayland; X11 if available) | TBD |
-| Fractional scaling 125 % and 150 %, crisp text and icons | TBD |
-| Vietnamese IME (fcitx5 and/or ibus) in a search `TextField` | TBD |
-| Drag-and-drop of audio files onto the window | TBD |
-| File and folder chooser through the XDG portal | TBD |
-| MPRIS and tray alongside the GTK main loop | TBD |
-| Impeller vs Skia renderer | TBD |
+The spike has a probe for each item. Open the probe panel with the flask button in the app bar.
+
+| Check | How (spike) | Result |
+|---|---|---|
+| Borderless window with custom drag and resize (Wayland; X11 if available) | `AZUROSE_SPIKE_BORDERLESS=1`: drag the title area, double-click it, use the window buttons and the 6 px edges | TBD |
+| Fractional scaling 125 % and 150 %, crisp text and icons | Set the desktop scale and look at the grid and bar | TBD |
+| Vietnamese IME (fcitx5 and/or ibus) | Type in the probe panel's search field; the panel shows the text and the composing range | TBD |
+| Drag-and-drop of audio files onto the window | Drop files on the probe panel | TBD |
+| File chooser through the XDG portal | "Open files (XDG portal)": the same `ashpd` call the iced app uses | TBD |
+| MPRIS and tray alongside the GTK main loop | The panel lists the service status; try `playerctl`, the media keys and the tray icon | TBD |
+| Impeller vs Skia renderer | Not wired; check whether 3.50.3 still allows Skia on Linux | TBD |
 
 ## 4. WP1.4 Android Proof
 
@@ -57,40 +61,52 @@ large GL buffers) and may inflate Impeller more than wgpu. If the main-machine r
 | (c) Reopen → Flutter re-attaches with the correct state | Not run |
 | (d) One engine instance | **Pass** |
 
-Proof APK: 17.4 MB release (arm64 only), cold start 988 ms (`am start -W`).
+Proof APK: 17.4 MB release (arm64 only), cold start 988 ms (`am start -W`). Rust logs reach logcat under the tag
+`azurose-proof`.
 
 ## 5. Risks and Findings
 
-1. **libmpv crashes under GTK without `LC_NUMERIC=C`.** GTK sets the locale from the environment. Fix: call
-   `setlocale(LC_NUMERIC, "C")` before `mpv_create` (done in the spike). The real bridge (P4) must do the same.
+1. **libmpv crashes under GTK without `LC_NUMERIC=C`.** GTK sets the locale from the environment. The spike sets
+   `LC_NUMERIC=C` in the runner right after GTK startup, before the Flutter engine or any mpv thread exists, and the
+   Rust side only checks it (calling `setlocale` later would race other threads). P4 must keep both.
 2. **Unwinder clash on Linux (serious).** `libflutter_linux_gtk.so` exports LLVM libunwind's `_Unwind_*` symbols and
    is loaded before `libgcc_s`. Any Rust panic, and any `anyhow` error that captures a backtrace, then unwinds
    through the wrong unwinder and **segfaults the app**. A LuaJIT error inside libmpv crashes the same way. Fix
-   (verified): make `libgcc_s` the first DT_NEEDED of the runner (`target_link_options` in
-   `linux/runner/CMakeLists.txt`). Mpv's built-in Lua scripts must stay disabled, as `MpvEngine` already does.
+   (verified): make `libgcc_s` the first DT_NEEDED of the runner (`--push-state,--no-as-needed,-lgcc_s,--pop-state`
+   in `linux/runner/CMakeLists.txt`). Mpv's built-in Lua scripts must stay disabled, as `MpvEngine` already does.
    P4 must carry the fix and a regression test (`AZUROSE_SPIKE_FAIL=1` checks both an error and a panic).
 3. **Android PSS for release builds is not measurable on the owner's phone.** On this Android 16 phone,
    `dumpsys meminfo` prints only its header and `procstats` reports PSS as 0 (RSS only). `run-as` works for
    debuggable builds only. Options: measure the Compose 1.0.1 baseline and the Flutter app as debuggable builds,
-   use an emulator or another phone, or switch the Android budget to RSS. Owner decision needed before the WP1.5
+   use an emulator or another phone, or switch the Android budget to RSS. **Owner decision needed** before the
    Android numbers.
 4. **Memory headroom on Linux is the main G1 risk** (section 2).
-5. The frb template lockfile pins old crates (`syn` 2.0.39), which breaks uniffi 0.32's macros. A plain
+5. **Cargokit does not honour the pinned toolchain.** It runs `rustup run stable` and its config only accepts
+   `stable`, `beta` or `nightly`. The spike patches `rust_builder/cargokit/build_tool/lib/src/builder.dart` to default
+   to 1.99.1 (`CARGOKIT_TOOLCHAIN` overrides it). P4 needs a maintained fix (upstream option or a vendored patch).
+6. **Async frb calls cost about 1.4 ms per hop** on the slow laptop, versus microseconds for sync calls. That is
+   fine for transport commands but rules out chatty async calls on hot paths (P4 bridge design, §8).
+7. The frb template lockfile pins old crates (`syn` 2.0.39), which breaks uniffi 0.32's macros. A plain
    `cargo update` fixes it; P4 starts from a fresh lockfile.
 
 ## 6. Owner Steps on the Main Machine
 
+Linux (one script; it never writes to `~/.azurose` and deletes its library copies at the end):
+
 ```sh
-git switch spike/flutter            # or a worktree of it
-# Flutter 3.50.3 (stable), cmake, ninja, clang, gtk3, mpv must be installed.
-cp -r ~/.azurose /tmp/azurose-copy  # never point the tools at ~/.azurose itself
-cd spike/azurose_spike && flutter build linux --release --tree-shake-icons --split-debug-info=build/symbols
-B=build/linux/x64/release/bundle/azurose_spike
-AZUROSE_APPDIR=/tmp/azurose-copy AZUROSE_PERF_LOG=/tmp/p1.log ../../tools/perf/linux-measure.sh --cmd "$B" --label flutter-idle
-AZUROSE_APPDIR=/tmp/azurose-copy AZUROSE_PERF_LOG=/tmp/p1.log AZUROSE_SPIKE_SCROLL=1 AZUROSE_SPIKE_EXIT=1 "$B"
-# iced 1.0.0 baseline on the same library (release build), then fill tools/perf/baselines.md:
-AZUROSE_APPDIR=/tmp/azurose-copy ../../tools/perf/linux-measure.sh --cmd /path/to/azurose-1.0.0 --label iced-idle
+git switch spike/flutter                 # or a worktree of it
+export PATH=~/develop/flutter/bin:$PATH  # Flutter 3.50.3; also cmake, ninja, clang, gtk3, mpv
+spike/tools/p1-measure.sh                # asks you to press play / open fullscreen in iced
 ```
 
-Then walk through the WP1.3 checklist by hand, and run WP1.4 (a)–(c) with the phone unlocked
-(`spike/android_proof/README.md`).
+It builds iced 1.0.0 with the `first_frame` patch and the Flutter spike, then for each app runs 3 cold starts
+(caches dropped when `sudo -n` allows), 60 s idle, 60 s playing and (iced) 60 s fullscreen, plus the Flutter
+scroll, ping, seek and fail checks. Results go to `/tmp/azurose-p1-<timestamp>/summary.md`.
+
+Then by hand:
+
+1. WP1.3: run the spike on a scratch copy (`D=$(mktemp -d); cp -r ~/.azurose/. "$D"/`), once normally and once
+   with `AZUROSE_SPIKE_BORDERLESS=1`, and walk through section 3. Delete `$D` afterwards.
+2. WP1.4 (a)–(c) with the phone unlocked (`spike/android_proof/README.md`).
+3. Android baselines (Compose 1.0.1 vs a Flutter build), after the decision on risk 3:
+   `tools/perf/android-measure.sh --pkg <package> --runs 5 --apk <apk>`.
