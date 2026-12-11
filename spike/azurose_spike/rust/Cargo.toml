@@ -1,0 +1,28 @@
+[package]
+name = "rust_lib_azurose_spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Throwaway P1 spike (WP1.2): its own workspace, so the root workspace stays untouched.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+azurose-core = { path = "../../../crates/azurose-core" }
+# The PipeWire bridge (direct-output volume) is not part of the spike.
+azurose-audio = { path = "../../../crates/azurose-audio", default-features = false }
+tokio = { version = "1.50", features = ["rt-multi-thread", "sync", "time", "macros"] }
+anyhow = "1"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
