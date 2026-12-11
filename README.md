@@ -403,9 +403,18 @@ cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 ## Azurose for Android
 
 A native Android companion, built with Jetpack Compose and Media3, with userspace bit-perfect USB
-DAC output and shared Rust core contracts, lives at
-[Okarin2507/azurose-android](https://github.com/Okarin2507/azurose-android). Collection backups
-move between the two apps in either direction.
+DAC output and shared Rust core contracts. Collection backups move between the two apps in either
+direction.
+
+### Platforms
+
+| Platform | Source | Status |
+|---|---|---|
+| Linux desktop (iced) | `crates/` | Current release line (1.0.x) |
+| Android (Compose) | [`legacy/android`](legacy/android) | Imported from the former `azurose-android` repository, frozen at 1.0.x |
+
+Both apps are frozen while they are rebuilt as a single Rust core + Flutter app for Linux, Android,
+Windows and iOS; see [`docs/FLUTTER_MIGRATION_PLAN.md`](docs/FLUTTER_MIGRATION_PLAN.md).
 
 ---
 
