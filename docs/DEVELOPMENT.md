@@ -1,0 +1,184 @@
+# Azurose — Development guide
+
+> Tracked in git (public repository): no secrets or personal paths. Covers building, testing, CI, packaging, the
+> `AZUROSE_SHOT` screenshot harness and debugging. Architecture lives in `docs/Architect.md`; agent rules in `AGENTS.md`.
+
+---
+
+## 1. Toolchain and system packages
+
+| Need | Why |
+|---|---|
+| Rust ≥ 1.89 (edition 2024) | MSRV in `Cargo.toml` (`material-colors` stays on 0.4 because 0.5 needs 1.97) |
+| `pkg-config`, `clang` / `libclang` | `pipewire-sys` / `libspa-sys` run bindgen |
+| PipeWire headers (`libpipewire-0.3-dev`, `libspa-0.2-dev`; Arch: `pipewire`) | `pipewire-bridge` feature |
+| `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
+| Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
+| `rsgain` (optional) | ReplayGain scanning from Settings |
+
+---
+
+## 2. Build, test, lint
+
+```bash
+cargo build -p azurose-app                     # debug binary: target/debug/azurose
+cargo run -p azurose-app                       # run it
+cargo test --workspace                         # unit tests (never touch ~/.azurose)
+cargo clippy --workspace --all-targets         # repeat with --all-features and --no-default-features
+cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=abort
+```
+
+- **Features:** `pipewire-bridge`, `tray`, `portal`, `youtube-music` (all default). `--no-default-features`
+  and `--no-default-features --features youtube-music` must build and pass clippy.
+- **Profiles:** `dev` and `test` have `debug = 0` (no debuginfo; the project is not stepped
+  through a debugger), while `[profile.dev]` sets `opt-level = 2` for image/raster/palette
+  dependencies so cover decoding and UI rendering stay responsive in dev builds. Release builds
+  are slow (fat LTO, one codegen unit).
+- **Expect cold builds:** on the owner's machine `target/` is cleared periodically.
+- **Don't build release locally to install.** The owner pushes (agents never push), then runs
+  `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
+  commit (needs `gh` signed in).
+
+### Test conventions
+
+- Tests never use the real data directory: core tests run inside
+  `paths::with_test_app_dir` / scratch homes; app runs use `AZUROSE_APPDIR`.
+- Tests that need real audio hardware are `#[ignore]`d.
+- Network / libmpv video tests are `#[ignore]`d too and opt in by environment:
+  `AZUROSE_TEST_NET=1` runs `music_video::finds_a_real_music_video_for_a_song` and
+  `video_stream::resolves_a_real_music_video` (the latter writes the two stream URLs to
+  `AZUROSE_TEST_VIDEO_OUT` when set); `AZUROSE_TEST_VIDEO=<file>` (a local video, or a text file
+  with a video URL line and an audio URL line) runs
+  `mpv_engine::renders_video_frames_into_the_slot_and_stops_cleanly`. Run them with
+  `cargo test -p <crate> <name> -- --ignored --nocapture`.
+- Tests that flip the global `motion::enabled()` flag must take `motion::tests::ENABLED_TEST_LOCK`
+  (or use `with_enabled` / `EnabledGuard`), otherwise they race.
+- Put unit tests next to the logic they cover (`#[cfg(test)] mod tests`).
+
+---
+
+## 3. CI and releases (`.github/workflows/rust.yml`)
+
+| Trigger | What runs |
+|---|---|
+| push to `main`, PR to `main` | test (`--locked`), clippy `-D warnings` (default and `--no-default-features`), release build, `package.sh`, artifact `azurose-linux-x64` (14 days) |
+| `workflow_dispatch` with `quick: true` | build and package only (for installing) |
+| tag `vX.Y.Z` | the above, then the `release` job creates or refreshes the GitHub release **`Azurose X.Y.Z`** with the tarball |
+
+- Release titles, tag messages and release-note headings are `Azurose X.Y.Z` — never append
+  `(Linux)` or `(Linux x64)`.
+- **Build-time key:** `AZUROSE_FANART_KEY` (the fanart.tv project key) is read with
+  `option_env!` when `azurose-linux` compiles. CI's release build sets it from the repository
+  secret `FANART_KEY`; test and clippy steps run without it. Never commit it. Builds without it
+  work; fanart.tv then needs a personal key in Settings.
+
+---
+
+## 4. Packaging (`packaging/linux/`)
+
+| Script | Does |
+|---|---|
+| `install.sh` | installs `target/release/azurose` to `~/.local/opt/azurose`, a launcher in `~/.local/bin`, `azurose.desktop` and the hicolor icons. `install.sh uninstall` removes it (data is kept). |
+| `package.sh` | builds and packs `dist/azurose-<version>-linux-<arch>.tar.gz` with its own `install.sh`; `SKIP_BUILD=1` reuses the existing binary. |
+| `package-deb.sh` | builds `dist/azurose_<version>_<arch>.deb` for Debian / Ubuntu / Mint (`ar` + `tar`, no `dpkg-deb` needed). |
+| `package-rpm.sh` | builds `dist/azurose-<version>-1.<arch>.rpm` for Fedora / openSUSE / RHEL (uses `rpmbuild` + `azurose.spec` when available, else portable `rpm-builder.py`). |
+| `package-arch.sh` / `PKGBUILD` | builds `dist/azurose-<version>-1-<arch>.pkg.tar.zst` for Arch Linux (`bsdtar` + `zstd`) or builds from source via `makepkg -si`. |
+| `package-all.sh` | builds once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
+| `install-from-ci.sh` | downloads and installs the CI artifact for the current commit via `gh`. |
+
+### Icons
+
+Installed icons live in `packaging/linux/icons/hicolor/` and are committed. After changing
+`hicolor/scalable/apps/azurose.svg`, regenerate the PNGs:
+
+```bash
+cd packaging/linux/icons
+for n in 16 22 24 32 48 64 128 256 512; do
+  rsvg-convert -w $n -h $n hicolor/scalable/apps/azurose.svg -o hicolor/${n}x${n}/apps/azurose.png
+done
+rsvg-convert -w 128 -h 128 azurose-bare.svg -o tray-pixmap.png
+```
+
+The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap.png`.
+`azurose-bare.svg` / `azurose-dark.svg` are sources only.
+
+---
+
+## 5. Environment variables
+
+| Variable | Effect |
+|---|---|
+| `AZUROSE_APPDIR=<dir>` | data folder (also a separate single instance) |
+| `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | force the color scheme (screenshot harness) |
+| `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` | screenshot harness (§6) |
+| `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |
+| `AZUROSE_MPV_LOG=<file>` | mpv's verbose log (caution: contains signed `googlevideo.com` URLs during YTM playback — do not share publicly) |
+| `AZUROSE_SCROLL_LOG=<file>` | one line per scroll-glide frame: `ms offset target` |
+| `AZUROSE_MOTION_LOG=<file>` | motion frame log |
+| `AZUROSE_DISCORD_CLIENT_ID` | override the Discord application id |
+| `WGPU_BACKEND`, `WGPU_POWER_PREF`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` | GPU selection; non-empty values override the GPU policy |
+| `ICED_PRESENT_MODE` | override the present mode (default AutoVsync) |
+| `RUST_LOG` | tracing filter (default `info`) |
+| `--no-single-instance` (flag) | skip the single-instance check |
+
+---
+
+## 6. `AZUROSE_SHOT` screenshot harness (`devshot.rs`)
+
+With `AZUROSE_SHOT=<dir>` and `AZUROSE_SHOT_STEPS=step,step@ms,…` the app walks through the
+steps a few seconds after the window opens, saves the window's own picture as
+`<dir>/<n>-<step>.png` after each, and exits. `step@ms` shoots `ms` after the change instead of
+waiting for it to settle (default 2200 ms). Always run it against a copy of the data folder
+(`AZUROSE_APPDIR`).
+
+```bash
+AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=out AZUROSE_THEME=material-dark \
+  AZUROSE_SHOT_STEPS="lib@2000,detail,eqpage,eqpreset,eqband,eqdown,eq" ./target/debug/azurose
+```
+
+| Area | Steps |
+|---|---|
+| Library & pages | `lib`, `tracks`, `artists`, `artist`, `detail`, `unnumbered`, `playlists`, `playlist`, `favorites`, `smart`, `smartpage`, `search`, `ytm`, `empty`, `close` |
+| Playback | `play`, `toggle` (play / pause, e.g. a restored session), `next`, `fs` (full-screen), `lyrics`, `queue`, `pladd`, `mini` |
+| YouTube Music (network) | `ytmplay` (streams a song that has an official music video), `ytmplay2` (two songs whose music videos have different shapes, for `next` in Video mode), `video` / `cover` (Fullscreen Cover \| Video switch), `fspanel` (hide / show the lyrics & queue panel in video mode), `seek<seconds>` (a seek-bar click at that position, e.g. `seek120`) — e.g. `ytmplay@8000,fs@5000,video@10000` |
+| Sound & EQ | `eq` / `output` (toggle the sound popup), `eqpage`, `eqpreset` (EQ on + V-SHAPE), `eqband`, `eqdown` |
+| Settings | `settings`, `general`, `settingslibrary`, `settingsonline`, `settingsshortcuts`, `settingsmid`, `settingsend`, `browsers` (opens Online + toggles the YouTube Music browser list) |
+| Stats & recaps | `stats`, `statstracks`, `statsartists`, `statsyear`, `statspick`, `statspickyear`, `statspickback`, `recapmonth`, `recapyear`, `recapnext`, `recapclose` |
+| Menus & dialogs | `sortmenu`, `addmenu`, `ctxalbum`, `ctxtrack`, `detailmenu`, `confirm`, `bgprompt`, `dismiss`, `shortcuts`, `create`, `like` |
+| Editors | `tagalbum`, `tagtrack`, `fetchcover`, `picksecond`, `pickuse`, `pickquery`, `lyricsbatch` |
+| Status | `toast`, `toastclose`, `direct` (fake direct status) |
+| Input simulation | `wheel`, `wheelup`, `flick`, `hold`, `dragpress`, `dragdown`, `dragdrop`, `hovercard`, `hoverplay`, `hoverback`, `hoverlogo`, `unhover` |
+| Window & theme | `narrow` (900×700, the minimum), `wide` (1440×880), `light`, `dark` |
+
+### Headless / remote machine
+
+- Run under Xvfb: `xvfb-run -a -s "-screen 0 1440x900x24"` and set **`WGPU_BACKEND=gl`**:
+  Vulkan on a real iGPU usually can't present without DRI3, and there is no CPU renderer.
+- Use a fresh `AZUROSE_APPDIR` copied from a seed each run: `native-settings.json` with
+  `LibraryFolders`, `ScanOnStartup: true`, and tray / Discord off, plus a small tagged
+  library (e.g. mp3s and a `cover.jpg` made with ffmpeg).
+- Don't run two captures at once: they share the app dir and single instance.
+- The debug build presents only 1–3 frames/s under Xvfb, so animations can't be judged and
+  `step@ms` shots don't land mid-animation. For motion, build an optimized binary into a
+  scratch target dir and record with `ffmpeg -f x11grab`:
+
+  ```bash
+  CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+  CARGO_PROFILE_RELEASE_OPT_LEVEL=2 CARGO_PROFILE_RELEASE_PANIC=unwind \
+    cargo build --release -p azurose-app --target-dir /path/to/scratch
+  ```
+
+  x11grab of GL output can show stale regions; `AZUROSE_SHOT` pictures are the reliable check.
+- The window has no MSAA, so canvas paths are jagged by design; anything that needs smooth
+  curves rasterizes them itself (the PEQ graph).
+
+---
+
+## 7. Debugging tips
+
+- Errors and panics: `~/.azurose/native-error.log` (or under `AZUROSE_APPDIR`).
+- Damaged store: the loader keeps `<file>.corrupt` and restores `<file>.bak`. To reset a store,
+  delete both the file and its `.bak`.
+- Output problems: `AZUROSE_MPV_LOG`, the sound popup's direct status tooltip, and
+  `wpctl status` for the bridge sink `azurose-direct-bridge`.
+- "No usable GPU to draw on": check the driver, or try `WGPU_BACKEND=gl`.

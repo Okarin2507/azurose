@@ -13,11 +13,13 @@ dist/
 .DS_Store
 *.sw?
 
-# Local-only files: private development notes and agent-specific workflow context
-# (docs/Architect.md and Guideline.md ARE tracked; CI workflows in .github/ are tracked)
-docs/DEVELOPMENT.md
-AGENTS.md
-CLAUDE.md
+# Local-only files: tool-specific agent config and private overrides.
+# Shared agent docs ARE tracked: AGENTS.md (tool-neutral entry point), CLAUDE.md and GEMINI.md (pointers to it),
+# docs/DEVELOPMENT.md, docs/FLUTTER_MIGRATION_PLAN.md, docs/UX_*.md, docs/Architect.md, Guideline.md.
+.gemini/
+.opencode/
+opencode.json
+opencode.jsonc
 .claude/
 .agents/
 .codex/
