@@ -241,8 +241,8 @@ impl Coordinator {
                 self.emit_playback();
             }
             self.emit_queue();
-            self.sync_mpris().await;
-            self.sync_tray().await;
+            self.sync_mpris();
+            self.sync_tray();
         }
     }
 

@@ -10,8 +10,8 @@
 //! * [`Engine`] — the running engine handle: [`Engine::send`], [`Engine::subscribe`],
 //!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`].
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
-//!   carries startup-only inputs (initial settings, single-instance requests, cold-open URIs).
-//!   [`engine_start_in_dir`] is the test/embedding constructor outside the `OnceLock`.
+//!   carries startup-only inputs (initial settings, the host's `PlatformServices`, cold-open
+//!   URIs). [`engine_start_in_dir`] is the test/embedding constructor outside the `OnceLock`.
 //! * [`Command`], [`Event`] and [`Snapshot`] — the protocol (`crate::protocol`), plain Rust data
 //!   with no player, platform or UI types.
 //! * [`attach`] — the subscribe → snapshot → `seq > snapshot.seq` hand-off, plus
@@ -26,9 +26,11 @@
 //!
 //! Handlers, the queue and the crossfade manager are crate-private.
 //!
-//! TEMPORARY(WP3.3/WP3.4): the engine currently depends on `azurose-audio-mpv`,
-//! `azurose-audio-linux`, `azurose-online` and `azurose-platform-linux` directly; the
-//! `PlaybackBackend` and `PlatformServices` traits replace those edges.
+//! Platform services are pluggable since WP3.4: the engine sees only
+//! [`azurose_core::platform::PlatformServices`], and the host passes its implementation in
+//! `EngineOptions::platform`. TEMPORARY(WP3.3): the engine still depends on `azurose-audio-mpv`
+//! and `azurose-audio-linux` directly; the `PlaybackBackend` trait replaces those edges.
+//! `azurose-online` stays a normal dependency (Discord RPC and online lookups).
 
 pub mod attach;
 pub mod emit;
@@ -49,4 +51,7 @@ pub(crate) mod test_util;
 pub use attach::{AttachError, Attached, EventStream, EventStreamError};
 pub use emit::Emitter;
 pub use protocol::*;
-pub use runtime::{Engine, EngineOptions, engine_init, engine_init_with, engine_start_in_dir};
+pub use runtime::{
+    Engine, EngineOptions, engine_init, engine_init_with, engine_start_in_dir,
+    engine_start_in_dir_with,
+};

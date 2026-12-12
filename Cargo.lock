@@ -167,7 +167,6 @@ dependencies = [
  "azurose-audio-mpv",
  "azurose-core",
  "azurose-online",
- "azurose-platform-linux",
  "serde_json",
  "tokio",
  "tracing",

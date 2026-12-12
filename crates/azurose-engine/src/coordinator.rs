@@ -20,9 +20,9 @@ use azurose_audio_linux::{
     AlsaHwParams, BridgeEvent, CoalescedHwWriter, DeviceReservation, HwVolume, PipeWireBridge,
 };
 use azurose_audio_mpv::{AudioPath, EngineEvent, MpvEngine};
+use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats, ReplayGainTags};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
-use azurose_platform_linux::{MprisCommand, MprisService, PowerProfile, RenderTier, TrayCommand};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
@@ -82,12 +82,12 @@ pub(crate) struct Coordinator {
     /// carries the old position and must not move the seek bar back.
     pub(crate) seek_guard: Option<(f64, Instant)>,
     pub(crate) playback_tick_mode: PlaybackTickMode,
-    pub(crate) mpris: Option<MprisService>,
-    pub(crate) mpris_rx: Option<mpsc::UnboundedReceiver<MprisCommand>>,
     pub(crate) discord_rpc: Option<DiscordRpcService>,
     pub(crate) discord_status_rx: Option<mpsc::UnboundedReceiver<DiscordRpcStatus>>,
-    pub(crate) tray: Option<azurose_platform_linux::TrayService>,
-    pub(crate) tray_rx: Option<mpsc::UnboundedReceiver<TrayCommand>>,
+    /// The host's OS integration; every publish goes through it (`NullPlatform` in tests).
+    pub(crate) platform: Box<dyn PlatformServices>,
+    /// Inbound platform events (media keys, tray, power, colour scheme, second launch).
+    pub(crate) platform_rx: Option<mpsc::UnboundedReceiver<PlatformEvent>>,
     pub(crate) shutting_down: bool,
     pub(crate) persist_tx: mpsc::UnboundedSender<crate::persist::PersistMsg>,
     pub(crate) power_profile: PowerProfile,
@@ -129,8 +129,6 @@ pub(crate) struct Coordinator {
     pub(crate) last_devices: Vec<DeviceOption>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
     pub(crate) started_at: Instant,
-    pub(crate) power_profile_rx: Option<mpsc::UnboundedReceiver<PowerProfile>>,
-    pub(crate) scheme_rx: Option<mpsc::UnboundedReceiver<bool>>,
     pub(crate) library: LibraryState,
     pub(crate) playlists: PlaylistState,
     pub(crate) listens: ListenState,
@@ -213,9 +211,6 @@ impl Coordinator {
         mut self,
         mut cmd_rx: mpsc::UnboundedReceiver<Command>,
         snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
-        mut single_instance_rx: Option<
-            mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>,
-        >,
     ) {
         let mut hw_poll_tick = tokio::time::interval(Duration::from_secs(1));
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -299,29 +294,10 @@ impl Coordinator {
                         }
                     }
                 }
-                ppd = recv_opt(&mut self.power_profile_rx) => {
-                    match ppd {
-                        Some(profile) => {
-                            self.power_profile = profile;
-                            self.apply_render_tier();
-                        }
-                        None => self.power_profile_rx = None,
-                    }
-                }
-                dark = recv_opt(&mut self.scheme_rx) => {
-                    match dark {
-                        Some(dark) => {
-                            self.emit(EventKind::Platform(
-                                event::platform::Event::SystemColorScheme { dark },
-                            ));
-                        }
-                        None => self.scheme_rx = None,
-                    }
-                }
-                mpris_cmd = recv_opt(&mut self.mpris_rx) => {
-                    match mpris_cmd {
-                        Some(mc) => self.handle_mpris_command(mc).await,
-                        None => self.mpris_rx = None,
+                platform_evt = recv_opt(&mut self.platform_rx) => {
+                    match platform_evt {
+                        Some(evt) => self.handle_platform_event(evt).await,
+                        None => self.platform_rx = None,
                     }
                 }
                 discord_st = recv_opt(&mut self.discord_status_rx) => {
@@ -334,32 +310,6 @@ impl Coordinator {
                             ));
                         }
                         None => self.discord_status_rx = None,
-                    }
-                }
-                tray_cmd = recv_opt(&mut self.tray_rx) => {
-                    match tray_cmd {
-                        Some(tc) => self.handle_tray_command(tc).await,
-                        None => {
-                            self.tray_rx = None;
-                            self.tray = None;
-                            self.emit(EventKind::Platform(event::platform::Event::TrayAvailable(false)));
-                        }
-                    }
-                }
-                si_cmd = recv_opt(&mut single_instance_rx) => {
-                    match si_cmd {
-                        Some(azurose_platform_linux::SingleInstanceCommand::Raise) => {
-                            self.emit(EventKind::Platform(event::platform::Event::WindowCommand(
-                                crate::protocol::types::WindowAction::Raise,
-                            )));
-                        }
-                        Some(azurose_platform_linux::SingleInstanceCommand::OpenUris(uris)) => {
-                            self.open_uris(uris).await;
-                            self.emit(EventKind::Platform(event::platform::Event::WindowCommand(
-                                crate::protocol::types::WindowAction::Raise,
-                            )));
-                        }
-                        None => single_instance_rx = None,
                     }
                 }
                 watch_paths = recv_opt(&mut self.library.watch_rx) => {

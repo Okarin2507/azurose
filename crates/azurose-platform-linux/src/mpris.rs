@@ -2,53 +2,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 
+use azurose_core::platform::{LoopStatus, MediaCommand, MediaSession, PlaybackStatus};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct MprisState {
-    pub playback_status: String,
-    pub track_id: Option<String>,
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub art_url: Option<String>,
-    pub length_us: i64,
-    pub position_us: i64,
-    pub volume: f64,
-    pub can_go_next: bool,
-    pub can_go_previous: bool,
-    pub can_play: bool,
-    pub can_pause: bool,
-    pub can_seek: bool,
-    pub loop_status: String,
-    pub shuffle: bool,
-}
-
-impl Default for MprisState {
-    fn default() -> Self {
-        Self {
-            playback_status: "Stopped".to_owned(),
-            track_id: None,
-            title: None,
-            artist: None,
-            album: None,
-            art_url: None,
-            length_us: 0,
-            position_us: 0,
-            volume: 0.5,
-            can_go_next: true,
-            can_go_previous: true,
-            can_play: true,
-            can_pause: true,
-            can_seek: true,
-            loop_status: "None".to_owned(),
-            shuffle: false,
-        }
-    }
-}
 
 /// A valid, unique MPRIS track id for a track id (its file path): a hash under the app's own
 /// namespace, since the spec reserves `/org/mpris`.
@@ -60,70 +18,75 @@ pub fn track_object_path(track_id: &str) -> String {
 /// Positions further apart than this are a jump (seek, restart) and get a `Seeked` signal.
 const SEEK_JUMP_US: u64 = 2_000_000;
 
-impl MprisState {
-    fn metadata_map(&self) -> HashMap<String, OwnedVariant> {
-        let mut map = HashMap::new();
-        let Some(id) = self.track_id.as_deref() else {
-            return map;
-        };
-        let obj_str = track_object_path(id);
-        if let Ok(path) = ObjectPath::try_from(obj_str.as_str())
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(path))
-        {
-            map.insert("mpris:trackid".to_owned(), val);
-        }
-        if let Some(title) = self.title.as_deref()
-            && !title.is_empty()
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(title))
-        {
-            map.insert("xesam:title".to_owned(), val);
-        }
-        if let Some(artist) = self.artist.as_deref()
-            && !artist.is_empty()
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(vec![artist.to_owned()]))
-        {
-            map.insert("xesam:artist".to_owned(), val);
-        }
-        if let Some(album) = self.album.as_deref()
-            && !album.is_empty()
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(album))
-        {
-            map.insert("xesam:album".to_owned(), val);
-        }
-        if let Some(art_url) = self.art_url.as_deref()
-            && !art_url.is_empty()
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(art_url))
-        {
-            map.insert("mpris:artUrl".to_owned(), val);
-        }
-        if self.length_us > 0
-            && let Ok(val) = OwnedVariant::try_from(Variant::from(self.length_us))
-        {
-            map.insert("mpris:length".to_owned(), val);
-        }
-        map
+fn playback_status_str(status: PlaybackStatus) -> &'static str {
+    match status {
+        PlaybackStatus::Stopped => "Stopped",
+        PlaybackStatus::Playing => "Playing",
+        PlaybackStatus::Paused => "Paused",
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum MprisCommand {
-    Play,
-    Pause,
-    PlayPause,
-    Stop,
-    Next,
-    Previous,
-    SeekOffsetUs(i64),
-    SetPositionUs(i64),
-    SetVolume(f64),
-    SetLoopStatus(String),
-    SetShuffle(bool),
-    Raise,
-    Quit,
+fn loop_status_str(status: LoopStatus) -> &'static str {
+    match status {
+        LoopStatus::None => "None",
+        LoopStatus::Track => "Track",
+        LoopStatus::Playlist => "Playlist",
+    }
+}
+
+fn loop_status_from_str(status: &str) -> LoopStatus {
+    match status {
+        "Track" => LoopStatus::Track,
+        "Playlist" => LoopStatus::Playlist,
+        _ => LoopStatus::None,
+    }
+}
+
+fn metadata_map(session: &MediaSession) -> HashMap<String, OwnedVariant> {
+    let mut map = HashMap::new();
+    let Some(id) = session.track_id.as_deref() else {
+        return map;
+    };
+    let obj_str = track_object_path(id);
+    if let Ok(path) = ObjectPath::try_from(obj_str.as_str())
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(path))
+    {
+        map.insert("mpris:trackid".to_owned(), val);
+    }
+    if let Some(title) = session.title.as_deref()
+        && !title.is_empty()
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(title))
+    {
+        map.insert("xesam:title".to_owned(), val);
+    }
+    if let Some(artist) = session.artist.as_deref()
+        && !artist.is_empty()
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(vec![artist.to_owned()]))
+    {
+        map.insert("xesam:artist".to_owned(), val);
+    }
+    if let Some(album) = session.album.as_deref()
+        && !album.is_empty()
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(album))
+    {
+        map.insert("xesam:album".to_owned(), val);
+    }
+    if let Some(art_url) = session.art_url.as_deref()
+        && !art_url.is_empty()
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(art_url))
+    {
+        map.insert("mpris:artUrl".to_owned(), val);
+    }
+    if session.length_us > 0
+        && let Ok(val) = OwnedVariant::try_from(Variant::from(session.length_us))
+    {
+        map.insert("mpris:length".to_owned(), val);
+    }
+    map
 }
 
 struct MediaPlayer2Root {
-    cmd_tx: mpsc::UnboundedSender<MprisCommand>,
+    cmd_tx: mpsc::UnboundedSender<MediaCommand>,
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
@@ -172,24 +135,24 @@ impl MediaPlayer2Root {
     }
 
     async fn raise(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Raise);
+        let _ = self.cmd_tx.send(MediaCommand::Raise);
     }
 
     async fn quit(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Quit);
+        let _ = self.cmd_tx.send(MediaCommand::Quit);
     }
 }
 
 struct MediaPlayer2Player {
-    state: Arc<RwLock<MprisState>>,
+    state: Arc<RwLock<MediaSession>>,
     /// Live playback position, updated on every poll without a PropertiesChanged signal
     /// (clients read Position on demand, as the spec intends).
     position_us: Arc<AtomicI64>,
-    cmd_tx: mpsc::UnboundedSender<MprisCommand>,
+    cmd_tx: mpsc::UnboundedSender<MediaCommand>,
 }
 
 impl MediaPlayer2Player {
-    fn read_with<R>(&self, f: impl FnOnce(&MprisState) -> R) -> R {
+    fn read_with<R>(&self, f: impl FnOnce(&MediaSession) -> R) -> R {
         match self.state.read() {
             Ok(g) => f(&g),
             Err(p) => f(&p.into_inner()),
@@ -201,17 +164,17 @@ impl MediaPlayer2Player {
 impl MediaPlayer2Player {
     #[zbus(property)]
     async fn playback_status(&self) -> String {
-        self.read_with(|s| s.playback_status.clone())
+        self.read_with(|s| playback_status_str(s.status).to_owned())
     }
 
     #[zbus(property)]
     async fn loop_status(&self) -> String {
-        self.read_with(|s| s.loop_status.clone())
+        self.read_with(|s| loop_status_str(s.loop_status).to_owned())
     }
 
     #[zbus(property)]
     async fn set_loop_status(&self, status: String) {
-        let _ = self.cmd_tx.send(MprisCommand::SetLoopStatus(status));
+        let _ = self.cmd_tx.send(MediaCommand::SetLoopStatus(loop_status_from_str(&status)));
     }
 
     #[zbus(property)]
@@ -229,12 +192,12 @@ impl MediaPlayer2Player {
 
     #[zbus(property)]
     async fn set_shuffle(&self, shuffle: bool) {
-        let _ = self.cmd_tx.send(MprisCommand::SetShuffle(shuffle));
+        let _ = self.cmd_tx.send(MediaCommand::SetShuffle(shuffle));
     }
 
     #[zbus(property)]
     async fn metadata(&self) -> HashMap<String, OwnedVariant> {
-        self.read_with(MprisState::metadata_map)
+        self.read_with(metadata_map)
     }
 
     #[zbus(property)]
@@ -249,7 +212,7 @@ impl MediaPlayer2Player {
         }
         let _ = self
             .cmd_tx
-            .send(MprisCommand::SetVolume(volume.clamp(0.0, 1.0)));
+            .send(MediaCommand::SetVolume(volume.clamp(0.0, 1.0)));
     }
 
     #[zbus(property)]
@@ -298,38 +261,38 @@ impl MediaPlayer2Player {
     }
 
     async fn next(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Next);
+        let _ = self.cmd_tx.send(MediaCommand::Next);
     }
 
     async fn previous(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Previous);
+        let _ = self.cmd_tx.send(MediaCommand::Previous);
     }
 
     async fn pause(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Pause);
+        let _ = self.cmd_tx.send(MediaCommand::Pause);
     }
 
     async fn play_pause(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::PlayPause);
+        let _ = self.cmd_tx.send(MediaCommand::PlayPause);
     }
 
     async fn stop(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Stop);
+        let _ = self.cmd_tx.send(MediaCommand::Stop);
     }
 
     async fn play(&self) {
-        let _ = self.cmd_tx.send(MprisCommand::Play);
+        let _ = self.cmd_tx.send(MediaCommand::Play);
     }
 
     async fn seek(&self, offset: i64) {
-        let _ = self.cmd_tx.send(MprisCommand::SeekOffsetUs(offset));
+        let _ = self.cmd_tx.send(MediaCommand::SeekBy(offset));
     }
 
     async fn set_position(&self, track_id: OwnedObjectPath, position: i64) {
         if !position_matches_track(&self.state, track_id.as_str(), position) {
             return;
         }
-        let _ = self.cmd_tx.send(MprisCommand::SetPositionUs(position));
+        let _ = self.cmd_tx.send(MediaCommand::SeekTo(position));
     }
 
     async fn open_uri(&self, _uri: String) {}
@@ -338,7 +301,7 @@ impl MediaPlayer2Player {
     async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
 }
 
-fn position_matches_track(state: &RwLock<MprisState>, obj_path: &str, position_us: i64) -> bool {
+fn position_matches_track(state: &RwLock<MediaSession>, obj_path: &str, position_us: i64) -> bool {
     if position_us < 0 {
         return false;
     }
@@ -366,9 +329,9 @@ struct StateDiff {
 }
 
 impl StateDiff {
-    fn between(prev: &MprisState, next: &MprisState) -> Self {
+    fn between(prev: &MediaSession, next: &MediaSession) -> Self {
         Self {
-            playback_status: prev.playback_status != next.playback_status,
+            playback_status: prev.status != next.status,
             metadata: prev.track_id != next.track_id
                 || prev.title != next.title
                 || prev.artist != next.artist
@@ -392,14 +355,14 @@ const MPRIS_BUS_NAME: &str = "org.mpris.MediaPlayer2.azurose";
 
 pub struct MprisService {
     conn: zbus::Connection,
-    state: Arc<RwLock<MprisState>>,
+    state: Arc<RwLock<MediaSession>>,
     position_us: Arc<AtomicI64>,
 }
 
 impl MprisService {
-    pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<MprisCommand>), String> {
+    pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<MediaCommand>), String> {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        let state = Arc::new(RwLock::new(MprisState::default()));
+        let state = Arc::new(RwLock::new(MediaSession::default()));
         let position_us = Arc::new(AtomicI64::new(0));
 
         let root = MediaPlayer2Root {
@@ -439,8 +402,8 @@ impl MprisService {
             .state
             .read()
             .unwrap_or_else(|p| p.into_inner())
-            .playback_status
-            == "Playing";
+            .status
+            == PlaybackStatus::Playing;
         if is_playing && prev >= 0 && pos.abs_diff(prev) > SEEK_JUMP_US {
             self.emit_seeked(pos).await;
         }
@@ -453,7 +416,7 @@ impl MprisService {
         self.emit_seeked(pos).await;
     }
 
-    pub async fn update_state(&self, next: MprisState) {
+    pub async fn update_state(&self, next: MediaSession) {
         self.position_us
             .store(next.position_us.max(0), Ordering::Relaxed);
         let diff = {
@@ -527,11 +490,11 @@ mod tests {
     use super::*;
 
     fn trackid_of(id: &str) -> String {
-        let state = MprisState {
+        let state = MediaSession {
             track_id: Some(id.to_owned()),
-            ..MprisState::default()
+            ..MediaSession::default()
         };
-        let map = state.metadata_map();
+        let map = metadata_map(&state);
         let val = map.get("mpris:trackid").expect("trackid present");
         let path = ObjectPath::try_from(val.clone()).expect("trackid is an object path");
         path.as_str().to_owned()
@@ -556,12 +519,12 @@ mod tests {
             assert_eq!(path, track_object_path(id), "stable across calls");
             assert!(seen.insert(path), "duplicate trackid for {id:?}");
         }
-        assert!(MprisState::default().metadata_map().is_empty());
+        assert!(metadata_map(&MediaSession::default()).is_empty());
 
-        let state = RwLock::new(MprisState {
+        let state = RwLock::new(MediaSession {
             track_id: Some("/music/a.flac".to_owned()),
             length_us: 10_000_000,
-            ..MprisState::default()
+            ..MediaSession::default()
         });
         let valid_obj = track_object_path("/music/a.flac");
         let wrong_obj = track_object_path("/music/b.flac");
@@ -569,5 +532,61 @@ mod tests {
         assert!(!position_matches_track(&state, &valid_obj, -1));
         assert!(!position_matches_track(&state, &valid_obj, 10_000_001));
         assert!(!position_matches_track(&state, &wrong_obj, 5_000_000));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a D-Bus session bus"]
+    async fn mpris_service_registers_on_the_session_bus() {
+        let (service, _commands) = MprisService::start()
+            .await
+            .expect("MPRIS needs a session bus");
+        service
+            .update_state(MediaSession {
+                status: PlaybackStatus::Playing,
+                track_id: Some("/music/test.flac".to_owned()),
+                title: Some("Test".to_owned()),
+                ..MediaSession::default()
+            })
+            .await;
+    }
+
+    #[test]
+    fn a_media_session_maps_to_the_mpris_properties() {
+        let session = MediaSession {
+            status: PlaybackStatus::Playing,
+            track_id: Some("/music/01.flac".to_owned()),
+            title: Some("Title".to_owned()),
+            artist: Some("Artist".to_owned()),
+            album: Some("Album".to_owned()),
+            art_url: Some("file:///covers/a.jpg".to_owned()),
+            length_us: 10_000_000,
+            position_us: 2_000_000,
+            volume: 0.75,
+            can_go_next: true,
+            can_go_previous: false,
+            can_play: true,
+            can_pause: true,
+            can_seek: true,
+            loop_status: LoopStatus::Track,
+            shuffle: true,
+        };
+        assert_eq!(playback_status_str(session.status), "Playing");
+        assert_eq!(loop_status_str(session.loop_status), "Track");
+        let map = metadata_map(&session);
+        for key in [
+            "mpris:trackid",
+            "xesam:title",
+            "xesam:artist",
+            "xesam:album",
+            "mpris:artUrl",
+            "mpris:length",
+        ] {
+            assert!(map.contains_key(key), "missing {key}");
+        }
+        assert!(metadata_map(&MediaSession::default()).is_empty());
+        assert_eq!(loop_status_from_str("Playlist"), LoopStatus::Playlist);
+        assert_eq!(loop_status_from_str("Track"), LoopStatus::Track);
+        assert_eq!(loop_status_from_str("None"), LoopStatus::None);
+        assert_eq!(loop_status_from_str("garbage"), LoopStatus::None);
     }
 }

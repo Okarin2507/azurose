@@ -113,13 +113,10 @@ impl Coordinator {
         self.flush_persist().await;
         self.flush_listens().await;
 
-        if let Some(t) = self.tray.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(1), t.shutdown()).await;
-        }
         if let Some(rpc) = self.discord_rpc.take() {
             let _ = tokio::time::timeout(Duration::from_secs(1), rpc.shutdown()).await;
         }
-        self.mpris = None;
+        self.platform.shutdown();
         self.shutdown_tags();
         self.shutdown_playlists();
         self.shutdown_replay_gain();

@@ -198,7 +198,7 @@ impl Coordinator {
             ytm.key.to_string(),
         ))));
         self.emit_playback();
-        self.sync_mpris().await;
+        self.sync_mpris();
 
         let resolver = Arc::clone(&self.ytm.resolver);
         let video_id = ytm.video_id;
@@ -276,7 +276,7 @@ impl Coordinator {
                     self.pending_restore_seek =
                         (pending.start_pos > 0.0).then_some(pending.start_pos);
                     self.emit_playback();
-                    self.sync_mpris().await;
+                    self.sync_mpris();
                     return;
                 }
                 let target = PlayTarget::HttpStream { url };
@@ -310,7 +310,7 @@ impl Coordinator {
                 );
                 self.pending_restore_seek = (pending.start_pos > 0.0).then_some(pending.start_pos);
                 self.emit_playback();
-                self.sync_mpris().await;
+                self.sync_mpris();
             }
             (ResolveOutcomeAction::AuthFallbackRetry, _) => {
                 self.emit(EventKind::Ytm(event::ytm::Event::Resolving(None)));

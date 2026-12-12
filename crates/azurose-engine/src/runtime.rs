@@ -6,13 +6,15 @@
 //! renders state attaches through [`Engine::attach`], which pairs a subscription with the
 //! [`Snapshot`] it must start from.
 //!
-//! TEMPORARY(WP3.3/WP3.4): the coordinator starts the concrete mpv, ALSA/PipeWire and platform
-//! services directly; the `PlaybackBackend` / `PlatformServices` traits replace them then.
+//! Platform services arrive through [`EngineOptions::platform`] (WP3.4). TEMPORARY(WP3.3): the
+//! coordinator still starts the concrete mpv and ALSA/PipeWire services directly; the
+//! `PlaybackBackend` trait replaces them then.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use azurose_core::platform::{NullPlatform, PlatformServices};
 use tokio::runtime::Runtime;
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
@@ -23,19 +25,33 @@ use crate::protocol::{Command, Event, Snapshot};
 /// The process-wide engine created by [`engine_init`].
 static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
 
-/// Extra startup inputs a host passes to the engine (single instance forwarding, cold open).
+/// Extra startup inputs a host passes to the engine (platform services, cold open, settings).
 ///
 /// `engine_init` uses the defaults; hosts that own the process boot use [`engine_init_with`].
-#[derive(Default)]
 pub struct EngineOptions {
     /// Settings to start with; `None` loads `native-settings.json` from the app dir.
     pub settings: Option<azurose_core::AppSettings>,
-    /// Forwarded single-instance requests (`SHOW` / `OPEN:` lines from a secondary launch).
-    // TEMPORARY(WP3.4): `PlatformServices` will own single-instance forwarding.
-    pub single_instance_rx:
-        Option<mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>>,
+    /// OS integration (media session, tray, power tier, single instance, colour scheme).
+    ///
+    /// The host builds the platform implementation (for example
+    /// `azurose_platform_linux::LinuxPlatform`) and keeps ownership until here; the engine calls
+    /// [`PlatformServices::start`] once from its coordinator task. The default
+    /// [`NullPlatform`] publishes nothing and never sends an event, which is what tests and a
+    /// headless run want. A host that forwards a second launch checks
+    /// [`PlatformServices::is_primary`] before starting the engine.
+    pub platform: Box<dyn PlatformServices>,
     /// Paths / URIs from the launching command line.
     pub open_uris: Vec<String>,
+}
+
+impl Default for EngineOptions {
+    fn default() -> Self {
+        Self {
+            settings: None,
+            platform: Box::new(NullPlatform),
+            open_uris: Vec::new(),
+        }
+    }
 }
 
 /// A running engine: the command sender, the event broadcaster and the coordinator's runtime.
@@ -175,7 +191,7 @@ pub fn engine_init(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
     engine_init_with(app_dir, EngineOptions::default())
 }
 
-/// Starts the process-wide engine with explicit startup inputs (single instance, cold open).
+/// Starts the process-wide engine with explicit startup inputs (platform services, cold open).
 ///
 /// Like [`engine_init`], only the first call wins; later calls ignore their inputs.
 pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> Arc<Engine> {
@@ -193,4 +209,15 @@ pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> 
 #[doc(hidden)]
 pub fn engine_start_in_dir(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
     Engine::start(app_dir.into(), EngineOptions::default())
+}
+
+/// [`engine_start_in_dir`] with startup inputs (a mock platform, initial settings, cold open).
+///
+/// Engine-starting tests must still run serially and never point the app dir at `~/.azurose`.
+#[doc(hidden)]
+pub fn engine_start_in_dir_with(
+    app_dir: impl Into<PathBuf>,
+    options: EngineOptions,
+) -> Arc<Engine> {
+    Engine::start(app_dir.into(), options)
 }

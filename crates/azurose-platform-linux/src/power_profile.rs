@@ -6,68 +6,7 @@ use tokio::sync::mpsc;
 use tracing::debug;
 use zbus::proxy::Builder as ProxyBuilder;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PowerProfile {
-    Performance,
-    PowerSaver,
-    /// PPD's "balanced" (or no PPD at all): the default tier: animations on, half the threads.
-    #[default]
-    Unknown,
-}
-
-impl PowerProfile {
-    pub fn from_ppd_str(raw: &str) -> Self {
-        match raw.trim() {
-            "performance" => Self::Performance,
-            "power-saver" => Self::PowerSaver,
-            _ => Self::Unknown,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Performance => "performance",
-            Self::PowerSaver => "power-saver",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
-/// What the system power profile allows the app: animations, playback polling, scan threads.
-/// It always follows the system (there is no in-app override); the user can still turn
-/// animations off themselves (Settings → Animations).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RenderTier {
-    pub enable_animations: bool,
-    pub poll_interval_ms: u64,
-    pub scan_threads: usize,
-}
-
-impl RenderTier {
-    pub fn resolve(system: PowerProfile) -> Self {
-        let host_cpus = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4);
-
-        match system {
-            PowerProfile::Performance => Self {
-                enable_animations: true,
-                poll_interval_ms: 200,
-                scan_threads: host_cpus.clamp(2, 8),
-            },
-            PowerProfile::Unknown => Self {
-                enable_animations: true,
-                poll_interval_ms: 250,
-                scan_threads: (host_cpus / 2).clamp(2, 4),
-            },
-            PowerProfile::PowerSaver => Self {
-                enable_animations: false,
-                poll_interval_ms: 1000,
-                scan_threads: 2,
-            },
-        }
-    }
-}
+pub use azurose_core::platform::{PowerProfile, RenderTier};
 
 /// How often the CPU's own power state is read again (sysfs gives no change notification).
 const CPU_POLL: Duration = Duration::from_secs(5);
@@ -216,7 +155,7 @@ impl PowerProfileMonitor {
                 continue;
             };
 
-            let initial = PowerProfile::from_ppd_str(&raw_profile);
+            let initial = PowerProfile::from_system_label(&raw_profile);
             debug!(
                 profile = initial.label(),
                 service = dest,
@@ -238,7 +177,7 @@ impl PowerProfileMonitor {
                                 break;
                             };
                             if let Ok(raw) = changed.get().await {
-                                let next = PowerProfile::from_ppd_str(&raw);
+                                let next = PowerProfile::from_system_label(&raw);
                                 if next != current {
                                     current = next;
                                     if tx.send(next).is_err() {
@@ -264,7 +203,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cpu_power_saving_and_render_tier_resolve() {
+    fn cpu_power_saving_classifies_the_system_state() {
         let s = |v: &[&str]| v.iter().map(|x| format!("{x}\n")).collect::<Vec<_>>();
         let g = |v: &[(&str, &str)]| {
             v.iter()
@@ -290,36 +229,5 @@ mod tests {
             &g(&[("schedutil", "acpi-cpufreq")])
         ));
         assert!(!classify_cpu(None, &[], &[]));
-
-        let ps = RenderTier::resolve(PowerProfile::PowerSaver);
-        assert_eq!(
-            (ps.enable_animations, ps.poll_interval_ms, ps.scan_threads),
-            (false, 1000, 2)
-        );
-        let perf = RenderTier::resolve(PowerProfile::Performance);
-        assert_eq!((perf.enable_animations, perf.poll_interval_ms), (true, 200));
-        let fallback = RenderTier::resolve(PowerProfile::Unknown);
-        assert_eq!(
-            (fallback.enable_animations, fallback.poll_interval_ms),
-            (true, 250)
-        );
-    }
-
-    #[test]
-    fn ppd_balanced_is_the_unknown_default_tier() {
-        assert_eq!(
-            PowerProfile::from_ppd_str("balanced"),
-            PowerProfile::Unknown
-        );
-        assert_eq!(PowerProfile::from_ppd_str("bogus"), PowerProfile::Unknown);
-        assert_eq!(PowerProfile::default(), PowerProfile::Unknown);
-        assert_eq!(
-            PowerProfile::from_ppd_str("performance"),
-            PowerProfile::Performance
-        );
-        assert_eq!(
-            PowerProfile::from_ppd_str("power-saver"),
-            PowerProfile::PowerSaver
-        );
     }
 }

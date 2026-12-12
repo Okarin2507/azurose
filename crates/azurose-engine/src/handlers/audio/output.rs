@@ -202,7 +202,7 @@ impl Coordinator {
             }
         }
         self.emit_volume();
-        self.sync_mpris().await;
+        self.sync_mpris();
     }
 
     pub(crate) fn apply_mute(&mut self, muted: bool, echo_pw: bool) {
