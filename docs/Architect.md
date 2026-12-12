@@ -185,13 +185,13 @@ flowchart LR
 
 ## 6. Persistence & On-Disk Data (`~/.azurose`)
 
-All user state lives under `~/.azurose` (overridable via `$AZUROSE_APPDIR`, which also isolates the single-instance lock):
+All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolved in this order: the dir the host sets at startup with `CoverPaths::set_app_dir` (Android `Context.filesDir`, iOS Application Support); `$AZUROSE_APPDIR` (also isolates the single-instance lock); otherwise `%APPDATA%\Azurose` on Windows (an existing `%USERPROFILE%\.azurose` is used while the new dir does not exist, O-04) and `~/.azurose` on Linux. Unit tests without an override use a per-process temp dir, never `~/.azurose`:
 
 | Path | Format | Owner |
 |---|---|---|
-| `library.json` | `camelCase` — indexed albums & tracks | `core::library` |
+| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4) and `src` the play URI (SAF `content://`) when present | `core::library` |
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
-| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra` | `core::settings` |
+| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1) | `core::settings` |
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
 | `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position; unknown keys preserved in `extra` | `core::session` |
 | `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
@@ -201,7 +201,7 @@ All user state lives under `~/.azurose` (overridable via `$AZUROSE_APPDIR`, whic
 | `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
 
-**Atomic `.bak` durability (`core::json_store`):** Every store write writes `<file>.tmp`, hard-links the current file to `<file>.bak`, and atomically renames `.tmp` into place. On load, a damaged or missing primary automatically restores from `.bak` while preserving the unreadable file as `.corrupt`.
+**Atomic `.bak` durability (`core::json_store`, which absorbed the Android `fsutil`):** Every store write writes a unique hidden sibling temp file, hard-links the current file to `<file>.bak`, and atomically renames the temp file into place. On load, a damaged or missing primary is restored from `.bak` (written back atomically, under the store's write lock so it never races a save) while the unreadable file is kept as `.corrupt`; `library.json` remembers that it was restored (`LibraryStore::restored_from_backup`).
 
 ---
 
