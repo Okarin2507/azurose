@@ -111,3 +111,90 @@ impl Drop for TestEnv {
         let _ = fs::remove_dir_all(&self.root);
     }
 }
+
+/// The minimal FLAC, but its STREAMINFO claims `secs` seconds (44.1 kHz): only the header matters to
+/// the tag reader, so tests get long tracks without audio data (from the Android core's `testing.rs`).
+pub(crate) fn minimal_flac_bytes_secs(secs: u32) -> Vec<u8> {
+    let samples = 44_100u64 * u64::from(secs.max(1));
+    let mut v = minimal_flac_bytes();
+    // Bytes 18..26 of the file hold rate (20 bits), channels-1 (3), bps-1 (5) and samples (36).
+    v[21] = 0xF0 | ((samples >> 32) & 0xF) as u8;
+    v[22..26].copy_from_slice(&(samples as u32).to_be_bytes());
+    v
+}
+
+/// Tags for [`write_flac`].
+#[derive(Clone, Debug)]
+pub(crate) struct Fixture<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) artist: &'a str,
+    pub(crate) album: &'a str,
+    pub(crate) album_artist: Option<&'a str>,
+    pub(crate) track: u32,
+    pub(crate) year: u32,
+    pub(crate) cover: bool,
+    pub(crate) seconds: u32,
+}
+
+#[allow(dead_code)]
+impl<'a> Fixture<'a> {
+    pub(crate) fn new(title: &'a str, artist: &'a str, album: &'a str, track: u32) -> Self {
+        Self {
+            title,
+            artist,
+            album,
+            album_artist: None,
+            track,
+            year: 2021,
+            cover: false,
+            seconds: 1,
+        }
+    }
+
+    pub(crate) fn with_cover(mut self) -> Self {
+        self.cover = true;
+        self
+    }
+
+    pub(crate) fn with_seconds(mut self, seconds: u32) -> Self {
+        self.seconds = seconds;
+        self
+    }
+}
+
+/// Writes a tagged FLAC at `path` (parent dirs are created).
+pub(crate) fn write_flac(path: &Path, fx: &Fixture<'_>) {
+    use crate::tag_writer::{TagEdit, TagWriter};
+    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    fs::write(path, minimal_flac_bytes_secs(fx.seconds)).expect("write flac");
+    let cover_png = path.with_extension("cover.png");
+    if fx.cover {
+        write_png(&cover_png, [200, 80, 40]);
+    }
+    let edit = TagEdit {
+        title: Some(fx.title.to_owned()),
+        artist: Some(fx.artist.to_owned()),
+        album: Some(fx.album.to_owned()),
+        album_artist: fx.album_artist.map(str::to_owned),
+        year: Some(fx.year),
+        track: Some(fx.track),
+        cover_image: fx.cover.then(|| cover_png.clone()),
+        ..TagEdit::default()
+    };
+    TagWriter::write(path, &edit).expect("tag flac");
+    let _ = fs::remove_file(cover_png);
+}
+
+/// Writes embedded lyrics (ID3/Vorbis `LYRICS`) into an already tagged file.
+pub(crate) fn set_lyrics(path: &Path, text: &str) {
+    use lofty::config::WriteOptions;
+    use lofty::file::TaggedFileExt;
+    use lofty::probe::Probe;
+    use lofty::tag::{ItemKey, TagExt};
+
+    let mut tagged = Probe::open(path).expect("open").read().expect("read");
+    let tag = tagged.primary_tag_mut().expect("tag");
+    tag.insert_text(ItemKey::Lyrics, text.to_owned());
+    tag.save_to_path(path, WriteOptions::default())
+        .expect("save");
+}
