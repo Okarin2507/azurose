@@ -853,7 +853,7 @@ Flutter/frb versions used and any API friction.
 **Goal:** one `crates/azurose-core` that serves every platform, contracts protected by fixtures, and the Track ID scheme
 decided.
 
-- [ ] **WP2.1 Contract fixtures (do first).**
+- [x] **WP2.1 Contract fixtures (do first).**
   - Using scratch app dirs (`AZUROSE_APPDIR` on desktop; a fresh install on an emulator for Android), generate
     **synthetic** data with each frozen app (iced 1.0.0, Compose 1.0.1):
     - liked tracks, playlists with custom covers, smart playlists
@@ -904,7 +904,14 @@ decided.
     - **R4 (ADR 0003): every platform writes the scan result into the file's metadata** (`REPLAYGAIN_*`, Opus
       `R128_*`), through the `tag_writer` merged in WP2.3 item 5. Android no longer keeps gains only in `library.json`.
       A failed write never damages the file and is reported per file. Tests: write-then-read per format on the path and
-      the fd backend.
+      the fd backend, and a failure-injection test on both.
+    - Cache and permissions (ADR 0003 R4), each with a test:
+      - after a scan, `library.json` holds the gain, and a later rescan takes the tag from the file, unless the last
+        write failed (then the cached value stays);
+      - a refused or unwritable file gives a per-file error and keeps the cached value; an unattended scan reports
+        "needs permission" instead of asking;
+      - an Android 1.0.1 `replayGain` value in `library.json` loads as a cache entry and is overwritten by the next
+        scan; the load does not fail.
   - `library_view` goes to the engine in P3; park it in core until then.
   - Leave `playlist_import.rs` and `ytm/` in core temporarily; P3 moves them to `azurose-online`.
 - [ ] **WP2.8 Feature flags and dependencies.**
@@ -1737,7 +1744,8 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-12 | P1 closed, G1 Go (D-21): report `docs/P1_REPORT.md`, baselines `tools/perf/baselines.md`; `crates/azurose-app` moved to `legacy/desktop-iced/` (out of the workspace, CI tests the shared crates only, packaging kept in `packaging/linux/` for the tag); `spike/` deleted (last state `11d1058`); `spike/flutter` merged into `dev` and deleted; `phase/p2` opened. Reviewed by one Claude Sonnet 5.5 session (high), the owner's choice. |
 | 2026-12-12 | P2 start, owner answers: WP2.1 fixtures are generated with the frozen apps on the main machine (desktop session + reference phone), not on the secondary laptop; WP2.2 ADRs are written meanwhile and the owner reviews the ADR files in the repo before WP2.4; O-06 and O-08 deferred to P4; the new Linux memory budget is set in P4; P2 reviewer: one Claude Sonnet 5.5 session (high); P2 parallelism by dependency layer (WP2.3 items 1–2 in parallel after WP2.1, items 3–5 in sequence; WP2.5–2.7 in parallel after WP2.4; WP2.8 → 2.9 → 2.10 last). |
 | 2026-12-12 | WP2.2 merged into `phase/p2`: ADRs 0001 (O-01 → D-22, with C1 PEQ and C2 prune decisions), 0002 (O-02 Track IDs, incl. the existing Android `/saf/` IDs and a case-insensitive `path_mapper` everywhere) and 0003 (O-03, R1–R3 and comparison criteria), all accepted by the owner. Reviewed by one Claude Sonnet 5.5 session (high): 2 blockers, 5 important, 5 nits, all fixed. WP2.8 gains the proposed `rg-scan` feature. |
-| 2026-12-12 | Owner decision after the WP2.1 fixtures (ADR 0003 R4, D-22, O-03, WP2.3 item 5, WP2.7, Appendix B): ReplayGain scan results are written into the file's metadata on every platform, Android included (1.0.1 kept them only in `library.json`); the owner then answered the three follow-ups (ADR 0003 R4): `library.json` keeps a gain cache for speed; write permission is requested where possible (Android SAF write grant, iOS security-scoped read-write access), with a per-file error and the cached value as the fallback; legacy Android `replayGain` data needs no migration. Reviewer rule unchanged: the owner picks the reviewer model for each review (D-18); the owner's local Claude routing file no longer forces a non-Claude cross-review. |
+| 2026-12-12 | Owner decision after the WP2.1 fixtures (ADR 0003 R4, D-22, O-03, WP2.3 item 5, WP2.7, Appendix B): ReplayGain scan results are written into the file's metadata on every platform, Android included (1.0.1 kept them only in `library.json`); the owner then answered the three follow-ups (ADR 0003 R4): `library.json` keeps a gain cache for speed; write permission is requested where possible (Android SAF write grant, iOS security-scoped read-write access), with a per-file error and the cached value as the fallback; legacy Android `replayGain` data needs no migration. |
+| 2026-12-12 | WP2.1 merged into `phase/p2` (ticked): fixtures from the frozen desktop 1.0.0 and Android 1.0.1 under `contracts/fixtures/`, `crates/azurose-core/tests/contracts.rs` (24 pass, 7 `#[ignore]` with the WP2.3/2.4/2.5 work list). Reviewed by one Claude Sonnet 5.5 session (high): no blockers. The two ADR 0003 R4 commits were cross-reviewed by an Antigravity Claude Sonnet 5.5 session (high), the owner's choice: no blockers, 5 important, 3 nits, fixed (fd-backend write safety, MediaStore and SAF permissions, the Opus tag-form correction, cache/mtime rules, testable WP2.7 items). Open for the owner: the Opus tag form (ADR 0003 R3 correction). |
 
 ---
 
