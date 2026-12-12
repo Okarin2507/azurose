@@ -16,7 +16,7 @@ use azurose_engine::protocol::types::{
 };
 use serde_json::{Value, json};
 
-pub fn format_event(event: &Event) -> String {
+pub(crate) fn format_event(event: &Event) -> String {
     format!(
         "seq={} {}.{} {}",
         event.seq,

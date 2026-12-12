@@ -5,6 +5,7 @@
 //! round-trip. Only the fields the CLI reports are folded.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use azurose_engine::protocol::event::{
     EventKind, audio, engine as engine_event, library, settings, transport,
@@ -14,45 +15,62 @@ use azurose_engine::protocol::types::{
 };
 use azurose_engine::protocol::{Event, Snapshot, SourceKind};
 
+use crate::output::Out;
+
+/// How long a quiet, non-playing queue must stay quiet before the CLI calls it ended.
+///
+/// The engine has no explicit "queue ended" event: the last track's `Ended` stops playback with
+/// `PlaybackState { playing: false }`, which is also what a pause looks like. [`Tracker`] waits
+/// this long with no new `CurrentChanged` before setting [`Tracker::playback_ended`].
+pub(crate) const END_SETTLE: Duration = Duration::from_millis(300);
+
 /// What the run loop needs to know about the library scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScanOutcome {
-    pub cancelled: bool,
+pub(crate) struct ScanOutcome {
+    pub(crate) cancelled: bool,
 }
 
 /// The state of the one explicit output switch the CLI performs.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OutputSelection {
+pub(crate) enum OutputSelection {
     Pending(String),
     Confirmed,
     Failed(String),
 }
 
 /// Folded engine state plus derived run flags.
-pub struct Tracker {
-    pub snapshot: Snapshot,
-    pub last_direct: Option<DirectStatus>,
-    pub last_stream: Option<StreamInfo>,
-    pub last_devices: Vec<DeviceOption>,
-    pub last_notice: Option<(NoticeKind, String)>,
+pub(crate) struct Tracker {
+    pub(crate) snapshot: Snapshot,
+    pub(crate) last_direct: Option<DirectStatus>,
+    pub(crate) last_stream: Option<StreamInfo>,
+    pub(crate) last_devices: Vec<DeviceOption>,
+    pub(crate) last_notice: Option<(NoticeKind, String)>,
     /// First engine error that must make the process exit non-zero.
-    pub failure: Option<String>,
-    pub scan: Option<ScanOutcome>,
+    pub(crate) failure: Option<String>,
+    /// Whether an `Error` notice is fatal yet. The scan is driven by `ScanFinished`; errors are
+    /// armed once the CLI starts an explicit output switch or playback, so a transient
+    /// library/cover error during the scan does not turn "nothing playable" into a hard failure.
+    pub(crate) failures_armed: bool,
+    pub(crate) scan: Option<ScanOutcome>,
     /// A manual scan reported progress, so a following `ScanFinished` is ours (the startup sync
     /// also emits `ScanFinished`, with no progress before it).
-    pub scan_started: bool,
-    pub output_selection: Option<OutputSelection>,
-    pub shutdown_complete: bool,
+    pub(crate) scan_started: bool,
+    pub(crate) output_selection: Option<OutputSelection>,
+    pub(crate) shutdown_complete: bool,
     /// A `DevicesUpdated` event arrived (it may still carry an empty list).
-    pub devices_seen: bool,
+    pub(crate) devices_seen: bool,
     /// CurrentChanges seen since the run started (tracks started, including the first).
-    pub current_changes: u32,
-    /// Set once a track started and the engine then stopped with no next track.
-    pub playback_ended: bool,
+    pub(crate) current_changes: u32,
+    /// `DirectStatus` events seen; lets the run tell a stale status from the one its switch caused.
+    pub(crate) direct_events: u32,
+    /// When a quiet, non-playing queue was first observed (see [`END_SETTLE`]).
+    pub(crate) end_pending_since: Option<Instant>,
+    /// Set once a track started and the engine then stayed stopped with no next track.
+    pub(crate) playback_ended: bool,
 }
 
 impl Tracker {
-    pub fn new(snapshot: Snapshot) -> Self {
+    pub(crate) fn new(snapshot: Snapshot) -> Self {
         Self {
             snapshot,
             last_direct: None,
@@ -60,17 +78,20 @@ impl Tracker {
             last_devices: Vec::new(),
             last_notice: None,
             failure: None,
+            failures_armed: false,
             scan: None,
             scan_started: false,
             output_selection: None,
             shutdown_complete: false,
             devices_seen: false,
             current_changes: 0,
+            direct_events: 0,
+            end_pending_since: None,
             playback_ended: false,
         }
     }
 
-    pub fn apply(&mut self, event: &Event) {
+    pub(crate) fn apply(&mut self, event: &Event) {
         match &event.kind {
             EventKind::Transport(event) => self.transport(event),
             EventKind::Audio(event) => self.audio(event),
@@ -98,24 +119,33 @@ impl Tracker {
             EventKind::Settings(settings::Event::Saved(saved)) => {
                 self.snapshot.audio.output_id = Some(saved.audio_device.clone());
                 self.refresh_output_label();
-                if let Some(OutputSelection::Pending(requested)) = &self.output_selection
-                    && *requested == saved.audio_device
-                {
-                    self.output_selection = Some(OutputSelection::Confirmed);
+                if let Some(selection) = &self.output_selection {
+                    match selection {
+                        OutputSelection::Pending(requested) if *requested == saved.audio_device => {
+                            self.output_selection = Some(OutputSelection::Confirmed);
+                        }
+                        OutputSelection::Pending(_) => {
+                            // The engine always emits a notice first; this is a defensive
+                            // fallback for a backend that reports a different device.
+                            self.output_selection = Some(OutputSelection::Failed(
+                                "the output switch did not select the requested device".to_owned(),
+                            ));
+                        }
+                        OutputSelection::Confirmed | OutputSelection::Failed(_) => {}
+                    }
                 }
             }
             EventKind::Engine(engine_event::Event::Notice { kind, text }) => {
                 self.last_notice = Some((*kind, text.clone()));
-                if let Some(selection) = &mut self.output_selection
-                    && matches!(selection, OutputSelection::Pending(_))
-                    && is_output_notice(text)
+                // While the CLI waits for one explicit switch, any warning or error from the
+                // engine belongs to that switch (the engine reports switch failures as Warn).
+                if let Some(OutputSelection::Pending(_)) = &self.output_selection
+                    && matches!(kind, NoticeKind::Warn | NoticeKind::Error)
                 {
-                    *selection = OutputSelection::Failed(text.clone());
+                    self.output_selection = Some(OutputSelection::Failed(text.clone()));
                 }
-                if *kind == NoticeKind::Error
-                    || (*kind == NoticeKind::Warn && is_output_notice(text))
-                {
-                    self.set_failure(text);
+                if *kind == NoticeKind::Error && self.failures_armed && self.failure.is_none() {
+                    self.failure = Some(text.clone());
                 }
             }
             EventKind::Engine(engine_event::Event::ShutdownComplete) => {
@@ -146,12 +176,16 @@ impl Tracker {
                 self.snapshot.queue.repeat = *repeat;
                 self.snapshot.queue.can_next = *can_next;
                 self.snapshot.queue.can_previous = *can_previous;
+                if *can_next {
+                    self.end_pending_since = None;
+                }
             }
             transport::Event::CurrentChanged { track } => {
                 self.snapshot.playback.current = track.clone();
                 if track.is_some() {
                     self.current_changes = self.current_changes.saturating_add(1);
                     self.playback_ended = false;
+                    self.end_pending_since = None;
                 }
             }
             transport::Event::PlaybackState {
@@ -163,7 +197,10 @@ impl Tracker {
                 self.snapshot.playback.duration_s = *duration_s;
                 self.snapshot.playback.buffering = *buffering;
                 if !*playing && self.current_changes > 0 && !self.snapshot.queue.can_next {
-                    self.playback_ended = true;
+                    // Candidate end of the queue; `poll_end` confirms it after the settle time.
+                    self.end_pending_since.get_or_insert_with(Instant::now);
+                } else {
+                    self.end_pending_since = None;
                 }
             }
             transport::Event::Position { position_s, .. } => {
@@ -188,6 +225,7 @@ impl Tracker {
                 self.refresh_output_label();
             }
             audio::Event::DirectStatus(status) => {
+                self.direct_events = self.direct_events.saturating_add(1);
                 self.snapshot.audio.is_direct = status.direct_active;
                 self.snapshot.audio.bit_perfect_kind = status.bit_perfect_kind;
                 self.last_direct = Some(status.clone());
@@ -197,6 +235,29 @@ impl Tracker {
             }
             audio::Event::ReplayGainStatus { .. } => {}
         }
+    }
+
+    /// Confirms a candidate end of the queue once [`END_SETTLE`] passed without a new track.
+    pub(crate) fn poll_end(&mut self) {
+        if self.playback_ended {
+            return;
+        }
+        if self.snapshot.playback.playing {
+            // A pause/repeat-restart cancelled the candidate; never keep a stale deadline.
+            self.end_pending_since = None;
+            return;
+        }
+        if self
+            .end_pending_since
+            .is_some_and(|since| since.elapsed() >= END_SETTLE)
+        {
+            self.playback_ended = true;
+        }
+    }
+
+    /// When the run loop should wake to confirm the end of the queue.
+    pub(crate) fn end_deadline(&self) -> Option<Instant> {
+        self.end_pending_since.map(|since| since + END_SETTLE)
     }
 
     fn refresh_output_label(&mut self) {
@@ -209,14 +270,8 @@ impl Tracker {
         });
     }
 
-    fn set_failure(&mut self, text: &str) {
-        if self.failure.is_none() {
-            self.failure = Some(text.to_owned());
-        }
-    }
-
     /// The source is the one the run asked for (`Album` for a folder, `Unknown` otherwise).
-    pub fn source_kind_label(&self) -> &'static str {
+    pub(crate) fn source_kind_label(&self) -> &'static str {
         match self.snapshot.queue.source.descriptor.kind {
             SourceKind::Album => "album",
             SourceKind::Playlist => "playlist",
@@ -232,16 +287,14 @@ impl Tracker {
     }
 }
 
-fn is_output_notice(text: &str) -> bool {
-    let text = text.to_lowercase();
-    text.contains("output") || text.contains("direct") || text.contains("audio engine")
-}
-
 /// Prints the final snapshot summary the CLI promises on exit.
-pub fn print_status(tracker: &Tracker, app_dir: &Path, ephemeral: bool) {
+///
+/// `state` is `ended` after the queue finished, `playing` while the snapshot still says so, and
+/// `stopped` after an interrupt, `--duration` or a seek-less stop.
+pub(crate) fn print_status(tracker: &Tracker, app_dir: &Path, ephemeral: bool, out: &mut Out) {
     let snapshot = &tracker.snapshot;
-    println!("status:");
-    println!(
+    out.line("status:");
+    out.line(format_args!(
         "  app-dir: {} ({})",
         app_dir.display(),
         if ephemeral {
@@ -249,8 +302,8 @@ pub fn print_status(tracker: &Tracker, app_dir: &Path, ephemeral: bool) {
         } else {
             "kept"
         }
-    );
-    println!(
+    ));
+    out.line(format_args!(
         "  state: {}",
         if tracker.playback_ended {
             "ended"
@@ -259,47 +312,52 @@ pub fn print_status(tracker: &Tracker, app_dir: &Path, ephemeral: bool) {
         } else {
             "stopped"
         }
-    );
-    match &snapshot.playback.current {
-        Some(track) => println!("  track: {}", track_label(track)),
-        None => println!("  track: none"),
-    }
-    println!(
+    ));
+    let _ = match &snapshot.playback.current {
+        Some(track) => out.line(format_args!("  track: {}", track_label(track))),
+        None => out.line("  track: none"),
+    };
+    out.line(format_args!(
         "  position: {:.2} s / {:.2} s",
         snapshot.playback.position_s, snapshot.playback.duration_s
-    );
+    ));
     let output_id = snapshot.audio.output_id.as_deref().unwrap_or("none");
     match snapshot.audio.output_label.as_deref() {
         Some(label) if label != output_id => {
-            println!("  output: {label} ({output_id})");
+            let _ = out.line(format_args!("  output: {label} ({output_id})"));
         }
-        _ => println!("  output: {output_id}"),
+        _ => {
+            let _ = out.line(format_args!("  output: {output_id}"));
+        }
     }
-    println!("  volume: {:.0}%", snapshot.audio.volume * 100.0);
-    println!(
+    out.line(format_args!(
+        "  volume: {:.0}%",
+        snapshot.audio.volume * 100.0
+    ));
+    out.line(format_args!(
         "  direct: {}",
         if snapshot.audio.is_direct {
             "yes"
         } else {
             "no"
         }
-    );
-    match &tracker.last_direct {
-        Some(status) if !status.bit_perfect_status.is_empty() => println!(
+    ));
+    let _ = match &tracker.last_direct {
+        Some(status) if !status.bit_perfect_status.is_empty() => out.line(format_args!(
             "  bit-perfect: {} ({})",
             bit_perfect_label(status.bit_perfect_kind),
             status.bit_perfect_status
-        ),
-        _ => println!(
+        )),
+        _ => out.line(format_args!(
             "  bit-perfect: {}",
             bit_perfect_label(snapshot.audio.bit_perfect_kind)
-        ),
-    }
-    match tracker.last_direct.as_ref().map(|s| &s.audio_path) {
-        Some(path) => println!("  audio-path: {}", audio_path_label(path)),
-        None => println!("  audio-path: unknown"),
-    }
-    println!(
+        )),
+    };
+    let _ = match tracker.last_direct.as_ref().map(|s| &s.audio_path) {
+        Some(path) => out.line(format_args!("  audio-path: {}", audio_path_label(path))),
+        None => out.line("  audio-path: unknown"),
+    };
+    out.line(format_args!(
         "  source: {} · {}/{}",
         tracker.source_kind_label(),
         if snapshot.queue.source.len == 0 {
@@ -308,42 +366,42 @@ pub fn print_status(tracker: &Tracker, app_dir: &Path, ephemeral: bool) {
             snapshot.queue.source.cursor.saturating_add(1)
         },
         snapshot.queue.source.len
-    );
+    ));
     if let Some(stream) = &tracker.last_stream {
-        println!(
+        out.line(format_args!(
             "  stream: {} · {} Hz · {} kbps",
             stream.codec, stream.sample_rate, stream.bitrate_kbps
-        );
+        ));
     }
-    println!(
+    out.line(format_args!(
         "  library: {} album(s) · {} track(s)",
         snapshot.library.album_count, snapshot.library.track_count
-    );
+    ));
     if let Some((kind, text)) = &tracker.last_notice {
-        println!("  last-notice: {kind:?} · {text}");
+        out.line(format_args!("  last-notice: {kind:?} · {text}"));
     }
 }
 
-pub fn print_devices(devices: &[DeviceOption]) {
+pub(crate) fn print_devices(devices: &[DeviceOption], out: &mut Out) {
     if devices.is_empty() {
-        println!("no outputs reported (is libmpv installed?)");
+        out.line("no outputs reported (is libmpv installed?)");
         return;
     }
     let direct: Vec<_> = devices.iter().filter(|d| d.is_direct).collect();
     let shared: Vec<_> = devices.iter().filter(|d| !d.is_direct).collect();
-    println!("direct-capable outputs (bit-perfect):");
+    out.line("direct-capable outputs (bit-perfect):");
     if direct.is_empty() {
-        println!("  (none)");
+        out.line("  (none)");
     }
     for device in direct {
-        println!("  {:<38} {}", device.id, device.label);
+        out.line(format_args!("  {:<38} {}", device.id, device.label));
     }
-    println!("shared outputs:");
+    out.line("shared outputs:");
     if shared.is_empty() {
-        println!("  (none)");
+        out.line("  (none)");
     }
     for device in shared {
-        println!("  {:<38} {}", device.id, device.label);
+        out.line(format_args!("  {:<38} {}", device.id, device.label));
     }
 }
 

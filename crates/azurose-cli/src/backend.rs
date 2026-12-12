@@ -16,9 +16,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use azurose_engine::backend::{
-    BackendCaps, BackendEvent, BackendEventSink, BackendFuture, CrossfadeSwap, DspChain, FadeStep,
-    MediaItem, OutputChange, OutputError, OutputInfo, OutputRequest, OutputStatus, PlaybackBackend,
-    VolumeApply,
+    BackendCaps, BackendEvent, BackendEventSink, BackendFuture, BitPerfectKind, BitPerfectStatus,
+    CrossfadeSwap, DspChain, FadeStep, MediaItem, OutputChange, OutputError, OutputInfo,
+    OutputRequest, OutputStatus, PlaybackBackend, VolumeApply,
 };
 
 /// How long a track the CLI does not know plays before `Ended`.
@@ -29,7 +29,7 @@ const MIN_POLL: Duration = Duration::from_millis(20);
 const MAX_POLL: Duration = Duration::from_secs(1);
 
 /// Track durations keyed by runtime key, shared with the CLI.
-pub type DurationTable = Arc<Mutex<HashMap<String, f64>>>;
+pub(crate) type DurationTable = Arc<Mutex<HashMap<String, f64>>>;
 
 enum SimCommand {
     Start(BackendEventSink),
@@ -39,6 +39,7 @@ enum SimCommand {
         autoplay: bool,
     },
     Paused(bool),
+    Toggle,
     Seek(f64),
     Stop,
     Poll(Duration),
@@ -112,14 +113,15 @@ impl Worker {
 }
 
 /// The silent backend: see the module docs.
-pub struct SimBackend {
+pub(crate) struct SimBackend {
     tx: Option<Sender<SimCommand>>,
     thread: Option<JoinHandle<()>>,
     durations: DurationTable,
+    output_status: OutputStatus,
 }
 
 impl SimBackend {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (tx, rx) = mpsc::channel();
         let durations = Arc::new(Mutex::new(HashMap::new()));
         let worker_durations = Arc::clone(&durations);
@@ -131,11 +133,12 @@ impl SimBackend {
             tx: Some(tx),
             thread: Some(thread),
             durations,
+            output_status: OutputStatus::default(),
         }
     }
 
     /// The key → duration table the engine's `MediaItem::key` values resolve against.
-    pub fn durations(&self) -> DurationTable {
+    pub(crate) fn durations(&self) -> DurationTable {
         Arc::clone(&self.durations)
     }
 
@@ -190,6 +193,13 @@ fn run_worker(rx: mpsc::Receiver<SimCommand>, mut worker: Worker, durations: Dur
                 worker.last_tick = Instant::now();
                 worker.emit(BackendEvent::Pause(paused));
             }
+            Ok(SimCommand::Toggle) => {
+                let paused = worker.playing;
+                worker.playing = !paused;
+                worker.since_emit = worker.poll;
+                worker.last_tick = Instant::now();
+                worker.emit(BackendEvent::Pause(paused));
+            }
             Ok(SimCommand::Seek(pos)) => {
                 worker.position = if worker.duration > 0.0 {
                     pos.clamp(0.0, worker.duration)
@@ -233,13 +243,44 @@ impl PlaybackBackend for SimBackend {
         true
     }
 
+    /// Simulated output switching.
+    ///
+    /// * an id containing `fail` fails the switch, so the engine reports an output notice and the
+    ///   CLI can exit 1 (`--device fail-me`);
+    /// * a Direct id (`alsa/hw:...`) reports `direct_active: true`;
+    /// * a Direct id containing `inactive` still succeeds but reports `direct_active: false`, the
+    ///   "Direct did not become active" path the CLI must turn into exit 1.
     fn select_output(
         &mut self,
-        _request: OutputRequest,
+        request: OutputRequest,
     ) -> BackendFuture<'_, Result<OutputChange, OutputError>> {
-        Box::pin(async {
+        let id = request.id.as_setting().to_owned();
+        if id.contains("fail") {
+            return Box::pin(async move {
+                Err(OutputError::Backend(format!(
+                    "simulated output failure for {id}"
+                )))
+            });
+        }
+        let direct = request.id.is_direct();
+        let active = direct && !id.contains("inactive");
+        let bit_perfect = if active {
+            BitPerfectStatus::new(BitPerfectKind::Perfect, "simulated Direct output")
+        } else if direct {
+            BitPerfectStatus::new(BitPerfectKind::Inactive, "simulated Direct card not held")
+        } else {
+            BitPerfectStatus::default()
+        };
+        self.output_status = OutputStatus {
+            direct_active: active,
+            bit_perfect,
+            volume_hint: "simulated output".to_owned(),
+            ..OutputStatus::default()
+        };
+        let status = self.output_status.clone();
+        Box::pin(async move {
             Ok(OutputChange {
-                status: OutputStatus::default(),
+                status,
                 volume: None,
                 muted: None,
             })
@@ -251,7 +292,7 @@ impl PlaybackBackend for SimBackend {
     }
 
     fn status(&mut self) -> BackendFuture<'_, OutputStatus> {
-        Box::pin(async { OutputStatus::default() })
+        Box::pin(async move { self.output_status.clone() })
     }
 
     fn saved_output_replacement(&self, _saved: &str) -> Option<String> {
@@ -273,7 +314,7 @@ impl PlaybackBackend for SimBackend {
     }
 
     fn toggle_pause(&mut self) {
-        // The engine always calls `set_paused`; nothing to toggle here.
+        self.send(SimCommand::Toggle);
     }
 
     fn seek(&mut self, pos: Duration) {
@@ -322,5 +363,84 @@ impl PlaybackBackend for SimBackend {
         Box::pin(async {
             self.stop_worker();
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    use azurose_engine::backend::{OutputId, OutputMode};
+
+    fn request(id: OutputId) -> OutputRequest {
+        OutputRequest {
+            id,
+            mode: OutputMode::Shared,
+            live: false,
+            playing: false,
+            volume: 0.5,
+            muted: false,
+            follow_system_volume: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn output_switch_simulates_shared_direct_inactive_and_failure() {
+        let mut backend = SimBackend::new();
+        let shared = backend
+            .select_output(request(OutputId::Named("pipewire/sim".to_owned())))
+            .await
+            .expect("shared output");
+        assert!(!shared.status.direct_active);
+
+        let direct = backend
+            .select_output(request(OutputId::DirectAlsa("alsa/hw:sim".to_owned())))
+            .await
+            .expect("direct output");
+        assert!(direct.status.direct_active);
+
+        let inactive = backend
+            .select_output(request(OutputId::DirectAlsa("alsa/hw:inactive".to_owned())))
+            .await
+            .expect("inactive direct output");
+        assert!(!inactive.status.direct_active);
+        assert_eq!(inactive.status.bit_perfect.kind, BitPerfectKind::Inactive);
+
+        let failed = backend
+            .select_output(request(OutputId::Named("fail-me".to_owned())))
+            .await;
+        assert!(failed.is_err(), "an id containing `fail` must fail");
+    }
+
+    #[test]
+    fn toggle_pause_flips_state_and_emits_pause() {
+        let mut backend = SimBackend::new();
+        let (tx, rx) = mpsc::channel();
+        backend.start(Arc::new(move |event| {
+            let _ = tx.send(event);
+        }));
+        backend.load(
+            MediaItem::local("key", std::path::PathBuf::from("/tmp/sim.wav")),
+            Duration::ZERO,
+            true,
+        );
+        backend.toggle_pause();
+        assert_eq!(next_pause(&rx), Some(true));
+        backend.toggle_pause();
+        assert_eq!(next_pause(&rx), Some(false));
+    }
+
+    fn next_pause(rx: &mpsc::Receiver<BackendEvent>) -> Option<bool> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(BackendEvent::Pause(paused)) => return Some(paused),
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+        None
     }
 }

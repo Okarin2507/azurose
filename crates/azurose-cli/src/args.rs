@@ -4,58 +4,19 @@
 //! hand-written parser keeps the usage text and the accepted spellings in one place.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Exit code for an invalid command line.
-pub const USAGE_ERROR: u8 = 2;
+pub(crate) const USAGE_ERROR: u8 = 2;
 
-pub const USAGE: &str = "\
-azurose-cli — headless harness for the Azurose engine
+/// Default for `--scan-timeout`, in seconds.
+pub(crate) const DEFAULT_SCAN_TIMEOUT_S: f64 = 600.0;
 
-USAGE:
-  azurose-cli play [OPTIONS] <PATH>...
-  azurose-cli devices [--app-dir <dir>] [--platform <name>]
-  azurose-cli --help
-  azurose-cli --version
-
-PLAY OPTIONS:
-  --start <n>             Start at track n (1-based; default: the first track)
-  --shuffle               Shuffle the source (off unless given)
-  --repeat <mode>         off | one | all (default: keep the stored mode)
-  --crossfade <secs>      0, 2, 4, 6, 8, 10 or 12 (mpv backend only)
-  --direct <hw:N,M>       Open one ALSA card exclusively (bit-perfect). Also accepts
-                          alsa/hw:... ids from `azurose-cli devices`
-  --device <id>           Shared output id (`auto`, `pipewire/...`, an OS device id)
-  --volume <0-100>        App volume (default: 50)
-  --replaygain <mode>     off | track | album
-  --seek <secs>           Seek this many seconds after the first track starts
-  --next-after <secs>     Send Next after this many seconds of playback
-  --duration <secs>       Shut down after this many seconds (from process start); without
-                          it the run lasts until the queue ends. Ctrl-C always shuts down
-                          cleanly.
-  --events                Print every engine event as one line (`seq=<n> <domain>.<event> {json}`)
-  --backend <name>        mpv (default) | silent (no audio device; for CI and scripts)
-  --platform <name>       null (default, headless) | linux (MPRIS and power tier)
-
-GLOBAL OPTIONS:
-  --app-dir <dir>         Data directory. Default: $AZUROSE_APPDIR when set, otherwise a fresh
-                          temporary directory under $XDG_RUNTIME_DIR or /tmp, removed on exit.
-                          The CLI never uses ~/.azurose unless that is the value you pass.
-  -h, --help              Print this help
-  -V, --version           Print the version
-
-A folder argument becomes an album-like source; files are played in path/disc/track order.
-`devices` lists every output the backend reports, including Direct-capable cards.
-
-EXIT CODES:
-  0  success (queue ended, --duration elapsed or Ctrl-C)
-  1  engine error (output selection, scan or playback failure, engine stopped)
-  2  invalid command line
-  3  nothing playable
-";
+pub(crate) use crate::usage::USAGE;
 
 /// Which `PlatformServices` implementation the CLI builds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlatformChoice {
+pub(crate) enum PlatformChoice {
     /// No OS integration (`NullPlatform`): the headless default.
     Null,
     /// Linux MPRIS/tray/power tier, without claiming single-instance ownership.
@@ -64,7 +25,7 @@ pub enum PlatformChoice {
 
 /// Which `PlaybackBackend` the CLI builds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BackendChoice {
+pub(crate) enum BackendChoice {
     /// libmpv through `azurose-audio-mpv`; the real playback path.
     Mpv,
     /// A deterministic in-process backend that reports position and end-of-track, no hardware.
@@ -73,7 +34,7 @@ pub enum BackendChoice {
 
 /// How the source plays after its last track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepeatChoice {
+pub(crate) enum RepeatChoice {
     Off,
     One,
     All,
@@ -81,14 +42,14 @@ pub enum RepeatChoice {
 
 /// ReplayGain mode, mapped to the engine's `"no"` / `"track"` / `"album"` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplayGainChoice {
+pub(crate) enum ReplayGainChoice {
     Off,
     Track,
     Album,
 }
 
 impl ReplayGainChoice {
-    pub fn setting(self) -> &'static str {
+    pub(crate) fn setting(self) -> &'static str {
         match self {
             Self::Off => "no",
             Self::Track => "track",
@@ -99,44 +60,47 @@ impl ReplayGainChoice {
 
 /// Options shared by every subcommand.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommonArgs {
-    pub app_dir: Option<PathBuf>,
-    pub platform: PlatformChoice,
+pub(crate) struct CommonArgs {
+    pub(crate) app_dir: Option<PathBuf>,
+    pub(crate) allow_real_app_dir: bool,
+    pub(crate) platform: PlatformChoice,
 }
 
 /// Options of `azurose-cli devices`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DevicesArgs {
-    pub common: CommonArgs,
+pub(crate) struct DevicesArgs {
+    pub(crate) common: CommonArgs,
 }
 
 /// Options of `azurose-cli play`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PlayArgs {
-    pub common: CommonArgs,
-    pub backend: BackendChoice,
-    pub paths: Vec<PathBuf>,
+pub(crate) struct PlayArgs {
+    pub(crate) common: CommonArgs,
+    pub(crate) backend: BackendChoice,
+    pub(crate) paths: Vec<PathBuf>,
     /// 1-based track number from `--start`.
-    pub start: Option<u32>,
-    pub shuffle: bool,
-    pub repeat: Option<RepeatChoice>,
+    pub(crate) start: Option<u32>,
+    pub(crate) shuffle: bool,
+    pub(crate) repeat: Option<RepeatChoice>,
     /// One of `CROSSFADE_CHOICES`; validated by the parser.
-    pub crossfade: Option<i32>,
+    pub(crate) crossfade: Option<i32>,
     /// Normalised `alsa/hw:...` id from `--direct`.
-    pub direct: Option<String>,
+    pub(crate) direct: Option<String>,
     /// Output id from `--device` (`auto`, `pipewire/...`).
-    pub device: Option<String>,
+    pub(crate) device: Option<String>,
     /// `--volume`, already normalised to 0.0..=1.0.
-    pub volume: Option<f64>,
-    pub replaygain: Option<ReplayGainChoice>,
-    pub seek: Option<f64>,
-    pub next_after: Option<f64>,
-    pub duration: Option<f64>,
-    pub events: bool,
+    pub(crate) volume: Option<f64>,
+    pub(crate) replaygain: Option<ReplayGainChoice>,
+    pub(crate) seek: Option<f64>,
+    pub(crate) next_after: Option<f64>,
+    pub(crate) duration: Option<f64>,
+    /// Seconds the initial scan may take (`--scan-timeout`, default 600).
+    pub(crate) scan_timeout: f64,
+    pub(crate) events: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Invocation {
+pub(crate) enum Invocation {
     Help,
     Version,
     Play(Box<PlayArgs>),
@@ -144,7 +108,7 @@ pub enum Invocation {
 }
 
 /// Parses the arguments after the program name.
-pub fn parse(args: &[String]) -> Result<Invocation, String> {
+pub(crate) fn parse(args: &[String]) -> Result<Invocation, String> {
     let Some(command) = args.first() else {
         return Err("missing command (try `azurose-cli --help`)".to_owned());
     };
@@ -179,6 +143,7 @@ fn wants_help(args: &[String]) -> bool {
 fn parse_devices(args: &[String]) -> Result<DevicesArgs, String> {
     let mut common = CommonArgs {
         app_dir: None,
+        allow_real_app_dir: false,
         platform: PlatformChoice::Null,
     };
     let mut iter = args.iter();
@@ -189,6 +154,9 @@ fn parse_devices(args: &[String]) -> Result<DevicesArgs, String> {
         if let Some((flag, value)) = split_option(arg) {
             match flag {
                 "--app-dir" => common.app_dir = Some(path_value(flag, value)?),
+                "--allow-real-app-dir" => {
+                    return Err("--allow-real-app-dir takes no value".to_owned());
+                }
                 "--platform" => common.platform = platform_value(flag, value)?,
                 _ => {
                     return Err(format!(
@@ -203,6 +171,7 @@ fn parse_devices(args: &[String]) -> Result<DevicesArgs, String> {
                 let value = next_value(&mut iter, "--app-dir")?;
                 common.app_dir = Some(path_value("--app-dir", value)?);
             }
+            "--allow-real-app-dir" => common.allow_real_app_dir = true,
             "--platform" => {
                 let value = next_value(&mut iter, "--platform")?;
                 common.platform = platform_value("--platform", value)?;
@@ -222,6 +191,7 @@ fn parse_play(args: &[String]) -> Result<PlayArgs, String> {
     let mut parsed = PlayArgs {
         common: CommonArgs {
             app_dir: None,
+            allow_real_app_dir: false,
             platform: PlatformChoice::Null,
         },
         backend: BackendChoice::Mpv,
@@ -237,6 +207,7 @@ fn parse_play(args: &[String]) -> Result<PlayArgs, String> {
         seek: None,
         next_after: None,
         duration: None,
+        scan_timeout: DEFAULT_SCAN_TIMEOUT_S,
         events: false,
     };
 
@@ -326,15 +297,15 @@ fn parse_play(args: &[String]) -> Result<PlayArgs, String> {
                 }
                 "--seek" => {
                     let value = inline_or_next(inline, &mut iter, flag)?;
-                    parsed.seek = Some(non_negative(flag, value)?);
+                    parsed.seek = Some(seconds_value(flag, value)?);
                 }
                 "--next-after" => {
                     let value = inline_or_next(inline, &mut iter, flag)?;
-                    parsed.next_after = Some(non_negative(flag, value)?);
+                    parsed.next_after = Some(seconds_value(flag, value)?);
                 }
                 "--duration" => {
                     let value = inline_or_next(inline, &mut iter, flag)?;
-                    parsed.duration = Some(non_negative(flag, value)?);
+                    parsed.duration = Some(seconds_value(flag, value)?);
                 }
                 "--events" => {
                     reject_inline(flag, inline)?;
@@ -359,6 +330,14 @@ fn parse_play(args: &[String]) -> Result<PlayArgs, String> {
                 "--app-dir" => {
                     let value = inline_or_next(inline, &mut iter, flag)?;
                     parsed.common.app_dir = Some(path_value(flag, value)?);
+                }
+                "--allow-real-app-dir" => {
+                    reject_inline(flag, inline)?;
+                    parsed.common.allow_real_app_dir = true;
+                }
+                "--scan-timeout" => {
+                    let value = inline_or_next(inline, &mut iter, flag)?;
+                    parsed.scan_timeout = seconds_value(flag, value)?;
                 }
                 other => {
                     return Err(format!(
@@ -452,10 +431,15 @@ fn parse_f64(flag: &str, value: &str) -> Result<f64, String> {
         .map_err(|_| format!("{flag} expects a number, got `{value}`"))
 }
 
-fn non_negative(flag: &str, value: &str) -> Result<f64, String> {
+/// Parses non-negative seconds that must also be representable as a [`Duration`], so the run loop
+/// can never call `Duration::from_secs_f64` (which panics on overflow) or overflow an `Instant`.
+fn seconds_value(flag: &str, value: &str) -> Result<f64, String> {
     let parsed = parse_f64(flag, value)?;
     if !parsed.is_finite() || parsed < 0.0 {
         return Err(format!("{flag} expects seconds >= 0, got `{value}`"));
+    }
+    if Duration::try_from_secs_f64(parsed).is_err() {
+        return Err(format!("{flag} is too large, got `{value}`"));
     }
     Ok(parsed)
 }
@@ -504,6 +488,8 @@ mod tests {
             "--next-after",
             "1.5",
             "--duration=3",
+            "--scan-timeout",
+            "90",
             "--events",
             "--backend",
             "silent",
@@ -524,10 +510,12 @@ mod tests {
         assert_eq!(parsed.seek, Some(5.0));
         assert_eq!(parsed.next_after, Some(1.5));
         assert_eq!(parsed.duration, Some(3.0));
+        assert_eq!(parsed.scan_timeout, 90.0);
         assert!(parsed.events);
         assert_eq!(parsed.backend, BackendChoice::Silent);
         assert_eq!(parsed.common.platform, PlatformChoice::Linux);
         assert_eq!(parsed.common.app_dir, Some(PathBuf::from("/tmp/x")));
+        assert!(!parsed.common.allow_real_app_dir);
         assert_eq!(parsed.paths.len(), 2);
     }
 
@@ -547,6 +535,10 @@ mod tests {
         assert!(parse(&args(&["play", "--start", "0", "/m"])).is_err());
         assert!(parse(&args(&["play", "--crossfade", "3", "/m"])).is_err());
         assert!(parse(&args(&["play", "--duration", "-1", "/m"])).is_err());
+        assert!(parse(&args(&["play", "--duration", "1e300", "/m"])).is_err());
+        assert!(parse(&args(&["play", "--seek", "1e300", "/m"])).is_err());
+        assert!(parse(&args(&["play", "--next-after", "1e300", "/m"])).is_err());
+        assert!(parse(&args(&["play", "--scan-timeout", "1e300", "/m"])).is_err());
         assert!(parse(&args(&["play", "--volume", "101", "/m"])).is_err());
         assert!(
             parse(&args(&[
@@ -573,11 +565,32 @@ mod tests {
             Invocation::Devices(DevicesArgs {
                 common: CommonArgs {
                     app_dir: Some(PathBuf::from("/tmp/a")),
+                    allow_real_app_dir: false,
                     platform: PlatformChoice::Null,
                 },
             })
         );
         assert!(parse(&args(&[])).is_err());
         assert!(parse(&args(&["nope"])).is_err());
+        match parse(&args(&[
+            "devices",
+            "--allow-real-app-dir",
+            "--app-dir=/tmp/a",
+        ])) {
+            Ok(Invocation::Devices(devices)) => assert!(devices.common.allow_real_app_dir),
+            other => panic!("expected devices, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn allow_real_app_dir_is_a_boolean_flag() {
+        assert!(
+            play(&["play", "--allow-real-app-dir", "/m"])
+                .common
+                .allow_real_app_dir
+        );
+        assert!(!play(&["play", "/m"]).common.allow_real_app_dir);
+        assert!(parse(&args(&["play", "--allow-real-app-dir=yes", "/m"])).is_err());
+        assert!(parse(&args(&["play", "--scan-timeout", "-1", "/m"])).is_err());
     }
 }
