@@ -14,8 +14,8 @@ mod zip_import;
 pub(crate) mod zip_read;
 
 pub use cover_names::{
-    BackupBundle, BackupCoverFile, android_export_cover_name, is_android_cover_filename,
-    is_content_cover_filename,
+    BackupBundle, BackupCoverFile, BackupListenFile, android_export_cover_name,
+    is_android_cover_filename, is_content_cover_filename,
 };
 pub use m3u::{
     M3uEntry, M3uImportResult, ParsedM3u, export_m3u8_file, format_m3u8, import_m3u_file,
@@ -46,6 +46,11 @@ pub const MAX_ARCHIVE_SCANNED_ENTRIES: usize = 50_000;
 pub const MAX_ARCHIVE_IGNORED_BYTES: u64 = 1 << 30;
 pub const ARCHIVE_IGNORED_RATIO_GRACE_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_ARCHIVE_IGNORED_RATIO: u64 = 100;
+/// Listening history in a backup (`listens/<year>.jsonl`): its own budget, apart from the JSON
+/// and cover limits (a long history is far larger than the other files).
+pub const MAX_BACKUP_LISTEN_FILE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_BACKUP_LISTENS_TOTAL_BYTES: usize = 128 * 1024 * 1024;
+pub const MAX_BACKUP_LISTEN_FILES: usize = 200;
 
 pub(super) const FILE_COLLECTIONS: &str = "native-collections.json";
 pub(super) const FILE_STATS: &str = "native-stats.json";
@@ -60,6 +65,8 @@ pub enum PlaylistIoError {
     Zip(#[from] ZipError),
     #[error("Playlist file is not valid UTF-8.")]
     InvalidUtf8,
+    #[error("Playlist file contains binary data (NUL bytes).")]
+    BinaryData,
     #[error("{what} is too large to import (limit {limit}).")]
     TooLarge { what: &'static str, limit: String },
     #[error("Playlist file contains no track entries.")]

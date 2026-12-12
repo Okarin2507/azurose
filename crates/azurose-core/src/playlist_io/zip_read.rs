@@ -8,20 +8,22 @@ use crate::stats::PlayStats;
 use crate::zip_archive::{ZipError, ZipReader};
 
 use super::cover_names::{
-    BackupBundle, BackupCoverFile, extract_cover_basename, is_android_cover_filename,
-    is_content_cover_filename,
+    BackupBundle, BackupCoverFile, BackupListenFile, extract_cover_basename,
+    is_android_cover_filename, is_content_cover_filename,
 };
 use super::{
     ARCHIVE_IGNORED_RATIO_GRACE_BYTES, FILE_COLLECTIONS, FILE_SETTINGS, FILE_STATS,
     MAX_ARCHIVE_ACCEPTED_ENTRIES, MAX_ARCHIVE_IGNORED_BYTES, MAX_ARCHIVE_IGNORED_RATIO,
     MAX_ARCHIVE_SCANNED_ENTRIES, MAX_ARCHIVE_TOTAL_BYTES, MAX_BACKUP_COVER_BYTES,
-    MAX_BACKUP_JSON_BYTES, PlaylistIoError,
+    MAX_BACKUP_JSON_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES, MAX_BACKUP_LISTEN_FILES,
+    MAX_BACKUP_LISTENS_TOTAL_BYTES, PlaylistIoError,
 };
 
 enum EntryRole {
     Json { file: &'static str, depth: usize },
     AndroidCover(String),
     ContentCover(String),
+    Listen(String),
     Ignore,
 }
 
@@ -87,6 +89,17 @@ fn classify_entry(segs: &[String]) -> EntryRole {
         }
     }
 
+    let listen_name = match segs {
+        [dir, name] if dir == "listens" => Some(name.as_str()),
+        [_, dir, name] if dir == "listens" => Some(name.as_str()),
+        _ => None,
+    };
+    if let Some(name) = listen_name
+        && BackupListenFile::is_valid_name(name)
+    {
+        return EntryRole::Listen(name.to_owned());
+    }
+
     let cover_name = match segs {
         [dir, name] if dir == "covers" => Some(name.as_str()),
         [_, dir, name] if dir == "covers" => Some(name.as_str()),
@@ -131,15 +144,51 @@ fn read_archive_entry<R: Read + Seek>(
     Ok(bytes)
 }
 
+/// Reads one `listens/<year>.jsonl` entry under the history's own budgets. Total-budget first so a
+/// single file larger than the remaining history space reports the history limit.
+fn read_listen_entry<R: Read + Seek>(
+    zip: &mut ZipReader<R>,
+    entry: &crate::zip_archive::ZipEntryInfo,
+    total_bytes: &mut usize,
+) -> Result<Vec<u8>, PlaylistIoError> {
+    let remaining = MAX_BACKUP_LISTENS_TOTAL_BYTES.saturating_sub(*total_bytes);
+    if entry.uncompressed_size > remaining as u64 {
+        return Err(PlaylistIoError::TooLarge {
+            what: "The listening history",
+            limit: "128 MiB".to_owned(),
+        });
+    }
+    if entry.uncompressed_size > MAX_BACKUP_LISTEN_FILE_BYTES as u64 {
+        return Err(PlaylistIoError::TooLarge {
+            what: "A listening-history file",
+            limit: "32 MiB".to_owned(),
+        });
+    }
+    let bytes = zip.read_entry_bounded(
+        entry,
+        MAX_BACKUP_LISTEN_FILE_BYTES.min(remaining),
+        ARCHIVE_IGNORED_RATIO_GRACE_BYTES,
+        MAX_ARCHIVE_IGNORED_RATIO,
+    )?;
+    *total_bytes += bytes.len();
+    Ok(bytes)
+}
+
+struct ReadOutcome {
+    bundle: BackupBundle,
+    listen_file_count: usize,
+}
+
 fn read_backup_entries<R: Read + Seek>(
     reader: R,
     read_covers_and_drain: bool,
-) -> Result<BackupBundle, PlaylistIoError> {
+) -> Result<ReadOutcome, PlaylistIoError> {
     let mut zip = ZipReader::open(reader, MAX_ARCHIVE_SCANNED_ENTRIES)?;
     let entries = zip.entries().to_vec();
 
     let mut json_entries = Vec::new();
     let mut cover_entries = Vec::new();
+    let mut listen_entries = Vec::new();
     let mut ignore_entries = Vec::new();
 
     for entry in entries {
@@ -155,6 +204,7 @@ fn read_backup_entries<R: Read + Seek>(
             EntryRole::Json { file, depth } => json_entries.push((entry, file, depth)),
             EntryRole::AndroidCover(name) => cover_entries.push((entry, name, true)),
             EntryRole::ContentCover(name) => cover_entries.push((entry, name, false)),
+            EntryRole::Listen(name) => listen_entries.push((entry, name)),
             EntryRole::Ignore => ignore_entries.push(entry),
         }
     }
@@ -196,7 +246,49 @@ fn read_backup_entries<R: Read + Seek>(
         }
     }
 
-    if collections_json.is_none() && stats_json.is_none() && settings_json.is_none() {
+    let mut ignored_bytes = 0u64;
+    let mut listen_files = Vec::new();
+    let mut seen_listens = HashSet::new();
+    let mut listen_file_count = 0usize;
+
+    if read_covers_and_drain {
+        let mut listen_total_bytes = 0usize;
+        for (entry, name) in listen_entries {
+            // Case-sensitive first-wins, like the JSON rule; a duplicate is ignored, not accepted.
+            if !seen_listens.insert(name.clone()) {
+                zip.drain_ignored_entry(
+                    &entry,
+                    &mut ignored_bytes,
+                    MAX_ARCHIVE_IGNORED_BYTES,
+                    ARCHIVE_IGNORED_RATIO_GRACE_BYTES,
+                    MAX_ARCHIVE_IGNORED_RATIO,
+                )?;
+                continue;
+            }
+            if listen_files.len() >= MAX_BACKUP_LISTEN_FILES {
+                return Err(PlaylistIoError::TooLarge {
+                    what: "The listening history",
+                    limit: format!("{MAX_BACKUP_LISTEN_FILES} files"),
+                });
+            }
+            let bytes = read_listen_entry(&mut zip, &entry, &mut listen_total_bytes)?;
+            listen_files.push(BackupListenFile { name, bytes });
+        }
+        listen_file_count = listen_files.len();
+    } else {
+        // Inspect: names are counted from the central directory, history bytes are not read.
+        for (_entry, name) in listen_entries {
+            if seen_listens.insert(name) {
+                listen_file_count += 1;
+            }
+        }
+    }
+
+    if collections_json.is_none()
+        && stats_json.is_none()
+        && settings_json.is_none()
+        && listen_file_count == 0
+    {
         return Err(PlaylistIoError::EmptyBackup);
     }
 
@@ -215,7 +307,6 @@ fn read_backup_entries<R: Read + Seek>(
             .unwrap_or_default();
 
         let mut seen_covers = HashSet::new();
-        let mut ignored_bytes = 0u64;
 
         for (entry, name, is_android) in cover_entries {
             let lower_name = name.to_ascii_lowercase();
@@ -254,18 +345,22 @@ fn read_backup_entries<R: Read + Seek>(
         }
     }
 
-    Ok(BackupBundle {
-        collections_json,
-        stats_json,
-        settings_json,
-        playlist_covers,
+    Ok(ReadOutcome {
+        bundle: BackupBundle {
+            collections_json,
+            stats_json,
+            settings_json,
+            playlist_covers,
+            listen_files,
+        },
+        listen_file_count,
     })
 }
 
 /// Reads and validates an Azurose `.zip` archive using the same size/entry/zip-bomb rules
 /// as Android's `BackupArchive.kt`, plus accepting referenced desktop `covers/c_<24-hex>.*` files.
 pub fn read_backup_zip<R: Read + Seek>(reader: R) -> Result<BackupBundle, PlaylistIoError> {
-    read_backup_entries(reader, true)
+    Ok(read_backup_entries(reader, true)?.bundle)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,6 +369,7 @@ pub struct ZipArchiveSummary {
     pub liked: usize,
     pub smart: usize,
     pub stats_tracks: usize,
+    pub listen_files: usize,
     pub has_collections: bool,
     pub has_stats: bool,
     pub has_settings: bool,
@@ -281,9 +377,12 @@ pub struct ZipArchiveSummary {
 }
 
 /// Reads and validates a `.zip` backup archive's metadata JSON entries for UI confirmation
-/// without decompressing cover images.
+/// without decompressing cover images or listening history.
 pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary, PlaylistIoError> {
-    let bundle = read_backup_entries(reader, false)?;
+    let ReadOutcome {
+        bundle,
+        listen_file_count,
+    } = read_backup_entries(reader, false)?;
     let has_stats = bundle.stats_json.is_some();
     let has_settings = bundle.settings_json.is_some();
 
@@ -303,6 +402,7 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
         smart = col.smart.as_ref().map_or(0, Vec::len);
         single_pl_shape = !has_stats
             && !has_settings
+            && listen_file_count == 0
             && playlists == 1
             && liked == 0
             && col.smart.as_ref().is_none_or(Vec::is_empty);
@@ -331,6 +431,7 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
         liked,
         smart,
         stats_tracks,
+        listen_files: listen_file_count,
         has_collections,
         has_stats,
         has_settings,
@@ -342,4 +443,194 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
 pub fn inspect_backup_zip_file(path: &Path) -> Result<ZipArchiveSummary, PlaylistIoError> {
     let file = File::open(path)?;
     inspect_backup_zip(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+    use crate::zip_archive::ZipWriter;
+
+    const COLLECTIONS: &str = r#"{"liked":[],"playlists":[],"smart":null}"#;
+
+    fn zip_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            zip.add_deflated(name, data).expect("deflate entry");
+        }
+        zip.finish().expect("finish zip").into_inner()
+    }
+
+    /// Rewrites the declared uncompressed size of one central-directory entry, so a tiny archive
+    /// can exercise the size budgets without allocating the bytes.
+    fn forge_central_uncompressed_size(zip: &mut [u8], index: usize, size: u32) {
+        let eocd = zip
+            .windows(4)
+            .rposition(|w| w == [0x50, 0x4b, 0x05, 0x06])
+            .expect("EOCD");
+        let count = u16::from_le_bytes([zip[eocd + 10], zip[eocd + 11]]) as usize;
+        assert!(index < count, "entry {index} of {count}");
+        let mut pos =
+            u32::from_le_bytes(zip[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+        for i in 0..count {
+            assert_eq!(&zip[pos..pos + 4], &[0x50, 0x4b, 0x01, 0x02]);
+            let name_len = u16::from_le_bytes([zip[pos + 28], zip[pos + 29]]) as usize;
+            let extra_len = u16::from_le_bytes([zip[pos + 30], zip[pos + 31]]) as usize;
+            let comment_len = u16::from_le_bytes([zip[pos + 32], zip[pos + 33]]) as usize;
+            if i == index {
+                zip[pos + 24..pos + 28].copy_from_slice(&size.to_le_bytes());
+                return;
+            }
+            pos += 46 + name_len + extra_len + comment_len;
+        }
+    }
+
+    fn expect_too_large(err: PlaylistIoError) -> (&'static str, String) {
+        match err {
+            PlaylistIoError::TooLarge { what, limit } => (what, limit),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reads_listen_files_at_depth_two_and_three() {
+        let zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/2025.jsonl", b"{\"year\":2025}\n"),
+            ("backup/listens/2026.jsonl", b"{\"year\":2026}\n"),
+        ]);
+        let bundle = read_backup_zip(Cursor::new(zip)).unwrap();
+        let got: Vec<_> = bundle
+            .listen_files
+            .into_iter()
+            .map(|f| (f.name, f.bytes))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("2025.jsonl".to_owned(), b"{\"year\":2025}\n".to_vec()),
+                ("2026.jsonl".to_owned(), b"{\"year\":2026}\n".to_vec()),
+            ]
+        );
+    }
+
+    #[test]
+    fn ignores_invalid_listen_names() {
+        let zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/notes.jsonl", b"x"),
+            ("listens/1234567.jsonl", b"x"),
+            ("listens/.jsonl", b"x"),
+            ("listens/2025.JSONL", b"x"),
+            ("listens/2025.jsonl.bak", b"x"),
+            ("listens/2025.jpg", b"x"),
+        ]);
+        let bundle = read_backup_zip(Cursor::new(zip)).unwrap();
+        assert!(bundle.listen_files.is_empty(), "{:?}", bundle.listen_files);
+    }
+
+    #[test]
+    fn duplicate_listen_names_keep_the_first_entry() {
+        let zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/2025.jsonl", b"first"),
+            ("nested/listens/2025.jsonl", b"second"),
+            ("listens/2026.jsonl", b"other"),
+        ]);
+        let bundle = read_backup_zip(Cursor::new(zip)).unwrap();
+        let got: Vec<_> = bundle
+            .listen_files
+            .into_iter()
+            .map(|f| (f.name, f.bytes))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("2025.jsonl".to_owned(), b"first".to_vec()),
+                ("2026.jsonl".to_owned(), b"other".to_vec()),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_a_listen_file_over_the_per_file_budget() {
+        let mut zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/2025.jsonl", b"x"),
+        ]);
+        forge_central_uncompressed_size(
+            &mut zip,
+            1,
+            (MAX_BACKUP_LISTEN_FILE_BYTES + 1) as u32,
+        );
+        let (what, limit) = expect_too_large(read_backup_zip(Cursor::new(zip)).unwrap_err());
+        assert_eq!(what, "A listening-history file");
+        assert_eq!(limit, "32 MiB");
+    }
+
+    #[test]
+    fn rejects_listens_over_the_total_budget() {
+        let mut zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/2024.jsonl", b"x"),
+            ("listens/2025.jsonl", b"y"),
+        ]);
+        // The first file is read for real; the second would push the history past 128 MiB.
+        forge_central_uncompressed_size(
+            &mut zip,
+            2,
+            (MAX_BACKUP_LISTENS_TOTAL_BYTES + 1) as u32,
+        );
+        let (what, limit) = expect_too_large(read_backup_zip(Cursor::new(zip)).unwrap_err());
+        assert_eq!(what, "The listening history");
+        assert_eq!(limit, "128 MiB");
+    }
+
+    #[test]
+    fn rejects_more_listen_files_than_the_count_budget() {
+        let names: Vec<String> = (0..=MAX_BACKUP_LISTEN_FILES)
+            .map(|i| format!("listens/{}.jsonl", 1000 + i))
+            .collect();
+        let mut entries: Vec<(&str, &[u8])> = vec![(FILE_COLLECTIONS, COLLECTIONS.as_bytes())];
+        entries.extend(names.iter().map(|n| (n.as_str(), b"x".as_slice())));
+        let zip = zip_with(&entries);
+        let (what, limit) = expect_too_large(read_backup_zip(Cursor::new(zip)).unwrap_err());
+        assert_eq!(what, "The listening history");
+        assert_eq!(limit, "200 files");
+    }
+
+    #[test]
+    fn inspect_counts_listen_files_without_reading_them() {
+        let zip = zip_with(&[
+            (FILE_COLLECTIONS, COLLECTIONS.as_bytes()),
+            ("listens/2025.jsonl", b"x"),
+            ("nested/listens/2026.jsonl", b"y"),
+            ("listens/2025.jsonl", b"duplicate"),
+        ]);
+        let summary = inspect_backup_zip(Cursor::new(zip)).unwrap();
+        assert_eq!(summary.listen_files, 2);
+        assert!(summary.has_collections);
+        assert!(!summary.is_single_playlist_export);
+    }
+
+    #[test]
+    fn listen_name_validation_matches_android() {
+        for ok in ["1.jsonl", "2025.jsonl", "123456.jsonl"] {
+            assert!(BackupListenFile::is_valid_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            ".jsonl",
+            "2025.jpg",
+            "2025.jsonl.bak",
+            "1234567.jsonl",
+            "20a5.jsonl",
+            "2025.JSONL",
+            "a/2025.jsonl",
+            "../2025.jsonl",
+        ] {
+            assert!(!BackupListenFile::is_valid_name(bad), "{bad}");
+        }
+    }
 }

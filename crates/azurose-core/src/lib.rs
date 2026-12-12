@@ -52,7 +52,7 @@ pub use peq::{
     sanitize_peq_preamp_db, sanitize_peq_profiles,
 };
 pub use playlist_io::{
-    BackupBundle, BackupCoverFile, IngestedZipImport, M3uEntry, M3uImportResult, MapOutcome,
+    BackupBundle, BackupCoverFile, BackupListenFile, IngestedZipImport, M3uEntry, M3uImportResult, MapOutcome,
     ParsedM3u, PlaylistIoError, PreparedZipImport, TrackPathMapper, ZipArchiveSummary,
     ZipImportReport, android_export_cover_name, build_collections_backup_bundle,
     build_single_playlist_backup_bundle, claim_next_id, export_collections_zip_file,

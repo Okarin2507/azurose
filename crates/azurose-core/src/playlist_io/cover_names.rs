@@ -11,12 +11,30 @@ pub struct BackupCoverFile {
     pub bytes: Vec<u8>,
 }
 
+/// One `listens/<year>.jsonl` entry: `name` is the file name (`2026.jsonl`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupListenFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl BackupListenFile {
+    /// Only `<1..=6 digits>.jsonl` names (the on-disk year files) are accepted, as Android.
+    pub fn is_valid_name(name: &str) -> bool {
+        name.strip_suffix(".jsonl").is_some_and(|stem| {
+            (1..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit())
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BackupBundle {
     pub collections_json: Option<String>,
     pub stats_json: Option<String>,
     pub settings_json: Option<String>,
     pub playlist_covers: Vec<BackupCoverFile>,
+    /// The listening history (`listens/<year>.jsonl`); empty for backups made without one.
+    pub listen_files: Vec<BackupListenFile>,
 }
 
 /// Validates Android `native_pl_<1..=120 allowed chars>.(jpg|jpeg|png|webp)` filenames,

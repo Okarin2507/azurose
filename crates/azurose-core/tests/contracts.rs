@@ -298,6 +298,20 @@ fn check_backup_zip_round_trip(set: &str, rel: &str) {
         v
     };
     assert_eq!(names(&first), names(&second), "{set}/{rel}: covers changed");
+    let listens = |b: &BackupBundle| -> Vec<(String, Vec<u8>)> {
+        let mut v: Vec<_> = b
+            .listen_files
+            .iter()
+            .map(|f| (f.name.clone(), f.bytes.clone()))
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        listens(&first),
+        listens(&second),
+        "{set}/{rel}: listen files changed"
+    );
 }
 
 /// Every entry of the original ZIP must be represented in what the core reads from it.
@@ -309,16 +323,20 @@ fn check_backup_zip_entries_read(set: &str, rel: &str) {
         .iter()
         .map(|c| c.name.clone())
         .collect();
+    let listens: BTreeSet<String> = bundle
+        .listen_files
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
     let mut dropped = Vec::new();
     for name in zip_entry_names(&bytes) {
         let kept = match name.as_str() {
             "native-collections.json" => bundle.collections_json.is_some(),
             "native-stats.json" => bundle.stats_json.is_some(),
             "native-settings.json" => bundle.settings_json.is_some(),
-            other => other
-                .rsplit('/')
-                .next()
-                .is_some_and(|base| covers.contains(base)),
+            other => other.rsplit('/').next().is_some_and(|base| {
+                covers.contains(base) || listens.contains(base)
+            }),
         };
         if !kept {
             dropped.push(name);
@@ -646,13 +664,11 @@ fn android_listens_round_trip() {
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP writer rejects Android `covers/c_<hex>.*` cover names (expects `native_pl_*`)"]
 fn android_backup_zip_round_trip() {
     check_backup_zip_round_trip(ANDROID, "exports/backup.zip");
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP reader drops Android `listens/<year>.jsonl` backup entries"]
 fn android_backup_zip_entries_read() {
     check_backup_zip_entries_read(ANDROID, "exports/backup.zip");
 }
@@ -663,7 +679,6 @@ fn android_playlist_zip_reads() {
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP writer rejects Android `covers/c_<hex>.*` cover names (expects `native_pl_*`)"]
 fn android_playlist_zip_round_trip() {
     check_backup_zip_round_trip(ANDROID, "exports/playlist-fixture-mix.zip");
 }
