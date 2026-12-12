@@ -1,7 +1,8 @@
 # ADR 0003 — ReplayGain Scanning In Process with `r128` (O-03)
 
 - **Status:** Accepted. Decision by the owner on 2026-12-11 (plan §5.3, O-03); R1–R3 and the comparison criteria
-  decided by the owner on 2026-12-12.
+  decided by the owner on 2026-12-12; R4 (tags on every platform) added by the owner on 2026-12-12, after the WP2.1
+  fixtures.
 - **Date:** 2026-12-12
 - **Phase:** P2 (WP2.7)
 - **Related:** ADR 0001; WP2.3 item 5 (`tag_writer`); WP2.7; WP2.8 (features)
@@ -19,8 +20,9 @@ Both 1.x apps scan ReplayGain 2.0 loudness and write the tags, in different ways
   (ITU-R BS.1770-4 K-weighting and gating, `-18 LUFS` reference, album gain from the track blocks). Its result is
   `(-18 − LUFS)` clamped to [−40, +24] dB, **without** clip prevention. `R128Analyzer` takes **decoded PCM only**
   (`feed_s16le` / `s24le` / `s32le` / `f32le`); Kotlin decodes with `MediaExtractor` + `MediaCodec` and feeds it
-  through the FFI. Tags are written by `tag_writer` through lofty as `REPLAYGAIN_*` (`{:+.2} dB`, peak `{:.6}`), with
-  no Opus `R128_*` handling.
+  through the FFI. `tag_writer` can write `REPLAYGAIN_*` through lofty (`{:+.2} dB`, peak `{:.6}`), with no Opus
+  `R128_*` handling, **but the 1.0.1 scan does not use it**: the WP2.1 fixtures show the values stored only in
+  `library.json` (`replayGain { albumGain, albumPeak, trackGain, trackPeak }`) and the audio files untouched.
 - The unified core has **no audio decoder** today (no Symphonia or FFmpeg dependency; desktop playback uses libmpv).
 
 Windows and iOS cannot rely on an external tool being installed, and one implementation is easier to keep correct.
@@ -51,6 +53,26 @@ Windows and iOS cannot rely on an external tool being installed, and one impleme
     non-Opus files, and `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` (Q7.8, relative to −23 LUFS) for Opus, as `rsgain` does.
     WP2.3 item 5 adds an Opus test; WP2.1 fixtures should include one Opus file tagged by each 1.x app if possible.
 
+- **R4 — Tags on every platform (owner, 2026-12-12).** Desktop 1.0.0 writes the result into the files, Android 1.0.1
+  keeps it only in `library.json`.
+  - **Decided:** on **every platform** (Linux, Windows, Android, iOS) a ReplayGain scan writes its result into the
+    file's own metadata, in the R3 format. The tags in the file are the source of truth, so any other player reads them
+    too. Android stops being library-only.
+  - Requirements that follow (WP2.3 item 5, WP2.7):
+    - `tag_writer` has a path backend and an fd backend; Android opens the SAF file descriptor in write mode (`fd-io`),
+      iOS writes inside the app sandbox or a security-scoped URL.
+    - A failed or partial write must never leave a damaged audio file. The scan reports an error per file and goes on
+      with the rest; it never skips silently.
+    - Tests cover write-then-read for every supported format, including the Opus `R128_*` case, on the path backend and
+      on the fd backend.
+  - **Open, owner to confirm (recommendations):**
+    1. *Keep a copy in `library.json`?* Recommended: yes, as a read cache filled at scan time, so playback does not
+       re-read tags. The tag wins whenever the file is rescanned.
+    2. *Files that cannot be written* (read-only media, SAF without a write grant, an iOS Files provider)? Recommended:
+       report the file as a per-file error and keep the value in the library cache, so playback gain still works.
+    3. *Android 1.0.1 libraries that already hold values in `library.json`?* Recommended: keep reading them (no data
+       loss on the in-place upgrade) and write tags when the file is next scanned, with no one-off bulk write.
+
 ### Comparison Criteria (WP2.7, Decided)
 
 - Sample set: synthetic tones and noise, several sample rates, bit depths, channel counts and formats, grouped into at
@@ -68,6 +90,8 @@ Windows and iOS cannot rely on an external tool being installed, and one impleme
   (module table), `docs/Architect.md` and `packaging/linux/PKGBUILD`.
 - The in-tree `legacy/desktop-iced/` source imports `azurose_core::replaygain`. It is not built (its buildable source is
   the tag `legacy-desktop-1.0.0`), so removing the runner does not break a supported build, but the WP notes it.
+- Android users get the tags in their files for the first time (R4). That is a visible behaviour change and a new write
+  access requirement; the release notes for the cutover say so.
 - The `rsgain` feature proposed in WP2.8 is only needed if the comparison fails and the owner keeps the runner.
 - If R1 = A, the decoder adds a dependency; WP2.8 keeps it out of the default build.
 - Scanning speed becomes our responsibility. Large libraries are scanned on a background worker with progress, as the
