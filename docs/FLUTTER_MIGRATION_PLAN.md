@@ -311,9 +311,11 @@ azurose/
 The Dart, package and crate internals follow §3.8. If this tree and §3.8 ever disagree, §3.8 wins.
 
 **Transitional layout (P0–P6):** the iced app stays at `crates/azurose-app` until gate G1. The Android repo lives
-at `legacy/android/` (subtree). After G1, the iced app moves to `legacy/desktop-iced/` and leaves the workspace.
+at `legacy/android/` (subtree). After G1, the iced app moves to `legacy/desktop-iced/` and leaves the workspace (done 2026-12-12, D-21).
 
 ### 3.5 Old → New Module Map
+
+Since G1 the `azurose-app/src/…` sources below are at `legacy/desktop-iced/src/…`.
 
 | Today | Target | Phase |
 |---|---|---|
@@ -1513,7 +1515,7 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 | Linux | PSS idle / playing FLAC / fullscreen | **Relaxed by G1 (D-21); new budget: owner to set.** Was ≤ 120 / 140 / 190 MB (≈ 1.3 × README 90 / 109 / 147). P1 spike reference: 224 / 244 MiB idle / playing |
 | Linux | CPU idle / playing | < 1 % / ≤ 2 % of one core |
 | Linux | Cold start | ≤ iced baseline + 0.5 s |
-| Linux | Package size | Set from P1 measurement; must not grow more than 10 % per release without approval |
+| Linux | Package size | Set when the first Flutter package is built (P7; no package was built in P1); must not grow more than 10 % per release without approval |
 | Android | PSS idle (`dumpsys meminfo`), cold start (`am start -W`), APK size | ≤ 1.2 × the Compose 1.0.1 baseline from WP1.1 (adjustable after P1). Compared with a real Flutter Android UI in P5 (D-21) |
 | Windows | Private bytes idle / playing, cold start | Set in WP8.6 from the first measurement; same ratios as Linux |
 | iOS | Memory while playing in background | Recorded in P9; no regression after that |

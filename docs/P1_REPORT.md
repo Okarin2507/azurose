@@ -136,7 +136,8 @@ higher than the 111.5 MiB single sample in `tools/perf/baselines.md` (different 
 
 ## 6. Owner Steps on the Main Machine
 
-Linux (one script; it never writes to `~/.azurose` and deletes its library copies at the end):
+Linux (one script; it never writes to `~/.azurose` and deletes its library copies at the end). Historical: the script
+and the branch are gone; run it from commit `11d1058`:
 
 ```sh
 git switch spike/flutter                 # or a worktree of it

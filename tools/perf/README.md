@@ -69,3 +69,10 @@ tools/perf/android-measure.sh --pkg dev.okarin.azurose --runs 1 --playing
 - The last lines of output are a Markdown table ready to paste into
   `baselines.md`. The script only force-stops/starts the app — it never
   installs, uninstalls or clears data.
+
+## Helpers kept from P1
+
+- `gen_library.py --out DIR [--albums N] [--tracks N]`: a synthetic app dir (library.json, distinct covers, short
+  FLAC tones) for scroll and memory runs; never point it at `~/.azurose`.
+- `iced-first-frame.patch`: applied to a worktree of the tag `legacy-desktop-1.0.0`, it makes iced log `first_frame`
+  to `AZUROSE_PERF_LOG` at the same point the Flutter app does, for cold-start comparisons.

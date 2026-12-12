@@ -66,7 +66,7 @@ Code, opencode, Gemini CLI or Codex.
 **Branches.**
 - `main` is the release branch. It only receives `dev` when the owner decides a release or the cutover (P7).
 - `dev` is the latest checkpoint. It only receives finished phases.
-- Each phase has its own branch `phase/p<N>`, created from `dev` when the phase starts. P1 uses `spike/flutter` as
+- Each phase has its own branch `phase/p<N>`, created from `dev` when the phase starts. P1 used `spike/flutter` as
   its phase branch.
 - Every WP branch starts from its phase branch and is merged back into it after review.
 - **Closing a phase:** when every WP of the phase is merged and its gate (if any) is decided, the coordinator
@@ -77,8 +77,8 @@ Code, opencode, Gemini CLI or Codex.
 
 **One WP, one branch, one worktree, one agent session.**
 - Branch name: `p<phase>/wp<id>-<slug>`, for example `p2/wp2.3-covers-merge`, based on `phase/p<phase>`.
-- Exceptions: batched WPs, the spike and the cutover use the branch their brief names (`spike/flutter`,
-  `p7/cutover`); they still start from and merge into their phase branch. The coordinator works on `dev`.
+- Exceptions: batched WPs, the spike and the cutover use the branch their brief names (for example
+  `p7/cutover`; P1 used `spike/flutter`); they still start from and merge into their phase branch. The coordinator works on `dev`.
 - Commit subjects start with `[WP<id>]`.
 - A WP worktree only contains tracked files. Never rely on gitignored files being present.
 

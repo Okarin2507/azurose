@@ -1,8 +1,7 @@
 # Performance Baselines (WP1.1)
 
-Template for the frozen-app baselines that the Flutter spike is measured against
-(WP1.5, gate G1 thresholds in `docs/FLUTTER_MIGRATION_PLAN.md` §7.1/§7.2,
-procedures in Appendix D).
+Baselines of the frozen apps (iced 1.0.0, Compose 1.0.1), measured in P1 (WP1.1) and used for gate G1 and the §7.2
+budgets (`docs/FLUTTER_MIGRATION_PLAN.md`, procedures in Appendix D). Results of the comparison: `docs/P1_REPORT.md`.
 
 Fill every value from a run of `tools/perf/linux-measure.sh` /
 `tools/perf/android-measure.sh` on the owner's main machine and phone, with
