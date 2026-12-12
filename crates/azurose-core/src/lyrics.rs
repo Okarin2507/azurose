@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
@@ -125,28 +124,22 @@ impl LyricsLoader {
     }
 
     /// Writes UTF-8 lyrics to `<audio_path>.lrc` using a sibling temp file + atomic rename.
+    ///
+    /// If the rename fails (a filesystem without rename-over), a plain write is tried only when no
+    /// `.lrc` exists yet: an existing sidecar is never rewritten in place, so a failure cannot leave
+    /// it truncated.
     pub fn write_lrc(audio_path: &Path, content: &str) -> std::io::Result<PathBuf> {
-        static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
         let dest = Self::lrc_path(audio_path);
         if let Some(parent) = dest.parent()
             && !parent.as_os_str().is_empty()
         {
             fs::create_dir_all(parent)?;
         }
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let file_name = dest
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("lyrics.lrc");
-        let tmp = dest.with_file_name(format!(".{file_name}.tmp.{}.{}", std::process::id(), seq));
-        if let Err(err) = fs::write(&tmp, content.as_bytes()) {
-            let _ = fs::remove_file(&tmp);
-            return Err(err);
-        }
-        if fs::rename(&tmp, &dest).is_err() {
-            let res = fs::write(&dest, content.as_bytes());
-            let _ = fs::remove_file(&tmp);
-            res?;
+        if let Err(err) = crate::json_store::write_atomic(&dest, content.as_bytes()) {
+            if fs::symlink_metadata(&dest).is_ok() {
+                return Err(err);
+            }
+            fs::write(&dest, content.as_bytes())?;
         }
         Ok(dest)
     }
@@ -217,7 +210,8 @@ impl LyricsLoader {
         Self::load_raw_embedded(std::io::BufReader::new(file), audio_path)
     }
 
-    /// Lyrics from the ID3v2 tag a DSF / DFF file embeds (lofty cannot open DSD containers).
+    /// Lyrics embedded in the tag of an audio file read from `reader` (`hint` gives the file name
+    /// for format detection). DSD containers are not read yet (WP2.7).
     pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(
         reader: R,
         hint: &Path,
@@ -540,5 +534,118 @@ mod tests {
         assert_eq!(title, "song-name");
         assert!(artist.is_empty());
         assert!(album.is_empty());
+    }
+
+    #[test]
+    fn index_at_reports_the_line_being_sung() {
+        let doc =
+            LyricsLoader::parse("[00:01.00]a\n[00:05.00]b\n[00:09.00]c", "LRC").unwrap();
+        assert!(doc.is_synced);
+        assert_eq!(doc.index_at(0.5), None, "before the first line");
+        assert_eq!(doc.index_at(1.0), Some(0), "exactly on the first stamp");
+        assert_eq!(doc.index_at(3.0), Some(0), "between the first two lines");
+        assert_eq!(doc.index_at(5.0), Some(1), "exactly on the second stamp");
+        assert_eq!(doc.index_at(100.0), Some(2), "past the last line");
+
+        let plain = LyricsLoader::parse("just words\nmore words", "TAG").unwrap();
+        assert!(!plain.is_synced);
+        assert_eq!(plain.index_at(3.0), None, "unsynced lyrics have no index");
+
+        let empty = LyricsDoc {
+            lines: Vec::new(),
+            is_synced: true,
+            source: "LRC",
+        };
+        assert_eq!(empty.index_at(1.0), None, "an empty synced doc has no index");
+    }
+
+    #[test]
+    fn cached_lyrics_roundtrip_under_the_app_dir() {
+        let env = crate::test_util::TestEnv::new("lyrics-cache-roundtrip");
+        let id = "track-roundtrip";
+        let text = "[00:01.00]a\n[00:05.00]b\n";
+
+        let saved = LyricsLoader::save_cached(id, text).unwrap().expect("synced");
+        assert_eq!(saved.source, "CACHE");
+        assert!(saved.is_synced);
+
+        let path = LyricsLoader::cache_path(id);
+        assert!(
+            path.starts_with(&env.app_dir),
+            "{} not under {}",
+            path.display(),
+            env.app_dir.display()
+        );
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some("lrc"));
+
+        assert_eq!(LyricsLoader::load_raw_cached(id).unwrap(), text.trim());
+
+        let loaded = LyricsLoader::load_cached(id).unwrap();
+        assert_eq!(loaded.source, "CACHE");
+        assert_eq!(loaded.lines, saved.lines);
+    }
+
+    #[test]
+    fn saving_blank_text_clears_an_existing_cache_entry() {
+        let _env = crate::test_util::TestEnv::new("lyrics-cache-blank");
+        let id = "track-blank";
+        LyricsLoader::save_cached(id, "[00:01.00]a").unwrap();
+        assert!(LyricsLoader::load_raw_cached(id).is_some());
+
+        let saved = LyricsLoader::save_cached(id, "  \n\t \r\n ").unwrap();
+        assert!(saved.is_none());
+        assert!(!LyricsLoader::cache_path(id).exists());
+        assert!(LyricsLoader::load_raw_cached(id).is_none());
+    }
+
+    #[test]
+    fn clear_cached_removes_the_entry_and_is_a_noop_when_absent() {
+        let _env = crate::test_util::TestEnv::new("lyrics-cache-clear");
+        let id = "track-clear";
+        LyricsLoader::clear_cached(id); // absent: must not panic
+
+        LyricsLoader::save_cached(id, "[00:01.00]a").unwrap();
+        let path = LyricsLoader::cache_path(id);
+        assert!(path.exists());
+        LyricsLoader::clear_cached(id);
+        assert!(!path.exists());
+        assert!(LyricsLoader::load_raw_cached(id).is_none());
+
+        LyricsLoader::clear_cached(id); // already gone: still a no-op
+    }
+
+    #[test]
+    fn an_oversized_cache_file_is_ignored() {
+        let _env = crate::test_util::TestEnv::new("lyrics-cache-big");
+        let id = "track-huge";
+        let path = LyricsLoader::cache_path(id);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, vec![b'x'; MAX_LRC_BYTES as usize + 1]).unwrap();
+
+        assert!(LyricsLoader::load_raw_cached(id).is_none());
+        assert!(LyricsLoader::load_cached(id).is_none());
+
+        // Exactly at the limit still loads.
+        fs::write(&path, vec![b'x'; MAX_LRC_BYTES as usize]).unwrap();
+        assert!(LyricsLoader::load_raw_cached(id).is_some());
+    }
+
+    #[test]
+    fn write_lrc_twice_overwrites_and_leaves_no_temp_files() {
+        let dir = crate::test_util::TempDir::new("lyrics-write-twice");
+        let audio = dir.join("track.flac");
+        let dest = LyricsLoader::write_lrc(&audio, "[00:01.00]first\n").unwrap();
+        assert_eq!(dest, audio.with_extension("lrc"));
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "[00:01.00]first\n");
+
+        let dest = LyricsLoader::write_lrc(&audio, "[00:02.00]second\n").unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "[00:02.00]second\n");
+
+        let leftovers: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
     }
 }
