@@ -393,8 +393,7 @@ impl LibraryStore {
             .map(|(id, rg)| ReplayGainUpdate {
                 id: id.clone(),
                 replay_gain: *rg,
-                write_failed: false,
-                stamp: None,
+                kind: ReplayGainUpdateKind::CacheOnly,
             })
             .collect();
         Self::apply_replay_gain_results(&updates)
@@ -404,10 +403,11 @@ impl LibraryStore {
     /// the gain cache, the write-failed marker, and the `(mtime, size)` stamps of a successful
     /// file write.
     ///
-    /// On a failed write or a missing permission the caller passes `write_failed: true` and no
-    /// stamp: the new value is still cached, and [`REPLAY_GAIN_WRITE_FAILED_KEY`] makes the scanner
-    /// keep that cache instead of a stale tag until a write succeeds. `write_failed: false` with
-    /// no stamp is a cache-only update: it leaves both the marker and the stamps alone. Returns the
+    /// [`ReplayGainUpdateKind::Failed`] (a failed write or a missing permission) sets
+    /// [`REPLAY_GAIN_WRITE_FAILED_KEY`], so the scanner keeps the new value over a stale tag until
+    /// a write succeeds. [`ReplayGainUpdateKind::Written`] always clears the marker; its stamp
+    /// replaces the stored `(mtime, size)` when present and leaves it otherwise.
+    /// [`ReplayGainUpdateKind::CacheOnly`] changes neither the marker nor the stamps. Returns the
     /// number of tracks updated.
     pub fn apply_replay_gain_results(
         updates: &[ReplayGainUpdate],
@@ -435,24 +435,22 @@ impl LibraryStore {
                     continue;
                 };
                 write_replay_gain_extra(&mut t.extra, &update.replay_gain);
-                match (update.write_failed, update.stamp) {
-                    (true, _) => {
+                match update.kind {
+                    ReplayGainUpdateKind::Failed => {
                         t.extra.insert(
                             REPLAY_GAIN_WRITE_FAILED_KEY.to_owned(),
                             Value::Bool(true),
                         );
                     }
                     // A real successful write clears the marker; a cache-only update leaves it.
-                    (false, Some(_)) => {
+                    ReplayGainUpdateKind::Written { stamp } => {
                         t.extra.remove(REPLAY_GAIN_WRITE_FAILED_KEY);
+                        if let Some((mtime, size)) = stamp {
+                            t.mtime = Some(mtime);
+                            t.size = Some(size);
+                        }
                     }
-                    (false, None) => {}
-                }
-                if !update.write_failed
-                    && let Some((mtime, size)) = update.stamp
-                {
-                    t.mtime = Some(mtime);
-                    t.size = Some(size);
+                    ReplayGainUpdateKind::CacheOnly => {}
                 }
                 updated += 1;
             }
@@ -471,11 +469,20 @@ pub struct ReplayGainUpdate {
     pub id: String,
     /// New gain cache value (set even when the file write failed).
     pub replay_gain: ReplayGain,
-    /// The last tag write to this file failed or lacked permission (ADR 0003 R4).
-    pub write_failed: bool,
-    /// `(mtime, size)` after a successful write. `None` (with `write_failed: false`) is a
-    /// cache-only update: the stored stamps and the write-failed marker stay as they are.
-    pub stamp: Option<(i64, i64)>,
+    /// What the file write did, which decides the write-failed marker and the stamps.
+    pub kind: ReplayGainUpdateKind,
+}
+
+/// The file-write result carried by a [`ReplayGainUpdate`] (ADR 0003 R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayGainUpdateKind {
+    /// The file was written: the write-failed marker is cleared, and `stamp` replaces the stored
+    /// `(mtime, size)` when present (a write that leaves the stored stamps is still a success).
+    Written { stamp: Option<(i64, i64)> },
+    /// The last tag write failed or lacked permission: the new value is cached with the marker.
+    Failed,
+    /// No file was written by this caller: the marker and the stamps stay as they are.
+    CacheOnly,
 }
 
 pub(crate) fn try_delete(path: &Path) {
@@ -1122,9 +1129,7 @@ mod tests {
         let failed = [ReplayGainUpdate {
             id: "/m/a.flac".to_owned(),
             replay_gain: gain,
-            write_failed: true,
-            // A failed write must not refresh the stamps, even if one is passed by mistake.
-            stamp: Some((99, 100)),
+            kind: ReplayGainUpdateKind::Failed,
         }];
         assert_eq!(
             LibraryStore::apply_replay_gain_results(&failed).unwrap(),
@@ -1174,8 +1179,9 @@ mod tests {
         let ok = [ReplayGainUpdate {
             id: "/m/a.flac".to_owned(),
             replay_gain: gain,
-            write_failed: false,
-            stamp: Some((99, 100)),
+            kind: ReplayGainUpdateKind::Written {
+                stamp: Some((99, 100)),
+            },
         }];
         assert_eq!(LibraryStore::apply_replay_gain_results(&ok).unwrap(), 1);
         let raw = LibraryStore::load_raw().unwrap();

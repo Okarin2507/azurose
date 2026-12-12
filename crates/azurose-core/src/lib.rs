@@ -52,8 +52,8 @@ pub use covers::{
 };
 pub use library::{
     AlbumDto, LibraryStore, REPLAY_GAIN_KEY, REPLAY_GAIN_WRITE_FAILED_KEY, ReplayGainUpdate,
-    SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto, TrackIndex, TrackLookup, build_track_index,
-    build_track_map, reorder_by_ids, with_album_track_order,
+    ReplayGainUpdateKind, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto, TrackIndex, TrackLookup,
+    build_track_index, build_track_map, reorder_by_ids, with_album_track_order,
 };
 pub use lyrics::{LyricLine, LyricsDoc, LyricsLoader};
 pub use models::{

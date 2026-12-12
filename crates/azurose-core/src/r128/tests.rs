@@ -1,4 +1,5 @@
 use super::*;
+use std::f64::consts::PI;
 
 fn sine_s16le(sample_rate: u32, freq_hz: f64, amplitude: f64, seconds: f64) -> Vec<u8> {
     let frames = (f64::from(sample_rate) * seconds) as usize;

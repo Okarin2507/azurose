@@ -17,6 +17,11 @@
 //! `replayGainWriteFailed` stay in `library.json`, so the scanner keeps the cache over the stale
 //! tag in the file until a later write succeeds (see [`crate::library`] and the scanner).
 //!
+//! A decoded track with no loudness (shorter than one 400 ms gating block, or fully gated) is a
+//! normal track, like rsgain: it is written as track gain 0.00 dB / peak 0.000000, with the
+//! pooled album tags of the job (an all-silent album gets album gain 0.0 and peak 0). Only a
+//! decode failure or an unresolvable track is skipped.
+//!
 //! Core never prompts. With `attended = false` (an automatic or background scan) a gate that says
 //! [`RgAccess::NeedsPermission`] gets a [`RgOutcome::NeedsPermission`] outcome and the platform is
 //! not asked again. With `attended = true` the gate's `check` is called once more after the
@@ -27,8 +32,11 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
-use crate::library::{LibraryError, LibraryStore, ReplayGainUpdate, TrackDto};
+use crate::library::{
+    LibraryError, LibraryStore, ReplayGainUpdate, ReplayGainUpdateKind, TrackDto,
+};
 use crate::models::ReplayGain;
 use crate::r128::{
     R128TrackResult, album_gain_with_clip_prevention, track_gain_with_clip_prevention,
@@ -65,6 +73,15 @@ pub trait RgWriteAccess {
     fn scratch_dir(&self) -> PathBuf {
         std::env::temp_dir()
     }
+
+    /// The `(mtime_ms, size)` stamp to store after a successful write to `id`.
+    ///
+    /// The default reads the real path, which is right for the path backend. A gate for logical
+    /// ids (SAF, iOS security scope) can override it; the fd backend first tries the written
+    /// descriptor's own metadata and falls back to this method.
+    fn stamp_after_write(&self, id: &str) -> Option<(i64, i64)> {
+        file_stamp(Path::new(id))
+    }
 }
 
 /// One track's measured loudness (or why the platform could not decode it).
@@ -91,8 +108,9 @@ impl RgTrackMeasure {
         }
     }
 
-    /// The result when a gating block survived; short or fully gated (silent) tracks contribute
-    /// nothing to the track or album gain.
+    /// The result when a gating block survived. Short or fully gated (silent) tracks contribute
+    /// no block energies or peak to album pooling; they are still written as 0.00 dB / 0.000000,
+    /// exactly like rsgain.
     fn loudness(&self) -> Option<&R128TrackResult> {
         self.result
             .as_ref()
@@ -111,14 +129,15 @@ pub struct RgAlbumJob {
 /// What happened to one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RgOutcome {
-    /// The tags were written and the stamps refreshed.
+    /// The tags were written; the write-failed marker is cleared and the stamps refreshed when
+    /// the new stamp is known.
     Written,
     /// The file could not be written; the new value stays cached with the write-failed marker.
     WriteFailed(String),
     /// An unattended scan met a file that needs a user-facing write grant.
     NeedsPermission,
-    /// No tags were written and nothing is cached for this track (decode failure, no loudness,
-    /// or the track is not in the library).
+    /// No tags were written and nothing is cached for this track: the decoder failed, or the
+    /// track could not be resolved in the library.
     Skipped(String),
 }
 
@@ -165,8 +184,11 @@ impl RgApplyReport {
 ///
 /// Every mapped track is resolved through the library for its path and format. The file write
 /// happens before the library save, so a failing library save still leaves the tags in place; the
-/// next scan fills the cache from them. A track that is not in the library, has no loudness, or
-/// failed to decode is skipped. The whole batch is one [`LibraryStore`] save under the write lock.
+/// next scan fills the cache from them. A track that is not in the library or failed to decode is
+/// skipped; a decoded track without loudness (shorter than one 400 ms block, or fully gated) is a
+/// normal track and gets track gain 0.00 dB / peak 0.000000. Callers must batch all album jobs of
+/// a scan into one call: the batch is one [`LibraryStore`] load and one atomic save under the
+/// write lock.
 pub fn apply_replay_gain_results(
     jobs: &[RgAlbumJob],
     access: &dyn RgWriteAccess,
@@ -208,13 +230,15 @@ pub fn apply_replay_gain_results(
                 );
                 continue;
             }
-            let Some(result) = track.loudness() else {
-                let reason = match &track.result {
-                    Ok(_) => "no loudness (short or silent track)".to_owned(),
-                    Err(error) => format!("decode failed: {error}"),
-                };
-                report.record(track.id.clone(), RgOutcome::Skipped(reason));
-                continue;
+            let result = match &track.result {
+                Ok(result) => result,
+                Err(error) => {
+                    report.record(
+                        track.id.clone(),
+                        RgOutcome::Skipped(format!("decode failed: {error}")),
+                    );
+                    continue;
+                }
             };
             let Some(dto) = by_id.get(track.id.as_str()) else {
                 report.record(
@@ -249,8 +273,7 @@ pub fn apply_replay_gain_results(
                         updates.push(ReplayGainUpdate {
                             id: track.id.clone(),
                             replay_gain: cached,
-                            write_failed: false,
-                            stamp,
+                            kind: ReplayGainUpdateKind::Written { stamp },
                         });
                     }
                     Err(error) => {
@@ -258,8 +281,7 @@ pub fn apply_replay_gain_results(
                         updates.push(ReplayGainUpdate {
                             id: track.id.clone(),
                             replay_gain: cached,
-                            write_failed: true,
-                            stamp: None,
+                            kind: ReplayGainUpdateKind::Failed,
                         });
                     }
                 },
@@ -268,8 +290,7 @@ pub fn apply_replay_gain_results(
                     updates.push(ReplayGainUpdate {
                         id: track.id.clone(),
                         replay_gain: cached,
-                        write_failed: true,
-                        stamp: None,
+                        kind: ReplayGainUpdateKind::Failed,
                     });
                 }
                 RgAccess::ReadOnly => {
@@ -280,8 +301,7 @@ pub fn apply_replay_gain_results(
                     updates.push(ReplayGainUpdate {
                         id: track.id.clone(),
                         replay_gain: cached,
-                        write_failed: true,
-                        stamp: None,
+                        kind: ReplayGainUpdateKind::Failed,
                     });
                 }
             }
@@ -293,13 +313,20 @@ pub fn apply_replay_gain_results(
 }
 
 /// The tags to write: the track gain with clip prevention against its own peak, and the pooled
-/// album gain/peak for the job.
+/// album gain/peak for the job. A decoded track with no loudness (shorter than 400 ms, or fully
+/// gated) gets 0.00 dB / 0.000000, like rsgain; an all-silent album gets album 0.0 / peak 0.
 fn replay_gain_tags(result: &R128TrackResult, album: Option<(f32, f32)>) -> ReplayGainTags {
+    let (track_gain, track_peak) = if result.integrated_lufs.is_finite() {
+        (track_gain_with_clip_prevention(result), result.peak)
+    } else {
+        (0.0, 0.0)
+    };
+    let (album_gain, album_peak) = album.unwrap_or((0.0, 0.0));
     ReplayGainTags {
-        track_gain_db: Some(f64::from(track_gain_with_clip_prevention(result))),
-        track_peak: Some(f64::from(result.peak)),
-        album_gain_db: album.map(|(gain, _)| f64::from(gain)),
-        album_peak: album.map(|(_, peak)| f64::from(peak)),
+        track_gain_db: Some(f64::from(track_gain)),
+        track_peak: Some(f64::from(track_peak)),
+        album_gain_db: Some(f64::from(album_gain)),
+        album_peak: Some(f64::from(album_peak)),
     }
 }
 
@@ -314,7 +341,9 @@ fn cached_gain(tags: &ReplayGainTags) -> ReplayGain {
 }
 
 /// Writes through the fd backend when the gate supplies a descriptor, else through the path
-/// backend. Returns the `(mtime, size)` stamp to store after a successful write.
+/// backend. Returns the `(mtime, size)` stamp to store after a successful write: the fd backend
+/// reads the descriptor's own metadata (SAF logical ids have no real path), falling back to the
+/// gate; the path backend asks the gate, whose default reads the real path.
 fn write_tags(
     id: &str,
     dto: &TrackDto,
@@ -332,10 +361,24 @@ fn write_tags(
                 .ok_or_else(|| "cannot determine the audio format for the fd backend".to_owned())?;
             TagWriter::write_fd(&mut file, &ext, &access.scratch_dir(), &edit)
                 .map_err(|error| error.to_string())?;
+            Ok(file
+                .metadata()
+                .ok()
+                .and_then(|meta| metadata_stamp(&meta))
+                .or_else(|| access.stamp_after_write(id)))
         }
-        None => TagWriter::write(path, &edit).map_err(|error| error.to_string())?,
+        None => {
+            TagWriter::write(path, &edit).map_err(|error| error.to_string())?;
+            Ok(access.stamp_after_write(id))
+        }
     }
-    Ok(file_stamp(path))
+}
+
+/// `(mtime_ms, size)` from a written file's metadata.
+fn metadata_stamp(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
+    let modified = meta.modified().ok()?;
+    let mtime_ms = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64;
+    Some((mtime_ms, meta.len() as i64))
 }
 
 /// The container extension for the fd backend, from the file path or the stored play URI.

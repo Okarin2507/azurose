@@ -1,5 +1,7 @@
 use super::*;
-use crate::models::Track;
+use crate::collections::CollectionsData;
+use crate::models::{Album, Track, UNKNOWN_ARTIST};
+use crate::stats::PlayStats;
 
 fn mk_album(name: &str, artist: &str, year: i32, added_at: i64, track_title: &str) -> Album {
     Album {

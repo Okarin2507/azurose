@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
@@ -15,9 +16,12 @@ use crate::library::{
 };
 use crate::models::Track;
 use crate::r128::{R128TrackResult, album_gain_with_clip_prevention};
-use crate::scanner::{PrunePolicy, ScanOptions, ScanResult, Scanner, file_stamp};
+use crate::scanner::{
+    ExternalFeed, PrunePolicy, RootStatus, SafFile, ScanOptions, ScanResult, Scanner, file_stamp,
+    is_saf_path,
+};
 use crate::tag_writer::fault::{self, Point};
-use crate::test_util::{Fixture, TestEnv, write_flac};
+use crate::test_util::{DirOpener, Fixture, TestEnv, write_flac};
 
 // ---- helpers -------------------------------------------------------------------------------
 
@@ -63,6 +67,71 @@ fn result(gain_db: f32, peak: f32, energy: f64) -> R128TrackResult {
         peak,
         integrated_lufs: -18.0 - gain_db,
         block_energies: vec![energy],
+    }
+}
+
+/// What `R128Analyzer::finish` returns for a track shorter than one 400 ms block, or one whose
+/// every block falls below the absolute gate.
+fn silent_result() -> R128TrackResult {
+    R128TrackResult {
+        gain_db: 0.0,
+        peak: 0.0,
+        integrated_lufs: f32::NEG_INFINITY,
+        block_energies: Vec::new(),
+    }
+}
+
+fn only_raw_track() -> TrackDto {
+    LibraryStore::load_raw()
+        .unwrap()
+        .into_values()
+        .flat_map(|album| album.tracks.unwrap_or_default())
+        .next()
+        .expect("one track in library.json")
+}
+
+fn saf_file(document_id: &str, name: &str, stamp: (i64, i64)) -> SafFile {
+    SafFile {
+        document_id: document_id.to_owned(),
+        uri: format!("test://{name}"),
+        mtime_ms: stamp.0,
+        size: stamp.1,
+    }
+}
+
+fn saf_feed(env: &TestEnv, document_id: &str, name: &str, stamp: (i64, i64)) -> ExternalFeed {
+    let mut feed = ExternalFeed::new();
+    feed.set_opener(Arc::new(DirOpener(env.music.clone())));
+    feed.add_saf_file(saf_file(document_id, name, stamp));
+    feed.add_saf_root("primary:Music", RootStatus::Complete);
+    feed
+}
+
+/// The default [`RgWriteAccess::stamp_after_write`] cannot stat `/saf/<doc>`; the fd backend must
+/// fall back to the written descriptor's metadata.
+struct LogicalGate {
+    id: String,
+    file: PathBuf,
+    scratch: PathBuf,
+}
+
+impl RgWriteAccess for LogicalGate {
+    fn check(&self, id: &str) -> RgAccess {
+        if id == self.id {
+            RgAccess::Writable
+        } else {
+            RgAccess::ReadOnly
+        }
+    }
+
+    fn open_rw(&self, id: &str) -> Option<File> {
+        (id == self.id)
+            .then(|| File::options().read(true).write(true).open(&self.file).ok())
+            .flatten()
+    }
+
+    fn scratch_dir(&self) -> PathBuf {
+        self.scratch.clone()
     }
 }
 
@@ -550,4 +619,185 @@ fn opus_gets_r128_tags_only_through_apply() {
     assert!(close(tags.album_gain_db.unwrap(), album_gain), "{tags:?}");
     assert_eq!(tags.track_peak, None, "R128 has no peak tag");
     assert_eq!(track_by_path(&song).replay_gain.track_gain_db, Some(-6.5));
+}
+
+#[test]
+fn a_saf_fd_write_refreshes_stamps_and_clears_the_marker() {
+    let env = TestEnv::new("rg-saf-fd");
+    let file = env.music.join("s1.flac");
+    write_flac(&file, &Fixture::new("One", "Artist", "Saf Album", 1));
+    let doc = "primary:Music/Saf Album/01.flac";
+    let initial = file_stamp(&file).unwrap();
+    let feed = saf_feed(&env, doc, "s1.flac", initial);
+    let first = Scanner::scan_sources(&[&feed], quick(), None, None).unwrap();
+    assert_eq!(first.added_tracks, 1, "{first:?}");
+
+    let raw = only_raw_track();
+    let id = raw.id.clone().expect("track id");
+    assert!(is_saf_path(&id), "{id}");
+    assert_eq!((raw.mtime, raw.size), (Some(initial.0), Some(initial.1)));
+
+    let gate = LogicalGate {
+        id: id.clone(),
+        file: file.clone(),
+        scratch: env.root.join("scratch"),
+    };
+    let before = fs::read(&file).unwrap();
+
+    // The fd backend fails before writing back: bytes and stamps unchanged, marker set.
+    fault::arm(Some(Point::BeforeSave));
+    let report = apply_one(&id, -6.0, 0.5, &gate);
+    assert_eq!(report.write_failed, 1, "{report:?}");
+    assert_eq!(fs::read(&file).unwrap(), before, "the file is untouched");
+    let raw = only_raw_track();
+    assert!(write_failed(&raw), "the marker is set");
+    assert_eq!(
+        (raw.mtime, raw.size),
+        (Some(initial.0), Some(initial.1)),
+        "a failed write keeps the stamps"
+    );
+
+    // A successful fd write must clear the marker and take the stamp from the descriptor, since
+    // the logical `/saf/...` id has no real path to stat.
+    let report = apply_one(&id, -6.0, 0.5, &gate);
+    assert_eq!(report.written, 1, "{report:?}");
+    let raw = only_raw_track();
+    assert!(!write_failed(&raw), "the successful write clears it");
+    let written = file_stamp(&file).unwrap();
+    assert_eq!(
+        (raw.mtime, raw.size),
+        (Some(written.0), Some(written.1)),
+        "the stamps are refreshed from the written descriptor"
+    );
+    assert_ne!(written, initial, "the tag write changed the file");
+    assert!(close(read_replaygain_tags(&file).track_gain_db.unwrap(), -6.0));
+
+    // A non-forced rescan with the stored SAF stamps has nothing to re-parse.
+    let feed = saf_feed(&env, doc, "s1.flac", written);
+    let again = Scanner::scan_sources(&[&feed], quick(), None, None).unwrap();
+    assert_eq!(again.updated_tracks, 0, "{again:?}");
+    assert!(again.updated_ids.is_empty(), "{again:?}");
+}
+
+#[test]
+fn an_fd_write_failure_keeps_the_file_and_sets_the_marker() {
+    let env = TestEnv::new("rg-fd-fault");
+    let a = env.music.join("Album/01.flac");
+    write_flac(&a, &Fixture::new("One", "Artist", "Album", 1));
+    scan(&env, false);
+    let id = track_by_path(&a).id;
+    let gate = Gate::writable(env.root.join("scratch")).with_fd();
+    let before = fs::read(&a).unwrap();
+
+    fault::arm(Some(Point::BeforeSave));
+    let report = apply_one(&id, -6.0, 0.5, &gate);
+    assert_eq!(report.write_failed, 1, "{report:?}");
+    assert_eq!(fs::read(&a).unwrap(), before, "the file is untouched");
+    assert_eq!(read_replaygain_tags(&a).track_gain_db, None);
+    assert!(write_failed(&raw_track(&a)), "the marker is set");
+
+    let report = apply_one(&id, -6.0, 0.5, &gate);
+    assert_eq!(report.written, 1, "{report:?}");
+    assert!(!write_failed(&raw_track(&a)));
+    assert!(close(read_replaygain_tags(&a).track_gain_db.unwrap(), -6.0));
+}
+
+#[test]
+fn a_short_track_gets_zero_track_tags_and_the_pooled_album_tags() {
+    let env = TestEnv::new("rg-short-mixed");
+    let a = env.music.join("Album/01.flac");
+    let b = env.music.join("Album/02.flac");
+    write_flac(&a, &Fixture::new("One", "Artist", "Album", 1));
+    write_flac(&b, &Fixture::new("Two", "Artist", "Album", 2));
+    scan(&env, false);
+    let id_a = track_by_path(&a).id;
+    let id_b = track_by_path(&b).id;
+
+    let r_a = result(-6.0, 0.5, 0.1);
+    let (album_gain, album_peak) = album_gain_with_clip_prevention([&r_a]);
+    let gate = Gate::writable(env.root.join("scratch"));
+    let report = apply_replay_gain_results(
+        &[RgAlbumJob {
+            tracks: vec![
+                RgTrackMeasure::measured(id_a, r_a),
+                RgTrackMeasure::measured(id_b.clone(), silent_result()),
+            ],
+        }],
+        &gate,
+        false,
+    )
+    .unwrap();
+
+    assert_eq!(report.written, 2, "{report:?}");
+    assert_eq!(report.skipped, 0, "{report:?}");
+    let tags = read_replaygain_tags(&b);
+    assert_eq!(tags.track_gain_db, Some(0.0), "{tags:?}");
+    assert_eq!(tags.track_peak, Some(0.0), "{tags:?}");
+    assert!(close(tags.album_gain_db.unwrap(), album_gain), "{tags:?}");
+    assert!(close(tags.album_peak.unwrap(), album_peak), "{tags:?}");
+
+    let raw = raw_track(&b);
+    assert_eq!(
+        raw.extra[REPLAY_GAIN_KEY]["trackGain"],
+        serde_json::json!(0.0_f32)
+    );
+    assert_eq!(
+        raw.extra[REPLAY_GAIN_KEY]["trackPeak"],
+        serde_json::json!(0.0_f32)
+    );
+    assert!(close(
+        raw.extra[REPLAY_GAIN_KEY]["albumGain"].as_f64().unwrap(),
+        album_gain
+    ));
+    assert!(!write_failed(&raw));
+}
+
+#[test]
+fn an_all_silent_album_writes_zero_track_and_album_tags() {
+    let env = TestEnv::new("rg-all-silent");
+    let a = env.music.join("Album/01.flac");
+    let b = env.music.join("Album/02.flac");
+    write_flac(&a, &Fixture::new("One", "Artist", "Album", 1));
+    write_flac(&b, &Fixture::new("Two", "Artist", "Album", 2));
+    scan(&env, false);
+    let id_a = track_by_path(&a).id;
+    let id_b = track_by_path(&b).id;
+
+    let gate = Gate::writable(env.root.join("scratch"));
+    let report = apply_replay_gain_results(
+        &[RgAlbumJob {
+            tracks: vec![
+                RgTrackMeasure::measured(id_a, silent_result()),
+                RgTrackMeasure::measured(id_b, silent_result()),
+            ],
+        }],
+        &gate,
+        false,
+    )
+    .unwrap();
+
+    assert_eq!(report.written, 2, "{report:?}");
+    assert_eq!(report.skipped, 0, "{report:?}");
+    for path in [&a, &b] {
+        let tags = read_replaygain_tags(path);
+        assert_eq!(tags.track_gain_db, Some(0.0), "{tags:?}");
+        assert_eq!(tags.track_peak, Some(0.0), "{tags:?}");
+        assert_eq!(tags.album_gain_db, Some(0.0), "{tags:?}");
+        assert_eq!(tags.album_peak, Some(0.0), "{tags:?}");
+        let raw = raw_track(path);
+        for (key, value) in [
+            ("trackGain", 0.0),
+            ("trackPeak", 0.0),
+            ("albumGain", 0.0),
+            ("albumPeak", 0.0),
+        ] {
+            assert_eq!(
+                raw.extra[REPLAY_GAIN_KEY][key],
+                serde_json::json!(value),
+                "{key} for {}",
+                path.display()
+            );
+        }
+        assert!(!write_failed(&raw));
+    }
 }
