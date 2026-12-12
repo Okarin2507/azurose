@@ -532,16 +532,16 @@ Playlists, Search, Stats or YT Music, Settings). In the unified IA, YTM (P10) is
 destination** (O-17, decided). Library gets a Local / YTM source filter and Search gets a YTM result group. `UX_SPEC.md`
 reserves both slots from the start.
 
-**Pain point 1: Settings.** Today there are 57 desktop and 43 Android settings fields. Target map:
+**Pain point 1: Settings.** Today there are 56 desktop and 42 Android typed settings fields, plus `extra` (counted by WP4.8). Target map:
 
 | Group | Contents (draft; WP4.8 confirms the field list) |
 |---|---|
 | Playback | crossfade, ReplayGain mode, auto ReplayGain scan |
 | Audio output | device, Direct / bit-perfect mode, volume bridge (Linux), USB direct and DSD (Android) |
 | Equalizer | its own page: PEQ on/off, profiles, APO/AutoEQ import and export |
-| Library | folders, watch folders, scan on startup, rescan and prune actions |
+| Library | folders (desktop paths; Android MediaStore volumes and SAF folders), watch folders, scan on startup, rescan and prune actions |
 | Appearance | colour scheme, accent from cover, animations, title bar and sidebar (desktop) |
-| Online sources | artwork, artist-image and lyrics providers, one ordered list per kind; API keys under an "Advanced" expander |
+| Online sources | artwork, artist-image and lyrics providers, one ordered list per kind; API keys under an "Advanced" expander; YouTube Music as one source row (O-17; hidden until P10) |
 | Integrations | tray / minimise to tray, Discord RPC (desktop only) |
 | History & recaps | listening stats, recap pop-ups, import / export / clear listens |
 | Backup & restore | backup ZIP, M3U import and export |
@@ -550,6 +550,8 @@ reserves both slots from the start.
 
 - A **settings search field** at the top filters by label and keywords.
 - Fields that are UI state rather than settings never appear in Settings. They keep their JSON keys for compatibility.
+  `Volume` and `YtmVideoPanelHidden` are UI state (the volume lives on the player bar); `DiscordClientId` is file-only
+  (coordinator decisions Q-S2/Q-S3/Q-S5 from WP4.8, 2026-12-13, pending owner review at G2).
   These are `recap_seen_*`, `mini_x/y`, `*_dismissed`, `*_hint_shown`, `library_view`, `library_sort` and
   `sidebar_visible`.
 
@@ -1056,7 +1058,7 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
   startup with `tools/perf/linux-measure.sh`, and posts the result to the job summary. It fails when the result exceeds
   budget + 10 %.
 - [ ] **WP4.7 Linux CI build.** `flutter.yml`: `flutter analyze`, `flutter test`, golden tests, and `flutter build linux --release`.
-- [ ] **WP4.8 UX audit** (analysis only; it can start in parallel with WP4.1). Deliverable: `docs/UX_AUDIT.md`.
+- [x] **WP4.8 UX audit** (analysis only; it can start in parallel with WP4.1). Deliverable: `docs/UX_AUDIT.md`.
   - Build iced 1.0.0 from the tag `legacy-desktop-1.0.0` in a separate worktree, with a seeded `AZUROSE_APPDIR`.
     Capture every screen via `AZUROSE_SHOT`.
   - Review Compose 1.0.1 from its source, plus any screenshots the owner provides.
@@ -1760,6 +1762,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-13 | WP3.3 and WP3.4 merged (ticked). **Owner decision:** the `PlaybackBackend` and `PlatformServices` traits and their data types live in `azurose-core` (`core::backend`, `core::platform`, always compiled, std-only); audio/platform crates depend only on core, the engine only on core + `azurose-online`; hosts (azurose-cli, the P4 bridge) build the implementations and pass them in `EngineOptions` (`EngineOptions::new(backend)`, `with_platform`, default `NullPlatform`; `SilentBackend` for no audio). WP3.3: `MpvBackend` (audio-mpv) runs a worker thread that pushes main/spare/bridge events (no polling) and owns main + spare mpv, Direct ALSA (USB-only, card reservation, mixer staging, card-busy holders), the PipeWire bridge and default-sink recovery, outputs, bit-perfect verdict, PEQ/RG/volume and ReplayGain tag reads; audio-linux is a Linux-only edge; the engine keeps the crossfade decision and 40 ms steps for `EngineSpare`, `BackendEvent::CrossfadeCompleted` finishes `BackendDriven` fades; trait refined for foreign backends (`MediaSource::Uri`, required `toggle_pause`, `cancel_crossfade(&mut)`, `follow_system_volume`). WP3.4: `LinuxPlatform` (MPRIS, tray, power profile, colour scheme, single instance with launch-arg forwarding) on one panic-guarded task; `shutdown` blocks ≤ ~1.1 s and is called from `spawn_blocking` before `ShutdownComplete`; neutral power tier deferred until the first profile or 500 ms; Discord stays engine → `azurose-online`; a platform without a tray never sends `TrayAvailable`. Reviews (Claude Sonnet 5.5 high): WP3.3 3 blockers + 7 important (polling starvation, bridge gain under Direct, startup DSP, crossfade sync, shutdown teardown, …) fixed and re-reviewed; WP3.4 4 important (tray teardown, launch args, tray death, awaited shutdown) fixed. Coordinator decided overnight (owner asleep): push-based backend events, bounded blocking platform shutdown. |
 | 2026-12-13 | WP3.5 and WP3.6 merged (ticked). WP3.5: paged library queries (`albums_page`, `artists_page`, `tracks_page`, `search`, `queue_page` capped at 500, library pages at 10 000), bounded `collections()`/`stats()`, recap cache (LRU 8). Queries run on the engine runtime (no caller Tokio context needed), are cancelled when the future is dropped, and never let a stale library feed replace newer orders; smart playlists are evaluated once per generation set. `AlbumSummary.key` is `name + U+001F + album artist` (hosts send the key back, never the name); `PlaylistHit` carries `cover_path`; `Collections::Updated`/`StatsUpdated` carry no payload (hosts re-query). WP3.6: `azurose-cli` headless harness (`play`, `devices`; silent or mpv backend; JSON/line event trace). It refuses the real app dir unless `--allow-real-app-dir`, installs its signal latch before anything else, never panics on bad numbers or a closed stdout, and only reports `--direct` success after a fresh `DirectStatus { direct_active: true }`. Reviews (Claude Sonnet 5.5 high): WP3.5 3 important + nits, WP3.6 5 important + 6 nits, all fixed. **P3 hardware exit verified** by the coordinator on the owner's USB DAC (scratch app dir, `~/.azurose` untouched): Direct ALSA bit-perfect at 96 kHz/24-bit (S32_LE) and 44.1 kHz/16-bit (S16_LE) per `/proc/asound` hw_params; gapless across three tracks; 2 s crossfade across albums (same-album/Direct correctly skip); seek and next; clean shutdown on every run. FRB DTOs for `CollectionsSnapshot`/`RecapSummary`/`PlaylistHit.cover_path`/`QueryError::Cancelled` are carried to WP4.1. |
 | 2026-12-13 | WP3.7 merged (ticked): `Guideline.md` §1/§2/§3, `Architect.md` §1–§6, `DEVELOPMENT.md` and the README tree describe the seven P3 crates; legacy rows reduced to a frozen note; every cited path checked by script (docs-only, no cross-review; coordinator-verified). **P3 closed** into `dev` by the coordinator overnight (owner asleep, autonomous mandate). All exit criteria met: no crate depends on iced, engine tests green, clippy feature matrix green in CI, `azurose-cli` gapless/crossfade/seek/Direct bit-perfect verified on the owner's DAC. Run setup for P3: implementation by OpenCode DeepSeek v4.1 flash (max); cross-review by Claude Sonnet 5.5 high because Antigravity's quota ran out (resets around 2026-12-19). P4 started on `phase/p4`; WP4.8 (UX audit) was run early from `phase/p3` and is merged into P4. |
+| 2026-12-13 | WP4.8 merged into `phase/p4` (ticked): `docs/UX_AUDIT.md` + 28 iced 1.0.0 frames from a synthetic seed (headless Xvfb, lavapipe); Compose reviewed from source only, its step counts are inferred. Docs-only, coordinator-verified (every frame checked for personal or device data by a vision pass, PNG metadata clean), no cross-review. Coordinator decisions, pending owner review at G2: `Volume` and `YtmVideoPanelHidden` are UI state; YTM settings sit in Online sources; `DiscordClientId` is file-only; Compose baselines stay inferred (no device overnight). **Open for the owner:** Q-D3 artist splitting (`A & B`): keep splitting plus a user-editable exception list is recommended; it changes core data, so nothing in P4 implements it. |
 
 ---
 
