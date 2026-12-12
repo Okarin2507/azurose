@@ -54,10 +54,9 @@ Windows and iOS cannot rely on an external tool being installed, and one impleme
     non-Opus files, and `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` (Q7.8, relative to −23 LUFS) for Opus.
     WP2.3 item 5 adds an Opus test; WP2.1 fixtures should include one Opus file tagged by each 1.x app if possible.
   - **Correction after the WP2.1 fixtures:** this decision said Opus gets `R128_*` "as `rsgain` does", but desktop
-    1.0.0 wrote `REPLAYGAIN_*` into its Opus file. So R3 changes the Opus tag form for desktop users too, and Android
-    1.0.1 never wrote Opus tags. **Open, owner to confirm:** keep `R128_*` only for Opus (recommended: it is the form
-    the Opus format defines and players honour; the reader accepts both), or keep `REPLAYGAIN_*` as 1.0.0 did, or
-    write both (risk: a player applying both).
+    1.0.0 wrote `REPLAYGAIN_*` into its Opus file, and Android 1.0.1 never wrote Opus tags. **Decided by the owner
+    (2026-12-12): Opus files get `R128_*` only** (no `REPLAYGAIN_*` written into Opus). So R3 changes the Opus tag form
+    for desktop users. The reader keeps accepting both forms, so Opus files tagged by 1.0.0 still read correctly.
 
 - **R4 — Tags on every platform (owner, 2026-12-12).** Desktop 1.0.0 writes the result into the files, Android 1.0.1
   keeps it only in `library.json`.
@@ -121,7 +120,8 @@ Windows and iOS cannot rely on an external tool being installed, and one impleme
   access requirement; the release notes for the cutover say so.
 - Writing tags changes the file's mtime and size, and other apps or sync tools see modified files. The cutover release
   notes mention it too.
-- Desktop users with Opus files see their tag form change if the owner confirms `R128_*` (R3 correction above).
+- Desktop users with Opus files see their tag form change to `R128_*` only (R3 correction above); existing
+  `REPLAYGAIN_*` tags on Opus files are still read.
 - The `rsgain` feature proposed in WP2.8 is only needed if the comparison fails and the owner keeps the runner.
 - If R1 = A, the decoder adds a dependency; WP2.8 keeps it out of the default build.
 - Scanning speed becomes our responsibility. Large libraries are scanned on a background worker with progress, as the
