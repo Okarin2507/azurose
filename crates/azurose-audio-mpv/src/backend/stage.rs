@@ -37,6 +37,8 @@ impl BackendWorker {
         self.engine.set_poll_interval(self.poll_interval);
         self.apply_dsp_now();
         self.apply_volume_now();
+        // A fresh mpv starts unmuted; a mixerless Direct DAC mutes inside mpv.
+        self.direct.sync_engine_mute(&self.engine);
         Ok(())
     }
 
