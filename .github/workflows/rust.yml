@@ -71,10 +71,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android, x86_64-linux-android
-          components: clippy
+      # rust-toolchain.toml pins the toolchain; add the targets to that one (a `targets:` input on
+      # dtolnay/rust-toolchain@stable would install them for `stable`, which cargo does not use here).
+      - name: Add Android targets to the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Check and clippy azurose-core (Android)
         run: |
@@ -87,9 +89,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Check and clippy azurose-core (x86_64-pc-windows-msvc)
         run: |
@@ -100,10 +101,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-          components: clippy
+      - name: Add the iOS target to the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
       - name: Check and clippy azurose-core (aarch64-apple-ios)
         run: |
