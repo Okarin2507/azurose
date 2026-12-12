@@ -128,7 +128,10 @@ impl ListenStore {
                 Ok(b) => b,
                 Err(e) => {
                     if e.kind() != io::ErrorKind::NotFound {
-                        tracing::warn!("listens: cannot read {}: {e}", path.display());
+                        crate::error_log::write(
+                            "listens",
+                            &format!("cannot read {}: {e}", path.display()),
+                        );
                         store.poisoned.insert(file_year);
                     }
                     continue;
@@ -382,7 +385,10 @@ impl ListenStore {
         let mut skipped: Vec<i32> = Vec::new();
         for &y in years {
             if self.poisoned.contains(&y) {
-                tracing::warn!("listens: not rewriting {y}.jsonl, it could not be read earlier");
+                crate::error_log::write(
+                    "listens",
+                    &format!("not rewriting {y}.jsonl, it could not be read earlier"),
+                );
                 skipped.push(y);
                 continue;
             }
