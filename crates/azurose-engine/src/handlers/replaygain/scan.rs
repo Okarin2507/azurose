@@ -17,7 +17,7 @@ use super::{ReplayGainKind, ReplayGainOutcome, replay_gain_available};
 use crate::protocol::types::NoticeKind;
 
 /// The platform gate for core's apply pipeline: a plain path backend with a read-only check.
-#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))]
+#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // only the in-process apply path builds it
 struct EngineRgAccess;
 
 impl RgWriteAccess for EngineRgAccess {
@@ -39,7 +39,7 @@ fn measure_file(path: &Path) -> Result<azurose_core::r128::R128TrackResult, Stri
 }
 
 #[cfg(not(feature = "rg-scan"))]
-#[allow(dead_code)]
+#[allow(dead_code)] // the external rsgain fallback still calls the stub without `rg-scan`
 fn measure_file(_path: &Path) -> Result<azurose_core::r128::R128TrackResult, String> {
     Err("the in-process ReplayGain decoder is not compiled in".to_owned())
 }
@@ -150,7 +150,7 @@ pub(crate) struct BatchRunOutcome {
     pub(crate) skipped: usize,
     pub(crate) failed: usize,
     pub(crate) modified_paths: Vec<PathBuf>,
-    #[cfg_attr(not(feature = "rsgain"), allow(dead_code))]
+    #[cfg_attr(not(feature = "rsgain"), allow(dead_code))] // only the rsgain fallback consumes the list
     pub(crate) decode_failed_paths: Vec<PathBuf>,
     pub(crate) errors: Vec<String>,
     pub(crate) cancelled: bool,
@@ -159,7 +159,7 @@ pub(crate) struct BatchRunOutcome {
 /// Measures every batch in process and applies the results through core's pipeline.
 ///
 /// Kept free of the coordinator so the ReplayGain integration test can drive it directly.
-#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))]
+#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // the rg-scan handler is its only caller
 pub(crate) fn run_replay_gain_batches(
     batches: &[ReplayGainBatch],
     cancel: &AtomicBool,
@@ -236,7 +236,7 @@ pub(crate) fn run_replay_gain_batches(
     outcome
 }
 
-#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))]
+#[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // only the in-process apply path calls it
 fn apply_report_to_outcome(
     report: &RgApplyReport,
     decode_failed: &HashSet<String>,

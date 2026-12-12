@@ -157,6 +157,13 @@ impl Coordinator {
     }
 
     pub(crate) fn emit_direct_status(&self) {
+        self.emit(EventKind::Audio(event::audio::Event::DirectStatus(
+            self.direct_status(),
+        )));
+    }
+
+    /// The current output/Direct status. Shared by `DirectStatus` events and the attach snapshot.
+    pub(crate) fn direct_status(&self) -> DirectStatus {
         let active = self.direct_card.is_some();
         let status = if active {
             if self
@@ -217,21 +224,19 @@ impl Coordinator {
             }
             (None, true) => "This card has no volume control of its own: the volume stays at 100%. Use the DAC's own volume.".to_owned(),
         };
-        self.emit(EventKind::Audio(event::audio::Event::DirectStatus(
-            DirectStatus {
-                audio_device: self.settings.audio_device.clone(),
-                bit_perfect_status: status.text,
-                bit_perfect_kind: map_bit_perfect_kind(status.kind),
-                direct_active: active,
-                direct_volume_hint,
-                audio_path: protocol_audio_path(
-                    self.last_audio_path.input.as_ref(),
-                    self.last_audio_path.output.as_ref(),
-                ),
-                pw_bridge_node_id: self.pw_bridge_node_id,
-                direct_mixer_control: self.direct_control.clone(),
-            },
-        )));
+        DirectStatus {
+            audio_device: self.settings.audio_device.clone(),
+            bit_perfect_status: status.text,
+            bit_perfect_kind: map_bit_perfect_kind(status.kind),
+            direct_active: active,
+            direct_volume_hint,
+            audio_path: protocol_audio_path(
+                self.last_audio_path.input.as_ref(),
+                self.last_audio_path.output.as_ref(),
+            ),
+            pw_bridge_node_id: self.pw_bridge_node_id,
+            direct_mixer_control: self.direct_control.clone(),
+        }
     }
 }
 

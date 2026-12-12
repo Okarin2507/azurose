@@ -2,7 +2,9 @@
 //!
 //! The engine owns one Tokio multi-thread runtime with three workers named `azurose-rt` (the same
 //! cap the iced app used) and one coordinator task on it. Hosts only send [`Command`]s and read
-//! [`Event`]s; every command is asynchronous and no call blocks the host's thread.
+//! [`Event`]s; every command is asynchronous and no call blocks the host's thread. A host that
+//! renders state attaches through [`Engine::attach`], which pairs a subscription with the
+//! [`Snapshot`] it must start from.
 //!
 //! TEMPORARY(WP3.3/WP3.4): the coordinator starts the concrete mpv, ALSA/PipeWire and platform
 //! services directly; the `PlaybackBackend` / `PlatformServices` traits replace them then.
@@ -12,11 +14,11 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::runtime::Runtime;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
 use crate::coordinator;
 use crate::emit::Emitter;
-use crate::protocol::{Command, Event};
+use crate::protocol::{Command, Event, Snapshot};
 
 /// The process-wide engine created by [`engine_init`].
 static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -36,7 +38,7 @@ pub struct EngineOptions {
     pub open_uris: Vec<String>,
 }
 
-/// A running engine: the command sender plus the single event-stream receiver.
+/// A running engine: the command sender, the event broadcaster and the coordinator's runtime.
 ///
 /// `Engine` owns the `azurose-rt` runtime; dropping the last handle shuts the runtime down with a
 /// two-second bound, so a wedged C library can never keep the process alive. Callers that want a
@@ -44,8 +46,15 @@ pub struct EngineOptions {
 /// and wait for `Engine::ShutdownComplete` first.
 pub struct Engine {
     commands: mpsc::UnboundedSender<Command>,
-    /// The receiver is behind a mutex so `Engine` is `Sync` and can live in a bridge handle.
-    events: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
+    /// Attach snapshot requests, answered by the actor loop. Kept apart from `Command` so the
+    /// public protocol stays plain data (no reply channels to serialize in P4).
+    pub(crate) snapshots: mpsc::UnboundedSender<oneshot::Sender<Snapshot>>,
+    /// The single event source; subscribers clone a broadcast receiver from it.
+    pub(crate) emitter: Emitter,
+    /// The engine's own stream for the [`Engine::next_event`] convenience API.
+    events: Mutex<Option<broadcast::Receiver<Event>>>,
+    /// Set once the coordinator has exited; wakes `next_event` and attached streams.
+    pub(crate) closed: watch::Receiver<bool>,
     _runtime: RuntimeGuard,
     app_dir: PathBuf,
 }
@@ -76,12 +85,23 @@ impl Engine {
 
         let (emitter, events) = Emitter::channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
+        let (snapshots, snapshot_rx) = mpsc::unbounded_channel();
+        let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
-        handle.spawn(coordinator::run(command_rx, emitter, startup));
+        handle.spawn(coordinator::run(
+            command_rx,
+            snapshot_rx,
+            emitter.clone(),
+            closed_tx,
+            startup,
+        ));
 
         Arc::new(Self {
             commands,
+            snapshots,
+            emitter,
             events: Mutex::new(Some(events)),
+            closed,
             _runtime: RuntimeGuard(Some(runtime)),
             app_dir,
         })
@@ -94,10 +114,41 @@ impl Engine {
 
     /// Waits for the next sequenced event. Returns `None` once the coordinator exited and the
     /// channel drained.
+    ///
+    /// This is a compatibility shortcut over a private subscriber: a burst larger than the
+    /// broadcast buffer silently skips the oldest events (the `seq` stays increasing). Hosts that
+    /// render state use [`Engine::attach`](crate::Engine::attach), which reports lag instead.
     pub async fn next_event(&self) -> Option<Event> {
         let mut guard = self.events.lock().await;
         let receiver = guard.as_mut()?;
-        receiver.recv().await
+        let event = loop {
+            match receiver.try_recv() {
+                Ok(event) => break Some(event),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(broadcast::error::TryRecvError::Closed) => break None,
+                Err(broadcast::error::TryRecvError::Empty) => {}
+            }
+            if *self.closed.borrow() {
+                break None;
+            }
+            let mut closed = self.closed.clone();
+            tokio::select! {
+                result = receiver.recv() => match result {
+                    Ok(event) => break Some(event),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break None,
+                },
+                result = closed.changed() => {
+                    if result.is_err() || *closed.borrow() {
+                        break None;
+                    }
+                }
+            }
+        };
+        if event.is_none() {
+            *guard = None;
+        }
+        event
     }
 
     /// The app data directory this engine reads and writes.

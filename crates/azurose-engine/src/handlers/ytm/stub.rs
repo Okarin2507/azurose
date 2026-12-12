@@ -1,5 +1,6 @@
-#![allow(dead_code)]
 //! The `ytm` feature is off: YTM state and methods are inert no-ops.
+// The stub bodies keep the full coordinator API compiling without the feature.
+#![allow(dead_code)]
 //!
 //! Mirrors `legacy/desktop-iced/src/controller/ytm.rs`'s `#[cfg(not(feature = "youtube-music"))]`
 //! module. Protocol variants stay present; commands do nothing.

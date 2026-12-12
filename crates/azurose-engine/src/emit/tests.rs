@@ -1,3 +1,5 @@
+use tokio::sync::broadcast::error::TryRecvError;
+
 use super::*;
 use crate::protocol::event::engine::Event as EngineEvent;
 
@@ -6,6 +8,14 @@ fn notice(text: &str) -> EventKind {
         kind: crate::protocol::NoticeKind::Info,
         text: text.to_owned(),
     })
+}
+
+fn seqs(rx: &mut broadcast::Receiver<Event>) -> Vec<u64> {
+    let mut seqs = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        seqs.push(event.seq);
+    }
+    seqs
 }
 
 #[test]
@@ -21,12 +31,39 @@ fn seq_is_strictly_increasing_across_clones() {
         assert_eq!(emitter.emit(notice("c")), i * 3 + 3);
     }
 
-    let mut seqs = Vec::new();
-    while let Ok(event) = rx.try_recv() {
-        seqs.push(event.seq);
-    }
-    assert_eq!(seqs, (1..=30).collect::<Vec<_>>());
+    assert_eq!(seqs(&mut rx), (1..=30).collect::<Vec<_>>());
     assert_eq!(emitter.latest_seq(), 30);
+}
+
+#[test]
+fn every_subscriber_receives_the_same_stream() {
+    let (emitter, mut first) = Emitter::channel();
+    let mut second = emitter.subscribe();
+
+    for _ in 0..10 {
+        emitter.emit(notice("both"));
+    }
+
+    let expected = (1..=10).collect::<Vec<_>>();
+    assert_eq!(seqs(&mut first), expected);
+    assert_eq!(seqs(&mut second), expected);
+    assert_eq!(emitter.latest_seq(), 10);
+}
+
+#[test]
+fn a_lagging_subscriber_sees_lagged_instead_of_a_silent_gap() {
+    let (emitter, mut rx) = Emitter::with_capacity(2);
+    for _ in 0..5 {
+        emitter.emit(notice("fast"));
+    }
+
+    match rx.try_recv() {
+        Err(TryRecvError::Lagged(skipped)) => assert_eq!(skipped, 3),
+        other => panic!("expected Lagged(3), got {other:?}"),
+    }
+    // The receiver continues from the oldest event the ring still holds.
+    assert_eq!(rx.try_recv().map(|e| e.seq), Ok(4));
+    assert_eq!(rx.try_recv().map(|e| e.seq), Ok(5));
 }
 
 #[test]
@@ -44,10 +81,7 @@ fn concurrent_emissions_get_unique_increasing_numbers() {
         }
     });
 
-    let mut seqs = Vec::new();
-    while let Ok(event) = rx.try_recv() {
-        seqs.push(event.seq);
-    }
+    let mut seqs = seqs(&mut rx);
     seqs.sort_unstable();
     assert_eq!(seqs, (1..=200).collect::<Vec<_>>());
 }

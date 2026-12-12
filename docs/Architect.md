@@ -4,9 +4,11 @@
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
-> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has five crates (`azurose-core`, `azurose-audio-mpv`,
-> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> **Migration status (G1, 2026-12-12; P3 engine extraction in progress):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has six crates
+> (`azurose-core`, `azurose-engine`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`). `azurose-engine` owns the authoritative `Command`/`Event`/`Snapshot` protocol and the
+> coordinator actor; it is the only UI-agnostic state owner. Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
@@ -15,17 +17,23 @@
 
 ## 1. System Overview
 
-Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into five crates with a strict, acyclic dependency flow so domain logic, audio, online lookups, Linux integrations, and GPU UI stay cleanly decoupled:
+Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into six crates with a strict, acyclic dependency flow so domain logic, the engine protocol, audio, online lookups, Linux integrations, and GPU UI stay cleanly decoupled:
 
 ```mermaid
 flowchart TB
-    APP["azurose-app<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/)"]
+    APP["azurose-app (frozen at legacy/desktop-iced)<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/) · tag legacy-desktop-1.0.0"]
+    ENGINE["azurose-engine<br/>Command/Event{seq}/Snapshot protocol<br/>Coordinator · two-section queue · persist · listens"]
     AUDIO_MPV["azurose-audio-mpv<br/>libmpv engine & SW video renderer"]
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge · Device reservation"]
     ONLINE["azurose-online<br/>Discord RPC · Artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
     PLATFORM["azurose-platform-linux<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Power profiles · Single instance"]
     CORE["azurose-core<br/>Domain models · Atomic JSON stores<br/>Parallel scanner · Covers · Smart playlists<br/>ZIP64 / M3U I/O · 32-band PEQ · Listens & Recaps<br/>Material 3 Tonal Spot scheme"]
 
+    ENGINE --> AUDIO_MPV
+    ENGINE --> AUDIO_LINUX
+    ENGINE --> ONLINE
+    ENGINE --> PLATFORM
+    ENGINE --> CORE
     APP --> AUDIO_MPV
     APP --> AUDIO_LINUX
     APP --> ONLINE
@@ -39,18 +47,19 @@ flowchart TB
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
 | **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
+| **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade math, persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach; session v2 mapping. Depends on `azurose-core` and (TEMPORARY until WP3.3/WP3.4) `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online` and `azurose-platform-linux`; those edges become `PlaybackBackend` / `PlatformServices` traits. | `iced`, any app/UI type; `azurose-app`, `azurose-bridge` |
 | **`azurose-audio-mpv`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` for the Direct ALSA format helpers. | `azurose-core`, `iced` |
 | **`azurose-audio-linux`** | Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, glibc malloc arena cap). | `iced` |
-| **`azurose-app`** | The `azurose` executable: iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. | — |
+| **`azurose-app`** | The frozen `azurose` executable (tag `legacy-desktop-1.0.0`, `legacy/desktop-iced/`): iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. Not built from `dev`. | — |
 
 ### Cargo Feature Flags
 
-`azurose-core` defaults to **no features** (the lean, portable build). No workspace crate currently enables
-`fs-watch`, `rg-scan` or `rsgain` (the engine takes the desktop core features over in P3), so CI's `azurose-core`
-feature matrix covers them. `ytm` lives in `azurose-online` and is off by default. Both `--all-features` and
-`--no-default-features` must build cleanly and pass clippy.
+`azurose-core` defaults to **no features** (the lean, portable build); `azurose-engine` enables the desktop core
+features (`fs-watch`, `rg-scan`) and forwards `pipewire-bridge`, `tray` and `portal` to the platform crates. The
+`rsgain` fallback and `ytm` stay off by default. Core's own feature matrix still covers the same combinations, and
+both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
 
 | Feature | Crate(s) | Default | Purpose |
 |---|---|---|---|
@@ -62,6 +71,8 @@ feature matrix covers them. `ytm` lives in `azurose-online` and is off by defaul
 | `pipewire-bridge` | `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
 | `tray` | `azurose-platform-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
 | `portal` | `azurose-platform-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
+| `pipewire-bridge`, `tray`, `portal`, `rg-scan` | `azurose-engine` | on | Forwards the desktop defaults to `azurose-audio-linux`, `azurose-platform-linux` and `azurose-core`. |
+| `rsgain`, `ytm` | `azurose-engine` | off | Forwards to core's optional `rsgain` runner and `azurose-online`'s YTM bubble. |
 | `ytm` | `azurose-online` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import. Off until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
 
 **Panic policy.** The release profile uses `panic = "unwind"` on every platform. Core guards third-party parser
@@ -73,17 +84,22 @@ panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics 
 
 ## 2. Runtime Topology & Message Flow
 
-Azurose isolates rendering from I/O, audio, and desktop services using a strict **unidirectional actor architecture**:
+Azurose isolates rendering from I/O, audio, and desktop services using a strict **unidirectional
+actor architecture**. Since P3 the authoritative state lives in `azurose-engine`, a UI-agnostic
+crate: hosts send `Command`s, read sequenced `Event`s, and start from a `Snapshot`. The frozen iced
+app in `legacy/desktop-iced/` (tag `legacy-desktop-1.0.0`) still drives its own copy of the same
+coordinator with the older `ControllerCommand` / `ControllerEvent` pair; it is not built and nothing
+under `crates/` depends on iced.
 
 ```mermaid
 flowchart LR
-    subgraph UI["Main Thread · iced Daemon (winit + wgpu)"]
-        Input["User Input / Shortcuts"] --> Update["App::update"]
-        Update --> View["App::view (mirrors only)"]
+    subgraph HOST["Hosts"]
+        Flutter["Flutter bridge (P4)<br/>Command · Event{seq} · Snapshot"]
+        Frozen["legacy/desktop-iced (frozen)<br/>ControllerCommand · ControllerEvent"]
     end
 
-    subgraph RT["Tokio Runtime ('azurose-rt', 3 workers, 2s bounded shutdown)"]
-        Coord["run_coordinator<br/>(Authoritative State)"]
+    subgraph RT["azurose-engine · Tokio 'azurose-rt' (3 workers, 2s bounded shutdown)"]
+        Coord["Coordinator actor<br/>single sequencer · snapshot builder"]
         Persist["Persist Worker<br/>(coalesced atomic writes)"]
         ListenW["Listen Writer<br/>(in-order JSONL append)"]
         Pool["spawn_blocking Pool<br/>(rayon scans, covers, tags, recaps)"]
@@ -95,8 +111,11 @@ flowchart LR
         DBUS["MPRIS2 · Tray · Power · Discord IPC · Watcher"]
     end
 
-    Update -- "ControllerCommand (mpsc)" --> Coord
-    Coord -- "ControllerEvent → Message::Controller" --> Update
+    Flutter -- "Command (mpsc)" --> Coord
+    Coord -- "Event{seq} (broadcast)" --> Flutter
+    Flutter -. "attach: subscribe → Snapshot → drop seq ≤ snapshot.seq" .-> Coord
+    Frozen -- "ControllerCommand" --> Coord
+    Coord -- "ControllerEvent" --> Frozen
     Coord --> Persist
     Coord --> ListenW
     Coord --> Pool
@@ -105,7 +124,49 @@ flowchart LR
     Coord <--> DBUS
 ```
 
-### Startup Sequence (`app::run`)
+### Engine Protocol (`crates/azurose-engine`)
+
+- **One sequencer.** Every `Event` carries a `seq` assigned by the coordinator's single `Emitter`.
+  Handlers mutate state; off-thread workers send internal result messages to the coordinator and
+  never emit protocol events. `seq` is strictly increasing across handlers, workers and
+  subscribers.
+- **Commands** are grouped in domain enums (`Transport`, `Audio`, `Collections`, `Playlists`,
+  `Library`, `Tags`, `Lyrics`, `History`, `Settings`, `Ytm`, `Engine`) and never carry reply
+  channels: a command is plain data the P4 bridge can serialize.
+- **Attach protocol.** A host calls `Engine::subscribe()`, then `Engine::snapshot()` (or
+  `Engine::attach()`, which does both), applies the snapshot and drops buffered events with
+  `seq <= snapshot.seq`. `Attached::recv` yields only `seq > snapshot.seq`. The snapshot is built
+  inside the actor loop from the state that produced the last event, so `snapshot.seq` is exactly
+  the last emitted sequence number; subscribing first guarantees every newer event is buffered for
+  the hand-off.
+- **Multi-subscriber.** Events fan out through one `tokio::sync::broadcast` buffer
+  (`EVENT_BUFFER`, 1024 events). Each host gets its own receiver. A subscriber that falls behind
+  receives `EventStreamError::ResyncRequired { skipped }` instead of silently losing events and
+  must attach again for a fresh snapshot.
+- **Snapshot shape** (`protocol::snapshot`): playback (current `TrackRef` + its `QueueRef` origin,
+  playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
+  source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
+  id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
+  restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`) and
+  `tick_mode`. Queue lists, library contents, settings structs and recaps are **not** in the
+  snapshot; they use the paged queries (WP3.5).
+- **Two-section queue (O-15).** The user "Play next" section (`play_next`, position) drains before
+  the source context (album/playlist/artist/search/radio: descriptor, play order, pre-shuffle
+  order, cursor, shuffle). Shuffle and repeat apply to the source only; `Repeat::One` loops the
+  current track of either section and `Repeat::All` wraps the source only. Indices are `QueueRef
+  { PlayNext(u32) | Source(u32) }`; queue events carry counts and the revision, never the list.
+- **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
+  `native-session.json` carry the current section, source cursor, user position and source
+  identity. A 1.0 session loads as a source context with an empty user section and saves back
+  byte-identically (§6).
+
+### Startup Sequence
+
+`engine_init(app_dir)` is idempotent behind a `OnceLock`: it builds `azurose-rt` (three workers,
+two-second bounded shutdown), starts the coordinator, loads `library.json`, collections, stats and
+the session off-thread, starts `libmpv`/Direct/PipeWire and the desktop services, then serves
+commands. The list below is the **frozen iced app's** boot (tag `legacy-desktop-1.0.0`), which
+still drives its own copy of the same design:
 
 1. **Process setup:** `limit_malloc_arenas()` caps glibc arenas before threads spawn; tracing subscriber and `native-error.log` panic hook initialize.
 2. **Graphics policy:** `AppSettings::load()` → `apply_startup_graphics_policy()` configures `WGPU_*` / Vulkan ICD environment variables (defaulting hybrid NVIDIA laptops to the iGPU).
@@ -113,7 +174,11 @@ flowchart LR
 4. **First-frame polarity:** Queries the desktop light/dark preference (≤ 250 ms timeout) so the very first frame draws in the right polarity without flashing.
 5. **Daemon launch:** Starts `iced::daemon` with `.antialiasing(false)` and a capped Tokio executor. The controller subscription spawns `run_coordinator`, loads `library.json` and listening history off-thread, restores the playback session, initializes `libmpv` and desktop services, and streams `ControllerEvent`s to the UI.
 
-### Authoritative Command & Event Boundaries
+### Legacy Command & Event Boundaries (frozen iced app)
+
+These are the legacy iced protocol names, kept here because `legacy/desktop-iced/` remains the
+source of truth until P7. The engine's `Command`/`Event` domains mirror them, with collection
+payloads replaced by generations/revisions and the two-section queue (see the protocol above).
 
 | Domain | `ControllerCommand` (UI → Coordinator) | `ControllerEvent` (Coordinator → UI) |
 |---|---|---|
@@ -124,8 +189,8 @@ flowchart LR
 | **Lyrics & History** | `ReloadCurrentLyrics`, `StartLyricsBatch`, `CancelLyricsBatch`, `ComputeRecap`, `ImportListens`, `ExportListens`, `ClearListens`, `MarkRecapSeen` | `LyricsBatchProgress`, `LyricsBatchFinished`, `ListensChanged`, `RecapDue`, `RecapReady`, `ListenImportDone` |
 | **Settings & YTM** | `UpdateSettings`, `ProbeYtmTools`, `ImportYtmCookies*`, `SignOutYtm`, `StartYtmRadio`, `SetYtmVideoView`, `SetYtmVideoActive`, `Shutdown` | `SettingsSaved`, `YtmToolStatus`, `YtmAuthImporting`, `YtmAuthUpdated`, `PowerTierChanged`, `SystemColorScheme`, `TrayAvailable`, `DiscordRpcStatus`, `WindowCommand`, `Notice`, `ShutdownComplete` |
 
-- **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: ~250 ms), `Unfocused` (1 Hz), `Paused` (minimized/hidden: none). A 1.5 s `seek_guard` prevents in-flight polls from snapping the seek bar back after a seek.
-- **Clean shutdown:** `Shutdown` flushes pending store writes, restores any pinned PipeWire default sink, releases ALSA reservations, and replies `ShutdownComplete` (backed by a UI watchdog timer).
+- **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: ~250 ms), `Unfocused` (1 Hz), `Paused` (minimized/hidden: none). A 1.5 s `seek_guard` prevents in-flight polls from snapping the seek bar back after a seek. The engine keeps the same modes and guard.
+- **Clean shutdown:** `Shutdown` flushes pending store writes, restores any pinned PipeWire default sink, releases ALSA reservations, and replies `ShutdownComplete` (backed by a UI watchdog timer in the legacy app).
 
 ---
 

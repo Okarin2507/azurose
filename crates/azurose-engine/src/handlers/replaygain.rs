@@ -50,7 +50,7 @@ pub(crate) struct ReplayGainOutcome {
 }
 
 pub(crate) enum RgMsg {
-    #[cfg_attr(not(feature = "rg-scan"), allow(dead_code))]
+    #[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // only rg-scan emits progress
     Progress {
         completed: usize,
         total: usize,

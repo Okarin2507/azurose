@@ -1,5 +1,6 @@
-#![allow(dead_code)]
 //! The `ytm` feature is off: music-video methods are inert no-ops.
+// The stub bodies keep the full coordinator API compiling without the feature.
+#![allow(dead_code)]
 
 use crate::coordinator::Coordinator;
 

@@ -8,10 +8,12 @@
 
 mod bootstrap;
 mod shutdown;
+mod snapshot;
 
 use std::collections::HashMap;
 use std::future::pending;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use azurose_audio_linux::{
@@ -21,7 +23,7 @@ use azurose_audio_mpv::{AudioPath, EngineEvent, MpvEngine};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats, ReplayGainTags};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
 use azurose_platform_linux::{MprisCommand, MprisService, PowerProfile, RenderTier, TrayCommand};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
 use crate::crossfade::CrossfadeManager;
@@ -37,7 +39,8 @@ use crate::handlers::ytm_video::YtmVideoState;
 use crate::protocol::Command;
 use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, PlaybackTickMode};
+use crate::protocol::snapshot::Snapshot;
+use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
 pub(crate) use bootstrap::run;
@@ -117,6 +120,13 @@ pub(crate) struct Coordinator {
     pub(crate) queue_revision: u64,
     /// Library load counter for `Library::Changed` (core has no generation of its own).
     pub(crate) library_generation: u64,
+    /// Bumped together with every `Settings::Saved` event; `Snapshot` exposes it.
+    ///
+    /// Atomic because `emit` takes `&self` everywhere (position ticks, volume echoes) and the
+    /// coordinator future must stay `Send`.
+    pub(crate) settings_generation: AtomicU64,
+    /// The last `DevicesUpdated` list, so a snapshot can label the selected output.
+    pub(crate) last_devices: Vec<DeviceOption>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
     pub(crate) started_at: Instant,
     pub(crate) power_profile_rx: Option<mpsc::UnboundedReceiver<PowerProfile>>,
@@ -141,7 +151,13 @@ pub(crate) async fn recv_opt<T>(rx: &mut Option<mpsc::UnboundedReceiver<T>>) -> 
 
 impl Coordinator {
     /// The single sequencer: every protocol event goes through here.
+    ///
+    /// Bumping `settings_generation` here (rather than at each saved-settings call site) keeps
+    /// every `Settings::Saved` producer in step with the snapshot field.
     pub(crate) fn emit(&self, kind: EventKind) -> u64 {
+        if matches!(&kind, EventKind::Settings(event::settings::Event::Saved(_))) {
+            self.settings_generation.fetch_add(1, Ordering::Relaxed);
+        }
         self.emitter.emit(kind)
     }
 
@@ -196,6 +212,7 @@ impl Coordinator {
     async fn run(
         mut self,
         mut cmd_rx: mpsc::UnboundedReceiver<Command>,
+        snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
         mut single_instance_rx: Option<
             mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>,
         >,
@@ -206,6 +223,7 @@ impl Coordinator {
         fade_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut sigterm = unix_signal(tokio::signal::unix::SignalKind::terminate());
         let mut sigint = unix_signal(tokio::signal::unix::SignalKind::interrupt());
+        let mut snapshot_rx = Some(snapshot_rx);
 
         loop {
             tokio::select! {
@@ -235,6 +253,19 @@ impl Coordinator {
                             break;
                         }
                         Some(c) => self.handle_command(c).await,
+                    }
+                }
+                // The actor is the snapshot producer: at this instant `latest_seq` is the seq of
+                // the last emitted event and the state matches it exactly.
+                reply = recv_opt(&mut snapshot_rx) => {
+                    match reply {
+                        Some(reply) => {
+                            let _ = reply.send(self.snapshot());
+                        }
+                        None => {
+                            // Every `Engine` is gone; nothing can request a snapshot again.
+                            snapshot_rx = None;
+                        }
                     }
                 }
                 evt = recv_opt(&mut self.mpv_rx) => {

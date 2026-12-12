@@ -5,6 +5,7 @@
 //! here; `PlaybackBackend` / `PlatformServices` replace them then.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
 use azurose_audio_linux::CoalescedHwWriter;
@@ -26,12 +27,15 @@ use crate::listen_writer::spawn_listen_writer;
 use crate::persist::{SavedState, spawn_persist_worker};
 use crate::protocol::Command;
 use crate::protocol::event::{self as event, EventKind};
+use crate::protocol::snapshot::Snapshot;
 use crate::queue::{PlayTracker, PlaybackQueue};
 use crate::runtime::EngineOptions;
 
 pub(crate) async fn run(
     cmd_rx: mpsc::UnboundedReceiver<Command>,
+    snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
     emitter: Emitter,
+    closed: tokio::sync::watch::Sender<bool>,
     mut startup: EngineOptions,
 ) {
     let cold_open_uris = std::mem::take(&mut startup.open_uris);
@@ -48,7 +52,12 @@ pub(crate) async fn run(
     }
     coord.start_startup_sync();
 
-    coord.run(cmd_rx, startup.single_instance_rx.take()).await;
+    coord
+        .run(cmd_rx, snapshot_rx, startup.single_instance_rx.take())
+        .await;
+    // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
+    // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
+    let _ = closed.send(true);
 }
 
 async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
@@ -209,6 +218,8 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         session_last_saved: Instant::now(),
         queue_revision: 0,
         library_generation: 0,
+        settings_generation: AtomicU64::new(0),
+        last_devices: Vec::new(),
         started_at: Instant::now(),
         power_profile_rx: Some(ppd_rx),
         scheme_rx: scheme_rx.take(),

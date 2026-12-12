@@ -119,9 +119,13 @@ impl PlaybackQueue {
     }
 
     /// Where the playback source came from.
-    #[allow(dead_code)] // TODO(step5): read by the `QueueSnapshot` builder.
     pub(crate) fn source_descriptor(&self) -> &SourceDescriptor {
         &self.source.descriptor
+    }
+
+    /// Index in the source play order of the last sourced track played.
+    pub(crate) fn source_cursor(&self) -> usize {
+        self.source.cursor
     }
 
     pub(crate) fn shuffle(&self) -> bool {

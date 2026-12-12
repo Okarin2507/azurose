@@ -284,7 +284,8 @@ ReplayGain), `rsgain` (the legacy external runner) and `fd-io` (Android SAF / iO
 The YouTube Music code bubble lives in `azurose-online` behind its `ytm` feature (off until P10).
 
 The crate defaults are `pipewire-bridge` for `azurose-audio-linux`, `tray` and `portal` for
-`azurose-platform-linux`, and no features for `azurose-online`.
+`azurose-platform-linux`, `pipewire-bridge`/`tray`/`portal`/`rg-scan` for `azurose-engine`, and no
+features for `azurose-online`.
 
 ```bash
 # Workspace with the default features
@@ -392,6 +393,8 @@ azurose/
 │   ├── azurose-audio-mpv/   # libmpv engine and software video renderer
 │   ├── azurose-core/        # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
 │   │                        #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme
+│   ├── azurose-engine/      # Command/Event{seq}/Snapshot protocol, coordinator, two-section queue, handlers,
+│   │                        #   persist worker, listen writer (UI-agnostic; attach by snapshot + seq)
 │   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
 │   └── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
 ├── legacy/

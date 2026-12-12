@@ -169,6 +169,7 @@ impl Coordinator {
             .await
             .unwrap_or_default();
         let opts = build_device_options(&mpv_devs, &direct_devs, &self.settings.audio_device);
+        self.last_devices = opts.clone();
         self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts)));
     }
 

@@ -32,7 +32,7 @@ impl PlayTracker {
         self.taken = false;
     }
 
-    #[cfg_attr(not(feature = "ytm"), allow(dead_code))]
+    #[cfg_attr(not(feature = "ytm"), allow(dead_code))] // resume is a YTM-only path
     pub(crate) fn snapshot_for_resume(&self, key: &str) -> Option<(f64, bool)> {
         if self.track_id.as_deref() == Some(key) && !self.taken {
             Some((self.heard_seconds, self.recorded))
