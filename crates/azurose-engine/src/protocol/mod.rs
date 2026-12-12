@@ -6,15 +6,24 @@
 //! * [`command`] — [`Command`], grouped in domain submodules.
 //! * [`event`] — [`Event`] and [`EventKind`], grouped in the same domains.
 //! * [`snapshot`] — [`Snapshot`], the attach state with its `seq`.
+//! * [`query`] — the paged queries and small reads ([`Page`], [`SearchResults`], …), the state the
+//!   snapshot leaves out.
 //! * [`types`] — ids and payload value types shared by all three.
 
 pub mod command;
 pub mod event;
+pub mod query;
 pub mod snapshot;
 pub mod types;
 
 pub use command::Command;
 pub use event::{Event, EventKind};
+pub use query::{
+    AlbumFilter, AlbumSummary, ArtistSummary, CollectionsSnapshot, MAX_ALBUM_HITS, MAX_ARTIST_HITS,
+    MAX_PAGE_LIMIT, MAX_QUEUE_PAGE_LIMIT, MAX_TRACK_HITS, Page, PlaylistHit, QueryError, QueueItem,
+    QueueSection, SearchResults, SearchTruncation, StatsSnapshot, TrackPlayStat, TrackScope,
+    TrackSummary,
+};
 pub use snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, QueueSnapshot, Snapshot, SourceSummary,
 };

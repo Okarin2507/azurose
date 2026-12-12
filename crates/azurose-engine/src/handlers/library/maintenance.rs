@@ -200,8 +200,8 @@ impl Coordinator {
 
         let roots = saved_backup_source_roots(&self.settings);
         let albums = Arc::clone(&self.albums);
-        let collections = self.collections.clone();
-        let stats = self.stats.clone();
+        let collections = (*self.collections).clone();
+        let stats = (*self.stats).clone();
         let remapped = tokio::task::spawn_blocking(move || {
             let mapper = TrackPathMapper::from_albums(&albums, &roots);
             let mut collections = collections;
@@ -213,14 +213,14 @@ impl Coordinator {
         .await;
         if let Ok((collections, stats, c, s)) = remapped {
             if c > 0 {
-                self.collections = collections;
+                self.collections = Arc::new(collections);
                 self.persist_collections();
             }
             if s > 0 {
-                self.stats = stats;
-                let data = self.stats.clone();
+                self.stats = Arc::new(stats);
+                let data = Arc::clone(&self.stats);
                 self.emit(EventKind::Collections(
-                    event::collections::Event::StatsUpdated(Arc::new(data.clone())),
+                    event::collections::Event::StatsUpdated,
                 ));
                 let _ = self
                     .persist_tx

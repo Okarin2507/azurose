@@ -37,10 +37,10 @@ impl Coordinator {
                         .on_time_pos(t, self.duration_s, self.is_playing)
                     && !track_key_is_ytm(&track_id)
                 {
-                    self.stats.record_now(&track_id);
-                    let stats_save = self.stats.clone();
+                    Arc::make_mut(&mut self.stats).record_now(&track_id);
+                    let stats_save = Arc::clone(&self.stats);
                     self.emit(EventKind::Collections(
-                        event::collections::Event::StatsUpdated(Arc::new(stats_save.clone())),
+                        event::collections::Event::StatsUpdated,
                     ));
                     let _ = self.persist_tx.send(PersistMsg::Stats(stats_save));
                 }

@@ -37,6 +37,7 @@ use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::snapshot::Snapshot;
 use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
+use crate::queries::{FeedCell, LibraryFeed, QueryRequest};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
 pub(crate) use bootstrap::run;
@@ -81,8 +82,10 @@ pub(crate) struct Coordinator {
     /// in [`Coordinator::run`] fired.
     pub(crate) power_tier_announced: bool,
     pub(crate) albums: Arc<[Album]>,
-    pub(crate) collections: CollectionsData,
-    pub(crate) stats: PlayStats,
+    /// The collections, shared with the query feed. Mutations go through `Arc::make_mut`.
+    pub(crate) collections: Arc<CollectionsData>,
+    /// The play stats, shared with the query feed. Mutations go through `Arc::make_mut`.
+    pub(crate) stats: Arc<PlayStats>,
     pub(crate) listen_tx: mpsc::UnboundedSender<crate::listen_writer::ListenWriterMsg>,
     pub(crate) queue: PlaybackQueue,
     pub(crate) play_tracker: PlayTracker,
@@ -108,6 +111,15 @@ pub(crate) struct Coordinator {
     /// Atomic because `emit` takes `&self` everywhere (position ticks, volume echoes) and the
     /// coordinator future must stay `Send`.
     pub(crate) settings_generation: AtomicU64,
+    /// Bumped with every `Collections::Updated`; `Snapshot` exposes it.
+    pub(crate) collections_generation: AtomicU64,
+    /// Bumped with every `Collections::StatsUpdated`; `Snapshot` exposes it.
+    pub(crate) stats_generation: AtomicU64,
+    /// The slot the coordinator publishes the immutable [`LibraryFeed`] into before emitting a
+    /// library/collections/stats event (see `crate::queries`).
+    pub(crate) feed: Arc<FeedCell>,
+    /// Bumped on every feed publish (one monotonic id for the whole feed, see [`LibraryFeed`]).
+    pub(crate) feed_id: AtomicU64,
     /// The last `DevicesUpdated` list, so a snapshot can label the selected output.
     pub(crate) last_devices: Vec<DeviceOption>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
@@ -134,12 +146,44 @@ impl Coordinator {
     /// The single sequencer: every protocol event goes through here.
     ///
     /// Bumping `settings_generation` here (rather than at each saved-settings call site) keeps
-    /// every `Settings::Saved` producer in step with the snapshot field.
+    /// every `Settings::Saved` producer in step with the snapshot field. The same applies to
+    /// `collections_generation` / `stats_generation`, and those two plus `Library::Changed`
+    /// publish the query feed *before* the event goes out (WP3.5).
     pub(crate) fn emit(&self, kind: EventKind) -> u64 {
-        if matches!(&kind, EventKind::Settings(event::settings::Event::Saved(_))) {
-            self.settings_generation.fetch_add(1, Ordering::Relaxed);
+        match &kind {
+            EventKind::Settings(event::settings::Event::Saved(_)) => {
+                self.settings_generation.fetch_add(1, Ordering::Relaxed);
+            }
+            EventKind::Collections(event::collections::Event::Updated) => {
+                self.collections_generation.fetch_add(1, Ordering::Relaxed);
+                self.publish_feed();
+            }
+            EventKind::Collections(event::collections::Event::StatsUpdated) => {
+                self.stats_generation.fetch_add(1, Ordering::Relaxed);
+                self.publish_feed();
+            }
+            // `emit_library_changed` bumped `library_generation` and replaced `albums` already.
+            EventKind::Library(event::library::Event::Changed { .. }) => self.publish_feed(),
+            _ => {}
         }
         self.emitter.emit(kind)
+    }
+
+    /// Publishes the immutable feed a library page is computed from.
+    ///
+    /// Runs *before* the event that describes the change reaches subscribers, so a query issued
+    /// after a host saw the event reads a feed at least as new as that event. Only `Arc` clones
+    /// and one atomic increment happen here; grouping and sorting stay with the query tasks.
+    pub(crate) fn publish_feed(&self) {
+        self.feed.publish(Arc::new(LibraryFeed {
+            feed_id: self.feed_id.fetch_add(1, Ordering::Relaxed) + 1,
+            albums: Arc::clone(&self.albums),
+            library_generation: self.library_generation,
+            stats: Arc::clone(&self.stats),
+            stats_generation: self.stats_generation.load(Ordering::Relaxed),
+            collections: Arc::clone(&self.collections),
+            collections_generation: self.collections_generation.load(Ordering::Relaxed),
+        }));
     }
 
     /// Sets the app volume.
@@ -212,6 +256,7 @@ impl Coordinator {
         mut self,
         mut cmd_rx: mpsc::UnboundedReceiver<Command>,
         snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
+        query_rx: mpsc::UnboundedReceiver<QueryRequest>,
     ) {
         let mut hw_poll_tick = tokio::time::interval(Duration::from_secs(1));
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -220,6 +265,7 @@ impl Coordinator {
         let mut sigterm = unix_signal(tokio::signal::unix::SignalKind::terminate());
         let mut sigint = unix_signal(tokio::signal::unix::SignalKind::interrupt());
         let mut snapshot_rx = Some(snapshot_rx);
+        let mut query_rx = Some(query_rx);
         let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
 
         loop {
@@ -263,6 +309,14 @@ impl Coordinator {
                             // Every `Engine` is gone; nothing can request a snapshot again.
                             snapshot_rx = None;
                         }
+                    }
+                }
+                // Queue pages, recaps, collections and stats: small reads answered between two
+                // events. Library pages never take this path.
+                request = recv_opt(&mut query_rx) => {
+                    match request {
+                        Some(request) => self.handle_query_request(request),
+                        None => query_rx = None,
                     }
                 }
                 evt = recv_opt(&mut self.backend_rx) => {

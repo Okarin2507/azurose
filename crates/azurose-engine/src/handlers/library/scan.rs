@@ -264,7 +264,7 @@ impl Coordinator {
             let (covers_migrated, changed_paths) =
                 if is_startup && result.is_ok() && !cancel_worker.load(Ordering::Relaxed) {
                     match deduplicate_and_sweep_covers(
-                        collections_snapshot.as_ref(),
+                        collections_snapshot.as_deref(),
                         Some(&live_playlist_covers),
                     ) {
                         Ok(dedup) => (dedup.migrated_albums > 0, dedup.changed_paths),
