@@ -57,8 +57,8 @@
 | Phase | Name | Status | Started | Done |
 |---|---|---|---|---|
 | P0 | Monorepo consolidation | Done | 2026-12-11 | 2026-12-11 |
-| P1 | Flutter feasibility spike + gate G1 | In progress (branch `spike/flutter`) | 2026-12-11 | |
-| P2 | Core unification and contract lock | Not started | | |
+| P1 | Flutter feasibility spike + gate G1 | Done (G1: Go, D-21) | 2026-12-11 | 2026-12-12 |
+| P2 | Core unification and contract lock | In progress (branch `phase/p2`) | 2026-12-12 | |
 | P3 | Engine extraction and crate restructure | Not started | | |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Not started | | |
 | P5 | Linux parity with the new UX | Not started | | |
@@ -94,7 +94,7 @@ evidence.
 | If P1 misses the thresholds | **Optimize for 1–2 weeks, then measure again** | See gate G1 (section 4, P1). |
 | Plan language and location | **English; `docs/`**. Originally local-only; **changed 2026-12-11 to tracked in git** so every agent, worktree and cloud session can read it | This file, `AGENTS.md`, `CLAUDE.md`/`GEMINI.md` (pointers), `docs/DEVELOPMENT.md` and the UX docs are tracked; only tool config and personal routing stay local. |
 | Who executes | **Mostly AI agents** | Every phase has WPs plus a ready-to-paste agent brief. |
-| More stable playback logic today | **Desktop (iced) is more stable** | `azurose-engine` is based on `crates/azurose-app/src/{controller,playback}` (decision D-02). |
+| More stable playback logic today | **Desktop (iced) is more stable** | `azurose-engine` is based on `crates/azurose-app/src/{controller,playback}`, at `legacy/desktop-iced/src/` since G1 (decision D-02). |
 | UI/UX during the rewrite (added 2026-12-11) | **Optimise the UX too**: unify the IA across desktop and mobile | §3.7. Gate G2: the owner approves `docs/UX_SPEC.md` before P5 screens are built. |
 | Worst UX pain points | **Messy settings, awkward queue / now playing, navigation differing between desktop and mobile, weak search and filtering** | Each one has a dedicated redesign in §3.7. |
 | UX priority when platforms conflict | **Desktop first** | Expanded/Large is the reference layout; compact adapts from it. |
@@ -765,7 +765,7 @@ app/lib/
 **Exit:** `cargo test --workspace` is green at the root, `legacy/android` builds through `workflow_dispatch`, and
 `azurose-android` is archived.
 
-**Prerequisite (coordinator, on `main`, before any WP worktree exists):**
+**Prerequisite (coordinator, on `main` — before D-20; the coordinator now works on `dev` — before any WP worktree exists):**
 - Commit the shared agent docs: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `docs/DEVELOPMENT.md`, this plan and the
   `.gitignore` change. These have been tracked since 2026-12-11.
 - WP worktrees only contain tracked files, so no agent can follow this plan until these are committed.
@@ -786,20 +786,20 @@ end instead of attempting them. Verify: cargo test --workspace at root; cargo bu
 `spike/flutter` in `spike/` and is **thrown away** after the gate. Only learnings and scripts are kept.
 
 **WPs:**
-- [ ] **WP1.1 Baselines.**
+- [x] **WP1.1 Baselines.** Done: `tools/perf/{linux,android}-measure.sh`, `tools/perf/baselines.md` (iced 1.0.0 on the main machine, Compose 1.0.1 on the reference phone).
   - Write `tools/perf/linux-measure.sh`, using the README method: sample `/proc/<pid>/smaps_rollup` PSS/RSS/anon once per
     second, and CPU from `utime+stime` in `/proc/<pid>/stat`.
   - Write `tools/perf/android-measure.sh`, using `dumpsys meminfo <pkg>` (total PSS), `am start -W` (cold start) and APK size.
   - Measure the **iced 1.0.0 release binary** and the **Compose 1.0.1 release APK** on the owner's machine and phone, with the
     same library. Store the results in `tools/perf/baselines.md`. These are kept after the spike.
-- [ ] **WP1.2 Linux spike app.**
+- [x] **WP1.2 Linux spike app.** Done (spike deleted at G1; last state `11d1058`).
   - Flutter Linux app plus a frb crate that links the current desktop crates (`azurose-core`, `azurose-audio`).
   - Album grid from the real `library.json`: paged from Rust, covers via `Image.file(path, cacheWidth: …)`.
   - Now-playing bar: play album, pause, seek, volume, next, and a PEQ preset toggle.
   - 250 ms position ticks with Dart-side interpolation.
   - Pin Flutter ≥ 3.47 and the latest `material_ui`. Build the spike UI only from official `material_ui` widgets with
     the Expressive style variant and `Springs` (§3.6). This doubles as an early look at the UI direction on Linux.
-- [ ] **WP1.3 Linux desktop integration checks.** The Avalonia lesson; record pass or fail for each item:
+- [x] **WP1.3 Linux desktop integration checks.** Done: all pass except the folder chooser (not implemented in the spike), `docs/P1_REPORT.md` §3. The Avalonia lesson; record pass or fail for each item:
   - Borderless window with custom drag and resize on the owner's Wayland session, and on X11 if available.
   - Fractional scaling at 125 % and 150 %, with crisp text and icons.
   - **Vietnamese IME** (fcitx5 and/or ibus) in a search `TextField`.
@@ -807,7 +807,7 @@ end instead of attempting them. Verify: cargo test --workspace at root; cargo bu
   - File and folder chooser through the XDG portal (Rust `ashpd` called from Dart, or a Flutter plugin).
   - MPRIS and the tray still work while the Flutter GTK main loop runs (zbus and ksni on Rust threads).
   - Impeller vs Skia/GL renderer on Linux: measure both if the Flutter version allows a choice.
-- [ ] **WP1.4 Android architecture proof.**
+- [x] **WP1.4 Android architecture proof.** Done: (a)–(d) pass on the reference phone.
   - One `cdylib` that exports **both** a frb API and a uniffi foreign trait.
   - A toy Rust engine singleton (queue of 3 local tracks) drives a Kotlin `MediaSessionService`/ExoPlayer through the
     foreign trait.
@@ -817,13 +817,13 @@ end instead of attempting them. Verify: cargo test --workspace at root; cargo bu
     - (b) A headset or Bluetooth next button → Kotlin → Rust → ExoPlayer.
     - (c) Reopen the app → Flutter re-attaches and shows the correct state (snapshot + `seq`).
     - (d) Only one engine instance exists (log the instance pointer from both sides).
-- [ ] **WP1.5 Measurements.**
+- [x] **WP1.5 Measurements.** Done: `docs/P1_REPORT.md` §2; EQ / volume latency carried to P4.
   - Run the section 7.1 metrics on both spikes.
   - Frame timings come from `SchedulerBinding.addTimingsCallback`, written to a file when `AZUROSE_PERF_LOG` is set, during
     a scripted scroll over 1,000 covers.
   - Seek latency is the time from the command timestamp to mpv's `playback-restart` event (Linux) or ExoPlayer's
     `onPositionDiscontinuity` (Android).
-- [ ] **WP1.6 Gate report.** Write `spike/REPORT.md`, with a copy kept in `docs/` (tracked): a metrics table against the
+- [x] **WP1.6 Gate report.** Done: `docs/P1_REPORT.md`. Write `spike/REPORT.md`, with a copy kept in `docs/` (tracked): a metrics table against the
   thresholds, a pass/fail list for WP1.3 and WP1.4, the chosen Flutter version and renderer, and the risks found.
 
 **Gate G1 (owner decides):**
@@ -1442,6 +1442,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-18 | **Tool-neutral multi-agent workflow:** `AGENTS.md` is the single entry point (Claude Code, opencode, Gemini CLI); any agent can take any WP; owner-picked review per WP (amended 2026-12-12, was cross-family); coordinator-only edits to the plan, `AGENTS.md` and the approved `UX_SPEC.md` (§0 rules 4, 5, 9) | Owner |
 | D-19 | Shared agent docs are **tracked in the public repo**: this plan, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (pointers only), `docs/DEVELOPMENT.md`, `docs/UX_AUDIT.md`, `docs/UX_SPEC.md`. Tool config directories and the owner's personal Claude routing (a home-directory file) stay local | Owner |
 | D-20 | **Branch model:** `main` = releases only (takes `dev` at a release or the cutover); `dev` = latest checkpoint; one `phase/p<N>` branch per phase from `dev`, WP branches from the phase branch; a finished phase is merged into `dev` (`--no-ff`) and its branches deleted (2026-12-12) | Owner |
+| D-21 | **G1: Go** without the optimization round. The owner accepts the Linux memory miss (Flutter idle PSS 2.34× iced, best tried 1.72×) and optimizes performance later; §7.2 Linux memory budgets are relaxed until the owner sets new ones. EQ / volume latency is measured in P4; the Android Flutter-vs-Compose comparison in P5. The iced app moved to `legacy/desktop-iced/` and the spike was deleted (2026-12-12) | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
 
@@ -1498,9 +1499,9 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 
 | Metric | Threshold |
 |---|---|
-| Linux idle PSS (album grid after startup) | ≤ ~120 MB (≈ 1.3 × the 90 MB baseline) |
+| Linux idle PSS (album grid after startup) | ≤ ~120 MB (≈ 1.3 × the 90 MB baseline). **Missed at G1** (Flutter 224 MiB, 2.34× iced); accepted by the owner (D-21) |
 | Cold start to first useful frame | ≤ iced baseline + 0.5 s |
-| Seek / EQ / volume latency (command → audible change) | < ~50 ms, imperceptible |
+| Seek / EQ / volume latency (command → audible change) | < ~50 ms, imperceptible. Seek inconclusive and EQ / volume not measured at G1; measured in P4 (D-21) |
 | Scrolling 1,000 covers | 60 fps, p95 frame build + raster < 16 ms |
 | Android background playback without Flutter | Works (WP1.4 a–d) |
 | One native library, both bindings | Works (V-01) |
@@ -1509,11 +1510,11 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 
 | Platform | Metric | Budget |
 |---|---|---|
-| Linux | PSS idle / playing FLAC / fullscreen | ≤ 120 / 140 / 190 MB (≈ 1.3 × README 90 / 109 / 147) |
+| Linux | PSS idle / playing FLAC / fullscreen | **Relaxed by G1 (D-21); new budget: owner to set.** Was ≤ 120 / 140 / 190 MB (≈ 1.3 × README 90 / 109 / 147). P1 spike reference: 224 / 244 MiB idle / playing |
 | Linux | CPU idle / playing | < 1 % / ≤ 2 % of one core |
 | Linux | Cold start | ≤ iced baseline + 0.5 s |
 | Linux | Package size | Set from P1 measurement; must not grow more than 10 % per release without approval |
-| Android | PSS idle (`dumpsys meminfo`), cold start (`am start -W`), APK size | ≤ 1.2 × the Compose 1.0.1 baseline from WP1.1 (adjustable after P1) |
+| Android | PSS idle (`dumpsys meminfo`), cold start (`am start -W`), APK size | ≤ 1.2 × the Compose 1.0.1 baseline from WP1.1 (adjustable after P1). Compared with a real Flutter Android UI in P5 (D-21) |
 | Windows | Private bytes idle / playing, cold start | Set in WP8.6 from the first measurement; same ratios as Linux |
 | iOS | Memory while playing in background | Recorded in P9; no regression after that |
 
@@ -1643,7 +1644,7 @@ The legacy apps are frozen. If a **data-loss** bug in a frozen release affects t
 
 | # | Risk | Likelihood / Impact | Mitigation | Trigger to act |
 |---|---|---|---|---|
-| R-01 | Flutter misses the lightness budgets | Medium / **High** | P1 gate, one optimization round, Plan B | Any section 7.1 miss |
+| R-01 | Flutter misses the lightness budgets | Medium / **High** | P1 gate, one optimization round, Plan B | Any section 7.1 miss. **Occurred at G1** (Linux memory); accepted, optimization deferred (D-21) |
 | R-02 | Flutter Linux desktop integration is weak (Avalonia lesson) | Medium / High | WP1.3 checks before commitment | Any WP1.3 failure |
 | R-03 | The UI quality bar is not met (Avalonia lesson) | Low–Medium / High | Only official `material_ui` components, maintained by the Flutter team; theme layer built first (WP4.4, WP5.0); goldens; owner review per screen | Owner rejects 2+ screens |
 | R-04 | Two engine instances on mobile | Low / **High** | D-12, WP1.4(d), instance logging | Any duplicate log |
@@ -1726,6 +1727,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-11 | P0 closed: merged to `main`, `legacy-*` tags pushed, `azurose-android` archived, signing and `FANART_KEY` secrets set. CI green on `main`: Legacy Android dispatch run 48734905642 (`rust-test`, `build-apk`) and desktop Rust push run 48734883617. |
 | 2026-12-12 | Owner changed the review rule (D-18, §0 rule 5, §1, `AGENTS.md`): the owner picks the reviewer model, effort and count for each review (any family) instead of a required different model family; agents never pick it. |
 | 2026-12-12 | New branch model (D-20, `AGENTS.md`, §0 rules 2 and 5, §1): `dev` created from `main` at `25312ec`; local `p0/monorepo` and `p0/close` deleted (merged); `spike/flutter` is the P1 phase branch. CI also runs on `dev` and `phase/**`. |
+| 2026-12-12 | P1 closed, G1 Go (D-21): report `docs/P1_REPORT.md`, baselines `tools/perf/baselines.md`; `crates/azurose-app` moved to `legacy/desktop-iced/` (out of the workspace, CI tests the shared crates only, packaging kept in `packaging/linux/` for the tag); `spike/` deleted (last state `11d1058`); `spike/flutter` merged into `dev` and deleted; `phase/p2` opened. Reviewed by one Claude Sonnet 5.5 session (high), the owner's choice. |
 
 ---
 
