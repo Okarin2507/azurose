@@ -1,0 +1,125 @@
+# ADR 0001 — Merge Base for Each Core Module (O-01)
+
+- **Status:** Proposed (WP2.2). Needs the owner's approval before WP2.4 starts.
+- **Date:** 2026-12-12
+- **Phase:** P2 (core unification)
+- **Related:** `docs/FLUTTER_MIGRATION_PLAN.md` §4/P2, Appendix A; ADR 0002 (Track IDs); ADR 0003 (ReplayGain)
+
+## Context
+
+Two copies of `azurose-core` exist:
+
+- the desktop core in `crates/azurose-core/src` (iced 1.0.0), and
+- the Android core in `legacy/android/rust/azurose-core/src` (Compose 1.0.1).
+
+They forked from the same code and drifted. P2 must produce **one** core that serves Linux, Android, Windows and iOS
+without breaking any on-disk format that either 1.x app wrote (plan §3.1 principle 6). For every shared module we have
+to say which side the merge starts from, and what the other side contributes.
+
+The plan recommends, per module: the **feature superset**, the side with **more tests**, and the side with **fewer
+platform dependencies**. This ADR turns that into a rule and a table.
+
+### Evidence (measured on `phase/p2` at `9c33fb8`)
+
+`D` = desktop, `A` = Android. Lines / `#[test]` count in the file itself. Android also keeps tests in separate files:
+`covers/tests.rs` (14 tests), `scanner/tests.rs` (9), `scan_tests.rs` (15).
+
+| Module | D lines / tests | A lines / tests | Changed lines |
+|---|---|---|---|
+| `ui_scheme.rs` | 208 / 3 | 208 / 3 | 0 |
+| `listens/{mod,time,recap,store}.rs` | 2,254 / 31 | 2,253 / 30 | 153 |
+| `covers/{hash,palette,encode,store,gc}.rs` | 1,189 / 11 | 983 / 0 (+14 in `tests.rs`) | 850 |
+| `collections.rs` | 174 / 1 | 215 / 3 | 97 |
+| `artist_images.rs` | 278 / 4 | 345 / 5 | 269 |
+| `error_log.rs` | 64 / 0 | 110 / 3 | 52 |
+| `session.rs` | 79 / 0 | 193 / 4 | 132 |
+| `stats.rs` | 132 / 1 | 307 / 7 | 283 |
+| `lyrics.rs` | 308 / 2 | 461 / 7 | 451 |
+| `tag_writer.rs` | 271 / 2 | 439 / 6 | 410 |
+| `smart.rs` | 726 / 3 | 811 / 6 | 859 |
+| `peq.rs` | 884 / 4 | 924 / 6 | 1,476 |
+| `library.rs` | 605 / 3 | 605 / 5 | 648 |
+| `models.rs` | 510 / 3 | 744 / 5 | 526 |
+| `settings.rs` | 513 / 7 | 733 / 13 | 766 |
+| `paths.rs` | 242 / 2 | 247 / 4 | 207 |
+| `scanner/{mod,discovery,grouping,metadata,prune,cover_extract}.rs` | 1,960 / 9 | 1,258 / 0 (+24 in test files) | 2,074 |
+
+Public API differences worth naming (from `pub fn/struct/enum/const` lists):
+
+- `peq.rs`: desktop has built-in presets, detailed APO/text import, APO export, file-name suggestion and response
+  curves; Android has public `biquad_coeffs` / `biquad_mag_db`, `sanitize_peq_{bands,preamp_db,profiles}` and
+  profile limits. **Both** compute RBJ Audio EQ Cookbook coefficients, so the coefficient reference is the same
+  formula, not a choice between two.
+- `settings.rs`: Android adds the USB (`bit_perfect`, `dsd_mode`, `keep_alive`, `warmup_ms`), SAF tree and
+  MediaStore keys plus `normalize_*` / `try_save`; desktop adds `DirectVolumeBridge`, `DisplayBackend` and
+  `GpuPreference`.
+- `models.rs`: Android adds YTM-aware helpers (`from_ytm`, `is_ytm`), ReplayGain helpers and `play_uri`.
+- `smart.rs`: desktop has `rules_use_liked` / `rules_use_stats` / `evaluate_indices`; Android has
+  `evaluate_albums` and a `Codecs` type.
+
+## Decision
+
+### Rule
+
+For each module, in this order:
+
+1. **On-disk compatibility wins over everything.** The merged module reads and writes every file either 1.x app
+   produced, byte-compatible where the WP2.1 fixtures say so. Key names and casing (camelCase / PascalCase) stay
+   exactly as they are. Unknown keys survive through `extra`.
+2. **Start from the feature superset.** If one side does strictly more, start there and port the rest.
+3. **If both sides add features,** start from the side with more tests, then port the other side's features.
+4. **Platform-specific I/O goes behind an abstraction or a feature**, never behind `cfg(target_os)` scattered through
+   logic: a trait (`TrackSource`, the `tag_writer` I/O backend, a path or fd opener) or a Cargo feature (`fs-watch`,
+   `dsd`, `fd-io`).
+5. **Port both sides' tests.** A test is dropped only if the behaviour it covers is deliberately removed, and the WP
+   handoff says so.
+6. **Behaviour conflicts are not resolved silently.** If both sides behave differently (not just style), the merge WP
+   lists each case with a recommendation and asks the owner (`AGENTS.md` house rule 7).
+
+### Per-Module Base
+
+| Module | Base | Port from the other side | WP |
+|---|---|---|---|
+| `ui_scheme.rs` | Either (identical) | — | 2.3.1 |
+| `listens/import/*` | Either (near-identical) | 2–4 line reconciles | 2.3.1 |
+| `listens/{mod,time,recap}.rs` | Desktop | Android deltas (small) | 2.3.1 |
+| `listens/store.rs` | Android (likely superset) | desktop-only paths, if any | 2.3.1 |
+| `listens/history.rs` | Android (only side) | — | 2.3.1 |
+| `covers/hash.rs` | Desktop (has the test) | — ; output must be byte-identical on both sides (`hash_name` contract) | 2.3.2 |
+| `covers/{palette,encode,store,gc}.rs` | Desktop | Android behaviour, and **all** of Android `covers/tests.rs` | 2.3.2 |
+| `artist_images.rs`, `collections.rs`, `error_log.rs` | Android | desktop-only functions | 2.3.2 |
+| `peq.rs` | Desktop (presets, import / export) | Android `biquad_coeffs`, `biquad_mag_db`, sanitizers, profile limits; property test that both coefficient paths agree for every filter type (RBJ cookbook is the reference) | 2.3.3 |
+| `lyrics.rs`, `stats.rs`, `session.rs` | Android | desktop-only functions | 2.3.4 |
+| `smart.rs` | Android (more tests, more rules) | desktop `rules_use_*`, `evaluate_indices` | 2.3.4 |
+| `tag_writer.rs` | Android (fd I/O) | a path-based backend for desktop and iOS behind one I/O trait | 2.3.5 |
+| `models.rs` | Android (field superset) | desktop-only fields and helpers | 2.4 |
+| `settings.rs` | Android (more keys, more tests) | desktop keys (`DirectVolumeBridge`, `DisplayBackend`, `GpuPreference`, …) as typed fields; storage on `json_store` | 2.4 |
+| `library.rs` | Field superset of both, built on `json_store` | — | 2.4 |
+| `paths.rs` | Desktop (owns the `~/.azurose` layout contract) | Android dir resolution and its 4 tests; add Windows (O-04) and iOS | 2.4 |
+| `json_store.rs` | Desktop (only side) | absorbs Android `fsutil.rs` where they overlap | 2.4 |
+| `backup/*` + `zip_archive/*` + `playlist_io/*` | Android `backup/` **API and semantics**, on the desktop hardened `zip_archive/` | desktop `playlist_io/m3u.rs` reconciled with Android `m3u.rs`; one `path_mapper` | 2.5 |
+| `scanner/*` | Desktop walker (`discovery`, `prune`) + Android feed (`scan.rs`, `metadata`, `cover_extract`) under `TrackSource` | both sides' tests; `grouping` must produce identical album keys | 2.6 |
+| `dsd_file.rs`, `dsd_pcm.rs`, `r128.rs` | Android (only side) | behind `dsd`; `r128` per ADR 0003 | 2.7 |
+
+"Android (likely superset)" rows are a starting point, not a verdict: the merge WP confirms it with a diff and reports
+anything the other side had that the base lacks.
+
+## Consequences
+
+- WP2.3–WP2.7 agents get a fixed starting point and do not re-decide the base. Deviating from this table needs the
+  owner's approval, recorded in the WP handoff.
+- Most contract modules (`models`, `settings`) start from Android, because Android has the larger field set and more
+  tests. Desktop-only keys become typed fields, so desktop behaviour must be
+  checked against the `desktop-1.0.0` fixtures.
+- The desktop hardened ZIP layer stays the only ZIP code (Guideline invariant 5), even though the backup API follows
+  Android.
+- Platform I/O differences end up behind traits and features, which WP2.8 (feature flags) and WP2.9 (cross-target
+  checks) then verify.
+
+## Alternatives Considered
+
+- **Desktop core as the base for everything.** Simple, but loses Android tests and features (USB settings, YTM-aware
+  models, `history.rs`, the backup API) that would have to be re-ported blind.
+- **Android core as the base for everything.** Loses the desktop hardened ZIP layer, the filesystem walker and
+  `fs-watch`, and the desktop PEQ preset / import / export features.
+- **Rewrite each module from scratch.** Highest risk to on-disk formats and the slowest option.
