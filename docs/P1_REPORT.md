@@ -1,14 +1,16 @@
-# P1 Gate Report: Flutter Feasibility (Draft)
+# P1 Gate Report: Flutter Feasibility
 
-Status: **draft, gate G1 not decided.** The spike code and the scripts were written and tested on a secondary
+Status: **final. Gate G1 decided on 2026-12-12: Go** (section 7). The spike code and the scripts were written and tested on a secondary
 laptop (HwLaptop: i5-6200U, 8 GB, no desktop session for the build user, Xvfb only). The owner decided
 (2026-12-11) that the Linux measurements and the desktop integration checks run on the owner's main machine with the
 real library. Those runs happened on 2026-12-11 and 2026-12-12 (section 6); cells still marked **TBD** were not
 measured. Linux memory figures labelled MB come from `linux-measure.sh`, which divides kB by 1024, so they are MiB.
 
-Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/android_proof` (Android), `spike/tools/`
-(synthetic library generator, iced `first_frame` patch, one-shot measurement script). Scripts kept after the spike:
-`tools/perf/`.
+Branch `spike/flutter`, merged into `dev` at G1. Spike code: `spike/azurose_spike` (Linux), `spike/android_proof`
+(Android), `spike/tools/` (one-shot measurement script). As the plan requires, `spike/` was **deleted at G1**; its last
+state is commit `11d1058` (reachable from `dev` through the merge), so every `spike/…` path and `AZUROSE_SPIKE_*`
+switch below refers to that commit. Kept: `tools/perf/` (measurement scripts, `baselines.md`, the synthetic library
+generator `gen_library.py` and the iced `first_frame` patch).
 
 ## 1. Versions
 
@@ -30,7 +32,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 |---|---|---|---|
 | Linux idle PSS, album grid after startup | ≤ ~120 MB (and ≤ 1.3× iced) | **Main machine** (Intel Iris Xe + RTX 4050, Wayland, real library 105 albums / 983 tracks, 60 s medians, MiB). Scripted run 2026-12-12 (`p1-measure.sh --iced-auto`, both apps on the album grid, both playing Ado – AiAiA, FLAC 16/44.1): iced **95.7 MB** idle, 110.1 MB playing, Now Playing ≈ 110 MB (measured 118.3 MB, but playing on the grid after the harness screenshot is 118.2 MB, so the ~8 MB step is screenshot residue and the view adds ~0); Flutter **223.7 MB** idle (**2.34×**), 243.6 MB playing (2.21×). Earlier runs: iced 70.6 MB (manual, 2026-12-11) and 90.0 MB (Artists view); Flutter 250.1 MB (manual), so noise is about ±30 MB. Flutter cost breakdown (manual run): GTK's EGL loads both the NVIDIA and the Mesa GL stacks (~73 MB of driver mappings); Mesa only (`__EGL_VENDOR_LIBRARY_FILENAMES=…/50_mesa.json`): 176.5 MB, plus `MALLOC_ARENA_MAX=2`: 172.7 MB (≈ 1.8× the 95.7 MB baseline, still over ~120 MB). At 176 MB: malloc heap + anon ≈ 63 MB, Mesa GL + LLVM ≈ 37 MB, Flutter engine 12.8 MB, Dart heap 7.4 MB | **Fail** |
 | Linux CPU while playing (§7.2: ≤ 2 % of one core) | ≤ 2 % | iced 1.98 % median / 2.97 % p95. Flutter spike **about 10 %** median (9.8 % in the scripted run, 10.8 % in a dedicated run), because its progress bar interpolates position on every frame with a `Ticker`; with `AZUROSE_SPIKE_NO_TICKER=1` (bar moves on the 250 ms position ticks only) **1.97 %** median / 2.96 % p95. P5's now-playing bar must not repaint every frame | Indicative: at the budget edge without the per-frame ticker |
-| Cold start to first useful frame | ≤ iced + 0.5 s | Exec → `first_frame` (same point in both apps: first build/view with a non-empty library, before raster; iced via `spike/tools/iced-first-frame.patch`), 3 runs: iced 844 / 139 / 139 ms (median **139 ms**; album-grid run; Artists-view run 807 / 141 / 104), Flutter 364 / 224 / 221 ms (median **224 ms**). Page cache was not dropped (`sudo -n` needs a password), so only the first run of each app is close to cold | Pass |
+| Cold start to first useful frame | ≤ iced + 0.5 s | Exec → `first_frame` (same point in both apps: first build/view with a non-empty library, before raster; iced via `tools/perf/iced-first-frame.patch`), 3 runs: iced 844 / 139 / 139 ms (median **139 ms**; album-grid run; Artists-view run 807 / 141 / 104), Flutter 364 / 224 / 221 ms (median **224 ms**). Page cache was not dropped (`sudo -n` needs a password), so only the first run of each app is close to cold | Pass |
 | Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load. Main machine (50 seeks on a FLAC track of the real library): p50 50.7 ms, p95 126.1 ms (2.5× the threshold, well above the ~50 ms quantization), max 149.1 ms | Inconclusive |
 | EQ / volume latency | < ~50 ms | **Not measured in P1**: command → audible change needs an audio loopback capture; P4 measures it with the real engine. The owner decides at G1 whether this can stay open. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop). Main machine, 8 runs: sync p50 < 1 µs; async is bimodal, p50 11 µs – 1.16 ms, p95 21 µs – 1.39 ms, max up to 13.5 ms (slow runs look like worker wake-up latency on an idle machine) | TBD |
 | Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | Main machine, synthetic library of 1,000 albums with distinct 300×300 covers (`gen_library.py`), scripted scroll top → bottom → top at ~2,500 px/s, 2,230 frames per run, 3 runs: build + raster p95 **1.70 / 1.93 / 1.71 ms**, max 2.31 ms, 0 frames over 16 ms. (The real 105-album library: p95 2.71 ms, max 8.10 ms). Build + raster is CPU-side frame time from `FrameTiming`; GPU time is not included | Pass |
@@ -160,3 +162,18 @@ Then by hand:
 2. ~~WP1.4 (a)–(c)~~ done on 2026-12-11 (section 4).
 3. ~~Android Compose 1.0.1 baseline~~ done on 2026-12-11 (risk 3). Proposal (owner to confirm): the Flutter Android comparison waits for a real
    Flutter Android UI (P5).
+
+## 7. Gate G1 Decision
+
+**Go** (owner, 2026-12-12), without the optimization round. The owner accepts the Linux memory trade-off (Flutter idle
+PSS 2.34× iced, best tried combination 1.72×, all above ~120 MB) and will optimize performance later. Carried
+forward:
+
+- Desktop memory budgets (§7.1 idle ≤ ~120 MB and ≤ 1.3× iced) are relaxed by G1; the new numbers are the owner's to
+  set. Untried levers: image cache cap, Dart heap flags, lazy engine init, Skia + Mesa-only EGL (164.7 MB).
+- EQ / volume latency: not measured in P1, measured in P4 with the real engine.
+- Flutter vs Compose on Android: compared again with a real Flutter Android UI in P5 (the probe here is indicative).
+- Spike gaps for later phases: folder chooser through the portal (P4/P5), MPRIS `Play`/`Pause`/`Position` (risk 9,
+  P4), no per-frame progress repaint (P5, §7.2 CPU budget), Cargokit toolchain pin (risk 5, P4), unwinder and
+  `LC_NUMERIC` fixes (risks 1–2, P4).
+

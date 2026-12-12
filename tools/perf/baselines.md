@@ -26,8 +26,8 @@ measurement. Wherever the Linux app is launched by the script, use a scratch
 | Library track count (and album count) | 983 tracks, 105 albums (copy of the owner's library without the YouTube Music auth files) |
 | Audio setup (format, sample rate, output, EQ) | PipeWire 1.6.12 (PulseAudio API), analog stereo, shared output; EQ off; playing = Ado – AiAiA, FLAC 44.1 kHz / 16-bit (first track of the first album in `library.json`, the same track the Flutter spike plays) |
 | Window size / scaling | the app's restored window size, 100 % scaling; album grid (LibraryView forced to `albums` in the copy) |
-| Binary measured (path and version) | iced 1.0.0 (`legacy-desktop-1.0.0`) + `spike/tools/iced-first-frame.patch`, release build |
-| Exact commands used | `spike/tools/p1-measure.sh --iced-auto --only iced --library <copy>` (3 cold starts, 60 s idle, 60 s playing, 60 s Now Playing; caches not dropped) |
+| Binary measured (path and version) | iced 1.0.0 (`legacy-desktop-1.0.0`) + `tools/perf/iced-first-frame.patch`, release build |
+| Exact commands used | `spike/tools/p1-measure.sh --iced-auto --only iced --library <copy>` (spike commit `11d1058`, deleted at G1) (3 cold starts, 60 s idle, 60 s playing, 60 s Now Playing; caches not dropped) |
 
 ### Android (Compose 1.0.1)
 
@@ -69,10 +69,10 @@ fullscreen = full-screen player open (iced: the Now Playing tab). "MB" = MiB (kB
 | Threads, fullscreen player (max) | 26 |
 | Cold start, exec -> first frame (cold / warm start) | 844 ms first run / 139 ms median of 3 (139–844); page cache not dropped |
 | Release binary size | 25 MB |
-| Package size (`.tar.gz`) | TBD (measure on the owner's main machine) |
-| Package size (`.deb`) | TBD (measure on the owner's main machine) |
-| Package size (`.rpm`) | TBD (measure on the owner's main machine) |
-| Package size (`.pkg.tar.zst`) | TBD (measure on the owner's main machine) |
+| Package size (`.tar.gz`) | not measured in P1 (packages were not built) |
+| Package size (`.deb`) | not measured in P1 (packages were not built) |
+| Package size (`.rpm`) | not measured in P1 (packages were not built) |
+| Package size (`.pkg.tar.zst`) | not measured in P1 (packages were not built) |
 
 ## (b) Compose 1.0.1 release APK on Android
 
