@@ -36,11 +36,12 @@ pub use covers::{
     relative_luminance, save_cover_bytes, write_prepared_cover,
 };
 pub use library::{
-    AlbumDto, LibraryStore, TrackDto, build_track_map, reorder_by_ids, with_album_track_order,
+    AlbumDto, LibraryStore, REPLAY_GAIN_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto, TrackIndex,
+    TrackLookup, build_track_index, build_track_map, reorder_by_ids, with_album_track_order,
 };
 pub use lyrics::{LyricLine, LyricsDoc, LyricsLoader};
 pub use models::{
-    Album, ArtistSummary, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST, VARIOUS_ARTISTS, normalize_codec,
+    Album, ArtistSummary, ReplayGain, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST, VARIOUS_ARTISTS, normalize_codec,
     split_artists,
 };
 pub use paths::CoverPaths;

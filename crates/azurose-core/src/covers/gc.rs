@@ -95,7 +95,7 @@ pub fn deduplicate_and_sweep_covers(
         .unwrap_or_else(|e| e.into_inner());
     let sweep_started = SystemTime::now();
     let pre_collections = CollectionsStore::load();
-    let mut library = LibraryStore::load_raw()?;
+    let mut library = LibraryStore::load_raw_locked()?;
     let mut result = CoverDedupResult::default();
     let mut changed_seen: HashSet<PathBuf> = HashSet::new();
 

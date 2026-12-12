@@ -11,7 +11,79 @@ pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
 pub const UNKNOWN_ALBUM: &str = "Unknown Album";
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
 
-#[derive(Debug, Clone)]
+/// ReplayGain tags of a track (dB gain, linear sample peak). `None` = the tag is absent.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ReplayGain {
+    pub track_gain_db: Option<f32>,
+    pub track_peak: Option<f32>,
+    pub album_gain_db: Option<f32>,
+    pub album_peak: Option<f32>,
+}
+
+impl ReplayGain {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Linear factor to apply for `mode` (`"track"`, `"album"`, anything else = off), like mpv's
+    /// `--replaygain`: album mode falls back to the track tags, a track without tags is left
+    /// unchanged (fallback 0 dB), and a boost is limited by the peak so it cannot clip.
+    pub fn factor(&self, mode: &str) -> f32 {
+        let (gain, peak) = match mode {
+            "track" => (self.track_gain_db, self.track_peak),
+            "album" => match self.album_gain_db {
+                Some(g) => (Some(g), self.album_peak),
+                None => (self.track_gain_db, self.track_peak),
+            },
+            _ => return 1.0,
+        };
+        let Some(gain) = gain.filter(|g| g.is_finite()) else {
+            return 1.0;
+        };
+        // A corrupt tag must not turn into an absurd (or infinite) boost.
+        let mut factor = 10f32.powf(gain.clamp(-40.0, 24.0) / 20.0);
+        if let Some(peak) = peak.filter(|p| p.is_finite() && *p > 0.0)
+            && factor * peak > 1.0
+        {
+            factor = 1.0 / peak;
+        }
+        factor
+    }
+
+    /// Peak-limited gain in dB to apply for `mode` (`"track"`, `"album"`, anything else = 0 dB).
+    /// Matches [`Self::factor`] (used for bit-perfect hardware DAC volume ReplayGain).
+    pub fn gain_db(&self, mode: &str) -> f32 {
+        let f = self.factor(mode);
+        if f <= 0.0 || !f.is_finite() || (f - 1.0).abs() < 1e-6 {
+            return 0.0;
+        }
+        (20.0 * f.log10()).clamp(-40.0, 24.0)
+    }
+}
+
+impl From<ReplayGain> for crate::replaygain::ReplayGainTags {
+    fn from(rg: ReplayGain) -> Self {
+        Self {
+            track_gain_db: rg.track_gain_db.map(f64::from),
+            track_peak: rg.track_peak.map(f64::from),
+            album_gain_db: rg.album_gain_db.map(f64::from),
+            album_peak: rg.album_peak.map(f64::from),
+        }
+    }
+}
+
+impl From<crate::replaygain::ReplayGainTags> for ReplayGain {
+    fn from(tags: crate::replaygain::ReplayGainTags) -> Self {
+        Self {
+            track_gain_db: tags.track_gain_db.map(|v| v as f32),
+            track_peak: tags.track_peak.map(|v| v as f32),
+            album_gain_db: tags.album_gain_db.map(|v| v as f32),
+            album_peak: tags.album_peak.map(|v| v as f32),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct Track {
     /// Track identity is the absolute file path.
     pub id: String,
@@ -20,6 +92,10 @@ pub struct Track {
     pub album: String,
     pub duration: f64,
     pub file_path: String,
+    /// What a player opens: a `file://` URL, or the `content://` URI of a SAF document.
+    pub play_uri: String,
+    /// ReplayGain cache from `library.json` (ADR 0003 R4); the file's tags are the source of truth.
+    pub replay_gain: ReplayGain,
     pub track_number: i32,
     pub disc_number: i32,
     pub codec: String,
@@ -145,6 +221,11 @@ impl Track {
         } else {
             first_codec
         }];
+        // DSD: the bit rate (`2.8MHZ`) instead of a meaningless 1-bit depth.
+        if first.sample_rate >= 1_000_000 {
+            parts.push(format!("{:.1}MHZ", f64::from(first.sample_rate) / 1_000_000.0));
+            return Some(parts.join(" / "));
+        }
         if first.bits_per_sample > 0 {
             parts.push(format!("{}BIT", first.bits_per_sample));
         }
@@ -181,6 +262,13 @@ pub struct ArtistSummary {
     pub album_indices: Vec<usize>,
     pub track_count: usize,
     pub newest_added_at: i64,
+}
+
+impl ArtistSummary {
+    /// This artist's albums, newest first; `albums` is the slice they were grouped from.
+    pub fn albums<'a>(&'a self, albums: &'a [Album]) -> impl Iterator<Item = &'a Album> + 'a {
+        self.album_indices.iter().filter_map(|&i| albums.get(i))
+    }
 }
 
 /// Well-known single-artist names containing `/`, `,`, or `&` that must not be split.
@@ -280,12 +368,30 @@ fn split_ampersand(s: &str) -> Vec<&str> {
 /// (inline or parenthesized/bracketed), ` × `, and NUL bytes, while preserving whitelisted names
 /// (such as `AC/DC`, `22/7`, `Tyler, The Creator`, `Earth, Wind & Fire`, `Simon & Garfunkel`) and
 /// `"X & The Y"` band names.
+/// Whether `trimmed` contains anything [`split_artists_slow`] could split on. The overwhelmingly
+/// common single-artist credit takes the fast path: no regex, no `HashSet`, no allocation.
+fn needs_artist_split(trimmed: &str) -> bool {
+    trimmed.chars().any(|c| {
+        matches!(
+            c,
+            ';' | '；' | '、' | ',' | '，' | '/' | '／' | '&' | '＆' | '×' | '\0'
+        )
+    }) || contains_ascii_ci(trimmed, "feat")
+        || contains_ascii_ci(trimmed, "ft")
+}
+
 pub fn split_artists(raw: &str) -> Vec<&str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Vec::new();
     }
+    if !needs_artist_split(trimmed) {
+        return vec![trimmed];
+    }
+    split_artists_slow(trimmed)
+}
 
+fn split_artists_slow(trimmed: &str) -> Vec<&str> {
     // 1. Unwrap `(feat. ...)` / `[ft. ...]` groups into contiguous subslices of `trimmed`.
     let mut chunks: Vec<&str> = Vec::with_capacity(4);
     let mut cursor = 0;
@@ -401,6 +507,8 @@ mod tests {
             bits_per_sample: 16,
             channels: 2,
             bitrate_kbps: 0,
+            play_uri: String::new(),
+            replay_gain: Default::default(),
             cover_thumb_path: None,
             cover_full_path: None,
         }

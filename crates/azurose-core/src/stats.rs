@@ -58,7 +58,7 @@ impl PlayStats {
             &Self::corrupt_path(),
             |bytes| serde_json::from_slice::<Self>(bytes).ok(),
         ) {
-            LoadStatus::Ok(stats) => stats,
+            LoadStatus::Ok(stats) | LoadStatus::Restored(stats) => stats,
             LoadStatus::Missing | LoadStatus::Corrupt => Self::default(),
         }
     }

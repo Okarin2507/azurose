@@ -4,13 +4,39 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) enum LoadStatus<T> {
+    /// Neither file exists.
     Missing,
+    /// The primary file was present and parsed.
     Ok(T),
+    /// The primary was missing or damaged, the backup parsed, and it was written back atomically
+    /// as the live file.
+    Restored(T),
+    /// The primary exists but did not parse, and the backup is missing or unreadable.
     Corrupt,
 }
 
+/// [`load_with_backup`] serialised with `write_lock` whenever recovery is needed: a valid primary
+/// is read without the lock, and recovery re-reads under the lock, so restoring `.bak` can never
+/// clobber a concurrent writer's fresh save. (From the Android core's `fsutil.rs`.)
+pub(crate) fn load_with_backup_locked<T>(
+    path: &Path,
+    backup: &Path,
+    corrupt: &Path,
+    write_lock: &Mutex<()>,
+    parse: impl Fn(&[u8]) -> Option<T>,
+) -> LoadStatus<T> {
+    if let Ok(bytes) = fs::read(path)
+        && let Some(value) = parse(&bytes)
+    {
+        return LoadStatus::Ok(value);
+    }
+    let _guard = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+    load_with_backup(path, backup, corrupt, parse)
+}
+
 /// Loads `path`, backing up any corrupt primary to `corrupt` and restoring from `backup`
-/// (whether primary was corrupt or missing).
+/// (whether primary was corrupt or missing). Callers that write the file hold their write lock
+/// (or use [`load_with_backup_locked`]).
 pub(crate) fn load_with_backup<T>(
     path: &Path,
     backup: &Path,
@@ -30,8 +56,8 @@ pub(crate) fn load_with_backup<T>(
         && let Ok(bytes) = fs::read(backup)
         && let Some(val) = parse(&bytes)
     {
-        let _ = fs::copy(backup, path);
-        return LoadStatus::Ok(val);
+        let _ = write_atomic(path, &bytes);
+        return LoadStatus::Restored(val);
     }
     if primary_exists {
         LoadStatus::Corrupt
@@ -40,8 +66,8 @@ pub(crate) fn load_with_backup<T>(
     }
 }
 
-/// Atomically writes `bytes` to `path` via a `.json.tmp` sibling, copying any existing `path` to
-/// `backup` first. Caller must already hold any cross-thread store lock.
+/// Atomically writes `bytes` to `path` via a unique sibling temp file, keeping any existing `path`
+/// as `backup` first. Caller must already hold any cross-thread store lock.
 pub(crate) fn save_atomic_bytes(
     path: &Path,
     backup: Option<&Path>,
@@ -50,7 +76,7 @@ pub(crate) fn save_atomic_bytes(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let tmp = unique_sibling(path);
     if let Err(e) = fs::write(&tmp, bytes) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
@@ -60,7 +86,11 @@ pub(crate) fn save_atomic_bytes(
     {
         keep_as_backup(path, bak);
     }
-    fs::rename(&tmp, path)
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Makes `bak` hold the current `path` before `path` is replaced by a rename.
@@ -145,7 +175,11 @@ mod tests {
         save_atomic_bytes(&path, Some(&bak), b"three").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"three");
         assert_eq!(fs::read(&bak).unwrap(), b"two");
-        assert!(!path.with_extension("json.tmp").exists());
+        let strays = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".tmp"))
+            .count();
+        assert_eq!(strays, 0);
 
         // The backup is a separate file once the save is done: rewriting the primary in place
         // (an editor, a crash mid-write) must leave it alone.
@@ -155,7 +189,7 @@ mod tests {
         let status = load_with_backup(&path, &bak, &dir.join("data.json.corrupt"), |b| {
             (b != b"garbage").then(|| b.to_vec())
         });
-        assert!(matches!(status, LoadStatus::Ok(ref v) if v == b"two"));
+        assert!(matches!(status, LoadStatus::Restored(ref v) if v == b"two"));
         assert_eq!(fs::read(&path).unwrap(), b"two");
     }
 

@@ -109,7 +109,7 @@ impl CollectionsStore {
             &Self::corrupt_path(),
             |bytes| serde_json::from_slice::<CollectionsData>(bytes).ok(),
         ) {
-            LoadStatus::Ok(data) => Some(data),
+            LoadStatus::Ok(data) | LoadStatus::Restored(data) => Some(data),
             LoadStatus::Missing | LoadStatus::Corrupt => None,
         }
     }

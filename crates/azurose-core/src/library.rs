@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -9,9 +10,11 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::collections::CollectionsStore;
-use crate::covers::delete_unreferenced_covers_with_extra;
-use crate::json_store::{LoadStatus, load_with_backup, save_atomic_bytes};
-use crate::models::{Album, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
+use crate::covers::{delete_unreferenced_covers, delete_unreferenced_covers_with_extra};
+use crate::json_store::{
+    LoadStatus, load_with_backup, load_with_backup_locked, save_atomic_bytes,
+};
+use crate::models::{Album, ReplayGain, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 use crate::paths::CoverPaths;
 use crate::scanner::{collect_album_cover_candidates, file_stamp, path_key};
 
@@ -86,6 +89,7 @@ pub struct TrackDto {
 pub type LibraryMap = IndexMap<String, AlbumDto>;
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static RESTORED_FROM_BACKUP: AtomicBool = AtomicBool::new(false);
 
 pub struct LibraryStore;
 
@@ -120,6 +124,11 @@ impl LibraryStore {
         CoverPaths::app_dir().join("library.json.corrupt")
     }
 
+    /// Whether a load this session had to restore `library.json` from its `.bak`.
+    pub fn restored_from_backup() -> bool {
+        RESTORED_FROM_BACKUP.load(Ordering::Relaxed)
+    }
+
     pub fn write_lock() -> &'static Mutex<()> {
         &WRITE_LOCK
     }
@@ -129,19 +138,42 @@ impl LibraryStore {
         Ok(raw.into_values().map(map_album).collect())
     }
 
+    /// Reads `library.json`. A damaged file is recovered from the backup under the write lock; do
+    /// not call this while holding [`Self::write_lock`] (use [`Self::load_raw_locked`] there).
     pub fn load_raw() -> Result<LibraryMap, LibraryError> {
-        match load_with_backup(
+        Self::finish_load(load_with_backup_locked(
             &Self::library_path(),
             &Self::backup_path(),
             &Self::damaged_path(),
-            |bytes| serde_json::from_slice::<LibraryMap>(bytes).ok(),
-        ) {
+            &WRITE_LOCK,
+            parse_library,
+        ))
+    }
+
+    /// [`Self::load_raw`] for callers that already hold [`Self::write_lock`].
+    pub(crate) fn load_raw_locked() -> Result<LibraryMap, LibraryError> {
+        Self::finish_load(load_with_backup(
+            &Self::library_path(),
+            &Self::backup_path(),
+            &Self::damaged_path(),
+            parse_library,
+        ))
+    }
+
+    fn finish_load(status: LoadStatus<LibraryMap>) -> Result<LibraryMap, LibraryError> {
+        match status {
             LoadStatus::Ok(parsed) => Ok(parsed),
+            LoadStatus::Restored(parsed) => {
+                RESTORED_FROM_BACKUP.store(true, Ordering::Relaxed);
+                Ok(parsed)
+            }
             LoadStatus::Missing => Ok(LibraryMap::new()),
             LoadStatus::Corrupt => Err(LibraryError::Corrupt),
         }
     }
 
+    /// Writes `library.json` atomically (keeping the previous one as `.bak`). The caller holds
+    /// [`Self::write_lock`]: a load-modify-save cycle must not interleave with another writer.
     pub fn save_raw(library: &LibraryMap) -> Result<(), LibraryError> {
         let bytes = serde_json::to_vec(library).map_err(std::io::Error::other)?;
         save_atomic_bytes(&Self::library_path(), Some(&Self::backup_path()), &bytes)?;
@@ -153,7 +185,7 @@ impl LibraryStore {
         extra_pinned_covers: &HashSet<PathBuf>,
     ) -> Result<usize, LibraryError> {
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut library = Self::load_raw()?;
+        let mut library = Self::load_raw_locked()?;
         let mut removed = 0;
         let mut detached = Vec::new();
         for (name, artist) in targets {
@@ -185,7 +217,7 @@ impl LibraryStore {
         ids: &[String],
     ) -> Result<bool, LibraryError> {
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut library = Self::load_raw()?;
+        let mut library = Self::load_raw_locked()?;
         let Some(key) = resolve_library_key(&library, name, artist) else {
             return Ok(false);
         };
@@ -202,7 +234,7 @@ impl LibraryStore {
         extra_pinned_covers: &HashSet<PathBuf>,
     ) -> Result<(), LibraryError> {
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut library = Self::load_raw()?;
+        let mut library = Self::load_raw_locked()?;
         let mut changed = false;
         let mut detached = Vec::new();
         for (name, artist) in targets {
@@ -251,7 +283,7 @@ impl LibraryStore {
                 let _ = fs::rename(old, &target);
             }
         }
-        let mut library = Self::load_raw()?;
+        let mut library = Self::load_raw_locked()?;
         let mut fixed = 0;
         for (name, album) in library.iter_mut() {
             if !album.cover_art.as_deref().unwrap_or("").is_empty() {
@@ -288,7 +320,7 @@ impl LibraryStore {
         }
 
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut library = Self::load_raw()?;
+        let mut library = Self::load_raw_locked()?;
         let mut updated = 0usize;
         for album in library.values_mut() {
             let Some(tracks) = album.tracks.as_mut() else {
@@ -313,11 +345,113 @@ impl LibraryStore {
         }
         Ok(updated)
     }
+
+    /// Saves `image_bytes` into the content-addressed cover store and assigns it as the cover of
+    /// `album_name` in `library.json`, sweeping any unreferenced old cover files.
+    pub fn set_album_cover(
+        album_name: &str,
+        image_bytes: &[u8],
+    ) -> Result<Option<PathBuf>, LibraryError> {
+        let saved = crate::covers::save_cover_bytes(image_bytes).map_err(|e| {
+            LibraryError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                e.to_string(),
+            ))
+        })?;
+        let url = CoverPaths::to_file_url(&saved);
+        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut library = Self::load_raw_locked()?;
+        let mut candidates = Vec::new();
+        let Some(album) = library.get_mut(album_name) else {
+            return Ok(None);
+        };
+        collect_album_cover_candidates(album_name, album, &mut candidates);
+        album.cover_art = Some(url.clone());
+        album.cover_art_full = Some(url);
+        Self::save_raw(&library)?;
+        if !candidates.is_empty() {
+            let collections = CollectionsStore::load();
+            delete_unreferenced_covers(&candidates, &library, &collections);
+        }
+        Ok(Some(saved))
+    }
+
+    /// Persists scanned ReplayGain values into `library.json` for every matching track id.
+    /// Returns the number of tracks updated.
+    pub fn set_tracks_replay_gain(updates: &[(String, ReplayGain)]) -> Result<usize, LibraryError> {
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        let map: HashMap<&str, ReplayGain> =
+            updates.iter().map(|(id, rg)| (id.as_str(), *rg)).collect();
+        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut library = Self::load_raw_locked()?;
+        let mut updated = 0usize;
+        for album in library.values_mut() {
+            let Some(tracks) = album.tracks.as_mut() else {
+                continue;
+            };
+            for t in tracks {
+                let Some(id) = t.id.as_deref().or(t.file_path.as_deref()) else {
+                    continue;
+                };
+                if let Some(&rg) = map.get(id) {
+                    if rg.is_empty() {
+                        t.extra.remove(REPLAY_GAIN_KEY);
+                    } else {
+                        let mut obj = Map::new();
+                        if let Some(v) = rg.track_gain_db.filter(|x| x.is_finite()) {
+                            obj.insert("trackGain".to_owned(), serde_json::json!(v));
+                        }
+                        if let Some(v) = rg.track_peak.filter(|x| x.is_finite() && *x >= 0.0) {
+                            obj.insert("trackPeak".to_owned(), serde_json::json!(v));
+                        }
+                        if let Some(v) = rg.album_gain_db.filter(|x| x.is_finite()) {
+                            obj.insert("albumGain".to_owned(), serde_json::json!(v));
+                        }
+                        if let Some(v) = rg.album_peak.filter(|x| x.is_finite() && *x >= 0.0) {
+                            obj.insert("albumPeak".to_owned(), serde_json::json!(v));
+                        }
+                        t.extra
+                            .insert(REPLAY_GAIN_KEY.to_owned(), Value::Object(obj));
+                    }
+                    updated += 1;
+                }
+            }
+        }
+        if updated > 0 {
+            Self::save_raw(&library)?;
+        }
+        Ok(updated)
+    }
 }
 
 pub(crate) fn try_delete(path: &Path) {
     if path.exists() {
         let _ = fs::remove_file(path);
+    }
+}
+
+fn parse_library(bytes: &[u8]) -> Option<LibraryMap> {
+    serde_json::from_slice::<LibraryMap>(bytes).ok()
+}
+
+/// Key under which scanned ReplayGain tags live in a track's `extra` (kept by the desktop app too).
+pub const REPLAY_GAIN_KEY: &str = "replayGain";
+/// Bumped when the scanner starts reading more tags: older library entries are re-parsed once.
+pub const SCAN_SCHEMA_KEY: &str = "scanSchema";
+pub const SCAN_SCHEMA: u64 = 1;
+
+fn replay_gain_from_extra(extra: &Map<String, Value>) -> ReplayGain {
+    let Some(rg) = extra.get(REPLAY_GAIN_KEY).and_then(Value::as_object) else {
+        return ReplayGain::default();
+    };
+    let get = |k: &str| rg.get(k).and_then(Value::as_f64).map(|v| v as f32);
+    ReplayGain {
+        track_gain_db: get("trackGain"),
+        track_peak: get("trackPeak"),
+        album_gain_db: get("albumGain"),
+        album_peak: get("albumPeak"),
     }
 }
 
@@ -358,6 +492,13 @@ pub fn map_album(a: AlbumDto) -> Album {
                 Some(s) if !s.is_empty() => s,
                 _ => album_artist.clone(),
             };
+            let replay_gain = replay_gain_from_extra(&t.extra);
+            let play_uri = t
+                .src
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| CoverPaths::to_file_url(Path::new(&file_path)));
             Some(Track {
                 id,
                 title,
@@ -365,6 +506,8 @@ pub fn map_album(a: AlbumDto) -> Album {
                 album: name.clone(),
                 duration: t.duration,
                 file_path,
+                play_uri,
+                replay_gain,
                 track_number: t.track_number.unwrap_or(0),
                 disc_number: if t.disc_number <= 0 { 1 } else { t.disc_number },
                 codec: t.codec.unwrap_or_default(),
@@ -433,6 +576,48 @@ pub fn with_album_track_order(
             a
         })
         .collect()
+}
+
+/// Track id -> `(album index, track index)` into the album slice it was built from. Positions, not
+/// clones: an album owns all its tracks, so cloning `(Track, Album)` per track was O(K²) per album.
+pub type TrackIndex = HashMap<String, (usize, usize)>;
+
+pub fn build_track_index(albums: &[Album]) -> TrackIndex {
+    let mut map = HashMap::with_capacity(albums.iter().map(|a| a.tracks.len()).sum());
+    for (ai, album) in albums.iter().enumerate() {
+        for (ti, track) in album.tracks.iter().enumerate() {
+            map.insert(track.id.clone(), (ai, ti));
+        }
+    }
+    map
+}
+
+/// A [`TrackIndex`] bound to the albums it indexes.
+#[derive(Clone, Copy)]
+pub struct TrackLookup<'a> {
+    albums: &'a [Album],
+    index: &'a TrackIndex,
+}
+
+impl<'a> TrackLookup<'a> {
+    pub fn new(albums: &'a [Album], index: &'a TrackIndex) -> Self {
+        Self { albums, index }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&'a Track> {
+        let &(ai, ti) = self.index.get(id)?;
+        self.albums.get(ai)?.tracks.get(ti)
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.index.contains_key(id)
+    }
+
+    /// The album holding the track `id`.
+    pub fn album_of(&self, id: &str) -> Option<&'a Album> {
+        let &(ai, _) = self.index.get(id)?;
+        self.albums.get(ai)
+    }
 }
 
 pub fn build_track_map(albums: &[Album]) -> HashMap<&str, &Track> {

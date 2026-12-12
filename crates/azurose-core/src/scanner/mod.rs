@@ -173,7 +173,7 @@ fn scan_locked(
     cancel: Option<&AtomicBool>,
     mut progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
 ) -> Result<ScanResult, LibraryError> {
-    let mut library = LibraryStore::load_raw()?;
+    let mut library = LibraryStore::load_raw_locked()?;
     let mut dirty = false;
     let mut touched: HashSet<String> = HashSet::new();
     let mut mixed: HashSet<String> = HashSet::new();

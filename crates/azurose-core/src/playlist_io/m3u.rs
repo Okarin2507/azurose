@@ -545,6 +545,8 @@ mod tests {
                 bits_per_sample: 0,
                 channels: 0,
                 bitrate_kbps: 0,
+                play_uri: String::new(),
+                replay_gain: Default::default(),
                 cover_thumb_path: None,
                 cover_full_path: None,
             }],

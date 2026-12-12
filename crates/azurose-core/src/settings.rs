@@ -287,7 +287,7 @@ impl AppSettings {
                     .and_then(Self::parse_lenient)
             },
         ) {
-            LoadStatus::Ok(parsed) => parsed,
+            LoadStatus::Ok(parsed) | LoadStatus::Restored(parsed) => parsed,
             LoadStatus::Missing | LoadStatus::Corrupt => Self::default(),
         }
     }
