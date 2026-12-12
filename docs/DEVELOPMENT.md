@@ -1,9 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has seven crates (`azurose-core`,
-> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`). Everything below about the iced app,
+> **Migration status (G1, 2026-12-12; WP4.1 bridge):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has eight crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
+> `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
@@ -23,6 +23,8 @@
 | `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
 | Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
 | `rsgain` (optional) | ReplayGain scanning from Settings |
+| Flutter 3.50.3 / Dart 3.14.3 | the app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
+| `flutter_rust_bridge_codegen` 2.13.0 | regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
 
 ---
 
@@ -43,6 +45,38 @@ cargo run -p azurose-cli -- --help
 cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
 cargo clippy -p azurose-cli --all-targets -- -D warnings
 ```
+
+### Flutter bridge (`azurose-bridge`)
+
+The Dart API and the generated bindings are committed. Regenerate them after any change under
+`crates/azurose-bridge/src/api/` and commit the result; CI fails when they are stale.
+
+```bash
+# One-time tool install (the version is a hard pin; a mismatch fails only at runtime, on the content hash).
+cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+export PATH="$HOME/develop/flutter/bin:$PATH"   # or FLUTTER_ROOT; codegen needs `dart`
+
+# Regenerate from the repository root:
+flutter_rust_bridge_codegen generate
+#   Rust:  crates/azurose-bridge/src/frb_generated.rs
+#   Dart:  app/lib/src/rust/ (committed; only `core/bridge` may import it in P5)
+
+# The same regeneration plus a `git status` check, as CI runs it:
+tools/ci/check_frb_codegen.sh
+
+cargo test -p azurose-bridge                     # engine in a scratch dir, never ~/.azurose
+cargo clippy -p azurose-bridge --all-targets -- -D warnings
+```
+
+- Versions are pinned in three places and must agree: the Rust `flutter_rust_bridge = "=2.13.0"`, the Dart
+  `flutter_rust_bridge: 2.13.0` in `app/pubspec.yaml`, and the codegen binary.
+- The API uses plain structs and fieldless enums only. A Rust enum with data would make frb emit `freezed`
+  classes and require `build_runner`, which §3.8 forbids; events are therefore a flat projection
+  (`api/event.rs`), and commands that carry data are functions rather than one payload enum.
+- One file per feature slice (§3.8): `api/<feature>.rs`. `api/{mod,engine,event}.rs`, the generated code and
+  `app/lib/src/rust/` are shared; the other files belong to one P5 WP each.
+- `[profile.release-ffi]` inherits `release` and keeps `panic = "unwind"` (D-11): frb catches panics at the FFI
+  boundary and the bridge's panic hook appends them to `native-error.log`.
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
@@ -252,7 +286,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 
 | Trigger | What runs |
 |---|---|
-| push or PR to `main`, `dev` or `phase/**`, or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates |
+| push or PR to `main`, `dev` or `phase/**`, or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `frb-codegen` regenerates the bridge bindings and fails on a diff |
 
 Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
 artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the

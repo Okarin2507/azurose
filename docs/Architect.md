@@ -4,25 +4,27 @@
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
-> **Migration status (G1, 2026-12-12; P3 complete):** the workspace has seven crates (`azurose-core`,
-> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge):** the workspace has eight crates (`azurose-core`,
+> `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
 > `azurose-platform-linux`). `azurose-engine` owns the authoritative `Command`/`Event`/`Snapshot` protocol and the
-> coordinator actor; it is the only UI-agnostic state owner, and `azurose-cli` is its headless host. The iced app
-> moved to `legacy/desktop-iced/` and the Compose app to `legacy/android/`; both are frozen, out of the Cargo
-> workspace and built only from their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
-> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and the Linux packages applies to such a checkout. The
-> Flutter app replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> coordinator actor; it is the only UI-agnostic state owner. `azurose-bridge` is the Flutter (frb v2) host and
+> `azurose-cli` the headless one. The iced app moved to `legacy/desktop-iced/` and the Compose app to
+> `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
+> (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`,
+> the `AZUROSE_SHOT` harness and the Linux packages applies to such a checkout. The Flutter app replaces iced across
+> P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
 ## 1. System Overview
 
-Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into seven crates with a strict, acyclic dependency flow so domain logic, the engine protocol, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-cli` today, the Flutter bridge from P4 — is the only crate that wires an audio backend and a platform implementation together:
+Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into eight crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together:
 
 ```mermaid
 flowchart TB
     CLI["azurose-cli<br/>Binary azurose-cli<br/>Headless host: play · seek · next · devices<br/>--events · --backend mpv or silent · --platform null or linux"]
-    FLUTTER["Flutter bridge (P4, not in this repo)<br/>Command · Event{seq} · Snapshot"]
+    FLUTTER["Flutter app (app/, P4–P5)<br/>Dart projection store + widgets<br/>commands · event stream · paged queries"]
+    BRIDGE["azurose-bridge<br/>frb v2 (Dart): init · send · events · snapshot<br/>paged queries · cover seed · PEQ curve<br/>cdylib + staticlib, D-11 release-ffi"]
     ENGINE["azurose-engine<br/>Command/Event{seq}/Snapshot protocol<br/>Coordinator · two-section queue · paged queries<br/>persist · listens · crossfade policy"]
     AUDIO_MPV["azurose-audio-mpv<br/>MpvBackend (core::backend::PlaybackBackend)<br/>Push worker · libmpv engine · crossfade<br/>Direct ALSA · PEQ/ReplayGain staging · SW video"]
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA probing & output · hardware mixer<br/>PipeWire volume bridge · device reservation"]
@@ -40,10 +42,11 @@ flowchart TB
     CLI --> AUDIO_MPV
     CLI --> PLATFORM
     CLI --> CORE
-    FLUTTER -.->|"EngineOptions.backend"| ENGINE
-    FLUTTER -.->|"EngineOptions.platform"| ENGINE
-    FLUTTER -.->|"constructs (P4)"| AUDIO_MPV
-    FLUTTER -.->|"constructs (P4)"| PLATFORM
+    FLUTTER --> BRIDGE
+    BRIDGE --> ENGINE
+    BRIDGE --> CORE
+    BRIDGE -->|"EngineOptions.backend"| AUDIO_MPV
+    BRIDGE -->|"EngineOptions.platform"| PLATFORM
 ```
 
 `legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags.
@@ -56,6 +59,7 @@ flowchart TB
 | **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
+| **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle and the last saved settings. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 
 ### Cargo Feature Flags
@@ -297,7 +301,8 @@ coordinator, loads `library.json`, collections, stats and the session off-thread
 URIs; a host without audio passes `core::backend::SilentBackend`. `engine_start_in_dir` and
 `engine_start_in_dir_with` are the non-global test/embedding constructors.
 
-`azurose-cli` is the reference wiring (`crates/azurose-cli/src/host.rs`):
+`azurose-cli` is the reference wiring (`crates/azurose-cli/src/host.rs`); `azurose-bridge::api::engine::init`
+repeats it for Flutter (same backend and platform on Linux, silent/null for tests and non-desktop targets):
 
 1. **App dir:** `--app-dir`, or `$AZUROSE_APPDIR`, otherwise a fresh temporary directory removed on exit. It refuses the real `~/.azurose` unless `--allow-real-app-dir` is given, so a harness run never touches the owner's library.
 2. **Backend and platform:** `MpvBackend::new()` (output selected by `--device` / `--direct` / the stored `audio_device`), or the deterministic `SimBackend` for `--backend silent` (virtual playhead, `Ended` at the track duration); `NullPlatform` for `--platform null`, `LinuxPlatform::without_single_instance` for `--platform linux`.
@@ -321,7 +326,8 @@ two-section queue (see the protocol above). Nothing under `crates/` imports iced
 The workspace is split by responsibility, and dependencies only point downwards in the
 [§1 graph](#1-system-overview): `azurose-core` (domain + the two contracts) ←
 `azurose-online` / `azurose-audio-*` / `azurose-platform-linux` ← `azurose-engine` (protocol + actor) ←
-`azurose-cli` (wiring). Renderers live outside this repository (Flutter, P4–P5).
+`azurose-cli` and `azurose-bridge` (the two hosts). The Flutter UI lives in `app/` (P4–P5); the
+bridge crate only exports its frb surface.
 
 ```text
 crates/
@@ -348,6 +354,13 @@ crates/
 │   └── ytm/                     #   feature `ytm` (off until P10)
 ├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
 │   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
+├── azurose-bridge/src/          # Flutter host: frb v2 API + generated bindings
+│   ├── api/engine.rs            #   init · send · events · snapshot · transport/queue commands
+│   ├── api/event.rs             #   sequenced event projection (no freezed/build_runner)
+│   ├── api/library.rs           #   paged album/artist/track/queue/search/collections/stats/recap
+│   ├── api/theme.rs · peq.rs · settings.rs
+│   ├── api/<feature>.rs         #   one stub per §3.8 slice, owned by a P5 WP
+│   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
 ```
 
@@ -362,7 +375,7 @@ The extension points are traits and plain data, not a UI toolkit:
 - **`PlaybackBackend`** (`crates/azurose-core/src/backend/player.rs`): the only audio boundary. The engine gates features on `BackendCaps` (`bit_perfect`, `gapless`, `crossfade`, `peq_stage`, `dsd`, `hw_volume`, `video`) instead of `cfg`s, so a new platform adds a backend and nothing else. `MpvBackend` is the desktop one; `SilentBackend` is the no-audio one.
 - **`PlatformServices`** (`crates/azurose-core/src/platform.rs`): the only OS boundary (media session, tray, power tier, colour scheme, single instance). `LinuxPlatform` implements it today; `NullPlatform` is the headless default.
 - **Plain protocol data:** `Command`, `Event` and `Snapshot` carry no handles, futures or UI types, so the P4 bridge can serialize them and a host in another language can drive the same actor.
-- **Host-owned wiring:** a host (CLI now, Flutter from P4) constructs the backend and platform, passes them in `EngineOptions`, and decides what to render. The engine never constructs a backend or a platform on its own.
+- **Host-owned wiring:** a host (the CLI or `azurose-bridge`) constructs the backend and platform, passes them in `EngineOptions`, and decides what to render. The engine never constructs a backend or a platform on its own. The bridge mirrors the CLI's construction on Linux (`MpvBackend` + `LinuxPlatform::without_single_instance`) and passes `SilentBackend` + `NullPlatform` on every other platform until that platform's foreign backend ships.
 
 ---
 
