@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::collections::{SmartPlaylistData, SmartRule};
 use crate::models::{Album, Track, normalize_codec};
 use crate::stats::PlayStat;
@@ -289,6 +291,30 @@ impl SmartPlaylists {
         } else {
             iter.collect()
         }
+    }
+
+    /// [`Self::evaluate`] over every track of `albums`, with liked tracks given as a set of IDs
+    /// (the Android 1.0.1 entry point).
+    pub fn evaluate_albums<'a, FStats>(
+        playlist: &SmartPlaylistData,
+        albums: &'a [Album],
+        stats: FStats,
+        liked_ids: &HashSet<String>,
+        now_ms: i64,
+    ) -> Vec<Track>
+    where
+        FStats: Fn(&str) -> Option<&'a PlayStat>,
+    {
+        let entries = albums
+            .iter()
+            .flat_map(|a| a.tracks.iter().map(move |t| (t, a)));
+        Self::evaluate(
+            playlist,
+            entries,
+            stats,
+            |id| liked_ids.contains(id),
+            now_ms,
+        )
     }
 
     /// Evaluates a smart playlist into `(album_index, track_index)` pairs. Same rules, sort and
