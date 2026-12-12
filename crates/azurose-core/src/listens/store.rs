@@ -755,4 +755,44 @@ mod tests {
             Some("Qp3b-RXtz4w")
         );
     }
+
+    #[test]
+    fn parse_year_lines_keeps_valid_json_non_listens_and_drops_garbage() {
+        let a = l(utc(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
+        let b = l(utc(2025, 6, 2, 11), "Other", "Artist", ListenSource::Spotify);
+        // Valid JSON from a newer build (unknown source), not a listen this build can model.
+        let future = "{\"Ts\":1714557600000,\"Title\":\"New\",\"Src\":\"tidal\"}";
+        let text = format!(
+            "{}\n\n{}\n{future}\n\n{{not json\n",
+            serde_json::to_string(&a).unwrap(),
+            serde_json::to_string(&b).unwrap()
+        );
+        let (listens, raw, dropped) = parse_year_lines(&text);
+        assert_eq!(listens, vec![a, b]);
+        assert_eq!(raw, vec![future.to_string()]);
+        assert_eq!(dropped, 1);
+    }
+
+    #[test]
+    fn year_files_match_saved_files_and_skip_poisoned_years() {
+        let dir = TempDir::new("listens-year-files");
+        // A directory named like a year file makes `fs::read` fail, poisoning 2022.
+        fs::create_dir_all(year_file(&dir, 2022)).unwrap();
+        let mut s = ListenStore::load_from(&dir);
+        let a = l(utc(2023, 5, 1, 10), "A", "X", ListenSource::Local);
+        let b = l(utc(2024, 6, 1, 10), "B", "X", ListenSource::Spotify);
+        let old = l(utc(2022, 3, 1, 1), "Old", "X", ListenSource::Local);
+        s.merge(vec![a, b, old]);
+        assert!(s.save_years(&dir, &[2022]).is_err());
+
+        s.save_years(&dir, &[2023, 2024]).unwrap();
+        let files = s.year_files().unwrap();
+        assert_eq!(
+            files.iter().map(|(y, _)| *y).collect::<Vec<_>>(),
+            vec![2023, 2024]
+        );
+        for (year, bytes) in &files {
+            assert_eq!(bytes, &fs::read(year_file(&dir, *year)).unwrap());
+        }
+    }
 }

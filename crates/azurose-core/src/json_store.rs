@@ -155,4 +155,37 @@ mod tests {
         assert!(matches!(status, LoadStatus::Ok(ref v) if v == b"two"));
         assert_eq!(fs::read(&path).unwrap(), b"two");
     }
+
+    #[test]
+    fn write_atomic_writes_overwrites_and_keeps_no_temp_or_backup() {
+        let dir = TempDir::new("json-store-atomic");
+        let dest = dir.join("a.flac");
+
+        write_atomic(&dest, b"one").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"one");
+
+        write_atomic(&dest, b"two").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"two");
+
+        let mut names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["a.flac".to_string()]);
+    }
+
+    #[test]
+    fn unique_sibling_is_unique_in_dest_dir_and_keeps_extension() {
+        let dir = TempDir::new("json-store-sibling");
+        let dest = dir.join("a.flac");
+
+        let one = unique_sibling(&dest);
+        let two = unique_sibling(&dest);
+        assert_ne!(one, two);
+        assert_eq!(one.parent(), Some(dir.path()));
+        assert_eq!(two.parent(), Some(dir.path()));
+        assert_eq!(one.extension(), dest.extension());
+        assert_eq!(two.extension(), dest.extension());
+    }
 }
