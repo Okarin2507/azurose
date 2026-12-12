@@ -74,7 +74,7 @@ pub use settings::{
 };
 pub use smart::{SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
-pub use tag_writer::{TagEdit, TagWriter};
+pub use tag_writer::{MAX_TAG_COVER_BYTES, RewriteTarget, TagEdit, TagWriteError, TagWriter};
 pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};
 pub use watcher::{FolderWatcher, nearest_watched_ancestor};
 pub use ytm::{
