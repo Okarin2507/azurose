@@ -290,9 +290,20 @@ fn external_feed_saf_volume_root_contains_its_glued_children() {
     );
 }
 
+#[cfg(any(windows, target_os = "android"))]
 #[test]
-fn external_feed_uses_lowercase_keys_and_only_the_walker_follows_its_rule() {
-    let base = TempDir::new("feed-key");
+fn platform_key_case_is_insensitive_on_windows_and_android() {
+    assert_eq!(KeyCase::platform_default(), KeyCase::Insensitive);
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+#[test]
+fn platform_key_case_is_sensitive_on_posix_desktops_and_ios() {
+    assert_eq!(KeyCase::platform_default(), KeyCase::Sensitive);
+}
+
+#[test]
+fn external_feed_uses_lowercase_keys_and_only_the_walker_follows_its_rule() {    let base = TempDir::new("feed-key");
     let path = base.join("Artist/Album/01.flac");
     let id = path.to_string_lossy().into_owned();
 
@@ -332,7 +343,7 @@ fn external_feed_real_files_use_file_urls_and_exist_checks() {
     assert_eq!(feed.confirm_gone(&gone), Gone::Gone);
     assert_eq!(feed.confirm_gone("root:abc/x.flac"), Gone::Unknown);
     assert!(feed.open(&id).is_some());
-    assert!(feed.folder_images("root:abc/x.flac").is_none());
+    assert!(feed.folder_images("root:abc").is_none());
     assert!(feed.folder_images("/saf/primary:a.flac").is_none());
 }
 

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use crate::covers::PlaylistCovers;
 use crate::paths::CoverPaths;
 
-use super::super::grouping::album_folder;
 use super::super::{Scanner, file_stamp};
 use super::{
     Gone, RootEvidence, RootStatus, TrackSource, Walk, WalkEntry, is_root_id, is_saf_path,
@@ -25,9 +24,10 @@ pub enum KeyCase {
 }
 
 impl KeyCase {
-    /// The platform default: verbatim everywhere except Windows.
+    /// The platform default: verbatim everywhere except Windows and Android, where shared
+    /// storage is case-insensitive.
     pub fn platform_default() -> Self {
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "android")) {
             Self::Insensitive
         } else {
             Self::Sensitive
@@ -186,11 +186,11 @@ impl TrackSource for DirectoryWalker {
         }
     }
 
-    fn folder_images(&self, id: &str) -> Option<Vec<PathBuf>> {
-        if is_saf_path(id) || is_root_id(id) || !Path::new(id).is_absolute() {
+    fn folder_images(&self, folder: &str) -> Option<Vec<PathBuf>> {
+        if is_saf_path(folder) || is_root_id(folder) || !Path::new(folder).is_absolute() {
             return None;
         }
-        Some(folder_image_files(id))
+        Some(folder_image_files(folder))
     }
 
     fn owns(&self, id: &str) -> bool {
@@ -202,58 +202,33 @@ impl TrackSource for DirectoryWalker {
     }
 }
 
-/// Cover image files reachable from `id`'s folders, most preferred first. The track folder and the
-/// album folder (the parent of a `CD1`/`Disc 2` directory) are searched, like the 1.x scanner.
-pub(super) fn folder_image_files(id: &str) -> Vec<PathBuf> {
-    let Some(parent) = Path::new(id).parent() else {
+/// Cover image files directly inside `folder`, most preferred first. The caller supplies the
+/// track folder and the album folder (the parent of a `CD1`/`Disc 2` directory), like the 1.x
+/// scanner.
+pub(super) fn folder_image_files(folder: &str) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut folders: Vec<PathBuf> = Vec::new();
-    add_folder(&mut folders, parent);
-    let album = album_folder(id);
-    if !album.is_empty() {
-        add_folder(&mut folders, Path::new(&album));
-    }
-    folders.truncate(8);
-
+    let mut images: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| PlaylistCovers::is_supported_ext(p))
+        .filter_map(|p| {
+            let stem = p.file_stem()?.to_str()?.to_ascii_lowercase();
+            Some((stem, p))
+        })
+        .collect();
+    images.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let mut out: Vec<PathBuf> = Vec::new();
-    for folder in folders {
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        let mut images: Vec<(String, PathBuf)> = entries
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .map(|e| e.path())
-            .filter(|p| PlaylistCovers::is_supported_ext(p))
-            .filter_map(|p| {
-                let stem = p.file_stem()?.to_str()?.to_ascii_lowercase();
-                Some((stem, p))
-            })
-            .collect();
-        images.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        for name in FOLDER_COVER_NAMES {
-            if let Some((_, path)) = images.iter().find(|(stem, _)| stem == name)
-                && !out.iter().any(|p| p == path)
-            {
-                out.push(path.clone());
-            }
+    for name in FOLDER_COVER_NAMES {
+        if let Some((_, path)) = images.iter().find(|(stem, _)| stem == name)
+            && !out.iter().any(|p| p == path)
+        {
+            out.push(path.clone());
         }
     }
     out
-}
-
-fn add_folder(folders: &mut Vec<PathBuf>, folder: &Path) {
-    if folder.as_os_str().is_empty() {
-        return;
-    }
-    let s = folder.to_string_lossy();
-    if !folders
-        .iter()
-        .any(|f| f.to_string_lossy().eq_ignore_ascii_case(&s))
-    {
-        folders.push(folder.to_path_buf());
-    }
 }
 
 fn dir_identity(path: &Path) -> Option<(u64, u64)> {

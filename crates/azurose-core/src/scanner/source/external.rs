@@ -288,11 +288,11 @@ impl TrackSource for ExternalFeed {
         }
     }
 
-    fn folder_images(&self, id: &str) -> Option<Vec<PathBuf>> {
-        if is_saf_path(id) || is_root_id(id) || !Path::new(id).is_absolute() {
+    fn folder_images(&self, folder: &str) -> Option<Vec<PathBuf>> {
+        if is_saf_path(folder) || is_root_id(folder) || !Path::new(folder).is_absolute() {
             return None;
         }
-        Some(folder_image_files(id))
+        Some(folder_image_files(folder))
     }
 
     fn owns(&self, id: &str) -> bool {

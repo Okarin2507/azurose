@@ -426,7 +426,7 @@ impl PreparedImport {
         std::fs::create_dir_all(&cover_dir)?;
         let _guard = LibraryStore::write_lock()
             .lock()
-            .map_err(|_| BackupError::Io(std::io::Error::other("library write lock poisoned")))?;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for cover in &self.covers {
             let dest = cover_dir.join(&cover.name);
             let exists_non_empty =

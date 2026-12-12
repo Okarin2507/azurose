@@ -274,6 +274,10 @@ fn replay_gain(tagged: &TaggedFile) -> ReplayGain {
 
 /// The `extra` of a freshly scanned or re-parsed track: the schema marker and the ReplayGain tags.
 /// Keys the scanner does not own are kept from `base` (the previous DTO on a re-parse).
+///
+/// A file with no ReplayGain/R128 tag at all keeps the cached `extra.replayGain`: Android 1.0.1
+/// stored computed gains only in `library.json`, and a re-parse must not drop them. A tag that is
+/// present always wins, and a fresh track starts without one.
 pub(super) fn track_extra(
     base: Option<serde_json::Map<String, serde_json::Value>>,
     rg: &ReplayGain,
@@ -281,7 +285,9 @@ pub(super) fn track_extra(
     use serde_json::Value;
     let mut extra = base.unwrap_or_default();
     extra.insert(SCAN_SCHEMA_KEY.to_owned(), Value::from(SCAN_SCHEMA));
-    write_replay_gain_extra(&mut extra, rg);
+    if !rg.is_empty() {
+        write_replay_gain_extra(&mut extra, rg);
+    }
     extra
 }
 

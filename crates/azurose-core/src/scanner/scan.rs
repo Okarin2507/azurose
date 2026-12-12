@@ -6,20 +6,85 @@ use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 
-use super::cover_extract::{album_cover_missing, find_and_save_cover};
 use super::album_refresh::{AlbumObservations, refresh_album_metadata};
-use super::grouping::{AlbumFolders, merge_split_albums, resolve_album};
-use super::metadata::{ParseFailure, Parsed, parse_guarded, track_extra};
+use super::apply::{ApplyContext, apply_parsed};
+use super::cover_extract::{FolderImageCache, album_cover_missing, find_and_save_cover};
+use super::grouping::merge_split_albums;
+use super::metadata::{ParseFailure, Parsed, parse_guarded};
+use super::paths::{AUDIO_EXTENSIONS, collect_album_cover_candidates};
 use super::prune::{collect_missing, prune_tracks};
-use super::source::{TrackSource, Walk, source_for};
-use super::{
-    PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult, collect_album_cover_candidates,
-    path_key,
-};
+use super::source::{DirectoryWalker, TrackSource, Walk, key_of};
+use super::types::{PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult};
 use crate::collections::CollectionsStore;
 use crate::covers::delete_unreferenced_covers;
-use crate::library::{LibraryError, LibraryStore, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto};
+use crate::library::{LibraryError, LibraryStore, SCAN_SCHEMA, SCAN_SCHEMA_KEY};
 use crate::paths::CoverPaths;
+
+pub struct Scanner;
+
+impl Scanner {
+    pub fn is_audio_file(path: &Path) -> bool {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| AUDIO_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+    }
+
+    pub fn discover(paths: &[PathBuf]) -> Vec<PathBuf> {
+        let walker = DirectoryWalker::new(paths.to_vec());
+        walker
+            .walk(&|| false)
+            .entries
+            .into_iter()
+            .map(|entry| PathBuf::from(entry.id))
+            .collect()
+    }
+
+    /// Scans desktop/iOS folders. Kept as the 1.x entry point: it builds a [`DirectoryWalker`] and
+    /// scans it.
+    pub fn scan(
+        input_paths: &[PathBuf],
+        options: ScanOptions,
+        cancel: Option<&AtomicBool>,
+        progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
+    ) -> Result<ScanResult, LibraryError> {
+        let _span = tracing::debug_span!("scanner_scan", roots = input_paths.len()).entered();
+        let walker = DirectoryWalker::new(input_paths.to_vec());
+        Self::scan_sources(&[&walker], options, cancel, progress)
+    }
+
+    /// Scans any combination of [`TrackSource`]s into the library (Android: folders + MediaStore +
+    /// SAF trees). Sources are consulted in order; the first source that owns an ID answers its
+    /// key, playback URI and I/O.
+    pub fn scan_sources(
+        sources: &[&dyn TrackSource],
+        options: ScanOptions,
+        cancel: Option<&AtomicBool>,
+        mut progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
+    ) -> Result<ScanResult, LibraryError> {
+        if let Some(cb) = progress.as_deref_mut() {
+            cb(ScanProgress {
+                phase: ScanPhase::Discovering,
+                scanned: 0,
+                total: 0,
+                current_file: "Discovering files...".to_owned(),
+            });
+        }
+
+        let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+        let walks: Vec<Walk> = sources.iter().map(|source| source.walk(&cancelled)).collect();
+        if cancelled() {
+            return Ok(ScanResult {
+                cancelled: true,
+                ..ScanResult::default()
+            });
+        }
+
+        let _guard = LibraryStore::write_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        scan_locked(sources, &walks, options, cancel, progress)
+    }
+}
 
 /// One file due for a (re-)parse.
 struct ParseJob {
@@ -33,15 +98,11 @@ struct ParseJob {
 }
 
 /// The identity key of a stored ID: the first source that owns it owns its key rule.
-fn key_of(sources: &[&dyn TrackSource], id: &str) -> String {
-    source_for(sources, id).map_or_else(|| path_key(id), |source| source.key(id))
-}
-
 fn scoped_key_of<'a>(sources: &'a [&'a dyn TrackSource]) -> impl Fn(&str) -> String + 'a {
     move |id: &str| key_of(sources, id)
 }
 
-pub(super) fn scan_locked(
+fn scan_locked(
     sources: &[&dyn TrackSource],
     walks: &[Walk],
     options: ScanOptions,
@@ -297,15 +358,9 @@ pub(super) fn scan_locked(
 
     let _apply_span =
         tracing::debug_span!("scanner_apply", parsed = parsed_results.len()).entered();
-    parsed_results.sort_by_cached_key(|a| a.key.clone());
 
-    let mut folder_cache: HashMap<String, AlbumFolders> = HashMap::new();
+    let mut folder_cache = HashMap::new();
     let mut picture_source: HashMap<String, String> = HashMap::new();
-    let mut added = 0usize;
-    let mut updated = 0usize;
-    let mut new_albums = 0usize;
-    let mut added_paths: Vec<PathBuf> = Vec::new();
-    let mut updated_paths: Vec<PathBuf> = Vec::new();
     let now_ms = crate::now_ms();
 
     let mut known_paths: HashSet<String> = HashSet::new();
@@ -317,104 +372,26 @@ pub(super) fn scan_locked(
         }
     }
 
-    // Track per-album metadata observed during this scan so tag edits refresh album year/artist/album_artist.
-    let mut edited_albums: HashSet<String> = HashSet::new();
-    let mut parsed_years: HashMap<String, Vec<i32>> = HashMap::new();
-    let mut parsed_album_artists: HashMap<String, Vec<Option<String>>> = HashMap::new();
+    // Album-level metadata observed during this scan, so tag edits refresh the album year/artist.
+    let mut observations = AlbumObservations::default();
+    let applied = apply_parsed(
+        ApplyContext {
+            library: &mut library,
+            folder_cache: &mut folder_cache,
+            by_path: &by_path,
+            changed: &changed,
+            stamps: &stamps,
+            sources,
+            now_ms,
+            touched: &mut touched,
+            in_scan: &mut in_scan,
+            known_paths: &mut known_paths,
+            observations: &mut observations,
+            picture_source: &mut picture_source,
+        },
+        parsed_results,
+    );
 
-    for r in parsed_results {
-        let low = r.key.clone();
-        let mut is_update = false;
-        let mut old_slot: Option<(String, usize)> = None;
-        let mut old_extra = None;
-        if changed.contains(&low)
-            && let Some((old_key, _)) = by_path.get(&low).cloned()
-            && let Some(old_album) = library.get_mut(&old_key)
-            && let Some(tracks) = &mut old_album.tracks
-        {
-            if let Some(pos) = tracks
-                .iter()
-                .position(|t| t.file_path.as_deref().is_some_and(|fp| key_fn(fp) == low))
-            {
-                old_slot = Some((old_key.clone(), pos));
-                old_extra = Some(tracks[pos].extra.clone());
-            }
-            tracks.retain(|t| t.file_path.as_deref().is_none_or(|fp| key_fn(fp) != low));
-            folder_cache.remove(&old_key);
-            touched.insert(old_key.clone());
-            edited_albums.insert(old_key);
-            known_paths.remove(&low);
-            is_update = true;
-        }
-
-        let (key, created) = resolve_album(&mut library, &mut folder_cache, &by_path, &r, now_ms);
-        if created {
-            new_albums += 1;
-        }
-        if is_update {
-            edited_albums.insert(key.clone());
-        }
-        parsed_years.entry(key.clone()).or_default().push(r.year);
-        parsed_album_artists
-            .entry(key.clone())
-            .or_default()
-            .push(r.album_artist.clone());
-
-        if r.has_picture && !picture_source.contains_key(&key) {
-            picture_source.insert(key.clone(), r.id.clone());
-        }
-
-        let album = library.get_mut(&key).expect("album just resolved");
-        if known_paths.contains(&low) {
-            continue;
-        }
-
-        let track_path = PathBuf::from(&r.id);
-        let stamp = stamps.get(&low).copied();
-        let track = TrackDto {
-            id: Some(r.id.clone()),
-            title: Some(r.title),
-            artist: Some(r.artist),
-            album: Some(key.clone()),
-            duration: r.duration,
-            file_path: Some(r.id.clone()),
-            src: source_for(sources, &r.id).and_then(|source| source.play_uri(&r.id)),
-            track_number: Some(r.track_number),
-            disc_number: if r.disc_number <= 0 { 1 } else { r.disc_number },
-            codec: Some(r.codec),
-            sample_rate: r.sample_rate,
-            bits_per_sample: r.bits_per_sample,
-            channels: r.channels,
-            mtime: stamp.map(|s| s.0),
-            size: stamp.map(|s| s.1),
-            extra: track_extra(old_extra, &r.replay_gain),
-        };
-        let tracks = album.tracks.get_or_insert_with(Vec::new);
-        match old_slot {
-            Some((old_key, pos)) if old_key == key => tracks.insert(pos.min(tracks.len()), track),
-            _ => tracks.push(track),
-        }
-        folder_cache
-            .entry(key.clone())
-            .or_insert_with(|| AlbumFolders::from_album(album))
-            .add(&r.id);
-        known_paths.insert(low);
-        touched.insert(key.clone());
-        in_scan.insert(key);
-        if is_update {
-            updated += 1;
-            updated_paths.push(track_path);
-        } else {
-            added += 1;
-            added_paths.push(track_path);
-        }
-    }
-
-    let observations = AlbumObservations {
-        edited: edited_albums,
-        years: parsed_years,
-        album_artists: parsed_album_artists,
-    };
     refresh_album_metadata(&mut library, &touched, &mut mixed, &observations);
 
     if options.prune != PrunePolicy::Never {
@@ -462,6 +439,7 @@ pub(super) fn scan_locked(
     let mut covers = 0usize;
     let mut cancelled_in_covers = false;
     let mut cover_dedup_cache: HashMap<[u8; 32], String> = HashMap::new();
+    let mut folder_image_cache = FolderImageCache::new();
     let total_covers = needing.len();
     for (i, key) in needing.into_iter().enumerate() {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -478,8 +456,13 @@ pub(super) fn scan_locked(
         }
         let pic_src = picture_source.get(&key).map(String::as_str);
         if let Some(album) = library.get(&key)
-            && let Some((thumb, full)) =
-                find_and_save_cover(album, pic_src, sources, &mut cover_dedup_cache)
+            && let Some((thumb, full)) = find_and_save_cover(
+                album,
+                pic_src,
+                sources,
+                &mut cover_dedup_cache,
+                &mut folder_image_cache,
+            )
             && let Some(album_mut) = library.get_mut(&key)
         {
             let new_thumb_local = CoverPaths::to_local_path(Some(&thumb));
@@ -506,17 +489,17 @@ pub(super) fn scan_locked(
     }
 
     let result = ScanResult {
-        added_tracks: added,
-        new_albums,
+        added_tracks: applied.added,
+        new_albums: applied.new_albums,
         covers,
-        updated_tracks: updated,
+        updated_tracks: applied.updated,
         removed_tracks: removed,
         removed_albums,
         missing_tracks: safe_count,
         suspect_tracks: suspect_count,
         merged_albums: merged,
-        added_paths,
-        updated_paths,
+        added_ids: applied.added_ids,
+        updated_ids: applied.updated_ids,
         cancelled: cancelled_in_covers,
     };
     if !mixed.is_empty() || !observations.edited.is_empty() {

@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use lofty::file::TaggedFileExt;
 use lofty::picture::PictureType;
@@ -11,8 +11,19 @@ use crate::error_log;
 use crate::library::AlbumDto;
 use crate::paths::CoverPaths;
 
+use super::grouping::album_folder;
 use super::metadata::read_tagged;
 use super::source::{TrackSource, source_for};
+
+/// Folder image files listed during one scan (lowercased `TrackSource::key` -> paths, in the
+/// source's preference order), so albums sharing a folder list it once (Android's
+/// `FolderImageCache`).
+pub(super) type FolderImageCache = HashMap<String, Vec<PathBuf>>;
+
+/// The desktop 1.0.0 rule: at most this many folders are searched for an album cover.
+const MAX_COVER_FOLDERS: usize = 8;
+/// Stop collecting folder image candidates once this many are known.
+const MAX_FOLDER_IMAGES: usize = 32;
 
 pub(super) fn album_cover_missing(album: &AlbumDto) -> bool {
     let Some(thumb) = CoverPaths::to_local_path(album.cover_art.as_deref()) else {
@@ -34,6 +45,7 @@ pub(super) fn find_and_save_cover(
     picture_source: Option<&str>,
     sources: &[&dyn TrackSource],
     cache: &mut HashMap<[u8; 32], String>,
+    folder_cache: &mut FolderImageCache,
 ) -> Option<(String, String)> {
     let mut data: Option<Vec<u8>> = picture_source
         .and_then(|id| source_for(sources, id).and_then(|source| read_embedded_picture(source, id)));
@@ -60,20 +72,49 @@ pub(super) fn find_and_save_cover(
     }
 
     if data.is_none() {
-        // The source owns which folders may hold a cover (real folders only; SAF and `root:` IDs
-        // have none). It returns the image files in preference order, so albums sharing a folder
-        // just list it again when they are the ones missing a cover.
+        // Collect the album's distinct folders first: the track folder and the album folder (the
+        // parent of a `CD1`/`Disc 2` directory), deduped by the source's case rule and capped like
+        // the desktop 1.0.0 scanner. Listing a folder is then done once per scan, not per track.
+        let mut folders: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        'tracks: for id in tracks {
+            let parent = Path::new(id)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned());
+            let disc_parent = album_folder(id);
+            for folder in [parent, Some(disc_parent)] {
+                let Some(folder) = folder.filter(|f| !f.is_empty()) else {
+                    continue;
+                };
+                let Some(source) = source_for(sources, &folder) else {
+                    continue;
+                };
+                let key = source.key(&folder);
+                if seen.insert(key.clone()) {
+                    folders.push((key, folder));
+                    if folders.len() >= MAX_COVER_FOLDERS {
+                        break 'tracks;
+                    }
+                }
+            }
+        }
+
         let mut images: Vec<PathBuf> = Vec::new();
-        for id in tracks {
-            if images.len() >= 32 {
+        for (key, folder) in folders {
+            if images.len() >= MAX_FOLDER_IMAGES {
                 break;
             }
-            if let Some(found) = source_for(sources, id).and_then(|source| source.folder_images(id))
-            {
-                for image in found {
-                    if !images.iter().any(|known| known == &image) {
-                        images.push(image);
-                    }
+            let found = folder_cache.entry(key).or_insert_with(|| {
+                source_for(sources, &folder)
+                    .and_then(|source| source.folder_images(&folder))
+                    .unwrap_or_default()
+            });
+            for image in found {
+                if images.len() >= MAX_FOLDER_IMAGES {
+                    break;
+                }
+                if !images.iter().any(|known| known == image) {
+                    images.push(image.clone());
                 }
             }
         }

@@ -7,7 +7,7 @@
 //! - the identity [`TrackSource::key`] used for dedupe and missing detection (case-sensitive on
 //!   Linux and iOS, case-insensitive on Windows and Android shared storage);
 //! - opening a track ([`TrackSource::open`]), its playback URI and its folder cover images;
-//! - its `(mtime, size)` stamp ([`TrackSource::stamp`]);
+//! - its `(mtime, size)` stamp ([`TrackSource::stamp`], optional; the walk also reports one);
 //! - whether an ID is really gone ([`TrackSource::confirm_gone`]).
 //!
 //! Core never calls `Path::exists`, `read_dir` or `fs::metadata` on a track ID itself. Per root,
@@ -52,4 +52,9 @@ pub(super) fn source_for<'a>(
     id: &str,
 ) -> Option<&'a dyn TrackSource> {
     sources.iter().copied().find(|source| source.owns(id))
+}
+
+/// The identity key of a stored ID: the first source that owns it owns its key rule.
+pub(super) fn key_of(sources: &[&dyn TrackSource], id: &str) -> String {
+    source_for(sources, id).map_or_else(|| super::path_key(id), |source| source.key(id))
 }

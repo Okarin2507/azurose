@@ -97,16 +97,20 @@ pub trait TrackSource: Send + Sync {
     /// is retried on the next scan.
     fn open(&self, id: &str) -> Option<File>;
 
-    /// `(mtime_ms, size)` of `id`, when the platform can provide it.
-    fn stamp(&self, id: &str) -> Option<(i64, i64)>;
+    /// `(mtime_ms, size)` of `id`, when the platform can provide it. Optional: the scan takes its
+    /// stamps from [`WalkEntry::stamp`].
+    fn stamp(&self, _id: &str) -> Option<(i64, i64)> {
+        None
+    }
 
     /// Whether `id` is gone. Only consulted for a root that was walked completely
     /// (ADR 0001 C2.4); core never probes an ID itself.
     fn confirm_gone(&self, id: &str) -> Gone;
 
-    /// Folder cover image files for `id`, most preferred first (`cover.*` before `folder.*`), or
-    /// `None` when the ID has no filesystem folder (SAF documents, iOS `root:` IDs).
-    fn folder_images(&self, _id: &str) -> Option<Vec<PathBuf>> {
+    /// Folder cover image files in the directory `folder`, most preferred first (`cover.*` before
+    /// `folder.*`), or `None` when `folder` is not a real filesystem folder (SAF documents, iOS
+    /// `root:` IDs).
+    fn folder_images(&self, _folder: &str) -> Option<Vec<PathBuf>> {
         None
     }
 

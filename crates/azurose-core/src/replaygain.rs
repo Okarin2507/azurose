@@ -1123,7 +1123,7 @@ exit 0
                 None,
             )
             .unwrap();
-            assert_eq!(scan_res.added_paths.len(), 2);
+            assert_eq!(scan_res.added_ids.len(), 2);
 
             let batches = vec![ReplayGainBatch {
                 files: vec![t1.clone(), t2.clone()],
@@ -1163,7 +1163,7 @@ exit 0
             )
             .unwrap();
             assert_eq!(rescan.updated_tracks, 0);
-            assert!(rescan.updated_paths.is_empty());
+            assert!(rescan.updated_ids.is_empty());
 
             // Pre-check skips already-tagged files without invoking the binary.
             let _ = std::fs::remove_file(&calls_log);
