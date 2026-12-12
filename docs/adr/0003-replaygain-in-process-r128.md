@@ -65,13 +65,17 @@ Windows and iOS cannot rely on an external tool being installed, and one impleme
       with the rest; it never skips silently.
     - Tests cover write-then-read for every supported format, including the Opus `R128_*` case, on the path backend and
       on the fd backend.
-  - **Open, owner to confirm (recommendations):**
-    1. *Keep a copy in `library.json`?* Recommended: yes, as a read cache filled at scan time, so playback does not
-       re-read tags. The tag wins whenever the file is rescanned.
-    2. *Files that cannot be written* (read-only media, SAF without a write grant, an iOS Files provider)? Recommended:
-       report the file as a per-file error and keep the value in the library cache, so playback gain still works.
-    3. *Android 1.0.1 libraries that already hold values in `library.json`?* Recommended: keep reading them (no data
-       loss on the in-place upgrade) and write tags when the file is next scanned, with no one-off bulk write.
+  - **Owner answers on the three follow-up points (2026-12-12):**
+    1. **Cache: yes.** `library.json` keeps the gain values as a read cache filled at scan time, so playback and the
+       UI do not re-read tags (speed). The tag in the file wins whenever the file is rescanned.
+    2. **Unwritable files: ask for write permission where the platform allows it.** Android requests the SAF write
+       grant for the library root (read-write tree permission); iOS requests security-scoped access to the picked folder
+       or file, in read-write mode. If the permission is refused or the file is still not writable (read-only media, a
+       Files provider without write support), the scan reports a per-file error and keeps the value in the library
+       cache, so playback gain still works.
+    3. **Legacy data is not preserved.** The `replayGain` values in an Android 1.0.1 `library.json` need no
+       migration or compatibility code: they may be ignored or dropped, and the next scan recomputes them and writes
+       the tags. No one-off bulk write.
 
 ### Comparison Criteria (WP2.7, Decided)
 
