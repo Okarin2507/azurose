@@ -1,0 +1,118 @@
+{
+  "liked": [
+    "/storage/emulated/0/Music/Sine Wave Collective/Square Roots/01 - Root Note.mp3",
+    "/storage/emulated/0/Music/Sine Wave Collective/Square Roots/02 - Fifth Above.mp3",
+    "/storage/emulated/0/Music/Sine Wave Collective/Square Roots/03 - Octave Drift.mp3",
+    "/storage/emulated/0/Music/Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac",
+    "/storage/emulated/0/Music/Noise Lab/Opus Sampler/01 - Quiet Carrier.opus"
+  ],
+  "playlists": [
+    {
+      "id": 1797055809360,
+      "name": "Fixture Mix",
+      "coverArt": "file:///data/user/0/dev.okarin.azurose/files/covers/c_bfb699419e76ebbb2dd40cc4.png",
+      "trackIds": [
+        "/storage/emulated/0/Music/Sine Wave Collective/Square Roots/01 - Root Note.mp3",
+        "/storage/emulated/0/Music/Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac",
+        "/storage/emulated/0/Music/Synthetic Ensemble/Test Tones Vol. 1/04 - Low Hum.flac",
+        "/saf/primary:SafMusic/SAF Corner/01 - Tree Tone.flac"
+      ]
+    },
+    {
+      "id": 1797055933404,
+      "name": "Opus Only",
+      "coverArt": "file:///data/user/0/dev.okarin.azurose/files/covers/c_eb340eedebbf3a788dea9350.png",
+      "trackIds": [
+        "/storage/emulated/0/Music/Noise Lab/Opus Sampler/01 - Quiet Carrier.opus",
+        "/storage/emulated/0/Music/Noise Lab/Opus Sampler/02 - Loud Carrier.opus"
+      ]
+    }
+  ],
+  "smart": [
+    {
+      "id": 1797055532599,
+      "name": "Hi-Res 24 bit",
+      "matchAll": true,
+      "rules": [
+        {
+          "field": "bits",
+          "op": "gte",
+          "value": "24"
+        }
+      ],
+      "sort": "album",
+      "limit": 0
+    },
+    {
+      "id": 1797055532600,
+      "name": "Added in 30 days",
+      "matchAll": true,
+      "rules": [
+        {
+          "field": "added",
+          "op": "within",
+          "value": "30"
+        }
+      ],
+      "sort": "added_desc",
+      "limit": 0
+    },
+    {
+      "id": 1797055532601,
+      "name": "On Repeat",
+      "matchAll": true,
+      "rules": [
+        {
+          "field": "plays",
+          "op": "gte",
+          "value": "5"
+        }
+      ],
+      "sort": "plays_desc",
+      "limit": 50
+    },
+    {
+      "id": 1797055532602,
+      "name": "Forgotten Favorites",
+      "matchAll": true,
+      "rules": [
+        {
+          "field": "liked",
+          "op": "yes",
+          "value": ""
+        },
+        {
+          "field": "played",
+          "op": "not_within",
+          "value": "90"
+        }
+      ],
+      "sort": "random",
+      "limit": 0
+    },
+    {
+      "id": 1797056170024,
+      "name": "Fixture Smart",
+      "matchAll": false,
+      "rules": [
+        {
+          "field": "codec",
+          "op": "is",
+          "value": "FLAC"
+        },
+        {
+          "field": "plays",
+          "op": "gte",
+          "value": "1"
+        },
+        {
+          "field": "liked",
+          "op": "yes",
+          "value": ""
+        }
+      ],
+      "sort": "plays_desc",
+      "limit": 25
+    }
+  ]
+}

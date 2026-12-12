@@ -876,7 +876,8 @@ decided.
   3. `peq` (diff: 1,476 lines). Keep the feature superset, and add a property test proving biquad coefficients match the
      chosen reference for all filter types.
   4. `lyrics`, `smart`, `stats`, `session`
-  5. `tag_writer`, with a path- and fd-based I/O abstraction because Android writes through SAF file descriptors
+  5. `tag_writer`, with a path- and fd-based I/O abstraction because Android writes through SAF file descriptors.
+     It also carries the ReplayGain tags on every platform (ADR 0003 R3/R4): `REPLAYGAIN_*`, and Opus `R128_*` (Q7.8).
 - [ ] **WP2.4 Contract-critical merges.**
   - `models`, `settings`, `library`: build one struct per store holding the **superset of known fields**. Platform-only
     fields stay typed but are ignored elsewhere. Unknown fields round-trip through `extra`. Keep camelCase/PascalCase rules
@@ -900,6 +901,10 @@ decided.
     - Compare `r128` against `rsgain` on a synthetic sample set: track gain, album gain and peak.
     - Record the results in the handoff.
     - The desktop `rsgain` runner is deleted only if the values agree. Otherwise stop and report (house rule 7).
+    - **R4 (ADR 0003): every platform writes the scan result into the file's metadata** (`REPLAYGAIN_*`, Opus
+      `R128_*`), through the `tag_writer` merged in WP2.3 item 5. Android no longer keeps gains only in `library.json`.
+      A failed write never damages the file and is reported per file. Tests: write-then-read per format on the path and
+      the fd backend.
   - `library_view` goes to the engine in P3; park it in core until then.
   - Leave `playlist_import.rs` and `ytm/` in core temporarily; P3 moves them to `azurose-online`.
 - [ ] **WP2.8 Feature flags and dependencies.**
@@ -1445,7 +1450,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-19 | Shared agent docs are **tracked in the public repo**: this plan, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (pointers only), `docs/DEVELOPMENT.md`, `docs/UX_AUDIT.md`, `docs/UX_SPEC.md`. Tool config directories and the owner's personal Claude routing (a home-directory file) stay local | Owner |
 | D-20 | **Branch model:** `main` = releases only (takes `dev` at a release or the cutover); `dev` = latest checkpoint; one `phase/p<N>` branch per phase from `dev`, WP branches from the phase branch; a finished phase is merged into `dev` (`--no-ff`) and its branches deleted (2026-12-12) | Owner |
 | D-21 | **G1: Go** without the optimization round. The owner accepts the Linux memory miss (Flutter idle PSS 2.34× iced, best tried 1.72×) and optimizes performance later; §7.2 Linux memory budgets are relaxed until the owner sets new ones. EQ / volume latency is measured in P4; the Android Flutter-vs-Compose comparison in P5. The iced app moved to `legacy/desktop-iced/` and the spike was deleted (2026-12-12) | Owner |
-| D-22 | **Core merge base per module (O-01)** as in `docs/adr/0001-core-merge-base.md`, with: PEQ unified on the desktop shape and behaviour, Android 1.0.1 PEQ data dropped without failing the load (C1); one source-owned prune model with the desktop `PrunePolicy` on every platform (C2). ReplayGain per `docs/adr/0003-replaygain-in-process-r128.md`: Symphonia decode behind a feature (R1), clip prevention everywhere (R2), `REPLAYGAIN_*` plus Opus `R128_*` (R3), comparison within 0.1 LU / 0.1 dB / 0.001 peak (2026-12-12) | Owner |
+| D-22 | **Core merge base per module (O-01)** as in `docs/adr/0001-core-merge-base.md`, with: PEQ unified on the desktop shape and behaviour, Android 1.0.1 PEQ data dropped without failing the load (C1); one source-owned prune model with the desktop `PrunePolicy` on every platform (C2). ReplayGain per `docs/adr/0003-replaygain-in-process-r128.md`: Symphonia decode behind a feature (R1), clip prevention everywhere (R2), `REPLAYGAIN_*` plus Opus `R128_*` (R3), comparison within 0.1 LU / 0.1 dB / 0.001 peak (2026-12-12); **tags written into the files on every platform, Android included (R4, 2026-12-12)** | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
 
@@ -1464,7 +1469,7 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 | ID | Question | Decision |
 |---|---|---|
 | O-02 | Track ID scheme for sandboxed platforms | Absolute paths on Linux, Android and Windows; `root:<rootId>/<relPath>` on iOS. Core treats IDs as opaque; `TrackLocator` + `path_mapper` resolve them. ADR + `Architect.md` §8 update in P2 |
-| O-03 | ReplayGain scanning: in-process `r128` (Android) vs the external `rsgain` runner (desktop) | In-process `r128` everywhere; the desktop `rsgain` runner is removed after the WP2.7 value comparison passes |
+| O-03 | ReplayGain scanning: in-process `r128` (Android) vs the external `rsgain` runner (desktop) | In-process `r128` everywhere; the desktop `rsgain` runner is removed after the WP2.7 value comparison passes. Every platform writes the result into the file's metadata (ADR 0003 R4) |
 | O-04 | Windows data directory | `%APPDATA%\Azurose`, with a fallback lookup of `%USERPROFILE%\.azurose` |
 | O-05 | Dart state approach | Riverpod 3.x, manual providers, no codegen, over a thin projection store; `ValueNotifier` for high-frequency ticks (§3.8 Dart rule 8) |
 | O-07 | Version for the cutover, and the `versionCode` scheme | Cutover version `2.0.0`; `versionCode` scheme in section 10.2 |
@@ -1732,6 +1737,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-12 | P1 closed, G1 Go (D-21): report `docs/P1_REPORT.md`, baselines `tools/perf/baselines.md`; `crates/azurose-app` moved to `legacy/desktop-iced/` (out of the workspace, CI tests the shared crates only, packaging kept in `packaging/linux/` for the tag); `spike/` deleted (last state `11d1058`); `spike/flutter` merged into `dev` and deleted; `phase/p2` opened. Reviewed by one Claude Sonnet 5.5 session (high), the owner's choice. |
 | 2026-12-12 | P2 start, owner answers: WP2.1 fixtures are generated with the frozen apps on the main machine (desktop session + reference phone), not on the secondary laptop; WP2.2 ADRs are written meanwhile and the owner reviews the ADR files in the repo before WP2.4; O-06 and O-08 deferred to P4; the new Linux memory budget is set in P4; P2 reviewer: one Claude Sonnet 5.5 session (high); P2 parallelism by dependency layer (WP2.3 items 1–2 in parallel after WP2.1, items 3–5 in sequence; WP2.5–2.7 in parallel after WP2.4; WP2.8 → 2.9 → 2.10 last). |
 | 2026-12-12 | WP2.2 merged into `phase/p2`: ADRs 0001 (O-01 → D-22, with C1 PEQ and C2 prune decisions), 0002 (O-02 Track IDs, incl. the existing Android `/saf/` IDs and a case-insensitive `path_mapper` everywhere) and 0003 (O-03, R1–R3 and comparison criteria), all accepted by the owner. Reviewed by one Claude Sonnet 5.5 session (high): 2 blockers, 5 important, 5 nits, all fixed. WP2.8 gains the proposed `rg-scan` feature. |
+| 2026-12-12 | Owner decision after the WP2.1 fixtures (ADR 0003 R4, D-22, O-03, WP2.3 item 5, WP2.7, Appendix B): ReplayGain scan results are written into the file's metadata on every platform, Android included (1.0.1 kept them only in `library.json`); the owner then answered the three follow-ups (ADR 0003 R4): `library.json` keeps a gain cache for speed; write permission is requested where possible (Android SAF write grant, iOS security-scoped read-write access), with a per-file error and the cached value as the fallback; legacy Android `replayGain` data needs no migration. Reviewer rule unchanged: the owner picks the reviewer model for each review (D-18); the owner's local Claude routing file no longer forces a non-Claude cross-review. |
 
 ---
 
@@ -1825,7 +1831,7 @@ excluded until P10.
 | Audio | volume, mute, device select/refresh | ☐ | ☐ | ☐ | n/a |
 | Audio | Direct / bit-perfect mode with status (`DirectStatus`) | ☐ | ☐ (USB) | ☐ | n/a |
 | Audio | PEQ: enable, apply/save/delete profile, APO/AutoEQ import/export, response graph | ☐ | ☐ | ☐ | ☐ |
-| Audio | ReplayGain off/track/album; scanning (in-process `r128` everywhere; desktop drops the external `rsgain` runner, O-03, after the WP2 value comparison) | ☐ | ☐ | ☐ | ☐ |
+| Audio | ReplayGain off/track/album; scanning (in-process `r128` everywhere, result written into the file's tags on every platform; desktop drops the external `rsgain` runner, O-03, after the WP2 value comparison) | ☐ | ☐ | ☐ | ☐ |
 | Audio | PipeWire bridge (Linux), DSD (Android) | ☐ | ☐ | n/a | n/a |
 | Collections | like, playlists CRUD and rename, add/toggle/remove tracks, ordering, playlist cover | ☐ | ☐ | ☐ | ☐ |
 | Collections | smart playlists (rules editor) | ☐ | ☐ | ☐ | ☐ |
