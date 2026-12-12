@@ -9,6 +9,17 @@ use azurose_core::replaygain::ReplayGainTags;
 
 use crate::mpv_engine::{AudioPath, MpvEngine};
 
+/// No bridge exists off Linux; the worker still has one receiver slot to keep the select loop
+/// platform-independent.
+#[derive(Debug)]
+pub(super) enum BridgeEvent {
+    /// Only constructed when the worker's receiver closes; the empty stub ignores it.
+    #[allow(dead_code)]
+    Disconnected(String),
+}
+
+pub(super) type BridgeRx = tokio::sync::mpsc::UnboundedReceiver<BridgeEvent>;
+
 #[derive(Debug, Default)]
 pub(super) struct BridgeOutcome {
     pub(super) status_changed: bool,
@@ -41,18 +52,17 @@ impl DirectOutput {
         None
     }
 
+    pub(super) fn needs_tags(&self) -> bool {
+        false
+    }
+
     pub(super) fn set_item_gain(&mut self, _gain: Option<ReplayGainTags>) {}
 
-    pub(super) fn set_replay_gain(&mut self, _mode: ReplayGainMode, _engine: &MpvEngine) {}
+    pub(super) fn set_replay_gain(&mut self, _mode: ReplayGainMode) {}
 
-    pub(super) fn refresh_gain(&self, _engine: &MpvEngine) {}
+    pub(super) fn refresh_gain(&self) {}
 
-    pub(super) fn set_app_volume(
-        &mut self,
-        _app_volume: f64,
-        _muted: bool,
-        _engine: &MpvEngine,
-    ) -> VolumeApply {
+    pub(super) fn set_app_volume(&mut self, _app_volume: f64, _muted: bool) -> VolumeApply {
         VolumeApply::Applied
     }
 
@@ -65,7 +75,7 @@ impl DirectOutput {
         _request: &OutputRequest,
         _rg_mode: ReplayGainMode,
         _gain: Option<ReplayGainTags>,
-    ) -> Result<(), OutputError> {
+    ) -> Result<Option<BridgeRx>, OutputError> {
         Err(OutputError::Unsupported("Direct ALSA output is Linux-only"))
     }
 
@@ -86,7 +96,9 @@ impl DirectOutput {
 
     /// Only the Linux backend can have a bridge to restart.
     #[allow(dead_code)]
-    pub(super) async fn restart_bridge(&mut self, _enabled: bool) {}
+    pub(super) async fn restart_bridge(&mut self, _enabled: bool) -> Option<BridgeRx> {
+        None
+    }
 
     pub(super) async fn recover_pinned(&self) {}
 
@@ -114,7 +126,7 @@ impl DirectOutput {
         )
     }
 
-    pub(super) fn poll_bridge(&mut self) -> BridgeOutcome {
+    pub(super) fn on_bridge_event(&mut self, _evt: BridgeEvent) -> BridgeOutcome {
         BridgeOutcome::default()
     }
 
@@ -136,4 +148,12 @@ pub(super) async fn list_direct_devices() -> Vec<(String, String)> {
 
 pub(super) fn saved_device_replacement(_saved: &str) -> Option<String> {
     None
+}
+
+pub(super) fn pcm_holders(_device: &str) -> Vec<String> {
+    Vec::new()
+}
+
+pub(super) async fn wait_for_card_free(_device: &str) -> Result<(), Vec<String>> {
+    Ok(())
 }

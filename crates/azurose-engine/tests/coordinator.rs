@@ -16,7 +16,9 @@ use azurose_engine::protocol::command::settings;
 use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::PlaybackTickMode;
-use azurose_engine::testing::MockBackend;
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::{Engine, engine_start_in_dir};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());

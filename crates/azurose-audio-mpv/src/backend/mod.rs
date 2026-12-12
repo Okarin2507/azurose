@@ -2,17 +2,17 @@
 //!
 //! Everything hardware- and libmpv-specific that the engine used to drive directly lives here:
 //!
-//! * the main [`MpvEngine`] and its event stream (polled by [`MpvBackend::poll_events`], which the
-//!   engine's actor loop calls),
+//! * the main [`MpvEngine`] and its event stream,
 //! * the spare-instance crossfade manager ([`crossfade`]), moved out of
 //!   `azurose-engine/src/crossfade/manager.rs`,
 //! * Direct ALSA: card reservation, the hardware mixer, the PipeWire volume bridge and the
 //!   bit-perfect verdict ([`direct`]),
 //! * output enumeration, the PEQ/ReplayGain stages and volume/mute staging.
 //!
-//! The engine keeps the decisions: which item plays, when a crossfade starts, which duplicate
-//! samples are dropped from the menu. The backend executes them and reports back through the
-//! [`BackendEventSink`] it was started with.
+//! The backend owns a worker thread ([`worker`]): it awaits the mpv and bridge channels and
+//! **pushes** every event into the sink the engine installed at `start`. The engine never polls.
+//! It keeps the decisions: which item plays, when a crossfade starts, which duplicate samples are
+//! dropped from the menu. The backend executes them and reports back.
 
 mod crossfade;
 #[cfg(target_os = "linux")]
@@ -29,47 +29,29 @@ mod events;
 mod stage;
 #[cfg(test)]
 mod tests;
+mod worker;
 
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use crate::mpv_engine::{AudioPath, EngineEvent, MpvEngine, PeqFilterKind, PeqFilterSpec};
 use azurose_core::backend::{
-    BackendCaps, BackendEvent, BackendEventSink, BackendFuture, BitPerfect, CrossfadeMode,
-    CrossfadeSwap, DsdMode, DspChain, FadeStep, MediaItem, OutputChange, OutputError, OutputInfo,
-    OutputMode, OutputRequest, OutputStatus, PeqStage, PlaybackBackend, VideoSurface, VolumeApply,
+    BackendCaps, BackendEventSink, BackendFuture, BitPerfect, CrossfadeMode, CrossfadeSwap, DsdMode,
+    DspChain, FadeStep, MediaItem, OutputChange, OutputError, OutputInfo, OutputRequest,
+    OutputStatus, PeqStage, PlaybackBackend, VideoSurface, VolumeApply,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
-use crossfade::CrossfadeRuntime;
-use direct::DirectOutput;
+use worker::{BackendWorker, Command};
 
-/// mpv plays the next file itself (gapless) and reports the advance through `AdvancedToNext`.
-/// The backend still hands it the target through `set_next`.
+/// The mpv audio path: one worker thread, one event sink, no polling.
 pub struct MpvBackend {
-    engine: MpvEngine,
-    main_rx: Option<mpsc::UnboundedReceiver<EngineEvent>>,
-    events: Option<BackendEventSink>,
-    /// Effective output setting (`"auto"`, `"pipewire/…"`, `"alsa/hw:…"`).
-    device: String,
-    mode: OutputMode,
-    /// App volume (0..=1), the only volume the engine knows; Direct stages it on the DAC.
-    volume: f64,
-    muted: bool,
-    dsp: DspChain,
-    poll_interval: Duration,
-    /// The item loaded into the main stream, with its ReplayGain tags and bit depth.
-    current: Option<MediaItem>,
-    /// The item in the gapless slot.
-    next: Option<MediaItem>,
-    /// `Some` while a live `af-command` edit still needs a settled full reapply.
-    dsp_settle_at: Option<Instant>,
-    crossfade: Mutex<CrossfadeRuntime>,
-    direct: DirectOutput,
-    /// Last audio path reported by mpv (cached for the status when Direct is inactive).
-    audio_path: AudioPath,
-    /// A stale pinned default sink was recovered once at startup.
-    recovered_pinned: bool,
+    commands: mpsc::UnboundedSender<Command>,
+    running: Arc<AtomicBool>,
+    current_is_http: Arc<AtomicBool>,
+    video_supported: Arc<AtomicBool>,
+    /// Joined when the handle drops so the worker thread does not outlive the backend.
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Default for MpvBackend {
@@ -83,110 +65,53 @@ impl MpvBackend {
     /// [`PlaybackBackend::start`] and then [`PlaybackBackend::select_output`].
     pub fn new() -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let engine = MpvEngine::new(tx);
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let running = Arc::new(AtomicBool::new(false));
+        let current_is_http = Arc::new(AtomicBool::new(false));
+        let video_supported = Arc::new(AtomicBool::new(false));
+        let worker = BackendWorker::new(
+            crate::mpv_engine::MpvEngine::new(tx),
+            rx,
+            commands.clone(),
+            command_rx,
+            Arc::clone(&running),
+            Arc::clone(&current_is_http),
+            Arc::clone(&video_supported),
+        );
+        let thread = std::thread::Builder::new()
+            .name("azurose-backend".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("create the backend runtime");
+                runtime.block_on(worker.run());
+            })
+            .expect("spawn the backend thread");
         Self {
-            engine,
-            main_rx: Some(rx),
-            events: None,
-            device: "auto".to_owned(),
-            mode: OutputMode::Shared,
-            volume: 1.0,
-            muted: false,
-            dsp: DspChain::flat(),
-            poll_interval: Duration::from_millis(500),
-            current: None,
-            next: None,
-            dsp_settle_at: None,
-            crossfade: Mutex::new(CrossfadeRuntime::new()),
-            direct: DirectOutput::new(),
-            audio_path: AudioPath::default(),
-            recovered_pinned: false,
+            commands,
+            running,
+            current_is_http,
+            video_supported,
+            thread: Some(thread),
         }
     }
+}
 
-    fn emit(&self, event: BackendEvent) {
-        if let Some(sink) = &self.events {
-            sink(event);
+impl Drop for MpvBackend {
+    fn drop(&mut self) {
+        // The worker may still be in `shutdown`; joining keeps a test/host from leaking it.
+        if let Some(thread) = self.thread.take() {
+            let _ = self.commands.send(Command::Shutdown(oneshot_sender()));
+            let _ = thread.join();
         }
     }
+}
 
-    async fn select_output_impl(
-        &mut self,
-        request: OutputRequest,
-    ) -> Result<OutputChange, OutputError> {
-        if !self.recovered_pinned {
-            self.recovered_pinned = true;
-            self.direct.recover_pinned().await;
-        }
-        // Stage the requested app volume before the engine starts, so the first hardware write
-        // and mpv's first volume both use it.
-        self.volume = request.volume.clamp(0.0, 1.0);
-        self.muted = request.muted;
-        let mut new_volume = None;
-        let mut new_muted = None;
-        match &request.id {
-            azurose_core::backend::OutputId::DirectAlsa(device) => {
-                self.cancel_crossfade(self.volume, self.muted);
-                self.shutdown_crossfade().await;
-                self.direct
-                    .enter(
-                        &mut self.engine,
-                        device,
-                        &request,
-                        self.dsp.replay_gain,
-                        self.current.as_ref().and_then(|i| i.gain),
-                    )
-                    .await?;
-                self.device = device.clone();
-                self.mode = OutputMode::Direct;
-                if !self.engine.is_running() && !self.start_engine() {
-                    return Err(OutputError::Backend(
-                        "the audio engine could not be started".to_owned(),
-                    ));
-                }
-            }
-            azurose_core::backend::OutputId::SystemDefault
-            | azurose_core::backend::OutputId::Named(_) => {
-                let device = request.id.as_setting().to_owned();
-                if self.direct.is_active() || self.mode == OutputMode::Direct {
-                    let restored = self
-                        .direct
-                        .leave(&mut self.engine, &device, request.live, request.playing)
-                        .await;
-                    if let Some(volume) = restored.volume
-                        && (volume - self.volume).abs() > f64::EPSILON
-                    {
-                        self.volume = volume;
-                        new_volume = Some(volume);
-                    }
-                    if let Some(muted) = restored.muted
-                        && muted != self.muted
-                    {
-                        self.muted = muted;
-                        new_muted = Some(muted);
-                    }
-                }
-                self.device = device;
-                self.mode = OutputMode::Shared;
-                if !self.engine.is_running() {
-                    if !self.start_engine() {
-                        return Err(OutputError::Backend(
-                            "the audio engine could not be started".to_owned(),
-                        ));
-                    }
-                } else {
-                    self.engine.set_audio_device(&self.device);
-                    self.apply_dsp_now();
-                    self.apply_volume_now();
-                }
-            }
-        }
-        Ok(OutputChange {
-            status: self.status_sync(),
-            volume: new_volume,
-            muted: new_muted,
-        })
-    }
+/// A reply nobody waits for (drop at shutdown).
+fn oneshot_sender() -> oneshot::Sender<()> {
+    let (tx, _rx) = oneshot::channel();
+    tx
 }
 
 impl PlaybackBackend for MpvBackend {
@@ -195,156 +120,114 @@ impl PlaybackBackend for MpvBackend {
             bit_perfect: if cfg!(target_os = "linux") {
                 BitPerfect::Verified
             } else {
-                BitPerfect::Unverified
+                BitPerfect::Unsupported
             },
             gapless: true,
             crossfade: CrossfadeMode::EngineSpare,
             peq_stage: PeqStage::Backend,
             dsd: DsdMode::None,
             hw_volume: cfg!(target_os = "linux"),
-            video: false,
+            video: true,
         }
     }
 
     fn start(&mut self, events: BackendEventSink) {
-        self.events = Some(events);
+        let _ = self.commands.send(Command::Start(events));
     }
 
     fn is_running(&self) -> bool {
-        self.engine.is_running()
+        self.running.load(Ordering::Acquire)
     }
 
     fn ensure_running(&mut self) -> bool {
-        if self.engine.is_running() {
-            return true;
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        if self.commands.send(Command::EnsureRunning(tx)).is_err() {
+            return false;
         }
-        let ok = self.start_engine();
-        if ok {
-            self.restore_next_slot();
-        }
-        ok
+        rx.recv().unwrap_or(false)
     }
 
     fn select_output(
         &mut self,
         request: OutputRequest,
     ) -> BackendFuture<'_, Result<OutputChange, OutputError>> {
-        Box::pin(async move { self.select_output_impl(request).await })
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::SelectOutput(request, tx));
+        Box::pin(async move {
+            rx.await.unwrap_or(Err(OutputError::Backend(
+                "the audio backend is not running".to_owned(),
+            )))
+        })
     }
 
     fn outputs(&mut self) -> BackendFuture<'_, Vec<OutputInfo>> {
-        Box::pin(async move {
-            if !self.engine.is_running() {
-                return Vec::new();
-            }
-            let mpv_devices = self.engine.get_audio_devices().await;
-            let direct_devices = direct::list_direct_devices().await;
-            devices::build_output_infos(&mpv_devices, &direct_devices, &self.device)
-        })
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::Outputs(tx));
+        Box::pin(async move { rx.await.unwrap_or_default() })
     }
 
     fn status(&mut self) -> BackendFuture<'_, OutputStatus> {
-        Box::pin(async move {
-            if self.direct.is_active() {
-                self.direct.refresh(&self.engine).await;
-            }
-            self.status_sync()
-        })
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::Status(tx));
+        Box::pin(async move { rx.await.unwrap_or_default() })
     }
 
     fn saved_output_replacement(&self, saved: &str) -> Option<String> {
         direct::saved_device_replacement(saved)
     }
 
+    fn wait_for_card_free(&mut self) -> BackendFuture<'_, Result<(), Vec<String>>> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::WaitForCardFree(tx));
+        Box::pin(async move { rx.await.unwrap_or(Ok(())) })
+    }
+
     fn load(&mut self, item: MediaItem, start: Duration, autoplay: bool) {
-        let target = Self::target(&item);
-        self.current = Some(item.clone());
-        self.next = None;
-        self.direct.set_item_gain(item.gain);
-        self.engine
-            .play_target_with_pause(&item.key, &target, start.as_secs_f64(), !autoplay);
-        if self.direct.is_active() {
-            self.direct.refresh_gain(&self.engine);
-        }
+        let _ = self.commands.send(Command::Load(item, start, autoplay));
     }
 
     fn set_next(&mut self, item: Option<MediaItem>) {
-        match &item {
-            Some(item) => {
-                let target = Self::target(item);
-                self.engine.set_next_target(Some((&item.key, &target)));
-            }
-            None => self.engine.set_next_target(None),
-        }
-        self.next = item;
+        let _ = self.commands.send(Command::SetNext(item));
     }
 
     fn is_stream(&self) -> bool {
-        self.engine.current_is_http()
+        self.current_is_http.load(Ordering::Acquire)
     }
 
     fn set_paused(&mut self, paused: bool) {
-        self.engine.set_paused(paused);
+        let _ = self.commands.send(Command::SetPaused(paused));
     }
 
     fn toggle_pause(&mut self) {
-        self.engine.toggle_pause();
+        let _ = self.commands.send(Command::TogglePause);
     }
 
     fn seek(&mut self, pos: Duration) {
-        self.engine.seek(pos.as_secs_f64());
+        let _ = self.commands.send(Command::Seek(pos));
     }
 
     fn stop(&mut self) {
-        self.engine.stop_playback();
-        self.current = None;
-        self.next = None;
-        self.direct.set_item_gain(None);
+        let _ = self.commands.send(Command::Stop);
     }
 
     fn set_volume(&mut self, linear: f64) -> VolumeApply {
-        let v = linear.clamp(0.0, 1.0);
-        if self.direct.is_active() {
-            let apply = self.direct.set_app_volume(v, self.muted, &self.engine);
-            if apply == VolumeApply::Applied {
-                self.volume = v;
-            }
-            return apply;
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        if self.commands.send(Command::SetVolume(linear, tx)).is_err() {
+            return VolumeApply::Applied;
         }
-        self.volume = v;
-        if !self.crossfade_active() {
-            self.engine.set_volume(v);
-        }
-        VolumeApply::Applied
+        rx.recv().unwrap_or(VolumeApply::Applied)
     }
 
     fn set_mute(&mut self, muted: bool) {
-        self.muted = muted;
-        if self.direct.is_active() {
-            self.direct.set_app_mute(muted, &self.engine);
-        } else {
-            self.engine.set_mute(muted);
-            if let Ok(rt) = self.crossfade.lock()
-                && let Some(spare) = &rt.spare
-            {
-                spare.set_mute(muted);
-            }
-        }
+        let _ = self.commands.send(Command::SetMute(muted));
     }
 
     fn set_dsp(&mut self, chain: DspChain) {
-        self.dsp = chain;
-        self.apply_dsp_now();
+        let _ = self.commands.send(Command::SetDsp(chain));
     }
 
     fn set_poll_interval(&mut self, interval: Duration) {
-        self.poll_interval = interval.max(Duration::from_millis(100));
-        self.engine.set_poll_interval(self.poll_interval);
-        if let Ok(mut rt) = self.crossfade.lock()
-            && let Some(spare) = &mut rt.spare
-        {
-            spare.set_poll_interval(self.poll_interval);
-        }
+        let _ = self.commands.send(Command::SetPollInterval(interval));
     }
 
     fn begin_crossfade(
@@ -352,114 +235,97 @@ impl PlaybackBackend for MpvBackend {
         next: MediaItem,
         dur: Duration,
     ) -> BackendFuture<'_, Result<(), String>> {
-        Box::pin(async move { self.begin_crossfade_impl(next, dur).await })
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::BeginCrossfade(next, dur, tx));
+        Box::pin(async move {
+            rx.await
+                .unwrap_or_else(|_| Err("the audio backend is not running".to_owned()))
+        })
     }
 
     fn step_crossfade(&mut self, base_vol: f64) -> FadeStep {
-        let Ok(rt) = self.crossfade.lock() else {
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        if self
+            .commands
+            .send(Command::StepCrossfade(base_vol, tx))
+            .is_err()
+        {
             return FadeStep::Inactive;
-        };
-        rt.step(&self.engine, base_vol)
+        }
+        rx.recv().unwrap_or(FadeStep::Inactive)
     }
 
     fn complete_crossfade(&mut self, base_vol: f64, muted: bool) -> Option<CrossfadeSwap> {
-        self.complete_crossfade_impl(base_vol, muted)
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        if self
+            .commands
+            .send(Command::CompleteCrossfade(base_vol, muted, tx))
+            .is_err()
+        {
+            return None;
+        }
+        rx.recv().unwrap_or(None)
     }
 
-    fn cancel_crossfade(&self, restore_vol: f64, muted: bool) {
-        let Ok(mut rt) = self.crossfade.lock() else {
-            return;
-        };
-        rt.cancel(&self.engine, restore_vol, muted);
-    }
-
-    fn poll_events(&mut self) {
-        self.drain_events();
-        let outcome = self.direct.poll_bridge();
-        if outcome.status_changed {
-            self.emit(BackendEvent::Status(self.status_sync()));
-        }
-        if let Some(volume) = outcome.app_volume {
-            self.volume = volume;
-            self.emit(BackendEvent::VolumeChanged {
-                volume,
-                muted: self.muted,
-            });
-        }
-        if let Some(muted) = outcome.app_muted {
-            self.muted = muted;
-            self.emit(BackendEvent::VolumeChanged {
-                volume: self.volume,
-                muted,
-            });
-        }
+    fn cancel_crossfade(&mut self, restore_vol: f64, muted: bool) {
+        let _ = self
+            .commands
+            .send(Command::CancelCrossfade(restore_vol, muted));
     }
 
     fn tick(&mut self) -> BackendFuture<'_, ()> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.commands.send(Command::Tick(tx));
         Box::pin(async move {
-            if let Some(since) = self.dsp_settle_at
-                && since.elapsed() >= Duration::from_millis(600)
-            {
-                self.dsp_settle_at = None;
-                self.apply_dsp_force();
-            }
-            if self.direct.is_active() {
-                let (changed, volume, muted) = self
-                    .direct
-                    .tick(&self.engine, self.volume, self.muted)
-                    .await;
-                if let Some(volume) = volume {
-                    self.volume = volume;
-                }
-                if let Some(muted) = muted {
-                    self.muted = muted;
-                }
-                if changed || volume.is_some() || muted.is_some() {
-                    self.emit(BackendEvent::Status(self.status_sync()));
-                }
-            }
+            let _ = rx.await;
         })
     }
 
     fn shutdown(&mut self) -> BackendFuture<'_, ()> {
+        let running = Arc::clone(&self.running);
+        let commands = self.commands.clone();
         Box::pin(async move {
-            self.engine.shutdown_async().await;
-            self.shutdown_crossfade().await;
-            self.direct.teardown(&mut self.engine).await;
+            if !running.load(Ordering::Acquire) {
+                return;
+            }
+            let (tx, rx) = oneshot::channel();
+            if commands.send(Command::Shutdown(tx)).is_ok() {
+                let _ = rx.await;
+            }
         })
     }
 
     fn supports_video(&self) -> bool {
-        self.engine.supports_video()
+        self.video_supported.load(Ordering::Acquire)
     }
 
     fn enable_video(&mut self, max_height: u32) -> Result<Arc<dyn VideoSurface>, String> {
-        self.engine
-            .enable_video(max_height)
-            .map(|slot| slot as Arc<dyn VideoSurface>)
-            .map_err(|e| e.to_string())
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        let _ = self.commands.send(Command::EnableVideo(max_height, tx));
+        rx.recv()
+            .unwrap_or_else(|_| Err("the audio backend is not running".to_owned()))
     }
 
     fn disable_video(&mut self) {
-        self.engine.disable_video();
+        let _ = self.commands.send(Command::DisableVideo);
     }
 
     fn set_video_max_height(&mut self, max_height: u32) {
-        self.engine.set_video_max_height(max_height);
+        let _ = self.commands.send(Command::SetVideoMaxHeight(max_height));
     }
 }
 
-fn peq_specs(bands: &[azurose_core::backend::PeqBandSpec]) -> Vec<PeqFilterSpec> {
+fn peq_specs(bands: &[azurose_core::backend::PeqBandSpec]) -> Vec<crate::mpv_engine::PeqFilterSpec> {
     bands
         .iter()
-        .map(|b| PeqFilterSpec {
+        .map(|b| crate::mpv_engine::PeqFilterSpec {
             enabled: b.enabled,
             kind: match b.filter_type {
-                azurose_core::PeqFilterType::Pk => PeqFilterKind::Pk,
-                azurose_core::PeqFilterType::Lsq => PeqFilterKind::Lsq,
-                azurose_core::PeqFilterType::Hsq => PeqFilterKind::Hsq,
-                azurose_core::PeqFilterType::Lp => PeqFilterKind::Lp,
-                azurose_core::PeqFilterType::Hp => PeqFilterKind::Hp,
+                azurose_core::PeqFilterType::Pk => crate::mpv_engine::PeqFilterKind::Pk,
+                azurose_core::PeqFilterType::Lsq => crate::mpv_engine::PeqFilterKind::Lsq,
+                azurose_core::PeqFilterType::Hsq => crate::mpv_engine::PeqFilterKind::Hsq,
+                azurose_core::PeqFilterType::Lp => crate::mpv_engine::PeqFilterKind::Lp,
+                azurose_core::PeqFilterType::Hp => crate::mpv_engine::PeqFilterKind::Hp,
             },
             freq: b.freq,
             gain: b.gain,

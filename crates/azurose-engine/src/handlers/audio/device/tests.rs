@@ -80,7 +80,7 @@ fn output_request_maps_direct_ids_and_the_bridge_setting() {
         false,
     );
     assert_eq!(direct.mode, OutputMode::Direct);
-    assert!(direct.volume_bridge);
+    assert!(direct.follow_system_volume);
     assert!(direct.live && direct.playing);
     assert_eq!(direct.volume, 0.7);
 
@@ -94,7 +94,7 @@ fn output_request_maps_direct_ids_and_the_bridge_setting() {
         true,
     );
     assert_eq!(shared.mode, OutputMode::Shared);
-    assert!(!shared.volume_bridge);
+    assert!(!shared.follow_system_volume);
     assert!(shared.muted);
 }
 
@@ -147,4 +147,33 @@ fn direct_failure_messages_name_the_holders() {
     assert!(direct_failure_message(&[]).contains("could not be opened"));
     let busy = direct_failure_message(&["Rhythmbox".to_owned()]);
     assert!(busy.contains("in use by Rhythmbox"));
+}
+
+/// Finding 11: a saved Direct device that is not held reports "Not active. Playing through
+/// PipeWire." instead of an empty Unknown status after the startup fallback.
+#[test]
+fn an_unavailable_saved_direct_device_reports_the_pipewire_fallback() {
+    let settings = azurose_core::AppSettings {
+        audio_device: "alsa/hw:CARD=Pro,DEV=0".to_owned(),
+        ..azurose_core::AppSettings::default()
+    };
+    let status = direct_status(&settings, &OutputStatus::default());
+    assert!(!status.direct_active);
+    assert_eq!(
+        status.bit_perfect_kind,
+        crate::protocol::types::BitPerfectKind::Inactive
+    );
+    assert_eq!(status.bit_perfect_status, "Not active. Playing through PipeWire.");
+
+    // A shared output keeps the backend's own (empty) verdict.
+    let settings = azurose_core::AppSettings {
+        audio_device: "auto".to_owned(),
+        ..azurose_core::AppSettings::default()
+    };
+    let status = direct_status(&settings, &OutputStatus::default());
+    assert_eq!(
+        status.bit_perfect_kind,
+        crate::protocol::types::BitPerfectKind::Unknown
+    );
+    assert!(status.bit_perfect_status.is_empty());
 }

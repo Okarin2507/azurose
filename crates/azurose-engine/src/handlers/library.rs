@@ -288,7 +288,7 @@ impl Coordinator {
                 reconcile_queue_with_library(&mut self.queue, &track_map);
             if cur_removed {
                 self.crossfade
-                    .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+                    .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 self.emit_queue();
                 self.save_queue_async();
                 self.stop_to_idle().await;

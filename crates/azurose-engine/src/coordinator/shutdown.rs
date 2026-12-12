@@ -2,7 +2,6 @@
 //! `Engine::ShutdownComplete`. Port of `legacy/desktop-iced/src/controller/mod.rs:881-1003`.
 
 use std::time::Duration;
-use crate::backend::PlaybackBackend as _;
 
 use azurose_core::platform::NullPlatform;
 use tokio::sync::mpsc;
@@ -43,9 +42,11 @@ impl Coordinator {
         // stream and the Direct card/bridge through the backend.
         self.finalize_listen();
         let session = self.queue.to_session(self.position_s);
-        self.mpv.stop();
+        self.backend.stop();
         self.crossfade.clear();
-        let _ = tokio::time::timeout(Duration::from_millis(1500), self.mpv.shutdown()).await;
+        // The backend bounds its own stages (mpv + spare 1.5 s, then Direct release and the
+        // bridge with their own limits); this is only a backstop against a wedged backend.
+        let _ = tokio::time::timeout(Duration::from_secs(8), self.backend.shutdown()).await;
 
         // Briefly drain in-flight tag writes, imports, or an active ReplayGain batch before
         // flushing state. Each drain loops until the worker's terminal message: a progress message

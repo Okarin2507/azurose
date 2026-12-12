@@ -32,6 +32,11 @@ pub trait VideoSurface: Send + Sync {
 ///
 /// `Sync` is required because a host may hold `&Coordinator` across an `await` (the frozen
 /// `handlers/integrations.rs` does); the backend itself is still used by one actor task only.
+///
+/// Events are **pushed**: after [`start`](PlaybackBackend::start) the backend forwards everything
+/// it observes (main and spare streams, the PipeWire bridge, output status) through its
+/// [`BackendEventSink`] as it happens. The engine never polls the backend for events; it only
+/// calls [`tick`](PlaybackBackend::tick) for genuinely periodic work.
 pub trait PlaybackBackend: Send + Sync {
     /// Static capabilities of this backend.
     fn caps(&self) -> BackendCaps;
@@ -60,6 +65,14 @@ pub trait PlaybackBackend: Send + Sync {
     /// A saved device string that is no longer offered, and what to use instead.
     fn saved_output_replacement(&self, saved: &str) -> Option<String>;
 
+    /// Waits (bounded) until the Direct card is free, as a playback retry needs it open.
+    ///
+    /// `Err` carries the programs still holding the card, for the "card busy" notice. Backends
+    /// without an exclusive output return `Ok`.
+    fn wait_for_card_free(&mut self) -> BackendFuture<'_, Result<(), Vec<String>>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Starts (or replaces) the current item.
     fn load(&mut self, item: MediaItem, start: Duration, autoplay: bool);
 
@@ -73,9 +86,8 @@ pub trait PlaybackBackend: Send + Sync {
 
     fn set_paused(&mut self, paused: bool);
 
-    fn toggle_pause(&mut self) {
-        // Backends report the resulting pause state through `BackendEvent::Pause`.
-    }
+    /// Toggles pause; the resulting state is reported through [`BackendEvent::Pause`].
+    fn toggle_pause(&mut self);
 
     fn seek(&mut self, pos: Duration);
 
@@ -108,21 +120,18 @@ pub trait PlaybackBackend: Send + Sync {
         dur: Duration,
     ) -> BackendFuture<'_, Result<(), String>>;
 
-    /// Moves the equal-power curve one 40 ms step forward and returns its progress.
+    /// Moves the equal-power curve one step forward and returns its progress.
+    ///
+    /// Only called for [`CrossfadeMode::EngineSpare`](super::CrossfadeMode::EngineSpare); a
+    /// [`CrossfadeMode::BackendDriven`](super::CrossfadeMode::BackendDriven) backend reports the
+    /// end of its own fade with [`BackendEvent::CrossfadeCompleted`].
     fn step_crossfade(&mut self, base_vol: f64) -> FadeStep;
 
     /// Promotes the spare stream once the fade completed.
     fn complete_crossfade(&mut self, base_vol: f64, muted: bool) -> Option<CrossfadeSwap>;
 
-    /// Cancels an active fade and restores the main stream's volume. `&self`: the frozen
-    /// `handlers/integrations.rs` call sites (WP3.4) pass an immutable backend.
-    fn cancel_crossfade(&self, restore_vol: f64, muted: bool);
-
-    /// Drains pending backend events that are not driven by its own polling (bridge, mixer).
-    ///
-    /// Called by the engine's actor loop; the default is a no-op for backends without extra
-    /// channels. Event delivery still goes through the [`BackendEventSink`].
-    fn poll_events(&mut self) {}
+    /// Cancels an active fade and restores the main stream's volume.
+    fn cancel_crossfade(&mut self, restore_vol: f64, muted: bool);
 
     /// Periodic housekeeping (external mixer changes, settled live-filter edits). Called from the
     /// engine's one-second tick.

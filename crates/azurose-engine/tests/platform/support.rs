@@ -16,9 +16,9 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::transport as transport_command;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::{SourceDescriptor, SourceKind};
-use azurose_engine::backend::silent::SilentBackend;
+use azurose_engine::backend::SilentBackend;
 use azurose_engine::backend::PlaybackBackend;
-use azurose_engine::testing::{MockBackend, MockHandle};
+use crate::mock::{MockBackend, MockHandle};
 use azurose_engine::{Engine, EngineOptions, engine_start_in_dir_with};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());

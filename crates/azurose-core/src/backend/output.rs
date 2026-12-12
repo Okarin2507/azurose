@@ -59,8 +59,10 @@ pub struct OutputRequest {
     /// The app volume (0..=1) to stage on the new output.
     pub volume: f64,
     pub muted: bool,
-    /// Run the PipeWire volume bridge while Direct (see `DirectVolumeBridge`).
-    pub volume_bridge: bool,
+    /// Keep the system volume/media keys following the app volume while Direct: the backend
+    /// exposes the PipeWire bridge sink (desktop mpv). Backend-specific; a backend without a
+    /// system volume stage ignores it.
+    pub follow_system_volume: bool,
 }
 
 /// One entry of the output menu.

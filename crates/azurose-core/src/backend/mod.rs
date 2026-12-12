@@ -20,13 +20,14 @@
 //!   when the backend can draw decoded frames.
 //!
 //! Modules: [`caps`] capabilities, [`media`] items and DSP, [`output`] ids/status, [`event`] the
-//! event stream, [`player`] the trait.
+//! event stream, [`player`] the trait, [`silent`] the no-audio backend.
 
 mod caps;
 mod event;
 mod media;
 mod output;
 mod player;
+mod silent;
 
 /// Prefix of a Direct ALSA output id (`alsa/hw:CARD=…,DEV=…`). Shared with `azurose-audio-linux`.
 pub const DIRECT_OUTPUT_PREFIX: &str = "alsa/hw:";
@@ -36,6 +37,7 @@ pub use event::*;
 pub use media::*;
 pub use output::*;
 pub use player::*;
+pub use silent::SilentBackend;
 
 #[cfg(test)]
 mod tests;

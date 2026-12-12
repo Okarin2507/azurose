@@ -16,19 +16,24 @@ use azurose_core::replaygain::ReplayGainTags;
 const HW_WRITE_WINDOW: Duration = Duration::from_millis(500);
 
 impl super::DirectOutput {
+    /// Whether a hardware ReplayGain write needs the item's tags (mixer with a dB scale).
+    pub(crate) fn needs_tags(&self) -> bool {
+        self.is_active() && self.control.is_some() && self.control_has_db
+    }
+
     pub(crate) fn set_item_gain(&mut self, gain: Option<ReplayGainTags>) {
         self.current_gain = gain;
         self.rg_db = self.rg_mode.gain_db(gain);
     }
 
-    pub(crate) fn set_replay_gain(&mut self, mode: ReplayGainMode, engine: &MpvEngine) {
+    pub(crate) fn set_replay_gain(&mut self, mode: ReplayGainMode) {
         self.rg_mode = mode;
         self.rg_db = mode.gain_db(self.current_gain);
-        self.refresh_gain(engine);
+        self.refresh_gain();
     }
 
     /// Re-writes the hardware gain after a track change or a ReplayGain mode change.
-    pub(crate) fn refresh_gain(&self, _engine: &MpvEngine) {
+    pub(crate) fn refresh_gain(&self) {
         if let (Some(card), Some(control)) = (self.card, self.control.as_deref())
             && !self.muted()
         {
@@ -45,16 +50,11 @@ impl super::DirectOutput {
     }
 
     /// Applies the app volume; mixerless cards cannot take one (the samples stay at 100%).
-    pub(crate) fn set_app_volume(
-        &mut self,
-        app_volume: f64,
-        muted: bool,
-        engine: &MpvEngine,
-    ) -> VolumeApply {
+    pub(crate) fn set_app_volume(&mut self, app_volume: f64, muted: bool) -> VolumeApply {
         self.app_volume = app_volume.clamp(0.0, 1.0);
         self.app_muted = muted;
         if self.control.is_some() {
-            self.refresh_gain(engine);
+            self.refresh_gain();
             VolumeApply::Applied
         } else {
             VolumeApply::Locked

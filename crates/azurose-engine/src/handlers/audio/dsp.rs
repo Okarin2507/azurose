@@ -3,56 +3,29 @@
 //! PEQ commands keep their behaviour from `legacy/desktop-iced/src/controller/audio.rs:918-1211`;
 //! the actual `af` chain and the Direct-DAC gain are applied by the backend.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
-use azurose_core::{
-    PeqProfile, PlayableTrack, ReplayGainTags, Track, read_replaygain_tags,
-};
+use azurose_core::PeqProfile;
 
 use crate::backend::{MediaItem, MediaSource, ReplayGainMode};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
 
-/// Cache cap for ReplayGain tags read for the Direct DAC's hardware control.
-const RG_TAG_CACHE_CAP: usize = 64;
-
 impl Coordinator {
-    /// The backend item for a queue track, including the ReplayGain tags the Direct path needs.
-    pub(crate) fn media_item(&mut self, track: &PlayableTrack) -> Option<MediaItem> {
+    /// The backend item for a queue track.
+    ///
+    /// ReplayGain tags are not read here: a Direct DAC's hardware gain needs them, but reading
+    /// them is file I/O. The backend reads them on its own worker when it needs them.
+    pub(crate) fn media_item(&mut self, track: &azurose_core::PlayableTrack) -> Option<MediaItem> {
         let local = track.local_track()?;
-        Some(
-            MediaItem {
-                key: track.runtime_key().to_owned(),
-                source: MediaSource::LocalFile(PathBuf::from(&local.file_path)),
-                gain: self.track_gain(local),
-                bits_per_sample: local.bits_per_sample,
-            },
-        )
-    }
-
-    /// ReplayGain tags for a local file, read only on a Direct output (mpv applies them itself
-    /// everywhere else). Cached per path; the ReplayGain handler drops entries it rewrites.
-    fn track_gain(&mut self, track: &Track) -> Option<ReplayGainTags> {
-        if !self.is_direct_output() {
-            return None;
-        }
-        let path = track.file_path.clone();
-        if let Some(tags) = self.rg_tag_cache.get(&path) {
-            return Some(*tags);
-        }
-        let tags = read_replaygain_tags(Path::new(&path));
-        if self.rg_tag_cache.len() + 1 > RG_TAG_CACHE_CAP {
-            self.rg_tag_cache.clear();
-        }
-        self.rg_tag_cache.insert(path, tags);
-        Some(tags)
-    }
-
-    /// Drops a cached tag read after a ReplayGain scan rewrote the file.
-    pub(crate) fn forget_track_gain(&mut self, path: &Path) {
-        self.rg_tag_cache.remove(&path.to_string_lossy().into_owned());
+        Some(MediaItem {
+            key: track.runtime_key().to_owned(),
+            source: MediaSource::LocalFile(PathBuf::from(&local.file_path)),
+            gain: None,
+            bits_per_sample: local.bits_per_sample,
+        })
     }
 
     pub(crate) async fn set_eq_enabled(&mut self, enabled: bool) {

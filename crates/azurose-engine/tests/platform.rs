@@ -1,6 +1,8 @@
 //! PlatformServices integration: a `MockPlatform` records what the engine publishes and injects
 //! the inbound events a Linux (or Windows/iOS) platform would send.
 
+#[path = "support/mock.rs"]
+mod mock;
 #[path = "platform/support.rs"]
 mod support;
 

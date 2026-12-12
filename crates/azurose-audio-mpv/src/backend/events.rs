@@ -1,14 +1,16 @@
 //! Backend event reconciliation: main stream, spare crossfade stream and their failures.
+//!
+//! The worker awaits both mpv event channels and pushes the translated events to the engine; it
+//! never waits for the engine to poll.
 
 use azurose_core::backend::{BackendErrorKind, BackendEvent, StreamInfo};
 use tracing::warn;
 
-use azurose_core::backend::PlaybackBackend as _;
-
-use super::MpvBackend;
+use super::direct;
+use super::worker::BackendWorker;
 use crate::mpv_engine::{AO_INIT_FAILED, EngineEvent};
 
-impl MpvBackend {
+impl BackendWorker {
     pub(super) fn handle_main_event(&mut self, event: EngineEvent) {
         match event {
             EngineEvent::TimePos(position) => self.emit(BackendEvent::Position(position)),
@@ -18,12 +20,19 @@ impl MpvBackend {
             EngineEvent::Buffering(buffering) => self.emit(BackendEvent::Buffering(buffering)),
             EngineEvent::EndOfFile => self.emit(BackendEvent::Ended),
             EngineEvent::AdvancedToNext(key) => {
+                let mut promoted = None;
                 if let Some(item) = self.next.take() {
                     self.direct.set_item_gain(item.gain);
+                    promoted = Some(item.clone());
                     self.current = Some(item);
                 }
                 if self.direct.is_active() {
-                    self.direct.refresh_gain(&self.engine);
+                    self.direct.refresh_gain();
+                }
+                if let Some(item) = promoted {
+                    // The Direct DAC's ReplayGain follows the gapless advance; a missing tag
+                    // read is started now and applied through `Command::ItemGain`.
+                    self.spawn_gain_read_if_needed(&item);
                 }
                 self.emit(BackendEvent::Advanced { key });
             }
@@ -33,13 +42,30 @@ impl MpvBackend {
                 } else {
                     BackendErrorKind::Playback
                 };
+                let holders = if kind == BackendErrorKind::Output {
+                    self.direct
+                        .device()
+                        .map(direct::pcm_holders)
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 self.emit(BackendEvent::Error {
                     key: path,
                     reason,
                     kind,
+                    holders,
                 });
             }
-            EngineEvent::Exited => self.emit(BackendEvent::Exited),
+            EngineEvent::Exited => {
+                // The main engine owns the fade's volume; cancel before the coordinator hears
+                // about the exit so the spare stops and the UI never sees a half-faded track.
+                self.crossfade.cancel(&self.engine, self.volume, self.muted);
+                self.emit(BackendEvent::Exited);
+                self.running.store(false, std::sync::atomic::Ordering::Release);
+                self.video_supported
+                    .store(false, std::sync::atomic::Ordering::Release);
+            }
             EngineEvent::AudioPathChanged(path) => {
                 self.audio_path = path.clone();
                 self.emit(BackendEvent::StreamInfo(StreamInfo {
@@ -53,34 +79,31 @@ impl MpvBackend {
     pub(super) fn handle_spare_event(&mut self, event: EngineEvent) {
         match event {
             EngineEvent::AudioPathChanged(path) => {
-                if let Ok(mut rt) = self.crossfade.lock() {
-                    rt.spare_audio_path = Some(path);
+                if self.crossfade.is_active() {
+                    self.crossfade.spare_audio_path = Some(path);
                 }
             }
             EngineEvent::TimePos(position) => {
-                if let Ok(mut rt) = self.crossfade.lock()
-                    && rt.is_active()
-                {
-                    rt.spare_position_s = Some(position.max(0.0));
+                if self.crossfade.is_active() {
+                    self.crossfade.spare_position_s = Some(position.max(0.0));
                 }
             }
             EngineEvent::Duration(duration) => {
-                if let Ok(mut rt) = self.crossfade.lock()
-                    && rt.is_active()
-                {
-                    rt.spare_duration_s =
+                if self.crossfade.is_active() {
+                    self.crossfade.spare_duration_s =
                         (duration.is_finite() && duration > 0.0).then_some(duration);
                 }
             }
             EngineEvent::PlaybackFailed { path, reason } => {
                 warn!(path, reason, "Spare crossfade mpv playback failed");
+                // The old controller logged a spare failure and fell back silently; the engine
+                // clears its fade state on `CrossfadeFailed` without raising a notice.
                 self.fail_crossfade(&reason);
             }
             EngineEvent::Exited => {
                 warn!("Spare crossfade mpv exited unexpectedly");
                 self.fail_crossfade("spare stream exited");
-                let mut rt = self.crossfade.lock().unwrap_or_else(|p| p.into_inner());
-                rt.drop_dead_spare();
+                self.crossfade.drop_dead_spare();
             }
             EngineEvent::FileLoaded
             | EngineEvent::Buffering(_)
@@ -90,38 +113,31 @@ impl MpvBackend {
         }
     }
 
-    pub(super) fn fail_crossfade(&mut self, reason: &str) {
-        let was_active = self
-            .crossfade
-            .lock()
-            .map(|rt| rt.is_active())
-            .unwrap_or(false);
-        if was_active {
-            self.cancel_crossfade(self.volume, self.muted);
-            self.emit(BackendEvent::CrossfadeFailed(reason.to_owned()));
+    pub(super) fn handle_bridge_event(&mut self, event: direct::BridgeEvent) {
+        let outcome = self.direct.on_bridge_event(event);
+        if let Some(volume) = outcome.app_volume {
+            self.volume = volume;
+            self.emit(BackendEvent::VolumeChanged {
+                volume,
+                muted: self.muted,
+            });
+        }
+        if let Some(muted) = outcome.app_muted {
+            self.muted = muted;
+            self.emit(BackendEvent::VolumeChanged {
+                volume: self.volume,
+                muted,
+            });
+        }
+        if outcome.status_changed {
+            self.emit(BackendEvent::Status(self.status_sync()));
         }
     }
 
-    pub(super) fn drain_events(&mut self) {
-        let mut main = Vec::new();
-        if let Some(rx) = self.main_rx.as_mut() {
-            while let Ok(event) = rx.try_recv() {
-                main.push(event);
-            }
-        }
-        let mut spare = Vec::new();
-        if let Ok(mut rt) = self.crossfade.lock()
-            && let Some(rx) = rt.spare_rx.as_mut()
-        {
-            while let Ok(event) = rx.try_recv() {
-                spare.push(event);
-            }
-        }
-        for event in main {
-            self.handle_main_event(event);
-        }
-        for event in spare {
-            self.handle_spare_event(event);
+    pub(super) fn fail_crossfade(&mut self, reason: &str) {
+        if self.crossfade.is_active() {
+            self.crossfade.cancel(&self.engine, self.volume, self.muted);
+            self.emit(BackendEvent::CrossfadeFailed(reason.to_owned()));
         }
     }
 }

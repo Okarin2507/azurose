@@ -68,7 +68,7 @@ pub(crate) fn output_request(
         playing,
         volume,
         muted,
-        volume_bridge: settings.direct_volume_bridge == DirectVolumeBridge::VirtualSink,
+        follow_system_volume: settings.direct_volume_bridge == DirectVolumeBridge::VirtualSink,
     }
 }
 
@@ -83,10 +83,24 @@ pub(crate) fn device_option(info: &OutputInfo) -> DeviceOption {
 
 /// The backend status as the output chip expects it.
 pub(crate) fn direct_status(settings: &AppSettings, status: &OutputStatus) -> DirectStatus {
+    // A saved Direct device that could not be opened (or was released) still tells the user why
+    // they hear music through the system mixer; the backend's own status says nothing then.
+    let (bit_perfect_kind, bit_perfect_status) =
+        if !status.direct_active && OutputId::from_setting(&settings.audio_device).is_direct() {
+            (
+                ProtocolBitPerfectKind::Inactive,
+                "Not active. Playing through PipeWire.".to_owned(),
+            )
+        } else {
+            (
+                map_bit_perfect(status.bit_perfect.kind),
+                status.bit_perfect.text.clone(),
+            )
+        };
     DirectStatus {
         audio_device: settings.audio_device.clone(),
-        bit_perfect_status: status.bit_perfect.text.clone(),
-        bit_perfect_kind: map_bit_perfect(status.bit_perfect.kind),
+        bit_perfect_status,
+        bit_perfect_kind,
         direct_active: status.direct_active,
         direct_volume_hint: status.volume_hint.clone(),
         audio_path: protocol_audio_path(&status.audio_path),

@@ -4,161 +4,23 @@
 //! handoff, crossfade, the seek guard, failed-track skipping and Direct status are testable
 //! without libmpv or audio hardware.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+#[path = "support/mock.rs"]
+mod mock;
+
+#[path = "support/harness.rs"]
+mod harness;
+
 use std::time::Duration;
 
-use azurose_core::{AppSettings, PlayableTrack, Track};
-use azurose_engine::Engine;
 use azurose_engine::backend::BitPerfectKind as BackendBitPerfectKind;
-use azurose_engine::engine_start_in_dir;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::audio;
 use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
-use azurose_engine::protocol::types::{BitPerfectKind, SourceDescriptor};
-use azurose_engine::testing::{Call, MockBackend, MockHandle, direct_status};
+use azurose_engine::protocol::types::BitPerfectKind;
 
-static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(label: &str) -> Self {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "azurose-engine-backend-{label}-{}-{n}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("create backend test temp dir");
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn lock_app_dir() -> MutexGuard<'static, ()> {
-    APP_DIR_LOCK.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-fn track(id: &str, album: &str, duration: f64) -> PlayableTrack {
-    PlayableTrack::Local(Track {
-        id: id.to_owned(),
-        title: id.to_owned(),
-        artist: "Artist".to_owned(),
-        album: album.to_owned(),
-        duration,
-        file_path: format!("/music/{id}.flac"),
-        track_number: 1,
-        disc_number: 1,
-        codec: "FLAC".to_owned(),
-        sample_rate: 44_100,
-        bits_per_sample: 24,
-        channels: 2,
-        bitrate_kbps: 0,
-        cover_thumb_path: None,
-        cover_full_path: None,
-        ..Track::default()
-    })
-}
-
-/// Starts an engine with the mock backend and returns its handle.
-fn start(dir: &TempDir, settings: AppSettings) -> (std::sync::Arc<Engine>, MockHandle) {
-    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
-    settings.save();
-    let (backend, handle) = MockBackend::new();
-    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend));
-    (engine, handle)
-}
-
-fn base_settings() -> AppSettings {
-    AppSettings {
-        enable_tray: false,
-        enable_discord_rpc: false,
-        watch_folders: false,
-        scan_on_startup: false,
-        ..AppSettings::default()
-    }
-}
-
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("test runtime")
-        .block_on(future)
-}
-
-fn wait_for_call(
-    handle: &MockHandle,
-    pred: impl Fn(&Call) -> bool,
-    timeout: Duration,
-) -> Option<Call> {
-    let deadline = std::time::Instant::now() + timeout;
-    while std::time::Instant::now() < deadline {
-        if let Some(call) = handle.calls().into_iter().find(|c| pred(c)) {
-            return Some(call);
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    None
-}
-
-fn wait_for_event(
-    engine: &Engine,
-    pred: impl Fn(&EventKind) -> bool,
-    timeout: Duration,
-) -> Option<EventKind> {
-    block_on(async {
-        tokio::time::timeout(timeout, async {
-            while let Some(event) = engine.next_event().await {
-                if pred(&event.kind) {
-                    return Some(event.kind);
-                }
-            }
-            None
-        })
-        .await
-        .ok()
-        .flatten()
-    })
-}
-
-fn play(engine: &Engine, tracks: Vec<PlayableTrack>) {
-    assert!(
-        engine.send(Command::Transport(transport::Command::PlaySource {
-            source: SourceDescriptor::default(),
-            tracks,
-            start: Some(0),
-            shuffle: Some(false),
-        }))
-    );
-}
-
-fn shutdown(engine: &Engine) {
-    assert!(engine.shutdown());
-    let _ = wait_for_event(
-        engine,
-        |kind| {
-            matches!(
-                kind,
-                EventKind::Engine(azurose_engine::protocol::event::engine::Event::ShutdownComplete)
-            )
-        },
-        Duration::from_secs(15),
-    );
-}
+use harness::*;
+use mock::{Call, direct_status, playback_error};
 
 #[test]
 fn gapless_next_slot_is_handed_to_the_backend_and_advanced_events_follow_it() {
@@ -357,10 +219,7 @@ fn a_backend_playback_error_skips_to_the_next_track() {
         Duration::from_secs(10),
     );
 
-    handle.emit(azurose_engine::testing::playback_error(
-        "a",
-        "decoder failed",
-    ));
+    handle.emit(playback_error("a", "decoder failed"));
     let loaded = wait_for_call(
         &handle,
         |c| matches!(c, Call::Load { item, .. } if item.key == "b"),
@@ -440,6 +299,294 @@ fn backend_status_events_update_the_cached_output_status() {
         Duration::from_secs(10),
     );
     assert!(event.is_some());
+
+    shutdown(&engine);
+}
+
+/// Finding 1: a pause pushed by the backend reaches the engine immediately, even in the state
+/// where the old poll loop waited 500 ms.
+#[test]
+fn a_pushed_pause_event_reaches_the_engine_without_polling() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("push-pause");
+    let (engine, handle) = start(&dir, base_settings());
+
+    play(&engine, vec![track("a", "Album A", 180.0)]);
+    let _ = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::Load { item, .. } if item.key == "a"),
+        Duration::from_secs(10),
+    );
+
+    handle.emit(azurose_engine::backend::BackendEvent::Pause(true));
+    let paused = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::PlaybackState {
+                        playing: false,
+                        ..
+                    }
+                )
+            )
+        },
+        Duration::from_secs(2),
+    );
+    assert!(paused.is_some(), "the pushed pause never reached the engine");
+
+    // Paused = not playing, so the old 50 ms loop fell back to its 500 ms sleep.
+    let started = std::time::Instant::now();
+    handle.emit(azurose_engine::backend::BackendEvent::Pause(false));
+    let resumed = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::PlaybackState {
+                        playing: true,
+                        ..
+                    }
+                )
+            )
+        },
+        Duration::from_secs(2),
+    );
+    assert!(resumed.is_some(), "the pushed resume never reached the engine");
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "the resume waited for a poll: {:?}",
+        started.elapsed()
+    );
+
+    shutdown(&engine);
+}
+
+/// Finding 1: crossfade steps do not stop position events from flowing.
+#[test]
+fn position_events_flow_during_an_engine_crossfade() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("crossfade-position");
+    let mut settings = base_settings();
+    settings.crossfade_seconds = 2;
+    let (engine, handle) = start(&dir, settings);
+
+    play(
+        &engine,
+        vec![track("a", "Album A", 180.0), track("b", "Album B", 180.0)],
+    );
+    let _ = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::Load { item, .. } if item.key == "a"),
+        Duration::from_secs(10),
+    );
+    handle.emit(azurose_engine::backend::BackendEvent::Position(178.5));
+    let fade = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::BeginCrossfade { .. }),
+        Duration::from_secs(10),
+    );
+    assert!(fade.is_some(), "the fade did not start");
+    assert!(handle.is_crossfading());
+
+    handle.emit(azurose_engine::backend::BackendEvent::Position(179.2));
+    let moved = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(azurose_engine::protocol::event::transport::Event::Position {
+                    position_s,
+                    ..
+                }) if (*position_s - 179.2).abs() < 1e-9
+            )
+        },
+        Duration::from_secs(2),
+    );
+    assert!(moved.is_some(), "position stopped flowing during the fade");
+
+    shutdown(&engine);
+}
+
+/// Finding 3: the saved EQ and ReplayGain mode reach the backend at startup, after the output
+/// was selected (the old controller applied mpv filters and gain right after starting mpv).
+#[test]
+fn the_saved_dsp_chain_is_applied_at_startup() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("startup-dsp");
+    let mut settings = base_settings();
+    settings.eq_enabled = true;
+    settings.replay_gain = "album".to_owned();
+    settings.peq_profile.name = "Startup".to_owned();
+    let (engine, handle) = start(&dir, settings);
+
+    let dsp = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::SetDsp(chain) if chain.replay_gain == azurose_engine::backend::ReplayGainMode::Album),
+        Duration::from_secs(10),
+    );
+    let Some(Call::SetDsp(chain)) = dsp else {
+        panic!("the saved DSP chain was not handed to the backend at startup");
+    };
+    assert!(chain.peq.is_some(), "the saved EQ was not part of the chain");
+
+    shutdown(&engine);
+}
+
+/// Finding 10: an output failure waits for the Direct card and reports who holds it.
+#[test]
+fn a_direct_output_failure_reports_the_card_holders() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("card-busy");
+    let mut settings = base_settings();
+    settings.audio_device = "alsa/hw:CARD=Pro,DEV=0".to_owned();
+    let (engine, handle) = start(&dir, settings);
+
+    play(&engine, vec![track("a", "Album A", 180.0)]);
+    let _ = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::Load { item, .. } if item.key == "a"),
+        Duration::from_secs(10),
+    );
+    handle.set_card_free(Err(vec!["Rhythmbox".to_owned()]));
+
+    handle.emit(mock::output_error(
+        "a",
+        "audio output initialization failed",
+        &[],
+    ));
+    let notice = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
+                    kind: azurose_engine::protocol::types::NoticeKind::Error,
+                    text,
+                }) if text.contains("in use by Rhythmbox")
+            )
+        },
+        Duration::from_secs(10),
+    );
+    assert!(notice.is_some(), "the card holder was not named");
+    assert!(
+        wait_for_call(
+            &handle,
+            |c| matches!(c, Call::WaitForCardFree),
+            Duration::from_secs(5)
+        )
+        .is_some(),
+        "the retry did not wait for the card"
+    );
+
+    shutdown(&engine);
+}
+
+/// Finding 5/12: the engine's exit path cancels the fade (stops the spare, restores volume).
+#[test]
+fn an_engine_exit_cancels_an_active_fade() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("exit-fade");
+    let mut settings = base_settings();
+    settings.crossfade_seconds = 2;
+    let (engine, handle) = start(&dir, settings);
+
+    play(
+        &engine,
+        vec![track("a", "Album A", 180.0), track("b", "Album B", 180.0)],
+    );
+    let _ = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::Load { item, .. } if item.key == "a"),
+        Duration::from_secs(10),
+    );
+    handle.emit(azurose_engine::backend::BackendEvent::Position(178.5));
+    assert!(
+        wait_for_call(
+            &handle,
+            |c| matches!(c, Call::BeginCrossfade { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+
+    handle.emit(azurose_engine::backend::BackendEvent::Exited);
+    let cancelled = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::CancelCrossfade { .. }),
+        Duration::from_secs(5),
+    );
+    assert!(cancelled.is_some(), "the fade was not cancelled on exit");
+
+    shutdown(&engine);
+}
+
+/// Finding 11/12: a backend-driven fade finishes on `CrossfadeCompleted`, without the 40 ms
+/// engine steps; the promoted item becomes current.
+#[test]
+fn a_backend_driven_crossfade_completes_on_the_backend_event() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("backend-fade");
+    let mut settings = base_settings();
+    settings.crossfade_seconds = 2;
+    let (engine, handle) = start(&dir, settings);
+    handle.set_caps(azurose_engine::backend::BackendCaps {
+        crossfade: azurose_engine::backend::CrossfadeMode::BackendDriven,
+        ..azurose_engine::backend::BackendCaps::SILENT
+    });
+
+    play(
+        &engine,
+        vec![track("a", "Album A", 180.0), track("b", "Album B", 180.0)],
+    );
+    let _ = wait_for_call(
+        &handle,
+        |c| matches!(c, Call::Load { item, .. } if item.key == "a"),
+        Duration::from_secs(10),
+    );
+    handle.emit(azurose_engine::backend::BackendEvent::Position(178.5));
+    assert!(
+        wait_for_call(
+            &handle,
+            |c| matches!(c, Call::BeginCrossfade { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    std::thread::sleep(Duration::from_millis(120));
+    assert!(
+        !handle
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::StepCrossfade)),
+        "the engine stepped a backend-driven fade"
+    );
+
+    handle.emit(azurose_engine::backend::BackendEvent::CrossfadeCompleted(
+        azurose_engine::backend::CrossfadeSwap {
+            key: "b".to_owned(),
+            position_s: Some(0.0),
+            duration_s: Some(180.0),
+            stream: azurose_engine::backend::StreamInfo::default(),
+        },
+    ));
+    let current = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::CurrentChanged {
+                        track: Some(track)
+                    }
+                ) if track.key == "b"
+            )
+        },
+        Duration::from_secs(5),
+    );
+    assert!(current.is_some(), "the completed fade did not promote b");
 
     shutdown(&engine);
 }

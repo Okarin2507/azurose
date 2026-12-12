@@ -7,21 +7,27 @@
 
 mod bridge;
 mod stage;
+mod writer;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 
 use std::time::{Duration, Instant};
 
 use azurose_audio_linux::{
-    AlsaDirect, AlsaHwParams, AlsaMixer, CoalescedHwWriter, DeviceReservation, HwGain, HwVolume,
-    ReservationError, cubic_db, is_bridge_node_name, sink_volume_for_card,
+    AlsaDirect, AlsaHwParams, AlsaMixer, DeviceReservation, HwGain, HwVolume, ReservationError,
+    cubic_db, is_bridge_node_name, sink_volume_for_card,
 };
 use azurose_core::backend::{OutputError, OutputRequest, ReplayGainMode};
 use azurose_core::replaygain::ReplayGainTags;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use self::bridge::{BridgeOutcome, LEAVE_DIRECT_SETTLE};
+use self::bridge::LEAVE_DIRECT_SETTLE;
 use super::devices::{app_volume_after_direct, initial_sink_stage};
 use crate::mpv_engine::MpvEngine;
+
+pub(super) type BridgeRx = mpsc::UnboundedReceiver<azurose_audio_linux::BridgeEvent>;
+pub(super) use azurose_audio_linux::BridgeEvent;
 
 const CARD_FREE_POLL: Duration = Duration::from_millis(50);
 const CARD_FREE_POLLS: u32 = 50;
@@ -55,10 +61,9 @@ pub(super) struct DirectOutput {
     rg_db: f64,
     current_gain: Option<ReplayGainTags>,
     hw_baseline: Option<(u64, Option<HwVolume>, Option<bool>)>,
-    hw_writer: CoalescedHwWriter,
+    hw_writer: writer::HwWriter,
     reservation: Option<DeviceReservation>,
     bridge: Option<azurose_audio_linux::PipeWireBridge>,
-    bridge_rx: Option<mpsc::UnboundedReceiver<azurose_audio_linux::BridgeEvent>>,
     bridge_node_id: Option<u32>,
     early: Vec<azurose_audio_linux::BridgeEvent>,
     default_sink_pinned: bool,
@@ -81,16 +86,23 @@ impl DirectOutput {
             rg_db: 0.0,
             current_gain: None,
             hw_baseline: None,
-            hw_writer: CoalescedHwWriter::new(),
+            hw_writer: writer::HwWriter::real(),
             reservation: None,
             bridge: None,
-            bridge_rx: None,
             bridge_node_id: None,
             early: Vec::new(),
             default_sink_pinned: false,
             last_hw_params: None,
             alteration: None,
         }
+    }
+
+    /// A Direct output whose mixer writes go to a recorder (tests).
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn new_with_recorder(recording: std::sync::Arc<writer::Recording>) -> Self {
+        let mut direct = Self::new();
+        direct.hw_writer = writer::HwWriter::recording(recording);
+        direct
     }
 
     pub(super) fn is_active(&self) -> bool {
@@ -133,6 +145,9 @@ impl DirectOutput {
     }
 
     /// Opens `device` exclusively and moves playback onto it.
+    ///
+    /// Direct output is only offered for USB sound cards (the old `AlsaDirect::is_usb_card`
+    /// check); anything else is refused with [`OutputError::NotDirectCapable`].
     pub(super) async fn enter(
         &mut self,
         engine: &mut MpvEngine,
@@ -140,7 +155,7 @@ impl DirectOutput {
         request: &OutputRequest,
         rg_mode: ReplayGainMode,
         gain: Option<ReplayGainTags>,
-    ) -> Result<(), OutputError> {
+    ) -> Result<Option<BridgeRx>, OutputError> {
         let Some(card) = AlsaDirect::card_of(device) else {
             warn!(
                 device,
@@ -148,14 +163,20 @@ impl DirectOutput {
             );
             return Err(OutputError::UnknownDevice);
         };
+        let usb = tokio::task::spawn_blocking(move || AlsaDirect::is_usb_card(card))
+            .await
+            .unwrap_or(false);
+        if !usb {
+            return Err(OutputError::NotDirectCapable);
+        }
         if self.card == Some(card) {
             if request.live {
                 engine.set_audio_device(device);
             }
-            if request.volume_bridge != self.bridge.is_some() {
-                self.restart_bridge(request.volume_bridge).await;
+            if request.follow_system_volume != self.bridge.is_some() {
+                return Ok(self.restart_bridge(request.follow_system_volume).await);
             }
-            return Ok(());
+            return Ok(None);
         }
         let previous_device = self.device.clone().unwrap_or_else(|| "auto".to_owned());
         let desc = tokio::task::spawn_blocking({
@@ -200,7 +221,7 @@ impl DirectOutput {
         engine.set_audio_device("null");
 
         let switching_dac = self.card.is_some();
-        let want_bridge = request.volume_bridge;
+        let want_bridge = request.follow_system_volume;
         // Switching DAC to DAC keeps the old bridge (same node name) until the old card is gone.
         let mut new_bridge = if want_bridge && !switching_dac {
             self.connect_bridge(card, &desc, sink_vol, sink_muted).await
@@ -244,7 +265,7 @@ impl DirectOutput {
         }
         self.reservation = new_reservation;
 
-        if let Err(holders) = Self::wait_for_card_free(device).await {
+        if let Err(holders) = wait_for_card_free(device).await {
             warn!(
                 card,
                 ?holders,
@@ -267,7 +288,7 @@ impl DirectOutput {
         self.last_hw_params = None;
         self.alteration = None;
 
-        self.refresh_gain(engine);
+        self.refresh_gain();
         self.push_mute();
         self.hw_writer.flush().await;
 
@@ -285,9 +306,9 @@ impl DirectOutput {
         if switching_dac && want_bridge {
             new_bridge = self.connect_bridge(card, &desc, sink_vol, sink_muted).await;
         }
-        self.install_bridge(new_bridge);
+        let bridge_rx = self.install_bridge(new_bridge);
         self.replay_early_bridge_events();
-        Ok(())
+        Ok(bridge_rx)
     }
 
     /// Hands the DAC back to PipeWire and restarts shared playback on `device`.
@@ -392,10 +413,9 @@ impl DirectOutput {
         self.teardown_inner(engine).await;
     }
 
-    pub(super) async fn restart_bridge(&mut self, enabled: bool) {
-        let Some(card) = self.card else {
-            return;
-        };
+    /// Starts or stops the bridge for the held card; returns the new bridge receiver, if any.
+    pub(super) async fn restart_bridge(&mut self, enabled: bool) -> Option<BridgeRx> {
+        let card = self.card?;
         if enabled {
             if self.bridge.is_none() {
                 let desc = tokio::task::spawn_blocking(move || {
@@ -408,47 +428,50 @@ impl DirectOutput {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| format!("ALSA Card {card}"));
-                self.start_bridge(&desc, card).await;
+                return self.start_bridge(&desc, card).await;
             }
+            None
         } else {
             self.shutdown_bridge().await;
+            None
         }
     }
+}
 
-    /// Drains bridge events; the engine turns the outcome into protocol events.
-    pub(super) fn poll_bridge(&mut self) -> BridgeOutcome {
-        self.drain_bridge()
-    }
-
-    /// Refreshes the hardware format and the "what alters the samples" verdict.
-    async fn wait_for_card_free(device: &str) -> Result<(), Vec<String>> {
-        let probe = |dev: String| async move {
-            tokio::task::spawn_blocking(move || AlsaDirect::pcm_is_open(&dev))
-                .await
-                .ok()
-                .flatten()
-        };
-        let holders = |dev: String| async move {
-            tokio::task::spawn_blocking(move || AlsaDirect::pcm_holders(&dev))
-                .await
-                .unwrap_or_default()
-        };
-        let mut closed_for = 0;
-        for _ in 0..CARD_FREE_POLLS {
-            match probe(device.to_owned()).await {
-                Some(true) => closed_for = 0,
-                _ => {
-                    closed_for += 1;
-                    if closed_for >= CARD_FREE_STABLE {
-                        return Ok(());
-                    }
+/// Waits (bounded) until `device` is no longer held open, returning the current holders when it
+/// stays busy. Shared by the output switch and the playback retry path.
+pub(super) async fn wait_for_card_free(device: &str) -> Result<(), Vec<String>> {
+    let probe = |dev: String| async move {
+        tokio::task::spawn_blocking(move || AlsaDirect::pcm_is_open(&dev))
+            .await
+            .ok()
+            .flatten()
+    };
+    let holders = |dev: String| async move {
+        tokio::task::spawn_blocking(move || AlsaDirect::pcm_holders(&dev))
+            .await
+            .unwrap_or_default()
+    };
+    let mut closed_for = 0;
+    for _ in 0..CARD_FREE_POLLS {
+        match probe(device.to_owned()).await {
+            Some(true) => closed_for = 0,
+            _ => {
+                closed_for += 1;
+                if closed_for >= CARD_FREE_STABLE {
+                    return Ok(());
                 }
             }
-            tokio::time::sleep(CARD_FREE_POLL).await;
         }
-        let still = holders(device.to_owned()).await;
-        if still.is_empty() { Ok(()) } else { Err(still) }
+        tokio::time::sleep(CARD_FREE_POLL).await;
     }
+    let still = holders(device.to_owned()).await;
+    if still.is_empty() { Ok(()) } else { Err(still) }
+}
+
+/// The programs holding the playback PCM behind `device` (empty off Linux or when readable).
+pub(super) fn pcm_holders(device: &str) -> Vec<String> {
+    AlsaDirect::pcm_holders(device)
 }
 
 /// Direct (hw:) outputs of USB sound cards, the only ones offered for bit-perfect playback.
@@ -478,97 +501,4 @@ pub(super) fn saved_device_replacement(saved: &str) -> Option<String> {
         return Some("auto".to_owned());
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::backend::devices::direct_gain;
-    use azurose_core::backend::BitPerfectKind;
-
-    #[test]
-    fn direct_gain_keeps_shared_loudness_and_adds_replaygain() {
-        let g = direct_gain(0.40, 0.47, -8.0);
-        assert!((g.db - (cubic_db(0.40) + cubic_db(0.47) - 8.0)).abs() < 1e-9);
-        assert!((g.level - 0.188).abs() < 1e-9);
-    }
-
-    #[test]
-    fn the_direct_prefix_is_shared_with_the_audio_crate() {
-        assert_eq!(
-            azurose_audio_linux::DIRECT_PREFIX,
-            azurose_core::backend::DIRECT_OUTPUT_PREFIX
-        );
-    }
-
-    #[test]
-    fn mixerless_cards_are_reported_as_locked() {
-        let direct = DirectOutput::new();
-        assert!(!direct.is_active());
-        assert!(direct.device().is_none());
-    }
-
-    fn active_direct() -> DirectOutput {
-        let mut direct = DirectOutput::new();
-        direct.card = Some(0);
-        direct.device = Some("alsa/hw:CARD=Pro,DEV=0".to_owned());
-        direct.control = Some("PCM".to_owned());
-        direct.control_has_db = true;
-        direct.app_volume = 0.8;
-        direct
-    }
-
-    fn path(rate: i32) -> azurose_core::backend::AudioPathInfo {
-        use azurose_core::backend::{AudioFormatInfo, AudioPathInfo};
-        let format = AudioFormatInfo {
-            format: "s32".to_owned(),
-            rate,
-            channels: 2,
-        };
-        AudioPathInfo {
-            input: Some(format.clone()),
-            output: Some(format),
-        }
-    }
-
-    #[test]
-    fn matching_hardware_is_bit_perfect() {
-        let mut direct = active_direct();
-        direct.last_hw_params = Some(AlsaHwParams {
-            format: "S32".to_owned(),
-            rate: 48_000,
-            channels: 2,
-        });
-        let status = direct.status(&path(48_000), 24, ReplayGainMode::Off, false);
-        assert!(status.direct_active);
-        assert_eq!(status.bit_perfect.kind, BitPerfectKind::Perfect);
-        assert!(status.bit_perfect.text.contains("48 kHz"));
-        assert!(status.volume_hint.contains("PCM"));
-    }
-
-    #[test]
-    fn resampling_and_lossy_streams_are_reported() {
-        let mut direct = active_direct();
-        direct.last_hw_params = Some(AlsaHwParams {
-            format: "S32".to_owned(),
-            rate: 44_100,
-            channels: 2,
-        });
-        let resampled = direct.status(&path(48_000), 24, ReplayGainMode::Off, false);
-        assert_eq!(resampled.bit_perfect.kind, BitPerfectKind::NotPerfect);
-        assert!(resampled.bit_perfect.text.contains("resampled"));
-
-        let lossy = direct.status(&path(48_000), 0, ReplayGainMode::Off, true);
-        assert_eq!(lossy.bit_perfect.kind, BitPerfectKind::Direct);
-        assert!(lossy.bit_perfect.text.contains("Lossy stream"));
-    }
-
-    #[test]
-    fn replay_gain_is_named_in_the_volume_hint() {
-        let direct = active_direct();
-        let status = direct.status(&path(48_000), 24, ReplayGainMode::Album, false);
-        assert!(status.volume_hint.contains("ReplayGain (album)"));
-        let off = direct.status(&path(48_000), 24, ReplayGainMode::Off, false);
-        assert!(!off.volume_hint.contains("ReplayGain"));
-    }
 }

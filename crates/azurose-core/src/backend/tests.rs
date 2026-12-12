@@ -76,6 +76,10 @@ fn media_item_helpers_keep_the_key_and_source() {
         }
         .is_local()
     );
+    assert!(
+        !MediaSource::Uri("content://media/audio/1".to_owned()).is_local(),
+        "a platform URI is not a local file path"
+    );
 }
 
 #[test]

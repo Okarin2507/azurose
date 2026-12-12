@@ -6,13 +6,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
-use crate::backend::PlaybackBackend as _;
 
 use azurose_core::PlayableTrack;
 use tracing::{info, warn};
 
 use super::MAX_FAILED_SKIPS;
-use crate::backend::{BackendErrorKind, BackendEvent, FadeStep};
+use crate::backend::{BackendErrorKind, BackendEvent, CrossfadeMode, FadeStep};
 use crate::coordinator::Coordinator;
 use crate::handlers::audio::{OUTPUT_RETRIES, OUTPUT_RETRY_BASE};
 use crate::handlers::library::failed_track_rescan_target;
@@ -110,7 +109,7 @@ impl Coordinator {
                         self.start_current_track(0.0).await;
                     }
                     MpvAdvance::Stop => {
-                        self.mpv.stop();
+                        self.backend.stop();
                         self.stop_playback_keep_track(true, true).await;
                     }
                 }
@@ -126,7 +125,7 @@ impl Coordinator {
                     self.apply_dsp();
                 }
                 if self.output_status.direct_active {
-                    self.output_status = self.mpv.status().await;
+                    self.output_status = self.backend.status().await;
                 }
                 self.emit_direct_status();
             }
@@ -152,11 +151,17 @@ impl Coordinator {
                 key,
                 reason,
                 kind: BackendErrorKind::Output,
+                holders,
             } => {
                 warn!(key, reason, "The backend could not open the audio output");
-                self.handle_output_failure(&key).await;
+                self.handle_output_failure(&key, holders).await;
             }
-            BackendEvent::Error { key, reason, .. } => {
+            BackendEvent::Error {
+                key,
+                reason,
+                holders,
+                ..
+            } => {
                 warn!(key, reason, "Backend playback failed");
                 let current = self
                     .queue
@@ -168,7 +173,7 @@ impl Coordinator {
                         if self.mpv_loaded_track_id.as_deref() == Some(track.runtime_key()) =>
                     {
                         if !self.try_ytm_playback_failed_retry(&track).await {
-                            self.skip_failed_track(&track, &reason).await;
+                            self.skip_failed_track(&track, &reason, &holders).await;
                         }
                     }
                     _ => self.notice(NoticeKind::Error, format!("Playback failed · {reason}")),
@@ -176,7 +181,8 @@ impl Coordinator {
             }
             BackendEvent::Exited => {
                 warn!("The audio engine exited unexpectedly");
-                self.crossfade.clear();
+                self.crossfade
+                    .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 if self.is_playing {
                     self.notice(
                         NoticeKind::Error,
@@ -188,13 +194,18 @@ impl Coordinator {
                 }
                 self.stop_playback_keep_track(false, false).await;
             }
+            BackendEvent::CrossfadeCompleted(swap) => {
+                self.finish_crossfade_swap_from(swap).await;
+            }
             BackendEvent::CrossfadeFailed(reason) => {
+                // The spare stream failed or exited. The old controller only logged this (the
+                // begin error is the one the user is told about) and fell back to gapless/EOF.
                 warn!(reason, "Crossfade failed; falling back to gapless/EOF");
-                self.crossfade.clear();
+                self.crossfade
+                    .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 self.crossfade_attempted_track_id =
                     self.queue.current().map(|t| t.runtime_key().to_owned());
                 self.sync_mpv_next_ignoring_crossfade();
-                self.notice(NoticeKind::Warn, format!("Crossfade failed · {reason}"));
             }
         }
     }
@@ -205,7 +216,7 @@ impl Coordinator {
         if !self.is_playing
             || direct
             || self.crossfade.is_active()
-            || self.mpv.caps().crossfade == crate::backend::CrossfadeMode::None
+            || self.backend.caps().crossfade == crate::backend::CrossfadeMode::None
             || self.settings.crossfade_seconds <= 0
             || self.duration_s <= 0.0
         {
@@ -239,7 +250,7 @@ impl Coordinator {
         };
         self.crossfade_attempted_track_id = Some(cur_key);
         let fade_dur = std::time::Duration::from_secs_f64((remaining - 0.1).clamp(0.4, 12.0));
-        match self.mpv.begin_crossfade(item, fade_dur).await {
+        match self.backend.begin_crossfade(item, fade_dur).await {
             Ok(()) => self.crossfade.begin(next_track, next_ref),
             Err(err) => {
                 warn!(error = %err, "Crossfade begin failed; falling back to gapless/EOF");
@@ -249,7 +260,7 @@ impl Coordinator {
         }
     }
 
-    async fn handle_output_failure(&mut self, key: &str) {
+    async fn handle_output_failure(&mut self, key: &str, mut holders: Vec<String>) {
         let Some(track) = self
             .queue
             .current()
@@ -281,10 +292,21 @@ impl Coordinator {
                 "Output failed to open; retrying"
             );
             tokio::time::sleep(backoff).await;
-            if self
-                .queue
-                .current()
-                .is_some_and(|t| t.runtime_key() == track.runtime_key())
+            // A Direct card still held by another program would fail again immediately; wait
+            // for it to close and remember who held it for the final notice.
+            let free = if direct {
+                self.backend.wait_for_card_free().await
+            } else {
+                Ok(())
+            };
+            if let Err(still) = &free {
+                holders = still.clone();
+            }
+            if free.is_ok()
+                && self
+                    .queue
+                    .current()
+                    .is_some_and(|t| t.runtime_key() == track.runtime_key())
                 && self.mpv_loaded_track_id.is_none()
             {
                 self.start_current_track(position).await;
@@ -294,7 +316,7 @@ impl Coordinator {
 
         self.output_retries = 0;
         let message = if direct {
-            "Direct output · the card could not be opened. Press play to retry".to_owned()
+            crate::handlers::audio::direct_failure_message(&holders)
         } else {
             "Audio output failed · the output device could not be opened. Press play to retry"
                 .to_owned()
@@ -308,7 +330,12 @@ impl Coordinator {
         self.sync_tray();
     }
 
-    pub(crate) async fn skip_failed_track(&mut self, track: &PlayableTrack, reason: &str) {
+    pub(crate) async fn skip_failed_track(
+        &mut self,
+        track: &PlayableTrack,
+        reason: &str,
+        holders: &[String],
+    ) {
         let (missing, rescan_target) = if let Some(local) = track.local_track() {
             let path = PathBuf::from(&local.file_path);
             let folders = self.settings.library_folders.clone();
@@ -328,16 +355,19 @@ impl Coordinator {
             self.handle_watched_paths(vec![target]);
         }
         let title = track.title().to_owned();
-        self.notice(
-            NoticeKind::Error,
-            if missing {
-                format!("File not found · {title}")
-            } else {
-                format!("Playback failed · {title} · {reason}")
-            },
-        );
+        let message = if missing {
+            format!("File not found · {title}")
+        } else if !holders.is_empty() {
+            format!(
+                "Playback failed · {title} · {}",
+                crate::handlers::audio::direct_failure_message(holders)
+            )
+        } else {
+            format!("Playback failed · {title} · {reason}")
+        };
+        self.notice(NoticeKind::Error, message);
         self.crossfade
-            .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+            .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.playback_failures += 1;
         if self.playback_failures < MAX_FAILED_SKIPS
             && self.queue.len() > 1
@@ -350,12 +380,14 @@ impl Coordinator {
         self.stop_playback_keep_track(true, true).await;
     }
 
-    /// One 40 ms step of a running crossfade; called from the coordinator loop.
+    /// One 40 ms step of a running engine-driven crossfade; called from the coordinator loop.
     pub(crate) async fn step_crossfade_tick(&mut self) {
-        if !self.crossfade.is_active() {
+        if !self.crossfade.is_active()
+            || self.backend.caps().crossfade != CrossfadeMode::EngineSpare
+        {
             return;
         }
-        let step = self.mpv.step_crossfade(self.shared_vol);
+        let step = self.backend.step_crossfade(self.shared_vol);
         if matches!(step, FadeStep::Completed) {
             let _ = self.finish_crossfade_swap().await;
         }

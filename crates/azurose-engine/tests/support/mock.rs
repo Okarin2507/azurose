@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! Test utilities: a recording `PlaybackBackend` the engine tests drive without any audio.
 //!
 //! `MockBackend::new()` returns the backend and a [`MockHandle`] sharing its state: tests assert
@@ -6,7 +8,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::backend::{
+use azurose_engine::backend::{
     BackendCaps, BackendErrorKind, BackendEvent, BackendEventSink, BackendFuture, BitPerfect,
     BitPerfectKind, BitPerfectStatus, CrossfadeMode, CrossfadeSwap, DsdMode, DspChain, FadeStep,
     MediaItem, OutputChange, OutputError, OutputId, OutputInfo, OutputMode, OutputRequest,
@@ -44,6 +46,7 @@ pub enum Call {
         restore_vol: f64,
         muted: bool,
     },
+    WaitForCardFree,
     Tick,
     Shutdown,
 }
@@ -56,6 +59,7 @@ struct MockState {
     caps: Option<BackendCaps>,
     output: OutputStatus,
     next_output: Option<Result<OutputChange, OutputError>>,
+    card_free: Option<Result<(), Vec<String>>>,
     locked_volume: bool,
     crossfade_active: bool,
     next_key: Option<String>,
@@ -169,6 +173,14 @@ impl MockHandle {
             .next_output = Some(next);
     }
 
+    /// The answer `wait_for_card_free` gives (default: free).
+    pub fn set_card_free(&self, free: Result<(), Vec<String>>) {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .card_free = Some(free);
+    }
+
     pub fn set_locked_volume(&self, locked: bool) {
         self.state
             .lock()
@@ -257,6 +269,14 @@ impl PlaybackBackend for MockBackend {
 
     fn saved_output_replacement(&self, _saved: &str) -> Option<String> {
         None
+    }
+
+    fn wait_for_card_free(&mut self) -> BackendFuture<'_, Result<(), Vec<String>>> {
+        let response = self.with(|state| {
+            state.calls.push(Call::WaitForCardFree);
+            state.card_free.clone().unwrap_or(Ok(()))
+        });
+        Box::pin(async move { response })
     }
 
     fn load(&mut self, item: MediaItem, start: Duration, autoplay: bool) {
@@ -361,7 +381,7 @@ impl PlaybackBackend for MockBackend {
         })
     }
 
-    fn cancel_crossfade(&self, restore_vol: f64, muted: bool) {
+    fn cancel_crossfade(&mut self, restore_vol: f64, muted: bool) {
         self.with(|state| {
             state
                 .calls
@@ -417,7 +437,7 @@ pub fn output_request(id: OutputId) -> OutputRequest {
         playing: false,
         volume: 0.5,
         muted: false,
-        volume_bridge: false,
+        follow_system_volume: false,
     }
 }
 
@@ -427,5 +447,16 @@ pub fn playback_error(key: &str, reason: &str) -> BackendEvent {
         key: key.to_owned(),
         reason: reason.to_owned(),
         kind: BackendErrorKind::Playback,
+        holders: Vec::new(),
+    }
+}
+
+/// An output failure carrying the programs that hold the Direct card.
+pub fn output_error(key: &str, reason: &str, holders: &[&str]) -> BackendEvent {
+    BackendEvent::Error {
+        key: key.to_owned(),
+        reason: reason.to_owned(),
+        kind: BackendErrorKind::Output,
+        holders: holders.iter().map(|h| (*h).to_owned()).collect(),
     }
 }

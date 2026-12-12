@@ -83,7 +83,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
     let mut backend = std::mem::replace(
         &mut startup.backend,
-        Box::new(crate::backend::silent::SilentBackend::new()),
+        Box::new(crate::backend::SilentBackend::new()),
     );
     let (backend_tx, backend_rx) = mpsc::unbounded_channel::<BackendEvent>();
     backend.start(std::sync::Arc::new(move |event| {
@@ -140,11 +140,10 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
 
     let mut coord = Coordinator {
         settings,
-        mpv: crate::backend::Player::new(backend),
+        backend,
         backend_rx: Some(backend_rx),
         crossfade: CrossfadeState::new(),
         output_status: OutputStatus::default(),
-        rg_tag_cache: Default::default(),
         output_override: None,
         output_retries: 0,
         volume_lock_told: false,
@@ -177,8 +176,6 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         buffering: false,
         shared_vol: initial_vol,
         shared_muted: false,
-        current_vol: initial_vol,
-        current_muted: false,
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,

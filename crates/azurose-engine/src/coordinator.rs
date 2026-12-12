@@ -10,20 +10,18 @@ mod bootstrap;
 mod shutdown;
 mod snapshot;
 
-use std::collections::HashMap;
 use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use crate::backend::PlaybackBackend as _;
 
 use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
-use azurose_core::{Album, AppSettings, CollectionsData, PlayStats, ReplayGainTags};
+use azurose_core::{Album, AppSettings, CollectionsData, PlayStats};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
-use crate::backend::{BackendEvent, OutputStatus};
+use crate::backend::{BackendEvent, CrossfadeMode, OutputStatus};
 use crate::crossfade::CrossfadeState;
 use crate::emit::Emitter;
 use crate::handlers::collections::PlaylistState;
@@ -51,16 +49,13 @@ const POWER_TIER_DEADLINE: Duration = Duration::from_millis(500);
 /// The coordinator's whole mutable state.
 pub(crate) struct Coordinator {
     pub(crate) settings: AppSettings,
-    /// The audio backend (libmpv on the desktop, a foreign backend on mobile). Kept under the
-    /// legacy field name because `handlers/integrations.rs` (WP3.4) still reads `self.mpv`.
-    pub(crate) mpv: crate::backend::Player,
+    /// The audio backend (libmpv on the desktop, a foreign backend on mobile).
+    pub(crate) backend: Box<dyn crate::backend::PlaybackBackend>,
     pub(crate) backend_rx: Option<mpsc::UnboundedReceiver<BackendEvent>>,
     /// The engine-side state of the running crossfade; the backend executes it.
     pub(crate) crossfade: CrossfadeState,
     /// The last output/bit-perfect status the backend reported.
     pub(crate) output_status: OutputStatus,
-    /// ReplayGain tags read for the Direct DAC's hardware control, by file path.
-    pub(crate) rg_tag_cache: HashMap<String, ReplayGainTags>,
     /// A fallback to the system output while the saved Direct device is unavailable.
     pub(crate) output_override: Option<String>,
     pub(crate) output_retries: u32,
@@ -102,10 +97,6 @@ pub(crate) struct Coordinator {
     /// mpv, the Direct hardware control or the bridge sink.
     pub(crate) shared_vol: f64,
     pub(crate) shared_muted: bool,
-    /// Mirrors of `shared_vol`/`shared_muted` kept for the frozen `handlers/integrations.rs`
-    /// call sites (MPRIS volume read, crossfade restore args) until WP3.4 rewrites that file.
-    pub(crate) current_vol: f64,
-    pub(crate) current_muted: bool,
     pub(crate) settings_dirty_since: Option<Instant>,
     pub(crate) session_last_saved: Instant,
     /// Bumped for every `QueueChanged` so clients can invalidate cached pages.
@@ -151,17 +142,14 @@ impl Coordinator {
         self.emitter.emit(kind)
     }
 
-    /// Sets the app volume and keeps the frozen compatibility mirror in step.
+    /// Sets the app volume.
     pub(crate) fn set_master_volume(&mut self, volume: f64) {
-        let v = volume.clamp(0.0, 1.0);
-        self.shared_vol = v;
-        self.current_vol = v;
+        self.shared_vol = volume.clamp(0.0, 1.0);
     }
 
-    /// Sets the app mute and keeps the frozen compatibility mirror in step.
+    /// Sets the app mute.
     pub(crate) fn set_master_muted(&mut self, muted: bool) {
         self.shared_muted = muted;
-        self.current_muted = muted;
     }
 
     pub(crate) fn notice(&self, kind: NoticeKind, text: impl Into<String>) {
@@ -184,7 +172,7 @@ impl Coordinator {
     pub(crate) fn set_render_tier(&mut self) {
         self.render_tier = RenderTier::resolve(self.power_profile);
         let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
-        self.mpv.set_poll_interval(interval);
+        self.backend.set_poll_interval(interval);
     }
 
     pub(crate) fn apply_render_tier(&mut self) {
@@ -283,15 +271,9 @@ impl Coordinator {
                         None => self.backend_rx = None,
                     }
                 }
-                _ = fade_interval.tick(), if self.crossfade.is_active() => {
+                _ = fade_interval.tick(), if self.crossfade.is_active()
+                    && self.backend.caps().crossfade == CrossfadeMode::EngineSpare => {
                     self.step_crossfade_tick().await;
-                }
-                _ = tokio::time::sleep(backend_poll_delay(
-                    self.is_playing,
-                    self.crossfade.is_active(),
-                    self.output_status.direct_active,
-                )) => {
-                    self.mpv.poll_events();
                 }
                 platform_evt = recv_opt(&mut self.platform_rx) => {
                     match platform_evt {
@@ -357,18 +339,6 @@ impl Coordinator {
                 }
             }
         }
-    }
-}
-
-/// How often the actor drains backend-owned channels (bridge, mixer, spare stream).
-///
-/// The backend reports positions through its own poll interval; this only needs to be short
-/// enough that media keys, mixer moves and a spare-stream failure are not visibly late.
-fn backend_poll_delay(is_playing: bool, crossfading: bool, direct_active: bool) -> Duration {
-    if is_playing || crossfading || direct_active {
-        Duration::from_millis(50)
-    } else {
-        Duration::from_millis(500)
     }
 }
 

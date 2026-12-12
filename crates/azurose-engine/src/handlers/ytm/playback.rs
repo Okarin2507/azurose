@@ -5,7 +5,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
-use crate::backend::PlaybackBackend as _;
 
 use azurose_core::{PlayableTrack, YtmTrack};
 
@@ -146,7 +145,7 @@ impl Coordinator {
                 stream.abr_kbps,
                 stream.asr_hz,
             );
-            self.mpv
+            self.backend
                 .load(item, std::time::Duration::from_secs_f64(start_pos.max(0.0)), true);
             self.activate_playing_track_with_resume(
                 PlayableTrack::YouTubeMusic(ytm),
@@ -161,7 +160,7 @@ impl Coordinator {
 
         // Cache miss: enter `Resolving` state cleanly so old TimePos never corrupts PlayStats
         // or crossfade while yt-dlp runs (2-6 s).
-        self.mpv.stop();
+        self.backend.stop();
         self.mpv_next = None;
         if resume_tracker.is_none() {
             self.finalize_listen();
@@ -293,7 +292,7 @@ impl Coordinator {
                     gain: None,
                     bits_per_sample: 0,
                 };
-                self.mpv.load(
+                self.backend.load(
                     item,
                     std::time::Duration::from_secs_f64(pending.start_pos.max(0.0)),
                     true,
@@ -346,6 +345,7 @@ impl Coordinator {
                     self.skip_failed_track(
                         &PlayableTrack::YouTubeMusic(pending.track),
                         "YouTube authentication rejected",
+                        &[],
                     )
                     .await;
                 }
@@ -379,6 +379,7 @@ impl Coordinator {
                 self.skip_failed_track(
                     &PlayableTrack::YouTubeMusic(pending.track),
                     &err.to_string(),
+                    &[],
                 )
                 .await;
             }
@@ -390,7 +391,7 @@ impl Coordinator {
         let Some(PlayableTrack::YouTubeMusic(ytm)) = self.queue.current().cloned() else {
             return false;
         };
-        if self.mpv.is_stream()
+        if self.backend.is_stream()
             && self.position_s.is_finite()
             && self.position_s < self.duration_s - 3.0
             && let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key)
@@ -401,7 +402,7 @@ impl Coordinator {
             return true;
         }
         if !is_premature_http_eof(
-            self.mpv.is_stream(),
+            self.backend.is_stream(),
             self.position_s,
             self.duration_s,
             &ytm.key,
@@ -460,7 +461,7 @@ impl Coordinator {
             } else {
                 // Stay paused while dropping the old-quality mpv target so pressing Play later
                 // resolves cleanly at the new quality from `resume_pos`.
-                self.mpv.stop();
+                self.backend.stop();
                 self.mpv_next = None;
                 self.pending_restore_seek = (resume_pos > 0.0).then_some(resume_pos);
                 self.stop_playback_keep_track(false, false).await;

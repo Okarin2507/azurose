@@ -19,7 +19,7 @@ use std::time::Duration;
 use crate::coordinator::Coordinator;
 use crate::protocol::command::audio;
 
-pub(crate) use device::{device_option, output_request};
+pub(crate) use device::{device_option, direct_failure_message, output_request};
 
 /// Output-open retries before giving up on the current track.
 pub(super) const OUTPUT_RETRIES: u32 = 3;
@@ -28,7 +28,7 @@ pub(super) const OUTPUT_RETRY_BASE: Duration = Duration::from_millis(150);
 impl Coordinator {
     pub(crate) async fn handle_audio_command(&mut self, cmd: audio::Command) {
         match cmd {
-            audio::Command::SetVolume(vol) => self.apply_volume(vol, true).await,
+            audio::Command::SetVolume(vol) => self.apply_volume(vol).await,
             audio::Command::ToggleMute => self.apply_mute(!self.shared_muted),
             audio::Command::SelectOutput(device) => self.switch_output_device(device).await,
             audio::Command::RefreshDevices => self.refresh_devices().await,

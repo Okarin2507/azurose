@@ -48,11 +48,13 @@ pub enum BackendEvent {
     Advanced { key: String },
     /// The audio engine exited unexpectedly.
     Exited,
-    /// Playback or output failure.
+    /// Playback or output failure. `holders` names the programs holding the output card when the
+    /// backend could read them (empty otherwise), so the engine can show "card busy: in use by X".
     Error {
         key: String,
         reason: String,
         kind: BackendErrorKind,
+        holders: Vec<String>,
     },
     /// The audio path or the "what alters the samples" verdict changed.
     StreamInfo(StreamInfo),
@@ -62,6 +64,9 @@ pub enum BackendEvent {
     DevicesChanged(Vec<OutputInfo>),
     /// The app volume/mute changed outside the engine (system volume, mixer, media keys).
     VolumeChanged { volume: f64, muted: bool },
+    /// A [`CrossfadeMode::BackendDriven`](super::CrossfadeMode::BackendDriven) backend finished
+    /// its own fade; the payload is the promoted item.
+    CrossfadeCompleted(CrossfadeSwap),
     /// The spare crossfade stream failed; the engine falls back to gapless.
     CrossfadeFailed(String),
 }

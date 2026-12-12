@@ -1,11 +1,10 @@
 //! The 1 s housekeeping tick and the output status event.
 //!
 //! Ported from `legacy/desktop-iced/src/controller/audio.rs:1213-1424`. The mixer poll, live-filter
-//! settle and bridge events now live in the backend (`PlaybackBackend::tick`/`poll_events`); this
-//! module keeps the settings/session saves and the protocol side.
+//! settle and bridge events now live in the backend (`PlaybackBackend::tick`, plus the push event
+//! stream); this module keeps the settings/session saves and the protocol side.
 
 use std::time::Duration;
-use crate::backend::PlaybackBackend as _;
 
 use super::device::direct_status;
 use crate::coordinator::Coordinator;
@@ -15,7 +14,7 @@ use crate::protocol::types::DirectStatus;
 impl Coordinator {
     /// The 1 s tick: let the backend poll its hardware, then save what the engine owns.
     pub(crate) async fn poll_external_mixer_and_save(&mut self) {
-        self.mpv.tick().await;
+        self.backend.tick().await;
 
         if let Some(since) = self.settings_dirty_since
             && since.elapsed() >= Duration::from_millis(800)

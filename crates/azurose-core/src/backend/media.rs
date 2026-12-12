@@ -17,6 +17,9 @@ pub enum MediaSource {
         video_url: String,
         audio_url: String,
     },
+    /// A platform URI (`content://…` on Android, a file URL on iOS/Windows). The backend maps it
+    /// to a stream or path as it can; the mpv backend hands it to mpv as the target.
+    Uri(String),
 }
 
 impl MediaSource {
@@ -32,9 +35,10 @@ impl MediaSource {
 pub struct MediaItem {
     pub key: String,
     pub source: MediaSource,
-    /// ReplayGain tags of the item, read by the engine. A backend that applies ReplayGain on a
-    /// hardware control (Direct ALSA on a mixer with a dB scale) needs them; the mpv path applies
-    /// ReplayGain itself and ignores them.
+    /// ReplayGain tags of the item, when the engine already has them. A backend that applies
+    /// ReplayGain on a hardware control (Direct ALSA on a mixer with a dB scale) may read them
+    /// itself when this is `None`; the mpv path applies ReplayGain itself and ignores them.
+    /// The engine never does blocking tag I/O on its actor thread.
     pub gain: Option<ReplayGainTags>,
     /// Bit depth of the source, 0 when unknown (lossy streams report 0). Direct output uses it to
     /// judge whether the card truncates the samples.

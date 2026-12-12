@@ -19,7 +19,9 @@ use azurose_engine::protocol::snapshot::Snapshot;
 use azurose_engine::protocol::types::{
     PlaybackTickMode, QueueRef, RepeatMode, SourceDescriptor, SourceKind,
 };
-use azurose_engine::testing::MockBackend;
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::{AttachError, Engine, EventStreamError, engine_start_in_dir, emit::EVENT_BUFFER};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());

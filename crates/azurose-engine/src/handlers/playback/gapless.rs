@@ -4,7 +4,6 @@
 //! next slot; the backend's `set_next` fills its gapless slot.
 
 use azurose_core::PlayableTrack;
-use crate::backend::PlaybackBackend as _;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::types::QueueRef;
@@ -45,11 +44,11 @@ impl Coordinator {
         match resolved {
             Some((queue_ref, item)) => {
                 self.mpv_next = Some(queue_ref);
-                self.mpv.set_next(Some(item));
+                self.backend.set_next(Some(item));
             }
             None => {
                 self.mpv_next = None;
-                self.mpv.set_next(None);
+                self.backend.set_next(None);
             }
         }
     }

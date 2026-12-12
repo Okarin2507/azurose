@@ -392,7 +392,6 @@ impl Coordinator {
             for p in &outcome.modified_paths {
                 self.library.suppress_watch_paths.insert(p.clone(), now);
             }
-            self.forget_rg_tags(&outcome.modified_paths);
             // The write-time re-check deferred albums that started playing: queue them for the
             // regular deferred drain instead of writing under the player.
             let mut outcome = outcome;
@@ -417,12 +416,6 @@ impl Coordinator {
             }
         }
         self.drain_pending_work().await;
-    }
-
-    pub(crate) fn forget_rg_tags(&mut self, paths: &[PathBuf]) {
-        for p in paths {
-            self.forget_track_gain(p);
-        }
     }
 
     pub(crate) fn shutdown_replay_gain(&mut self) {

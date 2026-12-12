@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use azurose_core::AppSettings;
 use azurose_engine::engine_init;
-use azurose_engine::testing::MockBackend;
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::engine;
 use azurose_engine::protocol::event::EventKind;

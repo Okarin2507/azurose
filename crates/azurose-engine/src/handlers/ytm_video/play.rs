@@ -4,7 +4,6 @@
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::backend::PlaybackBackend as _;
 
 use azurose_core::YtmTrack;
 
@@ -39,7 +38,7 @@ impl Coordinator {
         self.ytm_video.hidden_at = None;
         self.ytm_video.ui.shown = false;
         if self.ytm_video.surface.take().is_some() {
-            self.mpv.disable_video();
+            self.backend.disable_video();
         }
     }
 
@@ -55,7 +54,7 @@ impl Coordinator {
             self.ytm_video.hidden_at = None;
             self.ytm_video.ui.shown = false;
             if self.ytm_video.surface.take().is_some() {
-                self.mpv.disable_video();
+                self.backend.disable_video();
             }
             self.emit_ytm_video();
         }
@@ -82,7 +81,7 @@ impl Coordinator {
         if !self.ytm_video.view_open || !self.ytm_video.ui.available {
             return;
         }
-        if !self.mpv.supports_video() {
+        if !self.backend.supports_video() {
             self.notice(
                 NoticeKind::Warn,
                 "This libmpv build cannot draw video (render API missing)",
@@ -120,7 +119,7 @@ impl Coordinator {
             self.emit_ytm_video();
             return;
         };
-        if !self.mpv.supports_video() {
+        if !self.backend.supports_video() {
             self.ytm_video.ui.loading = false;
             self.emit_ytm_video();
             return;
@@ -264,7 +263,7 @@ impl Coordinator {
             );
         }
         self.seek_guard = None;
-        self.mpv.load(
+        self.backend.load(
             item,
             std::time::Duration::from_secs_f64(pos.max(0.0)),
             self.is_playing,
@@ -297,7 +296,7 @@ impl Coordinator {
     fn start_ytm_video_output(&mut self) -> bool {
         let max_height = self.settings.ytm_video_max_height.height();
         self.ytm_video.hidden_at = None;
-        let ok = match self.mpv.enable_video(max_height) {
+        let ok = match self.backend.enable_video(max_height) {
             Ok(slot) => {
                 self.ytm_video.surface = Some(slot);
                 self.ytm_video.ui.shown = true;
@@ -342,7 +341,7 @@ impl Coordinator {
             self.emit_ytm_video();
         }
         self.ytm_video.streams.clear();
-        self.mpv
+        self.backend
             .set_video_max_height(self.settings.ytm_video_max_height.height());
     }
 

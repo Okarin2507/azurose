@@ -59,7 +59,12 @@ impl CrossfadeState {
     }
 
     /// Cancels the fade in the backend when one is active and forgets it.
-    pub(crate) fn cancel(&mut self, backend: &dyn PlaybackBackend, restore_vol: f64, muted: bool) {
+    pub(crate) fn cancel(
+        &mut self,
+        backend: &mut dyn PlaybackBackend,
+        restore_vol: f64,
+        muted: bool,
+    ) {
         if self.active.take().is_some() {
             backend.cancel_crossfade(restore_vol, muted);
         }

@@ -5,7 +5,6 @@
 //! `legacy/desktop-iced/src/controller/audio.rs:224-365` and `:856-916`.
 
 use std::time::Instant;
-use crate::backend::PlaybackBackend as _;
 
 use tracing::{info, warn};
 
@@ -18,7 +17,7 @@ use crate::protocol::types::NoticeKind;
 impl Coordinator {
     pub(crate) async fn initialize_audio_output(&mut self) {
         let saved = self.settings.audio_device.clone();
-        if let Some(next) = self.mpv.saved_output_replacement(&saved) {
+        if let Some(next) = self.backend.saved_output_replacement(&saved) {
             info!(
                 next,
                 "Saved output is not offered any more; using system default"
@@ -38,7 +37,7 @@ impl Coordinator {
             self.shared_vol,
             self.shared_muted,
         );
-        match self.mpv.select_output(request).await {
+        match self.backend.select_output(request).await {
             Ok(change) => self.apply_output_change(change),
             Err(err) => {
                 warn!(error = %err, "Could not open the saved output");
@@ -53,7 +52,7 @@ impl Coordinator {
                         self.shared_vol,
                         self.shared_muted,
                     );
-                    match self.mpv.select_output(fallback).await {
+                    match self.backend.select_output(fallback).await {
                         Ok(change) => self.apply_output_change(change),
                         Err(err) => self.notice(
                             NoticeKind::Error,
@@ -65,11 +64,15 @@ impl Coordinator {
                 }
             }
         }
+        // The saved DSP chain (EQ and ReplayGain mode) only reaches the backend once an output is
+        // selected: apply it now, as the old controller did after starting mpv.
+        self.apply_dsp();
         self.emit_volume();
         self.emit_direct_status();
     }
 
     pub(crate) fn apply_output_change(&mut self, change: OutputChange) {
+        let was_direct = self.output_status.direct_active;
         if let Some(volume) = change.volume
             && (volume - self.shared_vol).abs() > f64::EPSILON
         {
@@ -83,14 +86,18 @@ impl Coordinator {
             self.set_master_muted(muted);
         }
         self.output_status = change.status;
+        if was_direct && !self.output_status.direct_active {
+            // The "volume stays at 100%" toast may be shown again after the card was released.
+            self.volume_lock_told = false;
+        }
     }
 
     pub(crate) fn ensure_mpv_running(&mut self) -> bool {
-        if self.mpv.is_running() {
+        if self.backend.is_running() {
             return true;
         }
         info!("The audio engine is not running; starting it again");
-        if self.mpv.ensure_running() {
+        if self.backend.ensure_running() {
             true
         } else {
             self.notice(
@@ -128,28 +135,28 @@ impl Coordinator {
     pub(crate) fn apply_dsp(&mut self) {
         let sample_rate = self.current_sample_rate_hz();
         let chain = super::device::dsp_chain(&self.settings, sample_rate, false);
-        self.mpv.set_dsp(chain);
+        self.backend.set_dsp(chain);
     }
 
     /// Re-applies the chain preferring live `af-command` edits (EQ drags).
     pub(crate) fn apply_dsp_live(&mut self) {
         let sample_rate = self.current_sample_rate_hz();
         let chain = super::device::dsp_chain(&self.settings, sample_rate, true);
-        self.mpv.set_dsp(chain);
+        self.backend.set_dsp(chain);
     }
 
     pub(crate) async fn refresh_devices(&mut self) {
-        let infos = self.mpv.outputs().await;
+        let infos = self.backend.outputs().await;
         let opts: Vec<_> = infos.iter().map(device_option).collect();
         self.last_devices = opts.clone();
         self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts)));
     }
 
-    /// `echo_system` is kept for the frozen `handlers/integrations.rs` call site: the backend
-    /// now owns the system/bridge volume stage, so the flag no longer changes the apply path.
-    pub(crate) async fn apply_volume(&mut self, vol: f64, _echo_system: bool) {
+    /// Applies the app volume through the backend (mpv, the Direct hardware control or the
+    /// bridge sink).
+    pub(crate) async fn apply_volume(&mut self, vol: f64) {
         let v = vol.clamp(0.0, 1.0);
-        match self.mpv.set_volume(v) {
+        match self.backend.set_volume(v) {
             VolumeApply::Applied => {
                 self.set_master_volume(v);
                 self.settings.volume = v;
@@ -163,7 +170,7 @@ impl Coordinator {
 
     pub(crate) fn apply_mute(&mut self, muted: bool) {
         self.set_master_muted(muted);
-        self.mpv.set_mute(muted);
+        self.backend.set_mute(muted);
         self.emit_volume();
     }
 
@@ -195,7 +202,7 @@ impl Coordinator {
             self.shared_vol,
             self.shared_muted,
         );
-        match self.mpv.select_output(request).await {
+        match self.backend.select_output(request).await {
             Ok(change) => {
                 self.settings.audio_device = device;
                 self.save_settings_async();
@@ -227,6 +234,8 @@ impl Coordinator {
                     OutputError::Backend(_) => format!("Audio output failed · {err}"),
                 };
                 warn!(error = %err, device = id.as_setting(), "Could not switch output");
+                // The switch failed: the backend cancelled its fade, so forget ours too.
+                self.crossfade.clear();
                 self.notice(NoticeKind::Warn, message);
                 self.emit(EventKind::Settings(event::settings::Event::Saved(
                     Box::new(self.settings.clone()),
@@ -238,6 +247,9 @@ impl Coordinator {
 
     /// Caches a status pushed by the backend and reports it.
     pub(crate) fn apply_output_status(&mut self, status: crate::backend::OutputStatus) {
+        if self.output_status.direct_active && !status.direct_active {
+            self.volume_lock_told = false;
+        }
         self.output_status = status;
         self.emit_direct_status();
     }

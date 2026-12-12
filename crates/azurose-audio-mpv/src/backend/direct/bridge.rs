@@ -1,7 +1,8 @@
 //! The PipeWire volume bridge under Direct ALSA: connect, event handling, crash recovery.
 //!
 //! Ported from `legacy/desktop-iced/src/controller/audio.rs:367-854` (via the P3 engine
-//! `handlers/audio/direct.rs` and `housekeeping.rs`).
+//! `handlers/audio/direct.rs` and `housekeeping.rs`). The bridge's event receiver is handed to the
+//! backend worker, which forwards its events to the engine as they arrive.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -91,23 +92,24 @@ impl DirectOutput {
         .await;
     }
 
+    /// Installs the bridge and hands its event receiver back to the worker.
     pub(super) fn install_bridge(
         &mut self,
         bridge: Option<(
             PipeWireBridge,
             tokio::sync::mpsc::UnboundedReceiver<BridgeEvent>,
         )>,
-    ) {
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<BridgeEvent>> {
         match bridge {
             Some((bridge, rx)) => {
                 self.bridge = Some(bridge);
-                self.bridge_rx = Some(rx);
+                Some(rx)
             }
             None => {
                 self.bridge = None;
-                self.bridge_rx = None;
                 self.bridge_node_id = None;
                 self.early.clear();
+                None
             }
         }
     }
@@ -117,38 +119,28 @@ impl DirectOutput {
         let mut outcome = BridgeOutcome::default();
         let early = std::mem::take(&mut self.early);
         for evt in early {
-            merge(&mut outcome, self.handle_bridge_event(evt));
+            merge(&mut outcome, self.on_bridge_event(evt));
         }
         outcome
     }
 
-    /// Drains the bridge's channel; returns what changed for the engine.
-    pub(super) fn drain_bridge(&mut self) -> BridgeOutcome {
-        let mut outcome = BridgeOutcome::default();
-        loop {
-            let evt = match self.bridge_rx.as_mut() {
-                Some(rx) => rx.try_recv().ok(),
-                None => None,
-            };
-            match evt {
-                Some(evt) => merge(&mut outcome, self.handle_bridge_event(evt)),
-                None => break,
-            }
-        }
-        outcome
-    }
-
-    fn handle_bridge_event(&mut self, evt: BridgeEvent) -> BridgeOutcome {
+    /// Applies one bridge event to the Direct state.
+    ///
+    /// With a mixer control the bridge sink is the system volume stage: an external move re-writes
+    /// the hardware gain/mute on top of the app volume, exactly as the old `push_direct_gain` /
+    /// `push_direct_mute` did. A mixerless DAC has no such stage: the system mute is the app mute
+    /// and the sink volume is pinned to the app volume.
+    pub(crate) fn on_bridge_event(&mut self, evt: BridgeEvent) -> BridgeOutcome {
         let mut outcome = BridgeOutcome::default();
         match evt {
             BridgeEvent::Ready { node_id, .. } => {
                 self.bridge_node_id = Some(node_id);
                 outcome.status_changed = true;
             }
-            // The bridge sink is the system volume stage (desktop slider, media keys).
             BridgeEvent::VolumeChanged(v) => {
                 if self.control.is_some() {
                     self.sink_vol = v.clamp(0.0, 1.0);
+                    self.refresh_gain();
                     outcome.status_changed = true;
                 } else if let Some(bridge) = &self.bridge {
                     // Mixerless DAC: the system volume is pinned to the app volume.
@@ -158,6 +150,7 @@ impl DirectOutput {
             BridgeEvent::MuteChanged(muted) => {
                 if self.control.is_some() {
                     self.sink_muted = muted;
+                    self.push_mute();
                     outcome.status_changed = true;
                 } else {
                     outcome.app_muted = Some(muted);
@@ -179,20 +172,23 @@ impl DirectOutput {
         outcome
     }
 
-    /// Starts the bridge for an already active direct card (the setting switched to VirtualSink).
-    pub(super) async fn start_bridge(&mut self, desc: &str, card: i32) -> bool {
+    /// Starts the bridge for an already active direct card; returns its receiver for the worker.
+    pub(super) async fn start_bridge(
+        &mut self,
+        desc: &str,
+        card: i32,
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<BridgeEvent>> {
         let bridge = self
             .connect_bridge(card, desc, self.sink_vol, self.sink_muted)
             .await;
-        self.install_bridge(bridge);
+        let rx = self.install_bridge(bridge);
         self.replay_early_bridge_events();
-        self.bridge.is_some() || self.bridge_node_id.is_some()
+        rx
     }
 
     /// Stops the bridge without blocking the caller: a helper thread joins the bridge (which
     /// restores the user's default sink) and, when the bridge had pinned it, recovers the sink.
     pub(super) fn stop_bridge(&mut self) {
-        self.bridge_rx = None;
         self.bridge_node_id = None;
         self.early.clear();
         let Some(mut bridge) = self.bridge.take() else {
@@ -228,7 +224,6 @@ impl DirectOutput {
 
     /// Shuts the bridge down off the async runtime; restores the user's default sink first.
     pub(super) async fn shutdown_bridge(&mut self) {
-        self.bridge_rx = None;
         self.bridge_node_id = None;
         self.early.clear();
         let Some(mut bridge) = self.bridge.take() else {

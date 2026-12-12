@@ -12,7 +12,7 @@
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
 //!   carries the host-built audio backend and platform services plus the startup-only inputs
 //!   (initial settings, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor
-//!   outside the `OnceLock`; [`backend::silent::SilentBackend`] is a no-op backend for hosts
+//!   outside the `OnceLock`; [`backend::SilentBackend`] is a no-op backend for hosts
 //!   without audio.
 //! * [`backend`] — the `PlaybackBackend` contract re-exported from `azurose_core::backend`.
 //! * [`Command`], [`Event`] and [`Snapshot`] — the protocol (`crate::protocol`), plain Rust data
@@ -39,8 +39,6 @@ pub mod backend;
 pub mod emit;
 pub mod protocol;
 pub mod runtime;
-#[doc(hidden)]
-pub mod testing;
 
 pub(crate) mod coordinator;
 pub(crate) mod crossfade;

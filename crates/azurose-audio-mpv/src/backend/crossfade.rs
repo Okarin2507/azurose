@@ -5,45 +5,120 @@
 //! `cancel_crossfade`. This module owns the second `MpvEngine` that is faded in, and swaps it
 //! into the main slot when the curve reaches 1.0, exactly as the iced controller did.
 //!
-//! The runtime lives behind a `std::sync::Mutex` because `cancel_crossfade` takes `&self` (the
-//! frozen `handlers/integrations.rs` call sites still pass an immutable backend). The coordinator
-//! is the only user and never holds the lock across an await.
+//! The runtime is generic over [`SpareStream`] so the state machine (begin/step/complete/cancel
+//! and the promoted item) is unit-tested with a fake spare, without libmpv.
 
 use std::time::{Duration, Instant};
 
-use azurose_core::backend::{CrossfadeSwap, FadeStep, MediaSource, StreamInfo};
+use azurose_core::backend::{CrossfadeSwap, FadeStep, MediaItem, MediaSource, StreamInfo};
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use crate::backend::MpvBackend;
-use crate::mpv_engine::{AudioPath, EngineEvent, MpvEngine};
+use crate::mpv_engine::{AudioPath, EngineEvent, MpvEngine, PeqFilterSpec};
+
+/// What the runtime needs from the spare engine. Implemented by [`MpvEngine`] in production and
+/// by a recording fake in the unit tests.
+pub(super) trait SpareStream: Send {
+    fn set_volume(&self, volume: f64);
+    fn set_mute(&self, muted: bool);
+    fn stop_playback(&self);
+    fn set_poll_interval(&mut self, interval: Duration);
+    fn set_audio_device(&mut self, device: &str);
+    fn set_peq_filters(
+        &mut self,
+        enabled: bool,
+        direct: bool,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+    );
+    fn update_peq_live(
+        &mut self,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+    ) -> bool;
+    async fn shutdown(&mut self);
+}
+
+impl SpareStream for MpvEngine {
+    fn set_volume(&self, volume: f64) {
+        MpvEngine::set_volume(self, volume);
+    }
+
+    fn set_mute(&self, muted: bool) {
+        MpvEngine::set_mute(self, muted);
+    }
+
+    fn stop_playback(&self) {
+        MpvEngine::stop_playback(self);
+    }
+
+    fn set_poll_interval(&mut self, interval: Duration) {
+        MpvEngine::set_poll_interval(self, interval);
+    }
+
+    fn set_audio_device(&mut self, device: &str) {
+        MpvEngine::set_audio_device(self, device);
+    }
+
+    fn set_peq_filters(
+        &mut self,
+        enabled: bool,
+        direct: bool,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+    ) {
+        MpvEngine::set_peq_filters(self, enabled, direct, preamp_db, bands, sample_rate_hz);
+    }
+
+    fn update_peq_live(
+        &mut self,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+    ) -> bool {
+        MpvEngine::update_peq_live(self, preamp_db, bands, sample_rate_hz)
+    }
+
+    async fn shutdown(&mut self) {
+        MpvEngine::shutdown_async(self).await;
+    }
+}
 
 struct ActiveFade {
     started_at: Instant,
     duration: Duration,
+    target_item: MediaItem,
+}
+
+/// The spare and the bookkeeping the main-slot swap needs.
+pub(super) struct SwapParts<S> {
+    pub(super) spare: S,
+    pub(super) target_item: MediaItem,
+    pub(super) audio_path: Option<AudioPath>,
+    pub(super) position_s: Option<f64>,
+    pub(super) duration_s: Option<f64>,
 }
 
 /// The state of the spare stream between `begin` and `complete`/`cancel`.
-pub(super) struct CrossfadeRuntime {
-    pub(super) spare: Option<MpvEngine>,
-    pub(super) spare_rx: Option<mpsc::UnboundedReceiver<EngineEvent>>,
+pub(super) struct CrossfadeRuntime<S: SpareStream = MpvEngine> {
+    pub(super) spare: Option<S>,
     pub(super) spare_audio_path: Option<AudioPath>,
     pub(super) spare_position_s: Option<f64>,
     pub(super) spare_duration_s: Option<f64>,
     active: Option<ActiveFade>,
-    target_key: String,
 }
 
-impl CrossfadeRuntime {
+impl<S: SpareStream> CrossfadeRuntime<S> {
     pub(super) fn new() -> Self {
         Self {
             spare: None,
-            spare_rx: None,
             spare_audio_path: None,
             spare_position_s: None,
             spare_duration_s: None,
             active: None,
-            target_key: String::new(),
         }
     }
 
@@ -53,7 +128,6 @@ impl CrossfadeRuntime {
 
     pub(super) fn drop_dead_spare(&mut self) {
         self.spare = None;
-        self.spare_rx = None;
         self.clear_spare_state();
     }
 
@@ -61,6 +135,16 @@ impl CrossfadeRuntime {
         self.spare_audio_path = None;
         self.spare_position_s = None;
         self.spare_duration_s = None;
+    }
+
+    /// Records the fade the worker just started.
+    pub(super) fn begin(&mut self, target_item: MediaItem, duration: Duration) {
+        self.clear_spare_state();
+        self.active = Some(ActiveFade {
+            started_at: Instant::now(),
+            duration,
+            target_item,
+        });
     }
 
     /// One equal-power step of the fade; returns `Completed` at the end of the curve.
@@ -93,19 +177,83 @@ impl CrossfadeRuntime {
             main.set_mute(muted);
         }
     }
-}
 
-impl MpvBackend {
-    pub(super) fn crossfade_active(&self) -> bool {
-        self.crossfade
-            .lock()
-            .map(|rt| rt.is_active())
-            .unwrap_or(false)
+    pub(super) fn set_mute(&mut self, muted: bool) {
+        if let Some(spare) = &self.spare {
+            spare.set_mute(muted);
+        }
     }
 
+    pub(super) fn set_poll_interval(&mut self, interval: Duration) {
+        if let Some(spare) = &mut self.spare {
+            spare.set_poll_interval(interval);
+        }
+    }
+
+    /// The spare follows an output switch instead of being dropped between tracks.
+    pub(super) fn sync_device(&mut self, device: &str) {
+        if let Some(spare) = &mut self.spare {
+            spare.set_audio_device(device);
+        }
+    }
+
+    /// Rebuilds the spare's filter graph (a topology change, a fresh chain).
+    pub(super) fn sync_peq(
+        &mut self,
+        enabled: bool,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+    ) {
+        if let Some(spare) = &mut self.spare {
+            spare.set_peq_filters(enabled, false, preamp_db, bands, sample_rate_hz);
+        }
+    }
+
+    /// Applies a band drag through the live `af-command` path; falls back to a rebuild when the
+    /// spare cannot edit in place.
+    pub(super) fn update_peq_live(
+        &mut self,
+        preamp_db: f64,
+        bands: &[PeqFilterSpec],
+        sample_rate_hz: Option<i32>,
+        enabled: bool,
+    ) {
+        let Some(spare) = &mut self.spare else {
+            return;
+        };
+        if !spare.update_peq_live(preamp_db, bands, sample_rate_hz) {
+            spare.set_peq_filters(enabled, false, preamp_db, bands, sample_rate_hz);
+        }
+    }
+
+    /// Takes the spare out for the main-slot swap; `None` when the fade is not active.
+    pub(super) fn take_swap(&mut self) -> Option<SwapParts<S>> {
+        let fade = self.active.take()?;
+        let spare = self.spare.take()?;
+        Some(SwapParts {
+            spare,
+            target_item: fade.target_item,
+            audio_path: self.spare_audio_path.take(),
+            position_s: self.spare_position_s.take(),
+            duration_s: self.spare_duration_s.take(),
+        })
+    }
+
+    pub(super) async fn shutdown_async(&mut self) {
+        self.active = None;
+        self.clear_spare_state();
+        if let Some(mut spare) = self.spare.take() {
+            spare.shutdown().await;
+            warn!(target: "azurose_audio_mpv::backend", "Shut down spare crossfade engine");
+        }
+    }
+}
+
+impl super::worker::BackendWorker {
     pub(super) async fn begin_crossfade_impl(
         &mut self,
-        next: azurose_core::backend::MediaItem,
+        next: MediaItem,
         dur: Duration,
     ) -> Result<(), String> {
         if dur.is_zero() {
@@ -116,23 +264,16 @@ impl MpvBackend {
         };
         let path = path.clone();
         let start_wall = Instant::now();
-        let need_spare = !self
-            .crossfade
-            .lock()
-            .map(|rt| rt.spare.is_some())
-            .unwrap_or(false);
-        if need_spare {
-            let (dev, rg, peq, poll, muted) = (
-                if self.direct.is_active() {
-                    "auto".to_owned()
-                } else {
-                    self.device.clone()
-                },
-                self.dsp.replay_gain.as_setting(),
-                self.dsp.peq.clone(),
-                self.poll_interval,
-                self.muted,
-            );
+        if self.crossfade.spare.is_none() {
+            let dev = if self.direct.is_active() {
+                "auto".to_owned()
+            } else {
+                self.device.clone()
+            };
+            let rg = self.dsp.replay_gain.as_setting();
+            let peq = self.dsp.peq.clone();
+            let poll = self.poll_interval;
+            let muted = self.muted;
             let (eng, rx) = tokio::task::spawn_blocking(
                 move || -> Result<(MpvEngine, mpsc::UnboundedReceiver<EngineEvent>), String> {
                     let (tx, rx) = mpsc::unbounded_channel();
@@ -141,7 +282,7 @@ impl MpvBackend {
                     eng.start(Some(&dev), Some(rg))
                         .map_err(|e| format!("Failed starting spare crossfade mpv: {e}"))?;
                     if let Some(chain) = peq {
-                        let (preamp, specs) = peq_chain_specs(&chain);
+                        let (preamp, specs) = super::crossfade::peq_chain_specs(&chain);
                         eng.set_peq_filters(true, false, preamp, &specs, chain.sample_rate_hz);
                     }
                     eng.set_volume(0.0);
@@ -151,29 +292,21 @@ impl MpvBackend {
             )
             .await
             .map_err(|e| format!("Spare crossfade init task failed: {e}"))??;
-            let mut rt = self.crossfade.lock().unwrap_or_else(|p| p.into_inner());
-            rt.spare = Some(eng);
-            rt.spare_rx = Some(rx);
-            rt.clear_spare_state();
+            self.crossfade.spare = Some(eng);
+            self.spare_rx = Some(rx);
         }
 
         let adjusted = dur
             .saturating_sub(start_wall.elapsed())
             .max(Duration::from_millis(200));
-        let mut rt = self.crossfade.lock().unwrap_or_else(|p| p.into_inner());
-        rt.clear_spare_state();
-        let Some(spare) = rt.spare.as_mut() else {
+        let Some(spare) = self.crossfade.spare.as_mut() else {
             return Err("Spare engine unavailable".to_owned());
         };
         spare.set_poll_interval(self.poll_interval);
         spare.set_volume(0.0);
         spare.set_mute(self.muted);
         spare.play(&path.to_string_lossy(), 0.0);
-        rt.target_key = next.key.clone();
-        rt.active = Some(ActiveFade {
-            started_at: Instant::now(),
-            duration: adjusted,
-        });
+        self.crossfade.begin(next, adjusted);
         Ok(())
     }
 
@@ -182,28 +315,36 @@ impl MpvBackend {
         base_vol: f64,
         muted: bool,
     ) -> Option<CrossfadeSwap> {
-        let next_item = self.next.take();
-        let mut rt = self.crossfade.lock().unwrap_or_else(|p| p.into_inner());
-        rt.active.take()?;
-        let mut spare = rt.spare.take()?;
-        let spare_rx = rt.spare_rx.take();
-        let audio_path = rt.spare_audio_path.take();
-        let position_s = rt.spare_position_s.take();
-        let duration_s = rt.spare_duration_s.take();
-        let key = std::mem::take(&mut rt.target_key);
+        let parts = self.crossfade.take_swap()?;
+        let SwapParts {
+            mut spare,
+            target_item,
+            audio_path,
+            position_s,
+            duration_s,
+        } = parts;
+        let key = target_item.key.clone();
 
         self.engine.stop_playback();
         self.engine.set_volume(0.0);
         std::mem::swap(&mut self.engine, &mut spare);
-        let old_main_rx = std::mem::replace(&mut self.main_rx, spare_rx);
-        rt.spare = Some(spare);
-        rt.spare_rx = old_main_rx;
+        // The promoted spare's events become the main stream; the stopped old main keeps its
+        // receiver as the next spare (it is reused for the following fade).
+        let promoted = self.spare_rx.take();
+        let demoted = self.main_rx.take();
+        if let Some(promoted) = promoted {
+            self.main_rx = Some(promoted);
+            // The stopped old main becomes the next spare and keeps its event receiver.
+            self.spare_rx = demoted;
+        } else {
+            self.main_rx = demoted;
+            self.spare_rx = None;
+        }
+        self.crossfade.spare = Some(spare);
 
         self.engine.set_volume(base_vol.clamp(0.0, 1.0));
         self.engine.set_mute(muted);
-        if let Some(item) = next_item {
-            self.current = Some(item);
-        }
+        self.current = Some(target_item);
         Some(CrossfadeSwap {
             key,
             position_s,
@@ -215,30 +356,16 @@ impl MpvBackend {
         })
     }
 
-    pub(super) async fn shutdown_crossfade(&mut self) {
-        let spare = {
-            let mut rt = self.crossfade.lock().unwrap_or_else(|p| p.into_inner());
-            rt.active = None;
-            rt.spare_rx = None;
-            rt.clear_spare_state();
-            rt.spare.take()
-        };
-        if let Some(mut spare) = spare {
-            spare.shutdown_async().await;
-            warn!(target: "azurose_audio_mpv::backend", "Shut down spare crossfade engine");
-        }
-    }
-
     /// Re-arms the gapless slot after the engine restarted.
     pub(super) fn restore_next_slot(&mut self) {
         let next = self.next.take();
-        azurose_core::backend::PlaybackBackend::set_next(self, next);
+        self.set_next_item(next);
     }
 }
 
 /// The engine's `PeqChain` as the preamp and filter specs libmpv takes.
 pub(super) fn peq_chain_specs(
     chain: &azurose_core::backend::PeqChain,
-) -> (f64, Vec<crate::mpv_engine::PeqFilterSpec>) {
+) -> (f64, Vec<PeqFilterSpec>) {
     (chain.preamp_db, super::peq_specs(&chain.bands))
 }

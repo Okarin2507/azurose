@@ -1,12 +1,21 @@
 //! Backend unit tests that run without libmpv or audio hardware.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
 use azurose_core::PeqFilterType;
 use azurose_core::backend::{
-    BackendCaps, BitPerfect, CrossfadeMode, DsdMode, MediaItem, MediaSource, OutputId, OutputMode,
-    PeqBandSpec, PeqStage, PlaybackBackend,
+    BackendCaps, BitPerfect, CrossfadeMode, DsdMode, FadeStep, MediaItem, MediaSource, OutputId,
+    OutputMode, PeqBandSpec, PeqStage, PlaybackBackend,
 };
+use tokio::sync::mpsc;
 
+use super::crossfade::{CrossfadeRuntime, SpareStream};
+use super::stage::target;
+use super::worker::BackendWorker;
 use super::*;
+use crate::mpv_engine::MpvEngine;
 
 #[test]
 fn caps_describe_the_mpv_backend() {
@@ -16,12 +25,13 @@ fn caps_describe_the_mpv_backend() {
     assert_eq!(caps.crossfade, CrossfadeMode::EngineSpare);
     assert_eq!(caps.peq_stage, PeqStage::Backend);
     assert_eq!(caps.dsd, DsdMode::None);
-    assert!(!caps.video);
+    assert!(caps.video);
     if cfg!(target_os = "linux") {
         assert_eq!(caps.bit_perfect, BitPerfect::Verified);
         assert!(caps.hw_volume);
     } else {
-        assert_eq!(caps.bit_perfect, BitPerfect::Unverified);
+        // mpv cannot prove (or offer) bit-perfect output off the ALSA path.
+        assert_eq!(caps.bit_perfect, BitPerfect::Unsupported);
         assert!(!caps.hw_volume);
     }
 }
@@ -39,7 +49,6 @@ fn output_ids_map_to_mpv_and_direct_modes() {
         OutputId::from_setting("pipewire/alsa_output.x").as_setting(),
         "pipewire/alsa_output.x"
     );
-    // The mpv output selection uses the ALSA ao only for direct ids.
     assert_eq!(
         crate::mpv_engine::MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"),
         "alsa"
@@ -54,7 +63,7 @@ fn output_ids_map_to_mpv_and_direct_modes() {
 fn media_sources_become_mpv_targets() {
     let local = MediaItem::local("track-1", "/music/a.flac");
     assert_eq!(
-        MpvBackend::target(&local),
+        target(&local),
         crate::mpv_engine::PlayTarget::LocalFile(std::path::PathBuf::from("/music/a.flac"))
     );
     let stream = MediaItem {
@@ -66,7 +75,7 @@ fn media_sources_become_mpv_targets() {
         bits_per_sample: 0,
     };
     assert!(matches!(
-        MpvBackend::target(&stream),
+        target(&stream),
         crate::mpv_engine::PlayTarget::HttpStream { .. }
     ));
     let video = MediaItem {
@@ -79,9 +88,21 @@ fn media_sources_become_mpv_targets() {
         bits_per_sample: 0,
     };
     assert!(matches!(
-        MpvBackend::target(&video),
+        target(&video),
         crate::mpv_engine::PlayTarget::HttpStreamWithVideo { .. }
     ));
+    let platform_uri = MediaItem {
+        key: "local:1".to_owned(),
+        source: MediaSource::Uri("content://media/audio/1".to_owned()),
+        gain: None,
+        bits_per_sample: 0,
+    };
+    assert_eq!(
+        target(&platform_uri),
+        crate::mpv_engine::PlayTarget::LocalFile(std::path::PathBuf::from(
+            "content://media/audio/1"
+        ))
+    );
 }
 
 #[test]
@@ -107,7 +128,6 @@ fn core_peq_bands_map_to_libmpv_filter_specs() {
     assert_eq!(specs[0].kind, crate::mpv_engine::PeqFilterKind::Pk);
     assert!(!specs[1].enabled);
     assert_eq!(specs[1].kind, crate::mpv_engine::PeqFilterKind::Hsq);
-    // The chain builder clamps and drops flat bands exactly as before.
     let chain = azurose_core::backend::PeqChain {
         preamp_db: -6.0,
         bands: bands.to_vec(),
@@ -128,30 +148,28 @@ fn core_peq_bands_map_to_libmpv_filter_specs() {
 
 #[test]
 fn replay_gain_for_the_engine_is_no_on_direct_paths() {
-    // Direct keeps mpv's ReplayGain off: the DAC's hardware control carries it instead.
-    let mut backend = MpvBackend::new();
-    backend.dsp.replay_gain = azurose_core::backend::ReplayGainMode::Album;
-    // Not active, shared mode: mpv applies it.
-    assert_eq!(backend.replay_gain_for_engine(), "album");
+    let mut worker = worker();
+    worker.dsp.replay_gain = azurose_core::backend::ReplayGainMode::Album;
+    assert_eq!(worker.replay_gain_for_engine(), "album");
 }
 
 #[test]
 fn volume_is_clamped_and_reported() {
-    let mut backend = MpvBackend::new();
+    let mut worker = worker();
     assert_eq!(
-        backend.set_volume(1.5),
+        worker.set_volume_impl(1.5),
         azurose_core::backend::VolumeApply::Applied
     );
-    assert_eq!(backend.volume, 1.0);
+    assert_eq!(worker.volume, 1.0);
     assert_eq!(
-        backend.set_volume(-1.0),
+        worker.set_volume_impl(-1.0),
         azurose_core::backend::VolumeApply::Applied
     );
-    assert_eq!(backend.volume, 0.0);
-    backend.set_mute(true);
-    assert!(backend.muted);
-    backend.set_mute(false);
-    assert!(!backend.muted);
+    assert_eq!(worker.volume, 0.0);
+    worker.set_mute_impl(true);
+    assert!(worker.muted);
+    worker.set_mute_impl(false);
+    assert!(!worker.muted);
 }
 
 #[test]
@@ -167,17 +185,53 @@ fn crossfade_curve_is_shared_with_the_engine() {
 
 #[test]
 fn a_backend_without_an_engine_reports_nothing() {
-    let mut backend = MpvBackend::new();
-    assert!(!backend.engine.is_running());
-    let outputs = futures_lite_block_on(backend.outputs());
+    let mut worker = worker();
+    assert!(!worker.engine.is_running());
+    let outputs = futures_lite_block_on(worker.outputs_impl());
     assert!(outputs.is_empty());
-    assert_eq!(backend.status_sync().bit_perfect.kind, Default::default());
-    assert!(!backend.status_sync().direct_active);
+    assert_eq!(worker.status_sync().bit_perfect.kind, Default::default());
+    assert!(!worker.status_sync().direct_active);
     assert_eq!(
-        backend.saved_output_replacement("auto"),
+        super::direct::saved_device_replacement("auto"),
         None,
         "no replacement for the default output"
     );
+}
+
+#[test]
+fn output_modes_are_shared_or_direct() {
+    assert_ne!(OutputMode::Shared, OutputMode::Direct);
+}
+
+#[test]
+fn a_configured_but_inactive_direct_output_reports_inactive() {
+    let mut worker = worker();
+    worker.mode = OutputMode::Direct;
+    let status = worker.status_sync();
+    assert!(!status.direct_active);
+    assert_eq!(
+        status.bit_perfect.kind,
+        azurose_core::backend::BitPerfectKind::Inactive
+    );
+}
+
+fn worker() -> BackendWorker {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (commands, command_rx) = mpsc::unbounded_channel();
+    BackendWorker::new(
+        MpvEngine::new(tx),
+        rx,
+        commands,
+        command_rx,
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    )
+}
+
+fn main_engine() -> MpvEngine {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    MpvEngine::new(tx)
 }
 
 /// Tiny `block_on` for the boxed backend futures (no extra test dependency).
@@ -189,21 +243,109 @@ fn futures_lite_block_on<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-#[test]
-fn output_modes_are_shared_or_direct() {
-    assert_ne!(OutputMode::Shared, OutputMode::Direct);
+#[derive(Default)]
+struct FakeSpare {
+    volume: std::sync::Mutex<f64>,
+    stopped: AtomicBool,
+    device: std::sync::Mutex<Option<String>>,
+    peq_live: std::sync::Mutex<Option<f64>>,
 }
 
+impl SpareStream for FakeSpare {
+    fn set_volume(&self, volume: f64) {
+        *self.volume.lock().unwrap_or_else(|p| p.into_inner()) = volume;
+    }
+
+    fn set_mute(&self, _muted: bool) {}
+
+    fn stop_playback(&self) {
+        self.stopped.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    fn set_poll_interval(&mut self, _interval: Duration) {}
+
+    fn set_audio_device(&mut self, device: &str) {
+        *self.device.lock().unwrap_or_else(|p| p.into_inner()) = Some(device.to_owned());
+    }
+
+    fn set_peq_filters(
+        &mut self,
+        _enabled: bool,
+        _direct: bool,
+        _preamp_db: f64,
+        _bands: &[crate::mpv_engine::PeqFilterSpec],
+        _sample_rate_hz: Option<i32>,
+    ) {
+    }
+
+    fn update_peq_live(
+        &mut self,
+        preamp_db: f64,
+        _bands: &[crate::mpv_engine::PeqFilterSpec],
+        _sample_rate_hz: Option<i32>,
+    ) -> bool {
+        *self.peq_live.lock().unwrap_or_else(|p| p.into_inner()) = Some(preamp_db);
+        true
+    }
+
+    async fn shutdown(&mut self) {}
+}
+
+/// Finding 12: begin/step/cancel with a fake spare, including the restored main volume.
 #[test]
-fn a_configured_but_inactive_direct_output_reports_inactive() {
-    let mut backend = MpvBackend::new();
-    backend.mode = OutputMode::Direct;
-    let status = backend.status_sync();
-    assert!(!status.direct_active);
-    assert_eq!(
-        status.bit_perfect.kind,
-        azurose_core::backend::BitPerfectKind::Inactive
+fn crossfade_runtime_begins_steps_and_cancels_with_a_fake_spare() {
+    let mut rt: CrossfadeRuntime<FakeSpare> = CrossfadeRuntime::new();
+    rt.spare = Some(FakeSpare::default());
+    let item = MediaItem::local("b", "/music/b.flac");
+    rt.begin(item, Duration::from_millis(5));
+    assert!(rt.is_active());
+
+    let main = main_engine();
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(rt.step(&main, 0.8), FadeStep::Completed);
+
+    rt.cancel(&main, 0.7, false);
+    assert!(!rt.is_active());
+    let spare = rt.spare.as_ref().expect("spare stays for reuse");
+    assert!(spare.stopped.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(*spare.volume.lock().unwrap(), 0.0);
+    assert_eq!(rt.step(&main, 0.8), FadeStep::Inactive);
+}
+
+/// The promoted item is stored at begin and handed back on the swap, so `current` and the audio
+/// path stay correct after a crossfade.
+#[test]
+fn crossfade_runtime_takes_the_stored_target_item_on_swap() {
+    let mut rt: CrossfadeRuntime<FakeSpare> = CrossfadeRuntime::new();
+    rt.spare = Some(FakeSpare::default());
+    rt.begin(
+        MediaItem::local("b", "/music/b.flac"),
+        Duration::from_millis(5),
     );
+    rt.spare_audio_path = Some(azurose_core::backend::AudioPathInfo::default());
+    rt.spare_position_s = Some(0.4);
+    let parts = rt.take_swap().expect("a swap");
+    assert_eq!(parts.target_item.key, "b");
+    assert!(parts.audio_path.is_some());
+    assert_eq!(parts.position_s, Some(0.4));
+    assert_eq!(parts.duration_s, None);
+    assert!(!rt.is_active());
+    let _ = parts.spare;
+}
+
+/// Finding 6: a kept spare follows the output switch; live PEQ edits use the live path.
+#[test]
+fn crossfade_runtime_syncs_the_spare_device_and_live_peq() {
+    let mut rt: CrossfadeRuntime<FakeSpare> = CrossfadeRuntime::new();
+    rt.spare = Some(FakeSpare::default());
+    rt.sync_device("pipewire/new_sink");
+    rt.update_peq_live(-2.0, &[], Some(48_000), true);
+    let spare = rt.spare.as_ref().expect("spare");
+    assert_eq!(
+        spare.device.lock().unwrap().as_deref(),
+        Some("pipewire/new_sink")
+    );
+    assert_eq!(*spare.peq_live.lock().unwrap(), Some(-2.0));
 }
 
 #[cfg(target_os = "linux")]

@@ -5,7 +5,6 @@
 use azurose_core::{AppSettings, CoverPaths};
 use azurose_online::{ArtworkProviders, DiscordRpcService, resolve_client_id};
 use tokio::sync::mpsc;
-use crate::backend::PlaybackBackend as _;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
@@ -40,7 +39,6 @@ impl Coordinator {
 
         if prev.direct_volume_bridge != next.direct_volume_bridge
             && self.output_status.direct_active
-            && self.output_status.mixer_control.is_some()
         {
             // Re-select the same Direct card: the backend starts or stops the bridge for the
             // new `DirectVolumeBridge` setting without interrupting playback.
@@ -53,7 +51,7 @@ impl Coordinator {
                 self.shared_vol,
                 self.shared_muted,
             );
-            match self.mpv.select_output(request).await {
+            match self.backend.select_output(request).await {
                 Ok(change) => self.apply_output_change(change),
                 Err(err) => {
                     self.notice(
@@ -139,7 +137,7 @@ impl Coordinator {
             let (q_changed, cur_removed) = self.queue.remove_ytm_tracks();
             if cur_removed {
                 self.crossfade
-                    .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+                    .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 self.emit_queue();
                 self.save_queue_async();
                 self.stop_to_idle().await;
