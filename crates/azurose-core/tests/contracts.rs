@@ -585,7 +585,6 @@ fn android_settings_peq_comes_back_as_default() {
 }
 
 #[test]
-#[ignore = "WP2.4 (ADR 0001 C1): Android-only PEQ keys still round-trip through `extra`; C1 says drop them"]
 fn android_settings_peq_keys_not_written_back() {
     let orig = read_json(ANDROID, "app/native-settings.json");
     let out = settings_round_trip(&orig);

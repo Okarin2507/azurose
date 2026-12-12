@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::json_store::{LoadStatus, load_with_backup, save_atomic_locked};
+use crate::json_store::{LoadStatus, load_with_backup_locked, save_atomic_locked};
 use crate::paths::CoverPaths;
 use crate::peq::PeqProfile;
 use crate::ytm::{YtmQuality, YtmVideoMaxHeight};
@@ -66,7 +66,13 @@ pub struct AppSettings {
     pub sidebar_visible: bool,
     pub show_titlebar: bool,
     pub crossfade_seconds: i32,
+    /// PEQ on/off (desktop meaning; ADR 0001 C1). Android 1.0.1 used this key for its graphic EQ:
+    /// such a value now turns on the PEQ with the default flat profile, which sounds the same.
     pub eq_enabled: bool,
+    /// Android 1.0.1 graphic-EQ preset and gains (dB, `-12..=12`). Kept and sanitised; whether 2.0
+    /// keeps a graphic EQ (with its own on/off key) is decided in UX_SPEC / P3.
+    pub eq_preset: String,
+    pub eq_gains: Vec<f64>,
     pub peq_profile: PeqProfile,
     pub peq_profiles: Vec<PeqProfile>,
     pub watch_folders: bool,
@@ -150,6 +156,8 @@ impl Default for AppSettings {
             show_titlebar: true,
             crossfade_seconds: 0,
             eq_enabled: false,
+            eq_preset: "FLAT".to_owned(),
+            eq_gains: Vec::new(),
             peq_profile: PeqProfile::flat(),
             peq_profiles: Vec::new(),
             watch_folders: true,
@@ -218,6 +226,71 @@ pub const LIBRARY_SORT_KEYS: [&str; 12] = [
     "plays_asc",
 ];
 
+/// `extra` keys the Android app keeps in `native-settings.json` (device-local: not taken from backups).
+pub const KEY_SAF_TREES: &str = "AndroidSafTrees";
+pub const KEY_USE_MEDIA_STORE: &str = "AndroidUseMediaStore";
+pub const KEY_USB_BIT_PERFECT: &str = "AndroidUsbBitPerfect";
+/// How DSD reaches a Direct USB DAC: `"auto"` (native, else PCM), `"native"`, `"dop"` or `"pcm"`.
+pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
+/// Silence (ms) sent before a new USB stream's first audio so the DAC locks and unmutes.
+pub const KEY_USB_WARMUP_MS: &str = "AndroidUsbWarmupMs";
+/// Inaudible AudioTrack heartbeat that keeps OEM power managers from killing Direct USB playback.
+pub const KEY_USB_KEEP_ALIVE: &str = "AndroidUsbKeepAlive";
+pub const DEFAULT_USB_WARMUP_MS: i32 = 300;
+pub const MAX_USB_WARMUP_MS: i32 = 2000;
+
+/// `"auto"`, `"native"`, `"dop"` or `"pcm"`; anything else is `"auto"`.
+pub fn normalize_usb_dsd_mode(mode: &str) -> &'static str {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "native" => "native",
+        "dop" => "dop",
+        "pcm" => "pcm",
+        _ => "auto",
+    }
+}
+
+/// Equalizer gains are decibels in `-12..=12`; a non-finite value (which serializes as `null` and
+/// breaks the next strict parse) becomes 0 dB.
+pub fn sanitize_eq_gains(gains: impl IntoIterator<Item = f64>) -> Vec<f64> {
+    gains
+        .into_iter()
+        .map(|g| {
+            if g.is_finite() {
+                g.clamp(-12.0, 12.0)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// `"track"` / `"album"`; anything else is `"no"`.
+pub fn normalize_replay_gain(mode: &str) -> &'static str {
+    match mode {
+        "track" => "track",
+        "album" => "album",
+        _ => "no",
+    }
+}
+
+/// `"albums"` / `"artists"`; anything else is `"albums"`.
+pub fn normalize_library_view(view: &str) -> &'static str {
+    if view == "artists" {
+        "artists"
+    } else {
+        "albums"
+    }
+}
+
+/// Android 1.0.1 PEQ keys (ADR 0001 C1): ignored on load and never written back.
+pub const ANDROID_PEQ_KEYS: [&str; 5] = [
+    "PeqEnabled",
+    "PeqPreampDb",
+    "PeqAutoPreamp",
+    "PeqActiveProfile",
+    "PeqBands",
+];
+
 /// Maps a stored sort key to one of [`LIBRARY_SORT_KEYS`]: the old Rust `title_asc` reads as
 /// `name_asc`, anything unknown as the default `added_desc`.
 pub fn canonical_library_sort(key: &str) -> &'static str {
@@ -236,32 +309,69 @@ impl AppSettings {
     /// another version, a wrong type) falls back to its default instead of failing the whole file.
     /// Returns `None` only when the text is not a JSON object.
     pub fn parse_lenient(text: &str) -> Option<Self> {
-        let mut parsed = if let Ok(p) = serde_json::from_str::<Self>(text) {
-            p
-        } else {
-            let Ok(Value::Object(input)) = serde_json::from_str::<Value>(text) else {
-                return None;
-            };
-            let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else {
-                return None;
-            };
-            for (key, val) in input {
-                // Test each key against a single-entry object in O(1) instead of cloning `merged` O(K^2).
-                let mut probe = Map::with_capacity(1);
-                probe.insert(key.clone(), val.clone());
-                if serde_json::from_value::<Self>(Value::Object(probe)).is_ok() {
-                    merged.insert(key, val);
-                }
-            }
-            serde_json::from_value::<Self>(Value::Object(merged)).ok()?
+        Self::parse_reporting(text).map(|(parsed, _)| parsed)
+    }
+
+    /// [`Self::parse_lenient`] plus a note of the Android 1.0.1 PEQ data it dropped (ADR 0001 C1):
+    /// Android-only PEQ keys are removed and Android-shaped profiles discarded.
+    fn parse_reporting(text: &str) -> Option<(Self, Option<String>)> {
+        let mut parsed = match serde_json::from_str::<Self>(text) {
+            Ok(p) => p,
+            Err(_) => Self::parse_per_key(text)?,
         };
-        parsed.peq_profile = parsed.peq_profile.sanitized();
-        parsed.peq_profiles = parsed
-            .peq_profiles
+        let dropped_keys: Vec<&str> = ANDROID_PEQ_KEYS
             .into_iter()
-            .map(|p| p.sanitized())
+            .filter(|key| parsed.extra.remove(*key).is_some())
             .collect();
-        Some(parsed)
+        let android_profiles = parsed
+            .peq_profiles
+            .iter()
+            .filter(|p| p.is_android_shaped())
+            .count()
+            + usize::from(parsed.peq_profile.is_android_shaped());
+        parsed.peq_profiles = crate::peq::sanitize_peq_profiles(&parsed.peq_profiles);
+        parsed.peq_profile = if parsed.peq_profile.is_android_shaped() {
+            PeqProfile::flat()
+        } else {
+            parsed.peq_profile.sanitized()
+        };
+        parsed.eq_gains = sanitize_eq_gains(parsed.eq_gains.iter().copied());
+        let note = (!dropped_keys.is_empty() || android_profiles > 0).then(|| {
+            format!(
+                "ignored Android 1.0.1 PEQ data: keys {dropped_keys:?}, {android_profiles} profile(s)"
+            )
+        });
+        Some((parsed, note))
+    }
+
+    /// Lenient fallback: a key whose value does not fit falls back to its default. Every field
+    /// is independent and unknown keys land in `extra`, so each key is judged alone in a probe
+    /// object (the container `default` fills in the rest). O(K) overall, no value is cloned.
+    fn parse_per_key(text: &str) -> Option<Self> {
+        let Ok(Value::Object(input)) = serde_json::from_str::<Value>(text) else {
+            return None;
+        };
+        let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else {
+            return None;
+        };
+        let mut probe = Value::Object(Map::new());
+        for (key, val) in input {
+            let Value::Object(slot) = &mut probe else {
+                return None;
+            };
+            slot.insert(key.clone(), val);
+            let fits = Self::deserialize(&probe).is_ok();
+            let Value::Object(slot) = &mut probe else {
+                return None;
+            };
+            let Some(val) = slot.remove(&key) else {
+                continue;
+            };
+            if fits {
+                merged.insert(key, val);
+            }
+        }
+        serde_json::from_value(Value::Object(merged)).ok()
     }
 
     pub fn file_path() -> PathBuf {
@@ -277,30 +387,45 @@ impl AppSettings {
     }
 
     pub fn load() -> Self {
-        match load_with_backup(
+        match load_with_backup_locked(
             &Self::file_path(),
             &Self::backup_path(),
             &Self::corrupt_path(),
+            &WRITE_LOCK,
             |bytes| {
                 std::str::from_utf8(bytes)
                     .ok()
-                    .and_then(Self::parse_lenient)
+                    .and_then(Self::parse_reporting)
             },
         ) {
-            LoadStatus::Ok(parsed) | LoadStatus::Restored(parsed) => parsed,
+            LoadStatus::Ok((parsed, note)) | LoadStatus::Restored((parsed, note)) => {
+                if let Some(note) = note {
+                    crate::error_log::write("settings", &note);
+                }
+                parsed
+            }
             LoadStatus::Missing | LoadStatus::Corrupt => Self::default(),
         }
     }
 
+    /// Saves and logs a failure to `native-error.log` instead of returning it.
     pub fn save(&self) {
-        if let Ok(json) = serde_json::to_vec_pretty(self) {
-            let _ = save_atomic_locked(
-                &WRITE_LOCK,
-                &Self::file_path(),
-                Some(&Self::backup_path()),
-                &json,
+        if let Err(e) = self.try_save() {
+            crate::error_log::write(
+                "settings",
+                &format!("could not save native-settings.json: {e}"),
             );
         }
+    }
+
+    pub fn try_save(&self) -> std::io::Result<()> {
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        save_atomic_locked(
+            &WRITE_LOCK,
+            &Self::file_path(),
+            Some(&Self::backup_path()),
+            &json,
+        )
     }
 }
 

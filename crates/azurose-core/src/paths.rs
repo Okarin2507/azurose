@@ -98,6 +98,11 @@ impl CoverPaths {
         {
             return PathBuf::from(dir);
         }
+        // Unit tests never touch the real `~/.azurose` (house rule 5): without an override they
+        // get a per-process scratch dir (a stray `error_log::write` from a test lands there).
+        if cfg!(test) {
+            return std::env::temp_dir().join(format!("azurose-unit-tests-{}", std::process::id()));
+        }
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
