@@ -471,13 +471,11 @@ mod fault {
     }
 
     #[cfg(test)]
-    #[allow(dead_code)] // used by the tests below, written in WP2.3 item 5
     pub(super) fn arm(point: Option<Point>) {
         ARMED.with(|a| a.set(point));
     }
 
     #[cfg(test)]
-    #[allow(dead_code)]
     pub(super) fn take_hits() -> Vec<Point> {
         HITS.with(|h| std::mem::take(&mut *h.borrow_mut()))
     }
@@ -507,7 +505,7 @@ mod fault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::{TempDir, minimal_flac_bytes};
+    use crate::test_util::{TempDir, TestEnv, minimal_flac_bytes, write_png};
 
     #[test]
     fn write_batch_preserves_untouched_fields_and_reports_errors() {
@@ -614,5 +612,759 @@ mod tests {
         assert!((back.track_gain_db.unwrap() - -7.25).abs() <= 1.0 / 256.0);
         assert!((back.album_gain_db.unwrap() - -6.5).abs() <= 1.0 / 256.0);
         assert_eq!(back.track_peak, None);
+    }
+
+    // ---- ported from the Android core's tag_writer tests ----
+
+    /// A stream-less FLAC plus some trailing "audio": lofty rewrites one unreliably when a tag
+    /// grows or shrinks without bytes after the metadata.
+    fn flac_bytes() -> Vec<u8> {
+        let mut bytes = minimal_flac_bytes();
+        bytes.extend(std::iter::repeat_n(0xFFu8, 4096));
+        bytes
+    }
+
+    fn write_flac_file(path: &Path) {
+        fs::write(path, flac_bytes()).unwrap();
+    }
+
+    fn flac_in(name: &str) -> (TestEnv, PathBuf) {
+        let env = TestEnv::new(name);
+        let song = env.music.join("song.flac");
+        write_flac_file(&song);
+        let seed = TagEdit {
+            title: Some("Old".into()),
+            artist: Some("Old Artist".into()),
+            album: Some("Old Album".into()),
+            track: Some(3),
+            ..Default::default()
+        };
+        TagWriter::write(&song, &seed).unwrap();
+        (env, song)
+    }
+
+    fn read_tag(path: &Path) -> Tag {
+        Probe::open(path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .primary_tag()
+            .cloned()
+            .expect("tag")
+    }
+
+    fn fixture(rel: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contracts/fixtures/desktop-1.0.0/audio")
+            .join(rel)
+    }
+
+    fn assert_no_tmp_files(dir: &Path) {
+        let strays: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp"))
+            .collect();
+        assert!(strays.is_empty(), "temp copies left behind: {strays:?}");
+    }
+
+    fn assert_dir_empty(dir: &Path) {
+        let names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.is_empty(), "directory not empty: {names:?}");
+    }
+
+    #[test]
+    fn empty_strings_and_zero_numbers_clear_fields() {
+        let (_env, song) = flac_in("tag-clear");
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                album_artist: Some("AA".into()),
+                year: Some(1999),
+                disc: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let t = read_tag(&song);
+        assert_eq!(
+            (t.title().as_deref(), t.artist().as_deref()),
+            (Some("Old"), Some("Old Artist"))
+        );
+        assert_eq!(t.date().map(|d| d.year), Some(1999));
+        assert_eq!(t.disk(), Some(2));
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                title: Some("  ".into()),
+                artist: Some(String::new()),
+                album: Some(" New ".into()),
+                album_artist: Some(String::new()),
+                year: Some(0),
+                track: Some(0),
+                disc: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let t = read_tag(&song);
+        assert_eq!(t.title(), None);
+        assert_eq!(t.artist(), None);
+        assert_eq!(t.album().as_deref(), Some("New"));
+        assert_eq!(t.get_string(ItemKey::AlbumArtist), None);
+        assert_eq!((t.date(), t.track(), t.disk()), (None, None, None));
+    }
+
+    #[test]
+    fn cover_can_be_embedded_and_removed() {
+        let (env, song) = flac_in("tag-cover");
+        let img = env.music.join("cover.png");
+        write_png(&img, [10, 20, 30]);
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                cover_image: Some(img),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(read_tag(&song).pictures().len(), 1);
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                remove_cover: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(read_tag(&song).pictures().is_empty());
+    }
+
+    #[test]
+    fn a_huge_or_bogus_cover_is_refused_and_the_file_is_untouched() {
+        let (env, song) = flac_in("tag-bad-cover");
+        let before = fs::read(&song).unwrap();
+        let huge = env.music.join("huge.png");
+        let f = File::create(&huge).unwrap();
+        f.set_len(MAX_TAG_COVER_BYTES + 1).unwrap();
+        let junk = env.music.join("junk.png");
+        fs::write(&junk, b"definitely not an image").unwrap();
+        for cover in [huge, junk, env.music.join("missing.png"), env.music.clone()] {
+            let edit = TagEdit {
+                title: Some("Changed".into()),
+                cover_image: Some(cover),
+                ..Default::default()
+            };
+            assert!(TagWriter::write(&song, &edit).is_err());
+        }
+        assert_eq!(
+            fs::read(&song).unwrap(),
+            before,
+            "a refused edit changes nothing"
+        );
+        assert_no_tmp_files(&env.music);
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_original_and_cleans_up() {
+        let env = TestEnv::new("tag-garbage");
+        let bad = env.music.join("bad.flac");
+        fs::write(&bad, b"this is not audio at all").unwrap();
+        assert!(
+            TagWriter::write(
+                &bad,
+                &TagEdit {
+                    title: Some("x".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(&bad).unwrap(), b"this is not audio at all");
+        assert_eq!(fs::read_dir(&env.music).unwrap().count(), 1);
+        // A missing file is an error too, not a panic.
+        assert!(TagWriter::write(&env.music.join("nope.flac"), &TagEdit::default()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_goes_through_a_symlink_to_the_real_file() {
+        let (env, song) = flac_in("tag-symlink");
+        let link = env.music.join("link.flac");
+        std::os::unix::fs::symlink(&song, &link).unwrap();
+        TagWriter::write(
+            &link,
+            &TagEdit {
+                title: Some("Via link".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link survives"
+        );
+        assert_eq!(read_tag(&song).title().as_deref(), Some("Via link"));
+    }
+
+    #[test]
+    fn dsd_files_are_refused_untouched() {
+        let dir = TempDir::new("tag-dsd");
+        let edit = TagEdit {
+            title: Some("x".into()),
+            ..Default::default()
+        };
+        let bytes = b"arbitrary dsd bytes, never parsed by the tag writer".to_vec();
+        for name in ["a.dsf", "b.DFF"] {
+            let path = dir.join(name);
+            fs::write(&path, &bytes).unwrap();
+            let err = TagWriter::write(&path, &edit);
+            assert!(
+                matches!(err.as_ref(), Err(TagWriteError::ReadOnly)),
+                "{name}: {err:?}"
+            );
+            assert_eq!(err.unwrap_err().to_string(), "DSD tags are read-only");
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+        assert_no_tmp_files(&dir);
+
+        let scratch = dir.join("scratch");
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join("a.dsf"))
+            .unwrap();
+        let err = TagWriter::write_fd(&mut file, "dsf", &scratch, &edit);
+        assert!(
+            matches!(err.as_ref(), Err(TagWriteError::ReadOnly)),
+            "{err:?}"
+        );
+        assert!(
+            !scratch.exists(),
+            "the fd backend must not touch scratch for DSD"
+        );
+    }
+
+    // ---- ReplayGain ----
+
+    fn rg_all() -> ReplayGainTags {
+        ReplayGainTags {
+            track_gain_db: Some(-7.25),
+            track_peak: Some(0.9),
+            album_gain_db: Some(1.5),
+            album_peak: Some(0.95),
+        }
+    }
+
+    fn assert_rg_close(back: &ReplayGainTags) {
+        assert!((back.track_gain_db.unwrap() + 7.25).abs() <= 0.005);
+        assert!((back.album_gain_db.unwrap() - 1.5).abs() <= 0.005);
+        assert!((back.track_peak.unwrap() - 0.9).abs() <= 1e-6);
+        assert!((back.album_peak.unwrap() - 0.95).abs() <= 1e-6);
+    }
+
+    #[test]
+    fn replaygain_roundtrips_and_formats_on_flac_and_mp3() {
+        let dir = TempDir::new("tag-rg-path");
+        let cases = [
+            (
+                "Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac",
+                "flac",
+            ),
+            ("Sine Wave Collective/Square Roots/01 - Root Note.mp3", "mp3"),
+        ];
+        for (rel, ext) in cases {
+            let song = dir.join(format!("song.{ext}"));
+            fs::copy(fixture(rel), &song).unwrap();
+            TagWriter::write(
+                &song,
+                &TagEdit {
+                    replay_gain: Some(rg_all()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_rg_close(&crate::replaygain::read_replaygain_tags(&song));
+
+            if ext == "flac" {
+                let tf = Probe::open(&song).unwrap().read().unwrap();
+                let tag = tf.primary_tag().unwrap();
+                assert_eq!(
+                    tag.get_string(ItemKey::ReplayGainTrackGain),
+                    Some("-7.25 dB")
+                );
+                assert_eq!(
+                    tag.get_string(ItemKey::ReplayGainAlbumGain),
+                    Some("+1.50 dB")
+                );
+                assert_eq!(
+                    tag.get_string(ItemKey::ReplayGainTrackPeak),
+                    Some("0.900000")
+                );
+                assert_eq!(
+                    tag.get_string(ItemKey::ReplayGainAlbumPeak),
+                    Some("0.950000")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn non_finite_replaygain_values_are_not_written() {
+        let dir = TempDir::new("tag-rg-nonfinite");
+        let song = dir.join("song.flac");
+        write_flac_file(&song);
+        TagWriter::write(
+            &song,
+            &TagEdit {
+                replay_gain: Some(ReplayGainTags {
+                    track_gain_db: Some(f64::NAN),
+                    track_peak: Some(-0.5),
+                    album_gain_db: Some(f64::INFINITY),
+                    album_peak: Some(-1.0),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let tf = Probe::open(&song).unwrap().read().unwrap();
+        for key in [
+            ItemKey::ReplayGainTrackGain,
+            ItemKey::ReplayGainTrackPeak,
+            ItemKey::ReplayGainAlbumGain,
+            ItemKey::ReplayGainAlbumPeak,
+        ] {
+            let got: Vec<String> = tf
+                .tags()
+                .iter()
+                .flat_map(|t| t.get_strings(key))
+                .map(str::to_owned)
+                .collect();
+            assert!(got.is_empty(), "{key:?} was written: {got:?}");
+        }
+        assert_eq!(
+            crate::replaygain::read_replaygain_tags(&song),
+            ReplayGainTags::default()
+        );
+    }
+
+    #[test]
+    fn r128_q78_converts_and_clamps() {
+        assert_eq!(r128_q78(0.0), Some(-1280));
+        assert_eq!(r128_q78(5.0), Some(0));
+        assert_eq!(r128_q78(1.0e9), Some(i16::MAX));
+        assert_eq!(r128_q78(-1.0e9), Some(i16::MIN));
+        assert_eq!(r128_q78(f64::NAN), None);
+        assert_eq!(r128_q78(f64::INFINITY), None);
+        assert_eq!(r128_q78(f64::NEG_INFINITY), None);
+    }
+
+    // ---- fd backend ----
+
+    #[test]
+    fn fd_write_roundtrips_flac_mp3_and_opus() {
+        let dir = TempDir::new("tag-fd-roundtrip");
+        let scratch = dir.join("scratch");
+        let cases = [
+            (
+                "Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac",
+                "flac",
+                false,
+            ),
+            (
+                "Sine Wave Collective/Square Roots/01 - Root Note.mp3",
+                "mp3",
+                false,
+            ),
+            (
+                "Noise Lab/Opus Sampler/01 - Quiet Carrier.opus",
+                "opus",
+                true,
+            ),
+        ];
+        for (rel, ext, is_opus) in cases {
+            let song = dir.join(format!("song.{ext}"));
+            fs::copy(fixture(rel), &song).unwrap();
+            let title = format!("FD {ext}");
+            let mut file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&song)
+                .unwrap();
+            TagWriter::write_fd(
+                &mut file,
+                ext,
+                &scratch,
+                &TagEdit {
+                    title: Some(title.clone()),
+                    replay_gain: Some(rg_all()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            drop(file);
+
+            let tf = Probe::open(&song).unwrap().read().unwrap();
+            let tag = tf.primary_tag().unwrap();
+            assert_eq!(tag.title().as_deref(), Some(title.as_str()));
+            if is_opus {
+                assert_eq!(tag.get_string(ItemKey::R128TrackGain), Some("-3136"));
+                assert_eq!(tag.get_string(ItemKey::R128AlbumGain), Some("-896"));
+                for key in [
+                    ItemKey::ReplayGainTrackGain,
+                    ItemKey::ReplayGainTrackPeak,
+                    ItemKey::ReplayGainAlbumGain,
+                    ItemKey::ReplayGainAlbumPeak,
+                ] {
+                    assert!(tag.get_string(key).is_none(), "{key:?} left in Opus");
+                }
+                let back = crate::replaygain::read_replaygain_tags(&song);
+                assert!((back.track_gain_db.unwrap() + 7.25).abs() <= 1.0 / 256.0);
+                assert!((back.album_gain_db.unwrap() - 1.5).abs() <= 1.0 / 256.0);
+                assert_eq!((back.track_peak, back.album_peak), (None, None));
+            } else {
+                assert_rg_close(&crate::replaygain::read_replaygain_tags(&song));
+            }
+            assert_dir_empty(&scratch);
+        }
+    }
+
+    #[test]
+    fn fd_shrinking_edit_truncates_like_the_path_backend() {
+        let dir = TempDir::new("tag-fd-shrink");
+        let scratch = dir.join("scratch");
+        let rel = "Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac";
+        let fd_song = dir.join("fd.flac");
+        let path_song = dir.join("path.flac");
+        fs::copy(fixture(rel), &fd_song).unwrap();
+        fs::copy(fixture(rel), &path_song).unwrap();
+        let cover = dir.join("cover.png");
+        write_png(&cover, [1, 2, 3]);
+        let embed = TagEdit {
+            cover_image: Some(cover),
+            ..Default::default()
+        };
+        TagWriter::write(&fd_song, &embed).unwrap();
+        TagWriter::write(&path_song, &embed).unwrap();
+        let with_cover = fs::metadata(&fd_song).unwrap().len();
+
+        let edit = TagEdit {
+            remove_cover: true,
+            title: Some("Shorter".into()),
+            ..Default::default()
+        };
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fd_song)
+            .unwrap();
+        TagWriter::write_fd(&mut file, "flac", &scratch, &edit).unwrap();
+        drop(file);
+        TagWriter::write(&path_song, &edit).unwrap();
+
+        let fd_len = fs::metadata(&fd_song).unwrap().len();
+        assert!(fd_len < with_cover, "the fd edit must shrink the file");
+        assert_eq!(
+            fd_len,
+            fs::metadata(&path_song).unwrap().len(),
+            "the fd write-back must truncate like the path backend"
+        );
+        let tf = Probe::open(&fd_song).unwrap().read().unwrap();
+        let tag = tf.primary_tag().unwrap();
+        assert_eq!(tag.title().as_deref(), Some("Shorter"));
+        assert!(tag.pictures().is_empty());
+        assert_dir_empty(&scratch);
+    }
+
+    // ---- failure injection: path backend ----
+
+    /// Arms a fault point and disarms it on drop, so a panicking test cannot leak the arm.
+    struct ArmedFault;
+
+    impl ArmedFault {
+        fn new(point: fault::Point) -> Self {
+            fault::arm(Some(point));
+            Self
+        }
+    }
+
+    impl Drop for ArmedFault {
+        fn drop(&mut self) {
+            fault::arm(None);
+        }
+    }
+
+    #[test]
+    fn path_faults_leave_the_original_and_no_temp_files() {
+        let dir = TempDir::new("tag-fault-path");
+        let song = dir.join("song.flac");
+        write_flac_file(&song);
+        let before = fs::read(&song).unwrap();
+        let edit = TagEdit {
+            title: Some("Changed".into()),
+            ..Default::default()
+        };
+        for point in [fault::Point::BeforeRename, fault::Point::BeforeSave] {
+            let _armed = ArmedFault::new(point);
+            let err = TagWriter::write(&song, &edit);
+            assert!(err.is_err(), "{point:?} did not fail the write");
+            assert_eq!(fs::read(&song).unwrap(), before, "{point:?} changed the file");
+            assert_no_tmp_files(&dir);
+            let hits = fault::take_hits();
+            assert!(hits.contains(&point), "{point:?} not reached, hits: {hits:?}");
+        }
+    }
+
+    // ---- failure injection: fd backend ----
+
+    /// A real file whose writes start failing after `fail_after` bytes of the first write-back.
+    /// On restoring (`seek(0)` after a failed write) it either heals (`fail_restore == false`) or
+    /// keeps failing (`fail_restore == true`).
+    struct Flaky {
+        inner: File,
+        fail_after: Option<u64>,
+        written: u64,
+        fail_restore: bool,
+        failed: bool,
+    }
+
+    impl Flaky {
+        fn new(inner: File, fail_after: u64, fail_restore: bool) -> Self {
+            Self {
+                inner,
+                fail_after: Some(fail_after),
+                written: 0,
+                fail_restore,
+                failed: false,
+            }
+        }
+    }
+
+    impl Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.inner.read(buf)
+        }
+    }
+
+    impl Write for Flaky {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            match self.fail_after {
+                Some(limit) if self.written >= limit => {
+                    self.failed = true;
+                    Err(io::Error::other("injected write failure"))
+                }
+                Some(limit) => {
+                    let allowed = (limit - self.written).min(buf.len() as u64) as usize;
+                    let n = self.inner.write(&buf[..allowed])?;
+                    self.written += n as u64;
+                    Ok(n)
+                }
+                None => {
+                    let n = self.inner.write(buf)?;
+                    self.written += n as u64;
+                    Ok(n)
+                }
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.inner.flush()
+        }
+    }
+
+    impl Seek for Flaky {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            let at = self.inner.seek(pos)?;
+            if matches!(pos, SeekFrom::Start(0)) {
+                self.written = 0;
+                if self.failed && !self.fail_restore {
+                    self.fail_after = None;
+                    self.failed = false;
+                }
+            }
+            Ok(at)
+        }
+    }
+
+    impl RewriteTarget for Flaky {
+        fn set_len(&mut self, len: u64) -> io::Result<()> {
+            self.inner.set_len(len)
+        }
+
+        fn sync(&mut self) -> io::Result<()> {
+            self.inner.sync_all()
+        }
+    }
+
+    fn fixture_song(dir: &TempDir, name: &str) -> (PathBuf, Vec<u8>) {
+        let song = dir.join(name);
+        fs::copy(
+            fixture("Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac"),
+            &song,
+        )
+        .unwrap();
+        let before = fs::read(&song).unwrap();
+        (song, before)
+    }
+
+    #[test]
+    fn fd_write_failure_restores_the_original() {
+        let dir = TempDir::new("tag-fault-fd-restore");
+        let scratch = dir.join("scratch");
+        let (song, before) = fixture_song(&dir, "song.flac");
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&song)
+            .unwrap();
+        let mut target = Flaky::new(file, 1024, false);
+        let err = TagWriter::write_fd(
+            &mut target,
+            "flac",
+            &scratch,
+            &TagEdit {
+                title: Some("x".repeat(200)),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, TagWriteError::Io(_)),
+            "a successful restore must not be RestoreFailed: {err:?}"
+        );
+        drop(target);
+
+        assert_eq!(fs::read(&song).unwrap(), before, "restore must be exact");
+        assert_dir_empty(&scratch);
+        let hits = fault::take_hits();
+        assert!(
+            hits.contains(&fault::Point::BeforeRestore),
+            "hits: {hits:?}"
+        );
+    }
+
+    #[test]
+    fn fd_restore_failure_keeps_the_backup() {
+        let dir = TempDir::new("tag-fault-fd-restore-fail");
+        let scratch = dir.join("scratch");
+        let (song, before) = fixture_song(&dir, "song.flac");
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&song)
+            .unwrap();
+        let mut target = Flaky::new(file, 1024, true);
+        let err = TagWriter::write_fd(
+            &mut target,
+            "flac",
+            &scratch,
+            &TagEdit {
+                title: Some("x".repeat(200)),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        let TagWriteError::RestoreFailed { backup, .. } = err else {
+            panic!("expected RestoreFailed, got {err:?}");
+        };
+        drop(target);
+
+        assert!(backup.exists(), "the backup must be kept");
+        assert_eq!(backup.parent(), Some(scratch.as_path()));
+        assert_eq!(fs::read(&backup).unwrap(), before, "backup is the original");
+        let names: Vec<String> = fs::read_dir(&scratch)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![backup.file_name().unwrap().to_string_lossy().into_owned()],
+            "only the backup remains in scratch"
+        );
+    }
+
+    #[test]
+    fn fd_before_save_fault_leaves_target_and_scratch_clean() {
+        let dir = TempDir::new("tag-fault-fd-save");
+        let scratch = dir.join("scratch");
+        let song = dir.join("song.flac");
+        write_flac_file(&song);
+        let before = fs::read(&song).unwrap();
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&song)
+            .unwrap();
+        let _armed = ArmedFault::new(fault::Point::BeforeSave);
+        let err = TagWriter::write_fd(
+            &mut file,
+            "flac",
+            &scratch,
+            &TagEdit {
+                title: Some("Changed".into()),
+                ..Default::default()
+            },
+        );
+        assert!(err.is_err(), "BeforeSave did not fail the write");
+        drop(file);
+
+        assert_eq!(fs::read(&song).unwrap(), before);
+        assert_dir_empty(&scratch);
+        let hits = fault::take_hits();
+        assert!(hits.contains(&fault::Point::BeforeSave), "hits: {hits:?}");
+    }
+
+    // ---- batch / edit metadata ----
+
+    #[test]
+    fn write_batch_with_a_bad_cover_fails_every_path_and_changes_nothing() {
+        let dir = TempDir::new("tag-batch-bad-cover");
+        let a = dir.join("a.flac");
+        let b = dir.join("b.flac");
+        write_flac_file(&a);
+        write_flac_file(&b);
+        let before_a = fs::read(&a).unwrap();
+        let before_b = fs::read(&b).unwrap();
+        let bad = dir.join("bad.png");
+        fs::write(&bad, b"definitely not an image").unwrap();
+
+        let edit = TagEdit {
+            title: Some("Changed".into()),
+            cover_image: Some(bad),
+            ..Default::default()
+        };
+        let (written, errs) = TagWriter::write_batch(&[a.clone(), b.clone()], &edit);
+        assert_eq!(written, 0);
+        assert_eq!(errs.len(), 2);
+        for path in [&a, &b] {
+            assert!(
+                errs.iter().any(|(p, _)| p == path),
+                "no failure reported for {}",
+                path.display()
+            );
+        }
+        assert_eq!(fs::read(&a).unwrap(), before_a);
+        assert_eq!(fs::read(&b).unwrap(), before_b);
+        assert_no_tmp_files(&dir);
+    }
+
+    #[test]
+    fn only_a_replay_gain_edit_is_not_empty() {
+        assert!(TagEdit::default().is_empty());
+        assert!(
+            !TagEdit {
+                replay_gain: Some(ReplayGainTags::default()),
+                ..Default::default()
+            }
+            .is_empty(),
+            "a ReplayGain-only edit must still be written"
+        );
     }
 }
