@@ -1,0 +1,20 @@
+[package]
+name = "azurose-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Headless harness for the Azurose engine: play, seek, devices and event tracing."
+
+[[bin]]
+name = "azurose-cli"
+path = "src/main.rs"
+
+[dependencies]
+azurose-core.workspace = true
+azurose-engine.workspace = true
+azurose-audio-mpv = { workspace = true, features = ["pipewire-bridge"] }
+azurose-platform-linux = { workspace = true, features = ["tray", "portal"] }
+tokio.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

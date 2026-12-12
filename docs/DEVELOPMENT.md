@@ -1,8 +1,9 @@
 # Azurose — Development guide
 
 > **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has five crates (`azurose-core`, `azurose-audio-mpv`,
-> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> the Cargo workspace and is not built. The workspace now has seven crates (`azurose-core`,
+> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`). Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
@@ -33,6 +34,14 @@ cargo run -p azurose-app                       # run it
 cargo test --workspace                         # unit tests (never touch ~/.azurose)
 cargo clippy --workspace --all-targets         # repeat with --all-features and --no-default-features
 cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=unwind
+```
+
+The iced binary is legacy (§8); for the new engine use `azurose-cli`:
+
+```bash
+cargo run -p azurose-cli -- --help
+cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
+cargo clippy -p azurose-cli --all-targets -- -D warnings
 ```
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
@@ -97,6 +106,102 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 - **Don't build release locally to install.** The owner pushes (agents never push), then runs
   `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
   commit (needs `gh` signed in).
+
+### `azurose-cli` (headless engine harness)
+
+`crates/azurose-cli` is a small host for `azurose-engine`: it builds the backend
+(`azurose-audio-mpv`) and, optionally, the Linux platform services, sends `Command`s and prints the
+event stream. It replaces manual iced-app runs for engine integration tests and hardware checks.
+
+```bash
+cargo run -p azurose-cli -- play [OPTIONS] <folder|file>...
+cargo run -p azurose-cli -- devices [--app-dir <dir>] [--platform linux]
+cargo run -p azurose-cli -- --help
+```
+
+- **App dir:** the CLI never uses `~/.azurose`. Precedence is `--app-dir`, then
+  `$AZUROSE_APPDIR`, then a fresh temporary directory under `$XDG_RUNTIME_DIR` (or `/tmp`) that is
+  removed on exit. Every run therefore starts from its own library, settings and session unless
+  you pass `--app-dir`.
+- **Backends:** `--backend mpv` (default) is the real path; `--backend silent` is a deterministic
+  in-process backend that reports position and end-of-track without opening a device. Integration
+  tests use it, and it is the reason `cargo test -p azurose-cli` needs neither libmpv nor audio.
+- **Platform:** headless by default (`NullPlatform`). `--platform linux` builds
+  `LinuxPlatform::without_single_instance` so MPRIS can be checked (`playerctl`, a media applet)
+  without claiming single-instance ownership. The tray stays off.
+- **Events:** `--events` prints one line per event, `seq=<n> <domain>.<event> <json>`; the final
+  `status:` block always prints the last snapshot, output id, bit-perfect verdict and audio path.
+  The CLI uses the attach protocol, so the first printed `seq` can be greater than 1: events older
+  than the attach snapshot are already folded into that final status.
+- **Shutdown:** Ctrl-C sends `Engine::Shutdown`, waits for `ShutdownComplete` and exits 0.
+  `--duration <secs>` does the same after N seconds from process start; without it the run lasts
+  until the queue ends.
+- **Exit codes:** `0` success, `1` engine/scan/output/playback error, `2` invalid command line,
+  `3` nothing playable.
+
+Typical runs:
+
+```bash
+# play a folder gaplessly, printing every event; Ctrl-C stops it
+cargo run -p azurose-cli -- play --events ~/Music/Album
+
+# use a specific shared output and stop after 20 s
+cargo run -p azurose-cli -- play --device pipewire/alsa_output.usb-DAC --duration 20 ~/Music/Album
+
+# start at track 3, seek 30 s, crossfade 4 s, ReplayGain album mode
+cargo run -p azurose-cli -- play --start 3 --seek 30 --crossfade 4 --replaygain album ~/Music/Album
+
+# scripted CI-style smoke run (no hardware)
+cargo run -p azurose-cli -- play --backend silent --duration 3 --events ./fixtures/album
+```
+
+#### Direct ALSA bit-perfect check (hardware, not CI)
+
+The owner runs this on the USB DAC; it is not part of CI (CI has no audio device).
+`--direct` accepts `hw:N,M` and normalises it to the engine's `alsa/hw:N,M`, or you can paste an
+`alsa/hw:...` id from `devices`.
+
+1. List outputs and note the Direct-capable USB card:
+
+   ```bash
+   cargo run -p azurose-cli -- devices
+   # direct-capable outputs (bit-perfect):
+   #   alsa/hw:CARD=Pro,DEV=0   TP35 Pro, USB Audio
+   ```
+
+2. Play a 44.1 kHz / 16-bit FLAC with the card opened exclusively, printing events. Either paste
+   the id from step 1 (`alsa/hw:CARD=Pro,DEV=0`) or use `--direct hw:N,0`, where `N` is the ALSA
+   card number from `cat /proc/asound/cards`:
+
+   ```bash
+   cargo run -p azurose-cli -- play --direct alsa/hw:CARD=Pro,DEV=0 --events /music/flac-44-16/album
+   ```
+
+3. While it plays, read the card's actual hardware parameters (`N` from step 2):
+
+   ```bash
+   cat /proc/asound/cardN/pcm0p/sub0/hw_params
+   ```
+
+   Compare `format`, `rate` and `channels` with the file: for the 44.1/16 file expect
+   `format: S16_LE`, `rate: 44100`, `channels: 2`. Stop with Ctrl-C.
+
+4. Repeat with a 96 kHz / 24-bit FLAC and expect `format: S24_3LE`, `rate: 96000`,
+   `channels: 2`. A rate or format different from the file means something resampled or truncated
+   the samples (usually the card does not support it, or another program holds it); the run is not
+   bit-perfect then.
+
+5. The final status must show the Direct path and the same formats on both sides:
+
+   ```
+   direct: yes
+   bit-perfect: perfect (...)
+   audio-path: in S24_3LE 96000 Hz/2 ch -> out S24_3LE 96000 Hz/2 ch
+   ```
+
+   If `direct: no` or `bit-perfect: not perfect`, check the `last-notice` line: a busy card, a
+   non-USB output, or PipeWire holding the device all show up there. `--direct` intentionally
+   fails with exit code 1 instead of silently falling back: script-friendly and easy to notice.
 
 ### Test conventions
 
