@@ -56,6 +56,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Output devices, Direct ALSA, PipeWire bridge** | `controller/audio.rs` → `azurose-audio/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
 | **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
 | **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` |
+| **ReplayGain (r128 + apply)** | `azurose-core/src/{r128/,replaygain/}`; playback gain in `models::ReplayGain` |
 | **Covers, artist art & online fetchers** | `azurose-core/src/covers/`, `media/{covers,cover_fetch,artist_art,listen_art,lyrics_fetch,ytm_art}.rs` |
 | **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,backup/,playlist_io/,zip_archive/}`, `azurose-linux/src/playlist_import.rs` |
 | **Listening history, Stats & Recaps** | `controller/listens.rs`, `azurose-core/src/listens/`, `features/stats/`, `features/recap/` |

@@ -17,7 +17,9 @@ use super::source::TrackSource;
 #[cfg(feature = "dsd")]
 use crate::dsd_file::{self, DsdFileInfo};
 use crate::error_log;
-use crate::library::{SCAN_SCHEMA, SCAN_SCHEMA_KEY, write_replay_gain_extra};
+use crate::library::{
+    REPLAY_GAIN_WRITE_FAILED_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY, write_replay_gain_extra,
+};
 use crate::models::{ReplayGain, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 use crate::replaygain::read_replaygain_from_tagged;
 
@@ -277,7 +279,10 @@ fn replay_gain(tagged: &TaggedFile) -> ReplayGain {
 ///
 /// A file with no ReplayGain/R128 tag at all keeps the cached `extra.replayGain`: Android 1.0.1
 /// stored computed gains only in `library.json`, and a re-parse must not drop them. A tag that is
-/// present always wins, and a fresh track starts without one.
+/// present always wins, and a fresh track starts without one — **except** while
+/// [`REPLAY_GAIN_WRITE_FAILED_KEY`] is set (ADR 0003 R4): the last write to the file failed, so the
+/// cache is newer than the stale tag in the file; both the gain and the marker stay until a write
+/// succeeds.
 pub(super) fn track_extra(
     base: Option<serde_json::Map<String, serde_json::Value>>,
     rg: &ReplayGain,
@@ -285,7 +290,11 @@ pub(super) fn track_extra(
     use serde_json::Value;
     let mut extra = base.unwrap_or_default();
     extra.insert(SCAN_SCHEMA_KEY.to_owned(), Value::from(SCAN_SCHEMA));
-    if !rg.is_empty() {
+    let write_failed = extra
+        .get(REPLAY_GAIN_WRITE_FAILED_KEY)
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !write_failed && !rg.is_empty() {
         write_replay_gain_extra(&mut extra, rg);
     }
     extra

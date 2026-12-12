@@ -64,7 +64,7 @@ an untouched bit-perfect signal while your desktop volume keys keep working.
 | **Crossfade** | 2–12 s equal-power overlap on a secondary `libmpv` instance. Consecutive tracks from the same album stay gapless, and crossfade is bypassed automatically in Direct ALSA mode. |
 | **Direct ALSA (bit-perfect)** | Exclusive `alsa/hw:` output with D-Bus device reservation (`org.freedesktop.ReserveDevice1`) and live verification of the sample path. An optional PipeWire virtual sink (`azurose-direct-bridge`) mirrors desktop volume sliders and media keys to the DAC's hardware mixer in both directions, and restores your default sink on exit or crash. |
 | **32-band parametric EQ** | Peaking, low/high shelf and low/high pass RBJ biquads; an interactive, antialiased frequency-response graph; automatic preamp headroom; six built-in presets; saved custom profiles; and Equalizer APO / AutoEQ `.txt` import and export. |
-| **ReplayGain** | Off, track or album gain (applied in hardware on DACs with dB mixer controls in Direct mode), plus built-in ReplayGain 2.0 tag scanning through [`rsgain`](https://github.com/complexlogic/rsgain). |
+| **ReplayGain** | Off, track or album gain (applied in hardware on DACs with dB mixer controls in Direct mode), plus built-in ReplayGain 2.0 scanning: EBU R128 loudness with album pooling and clip prevention, written into the file's tags on every platform (Opus `R128_*`) and cached in `library.json`. The external [`rsgain`](https://github.com/complexlogic/rsgain) runner is still available for the WP2.7 comparison. |
 | **Stream inspector** | Live codec, sample rate, bit depth and bitrate, with a badge that shows the verified output path and a detailed breakdown on hover. |
 
 ### Library, collections and metadata
