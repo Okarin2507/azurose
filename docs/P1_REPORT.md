@@ -20,17 +20,18 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | media3 / JNA | 1.11.1 / 5.19.1 (same as `legacy/android`) |
 | Rust | 1.99.1. Cargokit ignores `rust-toolchain.toml` and builds with `stable`; the spike patches Cargokit to default to 1.99.1 (verified in the built `.so`: rustc `58cf8f9c3`). See risk 5 |
 | Linux renderer | Impeller (OpenGL ES backend) is the default on Linux in 3.50.3; a Skia comparison is **TBD** |
+| Sizes (main machine) | iced 1.0.0 binary 25 MB; Flutter spike release bundle 30 MB |
 | Third-party plugin (spike only) | `desktop_drop` 0.9.2, for the drag-and-drop probe (Flutter has no file-drop API on Linux) |
 
 ## 2. Gate G1 Metrics (§7.1)
 
 | Metric | Threshold | Result | Status |
 |---|---|---|---|
-| Linux idle PSS, album grid after startup | ≤ ~120 MB (and ≤ 1.3× iced) | **Main machine** (Intel Iris Xe + RTX 4050, Wayland, real library 105 albums / 983 tracks, 60 s medians): iced 1.0.0 **70.6 MB** (Vulkan on Intel). Flutter spike **250.1 MB** default (≈ 3.5×); GTK's EGL loads both the NVIDIA and the Mesa GL stacks (~73 MB of driver mappings). Forcing Mesa only (`__EGL_VENDOR_LIBRARY_FILENAMES=…/50_mesa.json`): **176.5 MB** (≈ 2.5×); plus `MALLOC_ARENA_MAX=2`: 172.7 MB. Flutter playing (default EGL): 217.3 MB. Remaining Flutter cost at 176 MB: malloc heap + anon ≈ 63 MB, Mesa GL + LLVM ≈ 37 MB, Flutter engine 12.8 MB, Dart heap 7.4 MB | **Fail** |
-| Cold start to first useful frame | ≤ iced + 0.5 s | **TBD**. Both apps now log `first_frame` at the same point (first build/view with a non-empty library, before raster); iced through `spike/tools/iced-first-frame.patch` on `legacy-desktop-1.0.0` | TBD |
-| Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load | TBD |
-| EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop) | TBD |
-| Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | **TBD** (needs a GPU). Xvfb software rendering gave p50 33 ms, which says nothing about real hardware | TBD |
+| Linux idle PSS, album grid after startup | ≤ ~120 MB (and ≤ 1.3× iced) | **Main machine** (Intel Iris Xe + RTX 4050, Wayland, real library 105 albums / 983 tracks, 60 s medians). `p1-measure.sh` run on 2026-12-12 (section 6): iced **90.0 MB** idle, 104.1 MB playing, 117.5 MB Now Playing; Flutter **223.7 MB** idle (≈ **2.5×**), 243.6 MB playing. Earlier manual run (2026-12-11): iced 1.0.0 **70.6 MB** (Vulkan on Intel). Flutter spike **250.1 MB** default (≈ 3.5×); GTK's EGL loads both the NVIDIA and the Mesa GL stacks (~73 MB of driver mappings). Forcing Mesa only (`__EGL_VENDOR_LIBRARY_FILENAMES=…/50_mesa.json`): **176.5 MB** (≈ 2.5×); plus `MALLOC_ARENA_MAX=2`: 172.7 MB. Flutter playing (default EGL): 217.3 MB. Remaining Flutter cost at 176 MB: malloc heap + anon ≈ 63 MB, Mesa GL + LLVM ≈ 37 MB, Flutter engine 12.8 MB, Dart heap 7.4 MB | **Fail** |
+| Cold start to first useful frame | ≤ iced + 0.5 s | Exec → `first_frame` (same point in both apps: first build/view with a non-empty library, before raster; iced via `spike/tools/iced-first-frame.patch`), 3 runs: iced 807 / 141 / 104 ms (median **141 ms**), Flutter 364 / 224 / 221 ms (median **224 ms**). Page cache was not dropped (`sudo -n` needs a password), so only the first run of each app is close to cold | Pass |
+| Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load. Main machine (50 seeks on a FLAC track of the real library): p50 50.7 ms, p95 126.1 ms, max 149.1 ms | Inconclusive |
+| EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop); main machine: sync p50 < 1 µs / p95 1 µs, async **p50 1.16 ms / p95 1.33 ms** | TBD |
+| Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | Main machine, synthetic library of 1,000 albums with distinct 300×300 covers (`gen_library.py`), scripted scroll top → bottom → top at ~2,500 px/s, 2,230 frames per run, 3 runs: build + raster p95 **1.70 / 1.93 / 1.71 ms**, max 2.31 ms, 0 frames over 16 ms. (The real 105-album library: p95 2.71 ms, max 8.10 ms) | Pass |
 | Android idle PSS (album grid, reference phone) | ≤ 1.2× Compose 1.0.1 | Flutter probe 128.9 MiB vs Compose 116.4 MiB = **1.11×** idle; after a full scroll 196.1 vs 249.1 MiB = 0.79× (section 4) | Pass (probe) |
 | Android background playback without Flutter | WP1.4 (a)–(d) | **Pass**: (a)–(d) on a Xiaomi 25053RT47C (Android 17, HyperOS 4), see section 4. HyperOS swipe-away force-stops the app (risk 8) | Pass |
 | One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
@@ -129,11 +130,16 @@ Linux (one script; it never writes to `~/.azurose` and deletes its library copie
 git switch spike/flutter                 # or a worktree of it
 export PATH=~/develop/flutter/bin:$PATH  # Flutter 3.50.3; also cmake, ninja, clang, gtk3, mpv
 spike/tools/p1-measure.sh                # asks you to press play / open fullscreen in iced
+                                         # (--iced-auto drives iced via AZUROSE_SHOT instead)
 ```
 
 It builds iced 1.0.0 with the `first_frame` patch and the Flutter spike, then for each app runs 3 cold starts
 (caches dropped when `sudo -n` allows), 60 s idle, 60 s playing and (iced) 60 s fullscreen, plus the Flutter
 scroll, ping, seek and fail checks. Results go to `/tmp/azurose-p1-<timestamp>/summary.md`.
+
+**Done on 2026-12-12** with `--iced-auto --library <copy without ytm-auth.json / ytm-cookies.txt>` (numbers in
+section 2). iced played the first library track (`PlayAllLibrary`); the screenshot at the end of the playing window
+shows it playing. Caches were not dropped. The 1,000-cover scroll was run separately on a `gen_library.py` library.
 
 Then by hand:
 

@@ -18,16 +18,16 @@ measurement. Wherever the Linux app is launched by the script, use a scratch
 
 | Field | Value |
 |---|---|
-| Date | TBD (measure on the owner's main machine) |
-| Machine (CPU, GPU, RAM) | TBD (measure on the owner's main machine) |
-| OS / distro | TBD (measure on the owner's main machine) |
-| Kernel (`uname -r`) | TBD (measure on the owner's main machine) |
-| Session type (Wayland / X11) | TBD (measure on the owner's main machine) |
-| Library track count (and album count) | TBD (measure on the owner's main machine) |
-| Audio setup (format, sample rate, output, EQ) | TBD (measure on the owner's main machine) |
-| Window size / scaling | TBD (measure on the owner's main machine) |
-| Binary measured (path and version) | TBD (measure on the owner's main machine) |
-| Exact commands used | TBD (measure on the owner's main machine) |
+| Date | 2026-12-12 |
+| Machine (CPU, GPU, RAM) | Intel Core i5-12500H, Intel Iris Xe (iced renders with Vulkan on it) + NVIDIA RTX 4050 Laptop, 16 GB |
+| OS / distro | CachyOS |
+| Kernel (`uname -r`) | 7.3.8-1-cachyos |
+| Session type (Wayland / X11) | Wayland |
+| Library track count (and album count) | 983 tracks, 105 albums (copy of the owner's library without the YouTube Music auth files) |
+| Audio setup (format, sample rate, output, EQ) | PipeWire 1.6.12 (PulseAudio API), analog stereo; EQ off; playing = the first track of `PlayAllLibrary` (Ado, local file; exact format not recorded) |
+| Window size / scaling | the app's restored window size, 100 % scaling |
+| Binary measured (path and version) | iced 1.0.0 (`legacy-desktop-1.0.0`) + `spike/tools/iced-first-frame.patch`, release build |
+| Exact commands used | `spike/tools/p1-measure.sh --iced-auto --library <copy>` (3 cold starts, 60 s idle, 60 s playing, 60 s Now Playing; caches not dropped) |
 
 ### Android (Compose 1.0.1)
 
@@ -51,24 +51,24 @@ fullscreen = full-screen player open.
 
 | Metric | Value |
 |---|---|
-| PSS, idle (median) | TBD (measure on the owner's main machine) |
-| PSS, playing FLAC (median) | TBD (measure on the owner's main machine) |
-| PSS, fullscreen player (median) | TBD (measure on the owner's main machine) |
-| RSS, idle (median) | TBD (measure on the owner's main machine) |
-| RSS, playing FLAC (median) | TBD (measure on the owner's main machine) |
-| RSS, fullscreen player (median) | TBD (measure on the owner's main machine) |
-| Anonymous memory, idle (median) | TBD (measure on the owner's main machine) |
-| Anonymous memory, playing FLAC (median) | TBD (measure on the owner's main machine) |
-| Anonymous memory, fullscreen player (median) | TBD (measure on the owner's main machine) |
-| CPU, idle (median, % of one core) | TBD (measure on the owner's main machine) |
-| CPU, idle (p95, % of one core) | TBD (measure on the owner's main machine) |
-| CPU, playing FLAC (median, % of one core) | TBD (measure on the owner's main machine) |
-| CPU, playing FLAC (p95, % of one core) | TBD (measure on the owner's main machine) |
-| Threads, idle (max) | TBD (measure on the owner's main machine) |
-| Threads, playing FLAC (max) | TBD (measure on the owner's main machine) |
-| Threads, fullscreen player (max) | TBD (measure on the owner's main machine) |
-| Cold start, exec -> first frame (cold / warm start) | TBD (measure on the owner's main machine) |
-| Release binary size | TBD (measure on the owner's main machine) |
+| PSS, idle (median) | 89.95 MB (92107 kB) |
+| PSS, playing FLAC (median) | 104.12 MB (106615 kB) |
+| PSS, fullscreen player (median) | 117.45 MB (120267 kB) |
+| RSS, idle (median) | 101.48 MB (103916 kB) |
+| RSS, playing FLAC (median) | 119.43 MB (122292 kB) |
+| RSS, fullscreen player (median) | 132.77 MB (135956 kB) |
+| Anonymous memory, idle (median) | 37.04 MB (37928 kB) |
+| Anonymous memory, playing FLAC (median) | 42.48 MB (43496 kB) |
+| Anonymous memory, fullscreen player (median) | 54.38 MB (55688 kB) |
+| CPU, idle (median, % of one core) | 0.00 % |
+| CPU, idle (p95, % of one core) | 0.98 % |
+| CPU, playing FLAC (median, % of one core) | 1.97 % |
+| CPU, playing FLAC (p95, % of one core) | 2.95 % |
+| Threads, idle (max) | 22 |
+| Threads, playing FLAC (max) | 27 |
+| Threads, fullscreen player (max) | 26 |
+| Cold start, exec -> first frame (cold / warm start) | 807 ms first run / 141 ms median of 3 (104–807); page cache not dropped |
+| Release binary size | 25 MB |
 | Package size (`.tar.gz`) | TBD (measure on the owner's main machine) |
 | Package size (`.deb`) | TBD (measure on the owner's main machine) |
 | Package size (`.rpm`) | TBD (measure on the owner's main machine) |

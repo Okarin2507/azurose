@@ -2,7 +2,12 @@
 # P1 / WP1.5: every Linux gate-G1 measurement on the owner's main machine, iced 1.0.0 vs the
 # Flutter spike, on a scratch copy of the real library. Run from the repo on branch spike/flutter:
 #
-#   spike/tools/p1-measure.sh [--library DIR] [--out DIR] [--runs N] [--no-build]
+#   spike/tools/p1-measure.sh [--library DIR] [--out DIR] [--runs N] [--no-build] [--iced-auto]
+#
+# --iced-auto drives iced through its AZUROSE_SHOT harness instead of asking you: step `play`
+# (PlayAllLibrary, so the first library track, not necessarily a 16/44.1 FLAC album) about 6 s
+# after the window opens, then `fs` (Now Playing) after the playing window. The harness takes a
+# window screenshot between the two measurement windows, never inside one.
 #
 # What it does:
 #   1. Builds iced 1.0.0 (tag legacy-desktop-1.0.0) in a temporary worktree with
@@ -25,13 +30,15 @@ LIB="$HOME/.azurose"
 OUT="/tmp/azurose-p1-$(date +%Y%m%d-%H%M%S)"
 RUNS=3
 BUILD=1
+ICED_AUTO=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --library) LIB=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --runs) RUNS=$2; shift 2 ;;
     --no-build) BUILD=0; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --iced-auto) ICED_AUTO=1; shift ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -93,14 +100,21 @@ measure_app() { # $1 = label, $2 = binary, $3 = extra env for "playing" (Flutter
       "$MEASURE" --cmd "$bin" --label "$label-playing" --duration 60 \
       --out "$OUT/$label-playing.csv" 2>&1 | tee "$OUT/$label-playing.txt"
   else
-    AZUROSE_APPDIR="$d" "$MEASURE" --cmd "$bin" --label "$label-started" --duration 5 \
+    local shot_env=()
+    # play at ~6 s, picture at ~81 s, fs at ~82 s, picture and exit at ~157 s
+    [[ $ICED_AUTO -eq 1 ]] && shot_env=(AZUROSE_SHOT="$OUT/$label-shots" AZUROSE_SHOT_STEPS="play@75000,fs@75000")
+    env AZUROSE_APPDIR="$d" "${shot_env[@]}" "$MEASURE" --cmd "$bin" --label "$label-started" --duration 5 \
       --keep-running --out "$OUT/$label-started.csv" >"$OUT/$label-started.txt" 2>&1
     local pid
     pid=$(awk '/launched pid/ {gsub(":","",$4); print $4; exit}' "$OUT/$label-started.txt")
-    read -r -p "Start playing a 16/44.1 FLAC album in $label (pid $pid), then press Enter... " _
+    if [[ $ICED_AUTO -eq 1 ]]; then sleep 10; else
+      read -r -p "Start playing a 16/44.1 FLAC album in $label (pid $pid), then press Enter... " _
+    fi
     "$MEASURE" --pid "$pid" --label "$label-playing" --duration 60 \
       --out "$OUT/$label-playing.csv" 2>&1 | tee "$OUT/$label-playing.txt"
-    read -r -p "Open the fullscreen player in $label, then press Enter... " _
+    if [[ $ICED_AUTO -eq 1 ]]; then sleep 13; else
+      read -r -p "Open the fullscreen player in $label, then press Enter... " _
+    fi
     "$MEASURE" --pid "$pid" --label "$label-fullscreen" --duration 60 \
       --out "$OUT/$label-fullscreen.csv" 2>&1 | tee "$OUT/$label-fullscreen.txt"
     kill "$pid" 2>/dev/null || true
