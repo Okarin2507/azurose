@@ -46,20 +46,59 @@ pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
     TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
 }
 
-/// O-04: `%APPDATA%\Azurose`; an existing `%USERPROFILE%\.azurose` is still used when the new
-/// dir does not exist yet (a library made by an earlier Windows build is found, not orphaned).
-/// Without `APPDATA` the profile dir is used.
+/// App-dir precedence: the host's [`CoverPaths::set_app_dir`], then `AZUROSE_APPDIR` (when
+/// non-empty), then the platform default.
+fn resolve_app_dir(
+    set: Option<PathBuf>,
+    env: Option<PathBuf>,
+    default: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    set.or_else(|| env.filter(|p| !p.as_os_str().is_empty()))
+        .unwrap_or_else(default)
+}
+
+/// `%APPDATA%\Azurose` on Windows (O-04), `~/.azurose` elsewhere. Resolved once per process,
+/// so the directory cannot switch while the app runs.
+fn platform_default_app_dir() -> PathBuf {
+    static DEFAULT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DEFAULT
+        .get_or_init(|| {
+            if cfg!(windows) {
+                windows_app_dir(
+                    std::env::var_os("APPDATA").map(PathBuf::from),
+                    std::env::var_os("USERPROFILE").map(PathBuf::from),
+                    has_app_data,
+                )
+            } else {
+                std::env::var_os("HOME")
+                    .or_else(|| std::env::var_os("USERPROFILE"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".azurose")
+            }
+        })
+        .clone()
+}
+
+/// Whether `dir` holds a library or settings (an empty dir does not count).
+fn has_app_data(dir: &Path) -> bool {
+    dir.join("library.json").is_file() || dir.join("native-settings.json").is_file()
+}
+
+/// O-04: `%APPDATA%\Azurose`; an earlier Windows build's `%USERPROFILE%\.azurose` stays in use
+/// while it holds data and the new dir holds none (it is found, not orphaned). Without `APPDATA`
+/// the profile dir is used.
 fn windows_app_dir(
     appdata: Option<PathBuf>,
     userprofile: Option<PathBuf>,
-    is_dir: impl Fn(&Path) -> bool,
+    has_data: impl Fn(&Path) -> bool,
 ) -> PathBuf {
     let legacy = userprofile.map(|p| p.join(".azurose"));
     match appdata.filter(|p| !p.as_os_str().is_empty()) {
         Some(appdata) => {
             let preferred = appdata.join("Azurose");
             match legacy {
-                Some(legacy) if !is_dir(&preferred) && is_dir(&legacy) => legacy,
+                Some(legacy) if !has_data(&preferred) && has_data(&legacy) => legacy,
                 _ => preferred,
             }
         }
@@ -129,31 +168,18 @@ impl CoverPaths {
         if let Some(dir) = TEST_APP_DIR.with(|cell| cell.borrow().clone()) {
             return dir;
         }
-        if let Some(dir) = &*APP_DIR_OVERRIDE.read().unwrap_or_else(|p| p.into_inner()) {
-            return dir.clone();
-        }
-        if let Ok(dir) = std::env::var("AZUROSE_APPDIR")
-            && !dir.is_empty()
-        {
-            return PathBuf::from(dir);
-        }
-        // Unit tests never touch the real `~/.azurose` (house rule 5): without an override they
-        // get a per-process scratch dir (a stray `error_log::write` from a test lands there).
-        if cfg!(test) {
-            return std::env::temp_dir().join(format!("azurose-unit-tests-{}", std::process::id()));
-        }
-        if cfg!(windows) {
-            return windows_app_dir(
-                std::env::var_os("APPDATA").map(PathBuf::from),
-                std::env::var_os("USERPROFILE").map(PathBuf::from),
-                |p| p.is_dir(),
-            );
-        }
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        home.join(".azurose")
+        let set = APP_DIR_OVERRIDE
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        // Unit tests never touch a real app dir (house rule 5), not even one exported in
+        // `AZUROSE_APPDIR`: without an override they get a per-process scratch dir.
+        let env = if cfg!(test) {
+            Some(std::env::temp_dir().join(format!("azurose-unit-tests-{}", std::process::id())))
+        } else {
+            std::env::var_os("AZUROSE_APPDIR").map(PathBuf::from)
+        };
+        resolve_app_dir(set, env, platform_default_app_dir)
     }
 
     pub fn cover_dir() -> PathBuf {
@@ -414,5 +440,18 @@ mod tests {
         if let Some(home) = std::env::var_os("HOME") {
             assert_ne!(dir, PathBuf::from(home).join(".azurose"));
         }
+    }
+
+    /// Port of Android `set_app_dir_overrides_resolution`, on the pure precedence function (the
+    /// real override is process-global and would redirect parallel tests).
+    #[test]
+    fn app_dir_precedence_is_host_then_env_then_default() {
+        let set = PathBuf::from("/host/files");
+        let env = PathBuf::from("/env/dir");
+        let default = || PathBuf::from("/home/u/.azurose");
+        assert_eq!(resolve_app_dir(Some(set.clone()), Some(env.clone()), default), set);
+        assert_eq!(resolve_app_dir(None, Some(env.clone()), default), env);
+        assert_eq!(resolve_app_dir(None, Some(PathBuf::new()), default), default());
+        assert_eq!(resolve_app_dir(None, None, default), default());
     }
 }

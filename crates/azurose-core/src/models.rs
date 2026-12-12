@@ -92,8 +92,9 @@ pub struct Track {
     pub album: String,
     pub duration: f64,
     pub file_path: String,
-    /// What a player opens: a `file://` URL, or the `content://` URI of a SAF document.
-    pub play_uri: String,
+    /// The stored `src` (a SAF `content://` URI on Android) when there is one; see
+    /// [`Track::play_uri`]. Not filled for plain files, so a large library holds no third path copy.
+    pub src: Option<String>,
     /// ReplayGain cache from `library.json` (ADR 0003 R4); the file's tags are the source of truth.
     pub replay_gain: ReplayGain,
     pub track_number: i32,
@@ -164,7 +165,9 @@ fn normalize_codec_label<'a>(codec: &'a str, file_path: &'a str) -> Cow<'a, str>
         // DSD (`DSD64`, `DSD128`, …; Android scanner): the rate is the label, not the `.dsf` / `.dff`
         // extension.
         if contains_ascii_ci(trimmed, "DSD") {
-            return Cow::Owned(trimmed.to_ascii_uppercase().chars().take(8).collect());
+            return Cow::Owned(
+                trimmed.to_ascii_uppercase().chars().take(8).collect::<String>().trim().to_owned(),
+            );
         }
         let ext = Path::new(file_path)
             .extension()
@@ -206,6 +209,14 @@ fn extension_label(ext: &str) -> Cow<'_, str> {
 }
 
 impl Track {
+    /// What a player opens: the stored `src` URI, else the `file://` URL of `file_path`.
+    pub fn play_uri(&self) -> String {
+        match &self.src {
+            Some(src) => src.clone(),
+            None => crate::paths::CoverPaths::to_file_url(Path::new(&self.file_path)),
+        }
+    }
+
     pub fn short_codec(&self) -> String {
         normalize_codec(&self.codec, &self.file_path)
     }
@@ -366,13 +377,6 @@ fn split_ampersand(s: &str) -> Vec<&str> {
     parts
 }
 
-/// Splits a multi-artist credit into individual trimmed artist names, preserving order and
-/// deduplicating case-insensitively.
-///
-/// Splits on `;`/`；`, `、`, `,`/`，`, `/`/`／`, spaced `&`/`＆`, `feat.`/`ft.`/`featuring`
-/// (inline or parenthesized/bracketed), ` × `, and NUL bytes, while preserving whitelisted names
-/// (such as `AC/DC`, `22/7`, `Tyler, The Creator`, `Earth, Wind & Fire`, `Simon & Garfunkel`) and
-/// `"X & The Y"` band names.
 /// Whether `trimmed` contains anything [`split_artists_slow`] could split on. The overwhelmingly
 /// common single-artist credit takes the fast path: no regex, no `HashSet`, no allocation.
 fn needs_artist_split(trimmed: &str) -> bool {
@@ -385,6 +389,13 @@ fn needs_artist_split(trimmed: &str) -> bool {
         || contains_ascii_ci(trimmed, "ft")
 }
 
+/// Splits a multi-artist credit into individual trimmed artist names, preserving order and
+/// deduplicating case-insensitively.
+///
+/// Splits on `;`/`；`, `、`, `,`/`，`, `/`/`／`, spaced `&`/`＆`, `feat.`/`ft.`/`featuring`
+/// (inline or parenthesized/bracketed), ` × `, and NUL bytes, while preserving whitelisted names
+/// (such as `AC/DC`, `22/7`, `Tyler, The Creator`, `Earth, Wind & Fire`, `Simon & Garfunkel`) and
+/// `"X & The Y"` band names.
 pub fn split_artists(raw: &str) -> Vec<&str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -514,7 +525,7 @@ mod tests {
             bits_per_sample: 16,
             channels: 2,
             bitrate_kbps: 0,
-            play_uri: String::new(),
+            src: None,
             replay_gain: Default::default(),
             cover_thumb_path: None,
             cover_full_path: None,

@@ -672,7 +672,7 @@ mod tests {
             bits_per_sample: 16,
             channels: 2,
             bitrate_kbps: 0,
-            play_uri: String::new(),
+            src: None,
             replay_gain: Default::default(),
             cover_thumb_path: None,
             cover_full_path: None,

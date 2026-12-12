@@ -185,7 +185,7 @@ flowchart LR
 
 ## 6. Persistence & On-Disk Data (`~/.azurose`)
 
-All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolved in this order: the dir the host sets at startup with `CoverPaths::set_app_dir` (Android `Context.filesDir`, iOS Application Support); `$AZUROSE_APPDIR` (also isolates the single-instance lock); otherwise `%APPDATA%\Azurose` on Windows (an existing `%USERPROFILE%\.azurose` is used while the new dir does not exist, O-04) and `~/.azurose` on Linux. Unit tests without an override use a per-process temp dir, never `~/.azurose`:
+All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolved in this order: the dir the host sets at startup with `CoverPaths::set_app_dir` (Android `Context.filesDir`, iOS Application Support); `$AZUROSE_APPDIR` (also isolates the single-instance lock); otherwise `%APPDATA%\Azurose` on Windows (an earlier `%USERPROFILE%\.azurose` stays in use while it holds `library.json` or `native-settings.json` and the new dir holds neither, O-04; resolved once per process) and `~/.azurose` on Linux. Unit tests without a thread-local override use a per-process temp dir, never `~/.azurose` or `$AZUROSE_APPDIR`:
 
 | Path | Format | Owner |
 |---|---|---|

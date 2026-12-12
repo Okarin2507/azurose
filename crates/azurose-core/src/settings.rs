@@ -399,7 +399,13 @@ impl AppSettings {
             },
         ) {
             LoadStatus::Ok((parsed, note)) | LoadStatus::Restored((parsed, note)) => {
-                if let Some(note) = note {
+                // Once per process: `load` does not rewrite the file, so the dropped keys stay
+                // until the next save.
+                static REPORTED: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if let Some(note) = note
+                    && !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
                     crate::error_log::write("settings", &note);
                 }
                 parsed

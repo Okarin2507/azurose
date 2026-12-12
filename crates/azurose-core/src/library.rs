@@ -150,8 +150,9 @@ impl LibraryStore {
         ))
     }
 
-    /// [`Self::load_raw`] for callers that already hold [`Self::write_lock`].
-    pub(crate) fn load_raw_locked() -> Result<LibraryMap, LibraryError> {
+    /// [`Self::load_raw`] for callers that already hold [`Self::write_lock`] (a read-modify-write).
+    /// Calling `load_raw` / `load` while holding the lock would deadlock as soon as recovery runs.
+    pub fn load_raw_locked() -> Result<LibraryMap, LibraryError> {
         Self::finish_load(load_with_backup(
             &Self::library_path(),
             &Self::backup_path(),
@@ -493,12 +494,6 @@ pub fn map_album(a: AlbumDto) -> Album {
                 _ => album_artist.clone(),
             };
             let replay_gain = replay_gain_from_extra(&t.extra);
-            let play_uri = t
-                .src
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| CoverPaths::to_file_url(Path::new(&file_path)));
             Some(Track {
                 id,
                 title,
@@ -506,7 +501,7 @@ pub fn map_album(a: AlbumDto) -> Album {
                 album: name.clone(),
                 duration: t.duration,
                 file_path,
-                play_uri,
+                src: t.src.clone().filter(|s| !s.is_empty()),
                 replay_gain,
                 track_number: t.track_number.unwrap_or(0),
                 disc_number: if t.disc_number <= 0 { 1 } else { t.disc_number },
@@ -941,7 +936,7 @@ mod tests {
         assert_eq!(album.tracks.len(), 2);
 
         let with_src = &album.tracks[0];
-        assert_eq!(with_src.play_uri, "content://music/1");
+        assert_eq!(with_src.play_uri(), "content://music/1");
         assert_eq!(
             with_src.replay_gain,
             ReplayGain {
@@ -954,7 +949,7 @@ mod tests {
 
         let plain = &album.tracks[1];
         assert_eq!(
-            plain.play_uri,
+            plain.play_uri(),
             CoverPaths::to_file_url(Path::new("/m/b.flac"))
         );
         assert_eq!(plain.replay_gain, ReplayGain::default());
