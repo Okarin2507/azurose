@@ -26,8 +26,12 @@ bookmarks.
 
 1. **Linux, Android and Windows keep absolute paths as IDs.** No migration of any existing data.
    - Android SAF IDs keep the existing `/saf/<documentId>` form. It is a frozen on-disk format like any other ID.
-   - Windows IDs are absolute paths as the OS reports them (`C:\Music\…`). Comparisons that decide "same track"
-     (mapping, missing-file detection) are case-insensitive on Windows only.
+   - Windows IDs are absolute paths (`C:\Music\…`). The scanner must produce **one** spelling per file (for example
+     an upper-case drive letter and no `\\?\` prefix); the exact normalization is fixed in WP2.5 with tests and
+     checked again in P8. ID equality outside `path_mapper` (dedupe, missing-file detection) is case-insensitive on
+     Windows only.
+   - `path_mapper` stays **case-insensitive on every platform**, as both 1.x mappers are today (lower-cased segments
+     and a case-insensitive exact match). This is existing cross-device import behaviour and must not regress.
 2. **iOS uses `root:<rootId>/<relPath>`.**
    - `rootId` names a library root the user added (one security-scoped bookmark per root). It is stable for the life
      of that root and stored with the bookmark.

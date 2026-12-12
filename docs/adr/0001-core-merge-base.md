@@ -48,14 +48,19 @@ Public API differences worth naming (from `pub fn/struct/enum/const` lists):
 
 - `peq.rs`: desktop has built-in presets, detailed APO/text import, APO export, file-name suggestion and response
   curves; Android has public `biquad_coeffs` / `biquad_mag_db`, `sanitize_peq_{bands,preamp_db,profiles}` and
-  profile limits. **Both** compute RBJ Audio EQ Cookbook coefficients, so the coefficient reference is the same
-  formula, not a choice between two.
-- `settings.rs`: Android adds the USB (`bit_perfect`, `dsd_mode`, `keep_alive`, `warmup_ms`), SAF tree and
-  MediaStore keys plus `normalize_*` / `try_save`; desktop adds `DirectVolumeBridge`, `DisplayBackend` and
-  `GpuPreference`.
-- `models.rs`: Android adds YTM-aware helpers (`from_ytm`, `is_ytm`), ReplayGain helpers and `play_uri`.
-- `smart.rs`: desktop has `rules_use_liked` / `rules_use_stats` / `evaluate_indices`; Android has
-  `evaluate_albums` and a `Codecs` type.
+  profile limits. **Both** compute RBJ Audio EQ Cookbook coefficients, but the stored shapes differ (see "Known
+  Behaviour Conflicts").
+- `settings.rs`: desktop types about 55 keys, including `DirectVolumeBridge`, `DisplayBackend` and `GpuPreference`.
+  Android types about 40 (plus `eq_preset` / `eq_gains`, which desktop lacks), keeps desktop-only keys through
+  `extra`, and adds device-local key constants (`KEY_USB_*`, `KEY_SAF_TREES`, `KEY_USE_MEDIA_STORE`) plus
+  `normalize_*` / `try_save`. Neither side is a superset.
+- `models.rs`: Android adds YTM-aware helpers (`from_ytm`, `is_ytm`), ReplayGain helpers and `play_uri`; desktop
+  `Track` has `bitrate_kbps`, which Android lacks. Neither side is a superset.
+- `smart.rs`: both sides define the same 12 rule fields. Desktop has `field`, `count`, `uses_liked` / `uses_stats`,
+  `rules_use_*` and `evaluate_indices`; Android has `evaluate_albums`, a `Codecs` type and more tests (6 vs 3).
+- `scanner/prune.rs`: desktop has `PrunePolicy` with a safe / suspect split; Android has unreadable / walked / gone
+  handling and SAF logic (no `Path::exists` for `/saf/` IDs). Android `discovery.rs` adds `ScanSources` (files, roots,
+  SAF files, SAF roots) and `gone_dirs`.
 
 ## Decision
 
@@ -88,29 +93,66 @@ For each module, in this order:
 | `covers/hash.rs` | Desktop (has the test) | — ; output must be byte-identical on both sides (`hash_name` contract) | 2.3.2 |
 | `covers/{palette,encode,store,gc}.rs` | Desktop | Android behaviour, and **all** of Android `covers/tests.rs` | 2.3.2 |
 | `artist_images.rs`, `collections.rs`, `error_log.rs` | Android | desktop-only functions | 2.3.2 |
-| `peq.rs` | Desktop (presets, import / export) | Android `biquad_coeffs`, `biquad_mag_db`, sanitizers, profile limits; property test that both coefficient paths agree for every filter type (RBJ cookbook is the reference) | 2.3.3 |
+| `covers/mod.rs` | Either (15 changed lines) | — | 2.3.2 |
+| `peq.rs` | Desktop (presets, import / export) | Android `biquad_coeffs`, `biquad_mag_db`, sanitizers, profile limits; reads the Android stored shape (conflict C1); property test that both coefficient paths agree for every filter type (RBJ cookbook is the reference), including the C1 edge cases | 2.3.3 |
 | `lyrics.rs`, `stats.rs`, `session.rs` | Android | desktop-only functions | 2.3.4 |
-| `smart.rs` | Android (more tests, more rules) | desktop `rules_use_*`, `evaluate_indices` | 2.3.4 |
-| `tag_writer.rs` | Android (fd I/O) | a path-based backend for desktop and iOS behind one I/O trait | 2.3.5 |
-| `models.rs` | Android (field superset) | desktop-only fields and helpers | 2.4 |
-| `settings.rs` | Android (more keys, more tests) | desktop keys (`DirectVolumeBridge`, `DisplayBackend`, `GpuPreference`, …) as typed fields; storage on `json_store` | 2.4 |
+| `smart.rs` | Android (more tests; same rule fields) | desktop `field`, `count`, `uses_*`, `rules_use_*`, `evaluate_indices` | 2.3.4 |
+| `tag_writer.rs` | Android (fd I/O) | a path-based backend for desktop and iOS behind one I/O trait; tag format per ADR 0003 | 2.3.5 |
+| `models.rs` | Android (more tests; neither side is a superset) | desktop-only fields (`bitrate_kbps`, …) and helpers | 2.4 |
+| `settings.rs` | Android (more tests; neither side is a superset) | every desktop key as a typed field (`DirectVolumeBridge`, `DisplayBackend`, `GpuPreference`, …); PEQ keys per C1; storage on `json_store` | 2.4 |
 | `library.rs` | Field superset of both, built on `json_store` | — | 2.4 |
 | `paths.rs` | Desktop (owns the `~/.azurose` layout contract) | Android dir resolution and its 4 tests; add Windows (O-04) and iOS | 2.4 |
 | `json_store.rs` | Desktop (only side) | absorbs Android `fsutil.rs` where they overlap | 2.4 |
-| `backup/*` + `zip_archive/*` + `playlist_io/*` | Android `backup/` **API and semantics**, on the desktop hardened `zip_archive/` | desktop `playlist_io/m3u.rs` reconciled with Android `m3u.rs`; one `path_mapper` | 2.5 |
-| `scanner/*` | Desktop walker (`discovery`, `prune`) + Android feed (`scan.rs`, `metadata`, `cover_extract`) under `TrackSource` | both sides' tests; `grouping` must produce identical album keys | 2.6 |
+| `lib.rs` | Rewritten during the merges | each merge WP adds its own module and re-exports | 2.3–2.7 |
+| `test_util.rs` + Android `testing.rs` | Desktop `test_util.rs` | Android `testing.rs` helpers, merged by the first WP that needs them (expected WP2.3 item 2) | 2.3 |
+| `backup/*` + `zip_archive/*` + `playlist_io/*` | Android `backup/` **API and semantics**, on the desktop hardened `zip_archive/` | desktop `playlist_io/m3u.rs` reconciled with Android `m3u.rs`; one `path_mapper` (ADR 0002) | 2.5 |
+| `scanner/{mod,discovery,grouping,metadata,cover_extract}.rs` | Desktop walker (`discovery`) + Android feed (`scan.rs`, `metadata`, `cover_extract`, `ScanSources`) under `TrackSource` | both sides' tests (`scanner/tests.rs`, `scan_tests.rs`); `grouping` must produce identical album keys | 2.6 |
+| `scanner/prune.rs` | **Compare** (conflict C2) | — | 2.6 |
+| `watcher.rs` | Desktop (only side) | behind `fs-watch` | 2.6 / 2.8 |
+| `listen_art_cache.rs` | Desktop (only side) | keep | 2.3.1 |
+| `replaygain.rs` (`rsgain` runner) | Desktop | removed or kept per ADR 0003 | 2.7 |
 | `dsd_file.rs`, `dsd_pcm.rs`, `r128.rs` | Android (only side) | behind `dsd`; `r128` per ADR 0003 | 2.7 |
+| `library_view.rs` | Android (only side) | parked in core, moves to the engine in P3 | 2.7 |
+| `ytm.rs`, `ytm/*`, `playlist_import.rs` | Left in place | move to `azurose-online` in P3; YTM merged in P10 | P3 / P10 |
+| Android `playback/*` | Not merged into core | its tests become the engine spec (D-02) | P3 |
 
 "Android (likely superset)" rows are a starting point, not a verdict: the merge WP confirms it with a diff and reports
 anything the other side had that the base lacks.
+
+**Timing.** The WP2.3 bases are provisional until the owner approves this ADR. WP2.3 items 1 and 2 may start before
+that (owner, 2026-12-12) because their modules are near-identical; WP2.4 and later wait for the approval.
+
+### Known Behaviour Conflicts (Owner Decisions, Rule 6)
+
+These are on-disk or user-visible differences found while writing this ADR. Each needs the owner's choice before its
+merge WP; the recommendation is ours.
+
+- **C1 — PEQ stored shape and edge cases (WP2.3 item 3, WP2.4).**
+  - Filter-type tokens: desktop `PK` / `LSQ` / `HSQ` / `LP` / `HP` (`rename_all = "UPPERCASE"`); Android `Pk` / `Ls` /
+    `Hs` / `Lp` / `Hp` (`PascalCase`).
+  - Band keys: desktop `Freq` / `Gain`; Android `FreqHz` / `GainDb`. Profile keys: desktop `Name` / `Preamp` /
+    `AutoPreamp` / `Bands`; Android `Name` / `PreampDb` / `Bands`.
+  - Settings keys: desktop `PeqProfile` + `PeqProfiles`; Android `PeqEnabled`, `PeqPreampDb`, `PeqAutoPreamp`,
+    `PeqActiveProfile`, `PeqBands` + `PeqProfiles` (same key name, different item shape). `native-settings.json` is also
+    a backup entry, so a cross-device import hits this today.
+  - Behaviour: default Q 1.41 (desktop) vs 1.0 (Android); desktop clamps f0 to 0.98 × Nyquist and skips bands below
+    1e-6 dB, Android drops a band at f0 ≥ 0.495 × fs and skips below 1e-4 dB.
+  - **Recommendation:** read both shapes (serde aliases for tokens and keys); each platform keeps **writing the shape
+    its 1.x app wrote**, so a downgrade on the same device keeps working, and cross-device backups work through the
+    read aliases. Keep desktop's default Q (1.41) and edge handling, since desktop is the base; the property test pins
+    the difference so it is a known, tested choice.
+- **C2 — Prune safety (WP2.6).** Desktop protects tracks under an offline or suspect root (`PrunePolicy`); Android
+  prunes by unreadable / walked / gone and must never call `Path::exists` on `/saf/` IDs. **Recommendation:** keep
+  both safety rules: desktop's safe / suspect split for `DirectoryWalker` roots, Android's SAF and gone-dir handling
+  for `ExternalFeed`; a track is pruned only if the source that owns it says it is gone. WP2.6 lists any remaining
+  case where the two disagree.
 
 ## Consequences
 
 - WP2.3–WP2.7 agents get a fixed starting point and do not re-decide the base. Deviating from this table needs the
   owner's approval, recorded in the WP handoff.
-- Most contract modules (`models`, `settings`) start from Android, because Android has the larger field set and more
-  tests. Desktop-only keys become typed fields, so desktop behaviour must be
-  checked against the `desktop-1.0.0` fixtures.
+- `models` and `settings` start from Android under rule 3 (both sides add fields; Android has more tests). Every
+  desktop key becomes a typed field, so desktop behaviour must be checked against the `desktop-1.0.0` fixtures.
 - The desktop hardened ZIP layer stays the only ZIP code (Guideline invariant 5), even though the backup API follows
   Android.
 - Platform I/O differences end up behind traits and features, which WP2.8 (feature flags) and WP2.9 (cross-target

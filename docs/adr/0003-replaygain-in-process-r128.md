@@ -1,48 +1,79 @@
 # ADR 0003 — ReplayGain Scanning In Process with `r128` (O-03)
 
-- **Status:** Accepted by the owner on 2026-12-11 (plan §5.3, O-03). Recorded as an ADR in WP2.2. The comparison
-  tolerances below are proposed and need the owner's approval together with ADR 0001.
+- **Status:**
+  - **Decision: Accepted** by the owner on 2026-12-11 (plan §5.3, O-03). Recorded as an ADR in WP2.2.
+  - **Questions R1–R3 and the comparison criteria: Proposed.** They are new in this ADR and need the owner's approval
+    before WP2.7. Until then, "the values agree" in the plan means nothing more specific than the owner's judgment.
 - **Date:** 2026-12-12
 - **Phase:** P2 (WP2.7)
-- **Related:** ADR 0001; WP2.7; `README.md` (ReplayGain row, Linux optional tools); `packaging/linux/PKGBUILD`
+- **Related:** ADR 0001; WP2.3 item 5 (`tag_writer`); WP2.7; WP2.8 (features)
 
 ## Context
 
 Both 1.x apps scan ReplayGain 2.0 loudness and write the tags, in different ways:
 
 - **Desktop (iced 1.0.0):** `crates/azurose-core/src/replaygain.rs` (1,238 lines) plans batches and runs the external
-  [`rsgain`](https://github.com/complexlogic/rsgain) tool, which the user installs separately (an optional dependency
-  in the README and the PKGBUILD).
-- **Android (Compose 1.0.1):** `legacy/android/rust/azurose-core/src/r128.rs` (600 lines) measures loudness in process:
-  K-weighting filters per ITU-R BS.1770-4, gating, `-18 LUFS` reference, album gain from the track blocks. The tags are
-  then written by `tag_writer`.
+  [`rsgain`](https://github.com/complexlogic/rsgain) tool as `rsgain custom` with `rsgain easy`'s defaults: `-18 LUFS`,
+  `-s i` and `-c p` (**clip prevention**: the gain is lowered when the peak would clip). `rsgain` decodes the audio
+  itself and writes the tags, including Opus `R128_*` gains (Q7.8), which the desktop reader also handles. `rsgain` is
+  an optional user-installed dependency (README, `packaging/linux/PKGBUILD`).
+- **Android (Compose 1.0.1):** `legacy/android/rust/azurose-core/src/r128.rs` (600 lines) measures loudness in process
+  (ITU-R BS.1770-4 K-weighting and gating, `-18 LUFS` reference, album gain from the track blocks). Its result is
+  `(-18 − LUFS)` clamped to [−40, +24] dB, **without** clip prevention. `R128Analyzer` takes **decoded PCM only**
+  (`feed_s16le` / `s24le` / `s32le` / `f32le`); Kotlin decodes with `MediaExtractor` + `MediaCodec` and feeds it
+  through the FFI. Tags are written by `tag_writer` through lofty as `REPLAYGAIN_*` (`{:+.2} dB`, peak `{:.6}`), with
+  no Opus `R128_*` handling.
+- The unified core has **no audio decoder** today (no Symphonia or FFmpeg dependency; desktop playback uses libmpv).
 
 Windows and iOS cannot rely on an external tool being installed, and one implementation is easier to keep correct.
 
 ## Decision
 
-1. **Every platform scans in process with `r128`.** It moves into the unified core in WP2.7 (ADR 0001).
-2. **The desktop `rsgain` runner is removed only after a value comparison passes.** WP2.7 runs `r128` and `rsgain` on
-   a synthetic sample set (generated tones and noise, several sample rates, bit depths, channel counts and formats,
-   grouped into at least two albums) and compares track gain, album gain and peak.
-3. **Proposed pass criteria (owner to approve):**
-   - track gain and album gain: |Δ| ≤ 0.1 dB on every file;
-   - peak: |Δ| ≤ 0.001 (linear), measured with the **same peak kind** on both sides (sample peak vs true peak is
-     checked first and stated in the handoff).
-4. **If any value fails,** WP2.7 stops and reports the failing files and values (`AGENTS.md` house rule 7). The
-   `rsgain` runner stays until the owner decides.
-5. **Tag writing goes through the merged `tag_writer`** (ADR 0001, WP2.3 item 5), using the same tag names and
-   formats that 1.x wrote, so files tagged by either 1.x app read the same.
+1. **Every platform measures loudness in process with `r128`.** It moves into the unified core in WP2.7 (ADR 0001).
+2. **The desktop `rsgain` runner is removed only after a value comparison passes** (criteria below). If it fails,
+   WP2.7 stops and reports the failing files and values (`AGENTS.md` house rule 7); the runner stays until the owner
+   decides.
+
+### Open Questions for the Owner (Before WP2.7)
+
+- **R1 — Where the PCM comes from on desktop, Windows and iOS.** `r128` needs decoded samples.
+  - Option A: **Symphonia** (pure Rust) behind a feature (for example `rg-scan`), on in desktop builds. Covers FLAC,
+    WAV, MP3, AAC, ALAC and Vorbis; **not Opus**, which needs an extra decoder or stays on another path.
+  - Option B: a **platform decode callback** like Android's (the platform hands PCM to core). Desktop has no decoder
+    besides libmpv, so this means writing one per platform.
+  - Option C: keep `rsgain` on Linux until a decoder exists (contradicts O-03's intent).
+  - **Recommendation: A**, behind a feature so the default core stays lean (D-10, WP2.8); Android keeps its
+    `MediaCodec` path through the same `R128Analyzer`; Opus handled by a small Opus decoder crate in the same feature,
+    or reported as unsupported until P5 if that is too heavy.
+- **R2 — Clip prevention.** Desktop 1.0.0 applied `-c p`; Android 1.0.1 did not.
+  - **Recommendation:** reproduce clip prevention in core (gain ≤ −20·log10(peak)) for every platform, so desktop users
+    see no change and Android gains are never clipping. It is a one-line rule on top of `r128`, tested on its own.
+- **R3 — Tag format.** Desktop (`rsgain`) and Android (`tag_writer`) write different tags, notably for Opus.
+  - **Recommendation:** read every form both 1.x apps read; write `REPLAYGAIN_*` with Android's number formats for all
+    non-Opus files, and `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` (Q7.8, relative to −23 LUFS) for Opus, as `rsgain` does.
+    WP2.3 item 5 adds an Opus test; WP2.1 fixtures should include one Opus file tagged by each 1.x app if possible.
+
+### Proposed Comparison Criteria (WP2.7)
+
+- Sample set: synthetic tones and noise, several sample rates, bit depths, channel counts and formats, grouped into at
+  least two albums; generated at test time, or committed under `contracts/` if small. Never taken from a real library.
+- Compare **loudness and peak**, and the **applied gain with clip prevention on both sides** (after R2):
+  - integrated loudness (track and album): |Δ| ≤ 0.1 LU;
+  - gain (track and album): |Δ| ≤ 0.1 dB;
+  - peak: |Δ| ≤ 0.001 (linear), with the **same peak kind** on both sides (sample peak vs true peak is checked first
+    and stated in the handoff).
 
 ## Consequences
 
-- Linux loses the optional `rsgain` dependency once the comparison passes. WP2.7 (or the WP that removes the runner)
-  updates `README.md`, `packaging/linux/PKGBUILD` and `docs/Architect.md` in the same change (house rule 1).
+- Linux loses the optional `rsgain` dependency once the comparison passes. The WP that removes the runner updates, in
+  the same change (house rule 1): `README.md` (ReplayGain row and the Linux optional-tools table), `Guideline.md`
+  (module table), `docs/Architect.md` and `packaging/linux/PKGBUILD`.
+- The in-tree `legacy/desktop-iced/` source imports `azurose_core::replaygain`. It is not built (its buildable source is
+  the tag `legacy-desktop-1.0.0`), so removing the runner does not break a supported build, but the WP notes it.
 - The `rsgain` feature proposed in WP2.8 is only needed if the comparison fails and the owner keeps the runner.
-- Scanning speed becomes our responsibility. Large libraries should be scanned on a background worker with progress,
-  as the desktop runner does today; this is checked when the engine wires it up (P3).
-- The synthetic sample set lives in the tests (generated at test time or committed under `contracts/` if small), never
-  taken from a real library.
+- If R1 = A, the decoder adds a dependency; WP2.8 keeps it out of the default build.
+- Scanning speed becomes our responsibility. Large libraries are scanned on a background worker with progress, as the
+  desktop runner does today; checked when the engine wires it up (P3).
 
 ## Alternatives Considered
 
