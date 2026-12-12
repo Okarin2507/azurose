@@ -86,9 +86,9 @@ Code, opencode, Gemini CLI or Codex.
 - proposed edits to the coordination files
 
 **Cross-review.** A reviewer reviews every non-trivial WP diff before the coordinator merges it.
-- The reviewer must use a model from a **different model family** than the implementer.
-  - Example: Claude-written code is reviewed by a Gemini or GPT-family model, and the other way round.
-  - Choose by model, not by tool: opencode can run Claude models too.
+- **The owner picks the reviewer** for each review: model, effort and number of sessions. Any model family is
+  allowed, including the implementer's own.
+  - Agents never choose or swap the reviewer themselves. If the owner has not named one, ask (house rule 7).
 - The reviewer is read-only.
 - The implementer fixes the findings, or explains in the handoff why a finding does not apply.
 

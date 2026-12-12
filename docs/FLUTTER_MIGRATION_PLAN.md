@@ -31,8 +31,8 @@
 5. **Definition of done for every WP:**
    - the WP's own exit checks pass
    - the verification commands in section 9.3 pass
-   - a **cross-review** of the diff by a model from a different model family than the implementer, using the review
-     brief in `AGENTS.md`, with findings fixed or answered
+   - a **cross-review** of the diff by a reviewer the owner picks (any model), using the review brief in
+     `AGENTS.md`, with findings fixed or answered
    - a handoff (format in `AGENTS.md`) with the branch, head SHA, verification results and review result
    - after merge, the **coordinator** ticks the WP checkbox and adds one line to the Change Log (section 14). WP
      agents never edit the status board, checkboxes or change log themselves.
@@ -100,7 +100,7 @@ evidence.
 | UX feedback from friends | **No** | The owner is the only UX reviewer. |
 | Code organization (added 2026-12-11) | **Scientific, modular, easy to maintain and edit** | §3.8: feature-first vertical slices, import rules, file-size limits, feature READMEs, CI enforcement. |
 | Agents used (added 2026-12-11) | **Claude Code, opencode, Gemini CLI**; the workflow must not be Claude-only | `AGENTS.md` is the single tool-neutral entry point; `GEMINI.md` imports it; opencode reads it natively; `CLAUDE.md` imports it too (§0 rule 9). |
-| Division of work | **Any agent can take any WP; review is cross-family.** Assigning a WP authorises commits on its branch; only the owner pushes and merges | Implementer and reviewer use different model families; review brief and git rules in `AGENTS.md`. |
+| Division of work | **Any agent can take any WP; the owner picks each reviewer.** Assigning a WP authorises commits on its branch; only the owner pushes and merges | The owner picks the reviewer model and effort for every review, any family; review brief and git rules in `AGENTS.md`. |
 | WP status tracking | **Status board and checkboxes in this plan** | Only the coordinator edits them (§0 rules 4–5), which avoids merge conflicts between parallel WP branches. |
 
 ---
@@ -1438,7 +1438,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-15 | The UX is optimised during the rewrite: **unified IA across desktop and mobile**; settings, queue / now playing, navigation and search are redesigned (§3.7). Gate G2 approves `docs/UX_SPEC.md` | Owner |
 | D-16 | **Desktop-first** UX; no external UX feedback (the owner is the sole reviewer) | Owner |
 | D-17 | Code organization standard §3.8: feature-first vertical slices, import-direction rules, file-size limits, feature READMEs, ARB strings, CI enforcement | Owner request, Plan detail |
-| D-18 | **Tool-neutral multi-agent workflow:** `AGENTS.md` is the single entry point (Claude Code, opencode, Gemini CLI); any agent can take any WP; cross-family review; coordinator-only edits to the plan, `AGENTS.md` and the approved `UX_SPEC.md` (§0 rules 4, 5, 9) | Owner |
+| D-18 | **Tool-neutral multi-agent workflow:** `AGENTS.md` is the single entry point (Claude Code, opencode, Gemini CLI); any agent can take any WP; owner-picked review per WP (amended 2026-12-12, was cross-family); coordinator-only edits to the plan, `AGENTS.md` and the approved `UX_SPEC.md` (§0 rules 4, 5, 9) | Owner |
 | D-19 | Shared agent docs are **tracked in the public repo**: this plan, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (pointers only), `docs/DEVELOPMENT.md`, `docs/UX_AUDIT.md`, `docs/UX_SPEC.md`. Tool config directories and the owner's personal Claude routing (a home-directory file) stay local | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
@@ -1722,6 +1722,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-11 | Made the workflow tool-neutral (D-18) and moved the shared agent docs into git (D-19): new §0 rule 9, revised rules 1–6 (coordinator, cross-family review, handoff), §1 rows. Resolved O-02/03/04/05/07/11/12/13/15/16/17 into §5.3; added the queue split and session migration to WP3.2, the r128 comparison to WP2.7, the YTM slots to §3.7 and WP10.2, and Riverpod/go_router style pins to §3.8 Dart rule 8. |
 | 2026-12-11 | P0 on branch `p0/monorepo`: Android subtree at `legacy/android`, `exclude = ["legacy"]`, CI split (WP0.2 drafted by Muse Ember 1.1 via opencode, publish job removed in review), local freeze tags, README Platforms section, `rust-toolchain.toml` 1.99.1. Verified: root `cargo test --workspace --locked` (357 passed) and `cargo build --locked` in `legacy/android/rust`, both on 1.99.1. |
 | 2026-12-11 | P0 closed: merged to `main`, `legacy-*` tags pushed, `azurose-android` archived, signing and `FANART_KEY` secrets set. CI green on `main`: Legacy Android dispatch run 48734905642 (`rust-test`, `build-apk`) and desktop Rust push run 48734883617. |
+| 2026-12-12 | Owner changed the review rule (D-18, §0 rule 5, §1, `AGENTS.md`): the owner picks the reviewer model, effort and count for each review (any family) instead of a required different model family; agents never pick it. |
 
 ---
 
