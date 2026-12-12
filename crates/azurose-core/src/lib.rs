@@ -45,9 +45,10 @@ pub use models::{
 };
 pub use paths::CoverPaths;
 pub use peq::{
-    PEQ_MAX_BANDS, PEQ_MAX_FREQ, PEQ_MAX_GAIN, PEQ_MAX_PREAMP, PEQ_MAX_Q, PEQ_MIN_FREQ,
+    BiquadCoeffs, PEQ_MAX_BANDS, PEQ_MAX_FREQ, PEQ_MAX_GAIN, PEQ_MAX_PREAMP, PEQ_MAX_Q, PEQ_MIN_FREQ,
     PEQ_MIN_GAIN, PEQ_MIN_PREAMP, PEQ_MIN_Q, PEQ_RESPONSE_SAMPLE_RATE, PeqBand, PeqFilterType,
-    PeqProfile,
+    PEQ_MAX_PROFILES, PeqProfile, biquad_coeffs, biquad_mag_db, sanitize_peq_bands,
+    sanitize_peq_preamp_db, sanitize_peq_profiles,
 };
 pub use playlist_io::{
     BackupBundle, BackupCoverFile, IngestedZipImport, M3uEntry, M3uImportResult, MapOutcome,

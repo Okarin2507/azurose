@@ -455,7 +455,7 @@ fn desktop_unknown_keys_survive() {
     ] {
         let mut orig = read_json(DESKTOP, rel);
         inject_unknown(&mut orig, 0);
-        // PEQ objects have no `extra` yet; `desktop_unknown_keys_survive_in_peq` covers them.
+        // PEQ objects are covered on their own by `desktop_unknown_keys_survive_in_peq`.
         for key in PEQ_OBJECT_KEYS {
             if let Some(peq) = orig.get_mut(key) {
                 remove_unknown(peq);
@@ -487,7 +487,6 @@ fn remove_unknown(v: &mut Value) {
 }
 
 #[test]
-#[ignore = "WP2.3 item 3 / WP2.4: PeqProfile and PeqBand have no `extra`, unknown keys inside PEQ profiles are dropped"]
 fn desktop_unknown_keys_survive_in_peq() {
     let mut orig = read_json(DESKTOP, "app/native-settings.json");
     for key in PEQ_OBJECT_KEYS {
