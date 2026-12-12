@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::covers::{PlaylistCovers, sha256_hex_prefix};
 use crate::paths::CoverPaths;
@@ -11,12 +11,30 @@ pub struct BackupCoverFile {
     pub bytes: Vec<u8>,
 }
 
+/// One `listens/<year>.jsonl` entry: `name` is the file name (`2026.jsonl`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupListenFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl BackupListenFile {
+    /// Only `<1..=6 digits>.jsonl` names (the on-disk year files) are accepted, as Android.
+    pub fn is_valid_name(name: &str) -> bool {
+        name.strip_suffix(".jsonl").is_some_and(|stem| {
+            (1..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit())
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BackupBundle {
     pub collections_json: Option<String>,
     pub stats_json: Option<String>,
     pub settings_json: Option<String>,
     pub playlist_covers: Vec<BackupCoverFile>,
+    /// The listening history (`listens/<year>.jsonl`); empty for backups made without one.
+    pub listen_files: Vec<BackupListenFile>,
 }
 
 /// Validates Android `native_pl_<1..=120 allowed chars>.(jpg|jpeg|png|webp)` filenames,
@@ -63,7 +81,7 @@ pub fn is_content_cover_filename(name: &str) -> bool {
     stem.len() == 24 && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-pub(super) fn validate_import_cover_filename(name: &str) -> Result<(), PlaylistIoError> {
+pub(crate) fn validate_import_cover_filename(name: &str) -> Result<(), PlaylistIoError> {
     if name.is_empty()
         || name.contains('/')
         || name.contains('\\')
@@ -84,7 +102,7 @@ pub(super) fn validate_import_cover_filename(name: &str) -> Result<(), PlaylistI
     Ok(())
 }
 
-pub(super) fn extract_cover_basename(cover_art: Option<&str>) -> Option<String> {
+pub(crate) fn extract_cover_basename(cover_art: Option<&str>) -> Option<String> {
     let local = CoverPaths::to_local_path(cover_art)?;
     let raw = local.to_string_lossy();
     let base = raw.rsplit(['/', '\\']).next()?.trim();
@@ -123,21 +141,4 @@ pub fn android_export_cover_name(local_path: &Path, bytes: &[u8]) -> String {
     let hash = sha256_hex_prefix(bytes);
     let ext = detect_safe_ext(local_path, bytes);
     format!("{PLAYLIST_COVER_PREFIX}c_{hash}.{ext}")
-}
-
-pub(super) fn find_existing_managed_cover_on_disk(base: &str) -> Option<PathBuf> {
-    let cover_dir = CoverPaths::cover_dir();
-    let direct = cover_dir.join(base);
-    if direct.is_file() && CoverPaths::is_managed_cover_file(&direct) {
-        return Some(direct);
-    }
-    if let Some(stripped) = base.strip_prefix(PLAYLIST_COVER_PREFIX)
-        && is_content_cover_filename(stripped)
-    {
-        let content_path = cover_dir.join(stripped);
-        if content_path.is_file() && CoverPaths::is_managed_cover_file(&content_path) {
-            return Some(content_path);
-        }
-    }
-    None
 }

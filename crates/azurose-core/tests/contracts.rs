@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 
 use azurose_core::library::{LibraryMap, map_album};
-use azurose_core::listens::Listen;
+use azurose_core::listens::{Listen, ListenStore};
 use azurose_core::{
-    AppSettings, BackupBundle, CollectionsData, MapOutcome, PlayStats, SessionState,
-    TrackPathMapper, build_collections_backup_bundle, parse_m3u, prepare_zip_import,
-    read_backup_zip, write_backup_zip,
+    AppSettings, BackupBundle, BackupImportOptions, BackupImportReport, CollectionsData,
+    MapOutcome, PlayStats, SessionState, TrackPathMapper, export_backup_bundle, parse_m3u,
+    prepare_backup_import, read_backup_zip, write_backup_zip,
 };
 use serde_json::{Map, Value};
 
@@ -298,6 +298,20 @@ fn check_backup_zip_round_trip(set: &str, rel: &str) {
         v
     };
     assert_eq!(names(&first), names(&second), "{set}/{rel}: covers changed");
+    let listens = |b: &BackupBundle| -> Vec<(String, Vec<u8>)> {
+        let mut v: Vec<_> = b
+            .listen_files
+            .iter()
+            .map(|f| (f.name.clone(), f.bytes.clone()))
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        listens(&first),
+        listens(&second),
+        "{set}/{rel}: listen files changed"
+    );
 }
 
 /// Every entry of the original ZIP must be represented in what the core reads from it.
@@ -309,16 +323,20 @@ fn check_backup_zip_entries_read(set: &str, rel: &str) {
         .iter()
         .map(|c| c.name.clone())
         .collect();
+    let listens: BTreeSet<String> = bundle
+        .listen_files
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
     let mut dropped = Vec::new();
     for name in zip_entry_names(&bytes) {
         let kept = match name.as_str() {
             "native-collections.json" => bundle.collections_json.is_some(),
             "native-stats.json" => bundle.stats_json.is_some(),
             "native-settings.json" => bundle.settings_json.is_some(),
-            other => other
-                .rsplit('/')
-                .next()
-                .is_some_and(|base| covers.contains(base)),
+            other => other.rsplit('/').next().is_some_and(|base| {
+                covers.contains(base) || listens.contains(base)
+            }),
         };
         if !kept {
             dropped.push(name);
@@ -354,16 +372,21 @@ fn scratch_app_dir() -> PathBuf {
 fn import_into(
     bundle: BackupBundle,
     target: &[azurose_core::Album],
-) -> (CollectionsData, PlayStats, azurose_core::ZipImportReport) {
+) -> (CollectionsData, PlayStats, BackupImportReport) {
     scratch_app_dir();
-    let prepared = prepare_zip_import(bundle, target, &[]).expect("prepare import");
-    let ingested = prepared
-        .ingest_covers(None, None)
-        .map_err(|(e, _)| e)
-        .expect("ingest");
+    let options = BackupImportOptions {
+        replace: true,
+        source_root_override: None,
+    };
+    let mut prepared = prepare_backup_import(bundle, target, &options).expect("prepare import");
+    prepared.write_covers(None, None).expect("write covers");
     let mut col = CollectionsData::default();
+    prepared.apply_collections(&mut col);
     let mut stats = PlayStats::default();
-    let (report, _, _) = ingested.apply(&mut col, &mut stats, true);
+    prepared.apply_stats(&mut stats);
+    let mut settings = AppSettings::default();
+    prepared.apply_settings(&mut settings);
+    let report = prepared.report(&col, &stats);
     (col, stats, report)
 }
 
@@ -646,13 +669,11 @@ fn android_listens_round_trip() {
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP writer rejects Android `covers/c_<hex>.*` cover names (expects `native_pl_*`)"]
 fn android_backup_zip_round_trip() {
     check_backup_zip_round_trip(ANDROID, "exports/backup.zip");
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP reader drops Android `listens/<year>.jsonl` backup entries"]
 fn android_backup_zip_entries_read() {
     check_backup_zip_entries_read(ANDROID, "exports/backup.zip");
 }
@@ -663,7 +684,6 @@ fn android_playlist_zip_reads() {
 }
 
 #[test]
-#[ignore = "WP2.5: the desktop ZIP writer rejects Android `covers/c_<hex>.*` cover names (expects `native_pl_*`)"]
 fn android_playlist_zip_round_trip() {
     check_backup_zip_round_trip(ANDROID, "exports/playlist-fixture-mix.zip");
 }
@@ -800,7 +820,13 @@ fn cross_import_desktop_to_android_and_back() {
         serde_json::from_str(bundle.collections_json.as_deref().unwrap()).unwrap();
     let (on_android, _, _) = import_into(bundle, &android);
     // Export again from the "Android" side and import on the desktop.
-    let exported = build_collections_backup_bundle(&on_android).expect("export bundle");
+    let exported = export_backup_bundle(
+        &on_android,
+        &PlayStats::default(),
+        &AppSettings::default(),
+        &ListenStore::new(),
+    )
+    .expect("export bundle");
     let zip = write_backup_zip(Cursor::new(Vec::new()), &exported)
         .unwrap()
         .into_inner();

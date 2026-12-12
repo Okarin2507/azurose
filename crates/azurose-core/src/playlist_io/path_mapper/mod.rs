@@ -107,6 +107,13 @@ impl TrackPathMapper {
         }
     }
 
+    /// True when `raw_id` already identifies a local track, exactly or with a case-only
+    /// difference (ADR 0002: `path_mapper` is case-insensitive on every platform). Remap code
+    /// uses this to skip IDs that need no rewrite.
+    pub fn is_exact(&self, raw_id: &str) -> bool {
+        self.map_exact(raw_id).is_some()
+    }
+
     pub fn map_exact(&self, raw_id: &str) -> Option<String> {
         if let Some(local) = self.exact.get(raw_id) {
             return Some(local.clone());
@@ -211,12 +218,54 @@ fn common_trailing_segments(a: &[String], b: &[String]) -> usize {
         .count()
 }
 
-/// Normalizes a local, Windows, Linux, or Android SAF path into lowercase segments.
+/// Prefix of the iOS track-ID form (`root:<rootId>/<relPath>`), ADR 0002.
+const ROOT_ID_PREFIX: &str = "root:";
+
+/// Returns the `<rootId>/<relPath>` remainder when `raw` is a `root:` ID.
+fn strip_root_id_prefix(raw: &str) -> Option<&str> {
+    let (prefix, rest) = raw.split_at_checked(ROOT_ID_PREFIX.len())?;
+    prefix.eq_ignore_ascii_case(ROOT_ID_PREFIX).then_some(rest)
+}
+
+/// Splits a `root:` ID into `[rootId, relPath…]`. The root id is retained as the first segment
+/// and `..` never pops it: a root id is an opaque bookmark key, not a folder on disk.
+fn normalize_root_segments(rest: &str) -> Vec<String> {
+    let mut parts = rest.split('/');
+    let root_id = match parts.next() {
+        Some(part) if !part.is_empty() && part != "." && part != ".." => part.to_lowercase(),
+        _ => return Vec::new(),
+    };
+    let mut segs = vec![root_id];
+    for part in parts {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if segs.len() > 1 {
+                segs.pop();
+            }
+            continue;
+        }
+        segs.push(part.to_lowercase());
+    }
+    segs
+}
+
+/// Normalizes a local, Windows, Linux, or Android SAF path into lowercase segments, and keeps a
+/// `root:<rootId>` track ID as `[<rootId>, <relPath…>]` (ADR 0002) so a `root:<rootId>`
+/// source-root hint prefix-matches it.
 pub fn normalize_path_segments(raw: &str) -> Vec<String> {
     let replaced = raw.trim().replace('\\', "/");
     if replaced.is_empty() {
         return Vec::new();
     }
+
+    // Recognize the `root:` marker before the generic colon rule so it is never stripped as a
+    // volume or drive prefix.
+    if let Some(rest) = strip_root_id_prefix(&replaced) {
+        return normalize_root_segments(rest);
+    }
+
     let (was_saf, body) = if let Some(rest) = replaced.strip_prefix(SAF_PREFIX) {
         (true, rest)
     } else if replaced == "/saf" {
@@ -224,7 +273,6 @@ pub fn normalize_path_segments(raw: &str) -> Vec<String> {
     } else {
         (false, replaced.as_str())
     };
-    let had_leading_slash = !was_saf && body.starts_with('/');
 
     let mut segs: Vec<String> = Vec::new();
     for part in body.split('/') {
@@ -243,10 +291,10 @@ pub fn normalize_path_segments(raw: &str) -> Vec<String> {
     if let Some(first) = segs.first().cloned()
         && let Some(colon) = first.find(':')
     {
-        let prefix = &first[..colon];
-        let is_drive = colon == 1 && prefix.as_bytes()[0].is_ascii_alphabetic();
-        let strip_prefix = was_saf || !had_leading_slash || is_drive;
-        if strip_prefix {
+        // Only a SAF volume (`primary:Music`) or a single-letter drive (`C:`) is a prefix.
+        // Other colons (`Re:Zero/01.flac`) are part of a folder name and stay in the segment.
+        let is_drive = colon == 1 && first.as_bytes()[0].is_ascii_alphabetic();
+        if was_saf || is_drive {
             let after = &first[colon + 1..];
             if after.is_empty() {
                 segs.remove(0);
@@ -295,28 +343,6 @@ pub(super) fn resolve_relative_lexically(base_dir: &Path, rel: &str) -> PathBuf 
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::paths::{CoverPaths, decode_file_uri};
 
-    #[test]
-    fn non_ascii_relative_paths_do_not_panic() {
-        for raw in [
-            "Кино/01.flac",
-            "音楽/01.flac",
-            "音楽カバー",
-            "ééééééé",
-            "ééé/x",
-        ] {
-            assert!(!is_http_url(raw));
-            assert!(decode_file_uri(raw).is_none());
-            assert!(!is_absolute_or_drive(raw));
-            assert!(CoverPaths::to_local_path(Some(raw)).is_some());
-        }
-        assert_eq!(
-            decode_file_uri("file:///a/%E9%9F%B3.flac").as_deref(),
-            Some("/a/音.flac")
-        );
-    }
-}
+#[cfg(test)]
+mod tests;
