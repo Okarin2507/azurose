@@ -4,8 +4,12 @@ use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::HashSet;
 
 pub const PEQ_MAX_BANDS: usize = 32;
+/// Most saved profiles [`sanitize_peq_profiles`] keeps (from the Android core).
+pub const PEQ_MAX_PROFILES: usize = 64;
 pub const PEQ_MIN_FREQ: f64 = 20.0;
 pub const PEQ_MAX_FREQ: f64 = 20_000.0;
 pub const PEQ_MIN_GAIN: f64 = -24.0;
@@ -102,6 +106,9 @@ pub struct PeqBand {
     pub gain: f64,
     #[serde(default = "default_q")]
     pub q: f64,
+    /// Keys this build does not know, kept so a newer build's band data survives a save.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 fn default_true() -> bool {
@@ -124,18 +131,106 @@ impl Default for PeqBand {
             freq: 1000.0,
             gain: 0.0,
             q: 1.41,
+            extra: Map::new(),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-struct BiquadCoeffs {
+struct RawBiquad {
     b0: f64,
     b1: f64,
     b2: f64,
     a0: f64,
     a1: f64,
     a2: f64,
+}
+
+/// Normalized (`a0 = 1`) second-order IIR biquad coefficients, for a platform DSP that runs the
+/// filters itself (the Android audio path did).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BiquadCoeffs {
+    pub b0: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub a1: f64,
+    pub a2: f64,
+}
+
+/// RBJ Audio EQ Cookbook coefficients for `band` at `sample_rate`, normalized to `a0 = 1`.
+///
+/// Uses the desktop edge handling on every platform (ADR 0001 C1): the centre frequency is clamped
+/// to 0.98 × Nyquist, and gain filters within 1e-6 dB of flat are skipped. `None` means the band
+/// has no effect (disabled, flat, or a bad sample rate).
+pub fn biquad_coeffs(band: &PeqBand, sample_rate: f64) -> Option<BiquadCoeffs> {
+    let c = band.raw_biquad(sample_rate)?;
+    if !c.a0.is_finite() || c.a0.abs() < 1e-18 {
+        return None;
+    }
+    let inv = 1.0 / c.a0;
+    Some(BiquadCoeffs {
+        b0: c.b0 * inv,
+        b1: c.b1 * inv,
+        b2: c.b2 * inv,
+        a1: c.a1 * inv,
+        a2: c.a2 * inv,
+    })
+}
+
+/// Closed-form magnitude of `c` in dB at `freq_hz`, clamped to ±60 dB (desktop behaviour).
+pub fn biquad_mag_db(c: &BiquadCoeffs, freq_hz: f64, sample_rate: f64) -> f64 {
+    if !freq_hz.is_finite() || freq_hz <= 0.0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return 0.0;
+    }
+    let w = 2.0 * PI * freq_hz / sample_rate;
+    let phi = (w * 0.5).sin().powi(2);
+    let (b0, b1, b2, a1, a2) = (c.b0, c.b1, c.b2, c.a1, c.a2);
+    let num = (b0 + b1 + b2).powi(2) - 4.0 * (b0 * b1 + 4.0 * b0 * b2 + b1 * b2) * phi
+        + 16.0 * b0 * b2 * phi * phi;
+    let den =
+        (1.0 + a1 + a2).powi(2) - 4.0 * (a1 + 4.0 * a2 + a1 * a2) * phi + 16.0 * a2 * phi * phi;
+    if num <= 0.0 || den <= 0.0 {
+        return -60.0;
+    }
+    (10.0 * (num / den).log10()).clamp(-60.0, 60.0)
+}
+
+/// `db` clamped to the preamp range; non-finite values become 0 dB.
+pub fn sanitize_peq_preamp_db(db: f64) -> f64 {
+    if db.is_finite() {
+        db.clamp(PEQ_MIN_PREAMP, PEQ_MAX_PREAMP)
+    } else {
+        0.0
+    }
+}
+
+/// At most [`PEQ_MAX_BANDS`] bands, each sanitized.
+pub fn sanitize_peq_bands<'a>(bands: impl IntoIterator<Item = &'a PeqBand>) -> Vec<PeqBand> {
+    bands
+        .into_iter()
+        .take(PEQ_MAX_BANDS)
+        .map(PeqBand::sanitized)
+        .collect()
+}
+
+/// Sanitizes profiles, drops case-insensitive duplicate names (the last one wins, in its original
+/// position order) and keeps at most [`PEQ_MAX_PROFILES`] (from the Android core).
+pub fn sanitize_peq_profiles<'a>(
+    profiles: impl IntoIterator<Item = &'a PeqProfile>,
+) -> Vec<PeqProfile> {
+    let valid: Vec<PeqProfile> = profiles.into_iter().map(PeqProfile::sanitized).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut cleaned: Vec<PeqProfile> = Vec::new();
+    for profile in valid.into_iter().rev() {
+        if seen.insert(profile.name.to_lowercase()) {
+            cleaned.push(profile);
+            if cleaned.len() >= PEQ_MAX_PROFILES {
+                break;
+            }
+        }
+    }
+    cleaned.reverse();
+    cleaned
 }
 
 impl PeqBand {
@@ -146,6 +241,7 @@ impl PeqBand {
             freq,
             gain,
             q,
+            extra: Map::new(),
         }
         .sanitized()
     }
@@ -172,11 +268,12 @@ impl PeqBand {
             freq,
             gain,
             q,
+            extra: self.extra.clone(),
         }
     }
 
     /// Standard RBJ Audio EQ Cookbook digital biquad coefficients (matches Squig.link and FFmpeg).
-    fn biquad_coeffs(&self, sample_rate: f64) -> Option<BiquadCoeffs> {
+    fn raw_biquad(&self, sample_rate: f64) -> Option<RawBiquad> {
         if !self.enabled || !sample_rate.is_finite() || sample_rate <= 0.0 {
             return None;
         }
@@ -195,7 +292,7 @@ impl PeqBand {
                     return None;
                 }
                 let a = 10f64.powf(b.gain / 40.0);
-                Some(BiquadCoeffs {
+                Some(RawBiquad {
                     b0: 1.0 + alpha * a,
                     b1: -2.0 * cos_w0,
                     b2: 1.0 - alpha * a,
@@ -210,7 +307,7 @@ impl PeqBand {
                 }
                 let a = 10f64.powf(b.gain / 40.0);
                 let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
-                Some(BiquadCoeffs {
+                Some(RawBiquad {
                     b0: a * ((a + 1.0) - (a - 1.0) * cos_w0 + two_sqrt_a_alpha),
                     b1: 2.0 * a * ((a - 1.0) - (a + 1.0) * cos_w0),
                     b2: a * ((a + 1.0) - (a - 1.0) * cos_w0 - two_sqrt_a_alpha),
@@ -225,7 +322,7 @@ impl PeqBand {
                 }
                 let a = 10f64.powf(b.gain / 40.0);
                 let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
-                Some(BiquadCoeffs {
+                Some(RawBiquad {
                     b0: a * ((a + 1.0) + (a - 1.0) * cos_w0 + two_sqrt_a_alpha),
                     b1: -2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0),
                     b2: a * ((a + 1.0) + (a - 1.0) * cos_w0 - two_sqrt_a_alpha),
@@ -234,7 +331,7 @@ impl PeqBand {
                     a2: (a + 1.0) - (a - 1.0) * cos_w0 - two_sqrt_a_alpha,
                 })
             }
-            PeqFilterType::Lp => Some(BiquadCoeffs {
+            PeqFilterType::Lp => Some(RawBiquad {
                 b0: (1.0 - cos_w0) * 0.5,
                 b1: 1.0 - cos_w0,
                 b2: (1.0 - cos_w0) * 0.5,
@@ -242,7 +339,7 @@ impl PeqBand {
                 a1: -2.0 * cos_w0,
                 a2: 1.0 - alpha,
             }),
-            PeqFilterType::Hp => Some(BiquadCoeffs {
+            PeqFilterType::Hp => Some(RawBiquad {
                 b0: (1.0 + cos_w0) * 0.5,
                 b1: -(1.0 + cos_w0),
                 b2: (1.0 + cos_w0) * 0.5,
@@ -255,29 +352,12 @@ impl PeqBand {
 
     /// Frequency response magnitude of this single band in dB at `freq_hz`.
     pub fn magnitude_db(&self, freq_hz: f64, sample_rate: f64) -> f64 {
-        let Some(c) = self.biquad_coeffs(sample_rate) else {
-            return 0.0;
-        };
-        if !freq_hz.is_finite() || freq_hz <= 0.0 {
-            return 0.0;
+        match biquad_coeffs(self, sample_rate) {
+            Some(c) => biquad_mag_db(&c, freq_hz, sample_rate),
+            None => 0.0,
         }
-        let w = 2.0 * PI * freq_hz / sample_rate;
-        let phi = (w * 0.5).sin().powi(2);
-        let b0 = c.b0 / c.a0;
-        let b1 = c.b1 / c.a0;
-        let b2 = c.b2 / c.a0;
-        let a1 = c.a1 / c.a0;
-        let a2 = c.a2 / c.a0;
-
-        let num = (b0 + b1 + b2).powi(2) - 4.0 * (b0 * b1 + 4.0 * b0 * b2 + b1 * b2) * phi
-            + 16.0 * b0 * b2 * phi * phi;
-        let den =
-            (1.0 + a1 + a2).powi(2) - 4.0 * (a1 + 4.0 * a2 + a1 * a2) * phi + 16.0 * a2 * phi * phi;
-        if num <= 0.0 || den <= 0.0 {
-            return -60.0;
-        }
-        (10.0 * (num / den).log10()).clamp(-60.0, 60.0)
     }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -291,6 +371,9 @@ pub struct PeqProfile {
     pub auto_preamp: bool,
     #[serde(default)]
     pub bands: Vec<PeqBand>,
+    /// Keys this build does not know, kept so a newer build's profile data survives a save.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 fn default_profile_name() -> String {
@@ -310,6 +393,7 @@ impl PeqProfile {
             preamp: 0.0,
             auto_preamp: true,
             bands: Self::default_flat_bands(),
+            extra: Map::new(),
         }
     }
 
@@ -338,6 +422,7 @@ impl PeqProfile {
                     PeqBand::new(PeqFilterType::Pk, 3000.0, 2.5, 1.2),
                     PeqBand::new(PeqFilterType::Hsq, 10000.0, -1.0, 0.71),
                 ],
+                extra: Map::new(),
             },
             Self {
                 name: "BASS".to_owned(),
@@ -349,6 +434,7 @@ impl PeqProfile {
                     PeqBand::new(PeqFilterType::Pk, 1000.0, 0.0, 1.41),
                     PeqBand::new(PeqFilterType::Hsq, 10000.0, 0.0, 0.71),
                 ],
+                extra: Map::new(),
             },
             Self {
                 name: "VOCAL".to_owned(),
@@ -360,6 +446,7 @@ impl PeqProfile {
                     PeqBand::new(PeqFilterType::Pk, 3200.0, 2.5, 1.5),
                     PeqBand::new(PeqFilterType::Hsq, 9000.0, -1.0, 0.71),
                 ],
+                extra: Map::new(),
             },
             Self {
                 name: "V-SHAPE".to_owned(),
@@ -370,6 +457,7 @@ impl PeqProfile {
                     PeqBand::new(PeqFilterType::Pk, 800.0, -2.5, 0.8),
                     PeqBand::new(PeqFilterType::Hsq, 6500.0, 4.0, 0.71),
                 ],
+                extra: Map::new(),
             },
             Self {
                 name: "WARM".to_owned(),
@@ -380,6 +468,7 @@ impl PeqProfile {
                     PeqBand::new(PeqFilterType::Pk, 400.0, 1.0, 1.0),
                     PeqBand::new(PeqFilterType::Hsq, 5500.0, -2.5, 0.71),
                 ],
+                extra: Map::new(),
             },
         ]
     }
@@ -419,6 +508,7 @@ impl PeqProfile {
             preamp,
             auto_preamp: self.auto_preamp,
             bands,
+            extra: self.extra.clone(),
         }
     }
 
@@ -559,6 +649,7 @@ impl PeqProfile {
             preamp: preamp.unwrap_or(0.0),
             auto_preamp,
             bands,
+            extra: Map::new(),
         }
         .sanitized();
         if profile.auto_preamp {
@@ -761,6 +852,7 @@ fn parse_apo_filter_line(line: &str) -> ApoLineResult {
             freq,
             gain,
             q: q.unwrap_or(default_q_for_type),
+            extra: Map::new(),
         }
         .sanitized(),
     )
