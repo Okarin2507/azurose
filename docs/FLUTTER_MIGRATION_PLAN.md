@@ -867,7 +867,7 @@ decided.
     - cross-import: desktop backup → Android path mapping and back
   - The tests are expected to fail where the current desktop core cannot read Android-only fields. Capture those failures
     as the work list.
-- [ ] **WP2.2 Decide O-01; record O-02 and O-03 (decided, §5.3) as ADRs.** Writing the ADRs is the WP. Get the owner's approval before WP2.4.
+- [x] **WP2.2 Decide O-01; record O-02 and O-03 (decided, §5.3) as ADRs.** Writing the ADRs is the WP. Get the owner's approval before WP2.4.
 - [ ] **WP2.3 Module merges, low risk first.** Each merge is its own PR. Port the tests from both sides into the merged
   module.
   1. `ui_scheme` (identical), `listens/import/*` (near-identical), `listens/{mod,time,recap,store}` plus Android-only
@@ -904,7 +904,7 @@ decided.
   - Leave `playlist_import.rs` and `ytm/` in core temporarily; P3 moves them to `azurose-online`.
 - [ ] **WP2.8 Feature flags and dependencies.**
   - Make `tokio`, `notify` and `flate2` optional where possible.
-  - Proposed features: `fs-watch`, `dsd`, `rsgain` (Linux only, if kept), `fd-io` (Android), `ytm` (off by default until P10).
+  - Proposed features: `fs-watch`, `dsd`, `rg-scan` (Symphonia decode for ReplayGain, ADR 0003 R1), `rsgain` (Linux only, if kept), `fd-io` (Android), `ytm` (off by default until P10).
   - The default build must be the lean, portable one.
 - [ ] **WP2.9 Cross-target checks.**
   - `cargo check -p azurose-core` for `x86_64-unknown-linux-gnu`, `aarch64-linux-android`, `x86_64-linux-android`
@@ -1445,12 +1445,12 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-19 | Shared agent docs are **tracked in the public repo**: this plan, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (pointers only), `docs/DEVELOPMENT.md`, `docs/UX_AUDIT.md`, `docs/UX_SPEC.md`. Tool config directories and the owner's personal Claude routing (a home-directory file) stay local | Owner |
 | D-20 | **Branch model:** `main` = releases only (takes `dev` at a release or the cutover); `dev` = latest checkpoint; one `phase/p<N>` branch per phase from `dev`, WP branches from the phase branch; a finished phase is merged into `dev` (`--no-ff`) and its branches deleted (2026-12-12) | Owner |
 | D-21 | **G1: Go** without the optimization round. The owner accepts the Linux memory miss (Flutter idle PSS 2.34× iced, best tried 1.72×) and optimizes performance later; §7.2 Linux memory budgets are relaxed until the owner sets new ones. EQ / volume latency is measured in P4; the Android Flutter-vs-Compose comparison in P5. The iced app moved to `legacy/desktop-iced/` and the spike was deleted (2026-12-12) | Owner |
+| D-22 | **Core merge base per module (O-01)** as in `docs/adr/0001-core-merge-base.md`, with: PEQ unified on the desktop shape and behaviour, Android 1.0.1 PEQ data dropped without failing the load (C1); one source-owned prune model with the desktop `PrunePolicy` on every platform (C2). ReplayGain per `docs/adr/0003-replaygain-in-process-r128.md`: Symphonia decode behind a feature (R1), clip prevention everywhere (R2), `REPLAYGAIN_*` plus Opus `R128_*` (R3), comparison within 0.1 LU / 0.1 dB / 0.001 peak (2026-12-12) | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
 
 | ID | Question | Phase | Recommendation |
 |---|---|---|---|
-| O-01 | Merge base per core module | P2 | Per module, per Appendix A: feature superset, more tests, fewer platform dependencies |
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | Whichever passes WP1.3 with fewer dependencies; P1 showed GTK runner calls + custom chrome work |
 | O-08 | Linux renderer (Impeller vs Skia/GL) | P4 (deferred by the owner, 2026-12-12) | Decide from measurements on the real app (P1 spike: Skia −16 MB idle) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
@@ -1731,6 +1731,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-12 | New branch model (D-20, `AGENTS.md`, §0 rules 2 and 5, §1): `dev` created from `main` at `25312ec`; local `p0/monorepo` and `p0/close` deleted (merged); `spike/flutter` is the P1 phase branch. CI also runs on `dev` and `phase/**`. |
 | 2026-12-12 | P1 closed, G1 Go (D-21): report `docs/P1_REPORT.md`, baselines `tools/perf/baselines.md`; `crates/azurose-app` moved to `legacy/desktop-iced/` (out of the workspace, CI tests the shared crates only, packaging kept in `packaging/linux/` for the tag); `spike/` deleted (last state `11d1058`); `spike/flutter` merged into `dev` and deleted; `phase/p2` opened. Reviewed by one Claude Sonnet 5.5 session (high), the owner's choice. |
 | 2026-12-12 | P2 start, owner answers: WP2.1 fixtures are generated with the frozen apps on the main machine (desktop session + reference phone), not on the secondary laptop; WP2.2 ADRs are written meanwhile and the owner reviews the ADR files in the repo before WP2.4; O-06 and O-08 deferred to P4; the new Linux memory budget is set in P4; P2 reviewer: one Claude Sonnet 5.5 session (high); P2 parallelism by dependency layer (WP2.3 items 1–2 in parallel after WP2.1, items 3–5 in sequence; WP2.5–2.7 in parallel after WP2.4; WP2.8 → 2.9 → 2.10 last). |
+| 2026-12-12 | WP2.2 merged into `phase/p2`: ADRs 0001 (O-01 → D-22, with C1 PEQ and C2 prune decisions), 0002 (O-02 Track IDs, incl. the existing Android `/saf/` IDs and a case-insensitive `path_mapper` everywhere) and 0003 (O-03, R1–R3 and comparison criteria), all accepted by the owner. Reviewed by one Claude Sonnet 5.5 session (high): 2 blockers, 5 important, 5 nits, all fixed. WP2.8 gains the proposed `rg-scan` feature. |
 
 ---
 
