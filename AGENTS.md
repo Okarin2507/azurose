@@ -50,7 +50,7 @@ Code, opencode, Gemini CLI or Codex.
    - Being assigned a WP authorises commits on that WP's branch. Outside a WP, commit only when the owner asks.
    - Only the owner pushes. Do not push, open or merge PRs, tag, or release unless the owner asks for it in the
      current task.
-   - Never rewrite `main` history.
+   - Never rewrite the history of `main` or `dev`.
 5. **Data and secrets.**
    - Never commit secrets, signing keys, API keys or personal library paths.
    - Test fixtures are synthetic or anonymized.
@@ -63,14 +63,26 @@ Code, opencode, Gemini CLI or Codex.
 
 ## Multi-Agent Workflow (Flutter Migration)
 
+**Branches.**
+- `main` is the release branch. It only receives `dev` when the owner decides a release or the cutover (P7).
+- `dev` is the latest checkpoint. It only receives finished phases.
+- Each phase has its own branch `phase/p<N>`, created from `dev` when the phase starts. P1 uses `spike/flutter` as
+  its phase branch.
+- Every WP branch starts from its phase branch and is merged back into it after review.
+- **Closing a phase:** when every WP of the phase is merged and its gate (if any) is decided, the coordinator
+  merges the phase branch into `dev` with `git merge --no-ff`, then deletes the phase branch and its merged WP
+  branches. The owner pushes `dev` and deletes the remote branches.
+- Before a new phase branch is created, the coordinator merges the previous phase into `dev`, so each phase starts
+  from the latest checkpoint. A running phase may merge `dev` into itself to pick up coordinator changes.
+
 **One WP, one branch, one worktree, one agent session.**
-- Branch name: `p<phase>/wp<id>-<slug>`, for example `p2/wp2.3-covers-merge`.
-- Exceptions: batched WPs, the spike and the cutover use the branch their brief names (`p0/monorepo`,
-  `spike/flutter`, `p7/cutover`). The coordinator works on `main`.
+- Branch name: `p<phase>/wp<id>-<slug>`, for example `p2/wp2.3-covers-merge`, based on `phase/p<phase>`.
+- Exceptions: batched WPs, the spike and the cutover use the branch their brief names (`spike/flutter`,
+  `p7/cutover`); they still start from and merge into their phase branch. The coordinator works on `dev`.
 - Commit subjects start with `[WP<id>]`.
 - A WP worktree only contains tracked files. Never rely on gitignored files being present.
 
-**Coordinator.** The coordinator is the owner, or one agent session the owner names, working on `main`.
+**Coordinator.** The coordinator is the owner, or one agent session the owner names, working on `dev`.
 - Only the coordinator edits the shared coordination files:
   - `docs/FLUTTER_MIGRATION_PLAN.md`: status board, checkboxes, decisions and change log
   - `AGENTS.md`

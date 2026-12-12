@@ -2,11 +2,11 @@ name: Rust
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev, "phase/**"]
     tags: ["v*"]
     paths-ignore: ["legacy/**", "app/**"]
   pull_request:
-    branches: [main]
+    branches: [main, dev, "phase/**"]
     paths-ignore: ["legacy/**", "app/**"]
   workflow_dispatch:
     inputs:

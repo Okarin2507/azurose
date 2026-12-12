@@ -13,7 +13,8 @@
    [`Guideline.md`](../Guideline.md) → [`docs/Architect.md`](Architect.md) → the files listed in your work package.
 2. **Unit of work = one work package (WP).** Each WP has an ID like `WP2.3`. Execute exactly one WP per agent
    session, on its own branch and git worktree, unless the WP says it can be batched. Put the WP ID in the branch name (`p2/wp2.3-covers-merge`) and
-   at the start of every commit subject (`[WP2.3] core: merge covers module`).
+   at the start of every commit subject (`[WP2.3] core: merge covers module`). WP branches start from the phase
+   branch `phase/p<N>`, which starts from `dev`; `main` only takes releases (branch model in `AGENTS.md`, D-20).
 3. **Never decide an open decision (section 5.2) inside a WP.** If a WP hits an open decision, stop and report
    back with options and a recommendation (`AGENTS.md` house rule 7: ask if you can, otherwise put it in the
    handoff and stop).
@@ -34,7 +35,7 @@
    - a **cross-review** of the diff by a reviewer the owner picks (any model), using the review brief in
      `AGENTS.md`, with findings fixed or answered
    - a handoff (format in `AGENTS.md`) with the branch, head SHA, verification results and review result
-   - after merge, the **coordinator** ticks the WP checkbox and adds one line to the Change Log (section 14). WP
+   - after the merge into the phase branch, the **coordinator** ticks the WP checkbox and adds one line to the Change Log (section 14). WP
      agents never edit the status board, checkboxes or change log themselves.
 6. **House rules carried over from the repo:**
    - Do not run `cargo fmt` on existing files (the repo is not rustfmt-clean). Format only new files.
@@ -56,7 +57,7 @@
 | Phase | Name | Status | Started | Done |
 |---|---|---|---|---|
 | P0 | Monorepo consolidation | Done | 2026-12-11 | 2026-12-11 |
-| P1 | Flutter feasibility spike + gate G1 | Not started | | |
+| P1 | Flutter feasibility spike + gate G1 | In progress (branch `spike/flutter`) | 2026-12-11 | |
 | P2 | Core unification and contract lock | Not started | | |
 | P3 | Engine extraction and crate restructure | Not started | | |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Not started | | |
@@ -100,7 +101,7 @@ evidence.
 | UX feedback from friends | **No** | The owner is the only UX reviewer. |
 | Code organization (added 2026-12-11) | **Scientific, modular, easy to maintain and edit** | §3.8: feature-first vertical slices, import rules, file-size limits, feature READMEs, CI enforcement. |
 | Agents used (added 2026-12-11) | **Claude Code, opencode, Gemini CLI**; the workflow must not be Claude-only | `AGENTS.md` is the single tool-neutral entry point; `GEMINI.md` imports it; opencode reads it natively; `CLAUDE.md` imports it too (§0 rule 9). |
-| Division of work | **Any agent can take any WP; the owner picks each reviewer.** Assigning a WP authorises commits on its branch; only the owner pushes and merges | The owner picks the reviewer model and effort for every review, any family; review brief and git rules in `AGENTS.md`. |
+| Division of work | **Any agent can take any WP; the owner picks each reviewer.** Assigning a WP authorises commits on its branch. The coordinator merges WPs into the phase branch and closed phases into `dev`; only the owner pushes and moves `main` | The owner picks the reviewer model and effort for every review, any family; review brief and git rules in `AGENTS.md`. |
 | WP status tracking | **Status board and checkboxes in this plan** | Only the coordinator edits them (§0 rules 4–5), which avoids merge conflicts between parallel WP branches. |
 
 ---
@@ -1440,6 +1441,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-17 | Code organization standard §3.8: feature-first vertical slices, import-direction rules, file-size limits, feature READMEs, ARB strings, CI enforcement | Owner request, Plan detail |
 | D-18 | **Tool-neutral multi-agent workflow:** `AGENTS.md` is the single entry point (Claude Code, opencode, Gemini CLI); any agent can take any WP; owner-picked review per WP (amended 2026-12-12, was cross-family); coordinator-only edits to the plan, `AGENTS.md` and the approved `UX_SPEC.md` (§0 rules 4, 5, 9) | Owner |
 | D-19 | Shared agent docs are **tracked in the public repo**: this plan, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (pointers only), `docs/DEVELOPMENT.md`, `docs/UX_AUDIT.md`, `docs/UX_SPEC.md`. Tool config directories and the owner's personal Claude routing (a home-directory file) stay local | Owner |
+| D-20 | **Branch model:** `main` = releases only (takes `dev` at a release or the cutover); `dev` = latest checkpoint; one `phase/p<N>` branch per phase from `dev`, WP branches from the phase branch; a finished phase is merged into `dev` (`--no-ff`) and its branches deleted (2026-12-12) | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
 
@@ -1723,6 +1725,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-11 | P0 on branch `p0/monorepo`: Android subtree at `legacy/android`, `exclude = ["legacy"]`, CI split (WP0.2 drafted by Muse Ember 1.1 via opencode, publish job removed in review), local freeze tags, README Platforms section, `rust-toolchain.toml` 1.99.1. Verified: root `cargo test --workspace --locked` (357 passed) and `cargo build --locked` in `legacy/android/rust`, both on 1.99.1. |
 | 2026-12-11 | P0 closed: merged to `main`, `legacy-*` tags pushed, `azurose-android` archived, signing and `FANART_KEY` secrets set. CI green on `main`: Legacy Android dispatch run 48734905642 (`rust-test`, `build-apk`) and desktop Rust push run 48734883617. |
 | 2026-12-12 | Owner changed the review rule (D-18, §0 rule 5, §1, `AGENTS.md`): the owner picks the reviewer model, effort and count for each review (any family) instead of a required different model family; agents never pick it. |
+| 2026-12-12 | New branch model (D-20, `AGENTS.md`, §0 rules 2 and 5, §1): `dev` created from `main` at `25312ec`; local `p0/monorepo` and `p0/close` deleted (merged); `spike/flutter` is the P1 phase branch. CI also runs on `dev` and `phase/**`. |
 
 ---
 

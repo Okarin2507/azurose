@@ -61,7 +61,7 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 
 | Trigger | What runs |
 |---|---|
-| push to `main`, PR to `main` | test (`--locked`), clippy `-D warnings` (default and `--no-default-features`), release build, `package.sh`, artifact `azurose-linux-x64` (14 days) |
+| push or PR to `main`, `dev` or `phase/**` | test (`--locked`), clippy `-D warnings` (default and `--no-default-features`), release build, `package.sh`, artifact `azurose-linux-x64` (14 days) |
 | `workflow_dispatch` with `quick: true` | build and package only (for installing) |
 | tag `vX.Y.Z` | the above, then the `release` job creates or refreshes the GitHub release **`Azurose X.Y.Z`** with the tarball |
 
