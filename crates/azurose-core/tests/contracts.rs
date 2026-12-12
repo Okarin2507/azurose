@@ -77,7 +77,13 @@ fn lost_paths(orig: &Value, out: &Value) -> Vec<String> {
                 }
             }
             (Value::Number(a), Value::Number(b)) => {
-                if a.as_f64() != b.as_f64() {
+                // Integers compare exactly (timestamps, IDs); only mixed or float values go through f64.
+                let same = match (a.as_i64(), b.as_i64(), a.as_u64(), b.as_u64()) {
+                    (Some(x), Some(y), _, _) => x == y,
+                    (_, _, Some(x), Some(y)) => x == y,
+                    _ => a.as_f64() == b.as_f64(),
+                };
+                if !same {
                     diffs.push(format!("{path}: {a} -> {b}"));
                 }
             }
@@ -327,14 +333,17 @@ fn check_backup_zip_entries_read(set: &str, rel: &str) {
 static APP_DIR: Once = Once::new();
 
 /// Points `AZUROSE_APPDIR` at a scratch directory once per test binary, before any test that can
-/// touch the app dir (cover ingestion). Every such test calls this first, so no test thread reads
-/// the environment while it is written; tests never touch `~/.azurose` (AGENTS.md rule 5).
+/// touch the app dir (cover ingestion). Every such test calls this first; tests that do not call it
+/// never read `AZUROSE_APPDIR`, so the one-time write cannot race a reader. Tests never touch
+/// `~/.azurose` (AGENTS.md rule 5). The folder is emptied when first used and left in the temp
+/// directory afterwards so a failed run can be inspected.
 fn scratch_app_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("azurose-contracts-{}", std::process::id()));
     APP_DIR.call_once(|| {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        // SAFETY: runs once, inside `Once`, before any test in this binary reads the variable.
+        // SAFETY: runs once, inside `Once`; no other code in this test binary reads or writes
+        // `AZUROSE_APPDIR` except through this function, and `std::env` serializes access.
         unsafe { std::env::set_var("AZUROSE_APPDIR", &dir) };
     });
     dir
@@ -492,8 +501,8 @@ fn desktop_unknown_keys_survive_in_peq() {
 }
 
 #[test]
-#[ignore = "WP2.3 item 4 / WP2.4: PlayStats and SessionState have no `extra`, unknown keys are dropped"]
-fn desktop_unknown_keys_survive_stats_and_session() {
+#[ignore = "WP2.3 item 4 / WP2.4: PlayStats and PlayStat have no `extra`, unknown keys are dropped"]
+fn desktop_unknown_keys_survive_stats() {
     // `Tracks` maps track IDs to `PlayStat`, so the unknown key goes into the top level and into
     // each `PlayStat`, never into the ID map itself.
     let mut stats = read_json(DESKTOP, "app/native-stats.json");
@@ -509,7 +518,11 @@ fn desktop_unknown_keys_survive_stats_and_session() {
         &stats,
         &stats_round_trip(&stats),
     );
+}
 
+#[test]
+#[ignore = "WP2.3 item 4 / WP2.4: SessionState has no `extra`, unknown keys are dropped"]
+fn desktop_unknown_keys_survive_session() {
     let mut session = read_json(DESKTOP, "app/native-session.json");
     inject_unknown(&mut session, 0);
     assert_round_trip(
@@ -705,6 +718,7 @@ fn cross_import_desktop_backup_into_android_library() {
     // Every desktop ID maps to the Android file with the same path below the music root.
     let src_ids = all_track_ids(&src);
     let dst_ids = all_track_ids(&col);
+    assert!(!src_ids.is_empty());
     assert_eq!(src_ids.len(), dst_ids.len());
     for (s, d) in src_ids.iter().zip(&dst_ids) {
         let rel = rel_under(s, DESKTOP_MUSIC).unwrap_or_else(|| panic!("desktop id {s}"));
@@ -720,9 +734,11 @@ fn cross_import_desktop_backup_into_android_library() {
             assert!(p.cover_art.is_some(), "playlist {} lost its cover", p.name);
         }
     }
+    // Smart playlists hold rules, not track IDs: they must arrive unchanged.
+    assert!(src.smart.as_ref().is_some_and(|s| !s.is_empty()));
     assert_eq!(
-        col.smart.as_ref().map(Vec::len),
-        src.smart.as_ref().map(Vec::len)
+        serde_json::to_value(&col.smart).unwrap(),
+        serde_json::to_value(&src.smart).unwrap()
     );
 }
 
@@ -732,10 +748,18 @@ fn cross_import_android_backup_into_desktop_library() {
     let bundle = read_zip(ANDROID, "exports/backup.zip");
     let src: CollectionsData =
         serde_json::from_str(bundle.collections_json.as_deref().unwrap()).unwrap();
+    let src_stats: PlayStats = serde_json::from_str(
+        bundle
+            .stats_json
+            .as_deref()
+            .expect("Android backup has stats"),
+    )
+    .unwrap();
     let (col, stats, _) = import_into(bundle, &desktop);
     let mapper = TrackPathMapper::from_albums(&desktop, &[]);
     let src_ids = all_track_ids(&src);
     let dst_ids = all_track_ids(&col);
+    assert!(!src_ids.is_empty());
     assert_eq!(src_ids.len(), dst_ids.len());
     for (s, d) in src_ids.iter().zip(&dst_ids) {
         match rel_under(s, ANDROID_MUSIC) {
@@ -755,6 +779,20 @@ fn cross_import_android_backup_into_desktop_library() {
             "stats id not remapped: {id}"
         );
     }
+    // Play counts and last-played times move with the ID; nothing is lost or merged.
+    assert!(!src_stats.tracks.is_empty());
+    assert_eq!(stats.tracks.len(), src_stats.tracks.len());
+    for (id, stat) in &src_stats.tracks {
+        let mapped = match rel_under(id, ANDROID_MUSIC) {
+            Some(rel) => format!("{DESKTOP_MUSIC}/{rel}"),
+            None => id.clone(),
+        };
+        let got = stats
+            .tracks
+            .get(&mapped)
+            .unwrap_or_else(|| panic!("stats lost for {id}"));
+        assert_eq!((got.count, got.last), (stat.count, stat.last), "{id}");
+    }
 }
 
 #[test]
@@ -773,7 +811,12 @@ fn cross_import_desktop_to_android_and_back() {
     let back_bundle = read_backup_zip(Cursor::new(zip)).unwrap();
     let (back, _, report) = import_into(back_bundle, &desktop);
     assert_eq!(report.tracks_unmatched, 0, "{report:?}");
+    assert!(!all_track_ids(&src).is_empty());
     assert_eq!(all_track_ids(&back), all_track_ids(&src));
+    assert_eq!(
+        serde_json::to_value(&back.smart).unwrap(),
+        serde_json::to_value(&src.smart).unwrap()
+    );
     let names = |c: &CollectionsData| {
         c.playlists
             .iter()

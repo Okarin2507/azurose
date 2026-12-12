@@ -10,12 +10,15 @@
   keeps its exact bytes. Only entry sizes, CRCs and offsets change.
 - Every other file is copied byte for byte.
 
-Fails if any `<old-prefix>` is still present anywhere in the output.
+Fails if any `<old-prefix>` (raw or percent-encoded) is still present anywhere in the output.
+Prefixes are plain byte matches without a path-boundary check, so pass whole directory roots that
+no other path extends (for example `<scratch>/Music`, not `<scratch>/Mus`).
 """
 
 import os
 import shutil
 import sys
+import urllib.parse
 import zipfile
 
 TEXT_EXT = {".json", ".jsonl", ".m3u", ".m3u8", ".txt", ".log"}
@@ -79,7 +82,9 @@ def main() -> None:
                 with zipfile.ZipFile(p) as z:
                     blobs += [z.read(i) for i in z.infolist()]
             for old, _ in pairs:
-                if any(old in b for b in blobs):
+                # Also catch the percent-encoded form used inside file:// URLs.
+                encoded = urllib.parse.quote(old.decode(), safe="/").encode()
+                if any(old in b or encoded in b for b in blobs):
                     leaks.append(f"{p}: {old.decode()}")
     if leaks:
         sys.exit("unscrubbed paths remain:\n  " + "\n  ".join(leaks))
