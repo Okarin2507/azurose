@@ -532,7 +532,8 @@ fn within(when_ms: i64, now_ms: i64, op: &str, days: Option<f64>) -> bool {
     let Some(days) = days else {
         return false;
     };
-    let inside = when_ms > 0 && ((now_ms - when_ms) as f64) <= days * 86_400_000.0;
+    // Saturating: a corrupt stored timestamp must not overflow (Android 1.0.1 did the same).
+    let inside = when_ms > 0 && (now_ms.saturating_sub(when_ms) as f64) <= days * 86_400_000.0;
     match op {
         "within" => inside,
         "not_within" => !inside,
@@ -956,9 +957,8 @@ mod tests {
         assert_eq!(compiled[0].num_val, Some(1.5));
         // i64::MIN as a stored timestamp is "never happened", and must not overflow.
         assert!(!within(i64::MIN, i64::MAX, "within", Some(30.0)));
-        // Behaviour difference: the Android `within(i64::MAX, i64::MIN, 30.0)` assertion is not
-        // ported. Android saturates (`now_ms.saturating_sub`); the desktop `within` computes
-        // `now_ms - when_ms`, which overflows for this input (panics in debug builds).
+        // A future timestamp far beyond `now` saturates instead of overflowing.
+        assert!(within(i64::MAX, i64::MIN, "within", Some(30.0)));
         assert!(within(1_000, 2_000, "within", Some(1.0)));
         // No day count at all also matches nothing.
         assert!(!within(1_000, 2_000, "within", None));
