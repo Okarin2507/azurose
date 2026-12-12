@@ -105,8 +105,23 @@ impl DirectOutput {
         direct
     }
 
+    /// A held mixerless card; tests use it to cover the mpv mute path without ALSA.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn active_mixerless_for_test() -> Self {
+        let mut direct = Self::new();
+        direct.card = Some(0);
+        direct.device = Some("alsa/hw:CARD=Pro,DEV=0".to_owned());
+        direct.control = None;
+        direct
+    }
+
     pub(super) fn is_active(&self) -> bool {
         self.card.is_some()
+    }
+
+    /// Whether a PipeWire bridge is currently installed.
+    pub(super) fn has_bridge(&self) -> bool {
+        self.bridge.is_some()
     }
 
     pub(super) fn alteration(&self) -> Option<String> {
