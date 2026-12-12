@@ -20,7 +20,7 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
 |---|---|---|
 | `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer (path backend always, fd backend behind `fd-io`), folder watcher (`fs-watch`), 32-band PEQ math, in-process `r128` with the Symphonia decoder (`rg-scan`) and the legacy `rsgain` runner (`rsgain`), listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
 | `crates/azurose-audio-mpv` | `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`). | `azurose-core`, `iced` |
-| `crates/azurose-audio-linux` | Direct ALSA output & hardware mixer, PipeWire virtual volume bridge, ALSA D-Bus device reservation. | `iced` |
+| `crates/azurose-audio-linux` | Direct ALSA output & hardware mixer, PipeWire virtual volume bridge, ALSA D-Bus device reservation. | `azurose-core`, `iced` |
 | `crates/azurose-online` | Discord RPC, online artwork/lyrics/playlist lookups, YouTube Music (feature `ytm`, off until P10). | `iced` |
 | `crates/azurose-platform-linux` | MPRIS2, StatusNotifierItem tray, XDG portals, single-instance socket, hybrid GPU policy, power profiles, glibc malloc arena cap. | `iced` |
 | `legacy/desktop-iced` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
