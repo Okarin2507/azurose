@@ -160,6 +160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "azurose-engine"
+version = "1.0.0"
+dependencies = [
+ "azurose-core",
+ "tokio",
+]
+
+[[package]]
 name = "azurose-online"
 version = "1.0.0"
 dependencies = [
