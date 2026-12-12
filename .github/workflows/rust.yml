@@ -64,3 +64,48 @@ jobs:
 
       # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
       # and is no longer built here; packaging returns with the Flutter app in P7.
+
+  # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux; Windows
+  # (MSVC) and iOS need their own runners. Default (lean) and all-features builds both.
+  core-cross-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check and clippy azurose-core (Android)
+        run: |
+          for t in aarch64-linux-android x86_64-linux-android; do
+            cargo check -p azurose-core --locked --target "$t"
+            cargo clippy -p azurose-core --locked --target "$t" --all-features --lib -- -D warnings
+          done
+
+  core-cross-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check and clippy azurose-core (x86_64-pc-windows-msvc)
+        run: |
+          cargo check -p azurose-core --locked
+          cargo clippy -p azurose-core --locked --all-features --lib -- -D warnings
+
+  core-cross-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check and clippy azurose-core (aarch64-apple-ios)
+        run: |
+          cargo check -p azurose-core --locked --target aarch64-apple-ios
+          cargo clippy -p azurose-core --locked --target aarch64-apple-ios --all-features --lib -- -D warnings
