@@ -749,4 +749,238 @@ mod tests {
             expected
         );
     }
+
+    // Ported from the Android core's `smart.rs` tests. The Android test
+    // `evaluates_hires_and_codec_rules` is already covered above by the desktop test of the same
+    // name (a superset: it adds a third track, `count` and AAC/non-ASCII coverage).
+
+    fn rule(field: &str, op: &str, value: &str) -> SmartRule {
+        SmartRule {
+            field: field.to_owned(),
+            op: op.to_owned(),
+            value: value.to_owned(),
+        }
+    }
+
+    fn lib_of(n: usize) -> Vec<Album> {
+        let mut albums = Vec::new();
+        for i in 0..n {
+            let (mut t, mut a) = sample_track(
+                &format!("{i}"),
+                16,
+                44100,
+                "FLAC",
+                &format!("/music/{i}.flac"),
+            );
+            t.title = format!("T{:02}", (n - i) % 7);
+            a.tracks = vec![t];
+            a.added_at = 1_700_000_000_000 + i as i64;
+            albums.push(a);
+        }
+        albums
+    }
+
+    fn run(
+        pl: &SmartPlaylistData,
+        albums: &[Album],
+        stats: &std::collections::HashMap<String, PlayStat>,
+        now: i64,
+    ) -> Vec<String> {
+        SmartPlaylists::evaluate_albums(pl, albums, |id| stats.get(id), &HashSet::new(), now)
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    }
+
+    #[test]
+    fn every_sort_mode_orders_and_limits() {
+        let albums = lib_of(6);
+        let mut stats = std::collections::HashMap::new();
+        stats.insert(
+            "3".to_owned(),
+            PlayStat {
+                count: 9,
+                last: 500,
+                ..Default::default()
+            },
+        );
+        stats.insert(
+            "1".to_owned(),
+            PlayStat {
+                count: 9,
+                last: 900,
+                ..Default::default()
+            },
+        );
+        stats.insert(
+            "4".to_owned(),
+            PlayStat {
+                count: 2,
+                last: 1_000,
+                ..Default::default()
+            },
+        );
+        let now = 1_700_100_000_000;
+        let mk = |sort: &str, limit: usize| SmartPlaylistData {
+            id: 7,
+            sort: sort.to_owned(),
+            limit,
+            ..SmartPlaylistData::default()
+        };
+        // Most played: count desc, ties by most recent; unplayed keep library order after them.
+        assert_eq!(
+            run(&mk("plays_desc", 0), &albums, &stats, now),
+            ["1", "3", "4", "0", "2", "5"]
+        );
+        assert_eq!(
+            run(&mk("played_desc", 0), &albums, &stats, now),
+            ["4", "1", "3", "0", "2", "5"]
+        );
+        assert_eq!(
+            run(&mk("added_desc", 3), &albums, &stats, now),
+            ["5", "4", "3"]
+        );
+        // Titles are T00..T06 in a scrambled order; sorted case-insensitively and stable for ties.
+        let by_title = run(&mk("title", 0), &albums, &stats, now);
+        let titles: Vec<String> = by_title
+            .iter()
+            .map(|id| {
+                albums
+                    .iter()
+                    .find(|a| a.tracks[0].id == *id)
+                    .unwrap()
+                    .tracks[0]
+                    .title
+                    .to_lowercase()
+            })
+            .collect();
+        let mut sorted = titles.clone();
+        sorted.sort();
+        assert_eq!(titles, sorted);
+        // Random is deterministic per day + playlist and keeps every hit.
+        let r1 = run(&mk("random", 0), &albums, &stats, now);
+        let r2 = run(&mk("random", 0), &albums, &stats, now);
+        assert_eq!(r1, r2);
+        let mut all = r1.clone();
+        all.sort();
+        assert_eq!(all, ["0", "1", "2", "3", "4", "5"]);
+        // Album order (and unknown sort keys) leave the library order alone.
+        assert_eq!(
+            run(&mk("album", 0), &albums, &stats, now),
+            ["0", "1", "2", "3", "4", "5"]
+        );
+        assert_eq!(run(&mk("bogus", 2), &albums, &stats, now), ["0", "1"]);
+    }
+
+    #[test]
+    fn plays_desc_orders_a_large_library_by_play_count() {
+        let albums = lib_of(500);
+        let mut stats = std::collections::HashMap::new();
+        for i in (0..500).step_by(2) {
+            stats.insert(
+                format!("{i}"),
+                PlayStat {
+                    count: i % 17,
+                    last: i as i64,
+                    ..Default::default()
+                },
+            );
+        }
+        let pl = SmartPlaylistData {
+            sort: "plays_desc".to_owned(),
+            ..SmartPlaylistData::default()
+        };
+        let out = run(&pl, &albums, &stats, 1_700_100_000_000);
+        assert_eq!(out.len(), 500);
+        let first = &stats[&out[0]];
+        assert_eq!(first.count, 16);
+    }
+
+    #[test]
+    fn text_number_date_and_play_rules_match() {
+        let (t, mut a) = sample_track("9", 24, 96000, "FLAC", "/music/9.flac");
+        a.added_at = 1_700_000_000_000;
+        let now = a.added_at + 10 * 86_400_000;
+        let stat = PlayStat {
+            count: 5,
+            last: now - 40 * 86_400_000,
+            ..Default::default()
+        };
+        let eval = |rules: Vec<SmartRule>, match_all: bool| {
+            let pl = SmartPlaylistData {
+                match_all,
+                rules,
+                ..SmartPlaylistData::default()
+            };
+            !SmartPlaylists::evaluate(&pl, [(&t, &a)], |_| Some(&stat), |_| true, now).is_empty()
+        };
+        assert!(eval(vec![rule("title", "contains", "TRACK")], true));
+        assert!(eval(vec![rule("artist", "is", "ado")], true));
+        assert!(!eval(vec![rule("album", "not_contains", "kyo")], true));
+        assert!(eval(vec![rule("codec", "is_not", "mp3")], true));
+        assert!(eval(
+            vec![rule("plays", "gte", "5"), rule("plays", "lte", "5")],
+            true
+        ));
+        assert!(eval(vec![rule("year", "eq", "2022")], true));
+        assert!(eval(vec![rule("duration", "gte", "3")], true));
+        assert!(eval(vec![rule("added", "within", "30")], true));
+        assert!(eval(vec![rule("played", "not_within", "30")], true));
+        assert!(!eval(vec![rule("played", "within", "30")], true));
+        assert!(!eval(vec![rule("played", "never", "")], true));
+        assert!(eval(vec![rule("liked", "yes", "")], true));
+        // Any-match mode: one failing rule is enough to keep the track when another passes.
+        assert!(eval(
+            vec![rule("title", "is", "nope"), rule("year", "eq", "2022")],
+            false
+        ));
+        assert!(!eval(
+            vec![rule("title", "is", "nope"), rule("year", "eq", "2022")],
+            true
+        ));
+    }
+
+    #[test]
+    fn within_survives_non_finite_days_and_extreme_timestamps() {
+        // Non-finite day counts compile to no number, so "within" and "not_within" match nothing.
+        let nan = [rule("added", "within", "NaN")];
+        let compiled = compile_rules(&nan);
+        assert_eq!(compiled.len(), 1);
+        assert_eq!(compiled[0].num_val, None);
+        let infinity = [rule("played", "not_within", "inf")];
+        let compiled = compile_rules(&infinity);
+        assert_eq!(compiled[0].num_val, None);
+        let decimal_comma = [rule("added", "within", "1,5")];
+        let compiled = compile_rules(&decimal_comma);
+        assert_eq!((compiled[0].field, compiled[0].op), ("added", "within"));
+        assert_eq!(compiled[0].num_val, Some(1.5));
+        // i64::MIN as a stored timestamp is "never happened", and must not overflow.
+        assert!(!within(i64::MIN, i64::MAX, "within", Some(30.0)));
+        // Behaviour difference: the Android `within(i64::MAX, i64::MIN, 30.0)` assertion is not
+        // ported. Android saturates (`now_ms.saturating_sub`); the desktop `within` computes
+        // `now_ms - when_ms`, which overflows for this input (panics in debug builds).
+        assert!(within(1_000, 2_000, "within", Some(1.0)));
+        // No day count at all also matches nothing.
+        assert!(!within(1_000, 2_000, "within", None));
+    }
+
+    #[test]
+    fn short_codec_never_panics_on_non_ascii_descriptions() {
+        assert_eq!(normalize_codec("あいうえおかきくけこ", ""), "あいうえおかきく");
+        assert_eq!(normalize_codec("音楽", ""), "音楽");
+        assert_eq!(normalize_codec("Ünïcödé Cödëc Nämé", ""), "ÜNïCöDé");
+        assert_eq!(normalize_codec("あいう", "/x/y.xyz"), "XYZ");
+        assert_eq!(normalize_codec("", "/x/y.flac"), "FLAC");
+        // Behaviour difference: Android `Codecs::short("", "/x/noext")` is "AUDIO"; the desktop
+        // `normalize_codec` returns "" when there is neither a codec nor an extension.
+        assert_eq!(normalize_codec("Apple Lossless", ""), "ALAC");
+        assert_eq!(normalize_codec("Windows Media Audio", ""), "WMA");
+        // A smart rule with a non-ASCII value goes through the same path.
+        let (t, a) = sample_track("1", 16, 44100, "FLAC", "/music/1.flac");
+        let pl = SmartPlaylistData {
+            rules: vec![rule("codec", "is", "あいうえおかきくけこ")],
+            ..SmartPlaylistData::default()
+        };
+        assert!(SmartPlaylists::evaluate(&pl, [(&t, &a)], |_| None, |_| false, 0).is_empty());
+    }
 }

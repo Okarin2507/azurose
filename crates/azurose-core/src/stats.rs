@@ -317,4 +317,58 @@ mod tests {
         fs::write(PlayStats::file_path(), "garbage").unwrap();
         assert!(PlayStats::load().tracks.is_empty());
     }
+
+    #[test]
+    fn unknown_keys_survive_a_load_save_round_trip() {
+        let _env = crate::test_util::TestEnv::new("stats-extra");
+        let on_disk = r#"{
+            "SchemaVersion": 7,
+            "Future": {"nested": [1, 2]},
+            "Tracks": {
+                "/a/1.flac": {
+                    "Count": 3,
+                    "Last": 7,
+                    "FutureStat": true,
+                    "Another": "kept"
+                }
+            }
+        }"#;
+        fs::write(PlayStats::file_path(), on_disk).unwrap();
+
+        let mut stats = PlayStats::load();
+        assert_eq!(stats.extra["SchemaVersion"], serde_json::json!(7));
+        assert_eq!(
+            stats.tracks["/a/1.flac"].extra["FutureStat"],
+            serde_json::json!(true)
+        );
+        // A normal edit then save must keep the unknown keys at both levels.
+        stats.record_at("/a/1.flac", 9);
+        stats.try_save().unwrap();
+
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(PlayStats::file_path()).unwrap()).unwrap();
+        assert_eq!(saved["SchemaVersion"], serde_json::json!(7));
+        assert_eq!(saved["Future"], serde_json::json!({"nested": [1, 2]}));
+        assert_eq!(saved["Tracks"]["/a/1.flac"]["Count"], serde_json::json!(4));
+        assert_eq!(saved["Tracks"]["/a/1.flac"]["Last"], serde_json::json!(9));
+        assert_eq!(
+            saved["Tracks"]["/a/1.flac"]["FutureStat"],
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            saved["Tracks"]["/a/1.flac"]["Another"],
+            serde_json::json!("kept")
+        );
+
+        // And a second load returns them as `extra` again.
+        let reloaded = PlayStats::load();
+        assert_eq!(
+            reloaded.extra["Future"],
+            serde_json::json!({"nested": [1, 2]})
+        );
+        assert_eq!(
+            reloaded.tracks["/a/1.flac"].extra["Another"],
+            serde_json::json!("kept")
+        );
+    }
 }

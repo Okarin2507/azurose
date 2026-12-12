@@ -196,4 +196,37 @@ mod tests {
         }
         assert!(!blocked.join("native-queue.json").exists());
     }
+
+    #[test]
+    fn unknown_keys_survive_a_load_save_round_trip() {
+        let _env = TestEnv::new("session-extra");
+        let on_disk = r#"{
+            "CurrentId": "/m/1.flac",
+            "Index": 2,
+            "Position": 1.5,
+            "Shuffle": true,
+            "RepeatMode": 1,
+            "Future": {"nested": [1, 2]},
+            "FutureFlag": false
+        }"#;
+        fs::write(SessionStore::state_path(), on_disk).unwrap();
+        fs::write(SessionStore::queue_path(), r#"["/m/1.flac"]"#).unwrap();
+
+        let (state, queue) = SessionStore::load().expect("state and queue parse");
+        assert_eq!(state.index, 2);
+        assert_eq!(queue, ["/m/1.flac"]);
+        assert_eq!(state.extra["Future"], serde_json::json!({"nested": [1, 2]}));
+        assert_eq!(state.extra["FutureFlag"], serde_json::json!(false));
+
+        SessionStore::save_state(&state);
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(SessionStore::state_path()).unwrap()).unwrap();
+        assert_eq!(saved["Index"], serde_json::json!(2));
+        assert_eq!(saved["Future"], serde_json::json!({"nested": [1, 2]}));
+        assert_eq!(saved["FutureFlag"], serde_json::json!(false));
+
+        // A second load returns the unknown keys as `extra` again.
+        let (reloaded, _) = SessionStore::load().expect("re-saved state loads");
+        assert_eq!(reloaded.extra["FutureFlag"], serde_json::json!(false));
+    }
 }
