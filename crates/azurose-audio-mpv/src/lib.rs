@@ -1,3 +1,4 @@
+pub mod backend;
 pub mod libmpv;
 pub mod mpv_engine;
 pub mod video;
@@ -8,3 +9,9 @@ pub use mpv_engine::{
     PeqFilterSpec, PlayTarget,
 };
 pub use video::{VideoFrame, VideoFrameSlot};
+
+impl azurose_core::backend::VideoSurface for VideoFrameSlot {
+    fn set_hidden(&self, hidden: bool) {
+        VideoFrameSlot::set_hidden(self, hidden);
+    }
+}

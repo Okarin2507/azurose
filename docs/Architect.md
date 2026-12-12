@@ -23,14 +23,12 @@ Azurose is a native Linux music player shipped as **one standalone binary** (`az
 flowchart TB
     APP["azurose-app (frozen at legacy/desktop-iced)<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/) · tag legacy-desktop-1.0.0"]
     ENGINE["azurose-engine<br/>Command/Event{seq}/Snapshot protocol<br/>Coordinator · two-section queue · persist · listens"]
-    AUDIO_MPV["azurose-audio-mpv<br/>libmpv engine & SW video renderer"]
+    AUDIO_MPV["azurose-audio-mpv<br/>MpvBackend (core::backend::PlaybackBackend)<br/>libmpv engine · crossfade · Direct ALSA · SW video"]
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge · Device reservation"]
     ONLINE["azurose-online<br/>Discord RPC · Artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
     PLATFORM["azurose-platform-linux<br/>LinuxPlatform: core::platform::PlatformServices impl<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Power profiles · Single instance"]
     CORE["azurose-core<br/>Domain models · Atomic JSON stores<br/>Parallel scanner · Covers · Smart playlists<br/>ZIP64 / M3U I/O · 32-band PEQ · Listens & Recaps<br/>Material 3 Tonal Spot scheme"]
 
-    ENGINE --> AUDIO_MPV
-    ENGINE --> AUDIO_LINUX
     ENGINE --> ONLINE
     ENGINE --> CORE
     APP --> AUDIO_MPV
@@ -38,18 +36,21 @@ flowchart TB
     APP --> ONLINE
     APP --> PLATFORM
     APP --> CORE
-    AUDIO_MPV --> AUDIO_LINUX
+    AUDIO_MPV -->|"Linux only (cfg-gated)"| AUDIO_LINUX
+    AUDIO_MPV --> CORE
     ONLINE --> CORE
     PLATFORM --> CORE
-    HOST["Host (azurose-cli WP3.6 · Flutter bridge P4)"] -.->|"EngineOptions.platform: Box<dyn PlatformServices>"| ENGINE
+    HOST["Host (azurose-cli WP3.6 · Flutter bridge P4)"]
+    HOST -.->|"EngineOptions.backend: Box<dyn PlaybackBackend>"| ENGINE
+    HOST -.->|"EngineOptions.platform: Box<dyn PlatformServices>"| ENGINE
     HOST -.->|"constructs"| PLATFORM
 ```
 
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
-| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
-| **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade math, persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach; session v2 mapping. Depends on `azurose-core` and the host-supplied `core::platform::PlatformServices` (WP3.4); still TEMPORARY on `azurose-audio-mpv`/`azurose-audio-linux` until WP3.3 (`PlaybackBackend`) and on `azurose-online` for Discord RPC and online lookups. | `iced`, any app/UI type; `azurose-app`, `azurose-bridge`, `azurose-platform-linux` |
-| **`azurose-audio-mpv`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` for the Direct ALSA format helpers. | `azurose-core`, `iced` |
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `BackendEvent`, `OutputId`/`OutputMode`, plus the no-audio `SilentBackend`; no platform implementation), and the **platform contract** (`platform/`: `PlatformServices`, `PlatformEvent`, `NullPlatform`, std only). `flate2` is required in every build because backups need deflate. | `iced`, any audio implementation, D-Bus, network |
+| **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade *policy* and the active-fade state (`crossfade/`), persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach; session v2 mapping. Audio and the output hardware are reached only through `core::backend::PlaybackBackend` (built by the host, started by the coordinator (§2)); OS integration only through `core::platform::PlatformServices` (built by the host, started once by the coordinator, §2). Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any app/UI type, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-platform-linux`, `azurose-app`, `azurose-bridge` |
+| **`azurose-audio-mpv`** | The desktop `PlaybackBackend`: `MpvBackend` (`backend/`) owns the main in-process `libmpv` engine (`mpv_engine/`), executes the engine's crossfades on a spare instance (`backend/crossfade.rs`), owns Direct ALSA: card reservation, hardware mixer staging, PipeWire volume bridge, output menu, bit-perfect verdict (`backend/direct/`), applies PEQ/ReplayGain/volume, and holds the software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` only under `cfg(target_os = "linux")`, so it still type-checks on Windows/iOS. | `iced`, `azurose-engine` |
 | **`azurose-audio-linux`** | Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
@@ -58,8 +59,9 @@ flowchart TB
 ### Cargo Feature Flags
 
 `azurose-core` defaults to **no features** (the lean, portable build); `azurose-engine` enables the desktop core
-features (`fs-watch`, `rg-scan`) and forwards `pipewire-bridge` to `azurose-audio-linux`. Since WP3.4 the engine has
-no `tray`/`portal` features: those live in `azurose-platform-linux`, and the engine sees the platform only through
+features (`fs-watch`, `rg-scan`) and forwards nothing to the audio or platform crates: `pipewire-bridge` lives in
+`azurose-audio-mpv`/`azurose-audio-linux`, and since WP3.4 the engine has no `tray`/`portal` features (they live in
+`azurose-platform-linux`). The engine sees the audio only through `core::backend` and the platform only through
 `core::platform`. The `rsgain` fallback and `ytm` stay off by default. Core's own feature matrix still covers the
 same combinations, and both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
 
@@ -70,10 +72,9 @@ same combinations, and both `--all-features` and `--no-default-features` must bu
 | `rg-scan` | `azurose-core` | off | In-process Symphonia decoding for ReplayGain (`replaygain::decode::measure_file`): FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF. ADR 0003 R1. |
 | `rsgain` | `azurose-core` | off | The legacy external `rsgain` runner (process spawning; portable code, but only Linux packages the optional tool). The pure batch planner and extension check stay ungated. |
 | `fd-io` | `azurose-core` | off | The tag_writer fd backend (`write_fd`, `RewriteTarget`, `sweep_scratch`) and the ReplayGain apply fd path for Android SAF / iOS security-scoped files. |
-| `pipewire-bridge` | `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
+| `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). `azurose-audio-mpv` forwards it to `azurose-audio-linux`. |
 | `tray` | `azurose-platform-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
 | `portal` | `azurose-platform-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
-| `pipewire-bridge`, `rg-scan` | `azurose-engine` | on | Forwards to `azurose-audio-linux` and `azurose-core`. |
 | `rsgain`, `ytm` | `azurose-engine` | off | Forwards to core's optional `rsgain` runner and `azurose-online`'s YTM bubble. |
 | `ytm` | `azurose-online` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import. Off until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
 
@@ -108,8 +109,7 @@ flowchart LR
     end
 
     subgraph EXT["Native / OS Threads"]
-        MPV["libmpv (main + crossfade spare)"]
-        PW["PipeWire Bridge · ALSA Mixer"]
+        BACK["MpvBackend (PlaybackBackend)<br/>libmpv main + crossfade spare<br/>Direct ALSA reservation · PipeWire bridge · mixer"]
         PLAT["PlatformServices impl (host)<br/>MPRIS2 · Tray · Power · Colour scheme · Single instance"]
         ONLINE["Discord RPC IPC · Library watcher"]
     end
@@ -122,8 +122,7 @@ flowchart LR
     Coord --> Persist
     Coord --> ListenW
     Coord --> Pool
-    Coord <--> MPV
-    Coord <--> PW
+    Coord -- "Command / BackendEvent (mpsc)" --> BACK
     Coord <-->|"publish / PlatformEvent"| PLAT
     Coord <--> ONLINE
 ```
@@ -154,6 +153,24 @@ flowchart LR
   restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`) and
   `tick_mode`. Queue lists, library contents, settings structs and recaps are **not** in the
   snapshot; they use the paged queries (WP3.5).
+- **Playback backend.** The engine never touches mpv, ALSA or PipeWire. The host builds a
+  `core::backend::PlaybackBackend` (`MpvBackend` on Linux) and passes it in
+  `EngineOptions::backend`; the coordinator starts it with an event sink and hands it `MediaItem`s
+  (`load`, `set_next`), transport calls, `DspChain`s and output requests. **Events are pushed, not
+  polled**: the backend awaits the main and spare mpv streams and the PipeWire bridge on its own
+  worker thread and forwards position, duration, pause, EOF/advance, buffering, stream info,
+  output status, devices, volume echoes, failures and `Exited` through the sink as they happen.
+  The coordinator keeps one `select!` arm for them and calls `tick` (1 s housekeeping) only for
+  genuinely periodic work. Crossfades are split: the engine decides the pair and, for
+  `CrossfadeMode::EngineSpare`, starts the 40 ms step (`CrossfadeMath`), the backend fades and
+  swaps the spare stream and reports the promoted item; a `CrossfadeMode::BackendDriven` backend
+  reports its own fade end with `BackendEvent::CrossfadeCompleted`. The trait also exposes
+  `MediaSource::Uri` for platform URIs (`content://…`) and
+  `OutputRequest::follow_system_volume`, the backend-specific "keep the system volume/media keys
+  on the app volume" stage (the mpv desktop path uses the PipeWire bridge). Direct ALSA, the
+  hardware volume stage, ReplayGain on the DAC's control and the PipeWire bridge all live in the
+  backend; the engine keeps settings, notices, protocol events and session/housekeeping state.
+  A host without audio passes `core::backend::SilentBackend`.
 - **Two-section queue (O-15).** The user "Play next" section (`play_next`, position) drains before
   the source context (album/playlist/artist/search/radio: descriptor, play order, pre-shuffle
   order, cursor, shuffle). Shuffle and repeat apply to the source only; `Repeat::One` loops the
@@ -213,10 +230,12 @@ engine's `tray`/`portal` features moved to `azurose-platform-linux`.
 
 ### Startup Sequence
 
-`engine_init(app_dir)` is idempotent behind a `OnceLock`: it builds `azurose-rt` (three workers,
-two-second bounded shutdown), starts the coordinator, loads `library.json`, collections, stats and
-the session off-thread, starts `libmpv`/Direct/PipeWire and the host's `PlatformServices`
-implementation, then serves commands. The list below is the **frozen iced app's** boot (tag `legacy-desktop-1.0.0`), which
+`engine_init(app_dir, backend)` is idempotent behind a `OnceLock`: it builds `azurose-rt` (three
+workers, two-second bounded shutdown), starts the coordinator, loads `library.json`, collections,
+stats and the session off-thread, starts the host's `PlaybackBackend` on the saved output (mpv,
+Direct ALSA and the PipeWire bridge through `MpvBackend`) and the host's `PlatformServices`
+implementation, then serves commands. A host without audio passes `core::backend::SilentBackend`.
+The list below is the **frozen iced app's** boot (tag `legacy-desktop-1.0.0`), which
 still drives its own copy of the same design:
 
 1. **Process setup:** `limit_malloc_arenas()` caps glibc arenas before threads spawn; tracing subscriber and `native-error.log` panic hook initialize.

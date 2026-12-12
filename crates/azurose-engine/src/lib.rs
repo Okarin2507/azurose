@@ -10,8 +10,11 @@
 //! * [`Engine`] — the running engine handle: [`Engine::send`], [`Engine::subscribe`],
 //!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`].
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
-//!   carries startup-only inputs (initial settings, the host's `PlatformServices`, cold-open
-//!   URIs). [`engine_start_in_dir`] is the test/embedding constructor outside the `OnceLock`.
+//!   carries the host-built audio backend and platform services plus the startup-only inputs
+//!   (initial settings, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor
+//!   outside the `OnceLock`; [`backend::SilentBackend`] is a no-op backend for hosts
+//!   without audio.
+//! * [`backend`] — the `PlaybackBackend` contract re-exported from `azurose_core::backend`.
 //! * [`Command`], [`Event`] and [`Snapshot`] — the protocol (`crate::protocol`), plain Rust data
 //!   with no player, platform or UI types.
 //! * [`attach`] — the subscribe → snapshot → `seq > snapshot.seq` hand-off, plus
@@ -24,15 +27,15 @@
 //! event emitted before it. A subscriber that falls behind gets a resync signal rather than a
 //! silent gap.
 //!
-//! Handlers, the queue and the crossfade manager are crate-private.
+//! Handlers, the queue and the crossfade state are crate-private.
 //!
-//! Platform services are pluggable since WP3.4: the engine sees only
-//! [`azurose_core::platform::PlatformServices`], and the host passes its implementation in
-//! `EngineOptions::platform`. TEMPORARY(WP3.3): the engine still depends on `azurose-audio-mpv`
-//! and `azurose-audio-linux` directly; the `PlaybackBackend` trait replaces those edges.
+//! Audio and platform services plug in through traits: the engine depends on neither the audio
+//! crates nor `azurose-platform-linux`. The host passes a `PlaybackBackend` and a
+//! `core::platform::PlatformServices` implementation in `EngineOptions`.
 //! `azurose-online` stays a normal dependency (Discord RPC and online lookups).
 
 pub mod attach;
+pub mod backend;
 pub mod emit;
 pub mod protocol;
 pub mod runtime;

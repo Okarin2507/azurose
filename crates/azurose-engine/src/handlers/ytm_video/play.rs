@@ -5,8 +5,9 @@
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use azurose_audio_mpv::PlayTarget;
 use azurose_core::YtmTrack;
+
+use crate::backend::{MediaItem, MediaSource};
 use azurose_online::ytm::{ResolvedVideoStream, YtmError};
 use tracing::debug;
 
@@ -37,7 +38,7 @@ impl Coordinator {
         self.ytm_video.hidden_at = None;
         self.ytm_video.ui.shown = false;
         if self.ytm_video.surface.take().is_some() {
-            self.mpv.disable_video();
+            self.backend.disable_video();
         }
     }
 
@@ -53,7 +54,7 @@ impl Coordinator {
             self.ytm_video.hidden_at = None;
             self.ytm_video.ui.shown = false;
             if self.ytm_video.surface.take().is_some() {
-                self.mpv.disable_video();
+                self.backend.disable_video();
             }
             self.emit_ytm_video();
         }
@@ -80,7 +81,7 @@ impl Coordinator {
         if !self.ytm_video.view_open || !self.ytm_video.ui.available {
             return;
         }
-        if !self.mpv.supports_video() {
+        if !self.backend.supports_video() {
             self.notice(
                 NoticeKind::Warn,
                 "This libmpv build cannot draw video (render API missing)",
@@ -118,7 +119,7 @@ impl Coordinator {
             self.emit_ytm_video();
             return;
         };
-        if !self.mpv.supports_video() {
+        if !self.backend.supports_video() {
             self.ytm_video.ui.loading = false;
             self.emit_ytm_video();
             return;
@@ -239,9 +240,14 @@ impl Coordinator {
         let song_duration = self.duration_s;
         let pos = map_position(self.position_s, song_duration, mv_duration);
         let resume = self.play_tracker.snapshot_for_resume(&ytm.key);
-        let target = PlayTarget::HttpStreamWithVideo {
-            video_url: stream.video_url.clone(),
-            audio_url: stream.audio_url.clone(),
+        let item = MediaItem {
+            key: ytm.key.to_string(),
+            source: MediaSource::StreamWithVideo {
+                video_url: stream.video_url.clone(),
+                audio_url: stream.audio_url.clone(),
+            },
+            gain: None,
+            bits_per_sample: 0,
         };
         self.ytm_video.ui.aspect = (stream.width > 0 && stream.height > 0)
             .then(|| stream.width as f32 / stream.height as f32);
@@ -257,8 +263,11 @@ impl Coordinator {
             );
         }
         self.seek_guard = None;
-        self.mpv
-            .play_target_with_pause(&ytm.key, &target, pos, !self.is_playing);
+        self.backend.load(
+            item,
+            std::time::Duration::from_secs_f64(pos.max(0.0)),
+            self.is_playing,
+        );
         self.ytm_video.playing = Some((stream.video_id.clone(), song_duration, mv_duration));
         // `loadfile replace` dropped the gapless entry; `FileLoaded` appends it again.
         self.mpv_next = None;
@@ -287,7 +296,7 @@ impl Coordinator {
     fn start_ytm_video_output(&mut self) -> bool {
         let max_height = self.settings.ytm_video_max_height.height();
         self.ytm_video.hidden_at = None;
-        let ok = match self.mpv.enable_video(max_height) {
+        let ok = match self.backend.enable_video(max_height) {
             Ok(slot) => {
                 self.ytm_video.surface = Some(slot);
                 self.ytm_video.ui.shown = true;
@@ -332,7 +341,7 @@ impl Coordinator {
             self.emit_ytm_video();
         }
         self.ytm_video.streams.clear();
-        self.mpv
+        self.backend
             .set_video_max_height(self.settings.ytm_video_max_height.height());
     }
 

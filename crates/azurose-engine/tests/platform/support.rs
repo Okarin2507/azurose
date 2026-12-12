@@ -16,6 +16,9 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::transport as transport_command;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::{SourceDescriptor, SourceKind};
+use azurose_engine::backend::SilentBackend;
+use azurose_engine::backend::PlaybackBackend;
+use crate::mock::{MockBackend, MockHandle};
 use azurose_engine::{Engine, EngineOptions, engine_start_in_dir_with};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
@@ -172,23 +175,41 @@ pub fn test_settings() -> AppSettings {
         enable_discord_rpc: false,
         watch_folders: false,
         scan_on_startup: false,
-        // `null` keeps mpv deterministic in CI: playback runs on a silent sink.
+        // Tests run on `SilentBackend`/`MockBackend`; a neutral saved output keeps startup
+        // deterministic in CI.
         audio_device: "null".to_owned(),
         ..AppSettings::default()
     }
 }
 
+/// Starts an engine on the given platform and the no-op audio backend.
 pub fn start_engine(dir: &TempDir, platform: &MockPlatform) -> Arc<Engine> {
+    start_engine_with_backend(dir, platform, Box::new(SilentBackend::new()))
+}
+
+/// Starts an engine on a recording [`MockBackend`] and returns its test handle, so a test can
+/// push backend events (for example a playhead position) the way a real backend would.
+pub fn start_engine_with_mock(dir: &TempDir, platform: &MockPlatform) -> (Arc<Engine>, MockHandle) {
+    let (backend, handle) = MockBackend::new();
+    (
+        start_engine_with_backend(dir, platform, Box::new(backend)),
+        handle,
+    )
+}
+
+fn start_engine_with_backend(
+    dir: &TempDir,
+    platform: &MockPlatform,
+    backend: Box<dyn PlaybackBackend>,
+) -> Arc<Engine> {
     let settings = test_settings();
     azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
     settings.save();
     let engine = engine_start_in_dir_with(
         dir.path().to_path_buf(),
-        EngineOptions {
-            settings: Some(settings),
-            platform: Box::new(MockPlatform(Arc::clone(&platform.0))),
-            open_uris: Vec::new(),
-        },
+        EngineOptions::new(backend)
+            .with_settings(settings)
+            .with_platform(Box::new(MockPlatform(Arc::clone(&platform.0)))),
     );
     wait_until(Duration::from_secs(15), "platform.start", || {
         platform.0.started.lock().expect("mock lock").is_some()

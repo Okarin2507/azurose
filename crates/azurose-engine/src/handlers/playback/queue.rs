@@ -32,7 +32,7 @@ impl Coordinator {
         }
         if self.crossfade.is_active() {
             self.crossfade
-                .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+                .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         }
         self.crossfade_attempted_track_id = None;
         let started_new = if at_front {
@@ -58,7 +58,7 @@ impl Coordinator {
         self.crossfade_attempted_track_id = None;
         if was_current {
             self.crossfade
-                .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+                .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         } else {
             self.cancel_crossfade_if_target_missing();
         }
@@ -117,7 +117,7 @@ impl Coordinator {
             self.cancel_ytm_radio();
         }
         self.crossfade
-            .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+            .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
         self.queue.clear(scope);
         self.emit_queue();

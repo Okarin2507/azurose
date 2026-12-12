@@ -54,17 +54,17 @@ impl Coordinator {
             MediaCommand::Pause => {
                 if self.crossfade.is_active() {
                     self.crossfade
-                        .cancel(&self.mpv, self.shared_vol, self.shared_muted);
+                        .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 }
                 if !self.set_ytm_resolving_paused(true) {
-                    self.mpv.set_paused(true);
+                    self.backend.set_paused(true);
                 }
             }
             MediaCommand::PlayPause => self.toggle_play_pause().await,
             MediaCommand::Stop => {
                 self.crossfade
-                    .cancel(&self.mpv, self.shared_vol, self.shared_muted);
-                self.mpv.stop_playback();
+                    .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
+                self.backend.stop();
                 self.stop_playback_keep_track(true, true).await;
             }
             MediaCommand::Next => self.next_track().await,
@@ -77,7 +77,7 @@ impl Coordinator {
                 self.seek_seconds((position_us as f64 / 1_000_000.0).max(0.0))
                     .await;
             }
-            MediaCommand::SetVolume(vol) => self.apply_volume(vol, true).await,
+            MediaCommand::SetVolume(vol) => self.apply_volume(vol).await,
             MediaCommand::SetLoopStatus(status) => {
                 self.set_repeat_mode(repeat_from_loop_status(status)).await;
             }
@@ -199,7 +199,7 @@ impl Coordinator {
             art_url,
             length_us: (self.duration_s * 1_000_000.0) as i64,
             position_us: (self.position_s * 1_000_000.0) as i64,
-            volume: self.current_vol,
+            volume: self.shared_vol,
             can_go_next: self.queue.can_go_next(),
             can_go_previous: self.queue.can_go_previous(),
             can_play: true,

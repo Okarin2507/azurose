@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use azurose_core::AppSettings;
 use azurose_engine::engine_init;
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::engine;
 use azurose_engine::protocol::event::EventKind;
@@ -44,8 +47,10 @@ fn engine_init_is_idempotent_and_keeps_the_first_app_dir() {
     }
     .save();
 
-    let a = engine_init(first.0.clone());
-    let b = engine_init(second.0.clone());
+    let (backend, _handle) = MockBackend::new();
+    let (late, _late_handle) = MockBackend::new();
+    let a = engine_init(first.0.clone(), Box::new(backend));
+    let b = engine_init(second.0.clone(), Box::new(late));
     assert!(std::sync::Arc::ptr_eq(&a, &b));
     assert_eq!(a.app_dir(), first.0.as_path());
     assert_eq!(b.app_dir(), first.0.as_path());

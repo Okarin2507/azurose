@@ -16,6 +16,9 @@ use azurose_engine::protocol::command::settings;
 use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::PlaybackTickMode;
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::{Engine, engine_start_in_dir};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
@@ -59,7 +62,8 @@ fn start_engine(dir: &TempDir) -> std::sync::Arc<Engine> {
         ..AppSettings::default()
     };
     settings.save();
-    engine_start_in_dir(dir.path().to_path_buf())
+    let (backend, _handle) = MockBackend::new();
+    engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend))
 }
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {

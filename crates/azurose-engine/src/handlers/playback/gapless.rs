@@ -1,18 +1,16 @@
-//! Gapless next-target hand-feeding and EOF stepping.
+//! Gapless next-slot hand-feeding and EOF stepping.
 //!
-//! Port of `legacy/desktop-iced/src/controller/playback.rs:545-610`.
+//! Port of `legacy/desktop-iced/src/controller/playback.rs:545-610`. The engine still decides the
+//! next slot; the backend's `set_next` fills its gapless slot.
 
-use std::path::PathBuf;
-
-use azurose_audio_mpv::PlayTarget;
 use azurose_core::PlayableTrack;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::types::QueueRef;
 
 impl Coordinator {
-    /// Tells mpv which file comes next for gapless playback, or nothing when crossfade/shuffle-wrap
-    /// applies.
+    /// Tells the backend which item comes next for gapless playback, or nothing when
+    /// crossfade/shuffle-wrap applies.
     pub(crate) fn sync_mpv_next(&mut self) {
         if self.mpv_loaded_track_id.is_none() {
             self.hand_mpv_next(None);
@@ -35,24 +33,22 @@ impl Coordinator {
     }
 
     pub(crate) fn hand_mpv_next(&mut self, next: Option<QueueRef>) {
-        let resolved = next.and_then(|queue_ref| match self.queue.track_at(queue_ref)? {
-            PlayableTrack::Local(t) => Some((
-                queue_ref,
-                t.id.clone(),
-                PlayTarget::LocalFile(PathBuf::from(&t.file_path)),
-            )),
-            PlayableTrack::YouTubeMusic(y) => {
-                self.cached_ytm_target(y).map(|(k, target)| (queue_ref, k, target))
-            }
+        let resolved = next.and_then(|queue_ref| {
+            let track = self.queue.track_at(queue_ref)?.clone();
+            let item = match &track {
+                PlayableTrack::Local(_) => self.media_item(&track)?,
+                PlayableTrack::YouTubeMusic(ytm) => self.cached_ytm_item(ytm)?,
+            };
+            Some((queue_ref, item))
         });
         match resolved {
-            Some((queue_ref, key, target)) => {
+            Some((queue_ref, item)) => {
                 self.mpv_next = Some(queue_ref);
-                self.mpv.set_next_target(Some((&key, &target)));
+                self.backend.set_next(Some(item));
             }
             None => {
                 self.mpv_next = None;
-                self.mpv.set_next_target(None);
+                self.backend.set_next(None);
             }
         }
     }

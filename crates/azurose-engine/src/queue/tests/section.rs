@@ -455,3 +455,21 @@ fn a_session_saved_after_pruning_keeps_no_played_user_items() {
     assert_eq!(saved.state.user_pos, Some(0));
     assert_eq!(saved.state.current_section.as_deref(), Some("source"));
 }
+
+/// Android `playback/tests.rs::hand_queue_in_shuffle_also_lands_in_the_queue_from_before`, adapted
+/// to O-15: inserted tracks live in the user section, so turning shuffle off restores the source
+/// order while both inserts keep their place in front of it.
+#[test]
+fn inserts_made_under_shuffle_keep_their_place_when_shuffle_turns_off() {
+    let mut q = PlaybackQueue::default();
+    let (source, tracks) = album("A", &["a1", "a2", "a3"]);
+    q.set_source(source, tracks, Some(0), Some(true));
+    q.insert_into_queue(vec![mk_track("x1", "X", 200.0)]);
+    q.insert_play_next(vec![mk_track("y1", "Y", 200.0)]);
+    assert_eq!(&upcoming(&q)[..2], &["y1", "x1"]);
+
+    q.set_shuffle(false);
+    assert_eq!(user_ids(&q), vec!["y1", "x1"]);
+    assert_eq!(order(&q), "a1 a2 a3");
+    assert_eq!(upcoming(&q), vec!["y1", "x1", "a2", "a3"]);
+}

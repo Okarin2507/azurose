@@ -129,6 +129,7 @@ name = "azurose-audio-mpv"
 version = "1.0.0"
 dependencies = [
  "azurose-audio-linux",
+ "azurose-core",
  "libloading 0.9.1",
  "thiserror",
  "tokio",
@@ -163,8 +164,6 @@ dependencies = [
 name = "azurose-engine"
 version = "1.0.0"
 dependencies = [
- "azurose-audio-linux",
- "azurose-audio-mpv",
  "azurose-core",
  "azurose-online",
  "serde_json",

@@ -51,8 +51,8 @@ impl Coordinator {
                 can_previous: self.queue.can_go_previous(),
             },
             audio: AudioSnapshot {
-                volume: self.current_vol,
-                muted: self.current_muted,
+                volume: self.shared_vol,
+                muted: self.shared_muted,
                 output_id: Some(self.settings.audio_device.clone()),
                 output_label,
                 is_direct: direct.direct_active,

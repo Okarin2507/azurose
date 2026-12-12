@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
 
-use azurose_audio_linux::alsa_direct::{AlsaDirect, AudioFormat};
+use azurose_core::backend::AudioFormatInfo;
 use crate::libmpv::{LibMpvClient, LibMpvError, MpvValue};
 use crate::video::VideoFrameSlot;
 
@@ -16,10 +16,13 @@ mod events;
 pub use equalizer::{EqualizerConfig, PeqFilterKind, PeqFilterSpec};
 use events::handle_raw_message;
 
-#[derive(Debug, Clone)]
-pub struct AudioPath {
-    pub input: Option<AudioFormat>,
-    pub output: Option<AudioFormat>,
+/// The input and output formats of the active path (shared with the engine's backend contract).
+pub type AudioPath = azurose_core::backend::AudioPathInfo;
+
+/// Direct ALSA ids are the only ones libmpv opens exclusively; the prefix is shared with
+/// `azurose-audio-linux` and `azurose-core`.
+pub(crate) fn is_direct_device(device: &str) -> bool {
+    device.starts_with(azurose_core::backend::DIRECT_OUTPUT_PREFIX)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,8 +170,8 @@ pub(super) struct SharedState {
     pub queued: Mutex<HashMap<i64, String>>,
     pub queued_is_http: Mutex<HashMap<i64, bool>>,
     pub pending: Mutex<HashMap<u64, oneshot::Sender<MpvValue>>>,
-    pub path_in: Mutex<Option<AudioFormat>>,
-    pub path_out: Mutex<Option<AudioFormat>>,
+    pub path_in: Mutex<Option<AudioFormatInfo>>,
+    pub path_out: Mutex<Option<AudioFormatInfo>>,
     /// mpv's `dwidth` / `dheight` (0 without video).
     pub video_w: AtomicU64,
     pub video_h: AtomicU64,
@@ -315,7 +318,7 @@ impl MpvEngine {
     pub fn ao_for(device: &str) -> &'static str {
         if device == "null" {
             "null"
-        } else if AlsaDirect::is_direct(device) {
+        } else if is_direct_device(device) {
             "alsa"
         } else {
             // Works across PipeWire, PulseAudio, and pure-ALSA Linux setups.

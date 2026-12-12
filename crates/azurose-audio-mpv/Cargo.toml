@@ -5,9 +5,19 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# The PipeWire virtual volume bridge under Direct ALSA (Linux only).
+default = ["pipewire-bridge"]
+pipewire-bridge = ["azurose-audio-linux/pipewire-bridge"]
+
 [dependencies]
-azurose-audio-linux.workspace = true
+azurose-core.workspace = true
 libloading.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+# Direct ALSA, the hardware mixer, the PipeWire bridge and the ALSA device reservation. The
+# backend cfg-gates every use, so the crate still type-checks on Windows/iOS without it.
+[target.'cfg(target_os = "linux")'.dependencies]
+azurose-audio-linux.workspace = true

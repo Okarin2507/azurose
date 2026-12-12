@@ -1,33 +1,23 @@
-//! MPV start/stop, output selection and volume.
+//! Backend start/select, output switching, volume/mute and the DSP chain.
 //!
-//! Port of `legacy/desktop-iced/src/controller/audio.rs:224-365` and `:856-916`.
-//!
-//! TEMPORARY(WP3.3): the mpv engine is constructed and driven here; the backend trait replaces it.
+//! The engine keeps settings, notices and protocol events; the `PlaybackBackend` owns mpv, ALSA
+//! and PipeWire (`azurose-audio-mpv`). Ported from
+//! `legacy/desktop-iced/src/controller/audio.rs:224-365` and `:856-916`.
 
-use std::time::Duration;
+use std::time::Instant;
 
-use azurose_audio_linux::AlsaDirect;
 use tracing::{info, warn};
 
-use super::device::{build_device_options, peq_filter_specs, saved_device_replacement};
+use super::device::{device_option, direct_failure_message, output_request};
+use crate::backend::{OutputError, OutputId, OutputChange, VolumeApply};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
 
-const CARD_FREE_POLL: Duration = Duration::from_millis(50);
-const CARD_FREE_POLLS: u32 = 50;
-const CARD_FREE_STABLE: u32 = 3;
-/// After leaving direct, how long to wait for PipeWire's sink for the DAC to come back.
-pub(super) const LEAVE_DIRECT_SETTLE: Duration = Duration::from_millis(1000);
-
 impl Coordinator {
     pub(crate) async fn initialize_audio_output(&mut self) {
         let saved = self.settings.audio_device.clone();
-        let replacement = tokio::task::spawn_blocking(move || saved_device_replacement(&saved))
-            .await
-            .ok()
-            .flatten();
-        if let Some(next) = replacement {
+        if let Some(next) = self.backend.saved_output_replacement(&saved) {
             info!(
                 next,
                 "Saved output is not offered any more; using system default"
@@ -38,62 +28,96 @@ impl Coordinator {
                 Box::new(self.settings.clone()),
             )));
         }
-        self.recover_pinned_default_sink().await;
-        let target = self.settings.audio_device.clone();
-        if AlsaDirect::is_direct(&target) && !self.enter_direct_mode(&target, false, false).await {
-            self.output_override = Some("auto".to_owned());
+        let id = OutputId::from_setting(&self.settings.audio_device);
+        let request = output_request(
+            &self.settings,
+            id.clone(),
+            false,
+            false,
+            self.shared_vol,
+            self.shared_muted,
+        );
+        match self.backend.select_output(request).await {
+            Ok(change) => self.apply_output_change(change),
+            Err(err) => {
+                warn!(error = %err, "Could not open the saved output");
+                if id.is_direct() {
+                    // Keep the setting; play through the system output until the DAC is available.
+                    self.output_override = Some("auto".to_owned());
+                    let fallback = output_request(
+                        &self.settings,
+                        OutputId::SystemDefault,
+                        false,
+                        false,
+                        self.shared_vol,
+                        self.shared_muted,
+                    );
+                    match self.backend.select_output(fallback).await {
+                        Ok(change) => self.apply_output_change(change),
+                        Err(err) => self.notice(
+                            NoticeKind::Error,
+                            format!("Audio engine failed · {err}"),
+                        ),
+                    }
+                } else {
+                    self.notice(NoticeKind::Error, format!("Audio engine failed · {err}"));
+                }
+            }
         }
-        self.start_mpv_engine();
+        // The saved DSP chain (EQ and ReplayGain mode) only reaches the backend once an output is
+        // selected: apply it now, as the old controller did after starting mpv.
+        self.apply_dsp();
+        self.emit_volume();
+        self.emit_direct_status();
+    }
+
+    pub(crate) fn apply_output_change(&mut self, change: OutputChange) {
+        let was_direct = self.output_status.direct_active;
+        if let Some(volume) = change.volume
+            && (volume - self.shared_vol).abs() > f64::EPSILON
+        {
+            self.set_master_volume(volume);
+            self.settings.volume = volume;
+            self.settings_dirty_since = Some(Instant::now());
+        }
+        if let Some(muted) = change.muted
+            && muted != self.shared_muted
+        {
+            self.set_master_muted(muted);
+        }
+        self.output_status = change.status;
+        if was_direct && !self.output_status.direct_active {
+            // The "volume stays at 100%" toast may be shown again after the card was released.
+            self.volume_lock_told = false;
+        }
     }
 
     pub(crate) fn ensure_mpv_running(&mut self) -> bool {
-        if self.mpv.is_running() {
+        if self.backend.is_running() {
             return true;
         }
-        info!("libmpv is not running; starting it again");
-        self.start_mpv_engine()
-    }
-
-    pub(crate) fn mpv_device(&self) -> String {
-        self.output_override
-            .clone()
-            .unwrap_or_else(|| self.settings.audio_device.clone())
-    }
-
-    fn start_mpv_engine(&mut self) -> bool {
-        let target = self.mpv_device();
-        let rg = if self.is_direct_output() {
-            "no".to_owned()
+        info!("The audio engine is not running; starting it again");
+        if self.backend.ensure_running() {
+            true
         } else {
-            self.settings.replay_gain.clone()
-        };
-        if let Err(err) = self.mpv.start(Some(&target), Some(&rg)) {
-            warn!(error = %err, "Failed to start libmpv");
-            self.notice(NoticeKind::Error, format!("Audio engine failed · {err}"));
-            return false;
+            self.notice(
+                NoticeKind::Error,
+                "Audio engine failed · the audio engine could not be started",
+            );
+            false
         }
-        self.apply_mpv_filters_and_gain();
-        if self.direct_card.is_some() {
-            self.mpv.set_volume(1.0);
-            self.mpv
-                .set_mute(self.direct_control.is_none() && self.current_muted);
-        } else {
-            self.mpv.set_volume(self.current_vol);
-            self.mpv.set_mute(self.current_muted);
-        }
-        self.emit_volume();
-        self.emit_direct_status();
-        true
     }
 
+    /// The device mpv should open when it is (re)started: the Direct card while Direct is active.
     pub(crate) fn is_direct_output(&self) -> bool {
-        self.direct_card.is_some()
+        self.output_status.direct_active
             || (self.output_override.is_none()
-                && AlsaDirect::is_direct(&self.settings.audio_device))
+                && OutputId::from_setting(&self.settings.audio_device).is_direct())
     }
 
     pub(crate) fn current_sample_rate_hz(&self) -> Option<i32> {
-        self.last_audio_path
+        self.output_status
+            .audio_path
             .input
             .as_ref()
             .map(|a| a.rate)
@@ -107,129 +131,126 @@ impl Coordinator {
             })
     }
 
-    pub(crate) fn apply_mpv_filters_and_gain(&mut self) {
-        let direct = self.is_direct_output();
-        let (preamp, specs) = peq_filter_specs(&self.settings.peq_profile);
-        let sr = self.current_sample_rate_hz();
-        self.mpv
-            .set_peq_filters(self.settings.eq_enabled, direct, preamp, &specs, sr);
-        self.peq_af_dirty_since = None;
-        self.mpv.set_replay_gain(if direct {
-            "no"
-        } else {
-            &self.settings.replay_gain
-        });
-        let spare_device = if direct {
-            "auto".to_owned()
-        } else {
-            self.mpv_device()
-        };
-        self.crossfade.sync_config(
-            &spare_device,
-            &self.settings.replay_gain,
-            self.settings.eq_enabled,
-            preamp,
-            &specs,
-            sr,
-        );
+    /// Applies the whole DSP chain (or removes it) on the backend.
+    pub(crate) fn apply_dsp(&mut self) {
+        let sample_rate = self.current_sample_rate_hz();
+        let chain = super::device::dsp_chain(&self.settings, sample_rate, false);
+        self.backend.set_dsp(chain);
     }
 
-    pub(crate) async fn wait_for_card_free(device: &str) -> Result<(), Vec<String>> {
-        let probe = |dev: String| async move {
-            tokio::task::spawn_blocking(move || AlsaDirect::pcm_is_open(&dev))
-                .await
-                .ok()
-                .flatten()
-        };
-        let holders = |dev: String| async move {
-            tokio::task::spawn_blocking(move || AlsaDirect::pcm_holders(&dev))
-                .await
-                .unwrap_or_default()
-        };
-        let mut closed_for = 0;
-        for _ in 0..CARD_FREE_POLLS {
-            match probe(device.to_owned()).await {
-                Some(true) => closed_for = 0,
-                _ => {
-                    closed_for += 1;
-                    if closed_for >= CARD_FREE_STABLE {
-                        return Ok(());
-                    }
-                }
-            }
-            tokio::time::sleep(CARD_FREE_POLL).await;
-        }
-        let still = holders(device.to_owned()).await;
-        if still.is_empty() { Ok(()) } else { Err(still) }
+    /// Re-applies the chain preferring live `af-command` edits (EQ drags).
+    pub(crate) fn apply_dsp_live(&mut self) {
+        let sample_rate = self.current_sample_rate_hz();
+        let chain = super::device::dsp_chain(&self.settings, sample_rate, true);
+        self.backend.set_dsp(chain);
     }
 
     pub(crate) async fn refresh_devices(&mut self) {
-        let mpv_devs = self.mpv.get_audio_devices().await;
-        let direct_devs = tokio::task::spawn_blocking(AlsaDirect::list_devices)
-            .await
-            .unwrap_or_default();
-        let opts = build_device_options(&mpv_devs, &direct_devs, &self.settings.audio_device);
+        let infos = self.backend.outputs().await;
+        let opts: Vec<_> = infos.iter().map(device_option).collect();
         self.last_devices = opts.clone();
         self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts)));
     }
 
-    pub(crate) async fn apply_volume(&mut self, vol: f64, echo_pw: bool) {
+    /// Applies the app volume through the backend (mpv, the Direct hardware control or the
+    /// bridge sink).
+    pub(crate) async fn apply_volume(&mut self, vol: f64) {
         let v = vol.clamp(0.0, 1.0);
-        if self.direct_card.is_some() && self.direct_control.is_none() {
-            // Mixerless direct output: the samples stay at 100 %, the shown volume is left as is.
-            self.tell_volume_is_locked();
-            if !echo_pw && let Some(pw) = &self.pw_bridge {
-                pw.set_volume(self.current_vol);
+        match self.backend.set_volume(v) {
+            VolumeApply::Applied => {
+                self.set_master_volume(v);
+                self.settings.volume = v;
+                self.settings_dirty_since = Some(std::time::Instant::now());
             }
-            self.emit_volume();
-            return;
-        }
-        self.current_vol = v;
-        if self.direct_card.is_some() && self.direct_control.is_some() {
-            // The app volume is its own stage on top of the system (bridge) volume, exactly as in
-            // shared mode, so it is not mirrored to the bridge sink.
-            let _ = echo_pw;
-            self.shared_vol = v;
-            self.push_direct_gain();
-            self.settings.volume = v;
-            self.settings_dirty_since = Some(std::time::Instant::now());
-        } else {
-            self.shared_vol = v;
-            self.settings.volume = v;
-            self.settings_dirty_since = Some(std::time::Instant::now());
-            if !self.crossfade.is_active() {
-                self.mpv.set_volume(v);
-            }
+            VolumeApply::Locked => self.tell_volume_is_locked(),
         }
         self.emit_volume();
         self.sync_mpris();
     }
 
-    pub(crate) fn apply_mute(&mut self, muted: bool, echo_pw: bool) {
-        self.current_muted = muted;
-        if self.direct_card.is_some() {
-            if self.direct_control.is_some() {
-                self.shared_muted = muted;
-                self.push_direct_mute();
-            } else {
-                // Mixerless direct DAC mutes safely inside mpv without touching shared_muted.
-                self.mpv.set_mute(muted);
-                if echo_pw && let Some(pw) = &self.pw_bridge {
-                    pw.set_mute(muted);
-                }
-            }
-        } else {
-            self.shared_muted = muted;
-            self.mpv.set_mute(muted);
-            self.crossfade.set_mute(muted);
-        }
+    pub(crate) fn apply_mute(&mut self, muted: bool) {
+        self.set_master_muted(muted);
+        self.backend.set_mute(muted);
         self.emit_volume();
+    }
+
+    pub(crate) fn tell_volume_is_locked(&mut self) {
+        if self.volume_lock_told {
+            return;
+        }
+        self.volume_lock_told = true;
+        self.notice(
+            NoticeKind::Info,
+            "Direct output · this card has no volume control: volume stays at 100%, use the DAC's own volume",
+        );
     }
 
     pub(crate) fn emit_volume(&self) {
         self.emit(EventKind::Audio(event::audio::Event::VolumeChanged {
-            volume: self.current_vol,
-            muted: self.current_muted,
+            volume: self.shared_vol,
+            muted: self.shared_muted,
         }));
+    }
+
+    pub(crate) async fn switch_output_device(&mut self, device: String) {
+        let id = OutputId::from_setting(&device);
+        let request = output_request(
+            &self.settings,
+            id.clone(),
+            true,
+            self.is_playing,
+            self.shared_vol,
+            self.shared_muted,
+        );
+        match self.backend.select_output(request).await {
+            Ok(change) => {
+                self.settings.audio_device = device;
+                self.save_settings_async();
+                self.emit(EventKind::Settings(event::settings::Event::Saved(
+                    Box::new(self.settings.clone()),
+                )));
+                self.output_override = None;
+                self.output_retries = 0;
+                self.crossfade.clear();
+                self.apply_output_change(change);
+                self.sync_mpv_next();
+                self.emit_volume();
+                self.sync_mpris();
+                self.emit_direct_status();
+            }
+            Err(err) => {
+                let message = match &err {
+                    OutputError::NotDirectCapable => {
+                        "Direct output · only USB DACs can be opened directly".to_owned()
+                    }
+                    OutputError::UnknownDevice => {
+                        "Direct output · device not found".to_owned()
+                    }
+                    OutputError::Busy { holders } => direct_failure_message(holders),
+                    OutputError::InUse { .. } => format!("Direct output · card in use: {err}"),
+                    OutputError::Unsupported(why) => {
+                        format!("Direct output · not supported: {why}")
+                    }
+                    OutputError::Backend(_) => format!("Audio output failed · {err}"),
+                };
+                warn!(error = %err, device = id.as_setting(), "Could not switch output");
+                // The switch failed: the backend cancelled its fade, so forget ours too.
+                self.crossfade.clear();
+                self.notice(NoticeKind::Warn, message);
+                self.emit(EventKind::Settings(event::settings::Event::Saved(
+                    Box::new(self.settings.clone()),
+                )));
+                self.emit_direct_status();
+            }
+        }
+    }
+
+    /// Caches a status pushed by the backend and reports it.
+    pub(crate) fn apply_output_status(&mut self, status: crate::backend::OutputStatus) {
+        if self.output_status.direct_active && !status.direct_active {
+            self.volume_lock_told = false;
+        }
+        self.output_status = status;
+        self.emit_direct_status();
     }
 }

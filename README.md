@@ -283,8 +283,9 @@ platform: `fs-watch` (folder watcher), `dsd`, `rg-scan` (in-process Symphonia de
 ReplayGain), `rsgain` (the legacy external runner) and `fd-io` (Android SAF / iOS tag writing).
 The YouTube Music code bubble lives in `azurose-online` behind its `ytm` feature (off until P10).
 
-The crate defaults are `pipewire-bridge` for `azurose-audio-linux`, `tray` and `portal` for
-`azurose-platform-linux`, `pipewire-bridge`/`rg-scan` for `azurose-engine`, and no features for
+The crate defaults are `pipewire-bridge` for `azurose-audio-mpv` and `azurose-audio-linux`, `tray`
+and `portal` for `azurose-platform-linux`, `rg-scan` for `azurose-engine` (it has no audio- or
+platform-crate dependency to forward `pipewire-bridge`/`tray`/`portal`), and no features for
 `azurose-online`.
 
 ```bash
@@ -390,12 +391,12 @@ lyrics, YouTube Music and Discord Rich Presence) run only after you enable them 
 azurose/
 ├── crates/
 │   ├── azurose-audio-linux/ # Direct ALSA output and mixer, PipeWire bridge, device reservation
-│   ├── azurose-audio-mpv/   # libmpv engine and software video renderer
+│   ├── azurose-audio-mpv/   # PlaybackBackend (MpvBackend): libmpv, crossfade, Direct ALSA, video
 │   ├── azurose-core/        # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
 │   │                        #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme,
 │   │                        #   std-only platform services trait (`platform.rs`)
 │   ├── azurose-engine/      # Command/Event{seq}/Snapshot protocol, coordinator, two-section queue, handlers,
-│   │                        #   persist worker, listen writer (UI-agnostic; attach by snapshot + seq)
+│   │                        #   crossfade policy, persist worker (UI-agnostic; audio via core::backend)
 │   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
 │   └── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
 ├── legacy/

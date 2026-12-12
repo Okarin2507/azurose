@@ -1,7 +1,5 @@
 //! Pure crossfade decision and equal-power curve.
 
-use std::f64::consts::FRAC_PI_2;
-
 use azurose_core::PlayableTrack;
 
 use crate::protocol::types::RepeatMode;
@@ -35,13 +33,12 @@ impl CrossfadeMath {
         current.duration() <= 0.0 || current.duration() >= f64::from(crossfade_seconds) * 2.0 + 2.0
     }
 
+    /// The curve itself lives in `azurose_core::backend` so the backend executes exactly the
+    /// policy the engine decided on. Only the policy tests call it now (the backend steps the
+    /// fade), but they are the contract for the shared function.
+    #[cfg(test)]
     pub(crate) fn equal_power_gains(t: f64, base_vol: f64) -> (f64, f64) {
-        let t = t.clamp(0.0, 1.0);
-        let base = base_vol.clamp(0.0, 1.0);
-        let theta = t * FRAC_PI_2;
-        let fade_out = base * theta.cos().max(0.0).cbrt();
-        let fade_in = base * theta.sin().max(0.0).cbrt();
-        (fade_out, fade_in)
+        azurose_core::backend::equal_power_gains(t, base_vol)
     }
 }
 

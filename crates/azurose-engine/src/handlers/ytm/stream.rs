@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
-use azurose_audio_mpv::PlayTarget;
+use crate::backend::{MediaItem, MediaSource};
 use azurose_core::{PlayableTrack, YtmTrack};
 use azurose_online::ytm::YtmError;
 
@@ -16,7 +16,7 @@ use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::StreamInfo;
 
 impl Coordinator {
-    pub(crate) fn cached_ytm_target(&self, ytm: &YtmTrack) -> Option<(String, PlayTarget)> {
+    pub(crate) fn cached_ytm_item(&self, ytm: &YtmTrack) -> Option<MediaItem> {
         if !self.settings.ytm_enabled || !self.ytm.current_file_loaded {
             return None;
         }
@@ -26,12 +26,14 @@ impl Coordinator {
             self.ytm.auth_epoch,
             SystemTime::now(),
         )?;
-        Some((
-            ytm.key.to_string(),
-            PlayTarget::HttpStream {
+        Some(MediaItem {
+            key: ytm.key.to_string(),
+            source: MediaSource::Stream {
                 url: cached.url.clone(),
             },
-        ))
+            gain: None,
+            bits_per_sample: 0,
+        })
     }
 
     pub(crate) fn emit_cached_stream_info_for_current(&self) {

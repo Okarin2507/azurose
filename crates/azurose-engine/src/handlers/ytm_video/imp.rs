@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use azurose_audio_mpv::VideoFrameSlot;
+use crate::backend::VideoSurface;
 use azurose_core::{PlayableTrack, YtmTrack};
 use azurose_online::ytm::{InnertubeClient, ResolvedVideoStream, YtmError, resolve_music_video};
 use tokio::sync::mpsc;
@@ -87,7 +87,7 @@ pub(crate) struct YtmVideoState {
     want_video: bool,
     ui: VideoUi,
     /// Decoded frames, never serialized into the protocol.
-    surface: Option<Arc<VideoFrameSlot>>,
+    surface: Option<Arc<dyn VideoSurface>>,
     pub(crate) msg_rx: Option<mpsc::UnboundedReceiver<YtmVideoMsg>>,
     msg_tx: mpsc::UnboundedSender<YtmVideoMsg>,
 }

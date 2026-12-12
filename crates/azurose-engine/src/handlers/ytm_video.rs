@@ -1,8 +1,8 @@
 //! Official music videos for YouTube Music tracks (Fullscreen Now Playing).
 //!
-//! The decoded surface ([`azurose_audio_mpv::VideoFrameSlot`]) is deliberately internal: the
-//! protocol only exposes [`crate::protocol::types::YtmVideoState`] (no frame handle) until the
-//! platform surface is designed in WP3.3/P10.
+//! The decoded surface ([`crate::backend::VideoSurface`]) is deliberately internal: the protocol
+//! only exposes [`crate::protocol::types::YtmVideoState`] (no frame handle) until the platform
+//! surface is designed in P10.
 //!
 //! Port of `legacy/desktop-iced/src/controller/ytm_video.rs`.
 

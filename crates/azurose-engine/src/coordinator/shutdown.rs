@@ -38,18 +38,15 @@ impl Coordinator {
 
         // Snapshot playback session before stopping audio, then release audio & direct bit-perfect
         // resources FIRST so ALSA PCM, ReserveDevice1, and PipeWire default-sink pinning are freed
-        // well ahead of the UI's ForceExit timer.
+        // well ahead of the UI's ForceExit timer. `shutdown` stops mpv, the spare crossfade
+        // stream and the Direct card/bridge through the backend.
         self.finalize_listen();
         let session = self.queue.to_session(self.position_s);
-        self.mpv.stop_playback();
-        if self.direct_card.is_some() || self.reservation.is_some() {
-            self.mpv.set_audio_device("null");
-        }
-        let _ = tokio::time::timeout(Duration::from_millis(1500), async {
-            tokio::join!(self.crossfade.shutdown_async(), self.mpv.shutdown_async());
-        })
-        .await;
-        self.teardown_direct_resources().await;
+        self.backend.stop();
+        self.crossfade.clear();
+        // The backend bounds its own stages (mpv + spare 1.5 s, then Direct release and the
+        // bridge with their own limits); this is only a backstop against a wedged backend.
+        let _ = tokio::time::timeout(Duration::from_secs(8), self.backend.shutdown()).await;
 
         // Briefly drain in-flight tag writes, imports, or an active ReplayGain batch before
         // flushing state. Each drain loops until the worker's terminal message: a progress message

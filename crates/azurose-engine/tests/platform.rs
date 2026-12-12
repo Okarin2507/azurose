@@ -1,6 +1,8 @@
 //! PlatformServices integration: a `MockPlatform` records what the engine publishes and injects
 //! the inbound events a Linux (or Windows/iOS) platform would send.
 
+#[path = "support/mock.rs"]
+mod mock;
 #[path = "platform/support.rs"]
 mod support;
 
@@ -11,6 +13,7 @@ use std::time::Duration;
 use azurose_core::platform::{
     LoopStatus, MediaCommand, PlatformEvent, PowerProfile, TrayAction, TrayToggles, WindowAction,
 };
+use azurose_engine::backend::BackendEvent;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::{
     settings as settings_command, transport as transport_command,
@@ -25,7 +28,7 @@ fn play_source_publishes_the_media_session_metadata() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("publish");
     let platform = MockPlatform::default();
-    let engine = start_engine(&dir, &platform);
+    let (engine, backend) = start_engine_with_mock(&dir, &platform);
     let tracks = play_tracks(&engine, &dir, 2);
     let first = &tracks[0];
 
@@ -45,7 +48,9 @@ fn play_source_publishes_the_media_session_metadata() {
     assert_eq!(session.loop_status, LoopStatus::None);
     assert!(!session.shuffle);
 
-    // The position follows the playback ticks, and the tray title names the same track.
+    // The backend reports its playhead and the engine forwards it to the media session; the tray
+    // title names the same track.
+    backend.emit(BackendEvent::Position(1.0));
     wait_until(Duration::from_secs(10), "a published position", || {
         !platform.0.positions.lock().expect("mock lock").is_empty()
     });

@@ -19,6 +19,9 @@ use azurose_engine::protocol::snapshot::Snapshot;
 use azurose_engine::protocol::types::{
     PlaybackTickMode, QueueRef, RepeatMode, SourceDescriptor, SourceKind,
 };
+#[path = "support/mock.rs"]
+mod mock;
+use mock::MockBackend;
 use azurose_engine::{AttachError, Engine, EventStreamError, engine_start_in_dir, emit::EVENT_BUFFER};
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
@@ -63,7 +66,8 @@ fn start_engine(dir: &TempDir) -> std::sync::Arc<Engine> {
         ..AppSettings::default()
     };
     settings.save();
-    engine_start_in_dir(dir.path().to_path_buf())
+    let (backend, _handle) = MockBackend::new();
+    engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend))
 }
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {

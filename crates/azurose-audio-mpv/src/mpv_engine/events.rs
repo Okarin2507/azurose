@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
 
-use azurose_audio_linux::alsa_direct::AudioFormat;
+use azurose_core::backend::AudioFormatInfo;
 use crate::libmpv::{LibMpvClient, MpvEventMsg, MpvValue};
 
 use super::{AudioPath, EOF_SETTLE, EngineEvent, SharedState, TIME_POS_REQUEST_ID};
@@ -230,7 +230,7 @@ pub(super) fn handle_raw_message(
     }
 }
 
-fn parse_audio_format(val: &MpvValue) -> Option<AudioFormat> {
+fn parse_audio_format(val: &MpvValue) -> Option<AudioFormatInfo> {
     let map = val.as_map()?;
     let format = map.get("format").and_then(MpvValue::as_str)?.to_owned();
     let rate = map.get("samplerate").and_then(MpvValue::as_i64)? as i32;
@@ -238,7 +238,7 @@ fn parse_audio_format(val: &MpvValue) -> Option<AudioFormat> {
         .get("channel-count")
         .and_then(MpvValue::as_i64)
         .unwrap_or(0) as i32;
-    (rate > 0).then_some(AudioFormat {
+    (rate > 0).then_some(AudioFormatInfo {
         format,
         rate,
         channels,
