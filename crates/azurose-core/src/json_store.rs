@@ -162,6 +162,7 @@ pub(crate) fn save_atomic_locked(
 mod tests {
     use super::*;
     use crate::test_util::TempDir;
+    use serde_json::Value;
 
     #[test]
     fn backup_holds_the_previous_save_and_ignores_later_in_place_edits() {
@@ -224,5 +225,97 @@ mod tests {
         assert_eq!(two.parent(), Some(dir.path()));
         assert_eq!(one.extension(), dest.extension());
         assert_eq!(two.extension(), dest.extension());
+    }
+
+    #[test]
+    fn backup_is_a_hard_link_that_a_later_in_place_edit_cannot_reach() {
+        let dir = TempDir::new("json-store-hardlink");
+        let path = dir.join("data.json");
+        let bak = dir.join("data.json.bak");
+        save_atomic_bytes(&path, Some(&bak), b"one").unwrap();
+        assert!(!bak.exists(), "nothing to back up on the first save");
+        save_atomic_bytes(&path, Some(&bak), b"two").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+        assert_eq!(fs::read(&bak).unwrap(), b"one");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let live = fs::metadata(&path).unwrap();
+            let backup = fs::metadata(&bak).unwrap();
+            assert_ne!(live.ino(), backup.ino(), "the backup is the previous inode");
+        }
+
+        // Editing the live file in place (an editor, a crash mid-write) leaves the backup alone.
+        fs::write(&path, b"garbage").unwrap();
+        assert_eq!(fs::read(&bak).unwrap(), b"one");
+    }
+
+    #[test]
+    fn load_recovers_from_the_backup_when_the_primary_is_missing_or_corrupt() {
+        let dir = TempDir::new("json-store-recover");
+        let path = dir.join("data.json");
+        let bak = dir.join("data.json.bak");
+        let corrupt = dir.join("data.json.corrupt");
+        let parse = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).ok();
+        fs::write(&bak, br#"{"value":7}"#).unwrap();
+
+        // Missing primary (not just a damaged one): the backup is restored as the live file.
+        match load_with_backup(&path, &bak, &corrupt, parse) {
+            LoadStatus::Restored(v) => assert_eq!(v["value"], 7),
+            _ => panic!("missing primary must recover from the backup"),
+        }
+        assert_eq!(fs::read(&path).unwrap(), br#"{"value":7}"#);
+
+        // Corrupt primary: kept aside, backup wins.
+        fs::write(&path, b"{oops").unwrap();
+        match load_with_backup(&path, &bak, &corrupt, parse) {
+            LoadStatus::Restored(v) => assert_eq!(v["value"], 7),
+            _ => panic!("corrupt primary must recover from the backup"),
+        }
+        assert_eq!(fs::read(&corrupt).unwrap(), b"{oops");
+        assert_eq!(fs::read(&path).unwrap(), br#"{"value":7}"#);
+
+        // No backup and nothing parseable.
+        fs::remove_file(&bak).unwrap();
+        fs::write(&path, b"{oops").unwrap();
+        assert!(matches!(
+            load_with_backup(&path, &bak, &corrupt, parse),
+            LoadStatus::Corrupt
+        ));
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            load_with_backup(&path, &bak, &corrupt, parse),
+            LoadStatus::Missing
+        ));
+    }
+
+    #[test]
+    fn load_with_backup_locked_fast_paths_a_valid_primary_without_the_lock() {
+        let dir = TempDir::new("json-store-locked");
+        let path = dir.join("data.json");
+        let bak = dir.join("data.json.bak");
+        let corrupt = dir.join("data.json.corrupt");
+        let lock = Mutex::new(());
+        fs::write(&path, b"good").unwrap();
+
+        // Parsing a valid primary happens before any lock is taken.
+        let status = load_with_backup_locked(&path, &bak, &corrupt, &lock, |bytes| {
+            assert!(
+                lock.try_lock().is_ok(),
+                "a valid primary must not take the write lock"
+            );
+            Some(bytes.to_vec())
+        });
+        assert!(matches!(status, LoadStatus::Ok(ref v) if v == b"good"));
+
+        // Corrupt primary + a good backup: recovery under the lock reports Restored and rewrites it.
+        fs::write(&path, b"bad").unwrap();
+        fs::write(&bak, b"good").unwrap();
+        let parse = |bytes: &[u8]| (bytes == b"good").then(|| bytes.to_vec());
+        let status = load_with_backup_locked(&path, &bak, &corrupt, &lock, parse);
+        assert!(matches!(status, LoadStatus::Restored(ref v) if v == b"good"));
+        assert_eq!(fs::read(&path).unwrap(), b"good");
+        assert_eq!(fs::read(&corrupt).unwrap(), b"bad");
     }
 }

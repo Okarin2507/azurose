@@ -673,7 +673,7 @@ fn de_f64_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
 mod tests {
     use super::*;
     use crate::covers::save_cover_bytes;
-    use crate::test_util::{TempDir, solid_png};
+    use crate::test_util::{TempDir, TestEnv, solid_png};
 
     #[test]
     fn reorder_by_ids_puts_listed_first_and_keeps_the_rest() {
@@ -786,5 +786,281 @@ mod tests {
                 0
             );
         });
+    }
+
+    fn track(id: &str, album: &str) -> Track {
+        Track {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            artist: "A".to_owned(),
+            album: album.to_owned(),
+            duration: 1.0,
+            file_path: id.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    fn album(name: &str, ids: &[&str]) -> Album {
+        Album {
+            name: name.to_owned(),
+            artist: "A".to_owned(),
+            cover_thumb_path: None,
+            cover_full_path: None,
+            year: 0,
+            added_at: 0,
+            tracks: ids.iter().map(|id| track(id, name)).collect(),
+        }
+    }
+
+    fn library_json(name: &str) -> String {
+        format!(
+            r#"{{"{name}":{{"name":"{name}","artist":"X","tracks":[{{"id":"/m/{name}.flac","filePath":"/m/{name}.flac"}}]}}}}"#
+        )
+    }
+
+    #[test]
+    fn track_index_maps_ids_to_positions() {
+        let albums = vec![
+            album("One", &["/a/1", "/a/2"]),
+            album("Two", &["/b/1"]),
+        ];
+        let index = build_track_index(&albums);
+        assert_eq!(index.len(), 3);
+        assert_eq!(index["/b/1"], (1, 0));
+        let lookup = TrackLookup::new(&albums, &index);
+        assert_eq!(lookup.get("/a/2").unwrap().album, "One");
+        assert!(lookup.get("/nope").is_none());
+        assert!(lookup.contains("/a/1") && !lookup.contains("/zzz"));
+    }
+
+    #[test]
+    fn damaged_library_is_restored_from_the_backup_and_flagged() {
+        let env = TestEnv::new("library-recover");
+        fs::write(LibraryStore::backup_path(), library_json("Saved")).unwrap();
+        fs::write(LibraryStore::library_path(), "{ truncated").unwrap();
+        let albums = LibraryStore::load().unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].name, "Saved");
+        assert!(LibraryStore::damaged_path().exists());
+        // Process-global: only assert that it became true, never that it is false.
+        assert!(LibraryStore::restored_from_backup());
+        // The live file is valid again.
+        assert!(
+            serde_json::from_slice::<LibraryMap>(
+                &fs::read(env.app_dir.join("library.json")).unwrap()
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn damaged_library_without_a_backup_is_an_error_and_is_kept_aside() {
+        let _env = TestEnv::new("library-corrupt");
+        fs::write(LibraryStore::library_path(), "not json").unwrap();
+        assert!(matches!(
+            LibraryStore::load_raw(),
+            Err(LibraryError::Corrupt)
+        ));
+        assert_eq!(
+            fs::read_to_string(LibraryStore::damaged_path()).unwrap(),
+            "not json"
+        );
+        // A missing library is just empty.
+        fs::remove_file(LibraryStore::library_path()).unwrap();
+        assert!(LibraryStore::load_raw().unwrap().is_empty());
+    }
+
+    #[test]
+    fn save_raw_keeps_the_previous_version_as_backup() {
+        let _env = TestEnv::new("library-save");
+        {
+            let _g = LibraryStore::write_lock()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let first: LibraryMap = serde_json::from_str(&library_json("First")).unwrap();
+            let second: LibraryMap = serde_json::from_str(&library_json("Second")).unwrap();
+            LibraryStore::save_raw(&first).unwrap();
+            LibraryStore::save_raw(&second).unwrap();
+            assert!(
+                LibraryStore::load_raw_locked()
+                    .unwrap()
+                    .contains_key("Second")
+            );
+        }
+        let backup: LibraryMap =
+            serde_json::from_slice(&fs::read(LibraryStore::backup_path()).unwrap()).unwrap();
+        assert!(backup.contains_key("First"));
+    }
+
+    #[test]
+    fn delete_albums_takes_the_lock_once_and_removes_entries() {
+        let _env = TestEnv::new("library-delete");
+        {
+            let _g = LibraryStore::write_lock()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let lib: LibraryMap = serde_json::from_str(&library_json("Gone")).unwrap();
+            LibraryStore::save_raw(&lib).unwrap();
+        }
+        assert_eq!(
+            LibraryStore::delete_albums(
+                &[
+                    ("Gone".to_owned(), "X".to_owned()),
+                    ("Nope".to_owned(), "X".to_owned()),
+                ],
+                &HashSet::new(),
+            )
+            .unwrap(),
+            1
+        );
+        assert!(LibraryStore::load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn map_album_reads_replay_gain_and_the_play_uri() {
+        let dto: AlbumDto = serde_json::from_value(serde_json::json!({
+            "name": "Mapped",
+            "artist": "A",
+            "tracks": [
+                {
+                    "id": "/m/a.flac",
+                    "filePath": "/m/a.flac",
+                    "src": "content://music/1",
+                    "replayGain": {
+                        "trackGain": -6.5,
+                        "trackPeak": 0.5,
+                        "albumGain": -3.25,
+                        "albumPeak": 0.75
+                    }
+                },
+                { "id": "/m/b.flac", "filePath": "/m/b.flac" }
+            ]
+        }))
+        .unwrap();
+        let album = map_album(dto);
+        assert_eq!(album.tracks.len(), 2);
+
+        let with_src = &album.tracks[0];
+        assert_eq!(with_src.play_uri, "content://music/1");
+        assert_eq!(
+            with_src.replay_gain,
+            ReplayGain {
+                track_gain_db: Some(-6.5),
+                track_peak: Some(0.5),
+                album_gain_db: Some(-3.25),
+                album_peak: Some(0.75),
+            }
+        );
+
+        let plain = &album.tracks[1];
+        assert_eq!(
+            plain.play_uri,
+            CoverPaths::to_file_url(Path::new("/m/b.flac"))
+        );
+        assert_eq!(plain.replay_gain, ReplayGain::default());
+    }
+
+    #[test]
+    fn set_tracks_replay_gain_writes_camel_case_keys_and_skips_non_finite() {
+        let _env = TestEnv::new("library-replay-gain");
+        let lib: LibraryMap = serde_json::from_str(
+            r#"{
+                "Album": {
+                    "name": "Album",
+                    "artist": "A",
+                    "tracks": [
+                        {"id": "/m/a.flac", "filePath": "/m/a.flac"},
+                        {"id": "/m/b.flac", "filePath": "/m/b.flac"},
+                        {
+                            "id": "/m/c.flac",
+                            "filePath": "/m/c.flac",
+                            "replayGain": {"trackGain": 1.0}
+                        }
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+        LibraryStore::save_raw(&lib).unwrap();
+
+        let updates = [
+            (
+                "/m/a.flac".to_owned(),
+                ReplayGain {
+                    track_gain_db: Some(-6.5),
+                    track_peak: Some(0.5),
+                    album_gain_db: Some(-3.25),
+                    album_peak: Some(0.75),
+                },
+            ),
+            (
+                "/m/b.flac".to_owned(),
+                ReplayGain {
+                    track_gain_db: Some(f32::NAN),
+                    track_peak: Some(f32::INFINITY),
+                    album_gain_db: Some(-3.0),
+                    album_peak: Some(0.5),
+                },
+            ),
+            ("/m/c.flac".to_owned(), ReplayGain::default()),
+            ("/m/missing.flac".to_owned(), ReplayGain::default()),
+        ];
+        assert_eq!(LibraryStore::set_tracks_replay_gain(&updates).unwrap(), 3);
+
+        let after = LibraryStore::load_raw().unwrap();
+        let tracks = after["Album"].tracks.as_ref().unwrap();
+        let by_id = |id: &str| tracks.iter().find(|t| t.id.as_deref() == Some(id)).unwrap();
+
+        let a = by_id("/m/a.flac").extra.get(REPLAY_GAIN_KEY).unwrap();
+        let a = a.as_object().unwrap();
+        assert_eq!(a.len(), 4);
+        assert_eq!(a["trackGain"], serde_json::json!(-6.5));
+        assert_eq!(a["trackPeak"], serde_json::json!(0.5));
+        assert_eq!(a["albumGain"], serde_json::json!(-3.25));
+        assert_eq!(a["albumPeak"], serde_json::json!(0.75));
+
+        let b = by_id("/m/b.flac").extra.get(REPLAY_GAIN_KEY).unwrap();
+        let b = b.as_object().unwrap();
+        assert_eq!(b.len(), 2, "non-finite values are skipped: {b:?}");
+        assert_eq!(b["albumGain"], serde_json::json!(-3.0));
+        assert_eq!(b["albumPeak"], serde_json::json!(0.5));
+
+        assert!(
+            !by_id("/m/c.flac").extra.contains_key(REPLAY_GAIN_KEY),
+            "an empty ReplayGain removes the cached object"
+        );
+    }
+
+    #[test]
+    fn set_album_cover_assigns_a_file_url_and_returns_the_path() {
+        let env = TestEnv::new("library-cover");
+        let mut lib = LibraryMap::new();
+        lib.insert(
+            "Covered".to_owned(),
+            AlbumDto {
+                name: Some("Covered".to_owned()),
+                artist: Some("A".to_owned()),
+                ..Default::default()
+            },
+        );
+        LibraryStore::save_raw(&lib).unwrap();
+
+        let png = solid_png(16, 16, [10, 20, 30]);
+        let saved = LibraryStore::set_album_cover("Covered", &png)
+            .unwrap()
+            .expect("cover saved");
+        assert!(
+            saved.starts_with(env.app_dir.join("covers")),
+            "{saved:?} is not in the cover store"
+        );
+        assert!(saved.is_file());
+
+        let url = CoverPaths::to_file_url(&saved);
+        let after = LibraryStore::load_raw().unwrap();
+        let covered = &after["Covered"];
+        assert_eq!(covered.cover_art.as_deref(), Some(url.as_str()));
+        assert_eq!(covered.cover_art_full.as_deref(), Some(url.as_str()));
+
+        assert_eq!(LibraryStore::set_album_cover("Unknown", &png).unwrap(), None);
     }
 }
