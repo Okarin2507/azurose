@@ -31,8 +31,8 @@ pub use backup::{
     BackupListenFile, DEVICE_LOCAL_SETTINGS_KEYS, MAX_SAVED_SOURCE_ROOTS, PreparedImport,
     export_backup_bundle, export_backup_zip_file, export_playlist_backup_bundle,
     export_playlist_zip_file, gc_after_import, import_backup_bundle, listen_files_for_backup,
-    parse_listen_files, prepare_backup_import, remap_stored_collections, remap_stored_stats,
-    saved_backup_source_roots,
+    parse_listen_files, prepare_backup_import, remap_stored_collections, remap_stored_listens,
+    remap_stored_stats, saved_backup_source_roots,
 };
 pub use collections::{
     CollectionsData, CollectionsStore, ExtraMap, PlaylistData, SmartPlaylistData, SmartRule,

@@ -61,6 +61,9 @@ fn settings_json_for_backup(settings: &AppSettings) -> Result<String, BackupErro
 /// The history as backup entries (`listens/<year>.jsonl`) in the on-disk format. Fails rather
 /// than writing a backup that its own import would refuse.
 pub fn listen_files_for_backup(store: &ListenStore) -> Result<Vec<BackupListenFile>, BackupError> {
+    if let Some(year) = store.poisoned_years().next() {
+        return Err(BackupError::ListenYearUnreadable(year));
+    }
     let years = store.year_files()?;
     if years.len() > MAX_BACKUP_LISTEN_FILES {
         return Err(BackupError::TooLarge {
@@ -101,7 +104,7 @@ pub fn export_backup_bundle(
     settings: &AppSettings,
     listen_store: &ListenStore,
 ) -> Result<BackupBundle, BackupError> {
-    let (exported_collections, playlist_covers) = export_collections_with_covers(collections);
+    let (exported_collections, playlist_covers) = export_collections_with_covers(collections)?;
     Ok(BackupBundle {
         collections_json: Some(json_pretty_checked(
             FILE_COLLECTIONS,
@@ -124,7 +127,7 @@ pub fn export_playlist_backup_bundle(playlist: &PlaylistData) -> Result<BackupBu
         imported_from: None,
         extra: serde_json::Map::new(),
     };
-    let (exported, playlist_covers) = export_collections_with_covers(&single);
+    let (exported, playlist_covers) = export_collections_with_covers(&single)?;
     Ok(BackupBundle {
         collections_json: Some(json_pretty_checked(FILE_COLLECTIONS, &exported)?),
         stats_json: None,
@@ -136,10 +139,11 @@ pub fn export_playlist_backup_bundle(playlist: &PlaylistData) -> Result<BackupBu
 
 /// Rewrites `coverArt` to the relative `covers/<name>` form and returns the deduplicated cover
 /// bytes. The stored name is kept when it is already a valid backup name; other managed names get
-/// a deterministic `native_pl_*` name. A cover that fails readability or image sanity is dropped.
+/// a deterministic `native_pl_*` name. A cover that fails readability or image sanity is dropped;
+/// more covers than the reader accepts fail the export instead of producing an unrestorable ZIP.
 fn export_collections_with_covers(
     collections: &CollectionsData,
-) -> (CollectionsData, Vec<BackupCoverFile>) {
+) -> Result<(CollectionsData, Vec<BackupCoverFile>), BackupError> {
     let mut exported = collections.clone();
     let mut seen_names = HashSet::new();
     let mut playlist_covers = Vec::new();
@@ -191,9 +195,13 @@ fn export_collections_with_covers(
             playlist.cover_art = Some(format!("covers/{export_name}"));
             continue;
         }
-        if playlist_covers.len() >= MAX_BACKUP_COVER_COUNT
-            || total_cover_bytes.saturating_add(bytes.len()) > MAX_BACKUP_COVERS_TOTAL_BYTES
-        {
+        if playlist_covers.len() >= MAX_BACKUP_COVER_COUNT {
+            return Err(BackupError::TooLarge {
+                what: "The playlist cover set",
+                limit: format!("{MAX_BACKUP_COVER_COUNT} files"),
+            });
+        }
+        if total_cover_bytes.saturating_add(bytes.len()) > MAX_BACKUP_COVERS_TOTAL_BYTES {
             playlist.cover_art = None;
             continue;
         }
@@ -205,7 +213,7 @@ fn export_collections_with_covers(
             bytes,
         });
     }
-    (exported, playlist_covers)
+    Ok((exported, playlist_covers))
 }
 
 /// Writes a full backup ZIP directly to `dest`. Returns the number of covers written.

@@ -1,13 +1,14 @@
 //! Post-scan remap of stored foreign track IDs, and the saved backup source roots.
 //!
-//! The engine (P3) calls [`remap_stored_collections`] and [`remap_stored_stats`] after a scan
-//! with a mapper built from the current library and [`saved_backup_source_roots`]. An ID counts
-//! as already local only when it is byte-identical to a library ID; a case-only match is
-//! rewritten to the local spelling.
+//! The engine (P3) calls [`remap_stored_collections`], [`remap_stored_stats`] and
+//! [`remap_stored_listens`] after a scan with a mapper built from the current library and
+//! [`saved_backup_source_roots`]. An ID counts as already local only when it is byte-identical to
+//! a library ID; a case-only match is rewritten to the local spelling.
 
 use serde_json::Value;
 
 use crate::collections::CollectionsData;
+use crate::listens::Listen;
 use crate::playlist_io::{MapOutcome, TrackPathMapper, dedupe_preserving_order};
 use crate::settings::AppSettings;
 use crate::stats::{PlayStat, PlayStats};
@@ -66,6 +67,25 @@ pub fn remap_stored_collections(
             .collect();
         if changed_playlist {
             playlist.track_ids = dedupe_preserving_order(new_ids.into_iter());
+        }
+    }
+    remapped
+}
+
+/// Remaps the optional track IDs of parsed listens against the current library. Only `Remapped`
+/// and case-only matches are rewritten, like [`remap_stored_collections`]; listens without an ID
+/// and unmatched IDs are left alone. The engine takes the `ListenHistory` snapshot, runs this on
+/// its listens, and hands the result back through `ListenHistory::replace`. Returns how many
+/// listens changed.
+pub fn remap_stored_listens(listens: &mut [Listen], mapper: &TrackPathMapper) -> usize {
+    let mut remapped = 0usize;
+    for listen in listens {
+        let Some(id) = &listen.id else {
+            continue;
+        };
+        if let Some(local) = local_rewrite(mapper, id) {
+            listen.id = Some(local);
+            remapped += 1;
         }
     }
     remapped

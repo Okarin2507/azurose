@@ -5,6 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde_json::{Map, Value};
+
 use crate::collections::{PlaylistData, SmartPlaylistData};
 use crate::peq::sanitize_peq_profiles;
 use crate::playlist_io::{claim_next_id, dedupe_preserving_order};
@@ -113,71 +115,67 @@ pub(super) fn merge_stat_entry_indexed(
     map.insert(dst_id, incoming);
 }
 
-/// Copies every portable settings value with the desktop normalizers/sanitizers. Device-local
-/// fields keep the local value; `LibraryFolders` is never written (it is only a path hint).
-pub(super) fn merge_settings(dst: &mut AppSettings, src: AppSettings, replace: bool) {
-    dst.volume = if src.volume.is_finite() {
-        src.volume.clamp(0.0, 1.0)
-    } else {
-        dst.volume
+/// Copies every portable settings value with the desktop normalizers/sanitizers. Only keys that
+/// the backup actually carries are touched: a field missing from `imported` keeps the local value
+/// (an Android backup, for example, has no desktop `PeqProfile`). Device-local fields keep the
+/// local value; `LibraryFolders` is never written (it is only a path hint).
+pub(super) fn merge_settings(
+    dst: &mut AppSettings,
+    mut src: AppSettings,
+    imported: &Map<String, Value>,
+    replace: bool,
+) {
+    if src.volume.is_finite() {
+        src.volume = src.volume.clamp(0.0, 1.0);
+    }
+    src.library_sort = canonical_library_sort(&src.library_sort).to_owned();
+    src.replay_gain = normalize_replay_gain(&src.replay_gain).to_owned();
+    src.crossfade_seconds = src.crossfade_seconds.clamp(0, 12);
+    src.eq_gains = sanitize_eq_gains(src.eq_gains);
+    src.peq_profile = src.peq_profile.sanitized();
+    src.library_view = normalize_library_view(&src.library_view).to_owned();
+
+    // A typed field is applied only when the backup names it. The keys come from serde itself
+    // (PascalCase renames), so this stays in sync with `AppSettings` instead of duplicating its
+    // 40+ field names here. Device-local values and the path hint never travel.
+    let Ok(Value::Object(dst_value)) = serde_json::to_value(&*dst) else {
+        return;
     };
-    dst.library_sort = canonical_library_sort(&src.library_sort).to_owned();
-    dst.replay_gain = normalize_replay_gain(&src.replay_gain).to_owned();
-    dst.crossfade_seconds = src.crossfade_seconds.clamp(0, 12);
-    dst.eq_enabled = src.eq_enabled;
-    dst.eq_preset = src.eq_preset;
-    dst.eq_gains = sanitize_eq_gains(src.eq_gains);
-    dst.peq_profile = src.peq_profile.sanitized();
-    dst.peq_profiles = if replace {
-        sanitize_peq_profiles(src.peq_profiles.iter())
-    } else {
-        let existing = std::mem::take(&mut dst.peq_profiles);
-        sanitize_peq_profiles(existing.iter().chain(src.peq_profiles.iter()))
+    let Ok(Value::Object(mut src_value)) = serde_json::to_value(&src) else {
+        return;
     };
-    dst.scan_on_startup = src.scan_on_startup;
-    dst.auto_replay_gain = src.auto_replay_gain;
-    dst.listening_stats = src.listening_stats;
-    dst.recap_popups = src.recap_popups;
+    if !src.volume.is_finite() {
+        src_value.remove("Volume");
+    }
+    src_value.retain(|key, _| {
+        imported.contains_key(key)
+            && key != "LibraryFolders"
+            && key != "PeqProfiles"
+            && key != "RecapSeenMonth"
+            && key != "RecapSeenYear"
+            && !DEVICE_LOCAL_SETTINGS_KEYS.contains(&key.as_str())
+    });
+    let mut updated = dst_value;
+    for (key, value) in src_value {
+        updated.insert(key, value);
+    }
+    let Ok(mut updated) = serde_json::from_value::<AppSettings>(Value::Object(updated)) else {
+        return;
+    };
+
+    if imported.contains_key("PeqProfiles") {
+        updated.peq_profiles = if replace {
+            sanitize_peq_profiles(src.peq_profiles.iter())
+        } else {
+            let existing = std::mem::take(&mut updated.peq_profiles);
+            sanitize_peq_profiles(existing.iter().chain(src.peq_profiles.iter()))
+        };
+    }
     // Recaps already seen on either device stay seen, also in replace mode (an older backup must
     // not bring back a recap that was dismissed here).
-    if src.recap_seen_month > dst.recap_seen_month {
-        dst.recap_seen_month = src.recap_seen_month;
+    if src.recap_seen_month > updated.recap_seen_month {
+        updated.recap_seen_month = src.recap_seen_month;
     }
-    dst.recap_seen_year = dst.recap_seen_year.max(src.recap_seen_year);
-    dst.accent_from_cover = src.accent_from_cover;
-    dst.color_scheme = src.color_scheme;
-    dst.library_view = normalize_library_view(&src.library_view).to_owned();
-    dst.sidebar_visible = src.sidebar_visible;
-    dst.enable_animations = src.enable_animations;
-    dst.enable_discord_rpc = src.enable_discord_rpc;
-    dst.discord_client_id = src.discord_client_id;
-    dst.discord_fetch_artwork = src.discord_fetch_artwork;
-    dst.artwork_itunes = src.artwork_itunes;
-    dst.artwork_deezer = src.artwork_deezer;
-    dst.artwork_musicbrainz = src.artwork_musicbrainz;
-    dst.artwork_discogs = src.artwork_discogs;
-    dst.artist_deezer = src.artist_deezer;
-    dst.artist_netease = src.artist_netease;
-    dst.artist_theaudiodb = src.artist_theaudiodb;
-    dst.artist_fanart = src.artist_fanart;
-    dst.artist_discogs = src.artist_discogs;
-    dst.lyrics_lrclib = src.lyrics_lrclib;
-    dst.lyrics_netease = src.lyrics_netease;
-    dst.lyrics_kugou = src.lyrics_kugou;
-    dst.lyrics_ovh = src.lyrics_ovh;
-    dst.ytm_enabled = src.ytm_enabled;
-    dst.ytm_quality = src.ytm_quality;
-    dst.ytm_autoplay_radio = src.ytm_autoplay_radio;
-    dst.ytm_discord_button = src.ytm_discord_button;
-    dst.ytm_connect_banner_dismissed = src.ytm_connect_banner_dismissed;
-    dst.ytm_video_max_height = src.ytm_video_max_height;
-    dst.ytm_video_panel_hidden = src.ytm_video_panel_hidden;
-    dst.ytm_video_panel_hint_shown = src.ytm_video_panel_hint_shown;
-    // Untyped keys (desktop-only options and older builds' fields) travel, minus every
-    // device-local key (tokens included).
-    for (key, value) in src.extra {
-        if !DEVICE_LOCAL_SETTINGS_KEYS.contains(&key.as_str()) {
-            dst.extra.insert(key, value);
-        }
-    }
+    updated.recap_seen_year = updated.recap_seen_year.max(src.recap_seen_year);
+    *dst = updated;
 }

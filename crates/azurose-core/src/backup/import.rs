@@ -41,6 +41,13 @@ pub(super) struct PreparedCollections {
     pub(super) extra: Map<String, Value>,
 }
 
+/// Parsed settings plus the raw keys the backup carried, so a missing key never resets the local
+/// value (an Android backup has no desktop `PeqProfile`, for example).
+pub(super) struct ImportedSettings {
+    pub(super) data: AppSettings,
+    pub(super) present: Map<String, Value>,
+}
+
 /// Validated, pre-remapped import ready to apply with minimal lock hold times.
 ///
 /// Created by [`prepare_backup_import`]. Call [`Self::write_covers`] once, then the `apply_*`
@@ -49,13 +56,14 @@ pub(super) struct PreparedCollections {
 pub struct PreparedImport {
     pub(super) collections: Option<PreparedCollections>,
     pub(super) stats: Option<HashMap<String, PlayStat>>,
-    pub(super) settings: Option<AppSettings>,
+    pub(super) settings: Option<ImportedSettings>,
     pub(super) settings_skipped: bool,
     pub(super) covers: Vec<BackupCoverFile>,
     pub(super) cover_urls: HashMap<String, String>,
     pub(super) pinned_paths: HashSet<PathBuf>,
     pub(super) restored_cover_paths: Vec<PathBuf>,
     pub(super) covers_restored: usize,
+    pub(super) covers_reused: usize,
     pub(super) covers_rejected: usize,
     pub(super) listens: Option<Vec<Listen>>,
     pub(super) source_roots: Vec<String>,
@@ -186,9 +194,10 @@ pub fn prepare_backup_import(
     let mut settings_skipped = false;
     let parsed_settings = match &bundle.settings_json {
         Some(raw) if raw.len() <= MAX_BACKUP_JSON_BYTES => {
-            match AppSettings::parse_reporting(raw) {
-                Some((settings, _note)) => Some(settings),
-                None => {
+            let present = serde_json::from_str::<Map<String, Value>>(raw).ok();
+            match (present, AppSettings::parse_reporting(raw)) {
+                (Some(present), Some((data, _note))) => Some(ImportedSettings { data, present }),
+                _ => {
                     settings_skipped = true;
                     None
                 }
@@ -248,9 +257,11 @@ pub fn prepare_backup_import(
         }
     }
     if let Some(settings) = &parsed_settings {
-        push_unique_roots(&mut source_roots, &settings.library_folders);
-        if let Some(Value::Array(roots)) =
-            settings.extra.get(crate::settings::KEY_BACKUP_SOURCE_ROOTS)
+        push_unique_roots(&mut source_roots, &settings.data.library_folders);
+        if let Some(Value::Array(roots)) = settings
+            .data
+            .extra
+            .get(crate::settings::KEY_BACKUP_SOURCE_ROOTS)
         {
             let roots: Vec<String> = roots
                 .iter()
@@ -334,6 +345,7 @@ pub fn prepare_backup_import(
         pinned_paths: HashSet::new(),
         restored_cover_paths: Vec::new(),
         covers_restored: 0,
+        covers_reused: 0,
         covers_rejected,
         listens,
         source_roots,
@@ -390,7 +402,8 @@ impl PreparedImport {
     /// Writes validated playlist covers into `CoverPaths::cover_dir()` as their stored name,
     /// without overwriting an existing non-empty file, under [`LibraryStore::write_lock`].
     /// Pins the resulting paths into `live_refs`/`pending_refs` (when given) for the cover GC.
-    /// Returns the number of covers restored.
+    /// Returns the number of covers newly written; existing files count in
+    /// [`crate::backup::BackupImportReport::covers_reused`].
     pub fn write_covers(
         &mut self,
         live_refs: Option<&Mutex<HashSet<PathBuf>>>,
@@ -418,8 +431,11 @@ impl PreparedImport {
             let dest = cover_dir.join(&cover.name);
             let exists_non_empty =
                 std::fs::metadata(&dest).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-            if !exists_non_empty {
+            if exists_non_empty {
+                self.covers_reused += 1;
+            } else {
                 crate::json_store::write_atomic(&dest, &cover.bytes)?;
+                self.covers_restored += 1;
             }
             self.pinned_paths.insert(dest.clone());
             if !self.restored_cover_paths.contains(&dest) {
@@ -429,7 +445,6 @@ impl PreparedImport {
                 cover.name.to_ascii_lowercase(),
                 CoverPaths::to_file_url(&dest),
             );
-            self.covers_restored += 1;
         }
         let pin = |path: &PathBuf| {
             if let Some(pending) = pending_refs

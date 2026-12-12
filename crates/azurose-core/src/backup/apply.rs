@@ -2,7 +2,6 @@
 //! post-import cover GC.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::PathBuf;
 
 use crate::collections::{CollectionsData, CollectionsStore, PlaylistData};
@@ -128,7 +127,7 @@ impl PreparedImport {
         let imported = self.settings.take();
         let had_settings = imported.is_some();
         if let Some(imported) = imported {
-            merge_settings(current, imported, self.replace);
+            merge_settings(current, imported.data, &imported.present, self.replace);
             self.settings_imported = true;
         }
         if !self.source_roots.is_empty() {
@@ -155,6 +154,7 @@ impl PreparedImport {
             tracks_remapped: self.tracks_remapped,
             tracks_unmatched: self.tracks_unmatched,
             covers_restored: self.covers_restored,
+            covers_reused: self.covers_reused,
             covers_rejected: self.covers_rejected,
             listens_in_backup: self.listens_in_backup(),
             listens_added: 0,
@@ -162,7 +162,18 @@ impl PreparedImport {
     }
 }
 
-/// Validates and applies a backup bundle onto the stores in `CoverPaths::app_dir()`.
+/// Convenience import for tests and tools: validates and applies a backup bundle onto the stores
+/// in `CoverPaths::app_dir()`.
+///
+/// The engine should not use this. It owns a live [`ListenHistory`] and must use the staged API
+/// ([`super::prepare_backup_import`], [`PreparedImport::write_covers`], the `apply_*` methods,
+/// [`PreparedImport::take_listens`]) so the imported listens go through that history instead of a
+/// second store instance. This function also bypasses the listening-history setting: a backup's
+/// listens are restored even when recording is off.
+///
+/// Stages are applied sequentially, and an error in a later stage leaves earlier stores already
+/// saved. Each store keeps its previous file as `.bak`, so the import is recoverable but not
+/// atomic across stores.
 pub fn import_backup_bundle(
     bundle: crate::playlist_io::BackupBundle,
     albums: &[Album],
@@ -203,55 +214,48 @@ pub fn import_backup_bundle(
     report.listens_in_backup = listens_in_backup;
     report.listens_added = listens_added;
     if prepared.has_collections() {
-        gc_after_import(
-            options.replace,
-            &old_covers,
-            &collections,
-            &prepared.pinned_paths,
-        );
+        gc_after_import(&old_covers, &collections, &prepared.pinned_paths);
     }
     Ok(report)
 }
 
-/// Deletes covers no longer referenced after a successful collections import. Replace mode
-/// sweeps every managed playlist cover in the cache (Android behaviour); merge mode only the
-/// covers replaced by this import. Album/library covers and pinned paths are always protected.
+/// Deletes covers no longer referenced after a successful collections import. Only the cover
+/// files that the replaced collections pointed at are candidates, in merge and replace mode
+/// alike; covers referenced by the new collections, any album in `library`, or `pinned` survive.
+/// When `library.json` cannot be loaded (including a corrupt file without a usable backup), the
+/// GC is skipped entirely rather than guessing what is still referenced. Do not call this while
+/// holding [`LibraryStore::write_lock`]: it takes that lock while deciding and deleting.
 pub fn gc_after_import(
-    replace: bool,
     old_cover_urls: &[String],
     collections: &CollectionsData,
     pinned: &HashSet<PathBuf>,
 ) {
-    let library = LibraryStore::load_raw().unwrap_or_default();
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if replace {
-        if let Ok(entries) = fs::read_dir(CoverPaths::cover_dir()) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file()
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| {
-                            name.starts_with("native_pl_")
-                                || CoverPaths::is_content_cover_file(&path)
-                        })
-                {
-                    candidates.push(path);
-                }
-            }
+    let mut seen = HashSet::new();
+    for old_url in old_cover_urls {
+        let Some(full) = CoverPaths::to_local_path(Some(old_url)) else {
+            continue;
+        };
+        let thumb = PlaylistCovers::thumb_for(&full);
+        if thumb != full && seen.insert(thumb.clone()) {
+            candidates.push(thumb);
         }
-    } else {
-        for old_url in old_cover_urls {
-            let Some(full) = CoverPaths::to_local_path(Some(old_url)) else {
-                continue;
-            };
-            let thumb = PlaylistCovers::thumb_for(&full);
-            if thumb != full {
-                candidates.push(thumb);
-            }
+        if seen.insert(full.clone()) {
             candidates.push(full);
         }
     }
+    if candidates.is_empty() {
+        return;
+    }
+    let _guard = LibraryStore::write_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let library = match LibraryStore::load_raw_locked() {
+        Ok(library) => library,
+        Err(err) => {
+            crate::error_log::write("backup", &format!("cover GC skipped: {err}"));
+            return;
+        }
+    };
     delete_unreferenced_covers_with_extra(&candidates, &library, collections, pinned);
 }
