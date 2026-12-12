@@ -171,7 +171,10 @@ fn de_usize_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> 
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::test_util::TestEnv;
 
     #[test]
     fn parses_lenient_smart_rule_value_and_negative_limit() {
@@ -187,5 +190,41 @@ mod tests {
         let sp = &data.smart.unwrap()[0];
         assert_eq!(sp.limit, 0);
         assert_eq!(sp.rules[0].value, "2020");
+    }
+
+    #[test]
+    fn huge_limits_saturate_instead_of_wrapping() {
+        let data: CollectionsData =
+            serde_json::from_str(r#"{"smart":[{"id":1,"limit":18446744073709551615},{"id":2,"limit":"9000000000"},{"id":3,"limit":"-4"}]}"#)
+                .unwrap();
+        let smart = data.smart.unwrap();
+        assert_eq!(
+            smart[0].limit,
+            usize::try_from(u64::MAX).unwrap_or(usize::MAX)
+        );
+        assert_eq!(
+            smart[1].limit,
+            usize::try_from(9_000_000_000u64).unwrap_or(usize::MAX)
+        );
+        assert_eq!(smart[2].limit, 0);
+    }
+
+    #[test]
+    fn damaged_collections_come_back_from_the_backup() {
+        let _env = TestEnv::new("collections-recover");
+        let mut d = CollectionsData {
+            liked: vec!["/a".to_owned()],
+            ..Default::default()
+        };
+        CollectionsStore::try_save(&d).unwrap();
+        d.liked.push("/b".to_owned());
+        CollectionsStore::try_save(&d).unwrap();
+        fs::write(CollectionsStore::file_path(), "][").unwrap();
+        let back = CollectionsStore::load();
+        assert_eq!(back.liked, vec!["/a".to_owned()]);
+        // Nothing readable at all: empty data, no panic.
+        fs::remove_file(CollectionsStore::backup_path()).unwrap();
+        fs::write(CollectionsStore::file_path(), "][").unwrap();
+        assert!(CollectionsStore::load().liked.is_empty());
     }
 }

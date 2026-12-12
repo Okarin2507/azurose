@@ -71,6 +71,11 @@ pub(crate) fn solid_rgba_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
     cur.into_inner()
 }
 
+/// Writes a small but real PNG (32×32, solid `rgb`) to `path` (from the Android core's `testing.rs`).
+pub(crate) fn write_png(path: &Path, rgb: [u8; 3]) {
+    fs::write(path, solid_png(32, 32, rgb)).expect("write png");
+}
+
 /// A sandboxed app dir for one test (from the Android core's `testing.rs`): `root/app` becomes
 /// `CoverPaths::app_dir()` on this thread, `root/music` is a scratch music folder, and everything
 /// is removed on drop. The override is per thread, so code under test that reads the app dir from

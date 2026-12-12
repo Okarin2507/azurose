@@ -25,6 +25,9 @@ pub use store::{
     save_cover_bytes, write_prepared_cover,
 };
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Error)]
 pub enum CoverError {
     #[error("Unsupported image format. Please use JPG, PNG, or WEBP.")]

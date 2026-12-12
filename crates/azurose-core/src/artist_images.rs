@@ -342,4 +342,36 @@ mod tests {
         ArtistImageMisses::clear().unwrap();
         assert!(ArtistImageMisses::load().misses.is_empty());
     }
+
+    #[test]
+    fn clear_artist_images_removes_auto_pictures_and_misses_but_keeps_custom_and_unrelated_files() {
+        let _env = TestEnv::new("artist-clear");
+        let pic = save_artist_image("daft punk", &png(100, 100, [1, 2, 3])).unwrap();
+        let (custom, bytes) =
+            save_custom_artist_image("daft punk", &png(120, 120, [9, 8, 7])).unwrap();
+        assert!(!bytes.is_empty());
+        assert_eq!(
+            resolve_artist_image_path("daft punk"),
+            Some((custom.clone(), true))
+        );
+        let mut m = ArtistImageMisses::default();
+        m.misses.insert("nobody".to_owned(), 100);
+        m.save().unwrap();
+        let keep = artist_image_dir().join("notes.txt");
+        fs::write(&keep, b"keep").unwrap();
+
+        let removed = clear_artist_images().unwrap();
+        assert!(removed >= 2);
+        assert!(!pic.exists());
+        assert!(
+            custom.exists(),
+            "custom artist image must survive clear/refresh"
+        );
+        assert_eq!(ArtistImageMisses::load(), ArtistImageMisses::default());
+        assert!(keep.exists());
+
+        assert!(remove_custom_artist_image("daft punk").unwrap());
+        assert!(!custom.exists());
+        assert_eq!(resolve_artist_image_path("daft punk"), None);
+    }
 }
