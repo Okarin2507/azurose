@@ -24,6 +24,24 @@ pub(crate) fn with_test_app_dir<R>(dir: &Path, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Points `CoverPaths::app_dir()` at `dir` on this thread until the guard drops (RAII form of
+/// [`with_test_app_dir`], used by `test_util::TestEnv`).
+#[cfg(test)]
+pub(crate) struct TestAppDirGuard(Option<PathBuf>);
+
+#[cfg(test)]
+impl Drop for TestAppDirGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        TEST_APP_DIR.with(|cell| *cell.borrow_mut() = prev);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
+    TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
+}
+
 fn is_temp_cover_name(name: &str) -> bool {
     name.contains(".tmp") || name.ends_with(".resync-old") || name.ends_with(".shrink-tmp")
 }

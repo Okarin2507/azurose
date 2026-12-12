@@ -16,9 +16,7 @@ pub fn file_path() -> PathBuf {
 }
 
 pub fn write(context: &str, message: &str) {
-    let Ok(_guard) = GATE.lock() else {
-        return;
-    };
+    let _guard = GATE.lock().unwrap_or_else(|p| p.into_inner());
     let dir = CoverPaths::app_dir();
     if fs::create_dir_all(&dir).is_err() {
         return;

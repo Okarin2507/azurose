@@ -70,3 +70,39 @@ pub(crate) fn solid_rgba_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
         .unwrap();
     cur.into_inner()
 }
+
+/// A sandboxed app dir for one test (from the Android core's `testing.rs`): `root/app` becomes
+/// `CoverPaths::app_dir()` on this thread, `root/music` is a scratch music folder, and everything
+/// is removed on drop. The override is per thread, so code under test that reads the app dir from
+/// another thread does not see it.
+pub(crate) struct TestEnv {
+    _app_dir: crate::paths::TestAppDirGuard,
+    pub(crate) root: PathBuf,
+    pub(crate) app_dir: PathBuf,
+    pub(crate) music: PathBuf,
+}
+
+impl TestEnv {
+    pub(crate) fn new(name: &str) -> Self {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("azurose-env-{name}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("app")).expect("mkdir app");
+        fs::create_dir_all(root.join("music")).expect("mkdir music");
+        let root = fs::canonicalize(&root).expect("canonicalize");
+        let app_dir = root.join("app");
+        let music = root.join("music");
+        Self {
+            _app_dir: crate::paths::set_test_app_dir(&app_dir),
+            root,
+            app_dir,
+            music,
+        }
+    }
+}
+
+impl Drop for TestEnv {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
