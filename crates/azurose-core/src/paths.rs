@@ -1,4 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+/// App dir set by the host at startup (Android `Context.filesDir`, iOS Application Support).
+static APP_DIR_OVERRIDE: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 /// Cover cache naming and app directory resolution
 /// (`~/.azurose/covers/{hash}_thumb.jpg`).
@@ -40,6 +44,66 @@ impl Drop for TestAppDirGuard {
 #[cfg(test)]
 pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
     TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
+}
+
+/// App-dir precedence: the host's [`CoverPaths::set_app_dir`], then `AZUROSE_APPDIR` (when
+/// non-empty), then the platform default.
+fn resolve_app_dir(
+    set: Option<PathBuf>,
+    env: Option<PathBuf>,
+    default: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    set.or_else(|| env.filter(|p| !p.as_os_str().is_empty()))
+        .unwrap_or_else(default)
+}
+
+/// `%APPDATA%\Azurose` on Windows (O-04), `~/.azurose` elsewhere. Resolved once per process,
+/// so the directory cannot switch while the app runs.
+fn platform_default_app_dir() -> PathBuf {
+    static DEFAULT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DEFAULT
+        .get_or_init(|| {
+            if cfg!(windows) {
+                windows_app_dir(
+                    std::env::var_os("APPDATA").map(PathBuf::from),
+                    std::env::var_os("USERPROFILE").map(PathBuf::from),
+                    has_app_data,
+                )
+            } else {
+                std::env::var_os("HOME")
+                    .or_else(|| std::env::var_os("USERPROFILE"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".azurose")
+            }
+        })
+        .clone()
+}
+
+/// Whether `dir` holds a library or settings (an empty dir does not count).
+fn has_app_data(dir: &Path) -> bool {
+    dir.join("library.json").is_file() || dir.join("native-settings.json").is_file()
+}
+
+/// O-04: `%APPDATA%\Azurose`; an earlier Windows build's `%USERPROFILE%\.azurose` stays in use
+/// while it holds data and the new dir holds none (it is found, not orphaned). Without `APPDATA`
+/// the profile dir is used.
+fn windows_app_dir(
+    appdata: Option<PathBuf>,
+    userprofile: Option<PathBuf>,
+    has_data: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let legacy = userprofile.map(|p| p.join(".azurose"));
+    match appdata.filter(|p| !p.as_os_str().is_empty()) {
+        Some(appdata) => {
+            let preferred = appdata.join("Azurose");
+            match legacy {
+                Some(legacy) if !has_data(&preferred) && has_data(&legacy) => legacy,
+                _ => preferred,
+            }
+        }
+        None => legacy.unwrap_or_else(|| PathBuf::from(".azurose")),
+    }
 }
 
 fn is_temp_cover_name(name: &str) -> bool {
@@ -87,22 +151,35 @@ pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
 }
 
 impl CoverPaths {
-    /// `~/.azurose`, or `AZUROSE_APPDIR` when set and non-empty (tests run against a scratch copy).
+    /// Sets the app data directory for this process (Android passes `Context.filesDir`, iOS its
+    /// Application Support dir, at startup). Wins over `AZUROSE_APPDIR` and the platform default.
+    pub fn set_app_dir(path: PathBuf) {
+        *APP_DIR_OVERRIDE
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(path);
+    }
+
+    /// The app data directory, in this order: the dir set by [`Self::set_app_dir`];
+    /// `AZUROSE_APPDIR` when set and non-empty (tests run against a scratch copy); else the
+    /// platform default: `%APPDATA%\Azurose` on Windows (O-04, with `%USERPROFILE%\.azurose`
+    /// still used when only that one exists), `~/.azurose` elsewhere.
     pub fn app_dir() -> PathBuf {
         #[cfg(test)]
         if let Some(dir) = TEST_APP_DIR.with(|cell| cell.borrow().clone()) {
             return dir;
         }
-        if let Ok(dir) = std::env::var("AZUROSE_APPDIR")
-            && !dir.is_empty()
-        {
-            return PathBuf::from(dir);
-        }
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        home.join(".azurose")
+        let set = APP_DIR_OVERRIDE
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        // Unit tests never touch a real app dir (house rule 5), not even one exported in
+        // `AZUROSE_APPDIR`: without an override they get a per-process scratch dir.
+        let env = if cfg!(test) {
+            Some(std::env::temp_dir().join(format!("azurose-unit-tests-{}", std::process::id())))
+        } else {
+            std::env::var_os("AZUROSE_APPDIR").map(PathBuf::from)
+        };
+        resolve_app_dir(set, env, platform_default_app_dir)
     }
 
     pub fn cover_dir() -> PathBuf {
@@ -280,5 +357,101 @@ mod tests {
         );
         assert_eq!(CoverPaths::to_local_path(Some("   ")), None);
         assert_eq!(CoverPaths::to_local_path(None), None);
+    }
+
+    #[test]
+    fn to_local_path_never_panics_on_non_ascii_input() {
+        // Byte 7 falls inside a multi-byte character in each of these.
+        for raw in [
+            "音楽/カバー.jpg",
+            "あいう",
+            "é音楽音楽",
+            "日本語のパス/トラック.flac",
+            "ファイル",
+        ] {
+            assert_eq!(
+                CoverPaths::to_local_path(Some(raw)),
+                Some(PathBuf::from(raw))
+            );
+        }
+        assert_eq!(
+            CoverPaths::to_local_path(Some("FILE:///music/%E9%9F%B3%E6%A5%BD.flac")),
+            Some(PathBuf::from("/music/音楽.flac"))
+        );
+        assert_eq!(
+            CoverPaths::to_local_path(Some("file:///音楽/カバー.jpg?t=1")),
+            Some(PathBuf::from("/音楽/カバー.jpg"))
+        );
+    }
+
+    #[test]
+    fn windows_app_dir_prefers_appdata_and_keeps_an_existing_legacy_dir() {
+        let appdata = PathBuf::from("/appdata");
+        let profile = PathBuf::from("/home/u");
+        let preferred = appdata.join("Azurose");
+        let legacy = profile.join(".azurose");
+
+        // New install: APPDATA\Azurose wins.
+        assert_eq!(
+            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |_| false),
+            preferred
+        );
+        // A library made by an earlier Windows build is still found, not orphaned.
+        assert_eq!(
+            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |p| p
+                == legacy.as_path()),
+            legacy
+        );
+        // Once both exist, the new dir is used.
+        assert_eq!(
+            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |p| p
+                == preferred.as_path()
+                || p == legacy.as_path()),
+            preferred
+        );
+    }
+
+    #[test]
+    fn windows_app_dir_falls_back_to_the_profile_without_appdata() {
+        let profile = PathBuf::from("/home/u");
+        let legacy = profile.join(".azurose");
+        assert_eq!(
+            windows_app_dir(None, Some(profile.clone()), |_| true),
+            legacy
+        );
+        // An empty APPDATA counts as unset.
+        assert_eq!(
+            windows_app_dir(Some(PathBuf::new()), Some(profile), |_| true),
+            legacy
+        );
+        assert_eq!(
+            windows_app_dir(None, None, |_| true),
+            PathBuf::from(".azurose")
+        );
+    }
+
+    #[test]
+    fn app_dir_in_unit_tests_stays_in_the_temp_dir() {
+        let dir = CoverPaths::app_dir();
+        assert!(
+            dir.starts_with(std::env::temp_dir()),
+            "{dir:?} is outside the temp dir"
+        );
+        if let Some(home) = std::env::var_os("HOME") {
+            assert_ne!(dir, PathBuf::from(home).join(".azurose"));
+        }
+    }
+
+    /// Port of Android `set_app_dir_overrides_resolution`, on the pure precedence function (the
+    /// real override is process-global and would redirect parallel tests).
+    #[test]
+    fn app_dir_precedence_is_host_then_env_then_default() {
+        let set = PathBuf::from("/host/files");
+        let env = PathBuf::from("/env/dir");
+        let default = || PathBuf::from("/home/u/.azurose");
+        assert_eq!(resolve_app_dir(Some(set.clone()), Some(env.clone()), default), set);
+        assert_eq!(resolve_app_dir(None, Some(env.clone()), default), env);
+        assert_eq!(resolve_app_dir(None, Some(PathBuf::new()), default), default());
+        assert_eq!(resolve_app_dir(None, None, default), default());
     }
 }

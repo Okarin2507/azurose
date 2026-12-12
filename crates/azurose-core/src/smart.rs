@@ -560,6 +560,8 @@ mod tests {
             bits_per_sample: bits,
             channels: 2,
             bitrate_kbps: 0,
+            src: None,
+            replay_gain: Default::default(),
             cover_thumb_path: None,
             cover_full_path: None,
         };
