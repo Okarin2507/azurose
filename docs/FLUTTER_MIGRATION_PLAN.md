@@ -1451,8 +1451,8 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | ID | Question | Phase | Recommendation |
 |---|---|---|---|
 | O-01 | Merge base per core module | P2 | Per module, per Appendix A: feature superset, more tests, fewer platform dependencies |
-| O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P1/P4 | Whichever passes WP1.3 with fewer dependencies |
-| O-08 | Linux renderer (Impeller vs Skia/GL) | P1 | Decide from measurements |
+| O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | Whichever passes WP1.3 with fewer dependencies; P1 showed GTK runner calls + custom chrome work |
+| O-08 | Linux renderer (Impeller vs Skia/GL) | P4 (deferred by the owner, 2026-12-12) | Decide from measurements on the real app (P1 spike: Skia −16 MB idle) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
 | O-10 | YTM implementation base | P10 | Android's pure-Rust `ytm/` |
 | O-14 | Colour scheme variant: keep Tonal Spot (1.0 continuity) or move to `vibrant` / `expressive` | P5 (owner review of goldens) | Keep Tonal Spot; compare goldens of both before deciding |
@@ -1512,7 +1512,7 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 
 | Platform | Metric | Budget |
 |---|---|---|
-| Linux | PSS idle / playing FLAC / fullscreen | **Relaxed by G1 (D-21); new budget: owner to set.** Was ≤ 120 / 140 / 190 MB (≈ 1.3 × README 90 / 109 / 147). P1 spike reference: 224 / 244 MiB idle / playing |
+| Linux | PSS idle / playing FLAC / fullscreen | **Relaxed by G1 (D-21); new budget: owner sets it in P4, after the first real-app measurement.** Was ≤ 120 / 140 / 190 MB (≈ 1.3 × README 90 / 109 / 147). P1 spike reference: 224 / 244 MiB idle / playing |
 | Linux | CPU idle / playing | < 1 % / ≤ 2 % of one core |
 | Linux | Cold start | ≤ iced baseline + 0.5 s |
 | Linux | Package size | Set when the first Flutter package is built (P7; no package was built in P1); must not grow more than 10 % per release without approval |
@@ -1730,6 +1730,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-12 | Owner changed the review rule (D-18, §0 rule 5, §1, `AGENTS.md`): the owner picks the reviewer model, effort and count for each review (any family) instead of a required different model family; agents never pick it. |
 | 2026-12-12 | New branch model (D-20, `AGENTS.md`, §0 rules 2 and 5, §1): `dev` created from `main` at `25312ec`; local `p0/monorepo` and `p0/close` deleted (merged); `spike/flutter` is the P1 phase branch. CI also runs on `dev` and `phase/**`. |
 | 2026-12-12 | P1 closed, G1 Go (D-21): report `docs/P1_REPORT.md`, baselines `tools/perf/baselines.md`; `crates/azurose-app` moved to `legacy/desktop-iced/` (out of the workspace, CI tests the shared crates only, packaging kept in `packaging/linux/` for the tag); `spike/` deleted (last state `11d1058`); `spike/flutter` merged into `dev` and deleted; `phase/p2` opened. Reviewed by one Claude Sonnet 5.5 session (high), the owner's choice. |
+| 2026-12-12 | P2 start, owner answers: WP2.1 fixtures are generated with the frozen apps on the main machine (desktop session + reference phone), not on the secondary laptop; WP2.2 ADRs are written meanwhile and the owner reviews the ADR files in the repo before WP2.4; O-06 and O-08 deferred to P4; the new Linux memory budget is set in P4; P2 reviewer: one Claude Sonnet 5.5 session (high); P2 parallelism by dependency layer (WP2.3 items 1–2 in parallel after WP2.1, items 3–5 in sequence; WP2.5–2.7 in parallel after WP2.4; WP2.8 → 2.9 → 2.10 last). |
 
 ---
 
