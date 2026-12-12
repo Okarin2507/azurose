@@ -48,7 +48,7 @@ flowchart TB
 
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
-| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `BackendEvent`, `OutputId`/`OutputMode`, plus the no-audio `SilentBackend`; no platform implementation), and the **platform contract** (`platform/`: `PlatformServices`, `PlatformEvent`, `NullPlatform`, std only). `flate2` is required in every build because backups need deflate. | `iced`, any audio implementation, D-Bus, network |
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), `library_view/` sort, fold, search and artist-grouping primitives for the engine's paged queries, listening history & recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `BackendEvent`, `OutputId`/`OutputMode`, plus the no-audio `SilentBackend`; no platform implementation), and the **platform contract** (`platform/`: `PlatformServices`, `PlatformEvent`, `NullPlatform`, std only). `flate2` is required in every build because backups need deflate. | `iced`, any audio implementation, D-Bus, network |
 | **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade *policy* and the active-fade state (`crossfade/`), persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach; session v2 mapping. Audio and the output hardware are reached only through `core::backend::PlaybackBackend` (built by the host, started by the coordinator (§2)); OS integration only through `core::platform::PlatformServices` (built by the host, started once by the coordinator, §2). Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any app/UI type, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-platform-linux`, `azurose-app`, `azurose-bridge` |
 | **`azurose-audio-mpv`** | The desktop `PlaybackBackend`: `MpvBackend` (`backend/`) owns the main in-process `libmpv` engine (`mpv_engine/`), executes the engine's crossfades on a spare instance (`backend/crossfade.rs`), owns Direct ALSA: card reservation, hardware mixer staging, PipeWire volume bridge, output menu, bit-perfect verdict (`backend/direct/`), applies PEQ/ReplayGain/volume, and holds the software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` only under `cfg(target_os = "linux")`, so it still type-checks on Windows/iOS. | `iced`, `azurose-engine` |
 | **`azurose-audio-linux`** | Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
@@ -150,9 +150,46 @@ flowchart LR
   playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
   source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
   id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
-  restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`) and
-  `tick_mode`. Queue lists, library contents, settings structs and recaps are **not** in the
-  snapshot; they use the paged queries (WP3.5).
+  restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
+  `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
+  with every `Collections::StatsUpdated`) and `tick_mode`. Queue lists, library contents,
+  collections, stats, settings structs and recaps are **not** in the snapshot; they use the paged
+  queries (WP3.5).
+- **Paged queries (WP3.5, `protocol::query`).** Lists are never pushed: a host fetches the rows it
+  renders and every page says which generation it was computed from.
+  - **Library pages** (`Engine::albums_page`, `Engine::artists_page`, `Engine::tracks_page`,
+    `Engine::search`) are answered from an immutable `LibraryFeed` the coordinator publishes
+    *before* the matching event is emitted (`Library::Changed`, `Collections::Updated`,
+    `Collections::StatsUpdated`), so a query issued after a host saw an event reads a feed at least
+    as new as that event. The feed is three `Arc`s (albums, play stats, collections) plus their
+    generations and costs only pointer clones to publish.
+  - The heavy work runs on the caller's blocking thread, never on the coordinator: artist grouping
+    (`group_artists`), sorted orders (`library_view::sort_albums`/`sort_artists`/`sort_tracks`) and
+    the folded search index are built once per library generation and memoised per sort key and
+    stats generation in a query cache. A play invalidates the played/plays orders only; a
+    `Library::Changed` that carries a new album slice rebuilds the dataset and every order, a
+    generation bump with the same slice keeps them. A 25 000-track `Tracks` page sorts once
+    (measured 21 ms debug / 4 ms release; a warm page is 0.2 ms) and each later page copies one
+    page of DTOs.
+  - `albums_page(sort, filter, offset, limit)`, `artists_page(sort, offset, limit)`,
+    `tracks_page(scope, sort, offset, limit)` where `scope` is `All`, `Album(key)`, `Artist(key)`,
+    `Playlist(id)`, `Liked` or `SmartPlaylist(id)`, and `search(query)` capped like Android 1.0.1
+    (`MAX_ALBUM_HITS` 60, `MAX_ARTIST_HITS` 60, `MAX_TRACK_HITS` 200) with `truncated` flags per
+    group. `sort` orders `All`/`Album`/`Artist`; playlists, the liked list and smart playlists keep
+    their collection order (drag order, saved smart sort/limit).
+  - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
+    positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
+    `ComputeRecap` cached under that request id before `RecapReady`), `collections()` and `stats()`
+    (the payloads the retired `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events
+    carried, now fetched on demand with their generation). These are small, must match `seq`
+    exactly, and are answered inside the actor between two events.
+  - `Page<T> { items, offset, total, generation }`: `total` counts the whole scope before
+    `offset`/`limit`, `offset` is echoed even past the end, `limit == 0` is an empty page, and no
+    page returns more than `MAX_PAGE_LIMIT` (10 000) rows.
+  - DTOs are plain data (no `Arc`, no player/platform handles): `AlbumSummary` (key, name, artist,
+    year, added, track count, duration, cover paths, quality line), `ArtistSummary` (folded key,
+    name, album/track counts, newest added), `TrackSummary` (id, display fields, codec/quality,
+    format, cover), `QueueItem` (`QueueRef` + `TrackRef`), `PlaylistHit`, `SearchResults`.
 - **Playback backend.** The engine never touches mpv, ALSA or PipeWire. The host builds a
   `core::backend::PlaybackBackend` (`MpvBackend` on Linux) and passes it in
   `EngineOptions::backend`; the coordinator starts it with an event sink and hands it `MediaItem`s

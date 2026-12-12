@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use azurose_core::{
@@ -380,13 +381,15 @@ impl Coordinator {
                             .unwrap_or(0)
                             .saturating_add(1);
                         let id = claim_next_id(&mut used_ids, wanted);
-                        self.collections.playlists.push(PlaylistData {
-                            id,
-                            name: res.name.clone(),
-                            cover_art: None,
-                            track_ids: res.track_ids.clone(),
-                            extra: Default::default(),
-                        });
+                        Arc::make_mut(&mut self.collections)
+                            .playlists
+                            .push(PlaylistData {
+                                id,
+                                name: res.name.clone(),
+                                cover_art: None,
+                                track_ids: res.track_ids.clone(),
+                                extra: Default::default(),
+                            });
                         self.persist_collections();
                         let (kind, text) = format_m3u_import_notice(&res);
                         self.notice(kind, text);
@@ -413,8 +416,9 @@ impl Coordinator {
                 self.playlists.import_in_flight = false;
                 let collections_imported = prepared.has_collections();
                 let stats_present = prepared.has_stats();
-                let old_covers = prepared.apply_collections(&mut self.collections);
-                let stats_changed = prepared.apply_stats(&mut self.stats);
+                let old_covers =
+                    prepared.apply_collections(Arc::make_mut(&mut self.collections));
+                let stats_changed = prepared.apply_stats(Arc::make_mut(&mut self.stats));
                 let settings_changed = prepared.apply_settings(&mut self.settings);
                 let pinned: Vec<PathBuf> = prepared.pinned_paths().iter().cloned().collect();
                 let report = prepared.report(&self.collections, &self.stats);
@@ -431,10 +435,8 @@ impl Coordinator {
                         &self.playlists.live_covers,
                         &self.playlists.pending_import_covers,
                     );
-                    let data = self.collections.clone();
-                    self.emit(EventKind::Collections(event::collections::Event::Updated(
-                        data.clone(),
-                    )));
+                    let data = Arc::clone(&self.collections);
+                    self.emit(EventKind::Collections(event::collections::Event::Updated));
                     let _ = self
                         .persist_tx
                         .send(crate::persist::PersistMsg::Collections(data));
@@ -446,9 +448,9 @@ impl Coordinator {
                     );
                 }
                 if stats_changed || stats_present {
-                    let data = self.stats.clone();
+                    let data = Arc::clone(&self.stats);
                     self.emit(EventKind::Collections(
-                        event::collections::Event::StatsUpdated(std::sync::Arc::new(data.clone())),
+                        event::collections::Event::StatsUpdated,
                     ));
                     let _ = self
                         .persist_tx

@@ -34,12 +34,14 @@ use crate::runtime::EngineOptions;
 pub(crate) async fn run(
     cmd_rx: mpsc::UnboundedReceiver<Command>,
     snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
+    query_rx: mpsc::UnboundedReceiver<crate::queries::QueryRequest>,
     emitter: Emitter,
+    feed: Arc<crate::queries::FeedCell>,
     closed: tokio::sync::watch::Sender<bool>,
     mut startup: EngineOptions,
 ) {
     let cold_open_uris = std::mem::take(&mut startup.open_uris);
-    let mut coord = build(&mut startup, emitter).await;
+    let mut coord = build(&mut startup, emitter, feed).await;
 
     coord.sync_discord_rpc();
     coord.initialize_audio_output().await;
@@ -52,13 +54,17 @@ pub(crate) async fn run(
     }
     coord.start_startup_sync();
 
-    coord.run(cmd_rx, snapshot_rx).await;
+    coord.run(cmd_rx, snapshot_rx, query_rx).await;
     // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
     // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
     let _ = closed.send(true);
 }
 
-async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
+async fn build(
+    startup: &mut EngineOptions,
+    emitter: Emitter,
+    feed: Arc<crate::queries::FeedCell>,
+) -> Coordinator {
     let library_task = tokio::task::spawn_blocking(move || {
         if let Err(e) = LibraryStore::recover_stashed_covers() {
             warn!(error = %e, "Recovering stashed covers failed");
@@ -162,8 +168,8 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         render_tier,
         power_tier_announced: false,
         albums: Arc::from(Vec::new()),
-        collections: CollectionsData::default(),
-        stats: PlayStats::default(),
+        collections: Arc::new(CollectionsData::default()),
+        stats: Arc::new(PlayStats::default()),
         listen_tx,
         queue: PlaybackQueue::default(),
         play_tracker: PlayTracker::default(),
@@ -181,6 +187,9 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         queue_revision: 0,
         library_generation: 0,
         settings_generation: AtomicU64::new(0),
+        collections_generation: AtomicU64::new(0),
+        stats_generation: AtomicU64::new(0),
+        feed,
         last_devices: Vec::new(),
         started_at: Instant::now(),
         library: crate::handlers::library::LibraryState::new(),

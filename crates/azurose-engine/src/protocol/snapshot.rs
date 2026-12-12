@@ -4,8 +4,9 @@
 //! `seq <= snapshot.seq`. The snapshot is built by the coordinator actor itself, so `seq` is the
 //! last event emitted before the snapshot and every field is the state that event described.
 //!
-//! The snapshot holds scalars and identities only: queue lists, library contents, settings
-//! structs and recaps are fetched with the paged queries (WP3.5).
+//! The snapshot holds scalars and identities only: queue lists, library contents, collections,
+//! stats, settings structs and recaps are fetched with the paged queries (WP3.5,
+//! [`crate::protocol::query`]).
 
 use super::types::{
     BitPerfectKind, PlaybackTickMode, QueueRef, RepeatMode, SourceDescriptor, TrackRef,
@@ -21,6 +22,12 @@ pub struct Snapshot {
     pub library: LibraryMeta,
     /// Incremented with every `Settings::Saved` event.
     pub settings_generation: u64,
+    /// Incremented with every `Collections::Updated` event; fetch the data with the
+    /// [`collections`](crate::Engine::collections) query.
+    pub collections_generation: u64,
+    /// Incremented with every `Collections::StatsUpdated` event; fetch the data with the
+    /// [`stats`](crate::Engine::stats) query.
+    pub stats_generation: u64,
     pub tick_mode: PlaybackTickMode,
 }
 

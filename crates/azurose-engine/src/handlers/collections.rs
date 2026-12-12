@@ -184,9 +184,13 @@ impl Coordinator {
         if was_liked {
             // `retain`, not `position` + `remove`: an imported list can contain duplicates and
             // unliking must remove every occurrence.
-            self.collections.liked.retain(|id| id != &track_id);
+            Arc::make_mut(&mut self.collections)
+                .liked
+                .retain(|id| id != &track_id);
         } else {
-            self.collections.liked.push(track_id.clone());
+            Arc::make_mut(&mut self.collections)
+                .liked
+                .push(track_id.clone());
         }
         self.persist_collections();
         let (added, removed) = if was_liked {
@@ -218,7 +222,7 @@ impl Coordinator {
             let removed = unique_toggle_ids(&track_ids, &liked, true);
             let drop_set: HashSet<&str> = track_ids.iter().map(String::as_str).collect();
             let before = self.collections.liked.len();
-            self.collections
+            Arc::make_mut(&mut self.collections)
                 .liked
                 .retain(|id| !drop_set.contains(id.as_str()));
             let removed_count = before - self.collections.liked.len();
@@ -231,7 +235,7 @@ impl Coordinator {
         } else {
             let added_ids = unique_toggle_ids(&track_ids, &liked, false);
             for id in &added_ids {
-                self.collections.liked.push(id.clone());
+                Arc::make_mut(&mut self.collections).liked.push(id.clone());
             }
             if !added_ids.is_empty() {
                 let added = added_ids.len();
@@ -258,11 +262,13 @@ impl Coordinator {
             .max()
             .unwrap_or(0)
             + 1;
-        self.collections.playlists.push(PlaylistData {
-            id: next_id,
-            name: trimmed.to_owned(),
-            ..Default::default()
-        });
+        Arc::make_mut(&mut self.collections)
+            .playlists
+            .push(PlaylistData {
+                id: next_id,
+                name: trimmed.to_owned(),
+                ..Default::default()
+            });
         self.persist_collections();
     }
 
@@ -299,12 +305,14 @@ impl Coordinator {
             .unwrap_or(0)
             + 1;
         let count = kept.len();
-        self.collections.playlists.push(PlaylistData {
-            id: next_id,
-            name: final_name.to_owned(),
-            track_ids: kept,
-            ..Default::default()
-        });
+        Arc::make_mut(&mut self.collections)
+            .playlists
+            .push(PlaylistData {
+                id: next_id,
+                name: final_name.to_owned(),
+                track_ids: kept,
+                ..Default::default()
+            });
         self.persist_collections();
         self.notice(
             NoticeKind::Success,
@@ -319,7 +327,9 @@ impl Coordinator {
             .iter()
             .find(|p| p.id == id)
             .and_then(|p| p.cover_art.clone());
-        self.collections.playlists.retain(|p| p.id != id);
+        Arc::make_mut(&mut self.collections)
+            .playlists
+            .retain(|p| p.id != id);
         self.persist_collections();
         if let Some(url) = old_cover {
             self.flush_persist().await;
@@ -330,7 +340,10 @@ impl Coordinator {
     pub(crate) fn rename_playlist(&mut self, id: i64, name: &str) {
         let trimmed = name.trim();
         if !trimmed.is_empty()
-            && let Some(p) = self.collections.playlists.iter_mut().find(|p| p.id == id)
+            && let Some(p) = Arc::make_mut(&mut self.collections)
+                .playlists
+                .iter_mut()
+                .find(|p| p.id == id)
         {
             p.name = trimmed.to_owned();
             self.persist_collections();
@@ -338,8 +351,7 @@ impl Coordinator {
     }
 
     pub(crate) fn add_tracks_to_playlist(&mut self, playlist_id: i64, track_ids: Vec<String>) {
-        if let Some(p) = self
-            .collections
+        if let Some(p) = Arc::make_mut(&mut self.collections)
             .playlists
             .iter_mut()
             .find(|p| p.id == playlist_id)
@@ -367,8 +379,7 @@ impl Coordinator {
         if track_ids.is_empty() {
             return;
         }
-        if let Some(p) = self
-            .collections
+        if let Some(p) = Arc::make_mut(&mut self.collections)
             .playlists
             .iter_mut()
             .find(|p| p.id == playlist_id)
@@ -401,8 +412,7 @@ impl Coordinator {
     }
 
     pub(crate) fn remove_track_from_playlist(&mut self, playlist_id: i64, track_id: &str) {
-        if let Some(p) = self
-            .collections
+        if let Some(p) = Arc::make_mut(&mut self.collections)
             .playlists
             .iter_mut()
             .find(|p| p.id == playlist_id)
@@ -413,8 +423,7 @@ impl Coordinator {
     }
 
     pub(crate) fn set_playlist_order(&mut self, playlist_id: i64, track_ids: &[String]) {
-        if let Some(p) = self
-            .collections
+        if let Some(p) = Arc::make_mut(&mut self.collections)
             .playlists
             .iter_mut()
             .find(|p| p.id == playlist_id)
@@ -425,7 +434,11 @@ impl Coordinator {
     }
 
     pub(crate) fn set_liked_order(&mut self, track_ids: &[String]) {
-        reorder_by_ids(&mut self.collections.liked, track_ids, |s| Some(s.as_str()));
+        reorder_by_ids(
+            &mut Arc::make_mut(&mut self.collections).liked,
+            track_ids,
+            |s| Some(s.as_str()),
+        );
         self.persist_collections();
     }
 
@@ -452,8 +465,7 @@ impl Coordinator {
         .await
         {
             Ok(Ok(url)) => {
-                if let Some(p) = self
-                    .collections
+                if let Some(p) = Arc::make_mut(&mut self.collections)
                     .playlists
                     .iter_mut()
                     .find(|p| p.id == playlist_id)
@@ -476,8 +488,7 @@ impl Coordinator {
     }
 
     pub(crate) async fn remove_playlist_cover(&mut self, playlist_id: i64) {
-        if let Some(p) = self
-            .collections
+        if let Some(p) = Arc::make_mut(&mut self.collections)
             .playlists
             .iter_mut()
             .find(|p| p.id == playlist_id)
@@ -490,7 +501,9 @@ impl Coordinator {
     }
 
     pub(crate) fn save_smart_playlist(&mut self, sp: SmartPlaylistData) {
-        let list = self.collections.smart.get_or_insert_with(Vec::new);
+        let list = Arc::make_mut(&mut self.collections)
+            .smart
+            .get_or_insert_with(Vec::new);
         if let Some(existing) = list.iter_mut().find(|x| x.id == sp.id && sp.id > 0) {
             *existing = sp;
         } else {
@@ -505,7 +518,7 @@ impl Coordinator {
     }
 
     pub(crate) fn delete_smart_playlist(&mut self, id: i64) {
-        if let Some(list) = &mut self.collections.smart {
+        if let Some(list) = &mut Arc::make_mut(&mut self.collections).smart {
             list.retain(|x| x.id != id);
             self.persist_collections();
         }
@@ -513,7 +526,7 @@ impl Coordinator {
 
     /// Ensures the built-in smart-playlist examples exist after a restore.
     pub(crate) fn ensure_smart_playlists(&mut self) -> bool {
-        let changed = ensure_default_smart_playlists(&mut self.collections);
+        let changed = ensure_default_smart_playlists(Arc::make_mut(&mut self.collections));
         if changed {
             self.persist_collections();
         }

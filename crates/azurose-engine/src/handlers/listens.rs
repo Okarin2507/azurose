@@ -7,10 +7,11 @@
 //! All events are emitted by the coordinator: the off-thread import, recap and export tasks send
 //! [`ListenMsg`]s instead of protocol events.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use azurose_core::listens::recap::{self, RecapPeriod};
+use azurose_core::listens::recap::{self, RecapPeriod, RecapSummary};
 use azurose_core::listens::time::{month_key, to_local};
 use azurose_core::listens::{Listen, ListenSource, ListenStore};
 use azurose_core::{AppSettings, CoverPaths, PlayableTrack, listen_art_cache};
@@ -28,9 +29,17 @@ use imports::ListenImportDone;
 
 pub(crate) enum ListenMsg {
     ImportDone(ListenImportDone),
-    RecapReady { request: u64, period: RecapPeriod },
+    /// A recap job finished: the summary is cached under `request` before `RecapReady` is emitted.
+    RecapReady {
+        request: u64,
+        period: RecapPeriod,
+        summary: Box<RecapSummary>,
+    },
     Notice { kind: NoticeKind, text: String },
 }
+
+/// How many computed recaps stay cached for the recap query.
+const RECAP_CACHE: usize = 8;
 
 pub(crate) struct ListenState {
     /// Listening history (copy-on-write: recap jobs hold clones while plays keep landing).
@@ -52,6 +61,8 @@ pub(crate) struct ListenState {
     pub(crate) epoch: u64,
     /// Last recap announced to the UI (announced once until it is marked seen).
     pub(crate) last_due: Option<RecapPeriod>,
+    /// Summaries computed by `ComputeRecap`, by request id (the recap query reads them).
+    pub(crate) recaps: HashMap<u64, RecapSummary>,
 }
 
 pub(crate) fn apply_recap_seen(settings: &mut AppSettings, period: RecapPeriod, now: i64) -> bool {
@@ -92,6 +103,7 @@ impl ListenState {
             import_buffer: None,
             epoch: 0,
             last_due: None,
+            recaps: HashMap::new(),
         }
     }
 }
@@ -261,14 +273,18 @@ impl Coordinator {
 
     fn run_listen_command(&mut self, cmd: HistoryCommand) {
         match cmd {
-            // The summary is fetched with the recap query (WP3.5); the worker still aggregates
-            // off-thread so a later paged query can reuse the same shape.
+            // The summary is aggregated off-thread and cached under `request` before `RecapReady`
+            // is emitted; the recap query returns it without recomputing (WP3.5).
             HistoryCommand::ComputeRecap { request, period } => {
                 let store = Arc::clone(&self.listens.store);
                 let tx = self.listens.msg_tx.clone();
                 tokio::task::spawn_blocking(move || {
-                    let _ = recap::summarize(&store, period, now_ms());
-                    let _ = tx.send(ListenMsg::RecapReady { request, period });
+                    let summary = recap::summarize(&store, period, now_ms());
+                    let _ = tx.send(ListenMsg::RecapReady {
+                        request,
+                        period,
+                        summary: Box::new(summary),
+                    });
                 });
             }
             HistoryCommand::ImportListens { paths } => self.start_import_listens(paths),
@@ -303,7 +319,17 @@ impl Coordinator {
     pub(crate) async fn handle_listens_msg(&mut self, msg: Option<ListenMsg>) {
         match msg {
             Some(ListenMsg::ImportDone(done)) => self.handle_listen_import_done(done),
-            Some(ListenMsg::RecapReady { request, period }) => {
+            Some(ListenMsg::RecapReady {
+                request,
+                period,
+                summary,
+            }) => {
+                // Cache before emitting: a host that sees `RecapReady` and asks for the summary
+                // must find it.
+                if self.listens.recaps.len() >= RECAP_CACHE {
+                    self.listens.recaps.clear();
+                }
+                self.listens.recaps.insert(request, *summary);
                 self.emit(EventKind::History(event::history::Event::RecapReady {
                     request,
                     period,
