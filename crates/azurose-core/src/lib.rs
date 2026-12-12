@@ -1,6 +1,9 @@
 pub mod artist_images;
+pub mod backup;
 pub mod collections;
 pub mod covers;
+#[cfg(feature = "dsd")]
+pub mod dsd_file;
 pub mod error_log;
 pub(crate) mod json_store;
 pub mod library;
@@ -27,6 +30,14 @@ pub mod watcher;
 pub mod ytm;
 pub(crate) mod zip_archive;
 
+pub use backup::{
+    BackupBundle, BackupCoverFile, BackupError, BackupImportOptions, BackupImportReport,
+    BackupListenFile, DEVICE_LOCAL_SETTINGS_KEYS, MAX_SAVED_SOURCE_ROOTS, PreparedImport,
+    export_backup_bundle, export_backup_zip_file, export_playlist_backup_bundle,
+    export_playlist_zip_file, gc_after_import, import_backup_bundle, listen_files_for_backup,
+    parse_listen_files, prepare_backup_import, remap_stored_collections, remap_stored_listens,
+    remap_stored_stats, saved_backup_source_roots,
+};
 pub use collections::{
     CollectionsData, CollectionsStore, ExtraMap, PlaylistData, SmartPlaylistData, SmartRule,
 };
@@ -54,13 +65,10 @@ pub use peq::{
     sanitize_peq_preamp_db, sanitize_peq_profiles,
 };
 pub use playlist_io::{
-    BackupBundle, BackupCoverFile, IngestedZipImport, M3uEntry, M3uImportResult, MapOutcome,
-    ParsedM3u, PlaylistIoError, PreparedZipImport, TrackPathMapper, ZipArchiveSummary,
-    ZipImportReport, android_export_cover_name, build_collections_backup_bundle,
-    build_single_playlist_backup_bundle, claim_next_id, export_collections_zip_file,
-    export_m3u8_file, export_playlist_zip_file, format_m3u8, import_m3u_file, import_m3u_str,
-    inspect_backup_zip, inspect_backup_zip_file, is_android_cover_filename,
-    is_content_cover_filename, normalize_path_segments, parse_m3u, prepare_zip_import,
+    M3uEntry, M3uImportResult, MapOutcome, ParsedM3u, PlaylistIoError, TrackPathMapper,
+    ZipArchiveSummary, android_export_cover_name, claim_next_id, export_m3u8_file, format_m3u8,
+    import_m3u_file, import_m3u_str, inspect_backup_zip, inspect_backup_zip_file,
+    is_android_cover_filename, is_content_cover_filename, normalize_path_segments, parse_m3u,
     read_backup_zip, suggest_export_filename, write_backup_zip,
 };
 pub use replaygain::{
@@ -69,7 +77,12 @@ pub use replaygain::{
     parse_rsgain_version, plan_replaygain_batches, probe_rsgain, probe_rsgain_cmd,
     read_replaygain_tags, run_replaygain_scan,
 };
-pub use scanner::{PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult, Scanner};
+pub use scanner::{
+    DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, RootEvidence, RootStatus,
+    SAF_PREFIX, SafFile, ScanOptions, ScanPhase, ScanProgress, ScanResult, Scanner, Sources,
+    TrackSource, UriOpener, Walk, WalkEntry, is_saf_path, known_volume_roots,
+    remember_volume_roots, saf_logical_path,
+};
 pub use session::{SessionState, SessionStore};
 pub use settings::{
     AppSettings, ColorSchemePref, DirectVolumeBridge, DisplayBackend, GpuPreference,

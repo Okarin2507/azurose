@@ -1,0 +1,458 @@
+//! DSF / DSDIFF (DFF) container probing for the library scanner and the playback extractors.
+//!
+//! Only the container is read here: where the 1-bit sound data lives, its rate / channel layout /
+//! bit order, and where an embedded ID3v2 tag (or DFF `DIIN` text) is. Every size read from the
+//! file is checked against the real stream length before it is used, so truncated or garbage input
+//! yields an error, never a panic or a huge allocation.
+
+use std::io::{self, Read, Seek, SeekFrom};
+
+/// Largest embedded ID3v2 tag [`read_id3_blob`] loads into memory.
+pub(crate) const MAX_ID3_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Largest DFF `DIIN` text (title / artist) that is read; longer ones are ignored.
+const MAX_DIIN_TEXT: u64 = 64 * 1024;
+
+/// Bound on the number of chunks walked in a DFF file (each is at least 12 bytes anyway).
+const MAX_DFF_CHUNKS: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DsdContainer {
+    Dsf,
+    Dff,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DsdFileInfo {
+    pub container: DsdContainer,
+    /// 1-bit samples per second per channel (2_822_400 = DSD64).
+    pub dsd_rate: u32,
+    pub channels: u16,
+    /// 1-bit samples per channel (exact, not rounded to blocks).
+    pub samples_per_channel: u64,
+    /// Absolute offset of the first sound-data byte.
+    pub data_offset: u64,
+    /// Bytes of sound data (DSF: whole block groups including the padding of the last one).
+    /// Clamped to what the stream actually holds (DSF: to whole block groups).
+    pub data_len: u64,
+    /// DSF block size per channel (normally 4096); 0 for DFF (byte-interleaved).
+    pub block_size_per_channel: u32,
+    /// DSF `bits per sample == 1` => LSB-first bit order; DFF is always MSB-first.
+    pub lsb_first: bool,
+    /// (offset, len) of an embedded ID3v2 tag, if any.
+    pub id3: Option<(u64, u64)>,
+    /// DFF `DIIN`/`DITI`, used only when there is no ID3 tag.
+    pub dff_title: Option<String>,
+    /// DFF `DIIN`/`DIAR`.
+    pub dff_artist: Option<String>,
+}
+
+impl DsdFileInfo {
+    pub fn duration_secs(&self) -> f64 {
+        if self.dsd_rate == 0 {
+            return 0.0;
+        }
+        self.samples_per_channel as f64 / f64::from(self.dsd_rate)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DsdFileError {
+    #[error("I/O error while reading the DSD file: {0}")]
+    Io(#[from] io::Error),
+    #[error("not a DSF or DSDIFF file")]
+    NotDsd,
+    #[error("truncated DSD file")]
+    Truncated,
+    #[error("malformed DSD file: {0}")]
+    Malformed(&'static str),
+    #[error("unsupported DSD file: {0}")]
+    Unsupported(&'static str),
+}
+
+/// Sniffs the `"DSD "` (DSF) or `"FRM8"` (DSDIFF) magic and reads the container layout.
+pub fn probe<R: Read + Seek>(r: &mut R) -> Result<DsdFileInfo, DsdFileError> {
+    let stream_len = r.seek(SeekFrom::End(0))?;
+    r.seek(SeekFrom::Start(0))?;
+    let mut magic = [0u8; 4];
+    read_exact(r, &mut magic).map_err(|e| match e {
+        DsdFileError::Truncated => DsdFileError::NotDsd,
+        other => other,
+    })?;
+    match &magic {
+        b"DSD " => probe_dsf(r, stream_len),
+        b"FRM8" => probe_dff(r, stream_len),
+        _ => Err(DsdFileError::NotDsd),
+    }
+}
+
+/// Reads the embedded ID3v2 tag (header included), or `None` when there is none, it does not start
+/// with an ID3v2 header, it is larger than [`MAX_ID3_BYTES`], or it cannot be read.
+pub fn read_id3_blob<R: Read + Seek>(r: &mut R, info: &DsdFileInfo) -> Option<Vec<u8>> {
+    let (offset, available) = info.id3?;
+    if available < 10 {
+        return None;
+    }
+    r.seek(SeekFrom::Start(offset)).ok()?;
+    let mut header = [0u8; 10];
+    r.read_exact(&mut header).ok()?;
+    if &header[..3] != b"ID3" {
+        return None;
+    }
+    // The size is synchsafe (7 bits per byte) and excludes the header and the optional footer.
+    let body = header[6..10].iter().try_fold(0u64, |acc, &b| {
+        (b & 0x80 == 0).then_some((acc << 7) | u64::from(b))
+    })?;
+    let footer = if header[5] & 0x10 != 0 { 10 } else { 0 };
+    // A tag that claims more than its container holds is cut to the container: lofty then reports
+    // it as broken instead of this reading past it.
+    let len = (10 + body + footer).min(available);
+    if len > MAX_ID3_BYTES {
+        return None;
+    }
+    let mut blob = Vec::with_capacity(len as usize);
+    blob.extend_from_slice(&header);
+    r.take(len - 10).read_to_end(&mut blob).ok()?;
+    (blob.len() as u64 == len).then_some(blob)
+}
+
+/// `dsf` / `dff`, case-insensitive.
+pub fn is_dsd_extension(ext: &str) -> bool {
+    ext.eq_ignore_ascii_case("dsf") || ext.eq_ignore_ascii_case("dff")
+}
+
+/// `"DSD64"`, `"DSD128"`, ... (multiples of 44.1 kHz, else of 48 kHz), or `"DSD"`.
+pub fn codec_label(dsd_rate: u32) -> String {
+    if dsd_rate == 0 {
+        "DSD".to_owned()
+    } else if dsd_rate.is_multiple_of(44_100) {
+        format!("DSD{}", dsd_rate / 44_100)
+    } else if dsd_rate.is_multiple_of(48_000) {
+        format!("DSD{}", dsd_rate / 48_000)
+    } else {
+        "DSD".to_owned()
+    }
+}
+
+// --- DSF (little-endian) ---------------------------------------------------------------------
+
+fn probe_dsf<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, DsdFileError> {
+    // "DSD " chunk: size(8) total_file_size(8) metadata_pointer(8).
+    let mut dsd = [0u8; 24];
+    read_exact(r, &mut dsd)?;
+    let dsd_chunk_size = le_u64(&dsd[0..8]);
+    let metadata_pointer = le_u64(&dsd[16..24]);
+    if !(28..=4096).contains(&dsd_chunk_size) {
+        return Err(DsdFileError::Malformed("bad DSD chunk size"));
+    }
+
+    // "fmt " chunk.
+    r.seek(SeekFrom::Start(dsd_chunk_size))?;
+    let mut fmt = [0u8; 52];
+    read_exact(r, &mut fmt)?;
+    if &fmt[0..4] != b"fmt " {
+        return Err(DsdFileError::Malformed("missing fmt chunk"));
+    }
+    let fmt_size = le_u64(&fmt[4..12]);
+    if !(52..=4096).contains(&fmt_size) {
+        return Err(DsdFileError::Malformed("bad fmt chunk size"));
+    }
+    let format_id = le_u32(&fmt[16..20]);
+    let channel_num = le_u32(&fmt[24..28]);
+    let sampling_frequency = le_u32(&fmt[28..32]);
+    let bits_per_sample = le_u32(&fmt[32..36]);
+    let sample_count = le_u64(&fmt[36..44]);
+    let block_size = le_u32(&fmt[44..48]);
+    if format_id != 0 {
+        return Err(DsdFileError::Unsupported("DSF format is not raw DSD"));
+    }
+    let channels = valid_channels(channel_num)?;
+    if sampling_frequency == 0 {
+        return Err(DsdFileError::Malformed("sampling frequency is 0"));
+    }
+    let lsb_first = match bits_per_sample {
+        1 => true,
+        8 => false,
+        _ => {
+            return Err(DsdFileError::Malformed(
+                "bits per sample is neither 1 nor 8",
+            ));
+        }
+    };
+    if block_size == 0 || block_size > 1 << 20 {
+        return Err(DsdFileError::Malformed("bad block size"));
+    }
+
+    // "data" chunk.
+    let data_chunk = dsd_chunk_size + fmt_size;
+    r.seek(SeekFrom::Start(data_chunk))?;
+    let mut data = [0u8; 12];
+    read_exact(r, &mut data)?;
+    if &data[0..4] != b"data" {
+        return Err(DsdFileError::Malformed("missing data chunk"));
+    }
+    let data_chunk_size = le_u64(&data[4..12]);
+    if data_chunk_size < 12 {
+        return Err(DsdFileError::Malformed("bad data chunk size"));
+    }
+    let data_offset = data_chunk + 12;
+    let declared = data_chunk_size - 12;
+    let present = stream_len.saturating_sub(data_offset);
+    // A truncated file keeps only its whole block groups, so readers can always de-interleave.
+    let group = u64::from(block_size) * u64::from(channels);
+    let data_len = if present < declared {
+        present - present % group
+    } else {
+        declared
+    };
+    let samples_per_channel = sample_count.min(data_len / u64::from(channels) * 8);
+
+    // The metadata pointer leads to an ID3v2 tag that runs to the end of the file.
+    let id3 =
+        (metadata_pointer != 0 && metadata_pointer >= data_offset && metadata_pointer < stream_len)
+            .then(|| (metadata_pointer, stream_len - metadata_pointer));
+
+    Ok(DsdFileInfo {
+        container: DsdContainer::Dsf,
+        dsd_rate: sampling_frequency,
+        channels,
+        samples_per_channel,
+        data_offset,
+        data_len,
+        block_size_per_channel: block_size,
+        lsb_first,
+        id3,
+        dff_title: None,
+        dff_artist: None,
+    })
+}
+
+// --- DSDIFF (big-endian, 64-bit IFF) ---------------------------------------------------------
+
+#[derive(Default)]
+struct DffProp {
+    sample_rate: Option<u32>,
+    channels: Option<u16>,
+    compression: Option<[u8; 4]>,
+}
+
+fn probe_dff<R: Read + Seek>(r: &mut R, stream_len: u64) -> Result<DsdFileInfo, DsdFileError> {
+    let mut head = [0u8; 12];
+    read_exact(r, &mut head)?;
+    let form_size = be_u64(&head[0..8]);
+    if &head[8..12] != b"DSD " {
+        return Err(DsdFileError::NotDsd);
+    }
+    // The form size counts from the form type on (offset 12); a lying one is cut to the stream.
+    let form_end = 12u64.saturating_add(form_size).min(stream_len);
+
+    let mut prop: Option<DffProp> = None;
+    let mut sound: Option<(u64, u64)> = None;
+    let mut id3 = None;
+    let mut title = None;
+    let mut artist = None;
+
+    let mut pos = 16u64;
+    for _ in 0..MAX_DFF_CHUNKS {
+        let Some((id, payload, size)) = chunk_header(r, pos, form_end)? else {
+            break;
+        };
+        // Clamped to the form: the last chunk of a truncated file still counts.
+        let avail = size.min(form_end - payload);
+        match &id {
+            b"PROP" => prop = Some(read_dff_prop(r, payload, avail)?),
+            b"DSD " => sound = Some((payload, avail)),
+            b"DST " => return Err(DsdFileError::Unsupported("DST-compressed DSDIFF")),
+            b"ID3 " => id3 = Some((payload, avail)),
+            b"DIIN" => read_dff_diin(r, payload, avail, &mut title, &mut artist)?,
+            _ => {}
+        }
+        // Payloads are padded to an even length.
+        match payload
+            .checked_add(size)
+            .and_then(|e| e.checked_add(size & 1))
+        {
+            Some(next) if next > pos => pos = next,
+            _ => break,
+        }
+    }
+
+    let prop = prop.ok_or(DsdFileError::Malformed("missing PROP chunk"))?;
+    match prop.compression.as_ref() {
+        None | Some(b"DSD ") => {}
+        Some(b"DST ") => return Err(DsdFileError::Unsupported("DST-compressed DSDIFF")),
+        Some(_) => return Err(DsdFileError::Unsupported("unknown DSDIFF compression")),
+    }
+    let dsd_rate = prop
+        .sample_rate
+        .filter(|&r| r > 0)
+        .ok_or(DsdFileError::Malformed("missing sample rate"))?;
+    let channels = prop
+        .channels
+        .ok_or(DsdFileError::Malformed("missing channel count"))
+        .and_then(|c| valid_channels(u32::from(c)))?;
+    let (data_offset, data_len) =
+        sound.ok_or(DsdFileError::Malformed("missing DSD sound data chunk"))?;
+
+    Ok(DsdFileInfo {
+        container: DsdContainer::Dff,
+        dsd_rate,
+        channels,
+        samples_per_channel: data_len / u64::from(channels) * 8,
+        data_offset,
+        data_len,
+        block_size_per_channel: 0,
+        lsb_first: false,
+        id3,
+        dff_title: title,
+        dff_artist: artist,
+    })
+}
+
+/// Reads the chunk header at `pos`: (id, payload offset, declared payload size). `None` when no
+/// complete header fits before `end`.
+fn chunk_header<R: Read + Seek>(
+    r: &mut R,
+    pos: u64,
+    end: u64,
+) -> Result<Option<([u8; 4], u64, u64)>, DsdFileError> {
+    if pos.checked_add(12).is_none_or(|h| h > end) {
+        return Ok(None);
+    }
+    r.seek(SeekFrom::Start(pos))?;
+    let mut h = [0u8; 12];
+    read_exact(r, &mut h)?;
+    let id = [h[0], h[1], h[2], h[3]];
+    Ok(Some((id, pos + 12, be_u64(&h[4..12]))))
+}
+
+fn read_dff_prop<R: Read + Seek>(
+    r: &mut R,
+    payload: u64,
+    len: u64,
+) -> Result<DffProp, DsdFileError> {
+    if len < 4 {
+        return Err(DsdFileError::Malformed("PROP chunk too short"));
+    }
+    r.seek(SeekFrom::Start(payload))?;
+    let mut kind = [0u8; 4];
+    read_exact(r, &mut kind)?;
+    if &kind != b"SND " {
+        return Err(DsdFileError::Malformed("PROP chunk is not SND"));
+    }
+    let end = payload + len;
+    let mut prop = DffProp::default();
+    let mut pos = payload + 4;
+    for _ in 0..MAX_DFF_CHUNKS {
+        let Some((id, sub, size)) = chunk_header(r, pos, end)? else {
+            break;
+        };
+        let avail = size.min(end - sub);
+        r.seek(SeekFrom::Start(sub))?;
+        match &id {
+            b"FS  " if avail >= 4 => {
+                let mut b = [0u8; 4];
+                read_exact(r, &mut b)?;
+                prop.sample_rate = Some(u32::from_be_bytes(b));
+            }
+            b"CHNL" if avail >= 2 => {
+                let mut b = [0u8; 2];
+                read_exact(r, &mut b)?;
+                prop.channels = Some(u16::from_be_bytes(b));
+            }
+            b"CMPR" if avail >= 4 => {
+                let mut b = [0u8; 4];
+                read_exact(r, &mut b)?;
+                prop.compression = Some(b);
+            }
+            _ => {}
+        }
+        match sub.checked_add(size).and_then(|e| e.checked_add(size & 1)) {
+            Some(next) if next > pos => pos = next,
+            _ => break,
+        }
+    }
+    Ok(prop)
+}
+
+fn read_dff_diin<R: Read + Seek>(
+    r: &mut R,
+    payload: u64,
+    len: u64,
+    title: &mut Option<String>,
+    artist: &mut Option<String>,
+) -> Result<(), DsdFileError> {
+    let end = payload + len;
+    let mut pos = payload;
+    for _ in 0..MAX_DFF_CHUNKS {
+        let Some((id, sub, size)) = chunk_header(r, pos, end)? else {
+            break;
+        };
+        let avail = size.min(end - sub);
+        let slot = match &id {
+            b"DITI" => Some(&mut *title),
+            b"DIAR" => Some(&mut *artist),
+            _ => None,
+        };
+        if let Some(slot) = slot
+            && avail >= 4
+        {
+            r.seek(SeekFrom::Start(sub))?;
+            let mut count = [0u8; 4];
+            read_exact(r, &mut count)?;
+            let count = u64::from(u32::from_be_bytes(count));
+            if count <= avail - 4 && count <= MAX_DIIN_TEXT {
+                let mut text = Vec::with_capacity(count as usize);
+                r.take(count).read_to_end(&mut text)?;
+                let text = String::from_utf8_lossy(&text);
+                let text = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+                if !text.is_empty() {
+                    *slot = Some(text.to_owned());
+                }
+            }
+        }
+        match sub.checked_add(size).and_then(|e| e.checked_add(size & 1)) {
+            Some(next) if next > pos => pos = next,
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
+// --- helpers ---------------------------------------------------------------------------------
+
+fn valid_channels(n: u32) -> Result<u16, DsdFileError> {
+    match u16::try_from(n) {
+        Ok(c @ 1..=8) => Ok(c),
+        _ => Err(DsdFileError::Malformed("bad channel count")),
+    }
+}
+
+fn read_exact<R: Read>(r: &mut R, buf: &mut [u8]) -> Result<(), DsdFileError> {
+    r.read_exact(buf).map_err(|e| match e.kind() {
+        io::ErrorKind::UnexpectedEof => DsdFileError::Truncated,
+        _ => DsdFileError::Io(e),
+    })
+}
+
+fn le_u32(b: &[u8]) -> u32 {
+    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
+
+fn le_u64(b: &[u8]) -> u64 {
+    let mut a = [0u8; 8];
+    a.copy_from_slice(&b[..8]);
+    u64::from_le_bytes(a)
+}
+
+fn be_u64(b: &[u8]) -> u64 {
+    let mut a = [0u8; 8];
+    a.copy_from_slice(&b[..8]);
+    u64::from_be_bytes(a)
+}
+
+#[cfg(test)]
+pub(crate) mod fixtures;
+
+#[cfg(test)]
+mod tests;

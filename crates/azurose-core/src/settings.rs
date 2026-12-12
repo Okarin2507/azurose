@@ -229,6 +229,10 @@ pub const LIBRARY_SORT_KEYS: [&str; 12] = [
 /// `extra` keys the Android app keeps in `native-settings.json` (device-local: not taken from backups).
 pub const KEY_SAF_TREES: &str = "AndroidSafTrees";
 pub const KEY_USE_MEDIA_STORE: &str = "AndroidUseMediaStore";
+/// Volume roots the last successful MediaStore query could see (device-local, ADR 0001 C2.6 /
+/// owner decision 9: an ejected SD card must not empty the library). The WP2.5 backup layer must
+/// treat it as device-local and never copy it from another device.
+pub const KEY_KNOWN_VOLUME_ROOTS: &str = "AndroidKnownVolumeRoots";
 pub const KEY_USB_BIT_PERFECT: &str = "AndroidUsbBitPerfect";
 /// How DSD reaches a Direct USB DAC: `"auto"` (native, else PCM), `"native"`, `"dop"` or `"pcm"`.
 pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
@@ -236,6 +240,8 @@ pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
 pub const KEY_USB_WARMUP_MS: &str = "AndroidUsbWarmupMs";
 /// Inaudible AudioTrack heartbeat that keeps OEM power managers from killing Direct USB playback.
 pub const KEY_USB_KEEP_ALIVE: &str = "AndroidUsbKeepAlive";
+/// Path roots learned from imported backups, used by the post-scan track-ID remap (Android key).
+pub const KEY_BACKUP_SOURCE_ROOTS: &str = "AndroidBackupSourceRoots";
 pub const DEFAULT_USB_WARMUP_MS: i32 = 300;
 pub const MAX_USB_WARMUP_MS: i32 = 2000;
 
@@ -314,7 +320,7 @@ impl AppSettings {
 
     /// [`Self::parse_lenient`] plus a note of the Android 1.0.1 PEQ data it dropped (ADR 0001 C1):
     /// Android-only PEQ keys are removed and Android-shaped profiles discarded.
-    fn parse_reporting(text: &str) -> Option<(Self, Option<String>)> {
+    pub(crate) fn parse_reporting(text: &str) -> Option<(Self, Option<String>)> {
         let mut parsed = match serde_json::from_str::<Self>(text) {
             Ok(p) => p,
             Err(_) => Self::parse_per_key(text)?,

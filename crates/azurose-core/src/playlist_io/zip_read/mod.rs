@@ -8,20 +8,22 @@ use crate::stats::PlayStats;
 use crate::zip_archive::{ZipError, ZipReader};
 
 use super::cover_names::{
-    BackupBundle, BackupCoverFile, extract_cover_basename, is_android_cover_filename,
-    is_content_cover_filename,
+    BackupBundle, BackupCoverFile, BackupListenFile, extract_cover_basename,
+    is_android_cover_filename, is_content_cover_filename,
 };
 use super::{
     ARCHIVE_IGNORED_RATIO_GRACE_BYTES, FILE_COLLECTIONS, FILE_SETTINGS, FILE_STATS,
-    MAX_ARCHIVE_ACCEPTED_ENTRIES, MAX_ARCHIVE_IGNORED_BYTES, MAX_ARCHIVE_IGNORED_RATIO,
-    MAX_ARCHIVE_SCANNED_ENTRIES, MAX_ARCHIVE_TOTAL_BYTES, MAX_BACKUP_COVER_BYTES,
-    MAX_BACKUP_JSON_BYTES, PlaylistIoError,
+    MAX_ARCHIVE_IGNORED_BYTES, MAX_ARCHIVE_IGNORED_RATIO, MAX_ARCHIVE_SCANNED_ENTRIES,
+    MAX_ARCHIVE_TOTAL_BYTES, MAX_BACKUP_COVER_BYTES, MAX_BACKUP_COVER_COUNT,
+    MAX_BACKUP_JSON_BYTES, MAX_BACKUP_LISTEN_FILE_BYTES, MAX_BACKUP_LISTEN_FILES,
+    MAX_BACKUP_LISTENS_TOTAL_BYTES, PlaylistIoError,
 };
 
 enum EntryRole {
     Json { file: &'static str, depth: usize },
     AndroidCover(String),
     ContentCover(String),
+    Listen(String),
     Ignore,
 }
 
@@ -87,6 +89,17 @@ fn classify_entry(segs: &[String]) -> EntryRole {
         }
     }
 
+    let listen_name = match segs {
+        [dir, name] if dir == "listens" => Some(name.as_str()),
+        [_, dir, name] if dir == "listens" => Some(name.as_str()),
+        _ => None,
+    };
+    if let Some(name) = listen_name
+        && BackupListenFile::is_valid_name(name)
+    {
+        return EntryRole::Listen(name.to_owned());
+    }
+
     let cover_name = match segs {
         [dir, name] if dir == "covers" => Some(name.as_str()),
         [_, dir, name] if dir == "covers" => Some(name.as_str()),
@@ -131,15 +144,51 @@ fn read_archive_entry<R: Read + Seek>(
     Ok(bytes)
 }
 
+/// Reads one `listens/<year>.jsonl` entry under the history's own budgets. Total-budget first so a
+/// single file larger than the remaining history space reports the history limit.
+fn read_listen_entry<R: Read + Seek>(
+    zip: &mut ZipReader<R>,
+    entry: &crate::zip_archive::ZipEntryInfo,
+    total_bytes: &mut usize,
+) -> Result<Vec<u8>, PlaylistIoError> {
+    let remaining = MAX_BACKUP_LISTENS_TOTAL_BYTES.saturating_sub(*total_bytes);
+    if entry.uncompressed_size > remaining as u64 {
+        return Err(PlaylistIoError::TooLarge {
+            what: "The listening history",
+            limit: "128 MiB".to_owned(),
+        });
+    }
+    if entry.uncompressed_size > MAX_BACKUP_LISTEN_FILE_BYTES as u64 {
+        return Err(PlaylistIoError::TooLarge {
+            what: "A listening-history file",
+            limit: "32 MiB".to_owned(),
+        });
+    }
+    let bytes = zip.read_entry_bounded(
+        entry,
+        MAX_BACKUP_LISTEN_FILE_BYTES.min(remaining),
+        ARCHIVE_IGNORED_RATIO_GRACE_BYTES,
+        MAX_ARCHIVE_IGNORED_RATIO,
+    )?;
+    *total_bytes += bytes.len();
+    Ok(bytes)
+}
+
+struct ReadOutcome {
+    bundle: BackupBundle,
+    listen_file_count: usize,
+}
+
 fn read_backup_entries<R: Read + Seek>(
     reader: R,
     read_covers_and_drain: bool,
-) -> Result<BackupBundle, PlaylistIoError> {
+) -> Result<ReadOutcome, PlaylistIoError> {
     let mut zip = ZipReader::open(reader, MAX_ARCHIVE_SCANNED_ENTRIES)?;
     let entries = zip.entries().to_vec();
 
     let mut json_entries = Vec::new();
     let mut cover_entries = Vec::new();
+    let mut listen_entries = Vec::new();
     let mut ignore_entries = Vec::new();
 
     for entry in entries {
@@ -155,6 +204,7 @@ fn read_backup_entries<R: Read + Seek>(
             EntryRole::Json { file, depth } => json_entries.push((entry, file, depth)),
             EntryRole::AndroidCover(name) => cover_entries.push((entry, name, true)),
             EntryRole::ContentCover(name) => cover_entries.push((entry, name, false)),
+            EntryRole::Listen(name) => listen_entries.push((entry, name)),
             EntryRole::Ignore => ignore_entries.push(entry),
         }
     }
@@ -166,17 +216,9 @@ fn read_backup_entries<R: Read + Seek>(
     let mut settings_json: Option<String> = None;
     let mut settings_depth = usize::MAX;
 
-    let mut accepted_entries = 0usize;
     let mut total_bytes = 0usize;
 
     for (entry, file, depth) in json_entries {
-        accepted_entries += 1;
-        if accepted_entries > MAX_ARCHIVE_ACCEPTED_ENTRIES {
-            return Err(PlaylistIoError::TooLarge {
-                what: "Accepted backup entries",
-                limit: format!("{MAX_ARCHIVE_ACCEPTED_ENTRIES} files"),
-            });
-        }
         let bytes = read_archive_entry(&mut zip, &entry, MAX_BACKUP_JSON_BYTES, &mut total_bytes)?;
         let text = String::from_utf8(bytes).map_err(|_| PlaylistIoError::InvalidUtf8)?;
         match file {
@@ -196,7 +238,49 @@ fn read_backup_entries<R: Read + Seek>(
         }
     }
 
-    if collections_json.is_none() && stats_json.is_none() && settings_json.is_none() {
+    let mut ignored_bytes = 0u64;
+    let mut listen_files = Vec::new();
+    let mut seen_listens = HashSet::new();
+    let mut listen_file_count = 0usize;
+
+    if read_covers_and_drain {
+        let mut listen_total_bytes = 0usize;
+        for (entry, name) in listen_entries {
+            // Case-sensitive first-wins, like the JSON rule; a duplicate is ignored, not accepted.
+            if !seen_listens.insert(name.clone()) {
+                zip.drain_ignored_entry(
+                    &entry,
+                    &mut ignored_bytes,
+                    MAX_ARCHIVE_IGNORED_BYTES,
+                    ARCHIVE_IGNORED_RATIO_GRACE_BYTES,
+                    MAX_ARCHIVE_IGNORED_RATIO,
+                )?;
+                continue;
+            }
+            if listen_files.len() >= MAX_BACKUP_LISTEN_FILES {
+                return Err(PlaylistIoError::TooLarge {
+                    what: "The listening history",
+                    limit: format!("{MAX_BACKUP_LISTEN_FILES} files"),
+                });
+            }
+            let bytes = read_listen_entry(&mut zip, &entry, &mut listen_total_bytes)?;
+            listen_files.push(BackupListenFile { name, bytes });
+        }
+        listen_file_count = listen_files.len();
+    } else {
+        // Inspect: names are counted from the central directory, history bytes are not read.
+        for (_entry, name) in listen_entries {
+            if seen_listens.insert(name) {
+                listen_file_count += 1;
+            }
+        }
+    }
+
+    if collections_json.is_none()
+        && stats_json.is_none()
+        && settings_json.is_none()
+        && listen_file_count == 0
+    {
         return Err(PlaylistIoError::EmptyBackup);
     }
 
@@ -215,7 +299,6 @@ fn read_backup_entries<R: Read + Seek>(
             .unwrap_or_default();
 
         let mut seen_covers = HashSet::new();
-        let mut ignored_bytes = 0u64;
 
         for (entry, name, is_android) in cover_entries {
             let lower_name = name.to_ascii_lowercase();
@@ -231,11 +314,10 @@ fn read_backup_entries<R: Read + Seek>(
                 )?;
                 continue;
             }
-            accepted_entries += 1;
-            if accepted_entries > MAX_ARCHIVE_ACCEPTED_ENTRIES {
+            if playlist_covers.len() >= MAX_BACKUP_COVER_COUNT {
                 return Err(PlaylistIoError::TooLarge {
-                    what: "Accepted backup entries",
-                    limit: format!("{MAX_ARCHIVE_ACCEPTED_ENTRIES} files"),
+                    what: "The playlist cover set",
+                    limit: format!("{MAX_BACKUP_COVER_COUNT} files"),
                 });
             }
             let bytes =
@@ -254,18 +336,22 @@ fn read_backup_entries<R: Read + Seek>(
         }
     }
 
-    Ok(BackupBundle {
-        collections_json,
-        stats_json,
-        settings_json,
-        playlist_covers,
+    Ok(ReadOutcome {
+        bundle: BackupBundle {
+            collections_json,
+            stats_json,
+            settings_json,
+            playlist_covers,
+            listen_files,
+        },
+        listen_file_count,
     })
 }
 
 /// Reads and validates an Azurose `.zip` archive using the same size/entry/zip-bomb rules
 /// as Android's `BackupArchive.kt`, plus accepting referenced desktop `covers/c_<24-hex>.*` files.
 pub fn read_backup_zip<R: Read + Seek>(reader: R) -> Result<BackupBundle, PlaylistIoError> {
-    read_backup_entries(reader, true)
+    Ok(read_backup_entries(reader, true)?.bundle)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,6 +360,7 @@ pub struct ZipArchiveSummary {
     pub liked: usize,
     pub smart: usize,
     pub stats_tracks: usize,
+    pub listen_files: usize,
     pub has_collections: bool,
     pub has_stats: bool,
     pub has_settings: bool,
@@ -281,9 +368,12 @@ pub struct ZipArchiveSummary {
 }
 
 /// Reads and validates a `.zip` backup archive's metadata JSON entries for UI confirmation
-/// without decompressing cover images.
+/// without decompressing cover images or listening history.
 pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary, PlaylistIoError> {
-    let bundle = read_backup_entries(reader, false)?;
+    let ReadOutcome {
+        bundle,
+        listen_file_count,
+    } = read_backup_entries(reader, false)?;
     let has_stats = bundle.stats_json.is_some();
     let has_settings = bundle.settings_json.is_some();
 
@@ -303,6 +393,7 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
         smart = col.smart.as_ref().map_or(0, Vec::len);
         single_pl_shape = !has_stats
             && !has_settings
+            && listen_file_count == 0
             && playlists == 1
             && liked == 0
             && col.smart.as_ref().is_none_or(Vec::is_empty);
@@ -322,15 +413,12 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
         0
     };
 
-    if !has_collections && !has_stats {
-        return Err(PlaylistIoError::MissingCollections);
-    }
-
     Ok(ZipArchiveSummary {
         playlists,
         liked,
         smart,
         stats_tracks,
+        listen_files: listen_file_count,
         has_collections,
         has_stats,
         has_settings,
@@ -343,3 +431,7 @@ pub fn inspect_backup_zip_file(path: &Path) -> Result<ZipArchiveSummary, Playlis
     let file = File::open(path)?;
     inspect_backup_zip(file)
 }
+
+
+#[cfg(test)]
+mod tests;

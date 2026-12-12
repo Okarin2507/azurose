@@ -33,8 +33,8 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
    - `library.json` and `native-collections.json` use `camelCase`; settings, stats, and session files use `PascalCase` (unknown keys round-trip through `extra`).
    - All core stores use `core::json_store` atomic writes + `.bak` recovery.
    - `crates/azurose-core/src/ui_scheme.rs` and its golden test stay identical with **Azurose for Android**.
-   - Keep Android-compatible ZIP backup entry names (`native_pl_*`, `c_<hex>.*`) and `CoverPaths::hash_name`.
-5. **Preserve archive & playlist security boundaries.** Keep CRC32 checks, path-traversal/absolute-path rejection, entry/size/compression-ratio limits, and encryption rejection in `core::zip_archive` and `core::playlist_io`.
+   - Keep Android-compatible ZIP backup entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl`, `native_pl_*`, `c_<hex>.*`) and `CoverPaths::hash_name`.
+5. **Preserve archive & playlist security boundaries.** Keep CRC32 checks, path-traversal/absolute-path rejection, entry/size/compression-ratio limits, and encryption rejection in `core::zip_archive`, `core::playlist_io` and `core::backup`.
 6. **Respect Cargo feature flags.** Default features are `pipewire-bridge`, `tray`, `portal`, and `youtube-music`. Both `--all-features` and `--no-default-features` must compile and pass `clippy -D warnings`.
 7. **Tests never touch `~/.azurose`.** Use `AZUROSE_APPDIR` or `paths::with_test_app_dir`. Hardware/network tests remain `#[ignore]`.
 8. **Release naming.** Always `Azurose X.Y.Z` — never append `(Linux)` or `(Linux x64)`.
@@ -57,7 +57,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
 | **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` |
 | **Covers, artist art & online fetchers** | `azurose-core/src/covers/`, `media/{covers,cover_fetch,artist_art,listen_art,lyrics_fetch,ytm_art}.rs` |
-| **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,playlist_io/,zip_archive/}`, `azurose-linux/src/playlist_import.rs` |
+| **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,backup/,playlist_io/,zip_archive/}`, `azurose-linux/src/playlist_import.rs` |
 | **Listening history, Stats & Recaps** | `controller/listens.rs`, `azurose-core/src/listens/`, `features/stats/`, `features/recap/` |
 | **YouTube Music (audio, MV, cookies, lyrics)** | `controller/{ytm,ytm_video}.rs`, `azurose-linux/src/ytm/`, `features/ytm/` |
 | **M3 Expressive UI kit & design tokens** | `theme/{mod,tokens,animator,font}.rs`, `ui/{mod,buttons,layout,slider,switch,checkbox,play_button,progress,dropdown,icons,smooth_scroll,reorder,video_surface}.rs`, `motion/` |

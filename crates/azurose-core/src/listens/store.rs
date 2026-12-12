@@ -416,6 +416,12 @@ impl ListenStore {
         }
     }
 
+    /// Years whose file could not be read; [`Self::year_files`] cannot export them and silently
+    /// leaves them out, so a caller that needs a complete copy (a backup) must check this first.
+    pub fn poisoned_years(&self) -> impl Iterator<Item = i32> + '_ {
+        self.poisoned.iter().copied()
+    }
+
     /// Every year file as it would be written by [`Self::save_years`] (listens, then the
     /// preserved unparsed lines), for the backup ZIP. Years whose file could not be read are
     /// left out: their contents are unknown.
