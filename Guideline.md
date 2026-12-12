@@ -3,31 +3,34 @@
 > Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
 > For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
 >
-> **Migration status (G1, 2026-12-12; P3 engine extraction in progress):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has six crates
-> (`azurose-core`, `azurose-engine`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`); `azurose-engine` owns the authoritative `Command`/`Event{seq}`/`Snapshot` protocol.
-> Everything below about the iced app,
-> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
-> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
-> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> **Migration status (G1, 2026-12-12; P3 complete):** the workspace has seven crates (`azurose-core`,
+> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`); `azurose-engine` owns the authoritative `Command`/`Event{seq}`/`Snapshot` protocol,
+> and `azurose-cli` is the headless host. The iced app moved to `legacy/desktop-iced/` and the Compose app to
+> `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
+> (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT`
+> harness and the Linux packages applies to such a checkout. The Flutter app replaces iced across P4–P5
+> (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
 ## 1. Quick Mental Model
 
-Azurose is a **single-binary native Linux music player** built with Rust 2024 (`1.89+`), `libmpv`, `PipeWire`, and
-`ALSA`; the shipping 1.0 UI is the frozen iced 0.14 app in `legacy/desktop-iced/`, which Flutter replaces (P4+).
+Azurose is a **native Linux music player** written in Rust 2024 (`1.89+`) on `libmpv`, `PipeWire` and `ALSA`. One
+UI-agnostic owner (`azurose-engine`) holds all authoritative state: a host sends `Command`s, reads sequenced
+`Event`s and starts from a `Snapshot`. A host wires the platform pieces itself: `azurose-cli` today, the Flutter
+bridge from P4. The 1.0 UIs (iced desktop, Compose Android) are frozen under `legacy/` and are not built.
 
 | Crate | Owns | Forbidden Dependencies |
 |---|---|---|
-| `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer (path backend always, fd backend behind `fd-io`), folder watcher (`fs-watch`), 32-band PEQ math, in-process `r128` with the Symphonia decoder (`rg-scan`) and the legacy `rsgain` runner (`rsgain`), listening history/recaps, Material 3 `ui_scheme`, the **`backend` contract** (`PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `BackendEvent`, output ids) that every audio implementation follows, and the **`platform` contract** (`PlatformServices`, `PlatformEvent`, `NullPlatform`). | `iced`, audio implementation, D-Bus, network |
-| `crates/azurose-engine` | Authoritative playback/queue/settings state: `Command`/`Event{seq}`/`Snapshot` protocol, coordinator actor, domain handlers, two-section O-15 queue, crossfade *policy*, persist worker, listen writer, tick/seek policy, attach (`subscribe` → snapshot → `seq > snapshot.seq`). Audio reaches it only through `core::backend::PlaybackBackend`; platform I/O only through `core::platform::PlatformServices`. Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any UI/app type, the audio crates, `azurose-platform-linux` |
-| `crates/azurose-audio-mpv` | `MpvBackend` (the desktop `PlaybackBackend`: main `libmpv` engine, spare-instance crossfade execution, Direct ALSA + PipeWire bridge + hardware mixer, output menu, bit-perfect verdict, PEQ/ReplayGain/volume staging), `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`). | `iced`; the engine (`azurose-audio-linux` only under `cfg(target_os = "linux")`) |
-| `crates/azurose-audio-linux` | Direct ALSA output & hardware mixer, PipeWire virtual volume bridge, ALSA D-Bus device reservation. | `azurose-core`, `iced` |
-| `crates/azurose-online` | Discord RPC, online artwork/lyrics/playlist lookups, YouTube Music (feature `ytm`, off until P10). | `iced` |
-| `crates/azurose-platform-linux` | `LinuxPlatform` (`core::platform::PlatformServices`): MPRIS2, StatusNotifierItem tray, single-instance socket, power profiles, XDG colour scheme; plus XDG portals, hybrid GPU policy, glibc malloc arena cap. | `iced`, `azurose-engine` |
-| `legacy/desktop-iced` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
+| `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), parallel scanner (`scanner/`), cover cache (`covers/`), M3U/ZIP64 and backup I/O, smart playlists, lyrics parser, tag writer (path backend always, fd backend behind `fd-io`), folder watcher (`fs-watch`), 32-band PEQ math (`peq.rs`), in-process `r128` with the Symphonia decoder (`rg-scan`) and the legacy `rsgain` runner (`rsgain`), DSD containers/decimation (`dsd`), listening history/recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `OutputRequest`, `BackendEvent`, `SilentBackend`) and the **platform contract** (`platform.rs`: `PlatformServices`, `PlatformEvent`, `MediaSession`, `RenderTier`, `NullPlatform`, std only). | `iced`, audio implementation, D-Bus, network |
+| `crates/azurose-engine` | Authoritative playback/queue/settings state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), domain handlers (`handlers/`), the two-section O-15 queue (`queue/`), crossfade policy and active-fade state (`crossfade/`), paged queries (`queries/`), persist worker, listen writer and tick/seek policy, attach (`subscribe` → snapshot → `seq > snapshot.seq`, `ResyncRequired` when a subscriber falls behind). Audio reaches it only through `core::backend::PlaybackBackend`; platform I/O only through `core::platform::PlatformServices`. Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any UI/app or bridge type, the audio crates, `azurose-platform-linux` |
+| `crates/azurose-audio-mpv` | `MpvBackend` (the desktop `PlaybackBackend`: one push-based worker thread owning the main `libmpv` engine, the spare-instance crossfade, Direct ALSA + PipeWire bridge + hardware mixer, the output menu, the bit-perfect verdict, PEQ/ReplayGain/volume staging), the `libmpv` engine (`mpv_engine/`) and the software video frame slot (`video.rs`). | `iced`, the engine (`azurose-audio-linux` only under `cfg(target_os = "linux")`) |
+| `crates/azurose-audio-linux` | Direct ALSA probing and output (`alsa_direct.rs`), hardware mixer (`alsa_mixer.rs`), PipeWire virtual volume bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`), ALSA D-Bus device reservation (`device_reservation.rs`). | `azurose-core`, `iced` |
+| `crates/azurose-online` | Discord Rich Presence (`discord_rpc/`), online artwork/lyrics/public-playlist lookups, YouTube Music (`ytm/`, feature `ytm`, off until P10). | `iced` |
+| `crates/azurose-platform-linux` | `LinuxPlatform` (`core::platform::PlatformServices`): MPRIS2 (`mpris.rs`), StatusNotifierItem tray (`tray.rs`, feature `tray`), single-instance socket, power-profile render tiers, XDG colour scheme; plus XDG portals (`portal.rs`, feature `portal`), hybrid GPU policy (`gpu_policy.rs`) and the glibc malloc arena cap (`malloc_tuning.rs`). | `iced`, `azurose-engine` |
+| `crates/azurose-cli` | Headless host for the engine (`azurose-cli` binary): builds `MpvBackend` or the deterministic silent backend and `NullPlatform`/`LinuxPlatform`, runs `play` and `devices`, prints `--events` as `seq=<n> <domain>.<event> {json}`, and refuses the real `~/.azurose` without `--allow-real-app-dir`. | — |
+| `legacy/desktop-iced`, `legacy/android` | Frozen 1.0 apps (iced `azurose-app` 1.0.0, Compose 1.0.1). Out of the workspace; built only from their tags. | — |
 
 ---
 
@@ -55,31 +58,26 @@ Use this table to jump straight to the right module before searching the repo:
 
 | Area / Task | Start Here |
 |---|---|
-| **Engine protocol & coordinator** | `crates/azurose-engine/src/{lib,runtime,coordinator,attach,emit}.rs`, `protocol/{command,event,snapshot}.rs`, `handlers/` |
-| **Paged queries, search & snapshot** | `crates/azurose-engine/src/protocol/query.rs` (DTOs, caps), `src/queries/` (published feed, cache, pages), `src/coordinator/snapshot.rs`, `crates/azurose-core/src/library_view/` (sort/fold/search/artist grouping) |
-| **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
+| **Engine protocol, runtime & attach** | `crates/azurose-engine/src/{lib,runtime,attach,emit}.rs`, `protocol/{command,event,snapshot,types}.rs`, `protocol/command/*.rs`, `protocol/event/*.rs` |
+| **Coordinator, handlers & persistence** | `crates/azurose-engine/src/coordinator.rs`, `coordinator/{bootstrap,shutdown,snapshot}.rs`, `handlers/`, `persist.rs`, `listen_writer.rs` |
+| **Paged queries, search & snapshot** | `crates/azurose-engine/src/protocol/query.rs` (DTOs, caps), `src/queries/{dataset,cache,pages,requests}.rs` (published `LibraryFeed`, cache, pages), `src/coordinator/snapshot.rs`, `crates/azurose-core/src/library_view/` (sort/fold/search/artist grouping) |
+| **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `MediaSession`, `RenderTier`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
 | **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |
-| **Entrypoint & module map (frozen iced app)** | `legacy/desktop-iced/src/main.rs` |
-| **App state, messages & shortcuts** | `legacy/desktop-iced/src/app/{mod,message,types,shortcuts,window,controller_events}.rs` |
-| **Update handlers by domain** | `legacy/desktop-iced/src/app/update_{playback,collections,settings,stats,tags,ytm}.rs` |
-| **Coordinator & persistence** | `legacy/desktop-iced/src/controller/{mod,types,persist}.rs` |
-| **Playback backend contract** | `azurose-core/src/backend/` (`PlaybackBackend`, `BackendEvent`, `BackendCaps`, `MediaItem`, `DspChain`, outputs); `azurose-engine/src/backend.rs` re-exports it and wraps it in `Player` |
-| **Transport, queue & crossfade** | `azurose-engine/src/handlers/playback{,/events,/crossfade,/gapless}.rs`, `crossfade/{policy,state}.rs` → `azurose-audio-mpv/src/backend/{mod,crossfade}.rs` |
-| **Output devices, Direct ALSA, PipeWire bridge** | `azurose-engine/src/handlers/audio/` (settings, notices, protocol) → `azurose-audio-mpv/src/backend/{devices,direct}/*` → `azurose-audio-linux/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
-| **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
-| **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` (`watcher.rs` behind `fs-watch`, fd backend behind `fd-io`) |
-| **ReplayGain (r128 + apply)** | `azurose-core/src/{r128/,replaygain/}` (`replaygain::decode` behind `rg-scan`, runner behind `rsgain`); playback gain in `models::ReplayGain` |
-| **Covers, artist art & online fetchers** | `azurose-core/src/covers/`, `media/{covers,cover_fetch,artist_art,listen_art,lyrics_fetch,ytm_art}.rs` |
-| **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,backup/,playlist_io/,zip_archive/}`, `azurose-online/src/playlist_import.rs` |
-| **Listening history, Stats & Recaps** | `controller/listens.rs`, `azurose-core/src/listens/`, `features/stats/`, `features/recap/` |
-| **YouTube Music (audio, MV, cookies, lyrics)** | `controller/{ytm,ytm_video}.rs`, `azurose-online/src/ytm/` (feature `ytm`), `features/ytm/` |
-| **M3 Expressive UI kit & design tokens** | `theme/{mod,tokens,animator,font}.rs`, `ui/{mod,buttons,layout,slider,switch,checkbox,play_button,progress,dropdown,icons,smooth_scroll,reorder,video_surface}.rs`, `motion/` |
-| **Window chrome & navigation registry** | `features/mod.rs`, `features/shell/{topbar,player_bar,mini_player,titlebar,widgets,format}.rs` |
-| **Settings & Keyboard Shortcuts** | `features/settings/{mod,general,library,online,equalizer,shortcuts}.rs`, `overlays/shortcuts_modal.rs` |
-| **Full-Screen player & synced lyrics** | `features/fullscreen/{mod,view,lyrics,reveal}.rs` |
-| **Modals, popups, context menus & toasts** | `overlays/{dialogs,popups,context_menu,toasts,cover_picker,lyric_picker,lyrics_batch,smart_modal,tag_editor,shortcuts_modal}.rs` |
-| **Desktop integration (MPRIS, tray, GPU, RPC)** | `azurose-core/src/platform.rs`, `azurose-platform-linux/src/{linux_platform,mpris,tray,portal,gpu_policy,power_profile,single_instance}.rs`, `azurose-engine/src/handlers/integrations.rs`, `azurose-online/src/discord_rpc/`, `azurose-audio-linux/src/device_reservation.rs` |
-| **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs`, `packaging/linux/` |
+| **Headless host & wiring** | `crates/azurose-cli/src/{main,args,host,run}.rs` (`play`, `devices`, `--events`, `--backend`, `--platform`) |
+| **Playback backend contract** | `crates/azurose-core/src/backend/` (`PlaybackBackend`, `BackendCaps`, `BackendEvent`, `MediaItem`, `DspChain`, `OutputRequest`, `SilentBackend`); `crates/azurose-engine/src/backend.rs` re-exports it |
+| **Transport, queue & crossfade** | `crates/azurose-engine/src/handlers/playback{,/events,/crossfade,/gapless,/queue}.rs`, `crossfade/{policy,state}.rs` → `crates/azurose-audio-mpv/src/backend/{mod,crossfade,worker}.rs` |
+| **Output devices, Direct ALSA, PipeWire bridge** | `crates/azurose-engine/src/handlers/audio/` (settings, notices, protocol) → `crates/azurose-audio-mpv/src/backend/{devices.rs,direct/}` → `crates/azurose-audio-linux/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
+| **32-band Parametric EQ** | `crates/azurose-core/src/peq.rs`, `crates/azurose-audio-mpv/src/mpv_engine/equalizer.rs`, `crates/azurose-engine/src/handlers/audio/dsp.rs` |
+| **Library scan, watcher & tags** | `crates/azurose-engine/src/handlers/library{,/maintenance}.rs`, `crates/azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` (`watcher.rs` behind `fs-watch`, fd backend behind `fd-io`) |
+| **ReplayGain (r128 + apply)** | `crates/azurose-core/src/{r128/,replaygain/}` (`replaygain::decode` behind `rg-scan`, runner behind `rsgain`), `crates/azurose-engine/src/handlers/replaygain/`; playback gain in `models::ReplayGain` |
+| **Covers, artist art & online fetchers** | `crates/azurose-core/src/covers/`, `crates/azurose-core/src/{artist_images.rs,listen_art_cache.rs}`, `crates/azurose-online/src/artwork_lookup/`, `crates/azurose-online/src/lyrics_lookup/` |
+| **Playlists, smart rules & M3U/ZIP** | `crates/azurose-engine/src/handlers/playlists.rs`, `crates/azurose-core/src/{collections.rs,smart.rs,backup/,playlist_io/,zip_archive/}`, `crates/azurose-online/src/playlist_import.rs` |
+| **Listening history, Stats & Recaps** | `crates/azurose-engine/src/handlers/listens/`, `crates/azurose-core/src/{listens/,stats.rs}` |
+| **Lyrics** | `crates/azurose-engine/src/handlers/lyrics{,/batch}.rs`, `crates/azurose-core/src/lyrics.rs`, `crates/azurose-online/src/lyrics_lookup/` |
+| **YouTube Music (audio, MV, cookies, lyrics)** | `crates/azurose-engine/src/handlers/{ytm,ytm_video}.rs`, `crates/azurose-online/src/ytm/` (feature `ytm`), `crates/azurose-core/src/ytm_contract.rs` |
+| **Desktop integration (MPRIS, tray, power, portals, GPU, RPC)** | `crates/azurose-platform-linux/src/{linux_platform,mpris,tray,portal,gpu_policy,power_profile,single_instance,malloc_tuning}.rs`, `crates/azurose-engine/src/handlers/integrations.rs`, `crates/azurose-online/src/discord_rpc/`, `crates/azurose-audio-linux/src/device_reservation.rs` |
+| **Frozen 1.0 apps (iced desktop, Compose Android)** | `legacy/desktop-iced/src/`, `legacy/android/` — reference only; not built from `dev` |
+| **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
 
 ---
 
