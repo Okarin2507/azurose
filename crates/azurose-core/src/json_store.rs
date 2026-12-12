@@ -1,6 +1,7 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) enum LoadStatus<T> {
     Missing,
@@ -81,6 +82,37 @@ fn keep_as_backup(path: &Path, bak: &Path) {
     if fs::hard_link(path, bak).is_err() && !bak.exists() {
         let _ = fs::copy(path, bak);
     }
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh sibling path of `dest` for staging a write: unique per process and call, and it keeps
+/// `dest`'s extension (format sniffers such as lofty look at it). Same directory means the final
+/// `rename` never crosses a filesystem. (From the Android core's `fsutil.rs`.)
+pub(crate) fn unique_sibling(dest: &Path) -> PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp_name = match dest.extension().and_then(|e| e.to_str()) {
+        Some(ext) => format!(".{name}.{}-{seq}.tmp.{ext}", std::process::id()),
+        None => format!(".{name}.{}-{seq}.tmp", std::process::id()),
+    };
+    dest.with_file_name(tmp_name)
+}
+
+/// Writes `bytes` to a unique sibling temp file and renames it over `dest`, so readers see either
+/// the old or the new file (never a truncated one) even if the process dies or two writers race.
+/// No backup is kept. (From the Android core's `fsutil.rs`.)
+pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = unique_sibling(dest);
+    if let Err(e) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp, dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 pub(crate) fn save_atomic_locked(

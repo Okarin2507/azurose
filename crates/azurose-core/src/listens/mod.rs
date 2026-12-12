@@ -15,6 +15,7 @@
 //!
 //! Imported listens never change `PlayStats` play counts.
 
+pub mod history;
 pub mod import;
 pub mod recap;
 pub mod store;
@@ -22,6 +23,7 @@ pub mod time;
 
 use serde::{Deserialize, Serialize};
 
+pub use history::ListenHistory;
 pub use recap::{RecapPeriod, RecapSummary};
 pub use store::{ListenStore, MergeReport};
 

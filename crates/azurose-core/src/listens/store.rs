@@ -51,6 +51,45 @@ fn year_file(dir: &Path, year: i32) -> PathBuf {
     dir.join(format!("{year}.jsonl"))
 }
 
+/// One year file's bytes: a JSON line per listen, then lines this build could not parse.
+fn year_lines(listens: &[Listen], raw: &[String]) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(listens.len() * 120);
+    for l in listens {
+        serde_json::to_writer(&mut bytes, l).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+    }
+    for r in raw {
+        bytes.extend_from_slice(r.as_bytes());
+        bytes.push(b'\n');
+    }
+    Ok(bytes)
+}
+
+/// Parses one year file's text (a JSONL backup entry or an on-disk file): `(listens, unparsed
+/// valid-JSON lines, torn/garbage lines dropped)`.
+pub fn parse_year_lines(text: &str) -> (Vec<Listen>, Vec<String>, usize) {
+    let mut listens = Vec::new();
+    let mut raw = Vec::new();
+    let mut dropped = 0;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Listen>(line) {
+            Ok(l) => listens.push(l),
+            Err(_) => {
+                if serde_json::from_str::<serde::de::IgnoredAny>(line).is_ok() {
+                    raw.push(line.to_owned());
+                } else {
+                    dropped += 1;
+                }
+            }
+        }
+    }
+    (listens, raw, dropped)
+}
+
 fn year_backup(dir: &Path, year: i32) -> PathBuf {
     dir.join(format!("{year}.jsonl.bak"))
 }
@@ -358,15 +397,7 @@ impl ListenStore {
                 }
                 continue;
             }
-            let mut bytes = Vec::with_capacity(listens.len() * 120);
-            for l in listens {
-                serde_json::to_writer(&mut bytes, l).map_err(io::Error::other)?;
-                bytes.push(b'\n');
-            }
-            for r in raw {
-                bytes.extend_from_slice(r.as_bytes());
-                bytes.push(b'\n');
-            }
+            let bytes = year_lines(listens, raw)?;
             let bak = year_backup(dir, y);
             crate::json_store::save_atomic_bytes(&path, Some(&bak), &bytes)?;
         }
@@ -377,6 +408,26 @@ impl ListenStore {
                 "listen files for {skipped:?} were unreadable and left untouched"
             )))
         }
+    }
+
+    /// Every year file as it would be written by [`Self::save_years`] (listens, then the
+    /// preserved unparsed lines), for the backup ZIP. Years whose file could not be read are
+    /// left out: their contents are unknown.
+    pub fn year_files(&self) -> io::Result<Vec<(i32, Vec<u8>)>> {
+        let years: BTreeSet<i32> = self.years.keys().chain(self.raw.keys()).copied().collect();
+        let mut out = Vec::with_capacity(years.len());
+        for y in years {
+            if self.poisoned.contains(&y) {
+                continue;
+            }
+            let listens = self.years.get(&y).map_or(&[][..], Vec::as_slice);
+            let raw = self.raw.get(&y).map_or(&[][..], Vec::as_slice);
+            if listens.is_empty() && raw.is_empty() {
+                continue;
+            }
+            out.push((y, year_lines(listens, raw)?));
+        }
+        Ok(out)
     }
 
     /// Drops every listen from `src`; returns the years that changed.
