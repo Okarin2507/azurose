@@ -1,229 +1,228 @@
-//! Queue editing: replacing the queue, the hand-queued line, removal and library refresh.
+//! Queue editing: removal, clearing, reordering and library refresh.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use azurose_core::{PlayableTrack, Track};
 
-use super::model::PlaybackQueue;
-use super::shuffle::shuffle_slice;
+use super::model::{Current, PlaybackQueue};
+use crate::protocol::types::{QueueRef, QueueScope};
+
+/// What [`PlaybackQueue::move_in_queue`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MoveResult {
+    Moved,
+    /// Both ends are the same item.
+    Unchanged,
+    /// One end is in the user section and the other in the source. WP4.9 defines cross-section
+    /// drag; until then the move is rejected.
+    CrossSection,
+    /// One end is not in the queue (any more).
+    OutOfRange,
+}
 
 impl PlaybackQueue {
-    /// Sets the active queue from an album or playlist. When shuffle is enabled:
-    /// - `Some(idx)` keeps that track first and shuffles the remaining tracks in `tracks`.
-    /// - `None` shuffles all tracks in `tracks` and starts from a random track at index `0`.
-    pub(crate) fn set_queue(&mut self, tracks: Vec<PlayableTrack>, start_index: Option<usize>) {
-        self.set_queue_with_shuffle(tracks, start_index, None);
-    }
-
-    /// Like [`PlaybackQueue::set_queue`], optionally forcing shuffle on or off for the new queue.
-    pub(crate) fn set_queue_with_shuffle(
-        &mut self,
-        tracks: Vec<PlayableTrack>,
-        start_index: Option<usize>,
-        shuffle: Option<bool>,
-    ) {
-        if let Some(enabled) = shuffle {
-            self.shuffle = enabled;
-        }
-        if tracks.is_empty() {
-            self.clear();
-            return;
-        }
-        self.hand = 0;
-        if self.shuffle {
-            self.unshuffled = Some(tracks.clone());
-            self.tracks = Arc::new(tracks);
-            self.index = start_index.map(|i| i.min(self.tracks.len() - 1));
-            self.build_order();
-            self.index = Some(0);
-        } else {
-            let idx = start_index.unwrap_or(0).min(tracks.len() - 1);
-            self.tracks = Arc::new(tracks);
-            self.index = Some(idx);
-            self.unshuffled = None;
+    /// Removes one item. Removing the current track makes the next one current. Returns `false`
+    /// when the slot is already gone.
+    pub(crate) fn remove(&mut self, queue_ref: QueueRef) -> bool {
+        match queue_ref {
+            QueueRef::PlayNext(i) => self.remove_user(i as usize),
+            QueueRef::Source(i) => self.remove_source(i as usize),
         }
     }
 
-    pub(crate) fn set_shuffle(&mut self, enabled: bool) {
-        if self.shuffle == enabled {
-            return;
+    fn remove_user(&mut self, i: usize) -> bool {
+        if i >= self.play_next.len() {
+            return false;
         }
-        self.shuffle = enabled;
-        self.hand = 0; // the queue is rebuilt around the current track
-        if enabled {
-            if self.tracks.is_empty() {
-                return;
-            }
-            self.unshuffled = Some(self.tracks.to_vec());
-            self.build_order();
-        } else {
-            self.restore_unshuffled();
+        let was_current = self.current == Some(Current::PlayNext(i));
+        if i < self.play_next_pos {
+            self.play_next_pos -= 1;
         }
-    }
-
-    /// Builds a fresh round within the current queue: the current track stays first when known,
-    /// and every other track in the queue follows in random order.
-    fn build_order(&mut self) {
-        match self.index {
-            Some(cur) if cur < self.tracks.len() => {
-                let tracks = Arc::make_mut(&mut self.tracks);
-                let current = tracks.remove(cur);
-                shuffle_slice(tracks.as_mut_slice());
-                tracks.insert(0, current);
-                self.index = Some(0);
-            }
-            _ => shuffle_slice(Arc::make_mut(&mut self.tracks).as_mut_slice()),
-        }
-    }
-
-    /// Restores the queue from before shuffle, at the track now playing.
-    fn restore_unshuffled(&mut self) {
-        let Some(back) = self.unshuffled.take() else {
-            return;
-        };
-        let Some(current) = self.current().cloned() else {
-            self.tracks = Arc::new(back);
-            self.index = None;
-            return;
-        };
-        if let Some(idx) = back
-            .iter()
-            .position(|t| t.runtime_key() == current.runtime_key())
+        self.play_next.remove(i);
+        if let Some(Current::PlayNext(c)) = self.current
+            && !was_current
+            && c > i
         {
-            self.tracks = Arc::new(back);
-            self.index = Some(idx);
-        } else {
-            let mut list = Vec::with_capacity(back.len() + 1);
-            list.push(current);
-            list.extend(back);
-            self.tracks = Arc::new(list);
-            self.index = Some(0);
+            self.current = Some(Current::PlayNext(c - 1));
         }
-    }
-
-    /// Play next: right after the current track, ahead of the tracks queued before. Returns `true`
-    /// when nothing was queued and this started a new queue (the caller starts playback).
-    pub(crate) fn play_next(&mut self, tracks: Vec<PlayableTrack>) -> bool {
-        self.enqueue_by_hand(tracks, true)
-    }
-
-    /// Add to queue: after the current track and the tracks queued by hand before it, without
-    /// interrupting playback. Returns `true` when this started a new queue.
-    pub(crate) fn enqueue(&mut self, tracks: Vec<PlayableTrack>) -> bool {
-        self.enqueue_by_hand(tracks, false)
-    }
-
-    /// Appends auto-generated tracks (e.g. Radio / Autoplay) strictly at the end of the queue
-    /// without marking them as hand-queued or splicing before existing upcoming tracks.
-    #[allow(dead_code)] // TODO(step2b/3)
-    pub(crate) fn append_auto(&mut self, list: Vec<PlayableTrack>) -> bool {
-        if list.is_empty() {
-            return false;
+        if was_current {
+            self.advance_after_user_removal();
         }
-        if self.index.filter(|&i| i < self.tracks.len()).is_none() {
-            self.set_queue(list, Some(0));
-            return true;
-        }
-        if let Some(back) = self.unshuffled.as_mut() {
-            back.extend(list.iter().cloned());
-        }
-        Arc::make_mut(&mut self.tracks).extend(list);
-        false
-    }
-
-    fn enqueue_by_hand(&mut self, list: Vec<PlayableTrack>, at_front: bool) -> bool {
-        if list.is_empty() {
-            return false;
-        }
-        let Some(cur) = self.index.filter(|&i| i < self.tracks.len()) else {
-            // Nothing queued: start playing.
-            self.set_queue(list, Some(0));
-            return true;
-        };
-        let upcoming = self.tracks.len() - cur - 1;
-        let offset = if at_front { 0 } else { self.hand.min(upcoming) };
-        self.keep_unshuffled_insert(&list, offset);
-        let n = list.len();
-        let at = cur + 1 + offset;
-        Arc::make_mut(&mut self.tracks).splice(at..at, list);
-        self.hand = self.hand.min(upcoming) + n;
-        false
-    }
-
-    /// Tracks queued by hand go to the same place in the queue from before: after the current track
-    /// (and the line).
-    fn keep_unshuffled_insert(&mut self, list: &[PlayableTrack], offset: usize) {
-        let Some(current_key) = self.current().map(|t| t.runtime_key().to_owned()) else {
-            return;
-        };
-        let Some(back) = self.unshuffled.as_mut() else {
-            return;
-        };
-        let pos = match back.iter().position(|t| t.runtime_key() == current_key) {
-            Some(at) => (at + 1 + offset).min(back.len()),
-            None => back.len(),
-        };
-        back.splice(pos..pos, list.iter().cloned());
-    }
-
-    pub(crate) fn remove_at(&mut self, idx: usize) -> bool {
-        if idx >= self.tracks.len() {
-            return false;
-        }
-        if let Some(cur) = self.index {
-            if idx == cur {
-                // The track after it becomes current: one hand-queued track used up.
-                self.hand = self.hand.saturating_sub(1);
-            } else if idx > cur && idx - cur - 1 < self.hand {
-                self.hand -= 1;
-            }
-        }
-        let removed = Arc::make_mut(&mut self.tracks).remove(idx);
-        let removed_key = removed.runtime_key();
-        if let Some(back) = self.unshuffled.as_mut() {
-            // The queue from before keeps no more copies of this track than the play order still
-            // has, so a duplicate id elsewhere is never dropped by mistake.
-            let left = self
-                .tracks
-                .iter()
-                .filter(|t| t.runtime_key() == removed_key)
-                .count();
-            while back
-                .iter()
-                .filter(|t| t.runtime_key() == removed_key)
-                .count()
-                > left
-            {
-                match back.iter().rposition(|t| t.runtime_key() == removed_key) {
-                    Some(at) => {
-                        back.remove(at);
-                    }
-                    None => break,
-                }
-            }
-        }
-        self.index = match self.index {
-            None => None,
-            Some(_) if self.tracks.is_empty() => None,
-            Some(cur) if idx < cur => Some(cur - 1),
-            Some(cur) if idx == cur => (cur < self.tracks.len()).then_some(cur),
-            Some(cur) => Some(cur),
-        };
         true
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.unshuffled = None;
-        self.tracks = Arc::default();
-        self.index = None;
-        self.hand = 0;
+    /// The current user item was removed: play the next unplayed one, else return to the source.
+    fn advance_after_user_removal(&mut self) {
+        if self.play_next_pos < self.play_next.len() {
+            let next = self.play_next_pos;
+            self.set_current(Current::PlayNext(next));
+        } else if self.source.user_boundary < self.source.order.len() {
+            let next = self.source.user_boundary;
+            self.set_current(Current::Source(next));
+        } else {
+            self.current = None;
+        }
     }
 
-    /// Drops all tracks whose `runtime_key` is in `ids`, keeping `index` and `hand` consistent
+    fn remove_source(&mut self, i: usize) -> bool {
+        if i >= self.source.order.len() {
+            return false;
+        }
+        let was_current = self.current == Some(Current::Source(i));
+        let removed = self.source.order.remove(i);
+        prune_original(&mut self.source.original, &removed, &self.source.order);
+        if i < self.source.user_boundary {
+            self.source.user_boundary -= 1;
+        }
+        if was_current {
+            if self.play_next_pos < self.play_next.len() {
+                let next = self.play_next_pos;
+                self.set_current(Current::PlayNext(next));
+            } else if i < self.source.order.len() {
+                self.set_current(Current::Source(i));
+            } else {
+                self.current = None;
+                self.source.cursor = self
+                    .source
+                    .cursor
+                    .min(self.source.order.len().saturating_sub(1));
+            }
+            return true;
+        }
+        if i < self.source.cursor {
+            self.source.cursor -= 1;
+            if matches!(self.current, Some(Current::Source(_))) {
+                self.current = Some(Current::Source(self.source.cursor));
+            }
+        }
+        true
+    }
+
+    /// Clears one or both sections. The current track goes idle when its section is cleared.
+    pub(crate) fn clear(&mut self, scope: QueueScope) {
+        if matches!(scope, QueueScope::All | QueueScope::PlayNext) {
+            self.play_next.clear();
+            self.play_next_pos = 0;
+            if matches!(self.current, Some(Current::PlayNext(_))) {
+                self.current = None;
+            }
+        }
+        if matches!(scope, QueueScope::All | QueueScope::Source) {
+            self.source.order.clear();
+            self.source.original = None;
+            self.source.cursor = 0;
+            self.source.user_boundary = 0;
+            self.source.descriptor = Default::default();
+            if matches!(self.current, Some(Current::Source(_))) {
+                self.current = None;
+            }
+        }
+    }
+
+    /// Reorders within one section (drag and drop in the queue sheet); cross-section moves are
+    /// rejected until WP4.9.
+    pub(crate) fn move_in_queue(&mut self, from: QueueRef, to: QueueRef) -> MoveResult {
+        match (from, to) {
+            (QueueRef::PlayNext(f), QueueRef::PlayNext(t)) => {
+                self.move_in_user(f as usize, t as usize)
+            }
+            (QueueRef::Source(f), QueueRef::Source(t)) => {
+                self.move_in_source(f as usize, t as usize)
+            }
+            _ => MoveResult::CrossSection,
+        }
+    }
+
+    /// The current item follows the dragged track; the played/unplayed boundary follows the item
+    /// it was drawn on. Dragging an unplayed item into the played region skips it, and the other
+    /// way round brings it back (same rule as the old hand line).
+    fn move_in_user(&mut self, from: usize, to: usize) -> MoveResult {
+        let len = self.play_next.len();
+        if from >= len || to >= len {
+            return MoveResult::OutOfRange;
+        }
+        if from == to {
+            return MoveResult::Unchanged;
+        }
+        let current = self.current_in(true);
+        let boundary = self.play_next_pos;
+        let item = self.play_next.remove(from);
+        self.play_next.insert(to, item);
+        match current {
+            Some(c) => {
+                let c_removed = if from < c { c - 1 } else { c };
+                let new_current = if from == c {
+                    to
+                } else if to <= c_removed {
+                    c_removed + 1
+                } else {
+                    c_removed
+                };
+                self.set_current(Current::PlayNext(new_current));
+            }
+            None => {
+                let moved_boundary = if from < boundary {
+                    boundary - 1
+                } else {
+                    boundary
+                };
+                self.play_next_pos = if to < moved_boundary {
+                    moved_boundary + 1
+                } else {
+                    moved_boundary
+                };
+            }
+        }
+        MoveResult::Moved
+    }
+
+    /// The source cursor (and the current index, when the source is playing) follows the track it
+    /// points at. The order from before shuffle is left alone: a move reorders what plays now, so
+    /// turning shuffle off restores the album order.
+    fn move_in_source(&mut self, from: usize, to: usize) -> MoveResult {
+        let len = self.source.order.len();
+        if from >= len || to >= len {
+            return MoveResult::OutOfRange;
+        }
+        if from == to {
+            return MoveResult::Unchanged;
+        }
+        let cursor = self.source.cursor;
+        let boundary = self.source.user_boundary;
+        let new_boundary = if boundary > 0 && from == boundary - 1 {
+            // The user section is anchored right behind this track: it moves with it.
+            to + 1
+        } else if from < boundary {
+            let moved = boundary - 1;
+            if to < moved { moved + 1 } else { moved }
+        } else if to < boundary {
+            boundary + 1
+        } else {
+            boundary
+        };
+        let new_cursor = if from == cursor {
+            to
+        } else {
+            let cursor_removed = if from < cursor { cursor - 1 } else { cursor };
+            if to <= cursor_removed {
+                cursor_removed + 1
+            } else {
+                cursor_removed
+            }
+        };
+        let item = self.source.order.remove(from);
+        self.source.order.insert(to, item);
+        self.source.cursor = new_cursor;
+        self.source.user_boundary = new_boundary;
+        if matches!(self.current, Some(Current::Source(_))) {
+            self.current = Some(Current::Source(new_cursor));
+        }
+        MoveResult::Moved
+    }
+
+    /// Drops all tracks whose `runtime_key` is in `ids`, keeping the section positions consistent
     /// when the current track survives, or clearing playback state (`current_was_removed = true`).
     /// Returns `(queue_changed, current_was_removed)`.
-    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn remove_tracks_by_id(&mut self, ids: &HashSet<String>) -> (bool, bool) {
         if ids.is_empty() {
             return (false, false);
@@ -238,58 +237,85 @@ impl PlaybackQueue {
     }
 
     fn retain_tracks(&mut self, keep: impl Fn(&PlayableTrack) -> bool) -> (bool, bool) {
-        let had_drop_in_tracks = self.tracks.iter().any(|t| !keep(t));
-        let had_drop_in_back = self
-            .unshuffled
+        let user_changed = self.play_next.iter().any(|t| !keep(t));
+        let source_changed = self.source.order.iter().any(|t| !keep(t));
+        let original_changed = self
+            .source
+            .original
             .as_ref()
             .is_some_and(|b| b.iter().any(|t| !keep(t)));
-        if !had_drop_in_tracks && !had_drop_in_back {
+        if !user_changed && !source_changed && !original_changed {
             return (false, false);
         }
 
-        let cur_idx = self.index.filter(|&i| i < self.tracks.len());
-        let current_removed = cur_idx
-            .and_then(|i| self.tracks.get(i))
-            .is_some_and(|t| !keep(t));
-
-        if let Some(back) = self.unshuffled.as_mut() {
+        let current_removed = self.current().is_some_and(|t| !keep(t));
+        if let Some(back) = self.source.original.as_mut() {
             back.retain(&keep);
         }
-
         if current_removed {
-            Arc::make_mut(&mut self.tracks).retain(&keep);
-            self.index = None;
-            self.hand = 0;
+            self.play_next.retain(&keep);
+            self.source.order.retain(&keep);
+            self.play_next_pos = 0;
+            self.source.cursor = 0;
+            self.source.user_boundary = 0;
+            self.current = None;
             return (true, true);
         }
 
-        let mut removed_before_cur = 0usize;
-        let mut removed_in_hand = 0usize;
-        if let Some(ci) = cur_idx {
-            for (i, t) in self.tracks.iter().enumerate() {
-                if !keep(t) {
-                    if i < ci {
-                        removed_before_cur += 1;
-                    } else if i > ci && (i - ci - 1) < self.hand {
-                        removed_in_hand += 1;
-                    }
-                }
+        let user_current = self.current_in(true);
+        let removed_before = match user_current {
+            Some(c) => self.play_next[..c].iter().filter(|t| !keep(t)).count(),
+            None => self.play_next[..self.play_next_pos.min(self.play_next.len())]
+                .iter()
+                .filter(|t| !keep(t))
+                .count(),
+        };
+        self.play_next.retain(&keep);
+        match user_current {
+            Some(c) => {
+                let nc = c - removed_before;
+                self.set_current(Current::PlayNext(nc));
+            }
+            None => {
+                self.play_next_pos = self
+                    .play_next_pos
+                    .saturating_sub(removed_before)
+                    .min(self.play_next.len());
             }
         }
-        Arc::make_mut(&mut self.tracks).retain(&keep);
-        if self.tracks.is_empty() {
-            self.index = None;
-            self.hand = 0;
-        } else if let Some(ci) = cur_idx {
-            let nc = (ci - removed_before_cur).min(self.tracks.len() - 1);
-            let upcoming = self.tracks.len() - nc - 1;
-            self.index = Some(nc);
-            self.hand = self.hand.saturating_sub(removed_in_hand).min(upcoming);
+
+        let source_current = self.current_in(false);
+        let removed_before = match source_current {
+            Some(c) => self.source.order[..c].iter().filter(|t| !keep(t)).count(),
+            None => self.source.order[..self.source.cursor.min(self.source.order.len())]
+                .iter()
+                .filter(|t| !keep(t))
+                .count(),
+        };
+        let removed_before_boundary = self.source.order[..self
+            .source
+            .user_boundary
+            .min(self.source.order.len())]
+            .iter()
+            .filter(|t| !keep(t))
+            .count();
+        self.source.order.retain(&keep);
+        self.source.user_boundary = self
+            .source
+            .user_boundary
+            .saturating_sub(removed_before_boundary)
+            .min(self.source.order.len());
+        self.source.cursor = self
+            .source
+            .cursor
+            .saturating_sub(removed_before)
+            .min(self.source.order.len().saturating_sub(1));
+        if source_current.is_some() {
+            self.current = Some(Current::Source(self.source.cursor));
         }
         (true, false)
     }
 
-    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn refresh_from_library(&mut self, track_map: &HashMap<&str, &Track>) {
         let fresh = |item: &mut PlayableTrack| {
             if let PlayableTrack::Local(t) = item
@@ -298,9 +324,32 @@ impl PlaybackQueue {
                 *t = f.clone();
             }
         };
-        Arc::make_mut(&mut self.tracks).iter_mut().for_each(fresh);
-        if let Some(back) = self.unshuffled.as_mut() {
+        self.play_next.iter_mut().for_each(fresh);
+        self.source.order.iter_mut().for_each(fresh);
+        if let Some(back) = self.source.original.as_mut() {
             back.iter_mut().for_each(fresh);
+        }
+    }
+}
+
+/// The queue from before shuffle keeps no more copies of a removed track than the play order still
+/// has, so a duplicate id elsewhere is never dropped by mistake.
+fn prune_original(
+    original: &mut Option<Vec<PlayableTrack>>,
+    removed: &PlayableTrack,
+    order: &[PlayableTrack],
+) {
+    let Some(back) = original.as_mut() else {
+        return;
+    };
+    let key = removed.runtime_key();
+    let left = order.iter().filter(|t| t.runtime_key() == key).count();
+    while back.iter().filter(|t| t.runtime_key() == key).count() > left {
+        match back.iter().rposition(|t| t.runtime_key() == key) {
+            Some(at) => {
+                back.remove(at);
+            }
+            None => break,
         }
     }
 }

@@ -90,12 +90,14 @@ fn reconcile_queue_with_library_drops_missing_and_refreshes_surviving_tracks() {
         ..album_at(&[id]).tracks.into_iter().next().unwrap()
     };
     let mut queue = crate::queue::PlaybackQueue::default();
-    queue.set_queue(
+    queue.set_source(
+        Default::default(),
         vec![
             PlayableTrack::Local(mk("/music/01.flac", "Removed", old_thumb.clone())),
             PlayableTrack::Local(mk("/music/02.flac", "Old Title", old_thumb)),
         ],
         Some(0),
+        None,
     );
     let updated = Album {
         tracks: vec![mk("/music/02.flac", "New Title", new_cover.clone())],
@@ -107,10 +109,13 @@ fn reconcile_queue_with_library_drops_missing_and_refreshes_surviving_tracks() {
     let map = build_track_map(&albums);
     let (q_changed, cur_removed) = reconcile_queue_with_library(&mut queue, &map);
     assert!(q_changed && cur_removed);
-    assert_eq!(queue.tracks().len(), 1);
-    assert_eq!(queue.tracks()[0].title(), "New Title");
+    assert_eq!(queue.source_tracks().len(), 1);
+    assert_eq!(queue.source_tracks()[0].title(), "New Title");
     assert_eq!(
-        queue.tracks()[0].local_track().unwrap().cover_full_path,
+        queue.source_tracks()[0]
+            .local_track()
+            .unwrap()
+            .cover_full_path,
         new_cover
     );
 }

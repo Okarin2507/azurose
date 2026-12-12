@@ -13,7 +13,7 @@ use super::state::{YtmRadioDone, YtmRadioKind, dedup_radio_tracks, should_trigge
 use crate::coordinator::Coordinator;
 use crate::handlers::playback::track_key_is_ytm;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, StreamInfo};
+use crate::protocol::types::{NoticeKind, SourceDescriptor, SourceKind, StreamInfo};
 
 const MAX_RADIO_BATCH: usize = 25;
 
@@ -63,7 +63,13 @@ impl Coordinator {
             self.notice(NoticeKind::Warn, "YouTube Music is disabled in Settings");
             return;
         }
+        let source = SourceDescriptor {
+            kind: SourceKind::Radio,
+            title: Some(seed.title.clone()),
+            key: Some(seed.video_id.clone()),
+        };
         self.play_track_list(
+            source,
             vec![PlayableTrack::YouTubeMusic(seed.clone())],
             Some(0),
             Some(false),
@@ -98,8 +104,8 @@ impl Coordinator {
             self.settings.ytm_autoplay_radio,
             self.queue.repeat(),
             self.ytm.radio_in_flight.is_some(),
-            self.queue.tracks(),
-            self.queue.index(),
+            self.queue.pending_after_current(),
+            self.queue.source_tracks().last(),
         ) else {
             return;
         };
@@ -116,7 +122,8 @@ impl Coordinator {
         }
         match done.result {
             Ok(page) => {
-                let tracks = dedup_radio_tracks(self.queue.tracks(), page.tracks, MAX_RADIO_BATCH);
+                let tracks =
+                    dedup_radio_tracks(self.queue.source_tracks(), page.tracks, MAX_RADIO_BATCH);
                 if !tracks.is_empty() {
                     let _ = self.queue.append_auto(tracks);
                     self.emit_queue();

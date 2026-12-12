@@ -67,8 +67,8 @@ impl Coordinator {
         paths.push(current.clone());
         if let Some(next_local) = self
             .queue
-            .auto_next_index()
-            .and_then(|i| self.queue.tracks().get(i))
+            .next_auto()
+            .and_then(|next_ref| self.queue.track_at(next_ref))
             .and_then(|t| t.local_track())
         {
             paths.push(next_local.file_path.clone());

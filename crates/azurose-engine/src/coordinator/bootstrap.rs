@@ -207,7 +207,6 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,
-        source_descriptor: Default::default(),
         library_generation: 0,
         started_at: Instant::now(),
         power_profile_rx: Some(ppd_rx),

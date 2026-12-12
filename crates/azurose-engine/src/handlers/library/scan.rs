@@ -45,10 +45,12 @@ impl Coordinator {
         self.library.scan_cancel = None;
         self.library.scan_rx = None;
         let job = self.library.scan_job.take();
-        self.emit(EventKind::Library(event::library::Event::ScanFinished));
         let cancelled = scan_res
             .as_ref()
             .is_some_and(|r| r.as_ref().is_ok_and(|o| o.result.cancelled));
+        self.emit(EventKind::Library(event::library::Event::ScanFinished {
+            cancelled,
+        }));
         if cancelled {
             self.notice(NoticeKind::Info, "Scan cancelled · no changes applied");
         }

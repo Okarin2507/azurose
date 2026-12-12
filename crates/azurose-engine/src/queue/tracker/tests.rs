@@ -51,3 +51,28 @@ fn reset_clears_taken_and_unrecorded_play_is_not_finished() {
     play(&mut t, 0.0, 80);
     assert_eq!(t.take_finished().unwrap().0, "/b.flac");
 }
+
+#[test]
+fn counts_a_short_track_heard_in_full() {
+    // A 10 s track has to be heard in full (its threshold is 10 s); polls never land exactly on
+    // the end, so the tracker needs the poll slack to count it.
+    for step in [0.2, 0.5, 1.0] {
+        let mut t = PlayTracker::default();
+        t.reset(Some("/m/short.flac".to_owned()));
+        let mut fired = false;
+        let mut pos = 0.3_f64.min(step);
+        while pos < 10.0 {
+            fired |= t.on_time_pos(pos, 10.0, true).is_some();
+            pos += step;
+        }
+        assert!(fired, "poll step {step}");
+    }
+    // Half of it is not enough.
+    let mut t = PlayTracker::default();
+    t.reset(Some("/m/short.flac".to_owned()));
+    let mut pos = 0.0;
+    while pos < 5.0 {
+        assert!(t.on_time_pos(pos, 10.0, true).is_none());
+        pos += 0.5;
+    }
+}

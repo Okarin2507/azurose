@@ -167,17 +167,16 @@ pub(crate) fn should_trigger_autoplay_radio(
     autoplay_enabled: bool,
     repeat: RepeatMode,
     radio_in_flight: bool,
-    queue_tracks: &[azurose_core::PlayableTrack],
-    queue_idx: Option<usize>,
+    pending_after_current: Option<usize>,
+    last_source_track: Option<&azurose_core::PlayableTrack>,
 ) -> Option<YtmTrack> {
     if !ytm_enabled || !autoplay_enabled || repeat != RepeatMode::Off || radio_in_flight {
         return None;
     }
-    let idx = queue_idx?;
-    if queue_tracks.len().saturating_sub(idx + 1) > 1 {
+    if pending_after_current? > 1 {
         return None;
     }
-    queue_tracks.last()?.ytm_track().cloned()
+    last_source_track?.ytm_track().cloned()
 }
 
 /// Step (a): timed YTM lyrics (plain text kept for step (c) when no timed data exists).

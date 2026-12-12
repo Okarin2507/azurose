@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use super::CrossfadeMath;
+use crate::protocol::types::QueueRef;
 
 /// What [`CrossfadeManager::complete_swap`] hands back once the spare stream became `main`.
 pub(crate) struct CompletedSwap {
@@ -27,7 +28,7 @@ struct ActiveFade {
     started_at: Instant,
     duration: Duration,
     target_track: PlayableTrack,
-    target_index: usize,
+    target_ref: QueueRef,
 }
 
 pub(crate) enum FadeStep {
@@ -81,10 +82,10 @@ impl CrossfadeManager {
         self.active.is_some()
     }
 
-    pub(crate) fn active_target(&self) -> Option<(&str, usize)> {
+    pub(crate) fn active_target(&self) -> Option<(&str, QueueRef)> {
         self.active
             .as_ref()
-            .map(|a| (a.target_track.runtime_key(), a.target_index))
+            .map(|a| (a.target_track.runtime_key(), a.target_ref))
     }
 
     pub(crate) fn active_target_path(&self) -> Option<&str> {
@@ -160,7 +161,7 @@ impl CrossfadeManager {
     pub(crate) async fn begin_async(
         &mut self,
         next_track: PlayableTrack,
-        target_index: usize,
+        target_ref: QueueRef,
         duration: Duration,
         poll_interval: Duration,
         muted: bool,
@@ -217,7 +218,7 @@ impl CrossfadeManager {
             started_at: Instant::now(),
             duration: adjusted,
             target_track: next_track,
-            target_index,
+            target_ref,
         });
         Ok(())
     }

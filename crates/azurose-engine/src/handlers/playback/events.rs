@@ -57,15 +57,15 @@ impl Coordinator {
                     let remaining = self.duration_s - t;
                     if remaining > 0.25
                         && remaining <= self.settings.crossfade_seconds as f64
-                        && let Some(next_idx) = self.queue.auto_next_index()
+                        && let Some(next_ref) = self.queue.next_auto()
                         && let Some(cur) = self.queue.current()
                         && self.crossfade_attempted_track_id.as_deref() != Some(cur.runtime_key())
                         && self.queue.crossfade_applies(
-                            next_idx,
+                            next_ref,
                             self.settings.crossfade_seconds,
                             direct,
                         )
-                        && let Some(next_track) = self.queue.tracks().get(next_idx).cloned()
+                        && let Some(next_track) = self.queue.track_at(next_ref).cloned()
                     {
                         self.crossfade_attempted_track_id = Some(cur.runtime_key().to_owned());
                         let fade_dur =
@@ -75,7 +75,7 @@ impl Coordinator {
                         let muted = self.shared_muted;
                         if let Err(err) = self
                             .crossfade
-                            .begin_async(next_track, next_idx, fade_dur, poll, muted)
+                            .begin_async(next_track, next_ref, fade_dur, poll, muted)
                             .await
                         {
                             warn!(error = %err, "Crossfade begin failed; falling back to gapless/EOF");
@@ -318,7 +318,7 @@ impl Coordinator {
             .cancel(&self.mpv, self.shared_vol, self.shared_muted);
         self.playback_failures += 1;
         if self.playback_failures < MAX_FAILED_SKIPS
-            && self.queue.tracks().len() > 1
+            && self.queue.len() > 1
             && self.queue.step_next(false).is_some()
         {
             self.emit_queue();

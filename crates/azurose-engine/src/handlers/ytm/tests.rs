@@ -142,19 +142,21 @@ fn radio_dedup_skips_existing_and_caps_batch() {
 #[test]
 fn autoplay_radio_requires_off_repeat_and_near_tail_ytm() {
     let ytm = ytm_track("dQw4w9WgXcQ", "A");
-    let q = vec![
+    let q = [
         azurose_core::PlayableTrack::YouTubeMusic(ytm.clone()),
         azurose_core::PlayableTrack::YouTubeMusic(ytm.clone()),
         azurose_core::PlayableTrack::YouTubeMusic(ytm),
     ];
+    let pending = |idx: usize| Some(q.len() - idx - 1);
+    let last = q.last();
     assert!(
         should_trigger_autoplay_radio(
             true,
             true,
             crate::protocol::types::RepeatMode::Off,
             false,
-            &q,
-            Some(0)
+            pending(0),
+            last
         )
         .is_none()
     );
@@ -164,8 +166,8 @@ fn autoplay_radio_requires_off_repeat_and_near_tail_ytm() {
             true,
             crate::protocol::types::RepeatMode::Off,
             false,
-            &q,
-            Some(1)
+            pending(1),
+            last
         )
         .is_some()
     );
@@ -175,8 +177,8 @@ fn autoplay_radio_requires_off_repeat_and_near_tail_ytm() {
             true,
             crate::protocol::types::RepeatMode::All,
             false,
-            &q,
-            Some(2)
+            pending(2),
+            last
         )
         .is_none()
     );
@@ -186,8 +188,8 @@ fn autoplay_radio_requires_off_repeat_and_near_tail_ytm() {
             false,
             crate::protocol::types::RepeatMode::Off,
             false,
-            &q,
-            Some(2)
+            pending(2),
+            last
         )
         .is_none()
     );
@@ -197,8 +199,20 @@ fn autoplay_radio_requires_off_repeat_and_near_tail_ytm() {
             true,
             crate::protocol::types::RepeatMode::Off,
             true,
-            &q,
-            Some(2)
+            pending(2),
+            last
+        )
+        .is_none()
+    );
+    // Nothing is playing: no seed even at the tail.
+    assert!(
+        should_trigger_autoplay_radio(
+            true,
+            true,
+            crate::protocol::types::RepeatMode::Off,
+            false,
+            None,
+            last
         )
         .is_none()
     );

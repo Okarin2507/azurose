@@ -349,7 +349,10 @@ impl Coordinator {
         self.replaygain.cancel = None;
         self.replaygain.msg_rx = None;
         self.replaygain.active_paths.clear();
-        self.emit(EventKind::Library(event::library::Event::ScanFinished));
+        let cancelled = done.as_ref().is_some_and(|o| o.cancelled);
+        self.emit(EventKind::Library(event::library::Event::ScanFinished {
+            cancelled,
+        }));
 
         if let Some(outcome) = done {
             if !outcome.cancelled {

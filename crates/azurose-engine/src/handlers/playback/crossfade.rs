@@ -4,7 +4,7 @@
 
 use crate::coordinator::Coordinator;
 use crate::crossfade::FadeStep;
-use crate::protocol::types::RepeatMode;
+use crate::protocol::types::{QueueRef, RepeatMode};
 
 impl Coordinator {
     pub(crate) async fn step_crossfade(&mut self) {
@@ -15,16 +15,16 @@ impl Coordinator {
     }
 
     pub(crate) async fn finish_crossfade_swap(&mut self) -> bool {
-        let Some((target_id, hint_idx)) = self
+        let Some((target_id, hint)) = self
             .crossfade
             .active_target()
-            .map(|(id, i)| (id.to_owned(), i))
+            .map(|(id, hint)| (id.to_owned(), hint))
         else {
             return false;
         };
 
         if self.queue.repeat() == RepeatMode::One
-            || self.queue.find_track_near(hint_idx, &target_id).is_none()
+            || self.queue.find_track_near(hint, &target_id).is_none()
         {
             self.crossfade
                 .cancel(&self.mpv, self.shared_vol, self.shared_muted);
@@ -34,8 +34,8 @@ impl Coordinator {
             return false;
         }
 
-        let prev_idx = self.queue.index();
-        let queue_len = self.queue.tracks().len();
+        let prev = self.queue.current_ref();
+        let source_len = self.queue.source_len();
         let Some(swap) = self.crossfade.complete_swap(
             &mut self.mpv,
             &mut self.mpv_rx,
@@ -47,8 +47,10 @@ impl Coordinator {
 
         let _ = self
             .queue
-            .jump_to_track_near(hint_idx, swap.track.runtime_key());
-        if prev_idx == Some(queue_len.saturating_sub(1)) && self.queue.index() == Some(0) {
+            .jump_to_track_near(hint, swap.track.runtime_key());
+        if prev == Some(QueueRef::Source(source_len.saturating_sub(1) as u32))
+            && self.queue.current_ref() == Some(QueueRef::Source(0))
+        {
             self.queue.reshuffle_after_wrap();
         }
         if let Some(ap) = swap.audio_path {

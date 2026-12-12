@@ -2,7 +2,7 @@
 //!
 //! Port of `legacy/desktop-iced/src/controller/playback.rs:60-610` and `:1115-1165`.
 //! Submodules: [`events`] (mpv event reconciliation), [`gapless`] (next-target hand-feeding),
-//! [`crossfade`] (fade stepping and swap).
+//! [`crossfade`] (fade stepping and swap), [`queue`] (queue editing).
 //!
 //! TEMPORARY(WP3.3): the handler drives `MpvEngine` and the spare crossfade instance directly;
 //! `PlaybackBackend` replaces them.
@@ -10,6 +10,7 @@
 mod crossfade;
 mod emit;
 mod events;
+mod queue;
 #[cfg(feature = "ytm")]
 pub(crate) use events::track_key_is_ytm;
 mod gapless;
@@ -19,24 +20,15 @@ use std::time::Instant;
 
 use azurose_audio_mpv::PlayTarget;
 use azurose_core::PlayableTrack;
-use tracing::warn;
 
 use crate::coordinator::Coordinator;
 use crate::playback_policy::should_emit_on_tick_mode_change;
 use crate::protocol::command::transport::Command as TransportCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, PlaybackTickMode, QueueRef, QueueScope, RepeatMode};
+use crate::protocol::types::{PlaybackTickMode, QueueRef, RepeatMode, SourceDescriptor};
 
 /// Tracks that fail to load sequentially are skipped up to this many times before stopping.
 pub(crate) const MAX_FAILED_SKIPS: u32 = 5;
-
-impl Coordinator {
-    /// Queue-section operations wait for the two-section model (WP3.2 step 3).
-    // TODO(step3): implement the user/source queue sections and remove this warning path.
-    fn queue_not_yet_ported(&self, what: &str) {
-        warn!(target: "azurose_engine::queue", "{what}: not yet ported (WP3.2 step 3)");
-    }
-}
 
 impl Coordinator {
     pub(crate) async fn handle_transport_command(&mut self, cmd: TransportCommand) {
@@ -48,8 +40,7 @@ impl Coordinator {
                 start,
                 shuffle,
             } => {
-                self.source_descriptor = source;
-                self.play_track_list(tracks, start.map(|i| i as usize), shuffle)
+                self.play_track_list(source, tracks, start.map(|i| i as usize), shuffle)
                     .await;
             }
             TransportCommand::InsertPlayNext(tracks) => {
@@ -58,23 +49,12 @@ impl Coordinator {
             TransportCommand::InsertIntoQueue(tracks) => {
                 self.enqueue_with_notice(tracks, false).await
             }
-            TransportCommand::RemoveFromQueue(queue_ref) => match queue_ref {
-                QueueRef::Source(idx) => self.remove_queue_index(idx as usize).await,
-                // TODO(step3): the flat step-2 queue has no user section; the two-section model
-                // resolves this to `play_next`.
-                QueueRef::PlayNext(_) => self.queue_not_yet_ported("RemoveFromQueue(PlayNext)"),
-            },
-            TransportCommand::MoveInQueue { .. } => self.queue_not_yet_ported("MoveInQueue"),
-            TransportCommand::ClearQueue(scope) => match scope {
-                QueueScope::All => self.clear_queue().await,
-                QueueScope::PlayNext | QueueScope::Source => {
-                    self.queue_not_yet_ported("ClearQueue(play-next/source)")
-                }
-            },
-            TransportCommand::JumpToQueue(queue_ref) => match queue_ref {
-                QueueRef::Source(idx) => self.jump_to_queue_index(idx as usize).await,
-                QueueRef::PlayNext(_) => self.queue_not_yet_ported("JumpToQueue(PlayNext)"),
-            },
+            TransportCommand::RemoveFromQueue(queue_ref) => {
+                self.remove_from_queue(queue_ref).await
+            }
+            TransportCommand::MoveInQueue { from, to } => self.move_in_queue(from, to).await,
+            TransportCommand::ClearQueue(scope) => self.clear_queue(scope).await,
+            TransportCommand::JumpToQueue(queue_ref) => self.jump_to_queue(queue_ref).await,
             TransportCommand::TogglePlayPause => self.toggle_play_pause().await,
             TransportCommand::Next => self.next_track().await,
             TransportCommand::Previous => self.previous_track().await,
@@ -84,8 +64,10 @@ impl Coordinator {
         }
     }
 
+    /// Starts a new source. The unplayed user items stay and play after its start track.
     pub(crate) async fn play_track_list(
         &mut self,
+        source: SourceDescriptor,
         tracks: Vec<PlayableTrack>,
         start_index: Option<usize>,
         shuffle: Option<bool>,
@@ -94,99 +76,21 @@ impl Coordinator {
             .cancel(&self.mpv, self.shared_vol, self.shared_muted);
         self.cancel_ytm_radio();
         self.queue
-            .set_queue_with_shuffle(tracks, start_index, shuffle);
+            .set_source(source, tracks, start_index, shuffle);
         self.playback_failures = 0;
         self.emit_queue();
         self.save_queue_async();
         self.start_current_track(0.0).await;
     }
 
-    pub(crate) async fn jump_to_queue_index(&mut self, idx: usize) {
+    pub(crate) async fn jump_to_queue(&mut self, queue_ref: QueueRef) {
         self.playback_failures = 0;
         self.crossfade
             .cancel(&self.mpv, self.shared_vol, self.shared_muted);
-        if self.queue.jump_to(idx).is_some() {
+        if self.queue.jump_to(queue_ref).is_some() {
             self.emit_queue();
             self.start_current_track(0.0).await;
         }
-    }
-
-    pub(crate) async fn enqueue_with_notice(&mut self, tracks: Vec<PlayableTrack>, at_front: bool) {
-        let n = tracks.len();
-        if n == 0 {
-            return;
-        }
-        let first_title = tracks[0].title().to_owned();
-        self.enqueue_hand(tracks, at_front).await;
-        let msg = match (at_front, n) {
-            (true, 1) => format!("Plays next · {first_title}"),
-            (true, _) => format!("Plays next · {n} tracks"),
-            (false, 1) => format!("Track added · queue: {first_title}"),
-            (false, _) => format!("Tracks added · queue ({n})"),
-        };
-        self.notice(NoticeKind::Success, msg);
-    }
-
-    pub(crate) async fn enqueue_hand(&mut self, tracks: Vec<PlayableTrack>, at_front: bool) {
-        if tracks.is_empty() {
-            return;
-        }
-        if self.crossfade.is_active() {
-            self.crossfade
-                .cancel(&self.mpv, self.shared_vol, self.shared_muted);
-        }
-        self.crossfade_attempted_track_id = None;
-        let started_new = if at_front {
-            self.queue.play_next(tracks)
-        } else {
-            self.queue.enqueue(tracks)
-        };
-        self.emit_queue();
-        self.save_queue_async();
-        if !started_new {
-            self.sync_mpv_next();
-            self.sync_mpris().await;
-        } else {
-            self.start_current_track(0.0).await;
-        }
-    }
-
-    pub(crate) async fn remove_queue_index(&mut self, idx: usize) {
-        let was_current = self.queue.index() == Some(idx);
-        if !self.queue.remove_at(idx) {
-            return;
-        }
-        self.crossfade_attempted_track_id = None;
-        if was_current {
-            self.crossfade
-                .cancel(&self.mpv, self.shared_vol, self.shared_muted);
-        } else {
-            self.cancel_crossfade_if_target_missing();
-        }
-        self.emit_queue();
-        self.save_queue_async();
-        if was_current {
-            if self.queue.current().is_some() {
-                self.start_current_track(0.0).await;
-            } else {
-                self.stop_to_idle().await;
-            }
-        } else {
-            self.sync_mpv_next();
-            self.sync_mpris().await;
-            self.maybe_trigger_ytm_autoplay_radio();
-        }
-    }
-
-    pub(crate) async fn clear_queue(&mut self) {
-        self.cancel_ytm_radio();
-        self.crossfade
-            .cancel(&self.mpv, self.shared_vol, self.shared_muted);
-        self.crossfade_attempted_track_id = None;
-        self.queue.clear();
-        self.emit_queue();
-        self.save_queue_async();
-        self.stop_to_idle().await;
     }
 
     pub(crate) async fn toggle_play_pause(&mut self) {
@@ -242,7 +146,8 @@ impl Coordinator {
             let seek = self.pending_restore_seek.take().unwrap_or(0.0);
             self.start_current_track(seek).await;
         } else if let Some(first) = self.first_library_track() {
-            self.queue.set_queue(vec![first], Some(0));
+            self.queue
+                .set_source(SourceDescriptor::default(), vec![first], Some(0), None);
             self.emit_queue();
             self.save_queue_async();
             self.start_current_track(0.0).await;
@@ -309,12 +214,12 @@ impl Coordinator {
         let fade_valid = mode != RepeatMode::One
             && self
                 .queue
-                .auto_next_index()
+                .next_auto()
                 .zip(self.crossfade.active_target())
-                .is_some_and(|(next_idx, (tid, hint))| {
-                    self.queue.find_track_near(hint, tid) == Some(next_idx)
+                .is_some_and(|(next_ref, (tid, hint))| {
+                    self.queue.find_track_near(hint, tid) == Some(next_ref)
                         && self.queue.crossfade_applies(
-                            next_idx,
+                            next_ref,
                             self.settings.crossfade_seconds,
                             self.is_direct_output(),
                         )

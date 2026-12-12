@@ -89,7 +89,7 @@ fn wait_scan_finished(engine: &Engine, timeout: Duration) -> (Vec<u64>, u64) {
                 if matches!(
                     event.kind,
                     EventKind::Library(
-                        azurose_engine::protocol::event::library::Event::ScanFinished
+                        azurose_engine::protocol::event::library::Event::ScanFinished { .. }
                     )
                 ) {
                     return (seqs.clone(), event.seq);

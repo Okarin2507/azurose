@@ -23,7 +23,7 @@ mod scan;
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeKind, SourceDescriptor};
 
 pub(crate) struct ScanOutcome {
     pub(crate) result: ScanResult,
@@ -328,6 +328,7 @@ impl Coordinator {
             if found.len() == audio.len() {
                 self.library.pending_open_play.clear();
                 self.play_track_list(
+                    SourceDescriptor::default(),
                     found.into_iter().map(PlayableTrack::Local).collect(),
                     Some(0),
                     None,
@@ -352,6 +353,7 @@ impl Coordinator {
         self.library.pending_open_play.clear();
         if !found.is_empty() {
             self.play_track_list(
+                SourceDescriptor::default(),
                 found.into_iter().map(PlayableTrack::Local).collect(),
                 Some(0),
                 None,

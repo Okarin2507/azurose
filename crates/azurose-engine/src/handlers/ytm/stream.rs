@@ -81,10 +81,10 @@ impl Coordinator {
         if self.ytm.preresolve_vid.is_some() {
             return;
         }
-        let Some(next_idx) = self.queue.auto_next_index() else {
+        let Some(next_ref) = self.queue.next_auto() else {
             return;
         };
-        let Some(PlayableTrack::YouTubeMusic(next_ytm)) = self.queue.tracks().get(next_idx) else {
+        let Some(PlayableTrack::YouTubeMusic(next_ytm)) = self.queue.track_at(next_ref) else {
             return;
         };
         let auth_epoch = self.ytm.auth_epoch;

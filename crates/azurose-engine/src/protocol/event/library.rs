@@ -17,7 +17,10 @@ pub enum Event {
         scanned: usize,
         total: usize,
     },
-    ScanFinished,
+    /// A scan or ReplayGain pass finished; `cancelled` reports that it stopped early.
+    ScanFinished {
+        cancelled: bool,
+    },
     MissingTracks {
         count: usize,
         roots: Vec<PathBuf>,

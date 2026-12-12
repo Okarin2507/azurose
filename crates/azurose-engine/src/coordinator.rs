@@ -37,7 +37,7 @@ use crate::handlers::ytm_video::YtmVideoState;
 use crate::protocol::Command;
 use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, PlaybackTickMode, SourceDescriptor};
+use crate::protocol::types::{NoticeKind, PlaybackTickMode};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
 pub(crate) use bootstrap::run;
@@ -72,7 +72,7 @@ pub(crate) struct Coordinator {
     pub(crate) output_override: Option<String>,
     pub(crate) output_retries: u32,
     pub(crate) volume_lock_told: bool,
-    pub(crate) mpv_next: Option<usize>,
+    pub(crate) mpv_next: Option<crate::protocol::types::QueueRef>,
     pub(crate) playback_failures: u32,
     pub(crate) last_playback_emit: Option<(Instant, i64, bool, f64)>,
     /// The last seek's target and when it was sent: a `time-pos` reply already in flight still
@@ -115,8 +115,6 @@ pub(crate) struct Coordinator {
     pub(crate) session_last_saved: Instant,
     /// Bumped for every `QueueChanged` so clients can invalidate cached pages.
     pub(crate) queue_revision: u64,
-    /// Origin of the current playback source; `Unknown` until a `PlaySource` names it.
-    pub(crate) source_descriptor: SourceDescriptor,
     /// Library load counter for `Library::Changed` (core has no generation of its own).
     pub(crate) library_generation: u64,
     /// Monotonic engine start, for `Position::at_mono_ms`.
