@@ -160,6 +160,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "azurose-engine"
+version = "1.0.0"
+dependencies = [
+ "azurose-audio-linux",
+ "azurose-audio-mpv",
+ "azurose-core",
+ "azurose-online",
+ "azurose-platform-linux",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "azurose-online"
 version = "1.0.0"
 dependencies = [

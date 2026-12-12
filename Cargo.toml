@@ -6,6 +6,7 @@ members = [
     "crates/azurose-audio-linux",
     "crates/azurose-online",
     "crates/azurose-platform-linux",
+    "crates/azurose-engine",
 ]
 # The legacy Android app keeps its own Rust workspace (legacy/android/rust) until P2 merges the cores.
 # The frozen iced app moved to legacy/desktop-iced at G1 and is not built (source of truth: tag legacy-desktop-1.0.0).
@@ -23,6 +24,7 @@ azurose-audio-mpv = { path = "crates/azurose-audio-mpv", default-features = fals
 azurose-audio-linux = { path = "crates/azurose-audio-linux", default-features = false }
 azurose-online = { path = "crates/azurose-online", default-features = false }
 azurose-platform-linux = { path = "crates/azurose-platform-linux", default-features = false }
+azurose-engine = { path = "crates/azurose-engine" }
 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

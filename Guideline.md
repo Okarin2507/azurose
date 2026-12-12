@@ -3,9 +3,11 @@
 > Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
 > For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
 >
-> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has five crates (`azurose-core`, `azurose-audio-mpv`,
-> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> **Migration status (G1, 2026-12-12; P3 engine extraction in progress):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has six crates
+> (`azurose-core`, `azurose-engine`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`); `azurose-engine` owns the authoritative `Command`/`Event{seq}`/`Snapshot` protocol.
+> Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
@@ -14,11 +16,13 @@
 
 ## 1. Quick Mental Model
 
-Azurose is a **single-binary native Linux music player** built with Rust 2024 (`1.89+`), `iced 0.14` (`wgpu`), `libmpv`, `PipeWire`, and `ALSA`.
+Azurose is a **single-binary native Linux music player** built with Rust 2024 (`1.89+`), `libmpv`, `PipeWire`, and
+`ALSA`; the shipping 1.0 UI is the frozen iced 0.14 app in `legacy/desktop-iced/`, which Flutter replaces (P4+).
 
 | Crate | Owns | Forbidden Dependencies |
 |---|---|---|
 | `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer (path backend always, fd backend behind `fd-io`), folder watcher (`fs-watch`), 32-band PEQ math, in-process `r128` with the Symphonia decoder (`rg-scan`) and the legacy `rsgain` runner (`rsgain`), listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
+| `crates/azurose-engine` | Authoritative playback/queue/settings state: `Command`/`Event{seq}`/`Snapshot` protocol, coordinator actor, domain handlers, two-section O-15 queue, crossfade math, persist worker, listen writer, tick/seek policy, attach (`subscribe` → snapshot → `seq > snapshot.seq`). | `iced`, any UI/app type; TEMPORARY deps on `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online` and `azurose-platform-linux` until WP3.3/WP3.4 |
 | `crates/azurose-audio-mpv` | `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`). | `azurose-core`, `iced` |
 | `crates/azurose-audio-linux` | Direct ALSA output & hardware mixer, PipeWire virtual volume bridge, ALSA D-Bus device reservation. | `azurose-core`, `iced` |
 | `crates/azurose-online` | Discord RPC, online artwork/lyrics/playlist lookups, YouTube Music (feature `ytm`, off until P10). | `iced` |
@@ -30,7 +34,7 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
 ## 2. Non-Negotiable Invariants
 
 1. **Never block the UI thread.** `App::update` and `App::view` must never perform disk I/O, network requests, audio calls, or heavy CPU work. Dispatch via `Task::perform`, `spawn_blocking`, or a `ControllerCommand`.
-2. **Coordinator is the single source of truth.** The UI never mutates authoritative playback, queue, library, collection, stats, settings, or session state directly. Always wire `Message → ControllerCommand → Coordinator → ControllerEvent → App` mirror update.
+2. **Coordinator is the single source of truth.** The UI never mutates authoritative playback, queue, library, collection, stats, settings, or session state directly. In the new engine, send a `Command` and apply `Event`s on top of the attached `Snapshot`; in the frozen iced app, wire `Message → ControllerCommand → Coordinator → ControllerEvent → App` mirror update.
 3. **`Track.id` is a stable, opaque local ID (ADR 0002).** Linux, Windows and Android keep the absolute path (Android SAF documents keep the frozen `/saf/<documentId>` form, with the `content://` URI in `src`); iOS uses `root:<rootId>/<relPath>`. It keys playlists, favorites, stats, sessions, listens, and backup ZIPs. Core never parses an ID to open a file: `scanner::TrackSource` (the ADR's `TrackLocator`) owns keys, opening and existence, and `playlist_io::TrackPathMapper` (case-insensitive on every platform) maps foreign IDs on import and after a scan. Never introduce synthetic IDs for local tracks (YouTube Music items stay strictly isolated at the `PlayableTrack` playback boundary).
 4. **Preserve on-disk & Android contracts.**
    - `library.json` and `native-collections.json` use `camelCase`; settings, stats, and session files use `PascalCase` (unknown keys round-trip through `extra`).
@@ -51,7 +55,9 @@ Use this table to jump straight to the right module before searching the repo:
 
 | Area / Task | Start Here |
 |---|---|
-| **Entrypoint & module map** | `legacy/desktop-iced/src/main.rs` |
+| **Engine protocol & coordinator** | `crates/azurose-engine/src/{lib,runtime,coordinator,attach,emit}.rs`, `protocol/{command,event,snapshot}.rs`, `handlers/` |
+| **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |
+| **Entrypoint & module map (frozen iced app)** | `legacy/desktop-iced/src/main.rs` |
 | **App state, messages & shortcuts** | `legacy/desktop-iced/src/app/{mod,message,types,shortcuts,window,controller_events}.rs` |
 | **Update handlers by domain** | `legacy/desktop-iced/src/app/update_{playback,collections,settings,stats,tags,ytm}.rs` |
 | **Coordinator & persistence** | `legacy/desktop-iced/src/controller/{mod,types,persist}.rs` |

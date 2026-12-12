@@ -32,7 +32,9 @@ lofty.workspace = true
 rayon.workspace = true
 regex.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Exact float parsing: the 1.0 session contract is a byte-identical round trip, and the default
+# fast parser moves some 17-digit positions by one ULP on load (WP3.2 step 4).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 indexmap = { version = "2", features = ["serde"] }
 thiserror.workspace = true
 material-colors.workspace = true

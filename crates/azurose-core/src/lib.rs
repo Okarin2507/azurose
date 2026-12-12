@@ -16,6 +16,7 @@ pub mod lyrics;
 pub mod models;
 pub mod paths;
 pub mod peq;
+pub mod playable;
 pub mod playlist_io;
 pub mod r128;
 pub mod replaygain;
@@ -68,6 +69,7 @@ pub use peq::{
     PEQ_MAX_PROFILES, PeqProfile, biquad_coeffs, biquad_mag_db, sanitize_peq_bands,
     sanitize_peq_preamp_db, sanitize_peq_profiles,
 };
+pub use playable::{PlayableTrack, YtmTrack};
 pub use playlist_io::{
     M3uEntry, M3uImportResult, MapOutcome, ParsedM3u, PlaylistIoError, TrackPathMapper,
     ZipArchiveSummary, android_export_cover_name, claim_next_id, export_m3u8_file, format_m3u8,
@@ -94,8 +96,8 @@ pub use scanner::{
 };
 pub use session::{SessionState, SessionStore};
 pub use settings::{
-    AppSettings, ColorSchemePref, DirectVolumeBridge, DisplayBackend, GpuPreference,
-    LIBRARY_SORT_KEYS, canonical_library_sort,
+    AppSettings, CROSSFADE_CHOICES, ColorSchemePref, DirectVolumeBridge, DisplayBackend,
+    GpuPreference, LIBRARY_SORT_KEYS, canonical_library_sort,
 };
 pub use smart::{SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
@@ -105,7 +107,10 @@ pub use tag_writer::{RewriteTarget, sweep_scratch};
 pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};
 #[cfg(feature = "fs-watch")]
 pub use watcher::{FolderWatcher, nearest_watched_ancestor};
-pub use ytm_contract::{YtmQuality, YtmVideoMaxHeight, is_valid_video_id};
+pub use ytm_contract::{
+    BrowserDetection, BrowserInstall, YtmBrowser, YtmBrowserSource, YtmQuality, YtmVideoMaxHeight,
+    is_valid_video_id,
+};
 pub use zip_archive::ZipError;
 
 pub(crate) fn now_ms() -> i64 {
