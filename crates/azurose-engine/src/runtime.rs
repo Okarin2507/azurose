@@ -1,0 +1,145 @@
+//! Engine runtime bootstrap: [`engine_init`] and the [`Engine`] handle.
+//!
+//! The engine owns one Tokio multi-thread runtime with three workers named `azurose-rt` (the same
+//! cap the iced app used) and one coordinator task on it. Hosts only send [`Command`]s and read
+//! [`Event`]s; every command is asynchronous and no call blocks the host's thread.
+//!
+//! TEMPORARY(WP3.3/WP3.4): the coordinator starts the concrete mpv, ALSA/PipeWire and platform
+//! services directly; the `PlaybackBackend` / `PlatformServices` traits replace them then.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tokio::runtime::Runtime;
+use tokio::sync::{Mutex, mpsc};
+
+use crate::coordinator;
+use crate::emit::Emitter;
+use crate::protocol::{Command, Event};
+
+/// The process-wide engine created by [`engine_init`].
+static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
+
+/// Extra startup inputs a host passes to the engine (single instance forwarding, cold open).
+///
+/// `engine_init` uses the defaults; hosts that own the process boot use [`engine_init_with`].
+#[derive(Default)]
+pub struct EngineOptions {
+    /// Settings to start with; `None` loads `native-settings.json` from the app dir.
+    pub settings: Option<azurose_core::AppSettings>,
+    /// Forwarded single-instance requests (`SHOW` / `OPEN:` lines from a secondary launch).
+    // TEMPORARY(WP3.4): `PlatformServices` will own single-instance forwarding.
+    pub single_instance_rx:
+        Option<mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>>,
+    /// Paths / URIs from the launching command line.
+    pub open_uris: Vec<String>,
+}
+
+/// A running engine: the command sender plus the single event-stream receiver.
+///
+/// `Engine` owns the `azurose-rt` runtime; dropping the last handle shuts the runtime down with a
+/// two-second bound, so a wedged C library can never keep the process alive. Callers that want a
+/// clean shutdown send [`Command::Engine(EngineCommand::Shutdown)`](crate::protocol::command::engine::Command::Shutdown)
+/// and wait for `Engine::ShutdownComplete` first.
+pub struct Engine {
+    commands: mpsc::UnboundedSender<Command>,
+    /// The receiver is behind a mutex so `Engine` is `Sync` and can live in a bridge handle.
+    events: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
+    _runtime: RuntimeGuard,
+    app_dir: PathBuf,
+}
+
+struct RuntimeGuard(Option<Runtime>);
+
+impl Drop for RuntimeGuard {
+    fn drop(&mut self) {
+        if let Some(rt) = self.0.take() {
+            rt.shutdown_timeout(Duration::from_secs(2));
+        }
+    }
+}
+
+impl Engine {
+    /// Starts the runtime and coordinator. Used by [`engine_init`] and by tests.
+    pub(crate) fn start(app_dir: PathBuf, startup: EngineOptions) -> Arc<Self> {
+        // Every store in `azurose-core` resolves through this process-global directory, so the
+        // host must point it here before the coordinator loads anything.
+        azurose_core::CoverPaths::set_app_dir(app_dir.clone());
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(3)
+            .thread_name("azurose-rt")
+            .enable_all()
+            .build()
+            .expect("building the azurose-rt runtime");
+
+        let (emitter, events) = Emitter::channel();
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let handle = runtime.handle().clone();
+        handle.spawn(coordinator::run(command_rx, emitter, startup));
+
+        Arc::new(Self {
+            commands,
+            events: Mutex::new(Some(events)),
+            _runtime: RuntimeGuard(Some(runtime)),
+            app_dir,
+        })
+    }
+
+    /// Queues a command. Returns `false` once the coordinator has exited.
+    pub fn send(&self, command: Command) -> bool {
+        self.commands.send(command).is_ok()
+    }
+
+    /// Waits for the next sequenced event. Returns `None` once the coordinator exited and the
+    /// channel drained.
+    pub async fn next_event(&self) -> Option<Event> {
+        let mut guard = self.events.lock().await;
+        let receiver = guard.as_mut()?;
+        receiver.recv().await
+    }
+
+    /// The app data directory this engine reads and writes.
+    pub fn app_dir(&self) -> &Path {
+        &self.app_dir
+    }
+
+    /// Requests a clean shutdown; the coordinator answers with `Engine::ShutdownComplete`.
+    pub fn shutdown(&self) -> bool {
+        self.send(Command::Engine(
+            crate::protocol::command::engine::Command::Shutdown,
+        ))
+    }
+
+    /// Number of workers the runtime was built with (3, as the legacy app).
+    pub(crate) const WORKERS: usize = 3;
+}
+
+/// Starts the process-wide engine, or returns the one already running.
+///
+/// Idempotent: whichever host calls it first (Flutter, the Android service, the iOS app delegate)
+/// wins and later calls ignore `app_dir`.
+pub fn engine_init(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
+    engine_init_with(app_dir, EngineOptions::default())
+}
+
+/// Starts the process-wide engine with explicit startup inputs (single instance, cold open).
+///
+/// Like [`engine_init`], only the first call wins; later calls ignore their inputs.
+pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> Arc<Engine> {
+    INSTANCE
+        .get_or_init(|| Engine::start(app_dir.into(), options))
+        .clone()
+}
+
+/// Starts an engine that is **not** process-global, with an explicit app directory.
+///
+/// This is the R13 test/embedding constructor: it bypasses [`engine_init`]'s `OnceLock` so a test
+/// binary can start and stop its own engine in a tempdir. The app dir is still the process-global
+/// `azurose-core` directory (`CoverPaths::set_app_dir`), so engine-starting tests must run
+/// serially within one test binary and never point it at `~/.azurose`.
+#[doc(hidden)]
+pub fn engine_start_in_dir(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
+    Engine::start(app_dir.into(), EngineOptions::default())
+}

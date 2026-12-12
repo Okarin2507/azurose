@@ -5,6 +5,24 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# Mirrors the old desktop app (`legacy/desktop-iced/Cargo.toml`).
+default = ["pipewire-bridge", "tray", "portal"]
+pipewire-bridge = ["azurose-audio-linux/pipewire-bridge"]
+tray = ["azurose-platform-linux/tray"]
+portal = ["azurose-platform-linux/portal"]
+# Off by default until P10 (owner decision).
+ytm = ["azurose-online/ytm"]
+
 [dependencies]
 azurose-core.workspace = true
+# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+azurose-audio-mpv.workspace = true
+# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+azurose-audio-linux.workspace = true
+# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+azurose-online.workspace = true
+# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+azurose-platform-linux.workspace = true
 tokio.workspace = true
+tracing.workspace = true

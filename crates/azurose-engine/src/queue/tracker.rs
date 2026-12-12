@@ -32,6 +32,7 @@ impl PlayTracker {
         self.taken = false;
     }
 
+    #[allow(dead_code)] // TODO(step2b)
     pub(crate) fn snapshot_for_resume(&self, key: &str) -> Option<(f64, bool)> {
         if self.track_id.as_deref() == Some(key) && !self.taken {
             Some((self.heard_seconds, self.recorded))
@@ -94,6 +95,7 @@ impl PlayTracker {
     }
 
     /// `(track_id, heard_seconds)` of the current play iff it was counted and not yet taken.
+    #[allow(dead_code)] // TODO(step2b)
     pub(crate) fn take_finished(&mut self) -> Option<(String, f64)> {
         if !self.recorded || self.taken {
             return None;

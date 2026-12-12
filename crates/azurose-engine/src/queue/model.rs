@@ -38,10 +38,12 @@ impl PlaybackQueue {
     }
 
     /// The play order, shared (no copy) for the UI.
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn shared_tracks(&self) -> Arc<Vec<PlayableTrack>> {
         Arc::clone(&self.tracks)
     }
 
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn is_empty(&self) -> bool {
         self.tracks.is_empty()
     }
@@ -89,6 +91,7 @@ impl PlaybackQueue {
     }
 
     /// Returns all **local** track IDs in the queue (never returns synthetic `ytm:` keys).
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn all_track_ids(&self) -> HashSet<String> {
         let mut ids: HashSet<String> = self
             .tracks

@@ -116,6 +116,7 @@ impl PlaybackQueue {
 
     /// Appends auto-generated tracks (e.g. Radio / Autoplay) strictly at the end of the queue
     /// without marking them as hand-queued or splicing before existing upcoming tracks.
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn append_auto(&mut self, list: Vec<PlayableTrack>) -> bool {
         if list.is_empty() {
             return false;
@@ -222,6 +223,7 @@ impl PlaybackQueue {
     /// Drops all tracks whose `runtime_key` is in `ids`, keeping `index` and `hand` consistent
     /// when the current track survives, or clearing playback state (`current_was_removed = true`).
     /// Returns `(queue_changed, current_was_removed)`.
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn remove_tracks_by_id(&mut self, ids: &HashSet<String>) -> (bool, bool) {
         if ids.is_empty() {
             return (false, false);
@@ -287,6 +289,7 @@ impl PlaybackQueue {
         (true, false)
     }
 
+    #[allow(dead_code)] // TODO(step2b/3)
     pub(crate) fn refresh_from_library(&mut self, track_map: &HashMap<&str, &Track>) {
         let fresh = |item: &mut PlayableTrack| {
             if let PlayableTrack::Local(t) = item

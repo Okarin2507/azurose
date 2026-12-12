@@ -21,8 +21,5 @@ mod tracker;
 #[cfg(test)]
 mod tests;
 
-// The queue is the module API for the step-2 handlers; tests are the only consumers in step 1.
-#[allow(unused_imports)]
 pub(crate) use model::{MpvAdvance, PlaybackQueue};
-#[allow(unused_imports)]
 pub(crate) use tracker::PlayTracker;
