@@ -8,6 +8,7 @@ use azurose_core::SessionStore;
 use super::base::*;
 use super::session_base::*;
 use crate::protocol::types::{QueueRef, RepeatMode, SourceDescriptor, SourceKind};
+use crate::queue::PlaybackQueue;
 use crate::test_util;
 
 const SESSION_V2: &str = "session-v2";
@@ -219,4 +220,77 @@ fn out_of_range_cursor_user_pos_and_boundary_are_clamped() {
     assert_eq!(current.as_deref(), Some("/a/1"));
     assert_eq!(q.source.user_boundary, 0);
     assert_eq!(q.play_next_pos(), 0);
+}
+
+#[test]
+fn an_explicit_source_cursor_wins_over_a_duplicate_current_id() {
+    let tracks = library();
+    // The same track sits at slot 0 and slot 2 of the saved source order.
+    let ids = owned(&["/a/1", "/a/2", "/a/1"]);
+    let mut saved = state(Some("/a/1"), 0, false, RepeatMode::Off);
+    saved.current_section = Some("source".to_owned());
+    saved.source_cursor = Some(2);
+
+    let (q, current) = restore(&tracks, &saved, &ids, None, None);
+    assert_eq!(q.source.cursor, 2, "the explicit cursor names the copy");
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(2)));
+    assert_eq!(current.as_deref(), Some("/a/1"));
+
+    // A 1.0 session has no cursor: `CurrentId` first keeps the first copy.
+    saved.source_cursor = None;
+    let (q, _) = restore(&tracks, &saved, &ids, None, None);
+    assert_eq!(q.source.cursor, 0);
+}
+
+#[test]
+fn a_removed_user_track_before_the_position_shifts_user_pos() {
+    let tracks = library();
+    let ids = owned(&["/a/1", "/a/2", "/a/3"]);
+    // The played user item is gone from the library; the surviving ones are still unplayed.
+    let user = owned(&["/gone", "/b/1", "/b/2"]);
+    let mut saved = state(Some("/a/2"), 1, false, RepeatMode::Off);
+    saved.current_section = Some("source".to_owned());
+    saved.source_cursor = Some(1);
+    saved.source_boundary = Some(2);
+    saved.user_pos = Some(1);
+
+    let (q, current) = restore(&tracks, &saved, &ids, None, Some(&user));
+    assert_eq!(current.as_deref(), Some("/a/2"));
+    assert_eq!(user_ids(&q), vec!["/b/1", "/b/2"]);
+    // The missing played item does not mark the surviving first one as played.
+    assert_eq!(q.play_next_pos(), 0);
+    assert_eq!(q.next_auto(), Some(QueueRef::PlayNext(0)));
+}
+
+#[test]
+fn a_missing_user_current_resumes_the_source_track_from_zero() {
+    let tracks = library();
+    let ids = owned(&["/a/1", "/a/2", "/a/3"]);
+    let user = owned(&["/b/1"]);
+    let mut saved = state(Some("/b/1"), 1, false, RepeatMode::Off);
+    saved.current_section = Some("user".to_owned());
+    saved.source_cursor = Some(1);
+    saved.user_pos = Some(1);
+    saved.position = 42.0;
+
+    // The saved user current is gone: the fallback source track starts at 0.0, not at the
+    // missing item's position.
+    saved.current_id = Some("/gone".to_owned());
+    let map = track_map(&tracks);
+    let mut q = PlaybackQueue::default();
+    let restored = q
+        .restore_session(&map, &saved, &ids, None, Some(&user))
+        .expect("source fallback");
+    assert_eq!(restored.track.runtime_key(), "/a/2");
+    assert_eq!(restored.position_s, 0.0);
+
+    // A source current keeps its saved position.
+    saved.current_section = Some("source".to_owned());
+    saved.current_id = Some("/a/2".to_owned());
+    let mut q = PlaybackQueue::default();
+    let restored = q
+        .restore_session(&map, &saved, &ids, None, Some(&user))
+        .expect("source current");
+    assert_eq!(restored.track.runtime_key(), "/a/2");
+    assert_eq!(restored.position_s, 42.0);
 }

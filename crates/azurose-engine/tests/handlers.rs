@@ -214,3 +214,100 @@ fn worker_scan_event_arrives_with_a_higher_seq_than_events_before_it() {
 
     shutdown(&engine);
 }
+
+/// A user-requested cancel must not immediately start the full rescans or prune queued behind it:
+/// they stay queued and are picked up by a later drain (here: after an unrelated incremental scan).
+#[test]
+fn a_user_cancelled_scan_keeps_the_queued_full_rescan_for_later() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("cancel-keeps-rescan");
+    let engine = start_engine(&dir);
+    let _ = wait_scan_finished(&engine, Duration::from_secs(15));
+
+    let library = dir.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let flac = minimal_flac_bytes();
+    for i in 0..2500 {
+        std::fs::write(library.join(format!("{i:05}.flac")), &flac).unwrap();
+    }
+
+    assert!(engine.send(Command::Library(library::Command::ScanFolders(vec![
+        library.clone()
+    ]))));
+    // Queue a full rescan while the scan runs, then cancel that scan.
+    assert!(engine.send(Command::Library(library::Command::Rescan)));
+    assert!(engine.send(Command::Library(library::Command::CancelScan)));
+
+    let cancelled = block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
+                    text,
+                    ..
+                }) = event.kind
+                    && text.starts_with("Scan cancelled")
+                {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    });
+    assert!(cancelled, "CancelScan did not produce a cancelled scan");
+
+    // The queued full rescan must not start on its own.
+    let restarted = block_on(async {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
+                    text,
+                    ..
+                }) = event.kind
+                    && text.starts_with("Scan started")
+                {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    });
+    assert!(
+        !restarted,
+        "the user-cancelled scan started its queued full rescan"
+    );
+
+    // It is kept, not dropped: an unrelated incremental scan's completion drains it.
+    let extra = library.join("extra.flac");
+    std::fs::write(&extra, &flac).unwrap();
+    assert!(engine.send(Command::Library(library::Command::ScanFiles(vec![
+        extra
+    ]))));
+    let drained = block_on(async {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            let mut starts = 0;
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
+                    text,
+                    ..
+                }) = event.kind
+                    && text.starts_with("Scan started")
+                {
+                    starts += 1;
+                    if starts == 2 {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    });
+    assert!(drained, "the queued full rescan was dropped");
+
+    shutdown(&engine);
+}

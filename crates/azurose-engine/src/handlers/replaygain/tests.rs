@@ -1,10 +1,13 @@
 #![cfg(feature = "rg-scan")]
 
-use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::library::{AlbumDto, LibraryMap, TrackDto};
-use azurose_core::{LibraryStore, ReplayGainBatch, read_replaygain_tags};
+use azurose_core::{
+    LibraryStore, ReplayGainBatch, ReplayGainTags, TagEdit, TagWriter, read_replaygain_tags,
+};
 
 use super::*;
 use crate::test_util::app_dir;
@@ -77,7 +80,7 @@ fn in_process_scan_writes_gains_through_the_apply_pipeline() {
         album_mode: true,
     }];
     let cancel = AtomicBool::new(false);
-    let outcome = run_replay_gain_batches(&batches, &cancel, |_, _| {});
+    let outcome = run_replay_gain_batches(&batches, &cancel, HashSet::new, |_, _| {});
 
     assert!(!outcome.cancelled, "scan was cancelled");
     assert_eq!(outcome.tagged, 1, "errors: {:?}", outcome.errors);
@@ -103,4 +106,294 @@ fn in_process_scan_writes_gains_through_the_apply_pipeline() {
         cached.get("trackGain").is_some() && cached.get("albumGain").is_some(),
         "unexpected cache shape: {cached}"
     );
+}
+
+// ---- batch pipeline: album/track mode, cancel, deferral and the write gate -------------------
+
+fn synth(dir: &Path, name: &str, amplitude: f64) -> PathBuf {
+    let path = dir.join(name);
+    write_s16_wav(&path, 44_100, 2, 1.5, amplitude);
+    path
+}
+
+fn save_library(rows: &[(&str, &Path)]) {
+    let mut library = LibraryMap::new();
+    for (album, path) in rows {
+        let id = path.to_string_lossy().into_owned();
+        let entry = library
+            .entry((*album).to_owned())
+            .or_insert_with(|| AlbumDto {
+                name: Some((*album).to_owned()),
+                artist: Some("Test Artist".to_owned()),
+                ..Default::default()
+            });
+        entry.tracks.get_or_insert_with(Vec::new).push(TrackDto {
+            id: Some(id.clone()),
+            title: Some(
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or("Tone")
+                    .to_owned(),
+            ),
+            artist: Some("Test Artist".to_owned()),
+            album: Some((*album).to_owned()),
+            duration: 1.5,
+            file_path: Some(id),
+            ..Default::default()
+        });
+    }
+    LibraryStore::save_raw(&library).unwrap();
+}
+
+fn batch(files: &[&Path], album_mode: bool) -> ReplayGainBatch {
+    ReplayGainBatch {
+        files: files.iter().map(|path| (*path).to_path_buf()).collect(),
+        album_mode,
+    }
+}
+
+fn close(actual: Option<f64>, expected: Option<f64>) -> bool {
+    match (actual, expected) {
+        (Some(actual), Some(expected)) => (actual - expected).abs() <= 0.001,
+        _ => false,
+    }
+}
+
+/// A partly tagged album is not skipped: every track is measured and written so the pooled album
+/// gain/peak covers the whole album (rsgain's whole-batch skip check).
+#[test]
+fn a_partially_tagged_album_is_measured_as_a_whole() {
+    let (_guard, dir) = app_dir("rg-partial-album");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let a = synth(&music, "a.wav", 0.3);
+    let b = synth(&music, "b.wav", 0.6);
+    save_library(&[("Test Album", &a), ("Test Album", &b)]);
+
+    // An older scan left complete values in one file.
+    TagWriter::write(
+        &a,
+        &TagEdit {
+            replay_gain: Some(ReplayGainTags {
+                track_gain_db: Some(9.0),
+                track_peak: Some(0.9),
+                album_gain_db: Some(8.0),
+                album_peak: Some(0.8),
+            }),
+            ..TagEdit::default()
+        },
+    )
+    .unwrap();
+
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&a, &b], true)],
+        &cancel,
+        HashSet::new,
+        |_, _| {},
+    );
+
+    assert!(!outcome.cancelled, "errors: {:?}", outcome.errors);
+    assert_eq!(outcome.skipped, 0, "the album must not be skipped");
+    assert_eq!(outcome.tagged, 2, "errors: {:?}", outcome.errors);
+    let tags_a = read_replaygain_tags(&a);
+    let tags_b = read_replaygain_tags(&b);
+    assert!(
+        !close(tags_a.track_gain_db, Some(9.0)),
+        "the tagged file was not re-measured: {tags_a:?}"
+    );
+    assert!(
+        close(tags_a.album_gain_db, tags_b.album_gain_db)
+            && close(tags_a.album_peak, tags_b.album_peak),
+        "the pool did not cover the whole album: {tags_a:?} vs {tags_b:?}"
+    );
+}
+
+/// An album whose every file already carries album tags is skipped as a batch.
+#[test]
+fn an_album_with_every_file_tagged_is_skipped() {
+    let (_guard, dir) = app_dir("rg-fully-tagged-album");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let a = synth(&music, "a.wav", 0.3);
+    let b = synth(&music, "b.wav", 0.6);
+    save_library(&[("Test Album", &a), ("Test Album", &b)]);
+    let complete = ReplayGainTags {
+        track_gain_db: Some(-6.0),
+        track_peak: Some(0.5),
+        album_gain_db: Some(-5.0),
+        album_peak: Some(0.6),
+    };
+    for path in [&a, &b] {
+        TagWriter::write(
+            path,
+            &TagEdit {
+                replay_gain: Some(complete),
+                ..TagEdit::default()
+            },
+        )
+        .unwrap();
+    }
+
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&a, &b], true)],
+        &cancel,
+        HashSet::new,
+        |_, _| {},
+    );
+    assert!(!outcome.cancelled);
+    assert_eq!(outcome.skipped, 2, "{:?}", outcome.errors);
+    assert_eq!(outcome.tagged, 0);
+    assert!(close(
+        read_replaygain_tags(&a).track_gain_db,
+        Some(-6.0)
+    ));
+}
+
+/// `Unknown Album` batches write track values only and keep no album tags (and no album cache).
+#[test]
+fn unknown_album_tracks_write_track_tags_only() {
+    let (_guard, dir) = app_dir("rg-track-only");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let path = synth(&music, "loose.wav", 0.4);
+    save_library(&[("Unknown Album", &path)]);
+
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&path], false)],
+        &cancel,
+        HashSet::new,
+        |_, _| {},
+    );
+
+    assert!(!outcome.cancelled, "errors: {:?}", outcome.errors);
+    assert_eq!(outcome.tagged, 1, "errors: {:?}", outcome.errors);
+    let tags = read_replaygain_tags(&path);
+    assert!(tags.track_gain_db.is_some(), "{tags:?}");
+    assert!(tags.track_peak.is_some(), "{tags:?}");
+    assert_eq!(tags.album_gain_db, None, "track-only wrote an album gain");
+    assert_eq!(tags.album_peak, None, "track-only wrote an album peak");
+
+    let raw = LibraryStore::load_raw().unwrap();
+    let track = raw
+        .get("Unknown Album")
+        .and_then(|album| album.tracks.as_ref())
+        .and_then(|tracks| tracks.first())
+        .expect("track row");
+    let cached = track
+        .extra
+        .get(azurose_core::REPLAY_GAIN_KEY)
+        .expect("cached replay gain");
+    assert!(cached.get("trackGain").is_some(), "{cached}");
+    assert!(cached.get("albumGain").is_none(), "{cached}");
+}
+
+/// A cancel between batches stops before the next one and keeps what was already written.
+#[test]
+fn a_cancel_between_batches_keeps_the_batches_already_written() {
+    let (_guard, dir) = app_dir("rg-cancel-partial");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let a = synth(&music, "a.wav", 0.3);
+    let b = synth(&music, "b.wav", 0.6);
+    save_library(&[("Album A", &a), ("Album B", &b)]);
+
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&a], true), batch(&[&b], true)],
+        &cancel,
+        HashSet::new,
+        |completed, _| {
+            if completed >= 1 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+
+    assert!(outcome.cancelled, "the scan was not cancelled");
+    assert_eq!(outcome.tagged, 1, "the first batch must be kept");
+    assert!(
+        read_replaygain_tags(&a).track_gain_db.is_some(),
+        "the first batch was not written before the cancel"
+    );
+    assert_eq!(
+        read_replaygain_tags(&b).track_gain_db,
+        None,
+        "the cancelled batch was written"
+    );
+}
+
+/// A file that started playing while the scan ran is deferred at write time, like the plan does.
+#[test]
+fn a_file_that_starts_playing_before_its_batch_is_written_is_deferred() {
+    let (_guard, dir) = app_dir("rg-defer-at-write");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let a = synth(&music, "a.wav", 0.3);
+    let b = synth(&music, "b.wav", 0.6);
+    save_library(&[("Album A", &a), ("Album B", &b)]);
+
+    let started = std::cell::Cell::new(false);
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&a], true), batch(&[&b], true)],
+        &cancel,
+        || {
+            if started.get() {
+                HashSet::from([b.clone()])
+            } else {
+                HashSet::new()
+            }
+        },
+        |completed, _| {
+            if completed >= 1 {
+                started.set(true);
+            }
+        },
+    );
+
+    assert!(!outcome.cancelled, "errors: {:?}", outcome.errors);
+    assert_eq!(outcome.tagged, 1, "errors: {:?}", outcome.errors);
+    assert_eq!(outcome.deferred_paths, vec![b.clone()]);
+    assert!(read_replaygain_tags(&a).track_gain_db.is_some());
+    assert_eq!(
+        read_replaygain_tags(&b).track_gain_db,
+        None,
+        "the playing file was rewritten"
+    );
+}
+
+/// The write gate is respected: a read-only file is reported and left byte-identical.
+#[test]
+fn a_read_only_file_is_reported_as_failed_and_left_untouched() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_guard, dir) = app_dir("rg-read-only");
+    let music = dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let path = synth(&music, "locked.wav", 0.3);
+    save_library(&[("Test Album", &path)]);
+    let before = std::fs::read(&path).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+    let cancel = AtomicBool::new(false);
+    let outcome = run_replay_gain_batches(
+        &[batch(&[&path], true)],
+        &cancel,
+        HashSet::new,
+        |_, _| {},
+    );
+
+    assert_eq!(outcome.failed, 1, "{:?}", outcome.errors);
+    assert!(
+        outcome.errors.iter().any(|error| error.contains("read-only")),
+        "{:?}",
+        outcome.errors
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before, "the file changed");
+    assert_eq!(outcome.tagged, 0);
+
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 }

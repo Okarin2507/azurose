@@ -279,6 +279,25 @@ impl PlaybackQueue {
         }
     }
 
+    /// Forgets the user items that already played once the current track leaves the user section
+    /// for the source. They belong to the history of a source that is no longer playing: keeping
+    /// them lets Previous (and the saved session) reach stale items from before the current source.
+    ///
+    /// The caller either has the source current already in place or sets it right after; a current
+    /// user item inside the dropped prefix is cleared. The play order and the source boundary are
+    /// untouched.
+    pub(super) fn drop_played_user_items(&mut self) {
+        if self.play_next_pos == 0 {
+            return;
+        }
+        let played = self.play_next_pos.min(self.play_next.len());
+        self.play_next.drain(..played);
+        self.play_next_pos = 0;
+        if matches!(self.current, Some(Current::PlayNext(_))) {
+            self.current = None;
+        }
+    }
+
     /// Returns all **local** track IDs in the queue (never returns synthetic `ytm:` keys).
     pub(crate) fn all_track_ids(&self) -> HashSet<String> {
         let mut ids: HashSet<String> = self

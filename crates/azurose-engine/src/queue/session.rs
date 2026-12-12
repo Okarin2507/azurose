@@ -19,6 +19,14 @@ use crate::protocol::types::{RepeatMode, SourceDescriptor, SourceKind};
 const SECTION_USER: &str = "user";
 const SECTION_SOURCE: &str = "source";
 
+/// What a restore resumed: the current track and the position to resume it at.
+pub(crate) struct RestoredSession {
+    pub track: PlayableTrack,
+    /// `state.position`, or `0.0` when the saved current was a user item that is gone and the
+    /// restore fell back to the source cursor track (that track never played to that position).
+    pub position_s: f64,
+}
+
 /// Everything one session save writes: `native-session.json`, the source order, the order from
 /// before shuffle and the user "Play next" order. Only local track IDs are serialized; YouTube
 /// Music streams stay RAM-only.
@@ -74,7 +82,7 @@ impl PlaybackQueue {
         queue_ids: &[String],
         original_queue_ids: Option<&[String]>,
         user_queue_ids: Option<&[String]>,
-    ) -> Option<PlayableTrack> {
+    ) -> Option<RestoredSession> {
         let resolve = |ids: &[String]| -> Vec<PlayableTrack> {
             ids.iter()
                 .filter_map(|id| {
@@ -104,8 +112,14 @@ impl PlaybackQueue {
             None
         };
         self.source.order = resolve(queue_ids);
-        self.play_next = user_queue_ids.map(resolve).unwrap_or_default();
-        self.play_next_pos = (state.user_pos.unwrap_or(0) as usize).min(self.play_next.len());
+        let user_ids = user_queue_ids.unwrap_or_default();
+        self.play_next = resolve(user_ids);
+        // `UserPos` counts the saved `native-queue-user.json` ids: map it through the library
+        // check so a removed user track does not shift the resume point.
+        self.play_next_pos = state
+            .user_pos
+            .map(|pos| self.resolved_user_pos(user_ids, pos as usize))
+            .unwrap_or(0);
         self.source.cursor = 0;
         self.source.user_boundary = 0;
         self.current = None;
@@ -122,11 +136,15 @@ impl PlaybackQueue {
         let user_current = (state.current_section.as_deref() == Some(SECTION_USER))
             .then(|| self.resolve_user_current(state))
             .flatten();
+        let mut reset_position = false;
 
         if let Some(index) = user_current {
             self.set_current(Current::PlayNext(index));
         } else if source_len > 0 {
             self.set_current(Current::Source(source_cursor));
+            // The saved current was a user item whose id is gone: the source track never played to
+            // the saved position, so it starts at 0.0 instead of seeking to a stranger's offset.
+            reset_position = state.current_section.as_deref() == Some(SECTION_USER);
         } else if !self.play_next.is_empty() {
             // A user-only queue lost its current id (a removed file or a streamed track):
             // resume the last played user item, else the first one.
@@ -143,17 +161,37 @@ impl PlaybackQueue {
             None => default_boundary,
         };
         self.source.cursor = source_cursor;
-        self.current().cloned()
+        let track = self.current().cloned()?;
+        Some(RestoredSession {
+            track,
+            position_s: if reset_position { 0.0 } else { state.position },
+        })
     }
 
     /// The source slot the file points at: the resolved `CurrentId` (a source current only), else
     /// the explicit 2.0 cursor, else the 1.0 `Index -> 0` chain. Out-of-range values are clamped.
+    ///
+    /// With duplicate ids the explicit cursor wins when its slot still holds `CurrentId`: it names
+    /// the copy that actually played, while the id search would take the first one. A 1.0 session
+    /// has no cursor and keeps the `CurrentId`-first chain.
     fn resolve_source_cursor(&self, state: &SessionState, queue_ids: &[String]) -> usize {
         let len = self.source.order.len();
         if len == 0 {
             return 0;
         }
-        if state.current_section.as_deref() != Some(SECTION_USER)
+        let source_current = state.current_section.as_deref() != Some(SECTION_USER);
+        if let Some(cursor) = state.source_cursor {
+            let resolved = self.clamped_source_index(queue_ids, cursor);
+            if source_current
+                && state
+                    .current_id
+                    .as_deref()
+                    .is_some_and(|cid| self.source.order[resolved].local_id() == Some(cid))
+            {
+                return resolved;
+            }
+        }
+        if source_current
             && let Some(found) = state
                 .current_id
                 .as_deref()
@@ -162,17 +200,22 @@ impl PlaybackQueue {
             return found;
         }
         if let Some(cursor) = state.source_cursor {
-            return if cursor < 0 {
-                0
-            } else {
-                self.resolved_source_index(queue_ids, cursor as usize)
-                    .min(len - 1)
-            };
+            return self.clamped_source_index(queue_ids, cursor);
         }
         if state.index >= 0 && (state.index as usize) < len {
             return state.index as usize;
         }
         0
+    }
+
+    /// An explicit saved cursor mapped to the surviving order and clamped into range.
+    fn clamped_source_index(&self, queue_ids: &[String], cursor: i32) -> usize {
+        if cursor < 0 {
+            0
+        } else {
+            self.resolved_source_index(queue_ids, cursor as usize)
+                .min(self.source.order.len().saturating_sub(1))
+        }
     }
 
     /// Maps an index in the saved `native-queue.json` order to the order that survived the
@@ -207,6 +250,18 @@ impl PlaybackQueue {
             .position(|t| t.local_id() == Some(current_id))
     }
 
+    /// Maps a `UserPos` in the saved `native-queue-user.json` order to the user section that
+    /// survived the library check, so a user track removed before the position does not shift the
+    /// resume point (the same mapping as `SourceCursor`/`SourceBoundary`).
+    fn resolved_user_pos(&self, user_ids: &[String], saved_pos: usize) -> usize {
+        user_ids
+            .iter()
+            .take(saved_pos)
+            .filter(|id| self.play_next.iter().any(|t| t.local_id() == Some(id.as_str())))
+            .count()
+            .min(self.play_next.len())
+    }
+
     /// The playback state alone (current track, position, shuffle, repeat, and the split keys when
     /// the queue needs them), without the queues.
     ///
@@ -237,6 +292,14 @@ impl PlaybackQueue {
             .iter()
             .filter(|t| t.is_local())
             .count() as i32;
+        // `UserPos` counts the saved `native-queue-user.json` items, which are local-only too.
+        let saved_user_pos = self
+            .play_next
+            .get(..self.play_next_pos.min(self.play_next.len()))
+            .unwrap_or_default()
+            .iter()
+            .filter(|t| t.is_local())
+            .count() as u32;
 
         let current = self.current();
         let current_id = current.and_then(|t| t.local_id()).map(str::to_owned);
@@ -273,7 +336,7 @@ impl PlaybackQueue {
         if needs_split {
             state.current_section = Some(section.to_owned());
             state.source_cursor = Some(local_before_cursor);
-            state.user_pos = Some(self.play_next_pos.min(self.play_next.len()) as u32);
+            state.user_pos = Some(saved_user_pos);
             state.source_boundary = (saved_boundary != default_boundary).then_some(saved_boundary);
             if self.source.descriptor.kind != SourceKind::Unknown {
                 state.source_kind = Some(source_kind_name(self.source.descriptor.kind).to_owned());

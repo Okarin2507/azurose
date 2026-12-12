@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
-use crate::queue::session::SavedSession;
+use crate::queue::session::{RestoredSession, SavedSession};
 
 pub(crate) enum PersistMsg {
     Settings(Box<AppSettings>),
@@ -217,26 +217,27 @@ impl Coordinator {
                 original_queue.as_deref(),
                 user_queue.as_deref(),
             ) {
-                let dur = restored.duration();
+                let RestoredSession { track, position_s } = restored;
+                let dur = track.duration();
                 self.duration_s = dur;
-                self.position_s = state.position.clamp(0.0, dur.max(0.0));
+                self.position_s = position_s.clamp(0.0, dur.max(0.0));
                 self.pending_restore_seek = (self.position_s > 0.0).then_some(self.position_s);
                 self.finalize_listen();
                 self.play_tracker.reset_at(
-                    Some(restored.runtime_key().to_owned()),
+                    Some(track.runtime_key().to_owned()),
                     self.position_s,
                     0.0,
                 );
-                self.begin_listen(&restored, self.position_s);
+                self.begin_listen(&track, self.position_s);
                 // The UI drops a palette/lyrics result that names a track it has not switched
                 // to yet, so announce the track first.
                 self.emit(EventKind::Transport(
                     event::transport::Event::CurrentChanged {
-                        track: Some((&restored).into()),
+                        track: Some((&track).into()),
                     },
                 ));
-                self.load_lyrics_async(&restored);
-                self.load_accent_async(Some(&restored));
+                self.load_lyrics_async(&track);
+                self.load_accent_async(Some(&track));
                 self.emit_playback();
             }
             self.emit_queue();

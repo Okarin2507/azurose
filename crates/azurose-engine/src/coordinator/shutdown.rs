@@ -7,6 +7,8 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::Coordinator;
+use crate::handlers::playlists::PlaylistIoDone;
+use crate::handlers::replaygain::RgMsg;
 use crate::persist::PersistMsg;
 use crate::protocol::Command;
 use crate::protocol::event::{self as event, EventKind};
@@ -49,26 +51,55 @@ impl Coordinator {
         self.teardown_direct_resources().await;
 
         // Briefly drain in-flight tag writes, imports, or an active ReplayGain batch before
-        // flushing state.
+        // flushing state. Each drain loops until the worker's terminal message: a progress message
+        // queued before the result must not swallow it.
         let deadline = tokio::time::Instant::now() + Duration::from_millis(350);
-        if self.tags.in_flight
-            && let Some(rx) = self.tags.done_rx.as_mut()
-            && let Ok(Some(res)) = tokio::time::timeout_at(deadline, rx.recv()).await
-        {
-            self.handle_tag_done(res).await;
+        if self.tags.in_flight {
+            let mut result = None;
+            drain_until(&mut self.tags.done_rx, deadline, |res| {
+                result = Some(res);
+                true
+            })
+            .await;
+            if let Some(res) = result {
+                self.handle_tag_done(res).await;
+            }
         }
-        if self.playlists.import_in_flight
-            && let Some(rx) = self.playlists.io_rx.as_mut()
-            && let Ok(Some(done)) = tokio::time::timeout_at(deadline, rx.recv()).await
-        {
-            self.handle_playlist_io_done(done).await;
+        if self.playlists.import_in_flight {
+            let mut notices = Vec::new();
+            let mut done = None;
+            drain_until(&mut self.playlists.io_rx, deadline, |msg| match msg {
+                PlaylistIoDone::Notice { kind, text } => {
+                    notices.push((kind, text));
+                    false
+                }
+                terminal => {
+                    done = Some(terminal);
+                    true
+                }
+            })
+            .await;
+            for (kind, text) in notices {
+                self.notice(kind, text);
+            }
+            if let Some(done) = done {
+                self.handle_playlist_io_done(done).await;
+            }
         }
-        if self.replaygain.cancel.is_some()
-            && let Some(rx) = self.replaygain.msg_rx.as_mut()
-            && let Ok(Some(crate::handlers::replaygain::RgMsg::Done(done))) =
-                tokio::time::timeout(Duration::from_millis(1000), rx.recv()).await
-        {
-            self.handle_replay_gain_done(done).await;
+        if self.replaygain.cancel.is_some() {
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
+            let mut done = None;
+            drain_until(&mut self.replaygain.msg_rx, deadline, |msg| match msg {
+                RgMsg::Progress { .. } => false,
+                RgMsg::Done(outcome) => {
+                    done = Some(outcome);
+                    true
+                }
+            })
+            .await;
+            if let Some(done) = done {
+                self.handle_replay_gain_done(done).await;
+            }
         }
 
         let _ = self
@@ -93,6 +124,28 @@ impl Coordinator {
         self.shutdown_playlists();
         self.shutdown_replay_gain();
         info!("Controller shut down cleanly");
+    }
+}
+
+/// Drains an off-thread worker's messages until `on_msg` reports the terminal one or the deadline
+/// passes. A progress message queued before the result must not swallow it.
+async fn drain_until<T>(
+    rx: &mut Option<mpsc::UnboundedReceiver<T>>,
+    deadline: tokio::time::Instant,
+    mut on_msg: impl FnMut(T) -> bool,
+) {
+    let Some(rx) = rx.as_mut() else {
+        return;
+    };
+    loop {
+        match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Ok(Some(msg)) => {
+                if on_msg(msg) {
+                    return;
+                }
+            }
+            Ok(None) | Err(_) => return,
+        }
     }
 }
 
@@ -140,4 +193,45 @@ pub(super) async fn run_signal_shutdown(
         }
     }
     coord.emit(EventKind::Engine(event::engine::Event::ShutdownComplete));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime")
+            .block_on(future)
+    }
+
+    /// A `Progress` queued before `Done` must not make the shutdown drain drop the report.
+    #[test]
+    fn a_progress_queued_before_done_still_processes_done() {
+        block_on(async {
+            let (tx, rx) = mpsc::unbounded_channel();
+            tx.send(RgMsg::Progress {
+                completed: 1,
+                total: 2,
+            })
+            .unwrap();
+            tx.send(RgMsg::Done(None)).unwrap();
+            let mut rx = Some(rx);
+            let mut handled = 0;
+            drain_until(
+                &mut rx,
+                tokio::time::Instant::now() + Duration::from_secs(2),
+                |msg| {
+                    handled += 1;
+                    matches!(msg, RgMsg::Done(_))
+                },
+            )
+            .await;
+            assert_eq!(handled, 2, "the Done behind a Progress was dropped");
+        });
+    }
 }

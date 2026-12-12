@@ -26,6 +26,11 @@ impl PlaybackQueue {
             return false;
         }
         let idle = self.current.is_none();
+        if matches!(self.current, Some(Current::Source(_))) {
+            // The user section is being re-anchored behind the playing source track: the items the
+            // previous anchor played through are stale, and the new ones go right behind this track.
+            self.drop_played_user_items();
+        }
         let at = if at_front {
             self.play_next_pos
         } else {

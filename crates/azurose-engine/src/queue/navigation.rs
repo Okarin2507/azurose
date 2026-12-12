@@ -20,8 +20,10 @@ impl PlaybackQueue {
                 self.set_current(Current::PlayNext(i as usize));
             }
             QueueRef::Source(i) => {
+                // The jump ends the user line: the items it already played through are stale, the
+                // ones it skipped stay right before the jumped-to track for Previous.
+                self.drop_played_user_items();
                 self.play_next_pos = self.play_next.len();
-                // The skipped user items stay right before the jumped-to track.
                 self.source.user_boundary = i as usize;
                 self.set_current(Current::Source(i as usize));
             }

@@ -396,6 +396,7 @@ impl Coordinator {
                     self.handle_ytm_video_msg(ytm_video_msg).await;
                 }
                 _ = hw_poll_tick.tick() => {
+                    self.refresh_active_playback_watch();
                     self.poll_external_mixer_and_save().await;
                     self.expire_hidden_ytm_video();
                 }

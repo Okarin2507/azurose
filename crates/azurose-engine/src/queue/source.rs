@@ -58,6 +58,8 @@ impl PlaybackQueue {
         }
         self.source.user_boundary = (self.source.cursor + 1).min(self.source.order.len());
         self.set_current(Current::Source(self.source.cursor));
+        // A new source starts fresh: the user items the old one played through are stale history.
+        self.drop_played_user_items();
     }
 
     /// Turns shuffle on or off. Shuffle applies to the source only; the user section is untouched.

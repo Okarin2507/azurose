@@ -150,6 +150,9 @@ impl PlaybackQueue {
         self.play_next.insert(to, item);
         match current {
             Some(c) => {
+                // A user item is playing: it stays current and is the boundary, so the boundary
+                // follows its (re-computed) index. Moving it, or dragging another item across it,
+                // is a boundary move; a move on one side of it keeps that side's items as they are.
                 let c_removed = if from < c { c - 1 } else { c };
                 let new_current = if from == c {
                     to
@@ -161,15 +164,16 @@ impl PlaybackQueue {
                 self.set_current(Current::PlayNext(new_current));
             }
             None => {
-                let moved_boundary = if from < boundary {
-                    boundary - 1
-                } else {
-                    boundary
-                };
-                self.play_next_pos = if to < moved_boundary {
-                    moved_boundary + 1
-                } else {
-                    moved_boundary
+                // No user item is playing: the boundary is a count. A move entirely inside the
+                // played region (`to < boundary`, the drag destination is the item's final index)
+                // or entirely inside the unplayed one keeps it; only a move across it changes the
+                // dragged item's status by one.
+                let was_played = from < boundary;
+                let is_played = to < boundary;
+                self.play_next_pos = match (was_played, is_played) {
+                    (true, false) => boundary.saturating_sub(1),
+                    (false, true) => (boundary + 1).min(self.play_next.len()),
+                    _ => boundary.min(self.play_next.len()),
                 };
             }
         }

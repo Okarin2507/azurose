@@ -122,11 +122,42 @@ impl RgTrackMeasure {
     }
 }
 
-/// One album's measurement batch. Album gain is pooled from every successfully measured track,
-/// independent of whether that track's tag write later succeeds.
-#[derive(Debug, Clone, Default)]
+/// One measurement batch. In album mode the album gain is pooled from every successfully measured
+/// track, independent of whether that track's tag write later succeeds.
+#[derive(Debug, Clone)]
 pub struct RgAlbumJob {
     pub tracks: Vec<RgTrackMeasure>,
+    /// `true`: album mode (ADR 0003 R3/R4) — write the pooled album gain/peak next to the track
+    /// tags. `false`: track-only mode (an `Unknown Album` track) — write and cache the track values
+    /// only, leaving album tags already in the file untouched (rsgain's track mode).
+    pub album_mode: bool,
+}
+
+impl Default for RgAlbumJob {
+    fn default() -> Self {
+        Self {
+            tracks: Vec::new(),
+            album_mode: true,
+        }
+    }
+}
+
+impl RgAlbumJob {
+    /// An album job: every measured track pools its loudness into the album gain and peak.
+    pub fn album(tracks: Vec<RgTrackMeasure>) -> Self {
+        Self {
+            tracks,
+            album_mode: true,
+        }
+    }
+
+    /// A track-only job (`Unknown Album`): only track tags are written and cached.
+    pub fn track_only(tracks: Vec<RgTrackMeasure>) -> Self {
+        Self {
+            tracks,
+            album_mode: false,
+        }
+    }
 }
 
 /// What happened to one file.
@@ -189,9 +220,11 @@ impl RgApplyReport {
 /// happens before the library save, so a failing library save still leaves the tags in place; the
 /// next scan fills the cache from them. A track that is not in the library or failed to decode is
 /// skipped; a decoded track without loudness (shorter than one 400 ms block, or fully gated) is a
-/// normal track and gets track gain 0.00 dB / peak 0.000000. Callers must batch all album jobs of
-/// a scan into one call: the batch is one [`LibraryStore`] load and one atomic save under the
-/// write lock.
+/// normal track and gets track gain 0.00 dB / peak 0.000000. Each call is one [`LibraryStore`]
+/// load and one atomic save under the write lock: pass the jobs that belong together (a scan
+/// driver applies one album batch per call so a cancel keeps the earlier writes). A job with
+/// `album_mode = false` writes only track tags and caches only track values, leaving album tags
+/// already in the file untouched.
 pub fn apply_replay_gain_results(
     jobs: &[RgAlbumJob],
     access: &dyn RgWriteAccess,
@@ -222,8 +255,14 @@ pub fn apply_replay_gain_results(
             .iter()
             .filter_map(RgTrackMeasure::loudness)
             .collect();
-        let album = (!measured.is_empty())
-            .then(|| album_gain_with_clip_prevention(measured.iter().copied()));
+        let album = job.album_mode.then(|| {
+            if measured.is_empty() {
+                // An all-silent album still gets album 0.0 dB / peak 0, like rsgain.
+                (0.0, 0.0)
+            } else {
+                album_gain_with_clip_prevention(measured.iter().copied())
+            }
+        });
 
         for track in &job.tracks {
             if !seen.insert(track.id.as_str()) {
@@ -315,21 +354,26 @@ pub fn apply_replay_gain_results(
     Ok(report)
 }
 
-/// The tags to write: the track gain with clip prevention against its own peak, and the pooled
-/// album gain/peak for the job. A decoded track with no loudness (shorter than 400 ms, or fully
-/// gated) gets 0.00 dB / 0.000000, like rsgain; an all-silent album gets album 0.0 / peak 0.
+/// The tags to write: the track gain with clip prevention against its own peak, and, for an album
+/// job, the pooled album gain/peak. A decoded track with no loudness (shorter than 400 ms, or fully
+/// gated) gets 0.00 dB / 0.000000, like rsgain; an all-silent album gets album 0.0 / peak 0. A
+/// track-only job leaves the album sides `None`, which writes no album tag and keeps any existing
+/// one (the writer only touches the sides an edit sets).
 fn replay_gain_tags(result: &R128TrackResult, album: Option<(f32, f32)>) -> ReplayGainTags {
     let (track_gain, track_peak) = if result.integrated_lufs.is_finite() {
         (track_gain_with_clip_prevention(result), result.peak)
     } else {
         (0.0, 0.0)
     };
-    let (album_gain, album_peak) = album.unwrap_or((0.0, 0.0));
+    let (album_gain_db, album_peak) = match album {
+        Some((gain, peak)) => (Some(f64::from(gain)), Some(f64::from(peak))),
+        None => (None, None),
+    };
     ReplayGainTags {
         track_gain_db: Some(f64::from(track_gain)),
         track_peak: Some(f64::from(track_peak)),
-        album_gain_db: Some(f64::from(album_gain)),
-        album_peak: Some(f64::from(album_peak)),
+        album_gain_db,
+        album_peak,
     }
 }
 

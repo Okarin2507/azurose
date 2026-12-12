@@ -37,6 +37,9 @@ pub use tags::{ReplayGainTags, has_replaygain_tags, read_replaygain_tags};
 pub(crate) use tags::{parse_gain_db, read_replaygain_from_tagged};
 
 #[cfg(test)]
+mod apply_mode_tests;
+
+#[cfg(test)]
 mod apply_tests;
 
 #[cfg(test)]

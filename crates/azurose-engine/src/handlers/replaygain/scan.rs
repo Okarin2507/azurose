@@ -49,7 +49,16 @@ pub(crate) fn format_replaygain_notice(
     missing_warned: bool,
 ) -> Option<(NoticeKind, String)> {
     if outcome.cancelled {
-        return None;
+        // A manual cancel keeps the batches already written: report them as the partial outcome.
+        return (outcome.kind == ReplayGainKind::Manual && outcome.tagged_tracks > 0).then(|| {
+            (
+                NoticeKind::Info,
+                format!(
+                    "ReplayGain cancelled · {} tagged, changes kept",
+                    outcome.tagged_tracks
+                ),
+            )
+        });
     }
     if outcome.tagged_tracks == 0
         && outcome.failed_tracks == 0
@@ -144,11 +153,14 @@ pub(crate) fn format_replaygain_notice(
     }
 }
 
-/// One scan's measured outcome, built by [`run_replay_gain_batches`].
+/// One scan's outcome, built batch by batch by [`run_replay_gain_batches`].
 pub(crate) struct BatchRunOutcome {
     pub(crate) tagged: usize,
     pub(crate) skipped: usize,
     pub(crate) failed: usize,
+    /// Files a write-time re-check found playing: they are deferred exactly like the plan-time
+    /// deferral and the coordinator retries them once playback moves on.
+    pub(crate) deferred_paths: Vec<PathBuf>,
     pub(crate) modified_paths: Vec<PathBuf>,
     #[cfg_attr(not(feature = "rsgain"), allow(dead_code))] // only the rsgain fallback consumes the list
     pub(crate) decode_failed_paths: Vec<PathBuf>,
@@ -156,34 +168,60 @@ pub(crate) struct BatchRunOutcome {
     pub(crate) cancelled: bool,
 }
 
-/// Measures every batch in process and applies the results through core's pipeline.
+/// Measures and applies batches in process, one album batch at a time.
 ///
-/// Kept free of the coordinator so the ReplayGain integration test can drive it directly.
+/// Applying right after each batch is measured makes the write phase cancellable between batches:
+/// a cancel keeps the tags already written and reports the partial counts. `active` is re-queried
+/// before every write, so a file that started playing during the scan is deferred instead of being
+/// rewritten under the player. Kept free of the coordinator so the ReplayGain integration test can
+/// drive it directly.
 #[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // the rg-scan handler is its only caller
 pub(crate) fn run_replay_gain_batches(
     batches: &[ReplayGainBatch],
     cancel: &AtomicBool,
+    mut active: impl FnMut() -> HashSet<PathBuf>,
     mut progress: impl FnMut(usize, usize),
 ) -> BatchRunOutcome {
     let total: usize = batches.iter().map(|b| b.files.len()).sum();
-    let mut jobs: Vec<RgAlbumJob> = Vec::with_capacity(batches.len());
+    let mut outcome = BatchRunOutcome {
+        tagged: 0,
+        skipped: 0,
+        failed: 0,
+        deferred_paths: Vec::new(),
+        modified_paths: Vec::new(),
+        decode_failed_paths: Vec::new(),
+        errors: Vec::new(),
+        cancelled: false,
+    };
     let mut decode_failed: HashSet<String> = HashSet::new();
     let mut completed = 0usize;
-    let mut skipped_existing = 0usize;
-    let mut cancelled = false;
+    let access = EngineRgAccess;
 
-    for batch in batches {
+    for (index, batch) in batches.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            outcome.cancelled = true;
+            break;
+        }
+        // Album batches skip only when every file already carries the album tags (rsgain's
+        // whole-batch `-S` check); otherwise the whole album is measured so the pool has every
+        // track. Track-only batches are single `Unknown Album` files and skip an already tagged one.
+        if batch
+            .files
+            .iter()
+            .all(|path| azurose_core::has_replaygain_tags(path, batch.album_mode))
+        {
+            completed += batch.files.len();
+            outcome.skipped += batch.files.len();
+            progress(completed, total);
+            continue;
+        }
+
         let mut tracks = Vec::with_capacity(batch.files.len());
+        let mut interrupted = false;
         for path in &batch.files {
             if cancel.load(Ordering::Relaxed) {
-                cancelled = true;
+                interrupted = true;
                 break;
-            }
-            if azurose_core::has_replaygain_tags(path, batch.album_mode) {
-                completed += 1;
-                skipped_existing += 1;
-                progress(completed, total);
-                continue;
             }
             let id = path.to_string_lossy().into_owned();
             match measure_file(path) {
@@ -196,43 +234,39 @@ pub(crate) fn run_replay_gain_batches(
             completed += 1;
             progress(completed, total);
         }
-        if cancelled {
+        if interrupted {
+            // A half-measured album must not be written: its pooled gain would miss the rest.
+            outcome.cancelled = true;
             break;
         }
-        jobs.push(RgAlbumJob { tracks });
-    }
 
-    if cancelled {
-        return BatchRunOutcome {
-            tagged: 0,
-            skipped: 0,
-            failed: 0,
-            modified_paths: Vec::new(),
-            decode_failed_paths: Vec::new(),
-            errors: Vec::new(),
-            cancelled: true,
-        };
-    }
-
-    let mut outcome = BatchRunOutcome {
-        tagged: 0,
-        skipped: skipped_existing,
-        failed: 0,
-        modified_paths: Vec::new(),
-        decode_failed_paths: decode_failed.iter().map(PathBuf::from).collect(),
-        errors: Vec::new(),
-        cancelled: false,
-    };
-    let access = EngineRgAccess;
-    let report: RgApplyReport = match apply_replay_gain_results(&jobs, &access, false) {
-        Ok(report) => report,
-        Err(error) => {
-            outcome.failed = jobs.iter().map(|job| job.tracks.len()).sum();
-            outcome.errors.push(error.to_string());
-            return outcome;
+        // The next batch's write must not touch a file that is playing now, even though the plan
+        // found it idle (the same rule as the plan-time deferral: an album moves together).
+        let playing = active();
+        if batch.files.iter().any(|path| playing.contains(path)) {
+            for path in &batch.files {
+                if !outcome.deferred_paths.contains(path) {
+                    outcome.deferred_paths.push(path.clone());
+                }
+            }
+            continue;
         }
-    };
-    apply_report_to_outcome(&report, &decode_failed, &mut outcome);
+
+        let job = RgAlbumJob {
+            album_mode: batch.album_mode,
+            tracks,
+        };
+        match apply_replay_gain_results(std::slice::from_ref(&job), &access, false) {
+            Ok(report) => apply_report_to_outcome(&report, &decode_failed, &mut outcome),
+            Err(error) => {
+                outcome.failed += batches[index..].iter().map(|b| b.files.len()).sum::<usize>();
+                outcome.errors.push(error.to_string());
+                break;
+            }
+        }
+    }
+
+    outcome.decode_failed_paths = decode_failed.iter().map(PathBuf::from).collect();
     outcome
 }
 
@@ -282,6 +316,7 @@ pub(super) fn run_rsgain_fallback(
         tagged: 0,
         skipped: 0,
         failed: 0,
+        deferred_paths: Vec::new(),
         modified_paths: Vec::new(),
         decode_failed_paths: Vec::new(),
         errors: Vec::new(),

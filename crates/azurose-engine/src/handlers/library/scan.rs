@@ -44,6 +44,7 @@ impl Coordinator {
     pub(crate) async fn handle_scan_done(&mut self, scan_res: Option<Result<ScanOutcome, String>>) {
         self.library.scan_cancel = None;
         self.library.scan_rx = None;
+        let user_cancelled = std::mem::take(&mut self.library.cancel_requested_by_user);
         let job = self.library.scan_job.take();
         let cancelled = scan_res
             .as_ref()
@@ -102,18 +103,27 @@ impl Coordinator {
         if !auto_rg_paths.is_empty() {
             self.queue_auto_replay_gain(auto_rg_paths);
         }
-        self.drain_pending_work().await;
+        // A scan the user cancelled must not immediately run the full rescans or prune queued
+        // behind it: they stay queued for the next drain. Incremental work still runs.
+        self.drain_pending_work_with(!(cancelled && user_cancelled))
+            .await;
     }
 
     pub(crate) async fn drain_pending_work(&mut self) {
+        self.drain_pending_work_with(true).await;
+    }
+
+    /// Starts queued work. `full_work = false` leaves the full-library jobs (prune, cover resync,
+    /// full rescan) queued, which is what a user-requested scan cancel does; the rest still runs.
+    async fn drain_pending_work_with(&mut self, full_work: bool) {
         if self.shutting_down || self.is_scan_or_rg_busy() || self.tags.in_flight {
             return;
         }
-        if let Some(roots) = self.library.pending_prune.take() {
+        if full_work && let Some(roots) = self.library.pending_prune.take() {
             self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::ForceAll);
             return;
         }
-        if self.library.pending_cover_resync {
+        if full_work && self.library.pending_cover_resync {
             self.library.pending_cover_resync = false;
             let roots = library_roots(&self.settings.library_folders, &self.albums);
             if !roots.is_empty() {
@@ -125,7 +135,7 @@ impl Coordinator {
                 return;
             }
         }
-        if self.library.pending_full_rescan {
+        if full_work && self.library.pending_full_rescan {
             self.library.pending_full_rescan = false;
             let roots = library_roots(&self.settings.library_folders, &self.albums);
             self.library

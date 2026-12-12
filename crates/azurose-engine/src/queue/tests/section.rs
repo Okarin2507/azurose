@@ -376,3 +376,82 @@ fn clear_scopes_clear_one_section_and_idle_when_the_current_is_gone() {
     assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(0)));
     assert_eq!(q.next_auto(), None);
 }
+
+#[test]
+fn a_new_source_drops_the_user_items_the_old_one_played_through() {
+    let mut q = PlaybackQueue::default();
+    // The insert into the idle player already makes X current.
+    q.insert_play_next(vec![mk_track("x", "X", 200.0)]);
+    assert_eq!(q.current().unwrap().runtime_key(), "x");
+    assert_eq!(q.play_next_pos(), 1);
+
+    let (source_a, tracks_a) = album("A", &["a1", "a2", "a3"]);
+    q.set_source(source_a, tracks_a, Some(0), None);
+    assert!(
+        user_ids(&q).is_empty(),
+        "the item played before this source stayed queued"
+    );
+    assert_eq!(q.play_next_pos(), 0);
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
+
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "a2");
+    // Previous goes back to A1, not to the stale item from before this source.
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "a1");
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
+    // At the start the current track restarts.
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "a1");
+}
+
+#[test]
+fn inserting_after_a_source_track_drops_the_played_user_prefix() {
+    let mut q = PlaybackQueue::default();
+    let (source_b, tracks_b) = album("B", &["b0", "b1", "b2"]);
+    q.set_source(source_b, tracks_b, Some(0), None);
+    q.insert_play_next(vec![mk_track("u1", "U", 200.0)]);
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "u1");
+    // Natural advance: the just-played item stays for Previous.
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "b1");
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "b2");
+    assert_eq!(q.play_next_pos(), 1);
+
+    q.insert_play_next(vec![mk_track("u2", "U", 200.0)]);
+    assert_eq!(user_ids(&q), vec!["u2"], "u1 must be pruned");
+    assert_eq!(q.play_next_pos(), 0);
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "u2");
+    // Previous from the new item returns to the source track it was queued after.
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "b2");
+}
+
+#[test]
+fn a_jump_to_the_source_drops_only_the_played_user_items() {
+    let mut q = PlaybackQueue::default();
+    let (source, tracks) = album("A", &["a1", "a2", "a3"]);
+    q.set_source(source, tracks, Some(0), None);
+    q.insert_play_next(vec![mk_track("u1", "U", 200.0)]);
+    q.insert_into_queue(vec![mk_track("u2", "U", 200.0)]);
+    assert_eq!(q.step_next(true).unwrap().runtime_key(), "u1");
+    assert_eq!(q.play_next_pos(), 1);
+
+    q.jump_to(QueueRef::Source(2));
+    assert_eq!(user_ids(&q), vec!["u2"], "u1 played before the jump");
+    assert_eq!(q.play_next_pos(), 1, "u2 stays skipped for Previous");
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "u2");
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "a2");
+}
+
+#[test]
+fn a_session_saved_after_pruning_keeps_no_played_user_items() {
+    let mut q = PlaybackQueue::default();
+    q.insert_play_next(vec![mk_track("x", "X", 200.0)]);
+    assert_eq!(q.play_next_pos(), 1);
+
+    let (source, tracks) = album("A", &["a1", "a2"]);
+    q.set_source(source, tracks, Some(0), None);
+    q.insert_play_next(vec![mk_track("u2", "U", 200.0)]);
+    assert_eq!(q.play_next_pos(), 0);
+
+    let saved = q.to_session(0.0);
+    assert_eq!(saved.user_ids, vec!["u2"], "only the unplayed item is saved");
+    assert_eq!(saved.state.user_pos, Some(0));
+    assert_eq!(saved.state.current_section.as_deref(), Some("source"));
+}

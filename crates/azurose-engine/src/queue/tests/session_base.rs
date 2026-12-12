@@ -94,5 +94,5 @@ pub(crate) fn restore(
     let map = track_map(tracks);
     let mut q = PlaybackQueue::default();
     let current = q.restore_session(&map, state, source, original, user);
-    (q, current.map(|t| t.runtime_key().to_owned()))
+    (q, current.map(|restored| restored.track.runtime_key().to_owned()))
 }

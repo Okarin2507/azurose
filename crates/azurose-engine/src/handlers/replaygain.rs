@@ -10,8 +10,8 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use azurose_core::{ReplayGainPlan, plan_replaygain_batches};
@@ -42,6 +42,8 @@ pub(crate) struct ReplayGainOutcome {
     pub(crate) skipped_tracks: usize,
     pub(crate) failed_tracks: usize,
     pub(crate) modified_paths: Vec<PathBuf>,
+    /// Files the write-time re-check found playing and left for a later drain.
+    pub(crate) deferred_paths: Vec<PathBuf>,
     pub(crate) errors: Vec<String>,
     pub(crate) cancelled: bool,
     pub(crate) deferred_count: usize,
@@ -62,6 +64,9 @@ pub(crate) struct ReplayGainState {
     pub(crate) cancel: Option<Arc<AtomicBool>>,
     pub(crate) msg_rx: Option<mpsc::UnboundedReceiver<RgMsg>>,
     pub(crate) active_paths: HashSet<PathBuf>,
+    /// The coordinator's active-playback paths, published while a scan runs: the worker re-checks
+    /// them before writing each batch so a file that started playing is deferred.
+    pub(crate) active_playback: Arc<Mutex<HashSet<PathBuf>>>,
     pub(crate) pending_full: bool,
     pub(crate) pending_paths: Vec<PathBuf>,
     pub(crate) deferred_paths: Vec<PathBuf>,
@@ -74,6 +79,7 @@ impl ReplayGainState {
             cancel: None,
             msg_rx: None,
             active_paths: HashSet::new(),
+            active_playback: Arc::new(Mutex::new(HashSet::new())),
             pending_full: false,
             pending_paths: Vec::new(),
             deferred_paths: Vec::new(),
@@ -134,6 +140,20 @@ impl Coordinator {
             active.insert(p.clone());
         }
         active
+    }
+
+    /// Publishes the active-playback paths for the ReplayGain worker's write-time re-check. Called
+    /// when a scan starts and on the 1 s housekeeping tick while one runs, so a track that starts
+    /// playing during the scan is deferred before its batch is written.
+    pub(crate) fn refresh_active_playback_watch(&self) {
+        if self.replaygain.cancel.is_none() {
+            return;
+        }
+        let active = self.active_playback_paths();
+        match self.replaygain.active_playback.lock() {
+            Ok(mut shared) => *shared = active,
+            Err(poisoned) => *poisoned.into_inner() = active,
+        }
     }
 
     pub(crate) fn scan_replay_gain_library(&mut self) {
@@ -248,25 +268,35 @@ impl Coordinator {
         let threads = self.render_tier.scan_threads;
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_worker = Arc::clone(&cancel);
+        let active_watch = Arc::clone(&self.replaygain.active_playback);
         let (tx, rx) = mpsc::unbounded_channel();
         self.replaygain.cancel = Some(cancel);
         self.replaygain.msg_rx = Some(rx);
+        self.refresh_active_playback_watch();
 
         tokio::task::spawn_blocking(move || {
             #[cfg(feature = "rg-scan")]
             #[cfg_attr(not(feature = "rsgain"), allow(unused_mut))]
-            let mut run =
-                run_replay_gain_batches(&plan.batches, &cancel_worker, |completed, total| {
+            let mut run = run_replay_gain_batches(
+                &plan.batches,
+                &cancel_worker,
+                move || match active_watch.lock() {
+                    Ok(active) => active.clone(),
+                    Err(poisoned) => poisoned.into_inner().clone(),
+                },
+                |completed, total| {
                     if report_skips {
                         let _ = tx.send(RgMsg::Progress { completed, total });
                     }
-                });
+                },
+            );
             #[cfg(not(feature = "rg-scan"))]
             #[allow(unused_mut)]
             let mut run = BatchRunOutcome {
                 tagged: 0,
                 skipped: 0,
                 failed: plan.total_tracks(),
+                deferred_paths: Vec::new(),
                 modified_paths: Vec::new(),
                 decode_failed_paths: plan
                     .batches
@@ -278,6 +308,8 @@ impl Coordinator {
             };
             #[cfg(not(feature = "rg-scan"))]
             let _ = &cancel_worker;
+            #[cfg(not(feature = "rg-scan"))]
+            let _ = &active_watch;
 
             // Optional fallback: only files the in-process path could not measure.
             #[cfg(feature = "rsgain")]
@@ -317,6 +349,7 @@ impl Coordinator {
                 skipped_tracks: run.skipped,
                 failed_tracks: run.failed,
                 modified_paths: run.modified_paths,
+                deferred_paths: run.deferred_paths,
                 errors: run.errors,
                 cancelled: run.cancelled,
                 deferred_count,
@@ -355,13 +388,20 @@ impl Coordinator {
         }));
 
         if let Some(outcome) = done {
-            if !outcome.cancelled {
-                let now = Instant::now();
-                for p in &outcome.modified_paths {
-                    self.library.suppress_watch_paths.insert(p.clone(), now);
-                }
-                self.forget_rg_tags(&outcome.modified_paths);
+            let now = Instant::now();
+            for p in &outcome.modified_paths {
+                self.library.suppress_watch_paths.insert(p.clone(), now);
             }
+            self.forget_rg_tags(&outcome.modified_paths);
+            // The write-time re-check deferred albums that started playing: queue them for the
+            // regular deferred drain instead of writing under the player.
+            let mut outcome = outcome;
+            for p in &outcome.deferred_paths {
+                if !self.replaygain.deferred_paths.contains(p) {
+                    self.replaygain.deferred_paths.push(p.clone());
+                }
+            }
+            outcome.deferred_count += outcome.deferred_paths.len();
             if let Some((kind, text)) =
                 format_replaygain_notice(&outcome, self.replaygain.missing_warned)
             {

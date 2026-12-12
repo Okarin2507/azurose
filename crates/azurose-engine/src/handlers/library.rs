@@ -48,11 +48,7 @@ pub(crate) struct ScanJob {
 
 /// Messages an off-thread scan sends back to the coordinator.
 pub(crate) enum ScanMsg {
-    Progress {
-        phase: &'static str,
-        scanned: usize,
-        total: usize,
-    },
+    Progress { phase: &'static str, scanned: usize, total: usize },
     Done(Option<Result<ScanOutcome, String>>),
 }
 
@@ -69,6 +65,8 @@ pub(crate) struct LibraryState {
     pub(crate) pending_prune: Option<Vec<PathBuf>>,
     pub(crate) scan_job: Option<ScanJob>,
     pub(crate) scan_cancel: Option<Arc<AtomicBool>>,
+    /// `CancelScan` reached the coordinator: the cancelled scan keeps queued full rescans for later.
+    pub(crate) cancel_requested_by_user: bool,
     pub(crate) scan_rx: Option<mpsc::UnboundedReceiver<ScanMsg>>,
     pub(crate) pending_open_play: Vec<PathBuf>,
 }
@@ -87,6 +85,7 @@ impl LibraryState {
             pending_prune: None,
             scan_job: None,
             scan_cancel: None,
+            cancel_requested_by_user: false,
             scan_rx: None,
             pending_open_play: Vec::new(),
         }
@@ -251,6 +250,7 @@ impl Coordinator {
     pub(crate) fn cancel_scan(&mut self) {
         if let Some(cancel) = &self.library.scan_cancel {
             cancel.store(true, Ordering::Release);
+            self.library.cancel_requested_by_user = true;
         }
     }
 

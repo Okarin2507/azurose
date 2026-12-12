@@ -33,7 +33,7 @@ fn restored_shuffled_session_keeps_the_order_and_restores_it_when_off() {
             None,
         )
         .expect("restored current track");
-    assert_eq!(restored.runtime_key(), "/a/3");
+    assert_eq!(restored.track.runtime_key(), "/a/3");
     assert_eq!(
         ids(&q),
         saved.iter().map(String::as_str).collect::<Vec<_>>()

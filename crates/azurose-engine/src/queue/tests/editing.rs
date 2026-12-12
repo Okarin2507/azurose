@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use super::base::*;
-use crate::protocol::types::QueueRef;
+use super::session_base::{library, owned, restore, state};
+use crate::protocol::types::{QueueRef, RepeatMode};
 use crate::queue::MoveResult;
 use crate::queue::PlaybackQueue;
 
@@ -312,4 +313,109 @@ fn radio_appends_after_everything_and_starts_an_empty_queue() {
     q.append_auto(vec![ytm("eeeeeeeeeee")]);
     assert_eq!(user_ids(&q), vec!["ytm:ddddddddddd"]);
     assert_eq!(q.source_len(), 3);
+}
+
+#[test]
+fn moving_a_user_item_inside_the_played_region_keeps_the_boundary() {
+    // A restored session can resume a source track with part of the user section already played,
+    // so the played region is a count the move must preserve.
+    let (mut q, _) = restored_source_current(2);
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(1)));
+    assert_eq!(q.play_next_pos(), 2);
+
+    // u1 moves one slot down but stays a played item: the boundary must not shrink.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["/b/2", "/b/1", "/b/3"]);
+    assert_eq!(q.play_next_pos(), 2, "both played items keep their status");
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "/b/1");
+    assert_eq!(q.step_prev().unwrap().runtime_key(), "/b/2");
+
+    // A played item dragged into the unplayed region becomes unplayed (one fewer played item).
+    let (mut q, _) = restored_source_current(2);
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::PlayNext(2)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["/b/2", "/b/3", "/b/1"]);
+    assert_eq!(q.play_next_pos(), 1);
+
+    // And an unplayed one dragged up becomes played.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(2), QueueRef::PlayNext(0)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["/b/1", "/b/2", "/b/3"]);
+    assert_eq!(q.play_next_pos(), 2);
+}
+
+#[test]
+fn moving_a_user_item_inside_the_unplayed_region_keeps_the_boundary() {
+    let (mut q, _) = restored_source_current(1);
+    assert_eq!(q.play_next_pos(), 1);
+
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(2), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["/b/1", "/b/3", "/b/2"]);
+    assert_eq!(q.play_next_pos(), 1, "both unplayed items stay unplayed");
+}
+
+/// A 2.0 session resuming `/a/2`, with `user_pos` items already played from the user section.
+fn restored_source_current(user_pos: u32) -> (PlaybackQueue, Option<String>) {
+    let tracks = library();
+    let ids = owned(&["/a/1", "/a/2", "/a/3"]);
+    let user = owned(&["/b/1", "/b/2", "/b/3"]);
+    let mut saved = state(Some("/a/2"), 1, false, RepeatMode::Off);
+    saved.current_section = Some("source".to_owned());
+    saved.source_cursor = Some(1);
+    saved.source_boundary = Some(1);
+    saved.user_pos = Some(user_pos);
+    restore(&tracks, &saved, &ids, None, Some(&user))
+}
+
+#[test]
+fn reordering_around_a_playing_user_item_keeps_each_items_status() {
+    let mut q = queue_of(2, 0);
+    q.insert_into_queue(vec![
+        mk_track("u1", "U", 200.0),
+        mk_track("u2", "U", 200.0),
+        mk_track("u3", "U", 200.0),
+        mk_track("u4", "U", 200.0),
+    ]);
+    q.step_next(true); // u1
+    q.step_next(true); // u2
+    q.step_next(true); // u3, the current user item
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(2)));
+    assert_eq!(q.play_next_pos(), 3);
+
+    // A played item moved within the played region before the current keeps its status.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["u2", "u1", "u3", "u4"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(2)));
+    assert_eq!(q.play_next_pos(), 3);
+
+    // A played item dragged below the current leaves the played region.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::PlayNext(2)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["u1", "u3", "u2", "u4"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(1)));
+    assert_eq!(q.play_next_pos(), 2);
+
+    // An unplayed item dragged above the current joins the played region.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(3), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(user_ids(&q), vec!["u1", "u4", "u3", "u2"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(2)));
+    assert_eq!(q.play_next_pos(), 3);
 }
