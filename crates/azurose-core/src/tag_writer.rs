@@ -464,13 +464,14 @@ fn load_cover(image_path: &Path) -> Result<Picture, TagWriteError> {
 }
 
 /// Failure injection for tests: a test arms one point on its own thread and the next write that
-/// reaches it fails. Compiled to no-ops outside tests.
-mod fault {
+/// reaches it fails. Compiled to no-ops outside tests. `pub(crate)` so the ReplayGain apply tests
+/// can inject a failure through the same points.
+pub(crate) mod fault {
     use super::TagWriteError;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(clippy::enum_variant_names)]
-    pub(super) enum Point {
+    pub(crate) enum Point {
         /// Path backend: after the temp copy is edited, before it is renamed over the original.
         BeforeRename,
         /// Both backends: after the tag is edited in memory, before lofty saves it.
@@ -486,12 +487,12 @@ mod fault {
     }
 
     #[cfg(test)]
-    pub(super) fn arm(point: Option<Point>) {
+    pub(crate) fn arm(point: Option<Point>) {
         ARMED.with(|a| a.set(point));
     }
 
     #[cfg(test)]
-    pub(super) fn take_hits() -> Vec<Point> {
+    pub(crate) fn take_hits() -> Vec<Point> {
         HITS.with(|h| std::mem::take(&mut *h.borrow_mut()))
     }
 

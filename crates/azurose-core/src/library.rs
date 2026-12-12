@@ -383,12 +383,40 @@ impl LibraryStore {
 
     /// Persists scanned ReplayGain values into `library.json` for every matching track id.
     /// Returns the number of tracks updated.
+    ///
+    /// This is the cache-only form used when no file was written: it keeps the existing stamps and
+    /// the write-failed marker. A real apply goes through [`Self::apply_replay_gain_results`],
+    /// which also records write failures and refreshes the stamps of a successful write.
     pub fn set_tracks_replay_gain(updates: &[(String, ReplayGain)]) -> Result<usize, LibraryError> {
+        let updates: Vec<ReplayGainUpdate> = updates
+            .iter()
+            .map(|(id, rg)| ReplayGainUpdate {
+                id: id.clone(),
+                replay_gain: *rg,
+                kind: ReplayGainUpdateKind::CacheOnly,
+            })
+            .collect();
+        Self::apply_replay_gain_results(&updates)
+    }
+
+    /// Applies measured ReplayGain results to `library.json` in ONE atomic save (ADR 0003 R4):
+    /// the gain cache, the write-failed marker, and the `(mtime, size)` stamps of a successful
+    /// file write.
+    ///
+    /// [`ReplayGainUpdateKind::Failed`] (a failed write or a missing permission) sets
+    /// [`REPLAY_GAIN_WRITE_FAILED_KEY`], so the scanner keeps the new value over a stale tag until
+    /// a write succeeds. [`ReplayGainUpdateKind::Written`] always clears the marker; its stamp
+    /// replaces the stored `(mtime, size)` when present and leaves it otherwise.
+    /// [`ReplayGainUpdateKind::CacheOnly`] changes neither the marker nor the stamps. Returns the
+    /// number of tracks updated.
+    pub fn apply_replay_gain_results(
+        updates: &[ReplayGainUpdate],
+    ) -> Result<usize, LibraryError> {
         if updates.is_empty() {
             return Ok(0);
         }
-        let map: HashMap<&str, ReplayGain> =
-            updates.iter().map(|(id, rg)| (id.as_str(), *rg)).collect();
+        let map: HashMap<&str, &ReplayGainUpdate> =
+            updates.iter().map(|u| (u.id.as_str(), u)).collect();
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut library = Self::load_raw_locked()?;
         let mut updated = 0usize;
@@ -397,13 +425,34 @@ impl LibraryStore {
                 continue;
             };
             for t in tracks {
-                let Some(id) = t.id.as_deref().or(t.file_path.as_deref()) else {
+                // Match the stored id first, then the file path, so a caller that keys by path
+                // (the desktop scanner's id is the path) still hits an Android-shaped DTO.
+                let update = [t.id.as_deref(), t.file_path.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|id| map.get(id).copied());
+                let Some(update) = update else {
                     continue;
                 };
-                if let Some(&rg) = map.get(id) {
-                    write_replay_gain_extra(&mut t.extra, &rg);
-                    updated += 1;
+                write_replay_gain_extra(&mut t.extra, &update.replay_gain);
+                match update.kind {
+                    ReplayGainUpdateKind::Failed => {
+                        t.extra.insert(
+                            REPLAY_GAIN_WRITE_FAILED_KEY.to_owned(),
+                            Value::Bool(true),
+                        );
+                    }
+                    // A real successful write clears the marker; a cache-only update leaves it.
+                    ReplayGainUpdateKind::Written { stamp } => {
+                        t.extra.remove(REPLAY_GAIN_WRITE_FAILED_KEY);
+                        if let Some((mtime, size)) = stamp {
+                            t.mtime = Some(mtime);
+                            t.size = Some(size);
+                        }
+                    }
+                    ReplayGainUpdateKind::CacheOnly => {}
                 }
+                updated += 1;
             }
         }
         if updated > 0 {
@@ -411,6 +460,29 @@ impl LibraryStore {
         }
         Ok(updated)
     }
+}
+
+/// One track's ReplayGain apply result for [`LibraryStore::apply_replay_gain_results`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayGainUpdate {
+    /// Track id; a DTO without an id falls back to its `file_path`, like the scanner's ids.
+    pub id: String,
+    /// New gain cache value (set even when the file write failed).
+    pub replay_gain: ReplayGain,
+    /// What the file write did, which decides the write-failed marker and the stamps.
+    pub kind: ReplayGainUpdateKind,
+}
+
+/// The file-write result carried by a [`ReplayGainUpdate`] (ADR 0003 R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayGainUpdateKind {
+    /// The file was written: the write-failed marker is cleared, and `stamp` replaces the stored
+    /// `(mtime, size)` when present (a write that leaves the stored stamps is still a success).
+    Written { stamp: Option<(i64, i64)> },
+    /// The last tag write failed or lacked permission: the new value is cached with the marker.
+    Failed,
+    /// No file was written by this caller: the marker and the stamps stay as they are.
+    CacheOnly,
 }
 
 pub(crate) fn try_delete(path: &Path) {
@@ -425,6 +497,9 @@ fn parse_library(bytes: &[u8]) -> Option<LibraryMap> {
 
 /// Key under which scanned ReplayGain tags live in a track's `extra` (kept by the desktop app too).
 pub const REPLAY_GAIN_KEY: &str = "replayGain";
+/// Marker for a track whose last ReplayGain tag write failed (or lacked write access): the gain
+/// cache stays authoritative over a stale tag in the file until a write succeeds. Absent = false.
+pub const REPLAY_GAIN_WRITE_FAILED_KEY: &str = "replayGainWriteFailed";
 /// Bumped when the scanner starts reading more tags: older library entries are re-parsed once.
 pub const SCAN_SCHEMA_KEY: &str = "scanSchema";
 pub const SCAN_SCHEMA: u64 = 2;
@@ -1034,6 +1109,88 @@ mod tests {
             !by_id("/m/c.flac").extra.contains_key(REPLAY_GAIN_KEY),
             "an empty ReplayGain removes the cached object"
         );
+    }
+
+    #[test]
+    fn apply_replay_gain_results_sets_and_clears_the_write_failed_marker_and_stamps() {
+        let _env = TestEnv::new("library-rg-apply");
+        let lib: LibraryMap = serde_json::from_str(
+            r#"{"Album": {"tracks": [{"id": "/m/a.flac", "filePath": "/m/a.flac", "mtime": 10, "size": 20}]}}"#,
+        )
+        .unwrap();
+        LibraryStore::save_raw(&lib).unwrap();
+
+        let gain = ReplayGain {
+            track_gain_db: Some(-7.0),
+            track_peak: Some(0.5),
+            album_gain_db: None,
+            album_peak: None,
+        };
+        let failed = [ReplayGainUpdate {
+            id: "/m/a.flac".to_owned(),
+            replay_gain: gain,
+            kind: ReplayGainUpdateKind::Failed,
+        }];
+        assert_eq!(
+            LibraryStore::apply_replay_gain_results(&failed).unwrap(),
+            1
+        );
+        let raw = LibraryStore::load_raw().unwrap();
+        let track = &raw["Album"].tracks.as_ref().unwrap()[0];
+        assert_eq!(
+            track.extra[REPLAY_GAIN_KEY]["trackGain"],
+            serde_json::json!(-7.0)
+        );
+        assert_eq!(
+            track.extra[REPLAY_GAIN_WRITE_FAILED_KEY],
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            (track.mtime, track.size),
+            (Some(10), Some(20)),
+            "a failed write keeps the stored stamps"
+        );
+
+        // The cache-only wrapper must not clear the marker: no file was written.
+        assert_eq!(
+            LibraryStore::set_tracks_replay_gain(&[(
+                "/m/a.flac".to_owned(),
+                ReplayGain {
+                    track_gain_db: Some(-7.5),
+                    ..gain
+                }
+            )])
+            .unwrap(),
+            1
+        );
+        let raw = LibraryStore::load_raw().unwrap();
+        let track = &raw["Album"].tracks.as_ref().unwrap()[0];
+        assert_eq!(
+            track.extra[REPLAY_GAIN_KEY]["trackGain"],
+            serde_json::json!(-7.5)
+        );
+        assert_eq!(
+            track.extra[REPLAY_GAIN_WRITE_FAILED_KEY],
+            serde_json::json!(true),
+            "a cache-only update is not a successful write"
+        );
+        assert_eq!((track.mtime, track.size), (Some(10), Some(20)));
+
+        let ok = [ReplayGainUpdate {
+            id: "/m/a.flac".to_owned(),
+            replay_gain: gain,
+            kind: ReplayGainUpdateKind::Written {
+                stamp: Some((99, 100)),
+            },
+        }];
+        assert_eq!(LibraryStore::apply_replay_gain_results(&ok).unwrap(), 1);
+        let raw = LibraryStore::load_raw().unwrap();
+        let track = &raw["Album"].tracks.as_ref().unwrap()[0];
+        assert!(
+            !track.extra.contains_key(REPLAY_GAIN_WRITE_FAILED_KEY),
+            "a successful write clears the marker"
+        );
+        assert_eq!((track.mtime, track.size), (Some(99), Some(100)));
     }
 
     #[test]

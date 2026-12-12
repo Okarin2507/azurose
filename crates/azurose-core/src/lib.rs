@@ -4,9 +4,12 @@ pub mod collections;
 pub mod covers;
 #[cfg(feature = "dsd")]
 pub mod dsd_file;
+#[cfg(feature = "dsd")]
+pub mod dsd_pcm;
 pub mod error_log;
 pub(crate) mod json_store;
 pub mod library;
+pub mod library_view;
 pub mod listen_art_cache;
 pub mod listens;
 pub mod lyrics;
@@ -14,6 +17,7 @@ pub mod models;
 pub mod paths;
 pub mod peq;
 pub mod playlist_io;
+pub mod r128;
 pub mod replaygain;
 pub mod scanner;
 pub mod session;
@@ -47,8 +51,9 @@ pub use covers::{
     relative_luminance, save_cover_bytes, write_prepared_cover,
 };
 pub use library::{
-    AlbumDto, LibraryStore, REPLAY_GAIN_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto, TrackIndex,
-    TrackLookup, build_track_index, build_track_map, reorder_by_ids, with_album_track_order,
+    AlbumDto, LibraryStore, REPLAY_GAIN_KEY, REPLAY_GAIN_WRITE_FAILED_KEY, ReplayGainUpdate,
+    ReplayGainUpdateKind, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto, TrackIndex, TrackLookup,
+    build_track_index, build_track_map, reorder_by_ids, with_album_track_order,
 };
 pub use lyrics::{LyricLine, LyricsDoc, LyricsLoader};
 pub use models::{
@@ -70,10 +75,12 @@ pub use playlist_io::{
     read_backup_zip, suggest_export_filename, write_backup_zip,
 };
 pub use replaygain::{
-    RSGAIN_EXTENSIONS, ReplayGainBatch, ReplayGainError, ReplayGainOptions, ReplayGainPlan,
-    ReplayGainProgress, ReplayGainResult, ReplayGainTags, has_replaygain_tags, is_rsgain_supported,
-    parse_rsgain_version, plan_replaygain_batches, probe_rsgain, probe_rsgain_cmd,
-    read_replaygain_tags, run_replaygain_scan,
+    RSGAIN_EXTENSIONS, RgAccess, RgAlbumJob, RgApplyReport, RgFileOutcome, RgOutcome,
+    RgTrackMeasure, RgWriteAccess, ReplayGainBatch, ReplayGainError, ReplayGainOptions,
+    ReplayGainPlan, ReplayGainProgress, ReplayGainResult, ReplayGainTags,
+    apply_replay_gain_results, has_replaygain_tags, is_rsgain_supported, parse_rsgain_version,
+    plan_replaygain_batches, probe_rsgain, probe_rsgain_cmd, read_replaygain_tags,
+    run_replaygain_scan,
 };
 pub use scanner::{
     DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, RootEvidence, RootStatus,

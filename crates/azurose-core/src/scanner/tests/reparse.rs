@@ -4,7 +4,8 @@ use std::path::Path;
 use super::super::*;
 use super::quick;
 use crate::library::{
-    AlbumDto, LibraryMap, LibraryStore, REPLAY_GAIN_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto,
+    AlbumDto, LibraryMap, LibraryStore, REPLAY_GAIN_KEY, REPLAY_GAIN_WRITE_FAILED_KEY,
+    SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto,
 };
 use crate::test_util::{Fixture, TestEnv, set_replaygain, write_flac};
 
@@ -375,6 +376,58 @@ fn a_reparse_keeps_a_cached_replay_gain_when_the_file_has_no_tag() {
     assert_eq!(tagged["trackGain"], serde_json::json!(-6.54_f32));
     assert_eq!(tagged["trackPeak"], serde_json::json!(0.987654_f32));
     assert_eq!(tagged["albumGain"], serde_json::json!(-8.1_f32));
+}
+
+#[test]
+fn a_write_failed_reparse_keeps_the_cached_gain_over_the_stale_tag() {
+    let env = TestEnv::new("rg-write-failed-cache");
+    let a = env.music.join("Alpha/01.flac");
+    write_flac(&a, &Fixture::new("One", "X", "Alpha", 1));
+    Scanner::scan(std::slice::from_ref(&env.music), quick(), None, None).unwrap();
+
+    // A failed ReplayGain tag write left a stale tag in the file; the cache is newer.
+    set_replaygain(&a, ("-2.00 dB", "0.900000"), None);
+    let mut raw = LibraryStore::load_raw().unwrap();
+    for album in raw.values_mut() {
+        for track in album.tracks.iter_mut().flatten() {
+            track.extra.insert(
+                REPLAY_GAIN_KEY.to_owned(),
+                serde_json::json!({"trackGain": -7.0, "albumGain": -6.0}),
+            );
+            track
+                .extra
+                .insert(REPLAY_GAIN_WRITE_FAILED_KEY.to_owned(), serde_json::json!(true));
+        }
+    }
+    {
+        let _guard = LibraryStore::write_lock().lock().unwrap();
+        LibraryStore::save_raw(&raw).unwrap();
+    }
+
+    let res = Scanner::scan(
+        std::slice::from_ref(&env.music),
+        ScanOptions {
+            force: true,
+            ..quick()
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.updated_tracks, 1, "{res:?}");
+
+    let raw = LibraryStore::load_raw().unwrap();
+    let track = &raw["Alpha"].tracks.as_ref().unwrap()[0];
+    assert_eq!(
+        track.extra[REPLAY_GAIN_KEY]["trackGain"],
+        serde_json::json!(-7.0_f32),
+        "the stale tag must not replace the cached value"
+    );
+    assert_eq!(
+        track.extra[REPLAY_GAIN_WRITE_FAILED_KEY],
+        serde_json::json!(true),
+        "the marker stays until a write succeeds"
+    );
 }
 
 #[test]
