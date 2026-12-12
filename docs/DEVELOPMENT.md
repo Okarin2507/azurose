@@ -47,8 +47,8 @@ cargo clippy -p azurose-cli --all-targets -- -D warnings
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
   `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and
-  `portal`, `azurose-engine` to `tray`, `portal` and `rg-scan` (it enables core's `fs-watch` and
-  `rg-scan`; it has no audio-crate dependency), and `azurose-online` to no features (`ytm` is
+  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` and
+  `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate), and `azurose-online` to no features (`ytm` is
   opt-in until P10).
 
   | Feature | Crate | Enables |

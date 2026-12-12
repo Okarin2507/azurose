@@ -395,6 +395,7 @@ azurose/
 │   ├── azurose-core/        # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
 │   │                        #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme,
 │   │                        #   std-only platform services trait (`platform.rs`)
+│   ├── azurose-cli/         # Headless host: play, devices, --events, --backend mpv|silent, --platform null|linux
 │   ├── azurose-engine/      # Command/Event{seq}/Snapshot protocol, coordinator, two-section queue, handlers,
 │   │                        #   crossfade policy, persist worker (UI-agnostic; audio via core::backend)
 │   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
