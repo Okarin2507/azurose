@@ -2,6 +2,7 @@
 //! `Engine::ShutdownComplete`. Port of `legacy/desktop-iced/src/controller/mod.rs:881-1003`.
 
 use std::time::Duration;
+use crate::backend::PlaybackBackend as _;
 
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -37,18 +38,13 @@ impl Coordinator {
 
         // Snapshot playback session before stopping audio, then release audio & direct bit-perfect
         // resources FIRST so ALSA PCM, ReserveDevice1, and PipeWire default-sink pinning are freed
-        // well ahead of the UI's ForceExit timer.
+        // well ahead of the UI's ForceExit timer. `shutdown` stops mpv, the spare crossfade
+        // stream and the Direct card/bridge through the backend.
         self.finalize_listen();
         let session = self.queue.to_session(self.position_s);
-        self.mpv.stop_playback();
-        if self.direct_card.is_some() || self.reservation.is_some() {
-            self.mpv.set_audio_device("null");
-        }
-        let _ = tokio::time::timeout(Duration::from_millis(1500), async {
-            tokio::join!(self.crossfade.shutdown_async(), self.mpv.shutdown_async());
-        })
-        .await;
-        self.teardown_direct_resources().await;
+        self.mpv.stop();
+        self.crossfade.clear();
+        let _ = tokio::time::timeout(Duration::from_millis(1500), self.mpv.shutdown()).await;
 
         // Briefly drain in-flight tag writes, imports, or an active ReplayGain batch before
         // flushing state. Each drain loops until the worker's terminal message: a progress message

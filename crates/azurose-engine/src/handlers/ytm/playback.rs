@@ -5,9 +5,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
+use crate::backend::PlaybackBackend as _;
 
-use azurose_audio_mpv::PlayTarget;
 use azurose_core::{PlayableTrack, YtmTrack};
+
+use crate::backend::{MediaItem, MediaSource};
 
 use super::state::{
     ResolveOutcomeAction, YtmPendingResolve, YtmResolveDone, classify_resolve_outcome,
@@ -129,8 +131,13 @@ impl Coordinator {
             )
             .cloned()
         {
-            let target = PlayTarget::HttpStream {
-                url: stream.url.clone(),
+            let item = MediaItem {
+                key: ytm.key.to_string(),
+                source: MediaSource::Stream {
+                    url: stream.url.clone(),
+                },
+                gain: None,
+                bits_per_sample: 0,
             };
             self.emit(EventKind::Ytm(event::ytm::Event::Resolving(None)));
             self.emit_stream_info(
@@ -139,7 +146,8 @@ impl Coordinator {
                 stream.abr_kbps,
                 stream.asr_hz,
             );
-            self.mpv.play_target(&ytm.key, &target, start_pos);
+            self.mpv
+                .load(item, std::time::Duration::from_secs_f64(start_pos.max(0.0)), true);
             self.activate_playing_track_with_resume(
                 PlayableTrack::YouTubeMusic(ytm),
                 start_pos,
@@ -153,7 +161,7 @@ impl Coordinator {
 
         // Cache miss: enter `Resolving` state cleanly so old TimePos never corrupts PlayStats
         // or crossfade while yt-dlp runs (2-6 s).
-        self.mpv.stop_playback();
+        self.mpv.stop();
         self.mpv_next = None;
         if resume_tracker.is_none() {
             self.finalize_listen();
@@ -279,9 +287,17 @@ impl Coordinator {
                     self.sync_mpris().await;
                     return;
                 }
-                let target = PlayTarget::HttpStream { url };
-                self.mpv
-                    .play_target(&pending.track.key, &target, pending.start_pos);
+                let item = MediaItem {
+                    key: pending.track.key.to_string(),
+                    source: MediaSource::Stream { url },
+                    gain: None,
+                    bits_per_sample: 0,
+                };
+                self.mpv.load(
+                    item,
+                    std::time::Duration::from_secs_f64(pending.start_pos.max(0.0)),
+                    true,
+                );
                 self.activate_playing_track_with_resume(
                     PlayableTrack::YouTubeMusic(pending.track),
                     pending.start_pos,
@@ -374,7 +390,7 @@ impl Coordinator {
         let Some(PlayableTrack::YouTubeMusic(ytm)) = self.queue.current().cloned() else {
             return false;
         };
-        if self.mpv.current_is_http()
+        if self.mpv.is_stream()
             && self.position_s.is_finite()
             && self.position_s < self.duration_s - 3.0
             && let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key)
@@ -385,7 +401,7 @@ impl Coordinator {
             return true;
         }
         if !is_premature_http_eof(
-            self.mpv.current_is_http(),
+            self.mpv.is_stream(),
             self.position_s,
             self.duration_s,
             &ytm.key,
@@ -444,7 +460,7 @@ impl Coordinator {
             } else {
                 // Stay paused while dropping the old-quality mpv target so pressing Play later
                 // resolves cleanly at the new quality from `resume_pos`.
-                self.mpv.stop_playback();
+                self.mpv.stop();
                 self.mpv_next = None;
                 self.pending_restore_seek = (resume_pos > 0.0).then_some(resume_pos);
                 self.stop_playback_keep_track(false, false).await;

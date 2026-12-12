@@ -15,18 +15,16 @@ use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use crate::backend::PlaybackBackend as _;
 
-use azurose_audio_linux::{
-    AlsaHwParams, BridgeEvent, CoalescedHwWriter, DeviceReservation, HwVolume, PipeWireBridge,
-};
-use azurose_audio_mpv::{AudioPath, EngineEvent, MpvEngine};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats, ReplayGainTags};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
 use azurose_platform_linux::{MprisCommand, MprisService, PowerProfile, RenderTier, TrayCommand};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
-use crate::crossfade::CrossfadeManager;
+use crate::backend::{BackendEvent, OutputStatus};
+use crate::crossfade::CrossfadeState;
 use crate::emit::Emitter;
 use crate::handlers::collections::PlaylistState;
 use crate::handlers::library::LibraryState;
@@ -48,30 +46,17 @@ pub(crate) use bootstrap::run;
 /// The coordinator's whole mutable state.
 pub(crate) struct Coordinator {
     pub(crate) settings: AppSettings,
-    pub(crate) mpv: MpvEngine,
-    pub(crate) mpv_rx: Option<mpsc::UnboundedReceiver<EngineEvent>>,
-    pub(crate) crossfade: CrossfadeManager,
-    pub(crate) hw_writer: CoalescedHwWriter,
-    pub(crate) reservation: Option<DeviceReservation>,
-    pub(crate) pw_bridge: Option<PipeWireBridge>,
-    pub(crate) pw_rx: Option<mpsc::UnboundedReceiver<BridgeEvent>>,
-    pub(crate) pw_bridge_node_id: Option<u32>,
-    pub(crate) direct_card: Option<i32>,
-    pub(crate) direct_control: Option<String>,
-    /// Direct mode's system volume stage (the bridge sink; PipeWire's sink level before direct).
-    pub(crate) direct_sink_vol: f64,
-    pub(crate) direct_sink_muted: bool,
-    /// ReplayGain (dB) currently applied on the direct DAC's hardware control.
-    pub(crate) direct_rg_db: f64,
+    /// The audio backend (libmpv on the desktop, a foreign backend on mobile). Kept under the
+    /// legacy field name because `handlers/integrations.rs` (WP3.4) still reads `self.mpv`.
+    pub(crate) mpv: crate::backend::Player,
+    pub(crate) backend_rx: Option<mpsc::UnboundedReceiver<BackendEvent>>,
+    /// The engine-side state of the running crossfade; the backend executes it.
+    pub(crate) crossfade: CrossfadeState,
+    /// The last output/bit-perfect status the backend reported.
+    pub(crate) output_status: OutputStatus,
+    /// ReplayGain tags read for the Direct DAC's hardware control, by file path.
     pub(crate) rg_tag_cache: HashMap<String, ReplayGainTags>,
-    /// Last mixer reading in direct mode with the hw writer generation it was taken at.
-    pub(crate) direct_hw_baseline: Option<(u64, Option<HwVolume>, Option<bool>)>,
-    /// The direct DAC's control has a dB scale (ReplayGain needs one).
-    pub(crate) direct_control_has_db: bool,
-    /// Bridge events received while connecting, replayed once direct state is set.
-    pub(crate) pw_early_events: Vec<BridgeEvent>,
-    /// The bridge pinned the system default sink; a recovery file records the previous one.
-    pub(crate) default_sink_pinned: bool,
+    /// A fallback to the system output while the saved Direct device is unavailable.
     pub(crate) output_override: Option<String>,
     pub(crate) output_retries: u32,
     pub(crate) volume_lock_told: bool,
@@ -105,15 +90,14 @@ pub(crate) struct Coordinator {
     pub(crate) position_s: f64,
     pub(crate) duration_s: f64,
     pub(crate) buffering: bool,
+    /// App volume (0..=1). The single volume stage the engine knows: the backend maps it to
+    /// mpv, the Direct hardware control or the bridge sink.
     pub(crate) shared_vol: f64,
     pub(crate) shared_muted: bool,
+    /// Mirrors of `shared_vol`/`shared_muted` kept for the frozen `handlers/integrations.rs`
+    /// call sites (MPRIS volume read, crossfade restore args) until WP3.4 rewrites that file.
     pub(crate) current_vol: f64,
     pub(crate) current_muted: bool,
-    pub(crate) last_audio_path: AudioPath,
-    pub(crate) last_hw_params: Option<AlsaHwParams>,
-    pub(crate) last_sample_alteration: Option<String>,
-    /// Live `af-command` edits were sent and mpv's `af` property still needs a settled sync.
-    pub(crate) peq_af_dirty_since: Option<Instant>,
     pub(crate) settings_dirty_since: Option<Instant>,
     pub(crate) session_last_saved: Instant,
     /// Bumped for every `QueueChanged` so clients can invalidate cached pages.
@@ -161,6 +145,19 @@ impl Coordinator {
         self.emitter.emit(kind)
     }
 
+    /// Sets the app volume and keeps the frozen compatibility mirror in step.
+    pub(crate) fn set_master_volume(&mut self, volume: f64) {
+        let v = volume.clamp(0.0, 1.0);
+        self.shared_vol = v;
+        self.current_vol = v;
+    }
+
+    /// Sets the app mute and keeps the frozen compatibility mirror in step.
+    pub(crate) fn set_master_muted(&mut self, muted: bool) {
+        self.shared_muted = muted;
+        self.current_muted = muted;
+    }
+
     pub(crate) fn notice(&self, kind: NoticeKind, text: impl Into<String>) {
         let text = text.into();
         // Toasts are transient; keep a copy in the log so a missed message can still be read.
@@ -178,7 +175,6 @@ impl Coordinator {
         self.render_tier = RenderTier::resolve(self.power_profile);
         let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
         self.mpv.set_poll_interval(interval);
-        self.crossfade.set_poll_interval(interval);
         self.emit(EventKind::Platform(
             event::platform::Event::PowerTierChanged {
                 profile: protocol_power_profile(self.power_profile),
@@ -268,36 +264,21 @@ impl Coordinator {
                         }
                     }
                 }
-                evt = recv_opt(&mut self.mpv_rx) => {
+                evt = recv_opt(&mut self.backend_rx) => {
                     match evt {
-                        Some(e) => self.handle_mpv_event(e).await,
-                        None => self.mpv_rx = None,
-                    }
-                }
-                spare_evt = recv_opt(&mut self.crossfade.spare_rx) => {
-                    match spare_evt {
-                        Some(e) => self.handle_spare_mpv_event(e).await,
-                        None => {
-                            self.crossfade.spare_rx = None;
-                            if self.crossfade.is_active() {
-                                self.crossfade.cancel(&self.mpv, self.shared_vol, self.shared_muted);
-                            }
-                        }
+                        Some(e) => self.handle_backend_event(e).await,
+                        None => self.backend_rx = None,
                     }
                 }
                 _ = fade_interval.tick(), if self.crossfade.is_active() => {
-                    self.step_crossfade().await;
+                    self.step_crossfade_tick().await;
                 }
-                pw_evt = recv_opt(&mut self.pw_rx) => {
-                    match pw_evt {
-                        Some(e) => self.handle_pw_bridge_event(e).await,
-                        None => {
-                            self.handle_pw_bridge_event(BridgeEvent::Disconnected(
-                                "event channel closed".to_owned(),
-                            ))
-                            .await;
-                        }
-                    }
+                _ = tokio::time::sleep(backend_poll_delay(
+                    self.is_playing,
+                    self.crossfade.is_active(),
+                    self.output_status.direct_active,
+                )) => {
+                    self.mpv.poll_events();
                 }
                 ppd = recv_opt(&mut self.power_profile_rx) => {
                     match ppd {
@@ -402,6 +383,18 @@ impl Coordinator {
                 }
             }
         }
+    }
+}
+
+/// How often the actor drains backend-owned channels (bridge, mixer, spare stream).
+///
+/// The backend reports positions through its own poll interval; this only needs to be short
+/// enough that media keys, mixer moves and a spare-stream failure are not visibly late.
+fn backend_poll_delay(is_playing: bool, crossfading: bool, direct_active: bool) -> Duration {
+    if is_playing || crossfading || direct_active {
+        Duration::from_millis(50)
+    } else {
+        Duration::from_millis(500)
     }
 }
 

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use azurose_core::AppSettings;
 use azurose_engine::Engine;
+use azurose_engine::testing::MockBackend;
 use azurose_engine::engine_start_in_dir;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::library;
@@ -68,7 +69,8 @@ fn start_engine(dir: &TempDir) -> std::sync::Arc<Engine> {
         ..AppSettings::default()
     };
     settings.save();
-    engine_start_in_dir(dir.path().to_path_buf())
+    let (backend, _handle) = MockBackend::new();
+    engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend))
 }
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {

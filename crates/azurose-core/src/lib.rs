@@ -1,4 +1,5 @@
 pub mod artist_images;
+pub mod backend;
 pub mod backup;
 pub mod collections;
 pub mod covers;

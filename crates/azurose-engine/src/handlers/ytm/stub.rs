@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use azurose_audio_mpv::PlayTarget;
+use crate::backend::MediaItem;
 use azurose_core::{LyricsDoc, PlayableTrack, YtmTrack};
 
 use crate::coordinator::Coordinator;
@@ -85,7 +85,7 @@ impl Coordinator {
         false
     }
 
-    pub(crate) fn cached_ytm_target(&self, _ytm: &YtmTrack) -> Option<(String, PlayTarget)> {
+    pub(crate) fn cached_ytm_item(&self, _ytm: &YtmTrack) -> Option<MediaItem> {
         None
     }
 

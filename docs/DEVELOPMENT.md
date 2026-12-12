@@ -36,10 +36,11 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 ```
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
-  build (**no features**) and each platform crate enables what it uses. `azurose-audio-linux`
-  defaults to `pipewire-bridge`, `azurose-platform-linux` to `tray` and `portal`, and
-  `azurose-online` to no features (`ytm` is opt-in until P10). No workspace crate enables the
-  desktop core features (`fs-watch`, `rg-scan`, `rsgain`); the engine takes them over in P3.
+  build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
+  `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and
+  `portal`, `azurose-engine` to `tray`, `portal` and `rg-scan` (it enables core's `fs-watch` and
+  `rg-scan`; it has no audio-crate dependency), and `azurose-online` to no features (`ytm` is
+  opt-in until P10).
 
   | Feature | Crate | Enables |
   |---|---|---|
@@ -49,7 +50,7 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
   | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
-  | `pipewire-bridge` | `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
+  | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
   | `tray`, `portal` | `azurose-platform-linux` | StatusNotifierItem tray (`ksni`) and XDG Desktop Portals (`ashpd`) |
 
   ```bash

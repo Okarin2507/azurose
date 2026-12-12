@@ -1,176 +1,150 @@
-//! Ported from `legacy/desktop-iced/src/controller/audio.rs:1426-1602`.
+//! Pure conversion tests for the audio device/DSP helpers.
+
+use azurose_core::backend::{
+    AudioFormatInfo, AudioPathInfo, BitPerfectKind as BackendBitPerfectKind, BitPerfectStatus,
+    OutputInfo, OutputStatus,
+};
+use azurose_core::{DirectVolumeBridge, PeqFilterType, PeqProfile};
 
 use super::*;
-use azurose_audio_linux::{HwVolume, cubic_db};
 
-fn dev(name: &str, desc: &str) -> AudioDevice {
-    AudioDevice {
-        name: name.to_owned(),
-        description: desc.to_owned(),
+fn profile() -> PeqProfile {
+    PeqProfile {
+        name: "TEST".to_owned(),
+        preamp: -3.0,
+        auto_preamp: false,
+        bands: vec![
+            azurose_core::PeqBand {
+                enabled: true,
+                filter_type: PeqFilterType::Pk,
+                freq: 100.0,
+                gain: 4.0,
+                q: 1.41,
+                extra: Default::default(),
+            },
+            azurose_core::PeqBand {
+                enabled: false,
+                filter_type: PeqFilterType::Hsq,
+                freq: 10_000.0,
+                gain: -2.0,
+                q: 0.71,
+                extra: Default::default(),
+            },
+        ],
+        extra: Default::default(),
     }
 }
 
 #[test]
-fn device_list_deduplicates_sinks_filters_bridge_and_keeps_saved_selection() {
-    let mpv = vec![
-        dev("auto", "Autoselect device"),
-        dev("pipewire", "Default (pipewire)"),
-        dev(
-            "pipewire/alsa_output.pci-0000_00_1f.3.analog-stereo",
-            "Built-in Audio Analog Stereo",
-        ),
-        dev(
-            "pipewire/azurose-direct-bridge",
-            "TP35 Pro, USB Audio (Direct)",
-        ),
-        dev(
-            "pulse/alsa_output.pci-0000_00_1f.3.analog-stereo",
-            "Built-in Audio Analog Stereo",
-        ),
-        dev(
-            "pulse/azurose-direct-bridge",
-            "TP35 Pro, USB Audio (Direct)",
-        ),
-    ];
-    let direct = vec![DirectDevice {
-        name: "alsa/hw:CARD=Pro,DEV=0".to_owned(),
-        description: "TP35 Pro, USB Audio".to_owned(),
-        card: 0,
-    }];
-    let opts = build_device_options(&mpv, &direct, "alsa/hw:CARD=Pro,DEV=0");
-    let labels: Vec<(&str, bool)> = opts
-        .iter()
-        .map(|o| (o.label.as_str(), o.is_direct))
-        .collect();
-    assert_eq!(
-        labels,
-        vec![
-            ("System Default", false),
-            ("Built-in Audio Analog Stereo", false),
-            ("TP35 Pro, USB Audio", true)
-        ]
-    );
-    assert_eq!(
-        opts[1].id,
-        "pipewire/alsa_output.pci-0000_00_1f.3.analog-stereo"
-    );
-
-    let opts = build_device_options(
-        &mpv,
-        &[],
-        "pulse/alsa_output.pci-0000_00_1f.3.analog-stereo",
-    );
-    assert_eq!(opts.len(), 2);
-    assert_eq!(
-        opts[1].id,
-        "pulse/alsa_output.pci-0000_00_1f.3.analog-stereo"
-    );
-
-    let twins = vec![
-        dev("pipewire/a", "DAC"),
-        dev("pipewire/b", "DAC"),
-        dev("pulse/b", "DAC"),
-    ];
-    let labels: Vec<String> = build_device_options(&twins, &[], "auto")
-        .into_iter()
-        .map(|o| o.label)
-        .collect();
-    assert_eq!(labels, vec!["System Default", "DAC", "DAC #2"]);
+fn peq_chain_keeps_every_band_and_the_preamp() {
+    let chain = peq_chain(&profile(), Some(48_000));
+    assert_eq!(chain.preamp_db, -3.0);
+    assert_eq!(chain.sample_rate_hz, Some(48_000));
+    assert_eq!(chain.bands.len(), 2);
+    assert_eq!(chain.bands[0].filter_type, PeqFilterType::Pk);
+    assert!(!chain.bands[1].enabled);
 }
 
 #[test]
-fn saved_bridge_output_falls_back_to_auto() {
-    assert_eq!(
-        saved_device_replacement("pipewire/azurose-direct-bridge").as_deref(),
-        Some("auto")
-    );
-    assert_eq!(
-        saved_device_replacement("pulse/azurose-direct-bridge").as_deref(),
-        Some("auto")
-    );
-    assert_eq!(saved_device_replacement("auto"), None);
-    assert_eq!(
-        saved_device_replacement("alsa/hw:CARD=NoSuchCard,DEV=0"),
-        None
-    );
-}
-
-#[test]
-fn direct_gain_keeps_shared_loudness_and_adds_replaygain() {
-    // Shared: sink 40 % on the DAC (-23.9 dB) + mpv 47 % (-19.7 dB) + RG -8 dB.
-    let g = direct_gain(0.40, 0.47, -8.0);
-    assert!((g.db - (cubic_db(0.40) + cubic_db(0.47) - 8.0)).abs() < 1e-9);
-    assert!((g.db + 51.55).abs() < 0.05);
-    assert!((g.level - 0.188).abs() < 1e-9);
-    assert_eq!(direct_gain(0.40, 0.0, 0.0).db, f64::NEG_INFINITY);
-}
-
-#[test]
-fn external_mixer_change_moves_the_system_stage_by_the_same_step() {
-    let db = |cur| HwVolume::Db {
-        cur,
-        min: -60.0,
-        max: 0.0,
+fn dsp_chain_follows_eq_and_replaygain_settings() {
+    let mut settings = azurose_core::AppSettings {
+        eq_enabled: false,
+        replay_gain: "album".to_owned(),
+        ..azurose_core::AppSettings::default()
     };
-    // Target was clamped at the floor (-73 dB wanted, -60 written); one step up is +0.5 dB.
-    // Unclamped: the same dB step moves the system stage.
-    let sink = sink_stage_after_external_change(0.40, -30.0, db(-30.0), db(-29.5)).unwrap();
-    assert!((cubic_db(sink) - (cubic_db(0.40) + 0.5)).abs() < 1e-9);
-    // Clamped at the floor (-73 dB asked, -60 written): the knob now sets -59.5 dB total.
-    let sink = sink_stage_after_external_change(0.40, -73.0, db(-60.0), db(-59.5)).unwrap();
-    assert!((cubic_db(sink) - (cubic_db(0.40) + 13.5)).abs() < 1e-9);
-    // Clamped at the top (+3 dB asked, 0 written): turning down to -0.5 dB sticks.
-    let sink = sink_stage_after_external_change(1.0, 3.0, db(0.0), db(-0.5)).unwrap();
-    assert!((cubic_db(sink) + 3.5).abs() < 1e-9);
-    // No change, mute position, or silent stage: nothing to infer.
-    assert_eq!(
-        sink_stage_after_external_change(0.40, -30.0, db(-30.0), db(-30.0)),
-        None
-    );
-    assert_eq!(
-        sink_stage_after_external_change(0.40, -30.0, db(-30.0), db(f64::NEG_INFINITY)),
-        None
-    );
-    assert_eq!(
-        sink_stage_after_external_change(0.0, -30.0, db(-30.0), db(-20.0)),
-        None
-    );
-    let raw = sink_stage_after_external_change(0.5, -12.0, HwVolume::Raw(0.4), HwVolume::Raw(0.2));
-    assert!((raw.unwrap() - 0.25).abs() < 1e-9);
+    let chain = dsp_chain(&settings, Some(44_100), false);
+    assert!(chain.peq.is_none());
+    assert_eq!(chain.replay_gain, ReplayGainMode::Album);
+    assert!(!chain.live);
+
+    settings.eq_enabled = true;
+    settings.peq_profile = profile();
+    let chain = dsp_chain(&settings, Some(44_100), true);
+    assert!(chain.peq.is_some());
+    assert!(chain.live);
+    assert_eq!(chain.peq.unwrap().bands.len(), 2);
 }
 
 #[test]
-fn initial_system_stage_prefers_the_quieter_source_and_never_defaults_to_full() {
-    assert_eq!(initial_sink_stage(Some(0.40), Some(1.0)), 0.40);
-    assert_eq!(initial_sink_stage(Some(0.60), Some(0.40)), 0.40);
-    assert_eq!(initial_sink_stage(None, Some(0.3)), 0.3);
-    assert_eq!(initial_sink_stage(Some(0.3), None), 0.3);
-    assert_eq!(initial_sink_stage(None, None), UNKNOWN_SINK_STAGE);
-}
-
-#[test]
-fn leaving_direct_only_ever_lowers_the_app_volume() {
-    // System volume lowered from 40 % to 20 % in direct; PipeWire restores 40 %.
-    let v = app_volume_after_direct(0.5, 0.20, Some(0.40));
-    assert!((v - 0.25).abs() < 1e-9);
-    // Raised in direct, or unknown restore: leave the app volume alone.
-    assert_eq!(app_volume_after_direct(0.5, 0.60, Some(0.40)), 0.5);
-    assert_eq!(app_volume_after_direct(0.5, 0.40, Some(0.40)), 0.5);
-    assert_eq!(app_volume_after_direct(0.5, 0.20, None), 0.5);
-}
-
-#[test]
-fn pinned_default_file_round_trips_an_absent_key() {
-    let dir = std::env::temp_dir().join(format!("rg_pinned_default_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("direct-default-sink.json");
-    assert_eq!(read_pinned_default(&path), None);
-    std::fs::write(&path, "").unwrap();
-    assert_eq!(read_pinned_default(&path), Some(None));
-    std::fs::write(&path, "{\"name\":\"bluez_output.x\"}\n").unwrap();
-    assert_eq!(
-        read_pinned_default(&path),
-        Some(Some("{\"name\":\"bluez_output.x\"}".to_owned()))
+fn output_request_maps_direct_ids_and_the_bridge_setting() {
+    let mut settings = azurose_core::AppSettings {
+        direct_volume_bridge: DirectVolumeBridge::VirtualSink,
+        ..azurose_core::AppSettings::default()
+    };
+    let direct = output_request(
+        &settings,
+        OutputId::DirectAlsa("alsa/hw:CARD=Pro,DEV=0".to_owned()),
+        true,
+        true,
+        0.7,
+        false,
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(direct.mode, OutputMode::Direct);
+    assert!(direct.volume_bridge);
+    assert!(direct.live && direct.playing);
+    assert_eq!(direct.volume, 0.7);
+
+    settings.direct_volume_bridge = DirectVolumeBridge::HardwareOnly;
+    let shared = output_request(
+        &settings,
+        OutputId::Named("pipewire/alsa_output.x".to_owned()),
+        false,
+        false,
+        0.5,
+        true,
+    );
+    assert_eq!(shared.mode, OutputMode::Shared);
+    assert!(!shared.volume_bridge);
+    assert!(shared.muted);
+}
+
+#[test]
+fn device_options_and_direct_status_map_one_to_one() {
+    let info = OutputInfo {
+        id: "alsa/hw:CARD=Pro,DEV=0".to_owned(),
+        label: "TP35 Pro".to_owned(),
+        is_direct: true,
+    };
+    let option = device_option(&info);
+    assert_eq!(option.id, "alsa/hw:CARD=Pro,DEV=0");
+    assert_eq!(option.label, "TP35 Pro");
+    assert!(option.is_direct);
+
+    let settings = azurose_core::AppSettings {
+        audio_device: "alsa/hw:CARD=Pro,DEV=0".to_owned(),
+        ..azurose_core::AppSettings::default()
+    };
+    let status = OutputStatus {
+        direct_active: true,
+        bit_perfect: BitPerfectStatus::new(BackendBitPerfectKind::Perfect, "Bit-perfect"),
+        volume_hint: "Volume sets the card's own PCM control".to_owned(),
+        mixer_control: Some("PCM".to_owned()),
+        bridge_node_id: Some(42),
+        audio_path: AudioPathInfo {
+            input: Some(AudioFormatInfo {
+                format: "s24".to_owned(),
+                rate: 44_100,
+                channels: 2,
+            }),
+            output: Some(AudioFormatInfo {
+                format: "S32".to_owned(),
+                rate: 44_100,
+                channels: 2,
+            }),
+        },
+    };
+    let direct = direct_status(&settings, &status);
+    assert!(direct.direct_active);
+    assert_eq!(direct.bit_perfect_kind, crate::protocol::types::BitPerfectKind::Perfect);
+    assert_eq!(direct.bit_perfect_status, "Bit-perfect");
+    assert_eq!(direct.direct_mixer_control.as_deref(), Some("PCM"));
+    assert_eq!(direct.pw_bridge_node_id, Some(42));
+    assert_eq!(direct.audio_path.input.unwrap().rate, 44_100);
+}
+
+#[test]
+fn direct_failure_messages_name_the_holders() {
+    assert!(direct_failure_message(&[]).contains("could not be opened"));
+    let busy = direct_failure_message(&["Rhythmbox".to_owned()]);
+    assert!(busy.contains("in use by Rhythmbox"));
 }

@@ -2,11 +2,11 @@
 //!
 //! Port of `legacy/desktop-iced/src/controller/integrations.rs:104-263`.
 
-use azurose_audio_linux::AlsaDirect;
-use azurose_core::{AppSettings, CoverPaths, DirectVolumeBridge};
+use azurose_core::{AppSettings, CoverPaths};
 use azurose_online::{ArtworkProviders, DiscordRpcService, resolve_client_id};
 use azurose_platform_linux::TrayService;
 use tokio::sync::mpsc;
+use crate::backend::PlaybackBackend as _;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
@@ -39,23 +39,29 @@ impl Coordinator {
             self.load_accent_async(cur.as_ref());
         }
 
-        if prev.direct_volume_bridge != next.direct_volume_bridge && self.direct_card.is_some() {
-            match next.direct_volume_bridge {
-                DirectVolumeBridge::VirtualSink => {
-                    let dev = self.settings.audio_device.clone();
-                    let desc = tokio::task::spawn_blocking(move || {
-                        AlsaDirect::list_devices()
-                            .into_iter()
-                            .find(|d| d.name == dev)
-                            .map(|d| d.description)
-                    })
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| "ALSA DAC".to_owned());
-                    self.start_pw_bridge(&desc).await;
+        if prev.direct_volume_bridge != next.direct_volume_bridge
+            && self.output_status.direct_active
+            && self.output_status.mixer_control.is_some()
+        {
+            // Re-select the same Direct card: the backend starts or stops the bridge for the
+            // new `DirectVolumeBridge` setting without interrupting playback.
+            let id = crate::backend::OutputId::from_setting(&self.settings.audio_device);
+            let request = super::audio::output_request(
+                &self.settings,
+                id,
+                true,
+                self.is_playing,
+                self.shared_vol,
+                self.shared_muted,
+            );
+            match self.mpv.select_output(request).await {
+                Ok(change) => self.apply_output_change(change),
+                Err(err) => {
+                    self.notice(
+                        crate::protocol::types::NoticeKind::Warn,
+                        format!("Direct output · the volume bridge could not start: {err}"),
+                    );
                 }
-                DirectVolumeBridge::HardwareOnly => self.stop_pw_bridge().await,
             }
             self.emit_direct_status();
         }

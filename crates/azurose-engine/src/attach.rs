@@ -127,9 +127,11 @@ async fn next_live_event(
                 Err(RecvError::Closed) => return Err(EventStreamError::Closed),
             },
             result = closed.changed() => {
-                if result.is_err() || *closed.borrow() {
+                if result.is_err() {
                     return Err(EventStreamError::Closed);
                 }
+                // Loop once more: events buffered when the coordinator exited are still owed
+                // to the subscriber before the closed signal.
             }
         }
     }

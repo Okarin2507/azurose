@@ -1,15 +1,13 @@
 //! Coordinator construction and startup: load stores, start the services, then hand over to the
 //! actor loop. Port of `legacy/desktop-iced/src/controller/mod.rs:186-429`.
 //!
-//! TEMPORARY(WP3.3/WP3.4): mpv, ALSA/PipeWire and the platform services are started directly
-//! here; `PlaybackBackend` / `PlatformServices` replace them then.
+//! The audio backend arrives in [`EngineOptions`] and is started here; TEMPORARY(WP3.4): the
+//! platform services (MPRIS, tray, Discord, power) are still started directly.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
-use azurose_audio_linux::CoalescedHwWriter;
-use azurose_audio_mpv::MpvEngine;
 use azurose_core::{
     Album, AppSettings, CollectionsData, CollectionsStore, CoverPaths, LibraryStore, PlayStats,
     SessionStore,
@@ -20,9 +18,9 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::Coordinator;
-use crate::crossfade::CrossfadeManager;
+use crate::backend::{BackendEvent, OutputStatus};
+use crate::crossfade::CrossfadeState;
 use crate::emit::Emitter;
-use crate::handlers::audio;
 use crate::listen_writer::spawn_listen_writer;
 use crate::persist::{SavedState, spawn_persist_worker};
 use crate::protocol::Command;
@@ -83,9 +81,14 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
     });
 
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
-    let (mpv_tx, mpv_rx) = mpsc::unbounded_channel();
-    let mut mpv = MpvEngine::new(mpv_tx);
-    let hw_writer = CoalescedHwWriter::new();
+    let mut backend = std::mem::replace(
+        &mut startup.backend,
+        Box::new(crate::backend::silent::SilentBackend::new()),
+    );
+    let (backend_tx, backend_rx) = mpsc::unbounded_channel::<BackendEvent>();
+    backend.start(std::sync::Arc::new(move |event| {
+        let _ = backend_tx.send(event);
+    }));
 
     let enable_tray = settings.enable_tray;
     let ((power_profile, ppd_rx), mpris_res, tray_res) = tokio::join!(
@@ -95,7 +98,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
     );
     let mut scheme_rx = Some(azurose_platform_linux::portal::watch_color_scheme());
     let render_tier = RenderTier::resolve(power_profile);
-    mpv.set_poll_interval(Duration::from_millis(render_tier.poll_interval_ms));
+    backend.set_poll_interval(Duration::from_millis(render_tier.poll_interval_ms));
 
     let (mpris, mpris_rx) = match mpris_res {
         Ok((svc, rx)) => (Some(svc), Some(rx)),
@@ -138,14 +141,6 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
     let persist_tx = spawn_persist_worker();
     let listen_tx = spawn_listen_writer();
     let initial_vol = settings.volume.clamp(0.0, 1.0);
-    let (peq_preamp, peq_specs) = audio::peq_filter_specs(&settings.peq_profile);
-    let crossfade = CrossfadeManager::new(
-        settings.audio_device.clone(),
-        settings.replay_gain.clone(),
-        settings.eq_enabled,
-        peq_preamp,
-        peq_specs,
-    );
 
     let mut settings = settings;
     if !azurose_core::CROSSFADE_CHOICES.contains(&settings.crossfade_seconds) {
@@ -154,24 +149,11 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
 
     let mut coord = Coordinator {
         settings,
-        mpv,
-        mpv_rx: Some(mpv_rx),
-        crossfade,
-        hw_writer,
-        reservation: None,
-        pw_bridge: None,
-        pw_rx: None,
-        pw_bridge_node_id: None,
-        direct_card: None,
-        direct_control: None,
-        direct_sink_vol: 1.0,
-        direct_sink_muted: false,
-        direct_rg_db: 0.0,
+        mpv: crate::backend::Player::new(backend),
+        backend_rx: Some(backend_rx),
+        crossfade: CrossfadeState::new(),
+        output_status: OutputStatus::default(),
         rg_tag_cache: Default::default(),
-        direct_hw_baseline: None,
-        direct_control_has_db: false,
-        pw_early_events: Vec::new(),
-        default_sink_pinned: false,
         output_override: None,
         output_retries: 0,
         volume_lock_told: false,
@@ -207,13 +189,6 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         shared_muted: false,
         current_vol: initial_vol,
         current_muted: false,
-        last_audio_path: azurose_audio_mpv::AudioPath {
-            input: None,
-            output: None,
-        },
-        last_hw_params: None,
-        last_sample_alteration: None,
-        peq_af_dirty_since: None,
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,

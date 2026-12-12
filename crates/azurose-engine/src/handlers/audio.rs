@@ -1,16 +1,15 @@
 //! Audio output, DSP and device handlers.
 //!
-//! * [`output`] — mpv start/stop, output selection, volume/mute.
-//! * [`direct`] — direct ALSA reservation and the PipeWire volume bridge.
-//! * [`dsp`] — direct-DAC gain/ReplayGain, PEQ.
-//! * [`housekeeping`] — the 1 s mixer poll and direct-status events.
-//! * [`device`] — pure device/gain helpers.
+//! * [`output`] — backend start/select, output switching, volume/mute and the DSP chain.
+//! * [`dsp`] — the engine-side PEQ profile commands and the per-item ReplayGain tags.
+//! * [`housekeeping`] — the 1 s backend tick, settings/session saves and the status cache.
+//! * [`device`] — pure conversions into backend request/status types.
 //!
-//! TEMPORARY(WP3.3): mpv, ALSA and PipeWire are driven directly; `PlaybackBackend` replaces them
-//! with the backend traits.
+//! Since WP3.3 the audio engine and the output hardware live in the `PlaybackBackend`
+//! (`azurose-audio-mpv` on the desktop). The engine keeps settings, notices, protocol events and
+//! session state; it never touches mpv, ALSA or PipeWire.
 
 mod device;
-mod direct;
 mod dsp;
 mod housekeeping;
 mod output;
@@ -20,8 +19,7 @@ use std::time::Duration;
 use crate::coordinator::Coordinator;
 use crate::protocol::command::audio;
 
-pub(crate) use device::direct_failure_message;
-pub(crate) use device::peq_filter_specs;
+pub(crate) use device::{device_option, output_request};
 
 /// Output-open retries before giving up on the current track.
 pub(super) const OUTPUT_RETRIES: u32 = 3;
@@ -31,7 +29,7 @@ impl Coordinator {
     pub(crate) async fn handle_audio_command(&mut self, cmd: audio::Command) {
         match cmd {
             audio::Command::SetVolume(vol) => self.apply_volume(vol, true).await,
-            audio::Command::ToggleMute => self.apply_mute(!self.current_muted, true),
+            audio::Command::ToggleMute => self.apply_mute(!self.shared_muted),
             audio::Command::SelectOutput(device) => self.switch_output_device(device).await,
             audio::Command::RefreshDevices => self.refresh_devices().await,
             audio::Command::SetEqEnabled(enabled) => self.set_eq_enabled(enabled).await,

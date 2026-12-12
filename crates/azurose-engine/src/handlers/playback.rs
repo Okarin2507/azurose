@@ -4,8 +4,8 @@
 //! Submodules: [`events`] (mpv event reconciliation), [`gapless`] (next-target hand-feeding),
 //! [`crossfade`] (fade stepping and swap), [`queue`] (queue editing).
 //!
-//! TEMPORARY(WP3.3): the handler drives `MpvEngine` and the spare crossfade instance directly;
-//! `PlaybackBackend` replaces them.
+//! The handler drives the `PlaybackBackend`: it decides what plays and when a fade starts, and
+//! the backend executes it. Events come back through `handlers::playback::events`.
 
 mod crossfade;
 mod emit;
@@ -15,10 +15,9 @@ mod queue;
 pub(crate) use events::track_key_is_ytm;
 mod gapless;
 
-use std::path::PathBuf;
 use std::time::Instant;
+use crate::backend::PlaybackBackend as _;
 
-use azurose_audio_mpv::PlayTarget;
 use azurose_core::PlayableTrack;
 
 use crate::coordinator::Coordinator;
@@ -168,7 +167,7 @@ impl Coordinator {
         self.crossfade_attempted_track_id = None;
         if self.position_s > 3.0 {
             if self.mpv_loaded_track_id.is_some() {
-                self.mpv.seek(0.0);
+                self.mpv.seek(std::time::Duration::ZERO);
             } else if !self.set_ytm_resolving_seek(0.0) {
                 self.pending_restore_seek = Some(0.0);
             }
@@ -245,7 +244,8 @@ impl Coordinator {
             .cancel(&self.mpv, self.shared_vol, self.shared_muted);
         if self.mpv_loaded_track_id.is_some() {
             self.seek_guard = Some((target, Instant::now()));
-            self.mpv.seek(target);
+            self.mpv
+                .seek(std::time::Duration::from_secs_f64(target.max(0.0)));
         } else if !self.set_ytm_resolving_seek(target) && self.queue.current().is_some() {
             self.pending_restore_seek = Some(target);
         }
@@ -272,7 +272,7 @@ impl Coordinator {
     }
 
     pub(crate) fn set_crossfade_seconds(&mut self, secs: i32) {
-        if self.direct_card.is_some() {
+        if self.output_status.direct_active {
             self.emit(EventKind::Settings(event::settings::Event::Saved(
                 Box::new(self.settings.clone()),
             )));
@@ -376,8 +376,7 @@ impl Coordinator {
         self.sync_mpris().await;
         self.sync_tray().await;
         self.try_drain_deferred_replay_gain();
-        self.refresh_direct_rg().await;
-        self.maybe_trigger_ytm_autoplay_radio();
+                self.maybe_trigger_ytm_autoplay_radio();
     }
 
     pub(crate) async fn stop_playback_keep_track(&mut self, clear_restore: bool, reset_pos: bool) {
@@ -411,7 +410,7 @@ impl Coordinator {
         self.cancel_ytm_preresolve();
         self.reset_ytm_track_flags();
         self.cancel_lyrics_load();
-        self.mpv.stop_playback();
+        self.mpv.stop();
         self.mpv_next = None;
         self.mpv_loaded_track_id = None;
         self.pending_restore_seek = None;
@@ -453,16 +452,12 @@ impl Coordinator {
             self.sync_mpris().await;
             return;
         }
-        if self.peq_af_dirty_since.is_some() {
-            self.apply_mpv_filters_and_gain();
-        }
         match track {
-            PlayableTrack::Local(ref local) => {
-                self.mpv.play_target(
-                    &local.id,
-                    &PlayTarget::LocalFile(PathBuf::from(&local.file_path)),
-                    start_seconds,
-                );
+            PlayableTrack::Local(_) => {
+                if let Some(item) = self.media_item(&track) {
+                    self.mpv
+                        .load(item, std::time::Duration::from_secs_f64(start_seconds.max(0.0)), true);
+                }
                 self.activate_playing_track(track, start_seconds, 0.0, None)
                     .await;
             }

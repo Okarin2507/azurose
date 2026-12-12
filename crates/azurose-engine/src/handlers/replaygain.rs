@@ -421,7 +421,7 @@ impl Coordinator {
 
     pub(crate) fn forget_rg_tags(&mut self, paths: &[PathBuf]) {
         for p in paths {
-            self.rg_tag_cache.remove(&p.to_string_lossy().into_owned());
+            self.forget_track_gain(p);
         }
     }
 

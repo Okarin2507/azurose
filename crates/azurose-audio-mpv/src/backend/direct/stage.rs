@@ -1,0 +1,277 @@
+//! Direct ALSA staging: gain/mute writes, external mixer mirroring, status and bit-perfect verdict.
+
+use std::time::Duration;
+
+use crate::backend::devices::{SINK_STAGE_EPSILON, direct_gain, sink_stage_after_external_change};
+use crate::mpv_engine::{AudioPath, MpvEngine};
+use azurose_audio_linux::{
+    AlsaDirect, AlsaMixer, AudioFormat, BitPerfectKind as AlsaBitPerfectKind, HwGain,
+    evaluate_bit_perfect,
+};
+use azurose_core::backend::{
+    AudioFormatInfo, BitPerfectKind, BitPerfectStatus, OutputStatus, ReplayGainMode, VolumeApply,
+};
+use azurose_core::replaygain::ReplayGainTags;
+
+const HW_WRITE_WINDOW: Duration = Duration::from_millis(500);
+
+impl super::DirectOutput {
+    pub(crate) fn set_item_gain(&mut self, gain: Option<ReplayGainTags>) {
+        self.current_gain = gain;
+        self.rg_db = self.rg_mode.gain_db(gain);
+    }
+
+    pub(crate) fn set_replay_gain(&mut self, mode: ReplayGainMode, engine: &MpvEngine) {
+        self.rg_mode = mode;
+        self.rg_db = mode.gain_db(self.current_gain);
+        self.refresh_gain(engine);
+    }
+
+    /// Re-writes the hardware gain after a track change or a ReplayGain mode change.
+    pub(crate) fn refresh_gain(&self, _engine: &MpvEngine) {
+        if let (Some(card), Some(control)) = (self.card, self.control.as_deref())
+            && !self.muted()
+        {
+            self.hw_writer.push_gain(card, control, self.gain());
+        }
+    }
+
+    pub(crate) fn gain(&self) -> HwGain {
+        direct_gain(self.sink_vol, self.app_volume, self.rg_db)
+    }
+
+    pub(crate) fn muted(&self) -> bool {
+        self.app_muted || self.sink_muted
+    }
+
+    /// Applies the app volume; mixerless cards cannot take one (the samples stay at 100%).
+    pub(crate) fn set_app_volume(
+        &mut self,
+        app_volume: f64,
+        muted: bool,
+        engine: &MpvEngine,
+    ) -> VolumeApply {
+        self.app_volume = app_volume.clamp(0.0, 1.0);
+        self.app_muted = muted;
+        if self.control.is_some() {
+            self.refresh_gain(engine);
+            VolumeApply::Applied
+        } else {
+            VolumeApply::Locked
+        }
+    }
+
+    pub(crate) fn set_app_mute(&mut self, muted: bool, engine: &MpvEngine) {
+        self.app_muted = muted;
+        match (self.card, self.control.as_deref()) {
+            (Some(card), Some(control)) => {
+                let gain = self.gain();
+                if !self.muted() {
+                    // The level may be stale from while muted; set it before the switch opens.
+                    self.hw_writer.push_gain(card, control, gain);
+                }
+                self.hw_writer.push_mute(card, control, self.muted(), gain);
+            }
+            (Some(_), None) => {
+                // Mixerless direct DAC mutes safely inside mpv without touching the app mute.
+                engine.set_mute(muted);
+                if let Some(bridge) = &self.bridge {
+                    bridge.set_mute(muted);
+                }
+            }
+            (None, _) => {}
+        }
+    }
+
+    pub(crate) fn push_mute(&self) {
+        if let (Some(card), Some(control)) = (self.card, self.control.as_deref()) {
+            let gain = self.gain();
+            if !self.muted() {
+                self.hw_writer.push_gain(card, control, gain);
+            }
+            self.hw_writer.push_mute(card, control, self.muted(), gain);
+        }
+    }
+
+    pub(crate) async fn refresh(&mut self, engine: &MpvEngine) {
+        let Some(device) = self.device.clone() else {
+            return;
+        };
+        let (hw, alteration) = tokio::join!(
+            tokio::task::spawn_blocking(move || AlsaDirect::read_hw_params(&device)),
+            engine.get_sample_alteration()
+        );
+        self.last_hw_params = hw.ok().flatten();
+        self.alteration = alteration;
+    }
+
+    /// The one-second housekeeping pass: external mixer changes and hardware format changes.
+    ///
+    /// Returns `(status_changed, app_volume, app_muted)` for the engine.
+    pub(crate) async fn tick(
+        &mut self,
+        _engine: &MpvEngine,
+        app_volume: f64,
+        app_muted: bool,
+    ) -> (bool, Option<f64>, Option<bool>) {
+        self.app_volume = app_volume;
+        self.app_muted = app_muted;
+        let Some(card) = self.card else {
+            return (false, None, None);
+        };
+        let poll_mixer = !self.hw_writer.recently_wrote(HW_WRITE_WINDOW) && self.control.is_some();
+        let ctrl = self.control.clone();
+        let dev = self.device.clone().unwrap_or_default();
+
+        let gen_before = self.hw_writer.write_generation();
+        let (hw_vol, hw_mute, hw_params) = tokio::task::spawn_blocking(move || {
+            let hw_params = AlsaDirect::read_hw_params(&dev);
+            if poll_mixer && let Some(ctrl_name) = ctrl.as_deref() {
+                (
+                    AlsaMixer::read_volume(card, ctrl_name),
+                    AlsaMixer::read_muted(card, ctrl_name),
+                    hw_params,
+                )
+            } else {
+                (None, None, hw_params)
+            }
+        })
+        .await
+        .unwrap_or((None, None, None));
+        let gen_after = self.hw_writer.write_generation();
+
+        let params_changed = self.last_hw_params != hw_params;
+        self.last_hw_params = hw_params;
+        let mut status_changed = params_changed;
+        let mut app_muted_change = None;
+
+        if poll_mixer && gen_before == gen_after && (hw_vol.is_some() || hw_mute.is_some()) {
+            if let Some((base_gen, base_vol, base_mute)) = self.hw_baseline
+                && base_gen == gen_after
+            {
+                if let (Some(base), Some(now)) = (base_vol, hw_vol)
+                    && !self.muted()
+                    && let Some(sink) =
+                        sink_stage_after_external_change(self.sink_vol, self.gain().db, base, now)
+                    && (sink - self.sink_vol).abs() >= SINK_STAGE_EPSILON
+                {
+                    self.sink_vol = sink;
+                    if let Some(bridge) = &self.bridge {
+                        bridge.set_volume(sink);
+                    }
+                    status_changed = true;
+                }
+                if let (Some(base), Some(muted)) = (base_mute, hw_mute)
+                    && base != muted
+                {
+                    self.sink_muted = muted;
+                    if !muted && self.app_muted {
+                        self.app_muted = false;
+                        app_muted_change = Some(false);
+                    }
+                    if let Some(bridge) = &self.bridge {
+                        bridge.set_mute(muted);
+                    }
+                    status_changed = true;
+                }
+            }
+            self.hw_baseline = Some((gen_after, hw_vol, hw_mute));
+        }
+        (status_changed, None, app_muted_change)
+    }
+
+    /// Builds the output/bit-perfect status as the engine's `DirectStatus` expects it.
+    pub(crate) fn status(
+        &self,
+        path: &AudioPath,
+        track_bits: i32,
+        rg_mode: ReplayGainMode,
+        is_stream: bool,
+    ) -> OutputStatus {
+        let active = self.is_active();
+        let (bit_perfect, volume_hint) = if active {
+            let status = if is_stream {
+                BitPerfectStatus::new(BitPerfectKind::Direct, "Lossy stream · direct output")
+            } else {
+                let input = path.input.as_ref().map(to_alsa_format);
+                let evaluated = evaluate_bit_perfect(
+                    input.as_ref(),
+                    path.output.is_some(),
+                    self.last_hw_params.as_ref(),
+                    track_bits,
+                    self.alteration.as_deref(),
+                );
+                BitPerfectStatus::new(map_bit_perfect(evaluated.kind), evaluated.text)
+            };
+            (status, self.volume_hint(rg_mode))
+        } else {
+            let status = BitPerfectStatus::new(BitPerfectKind::Unknown, String::new());
+            (status, String::new())
+        };
+        OutputStatus {
+            direct_active: active,
+            bit_perfect,
+            volume_hint,
+            mixer_control: self.control.clone(),
+            bridge_node_id: self.bridge_node_id,
+            audio_path: path.clone(),
+        }
+    }
+
+    /// The status when a Direct device is configured but the card is not held.
+    pub(crate) fn inactive_status(&self) -> BitPerfectStatus {
+        BitPerfectStatus::new(
+            BitPerfectKind::Inactive,
+            "Not active. Playing through PipeWire.",
+        )
+    }
+
+    fn volume_hint(&self, rg_mode: ReplayGainMode) -> String {
+        if !self.is_active() {
+            return String::new();
+        }
+        match &self.control {
+            Some(control) => {
+                let system = if self.bridge.is_some() {
+                    "The system volume and media keys reach it through the (direct) bridge sink, which is also the system default: other sounds are silenced."
+                } else {
+                    "The system volume does not reach this card."
+                };
+                let rg = if rg_mode == ReplayGainMode::Off {
+                    String::new()
+                } else if !self.control_has_db {
+                    " This control has no dB scale, so ReplayGain cannot be applied on it."
+                        .to_owned()
+                } else {
+                    format!(
+                        " ReplayGain ({}) {:+.1} dB is applied on that control too.",
+                        rg_mode.as_setting(),
+                        self.rg_db
+                    )
+                };
+                format!(
+                    "Volume sets the card's own {control} control, the file's samples are not touched.{rg} {system}"
+                )
+            }
+            None => "This card has no volume control of its own: the volume stays at 100%. Use the DAC's own volume.".to_owned(),
+        }
+    }
+}
+
+fn to_alsa_format(info: &AudioFormatInfo) -> AudioFormat {
+    AudioFormat {
+        format: info.format.clone(),
+        rate: info.rate,
+        channels: info.channels,
+    }
+}
+
+fn map_bit_perfect(kind: AlsaBitPerfectKind) -> BitPerfectKind {
+    match kind {
+        AlsaBitPerfectKind::Unknown => BitPerfectKind::Unknown,
+        AlsaBitPerfectKind::Perfect => BitPerfectKind::Perfect,
+        AlsaBitPerfectKind::Direct => BitPerfectKind::Direct,
+        AlsaBitPerfectKind::NotPerfect => BitPerfectKind::NotPerfect,
+        AlsaBitPerfectKind::Inactive => BitPerfectKind::Inactive,
+    }
+}

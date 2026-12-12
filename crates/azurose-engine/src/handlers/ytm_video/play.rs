@@ -4,9 +4,11 @@
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
+use crate::backend::PlaybackBackend as _;
 
-use azurose_audio_mpv::PlayTarget;
 use azurose_core::YtmTrack;
+
+use crate::backend::{MediaItem, MediaSource};
 use azurose_online::ytm::{ResolvedVideoStream, YtmError};
 use tracing::debug;
 
@@ -239,9 +241,14 @@ impl Coordinator {
         let song_duration = self.duration_s;
         let pos = map_position(self.position_s, song_duration, mv_duration);
         let resume = self.play_tracker.snapshot_for_resume(&ytm.key);
-        let target = PlayTarget::HttpStreamWithVideo {
-            video_url: stream.video_url.clone(),
-            audio_url: stream.audio_url.clone(),
+        let item = MediaItem {
+            key: ytm.key.to_string(),
+            source: MediaSource::StreamWithVideo {
+                video_url: stream.video_url.clone(),
+                audio_url: stream.audio_url.clone(),
+            },
+            gain: None,
+            bits_per_sample: 0,
         };
         self.ytm_video.ui.aspect = (stream.width > 0 && stream.height > 0)
             .then(|| stream.width as f32 / stream.height as f32);
@@ -257,8 +264,11 @@ impl Coordinator {
             );
         }
         self.seek_guard = None;
-        self.mpv
-            .play_target_with_pause(&ytm.key, &target, pos, !self.is_playing);
+        self.mpv.load(
+            item,
+            std::time::Duration::from_secs_f64(pos.max(0.0)),
+            self.is_playing,
+        );
         self.ytm_video.playing = Some((stream.video_id.clone(), song_duration, mv_duration));
         // `loadfile replace` dropped the gapless entry; `FileLoaded` appends it again.
         self.mpv_next = None;

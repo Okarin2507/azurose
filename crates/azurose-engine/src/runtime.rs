@@ -6,8 +6,9 @@
 //! renders state attaches through [`Engine::attach`], which pairs a subscription with the
 //! [`Snapshot`] it must start from.
 //!
-//! TEMPORARY(WP3.3/WP3.4): the coordinator starts the concrete mpv, ALSA/PipeWire and platform
-//! services directly; the `PlaybackBackend` / `PlatformServices` traits replace them then.
+//! The audio backend is built by whoever boots the engine (azurose-cli in WP3.6, the bridge in
+//! P4, tests) and passed in [`EngineOptions::backend`]. TEMPORARY(WP3.4): the platform services
+//! are still started directly by the coordinator.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -23,11 +24,13 @@ use crate::protocol::{Command, Event, Snapshot};
 /// The process-wide engine created by [`engine_init`].
 static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
 
-/// Extra startup inputs a host passes to the engine (single instance forwarding, cold open).
+/// Extra startup inputs a host passes to the engine (backend, settings, single instance, open).
 ///
-/// `engine_init` uses the defaults; hosts that own the process boot use [`engine_init_with`].
-#[derive(Default)]
+/// Build it with [`EngineOptions::new`]; `engine_init` takes the backend on its own.
 pub struct EngineOptions {
+    /// The audio backend. The engine never constructs one: `azurose-core` has no audio
+    /// implementation and `azurose-engine` does not depend on the audio crates.
+    pub backend: Box<dyn crate::backend::PlaybackBackend>,
     /// Settings to start with; `None` loads `native-settings.json` from the app dir.
     pub settings: Option<azurose_core::AppSettings>,
     /// Forwarded single-instance requests (`SHOW` / `OPEN:` lines from a secondary launch).
@@ -36,6 +39,18 @@ pub struct EngineOptions {
         Option<mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>>,
     /// Paths / URIs from the launching command line.
     pub open_uris: Vec<String>,
+}
+
+impl EngineOptions {
+    /// Startup inputs for a host that owns the audio backend.
+    pub fn new(backend: Box<dyn crate::backend::PlaybackBackend>) -> Self {
+        Self {
+            backend,
+            settings: None,
+            single_instance_rx: None,
+            open_uris: Vec::new(),
+        }
+    }
 }
 
 /// A running engine: the command sender, the event broadcaster and the coordinator's runtime.
@@ -139,9 +154,11 @@ impl Engine {
                     Err(broadcast::error::RecvError::Closed) => break None,
                 },
                 result = closed.changed() => {
-                    if result.is_err() || *closed.borrow() {
+                    if result.is_err() {
                         break None;
                     }
+                    // Loop once more so events still buffered when the coordinator exited
+                    // (notably `ShutdownComplete`) are delivered before reporting the end.
                 }
             }
         };
@@ -167,15 +184,19 @@ impl Engine {
     pub(crate) const WORKERS: usize = 3;
 }
 
-/// Starts the process-wide engine, or returns the one already running.
+/// Starts the process-wide engine on `backend`, or returns the one already running.
 ///
 /// Idempotent: whichever host calls it first (Flutter, the Android service, the iOS app delegate)
-/// wins and later calls ignore `app_dir`.
-pub fn engine_init(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
-    engine_init_with(app_dir, EngineOptions::default())
+/// wins; later calls ignore `app_dir` and their backend is dropped.
+pub fn engine_init(
+    app_dir: impl Into<PathBuf>,
+    backend: Box<dyn crate::backend::PlaybackBackend>,
+) -> Arc<Engine> {
+    engine_init_with(app_dir, EngineOptions::new(backend))
 }
 
-/// Starts the process-wide engine with explicit startup inputs (single instance, cold open).
+/// Starts the process-wide engine with explicit startup inputs (backend, settings, single
+/// instance, cold open).
 ///
 /// Like [`engine_init`], only the first call wins; later calls ignore their inputs.
 pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> Arc<Engine> {
@@ -184,13 +205,16 @@ pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> 
         .clone()
 }
 
-/// Starts an engine that is **not** process-global, with an explicit app directory.
+/// Starts an engine that is **not** process-global, with an explicit app directory and backend.
 ///
 /// This is the R13 test/embedding constructor: it bypasses [`engine_init`]'s `OnceLock` so a test
 /// binary can start and stop its own engine in a tempdir. The app dir is still the process-global
 /// `azurose-core` directory (`CoverPaths::set_app_dir`), so engine-starting tests must run
 /// serially within one test binary and never point it at `~/.azurose`.
 #[doc(hidden)]
-pub fn engine_start_in_dir(app_dir: impl Into<PathBuf>) -> Arc<Engine> {
-    Engine::start(app_dir.into(), EngineOptions::default())
+pub fn engine_start_in_dir(
+    app_dir: impl Into<PathBuf>,
+    backend: Box<dyn crate::backend::PlaybackBackend>,
+) -> Arc<Engine> {
+    Engine::start(app_dir.into(), EngineOptions::new(backend))
 }
