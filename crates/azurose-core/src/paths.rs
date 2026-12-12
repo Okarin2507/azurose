@@ -201,7 +201,7 @@ impl CoverPaths {
     /// Deterministic thumbnail cache path for a YouTube Music track.
     /// Non-videoId inputs are safely sanitized to a hex hash so path traversal is impossible.
     pub fn ytm_art_path(video_id: &str) -> PathBuf {
-        if crate::ytm::is_valid_video_id(video_id) {
+        if crate::ytm_contract::is_valid_video_id(video_id) {
             Self::ytm_art_dir().join(format!("{video_id}.jpg"))
         } else {
             Self::ytm_art_dir().join(format!("{}.jpg", Self::hash_name(video_id)))

@@ -17,7 +17,7 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
 
 | Crate | Owns | Forbidden Dependencies |
 |---|---|---|
-| `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer, folder watcher, 32-band PEQ math, `rsgain` runner, listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
+| `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer (path backend always, fd backend behind `fd-io`), folder watcher (`fs-watch`), 32-band PEQ math, in-process `r128` with the Symphonia decoder (`rg-scan`) and the legacy `rsgain` runner (`rsgain`), listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
 | `crates/azurose-audio` | `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`), Direct ALSA output & hardware mixer, PipeWire virtual volume bridge. | `azurose-core`, `iced` |
 | `crates/azurose-linux` | MPRIS2, StatusNotifierItem tray, XDG portals, single-instance socket, hybrid GPU policy, power profiles, Discord RPC, ALSA device reservation, online artwork/lyrics/playlist/YouTube Music lookups. | `iced` |
 | `legacy/desktop-iced` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
@@ -35,7 +35,7 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
    - `crates/azurose-core/src/ui_scheme.rs` and its golden test stay identical with **Azurose for Android**.
    - Keep Android-compatible ZIP backup entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl`, `native_pl_*`, `c_<hex>.*`) and `CoverPaths::hash_name`.
 5. **Preserve archive & playlist security boundaries.** Keep CRC32 checks, path-traversal/absolute-path rejection, entry/size/compression-ratio limits, and encryption rejection in `core::zip_archive`, `core::playlist_io` and `core::backup`.
-6. **Respect Cargo feature flags.** Default features are `pipewire-bridge`, `tray`, `portal`, and `youtube-music`. Both `--all-features` and `--no-default-features` must compile and pass `clippy -D warnings`.
+6. **Respect Cargo feature flags.** `azurose-core` defaults to **no features** (the lean, portable build): `fs-watch`, `dsd`, `rg-scan`, `rsgain`, `fd-io`, `ytm`. The platform crates default to `pipewire-bridge` (audio) and `tray`, `portal`, `youtube-music` (Linux). Every combination must compile and pass `clippy -D warnings`, and the default core tree must not contain `notify`, `tokio` or `symphonia`.
 7. **Tests never touch `~/.azurose`.** Use `AZUROSE_APPDIR` or `paths::with_test_app_dir`. Hardware/network tests remain `#[ignore]`.
 8. **Release naming.** Always `Azurose X.Y.Z` — never append `(Linux)` or `(Linux x64)`.
 9. **Keep docs synchronized.** Any change to module boundaries, message flow, storage formats, or subsystem behavior must update `docs/Architect.md` (and `Guideline.md` / `README.md` if user- or contributor-facing) in the same commit.
@@ -55,8 +55,8 @@ Use this table to jump straight to the right module before searching the repo:
 | **Transport, queue & crossfade** | `app/update_playback.rs` → `controller/playback.rs` → `playback/{queue,crossfade}.rs` → `azurose-audio/src/mpv_engine/` |
 | **Output devices, Direct ALSA, PipeWire bridge** | `controller/audio.rs` → `azurose-audio/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
 | **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
-| **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` |
-| **ReplayGain (r128 + apply)** | `azurose-core/src/{r128/,replaygain/}`; playback gain in `models::ReplayGain` |
+| **Library scan, watcher & tags** | `controller/{library,tags}.rs`, `azurose-core/src/{scanner/,watcher.rs,tag_writer.rs}` (`watcher.rs` behind `fs-watch`, fd backend behind `fd-io`) |
+| **ReplayGain (r128 + apply)** | `azurose-core/src/{r128/,replaygain/}` (`replaygain::decode` behind `rg-scan`, runner behind `rsgain`); playback gain in `models::ReplayGain` |
 | **Covers, artist art & online fetchers** | `azurose-core/src/covers/`, `media/{covers,cover_fetch,artist_art,listen_art,lyrics_fetch,ytm_art}.rs` |
 | **Playlists, smart rules & M3U/ZIP** | `controller/playlists.rs`, `azurose-core/src/{collections.rs,smart.rs,backup/,playlist_io/,zip_archive/}`, `azurose-linux/src/playlist_import.rs` |
 | **Listening history, Stats & Recaps** | `controller/listens.rs`, `azurose-core/src/listens/`, `features/stats/`, `features/recap/` |

@@ -32,6 +32,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fd-io")]
 use std::time::UNIX_EPOCH;
 
 use crate::library::{
@@ -340,10 +341,10 @@ fn cached_gain(tags: &ReplayGainTags) -> ReplayGain {
     }
 }
 
-/// Writes through the fd backend when the gate supplies a descriptor, else through the path
-/// backend. Returns the `(mtime, size)` stamp to store after a successful write: the fd backend
-/// reads the descriptor's own metadata (SAF logical ids have no real path), falling back to the
-/// gate; the path backend asks the gate, whose default reads the real path.
+/// Writes through the fd backend when the gate supplies a descriptor (feature `fd-io`), else
+/// through the path backend. Returns the `(mtime, size)` stamp to store after a successful write:
+/// the fd backend reads the descriptor's own metadata (SAF logical ids have no real path), falling
+/// back to the gate; the path backend asks the gate, whose default reads the real path.
 fn write_tags(
     id: &str,
     dto: &TrackDto,
@@ -355,26 +356,26 @@ fn write_tags(
         replay_gain: Some(*tags),
         ..TagEdit::default()
     };
-    match access.open_rw(id) {
-        Some(mut file) => {
-            let ext = format_ext(dto)
-                .ok_or_else(|| "cannot determine the audio format for the fd backend".to_owned())?;
-            TagWriter::write_fd(&mut file, &ext, &access.scratch_dir(), &edit)
-                .map_err(|error| error.to_string())?;
-            Ok(file
-                .metadata()
-                .ok()
-                .and_then(|meta| metadata_stamp(&meta))
-                .or_else(|| access.stamp_after_write(id)))
-        }
-        None => {
-            TagWriter::write(path, &edit).map_err(|error| error.to_string())?;
-            Ok(access.stamp_after_write(id))
-        }
+    #[cfg(feature = "fd-io")]
+    if let Some(mut file) = access.open_rw(id) {
+        let ext = format_ext(dto)
+            .ok_or_else(|| "cannot determine the audio format for the fd backend".to_owned())?;
+        TagWriter::write_fd(&mut file, &ext, &access.scratch_dir(), &edit)
+            .map_err(|error| error.to_string())?;
+        return Ok(file
+            .metadata()
+            .ok()
+            .and_then(|meta| metadata_stamp(&meta))
+            .or_else(|| access.stamp_after_write(id)));
     }
+    #[cfg(not(feature = "fd-io"))]
+    let _ = dto;
+    TagWriter::write(path, &edit).map_err(|error| error.to_string())?;
+    Ok(access.stamp_after_write(id))
 }
 
 /// `(mtime_ms, size)` from a written file's metadata.
+#[cfg(feature = "fd-io")]
 fn metadata_stamp(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
     let modified = meta.modified().ok()?;
     let mtime_ms = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64;
@@ -382,6 +383,7 @@ fn metadata_stamp(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
 }
 
 /// The container extension for the fd backend, from the file path or the stored play URI.
+#[cfg(feature = "fd-io")]
 fn format_ext(dto: &TrackDto) -> Option<String> {
     let ext = |value: &str| {
         Path::new(value)

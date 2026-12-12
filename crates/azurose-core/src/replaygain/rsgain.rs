@@ -2,22 +2,35 @@
 //!
 //! The owner decided the runner stays until the ADR 0003 value comparison is accepted; the
 //! in-process pipeline in [`super::apply`] is the replacement once a decoder exists (WP2.8/P3).
+//! The process-spawning parts are behind the `rsgain` feature; the batch planner and the
+//! extension check are pure and stay available in every build.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "rsgain")]
+use std::ffi::OsString;
+#[cfg(feature = "rsgain")]
 use std::process::{Command, Stdio};
+#[cfg(feature = "rsgain")]
 use std::sync::Mutex;
+#[cfg(feature = "rsgain")]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(feature = "rsgain")]
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "rsgain")]
 use rayon::prelude::*;
+#[cfg(feature = "rsgain")]
 use thiserror::Error;
 
+#[cfg(feature = "rsgain")]
 use crate::library::LibraryStore;
 use crate::models::{Album, UNKNOWN_ALBUM};
+#[cfg(feature = "rsgain")]
 use crate::scanner::file_stamp;
 
+#[cfg(feature = "rsgain")]
 use super::tags::has_replaygain_tags;
 
 /// File extensions supported by `rsgain custom` (excludes raw `.aac` and `.alac`, which `rsgain` rejects).
@@ -27,8 +40,10 @@ pub const RSGAIN_EXTENSIONS: &[&str] = &[
 ];
 
 const MAX_BATCH_ARG_BYTES: usize = 1_000_000;
+#[cfg(feature = "rsgain")]
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
 
+#[cfg(feature = "rsgain")]
 #[derive(Debug, Error)]
 pub enum ReplayGainError {
     #[error("rsgain binary not found in PATH")]
@@ -49,6 +64,7 @@ pub fn is_rsgain_supported(path: &Path) -> bool {
 }
 
 /// Strips ANSI CSI escape sequences so CLI errors/versions display cleanly in UI toasts and tooltips.
+#[cfg(feature = "rsgain")]
 pub(crate) fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -68,6 +84,7 @@ pub(crate) fn strip_ansi(s: &str) -> String {
 }
 
 /// Normalizes `rsgain --version` output into a short label such as `"rsgain 3.8"`.
+#[cfg(feature = "rsgain")]
 pub fn parse_rsgain_version(raw: &str) -> String {
     let cleaned = strip_ansi(raw);
     let Some(line) = cleaned.lines().map(str::trim).find(|l| !l.is_empty()) else {
@@ -87,11 +104,13 @@ pub fn parse_rsgain_version(raw: &str) -> String {
 }
 
 /// Probes whether `rsgain` is installed on `PATH`, returning a short version label when available.
+#[cfg(feature = "rsgain")]
 pub fn probe_rsgain() -> Option<String> {
     probe_rsgain_cmd("rsgain")
 }
 
 /// Probes a specific `rsgain`-compatible binary name/path, returning its version label if runnable.
+#[cfg(feature = "rsgain")]
 pub fn probe_rsgain_cmd(bin: &str) -> Option<String> {
     let out = Command::new(bin)
         .arg("--version")
@@ -239,6 +258,7 @@ pub fn plan_replaygain_batches(
 }
 
 /// Builds `rsgain custom` arguments matching `rsgain easy`'s default preset (`-18 LUFS`, `-c p`, `-s i`).
+#[cfg(feature = "rsgain")]
 pub(crate) fn build_rsgain_args(batch: &ReplayGainBatch, skip_existing: bool) -> Vec<OsString> {
     let mut args = Vec::with_capacity(batch.files.len() + 8);
     args.push(OsString::from("custom"));
@@ -259,6 +279,7 @@ pub(crate) fn build_rsgain_args(batch: &ReplayGainBatch, skip_existing: bool) ->
     args
 }
 
+#[cfg(feature = "rsgain")]
 #[derive(Debug, Clone, Default)]
 pub struct ReplayGainOptions {
     pub max_threads: Option<usize>,
@@ -267,6 +288,7 @@ pub struct ReplayGainOptions {
     pub report_skips_as_progress: bool,
 }
 
+#[cfg(feature = "rsgain")]
 #[derive(Debug, Clone, Copy)]
 pub struct ReplayGainProgress {
     pub completed: usize,
@@ -274,6 +296,7 @@ pub struct ReplayGainProgress {
     pub tagging_started: bool,
 }
 
+#[cfg(feature = "rsgain")]
 #[derive(Debug, Clone, Default)]
 pub struct ReplayGainResult {
     pub tagged_tracks: usize,
@@ -284,6 +307,7 @@ pub struct ReplayGainResult {
     pub cancelled: bool,
 }
 
+#[cfg(feature = "rsgain")]
 #[derive(Default)]
 struct BatchOutcome {
     tagged: usize,
@@ -293,6 +317,7 @@ struct BatchOutcome {
     errors: Vec<String>,
 }
 
+#[cfg(feature = "rsgain")]
 fn first_error_line(out: &std::process::Output) -> String {
     let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
     let stdout = strip_ansi(&String::from_utf8_lossy(&out.stdout));
@@ -310,6 +335,7 @@ fn first_error_line(out: &std::process::Output) -> String {
     trimmed
 }
 
+#[cfg(feature = "rsgain")]
 fn execute_batch(
     bin: &str,
     batch: &ReplayGainBatch,
@@ -387,6 +413,7 @@ fn execute_batch(
 
 /// Runs `rsgain` across `batches` in a bounded worker pool and syncs modified `(mtime, size)` stamps
 /// back into `library.json`.
+#[cfg(feature = "rsgain")]
 pub fn run_replaygain_scan(
     batches: &[ReplayGainBatch],
     options: &ReplayGainOptions,
