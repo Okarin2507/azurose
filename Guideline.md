@@ -36,7 +36,7 @@ bridge from P4. The 1.0 UIs (iced desktop, Compose Android) are frozen under `le
 
 ## 2. Non-Negotiable Invariants
 
-1. **Never block the UI thread.** `App::update` and `App::view` must never perform disk I/O, network requests, audio calls, or heavy CPU work. Dispatch via `Task::perform`, `spawn_blocking`, or a `ControllerCommand`.
+1. **Never block the UI thread.** UI code (Flutter widgets and providers; in the frozen iced app `App::update`/`App::view`) must never perform disk I/O, network requests, audio calls, or heavy CPU work. Send an engine `Command` or call an async engine query; the engine runs blocking work on its own runtime (`spawn_blocking`).
 2. **Coordinator is the single source of truth.** The UI never mutates authoritative playback, queue, library, collection, stats, settings, or session state directly. In the new engine, send a `Command` and apply `Event`s on top of the attached `Snapshot`; in the frozen iced app, wire `Message → ControllerCommand → Coordinator → ControllerEvent → App` mirror update.
 3. **`Track.id` is a stable, opaque local ID (ADR 0002).** Linux, Windows and Android keep the absolute path (Android SAF documents keep the frozen `/saf/<documentId>` form, with the `content://` URI in `src`); iOS uses `root:<rootId>/<relPath>`. It keys playlists, favorites, stats, sessions, listens, and backup ZIPs. Core never parses an ID to open a file: `scanner::TrackSource` (the ADR's `TrackLocator`) owns keys, opening and existence, and `playlist_io::TrackPathMapper` (case-insensitive on every platform) maps foreign IDs on import and after a scan. Never introduce synthetic IDs for local tracks (YouTube Music items stay strictly isolated at the `PlayableTrack` playback boundary).
 4. **Preserve on-disk & Android contracts.**
@@ -99,7 +99,7 @@ Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GP
 Run before every commit or pull request:
 
 ```bash
-# 1. Unit tests across the 3 workspace crates
+# 1. Unit tests across the 7 workspace crates
 cargo test --workspace
 
 # 2. Strict lint across all feature combinations
