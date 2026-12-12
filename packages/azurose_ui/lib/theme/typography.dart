@@ -2,13 +2,13 @@ import 'package:flutter/painting.dart';
 
 /// Typography tokens.
 ///
-/// The app uses Roboto, bundled with this package (Apache-2.0, see
-/// `fonts/roboto/LICENSE.txt`) at the two weights the Material 3 type scale
-/// uses. Sizes, line heights and weights come from `material_ui`'s Material 3
-/// type scale: `ThemeData` picks it and `MaterialApp` localizes it to the
-/// current script category. This file carries the family and package so that
-/// both the bare `ThemeData` and the localized theme resolve to the copy
-/// bundled here.
+/// The app uses Roboto, bundled with this package as a subset
+/// (Apache-2.0, see `fonts/roboto/LICENSE.txt`) at the two weights the
+/// Material 3 type scale uses. Sizes, line heights and weights come from
+/// `material_ui`'s Material 3 type scale: `ThemeData` picks it and
+/// `MaterialApp` localizes it to the current script category. This file
+/// carries the family and package so that both the bare `ThemeData` and the
+/// localized theme resolve to the copy bundled here.
 abstract final class AzuroseTypography {
   /// The font family this package declares in its `pubspec.yaml`.
   ///

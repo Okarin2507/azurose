@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/package_root.dart';
+
 /// The roles `azurose-core` exposes on `MaterialScheme`, in Dart
 /// `ColorScheme` naming.
 Map<String, Color> _roles(ColorScheme scheme) => <String, Color>{
@@ -70,7 +72,9 @@ Color _parseHex(String value) {
 /// ```
 void main() {
   test('Dart fromSeed against the Rust material_scheme fixture', () {
-    final File fixture = File('test/crosscheck/fixtures/rust_schemes.json');
+    final File fixture = File(
+      '${resolvePackageRoot().path}/test/crosscheck/fixtures/rust_schemes.json',
+    );
     expect(
       fixture.existsSync(),
       isTrue,

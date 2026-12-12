@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// One destination of an [AdaptiveScaffold].
 ///
-/// The same three fields feed [NavigationBar], [NavigationRail] and
-/// [NavigationDrawer], so a destination is declared once and re-used at every
-/// window size (§3.6: one design, navigation switches with the window).
+/// The same three fields feed [NavigationBar] and [NavigationRail], so a
+/// destination is declared once and re-used at every window size (§3.6: one
+/// design, navigation switches with the window).
 @immutable
 class AdaptiveDestination {
   /// Creates a navigation destination.
@@ -28,18 +28,20 @@ class AdaptiveDestination {
 /// The app's navigation scaffold: the official Material navigation component
 /// for the current window size class, plus the screen body.
 ///
-/// | Window width | Navigation | §3.6 |
+/// | Window width | Navigation | UX-D2 class |
 /// |---|---|---|
-/// | < 600 dp | [NavigationBar] | compact |
-/// | 600–839 dp | [NavigationRail], icons only | medium |
-/// | 840–1199 dp | [NavigationRail], icons and labels | expanded |
-/// | ≥ 1200 dp | [NavigationDrawer], always visible | large / extra-large |
+/// | < 600 dp | [NavigationBar] at the bottom | compact |
+/// | 600–839 dp | [NavigationRail], selected label only | medium |
+/// | 840–1199 dp | [NavigationRail], all labels | expanded |
+/// | ≥ 1200 dp | extended [NavigationRail] (`extended: true`) | large / extra-large |
 ///
-/// The widget is dumb: it owns no state and no business logic, it only picks
-/// the component and forwards [selectedIndex] and [onDestinationSelected]
-/// (§3.8 Dart rule 2). Player bars, supporting panes and app bars belong to the
-/// app shell, not here.
-class AdaptiveScaffold extends StatelessWidget {
+/// The body keeps one position in the tree and one [GlobalKey] for the life of
+/// the state, so a stateful screen survives a resize that swaps the navigation
+/// component. The widget is otherwise dumb: it owns no business logic, it only
+/// picks the component and forwards [selectedIndex] and
+/// [onDestinationSelected] (§3.8 Dart rule 2). Player bars, supporting panes
+/// and app bars belong to the app shell, not here.
+class AdaptiveScaffold extends StatefulWidget {
   /// Creates an adaptive navigation scaffold.
   const AdaptiveScaffold({
     required this.destinations,
@@ -62,80 +64,80 @@ class AdaptiveScaffold extends StatelessWidget {
   final Widget body;
 
   @override
+  State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
+}
+
+class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
+  /// Keeps the screen body's element (and its state) alive when the navigation
+  /// component changes with the window size class.
+  final GlobalKey _bodyKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final WindowSizeClass sizeClass = WindowSizeClass.fromWidth(
       MediaQuery.sizeOf(context).width,
     );
-    return switch (sizeClass.navigation) {
-      AdaptiveNavigation.bar => _buildBar(),
-      AdaptiveNavigation.rail => _buildRail(labels: false),
-      AdaptiveNavigation.railWithLabels => _buildRail(labels: true),
-      AdaptiveNavigation.drawer => _buildDrawer(),
+    final NavigationRail? rail = switch (sizeClass.navigation) {
+      AdaptiveNavigation.bar => null,
+      AdaptiveNavigation.rail => _buildRail(
+        labelType: NavigationRailLabelType.selected,
+      ),
+      AdaptiveNavigation.railWithLabels => _buildRail(
+        labelType: NavigationRailLabelType.all,
+      ),
+      AdaptiveNavigation.extendedRail => _buildRail(
+        labelType: NavigationRailLabelType.none,
+        extended: true,
+      ),
     };
+
+    return Scaffold(
+      body: Row(
+        children: <Widget>[
+          ?rail,
+          Expanded(
+            child: KeyedSubtree(key: _bodyKey, child: widget.body),
+          ),
+        ],
+      ),
+      bottomNavigationBar: sizeClass.navigation == AdaptiveNavigation.bar
+          ? _buildBar()
+          : null,
+    );
   }
 
   Widget _buildBar() {
-    return Scaffold(
-      body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onDestinationSelected,
-        destinations: <Widget>[
-          for (final AdaptiveDestination destination in destinations)
-            NavigationDestination(
-              icon: destination.icon,
-              selectedIcon: destination.selectedIcon,
-              label: destination.label,
-            ),
-        ],
-      ),
+    return NavigationBar(
+      selectedIndex: widget.selectedIndex,
+      onDestinationSelected: widget.onDestinationSelected,
+      destinations: <Widget>[
+        for (final AdaptiveDestination destination in widget.destinations)
+          NavigationDestination(
+            icon: destination.icon,
+            selectedIcon: destination.selectedIcon,
+            label: destination.label,
+          ),
+      ],
     );
   }
 
-  Widget _buildRail({required bool labels}) {
-    return Scaffold(
-      body: Row(
-        children: <Widget>[
-          NavigationRail(
-            selectedIndex: selectedIndex,
-            onDestinationSelected: onDestinationSelected,
-            labelType: labels
-                ? NavigationRailLabelType.all
-                : NavigationRailLabelType.none,
-            destinations: <NavigationRailDestination>[
-              for (final AdaptiveDestination destination in destinations)
-                NavigationRailDestination(
-                  icon: destination.icon,
-                  selectedIcon: destination.selectedIcon,
-                  label: Text(destination.label),
-                ),
-            ],
+  NavigationRail _buildRail({
+    required NavigationRailLabelType labelType,
+    bool extended = false,
+  }) {
+    return NavigationRail(
+      selectedIndex: widget.selectedIndex,
+      onDestinationSelected: widget.onDestinationSelected,
+      extended: extended,
+      labelType: labelType,
+      destinations: <NavigationRailDestination>[
+        for (final AdaptiveDestination destination in widget.destinations)
+          NavigationRailDestination(
+            icon: destination.icon,
+            selectedIcon: destination.selectedIcon,
+            label: Text(destination.label),
           ),
-          Expanded(child: body),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDrawer() {
-    return Scaffold(
-      body: Row(
-        children: <Widget>[
-          NavigationDrawer(
-            selectedIndex: selectedIndex,
-            onDestinationSelected: onDestinationSelected,
-            children: <Widget>[
-              for (final AdaptiveDestination destination in destinations)
-                NavigationDrawerDestination(
-                  icon: destination.icon,
-                  selectedIcon: destination.selectedIcon,
-                  label: Text(destination.label),
-                ),
-            ],
-          ),
-          Expanded(child: body),
-        ],
-      ),
+      ],
     );
   }
 }

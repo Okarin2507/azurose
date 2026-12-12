@@ -8,7 +8,10 @@
 #   AZUROSE_SYMBOLS_SRC='/path/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' tool/subset_symbols.sh
 #
 # Without AZUROSE_SYMBOLS_SRC the script downloads the upstream font at the
-# commit pinned below. Requirements: fonttools (`pip install --user fonttools`)
+# commit pinned below. A local AZUROSE_SYMBOLS_SRC must be the same pinned file:
+# its SHA-256 is checked either way.
+#
+# Requirements: fonttools 4.69.1 exactly (`pip install --user fonttools==4.69.1`)
 # and curl. Output: fonts/material_symbols/MaterialSymbolsRounded.ttf, a static
 # instance at FILL=0, GRAD=0, opsz=24, wght=400 (Flutter's Icon widget does not
 # drive variable axes, so the subset is instanced rather than kept variable).
@@ -21,10 +24,25 @@ out="$pkg_dir/fonts/material_symbols/MaterialSymbolsRounded.ttf"
 # google/material-design-icons, pinned for reproducible output.
 upstream_commit=10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7
 upstream_url="https://raw.githubusercontent.com/google/material-design-icons/${upstream_commit}/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
+source_sha256=7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c
 
-command -v pyftsubset >/dev/null || {
-  echo "pyftsubset not found; run: pip install --user fonttools" >&2
+# Font binaries are reproducible only per fontTools release; a different
+# version rewrites the tables and stamping rules.
+fonttools_version=4.69.1
+
+installed_fonttools="$(python3 -c 'import fontTools; print(fontTools.version)' 2>/dev/null || true)"
+if [[ "$installed_fonttools" != "$fonttools_version" ]]; then
+  echo "fonttools $fonttools_version required (found: ${installed_fonttools:-none})" >&2
+  echo "run: pip install --user fonttools==$fonttools_version" >&2
   exit 1
+fi
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
 }
 
 work="$(mktemp -d)"
@@ -44,6 +62,15 @@ else
   curl -fsSL "$upstream_url" -o "$src"
 fi
 
+actual_sha256="$(sha256_of "$src")"
+if [[ "$actual_sha256" != "$source_sha256" ]]; then
+  echo "SHA-256 mismatch for $src" >&2
+  echo "  expected $source_sha256" >&2
+  echo "  actual   $actual_sha256" >&2
+  echo "Use the pinned upstream file (see the header) or update the pin deliberately." >&2
+  exit 1
+fi
+
 # "home e9b2" -> "U+E9B2"
 unicodes="$(awk '!/^#/ && NF {printf "%sU+%s", (n++ ? "," : ""), toupper($2)}' "$symbols")"
 if [[ -z "$unicodes" ]]; then
@@ -55,7 +82,7 @@ mkdir -p "$(dirname "$out")"
 
 # Drop shaping tables (icons are drawn by codepoint, never shaped), hinting and
 # glyph names: they are a large share of an icon font and none is used.
-pyftsubset "$src" \
+python3 -m fontTools.subset "$src" \
   --unicodes="$unicodes" \
   --layout-features='' \
   --no-hinting \

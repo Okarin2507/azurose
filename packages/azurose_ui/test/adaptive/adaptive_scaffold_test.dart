@@ -15,10 +15,11 @@ const List<AdaptiveDestination> _destinations = <AdaptiveDestination>[
 ];
 
 class _Harness extends StatelessWidget {
-  const _Harness({required this.onSelected, this.selectedIndex = 0});
+  const _Harness({required this.onSelected, this.selectedIndex = 0, this.body});
 
   final ValueChanged<int> onSelected;
   final int selectedIndex;
+  final Widget? body;
 
   @override
   Widget build(BuildContext context) {
@@ -28,10 +29,40 @@ class _Harness extends StatelessWidget {
         destinations: _destinations,
         selectedIndex: selectedIndex,
         onDestinationSelected: onSelected,
-        body: const ColoredBox(
-          color: Color(0xFF000000),
-          child: Center(child: Text('Screen body')),
-        ),
+        body:
+            body ??
+            const ColoredBox(
+              color: Color(0xFF000000),
+              child: Center(child: Text('Screen body')),
+            ),
+      ),
+    );
+  }
+}
+
+/// A stateful screen used to prove that the body survives a size-class change.
+class _CounterBody extends StatefulWidget {
+  const _CounterBody();
+
+  @override
+  State<_CounterBody> createState() => _CounterBodyState();
+}
+
+class _CounterBodyState extends State<_CounterBody> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text('count: $_count'),
+          FilledButton(
+            onPressed: () => setState(() => _count += 1),
+            child: const Text('increment'),
+          ),
+        ],
       ),
     );
   }
@@ -43,6 +74,7 @@ void main() {
     double width, {
     ValueChanged<int>? onSelected,
     int selectedIndex = 0,
+    Widget? body,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -51,6 +83,7 @@ void main() {
       _Harness(
         onSelected: onSelected ?? (int _) {},
         selectedIndex: selectedIndex,
+        body: body,
       ),
     );
     await tester.pumpAndSettle();
@@ -68,7 +101,7 @@ void main() {
     expect(find.text('Library'), findsOneWidget);
   });
 
-  testWidgets('medium width uses an icon-only NavigationRail', (
+  testWidgets('medium width labels only the selected rail destination', (
     WidgetTester tester,
   ) async {
     await pumpAtWidth(tester, 700);
@@ -76,46 +109,50 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(NavigationDrawer), findsNothing);
     final NavigationRail rail = tester.widget(find.byType(NavigationRail));
-    expect(rail.labelType, NavigationRailLabelType.none);
+    expect(rail.labelType, NavigationRailLabelType.selected);
+    expect(rail.extended, isFalse);
     expect(rail.destinations, hasLength(3));
     expect(rail.selectedIndex, 0);
     expect(find.text('Screen body'), findsOneWidget);
   });
 
-  testWidgets('expanded width uses a labelled NavigationRail', (
+  testWidgets('expanded width uses a rail with every label', (
     WidgetTester tester,
   ) async {
     await pumpAtWidth(tester, 900);
 
     final NavigationRail rail = tester.widget(find.byType(NavigationRail));
     expect(rail.labelType, NavigationRailLabelType.all);
+    expect(rail.extended, isFalse);
     expect(find.byType(NavigationDrawer), findsNothing);
     expect(find.text('Library'), findsOneWidget);
   });
 
-  testWidgets('large width uses a standard NavigationDrawer', (
+  testWidgets('large width uses the extended NavigationRail', (
     WidgetTester tester,
   ) async {
     await pumpAtWidth(tester, 1300);
 
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.byType(NavigationRail), findsNothing);
-    final NavigationDrawer drawer = tester.widget(
-      find.byType(NavigationDrawer),
-    );
-    expect(drawer.selectedIndex, 0);
-    expect(drawer.children, hasLength(3));
+    expect(find.byType(NavigationDrawer), findsNothing);
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.extended, isTrue);
+    expect(rail.labelType, NavigationRailLabelType.none);
+    expect(rail.destinations, hasLength(3));
+    expect(rail.selectedIndex, 0);
     expect(find.text('Screen body'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
   });
 
-  testWidgets('extra-large width keeps the NavigationDrawer', (
+  testWidgets('extra-large width keeps the extended NavigationRail', (
     WidgetTester tester,
   ) async {
     await pumpAtWidth(tester, 1920);
 
-    expect(find.byType(NavigationDrawer), findsOneWidget);
-    expect(find.byType(NavigationRail), findsNothing);
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.extended, isTrue);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationDrawer), findsNothing);
   });
 
   testWidgets('bar taps and rail taps reach onDestinationSelected', (
@@ -142,5 +179,30 @@ void main() {
 
     final NavigationBar bar = tester.widget(find.byType(NavigationBar));
     expect(bar.selectedIndex, 2);
+  });
+
+  testWidgets('a stateful body survives resizing through every size class', (
+    WidgetTester tester,
+  ) async {
+    await pumpAtWidth(tester, 500, body: const _CounterBody());
+
+    await tester.tap(find.text('increment'));
+    await tester.pumpAndSettle();
+    expect(find.text('count: 1'), findsOneWidget);
+
+    for (final double width in <double>[700, 900, 1300]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('count: 1'),
+        findsOneWidget,
+        reason: 'the body state was lost when resizing to $width dp',
+      );
+      expect(find.byType(NavigationRail), findsOneWidget);
+    }
+
+    await tester.tap(find.text('increment'));
+    await tester.pumpAndSettle();
+    expect(find.text('count: 2'), findsOneWidget);
   });
 }

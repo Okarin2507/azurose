@@ -1,37 +1,53 @@
 /// A Material 3 window size class, by window width.
 ///
-/// The breakpoints are the Material 3 window size classes (and the ones in the
-/// §3.6 layout table): compact below 600 dp, medium from 600 to 839 dp,
-/// expanded from 840 to 1199 dp, large from 1200 to 1599 dp, extra-large from
-/// 1600 dp. §3.6 groups large and extra-large, so both use the drawer.
+/// The classes use exclusive upper bounds, so a window belongs to the first
+/// class whose bound it is strictly below: compact under 600 dp, medium from
+/// 600 dp, expanded from 840 dp, large from 1200 dp and extra-large from
+/// 1600 dp. Fractional widths such as 599.5 dp are compact, not medium.
+///
+/// The navigation components are UX decision UX-D2: large and extra-large use
+/// an extended navigation rail rather than a drawer, so the navigation column
+/// stays one component across every desktop width.
 enum WindowSizeClass {
-  /// Under 600 dp: phone portrait, the desktop mini-player window.
-  compact(maxWidth: 599, navigation: AdaptiveNavigation.bar),
+  /// 0 ≤ width < 600 dp: phone portrait, the desktop mini-player window.
+  compact(maxWidthExclusive: 600, navigation: AdaptiveNavigation.bar),
 
-  /// 600–839 dp: phone landscape, small windows.
-  medium(maxWidth: 839, navigation: AdaptiveNavigation.rail),
+  /// 600 ≤ width < 840 dp: phone landscape, small windows.
+  medium(maxWidthExclusive: 840, navigation: AdaptiveNavigation.rail),
 
-  /// 840–1199 dp: the usual desktop window.
-  expanded(maxWidth: 1199, navigation: AdaptiveNavigation.railWithLabels),
+  /// 840 ≤ width < 1200 dp: the usual desktop window.
+  expanded(
+    maxWidthExclusive: 1200,
+    navigation: AdaptiveNavigation.railWithLabels,
+  ),
 
-  /// 1200–1599 dp: a wide desktop window.
-  large(maxWidth: 1599, navigation: AdaptiveNavigation.drawer),
+  /// 1200 ≤ width < 1600 dp: a wide desktop window.
+  large(maxWidthExclusive: 1600, navigation: AdaptiveNavigation.extendedRail),
 
   /// 1600 dp and up: a full-screen or very wide desktop window.
-  extraLarge(maxWidth: double.infinity, navigation: AdaptiveNavigation.drawer);
+  extraLarge(
+    maxWidthExclusive: double.infinity,
+    navigation: AdaptiveNavigation.extendedRail,
+  );
 
-  const WindowSizeClass({required this.maxWidth, required this.navigation});
+  const WindowSizeClass({
+    required this.maxWidthExclusive,
+    required this.navigation,
+  });
 
-  /// The largest width, in logical pixels, that still belongs to this class.
-  final double maxWidth;
+  /// The first width, in logical pixels, that no longer belongs to this class.
+  ///
+  /// The bound is exclusive: a window is in this class when
+  /// `width < maxWidthExclusive` and at or above the previous class's bound.
+  final double maxWidthExclusive;
 
-  /// The navigation component the §3.6 layout table uses in this class.
+  /// The navigation component the layout uses in this class.
   final AdaptiveNavigation navigation;
 
   /// The class a window of [width] logical pixels belongs to.
   static WindowSizeClass fromWidth(double width) {
     for (final WindowSizeClass sizeClass in values) {
-      if (width <= sizeClass.maxWidth) {
+      if (width < sizeClass.maxWidthExclusive) {
         return sizeClass;
       }
     }
@@ -39,7 +55,7 @@ enum WindowSizeClass {
   }
 }
 
-/// The navigation component of a window size class (§3.6 layout table).
+/// The navigation component of a window size class (UX decision UX-D2).
 ///
 /// Every value maps to one official `material_ui` widget; the Expressive
 /// navigation rail and bar are not shipped yet, so they are baseline M3 for
@@ -48,13 +64,14 @@ enum AdaptiveNavigation {
   /// Compact windows: `NavigationBar` at the bottom of the screen.
   bar,
 
-  /// Medium windows: `NavigationRail` with icons only.
+  /// Medium windows: `NavigationRail` that labels only the selected
+  /// destination.
   rail,
 
-  /// Expanded windows: `NavigationRail` with icons and labels.
+  /// Expanded windows: `NavigationRail` that labels every destination.
   railWithLabels,
 
-  /// Large and extra-large windows: a standard, always visible
-  /// `NavigationDrawer`.
-  drawer,
+  /// Large and extra-large windows: the extended `NavigationRail`, which
+  /// always shows every label.
+  extendedRail,
 }

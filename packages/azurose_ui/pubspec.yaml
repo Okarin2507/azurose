@@ -27,7 +27,8 @@ flutter:
   # still use the built-in Material Icons font.
   uses-material-design: true
   fonts:
-    # Bundled weights only what the Material 3 type scale uses: 400 and 500.
+    # Two weights only, both subset to the character set Azurose displays.
+    # Regenerate with tool/subset_roboto.sh (see README.md).
     - family: Roboto
       fonts:
         - asset: fonts/roboto/Roboto-Regular.ttf

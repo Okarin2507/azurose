@@ -18,7 +18,7 @@ Every row is a baseline M3 placeholder today. The placeholder column names where
 
 | Expressive component | Placeholder in use | Shipped in `material_ui` | Swapped in WP / date |
 |---|---|---|---|
-| Navigation rail / bar (Expressive) | `NavigationRail` / `NavigationBar` (via `AdaptiveScaffold`) | not yet | |
+| Navigation rail / bar (Expressive) | `NavigationRail` / `NavigationBar` (via `AdaptiveScaffold`; extended rail from 1200 dp, UX-D2) | not yet | |
 | Connected button group | `IconButton`s, `SegmentedButton` | not yet | |
 | Split button | `FilledButton` + `MenuAnchor` | not yet | |
 | Docked / floating toolbar | surface container + `IconButton`s | not yet | |
@@ -32,7 +32,7 @@ Every row is a baseline M3 placeholder today. The placeholder column names where
 |---|---|---|
 | `StyleVariant` enum (`material3`, `material3Expressive`) | 1.2.0 | `buildTheme` sets `material3Expressive` on the four button themes below. 1.13.0 has no single app-wide `ThemeData` field, so "app-wide" means every component theme that exposes a variant. |
 | Expressive `IconButton` (shape, size and width variants, selectable state) | 1.5.0 | `iconButtonTheme` opts in. Screens use `isSelected` for toggles and `ButtonStyle.sizeVariant` / `iconButtonWidth` / `shape` variants for the large, filled play button (§3.6 mapping). |
-| `MaterialShapes`, `RoundedPolygon`, `CornerRounding`, `MaterialShapeBorder` | 1.8.0 | Available. Nothing is shaped yet: which shape a cover uses is a UX-spec decision (G2), and the theme must not invent one. |
+| `MaterialShapes`, `RoundedPolygon`, `CornerRounding`, `MaterialShapeBorder` | 1.8.0 | Available; `theme/shapes.dart` re-exports the `MaterialShapes` catalogue. Nothing is shaped yet: which shape a cover uses is a UX-spec decision (G2), and the theme must not invent one. The package keeps no radii or state-layer table of its own. |
 | `Springs` (standard and expressive spring tokens) | 1.11.0 | `AzuroseMotion` `ThemeExtension` exposes all twelve tokens; `buildTheme` installs the expressive set. |
 | Expressive `ElevatedButton` with selectable states | 1.11.0 | `elevatedButtonTheme` opts in; `isSelected` makes it a toggle. |
 | Expressive `FilledButton` and `FilledButton.tonal` with selectable states | 1.13.0 | `filledButtonTheme` opts in; `isSelected` makes it a toggle. |
