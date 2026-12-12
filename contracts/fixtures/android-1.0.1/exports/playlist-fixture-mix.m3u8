@@ -1,0 +1,14 @@
+#EXTM3U
+#PLAYLIST:Fixture Mix
+#EXTINF:3,Sine Wave Collective - Root Note
+#EXTALB:Square Roots
+/storage/emulated/0/Music/Sine Wave Collective/Square Roots/01 - Root Note.mp3
+#EXTINF:3,Synthetic Ensemble - A440 Sine
+#EXTALB:Test Tones Vol. 1
+/storage/emulated/0/Music/Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac
+#EXTINF:3,Synthetic Ensemble - Low Hum
+#EXTALB:Test Tones Vol. 1
+/storage/emulated/0/Music/Synthetic Ensemble/Test Tones Vol. 1/04 - Low Hum.flac
+#EXTINF:3,Noise Lab - Tree Tone
+#EXTALB:SAF Corner
+/saf/primary:SafMusic/SAF Corner/01 - Tree Tone.flac
