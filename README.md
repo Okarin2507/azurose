@@ -220,7 +220,7 @@ sudo zypper install --allow-unsigned-rpm ./azurose-1.0.0-1.x86_64.rpm
 ```bash
 sudo pacman -U ./azurose-1.0.0-1-x86_64.pkg.tar.zst
 
-# Or build from the AUR-ready PKGBUILD in this repository:
+# Or build from the AUR-ready PKGBUILD (in a checkout of the tag legacy-desktop-1.0.0):
 cd packaging/linux && makepkg -si
 ```
 
@@ -237,6 +237,10 @@ cd azurose-1.0.0-linux-x64 && ./install.sh
 ---
 
 ## Build from Source
+
+> **Note:** the main branches are being migrated to Flutter (`docs/FLUTTER_MIGRATION_PLAN.md`). The iced app now lives
+> in `legacy/desktop-iced/` and is not built from them. To build Azurose 1.0.0, check out the release tag first:
+> `git checkout legacy-desktop-1.0.0`. The commands below apply to that checkout.
 
 Building requires **Rust 1.89 or newer** (edition 2024), `pkg-config`, `clang` / `libclang`, and
 the PipeWire, Wayland, X11 and D-Bus development headers.
@@ -255,6 +259,7 @@ the PipeWire, Wayland, X11 and D-Bus development headers.
 ```bash
 git clone https://github.com/Okarin2507/azurose.git
 cd azurose
+git checkout legacy-desktop-1.0.0
 
 # Optimized release binary at target/release/azurose
 cargo build --release --locked -p azurose-app
@@ -368,15 +373,17 @@ lyrics, YouTube Music and Discord Rich Presence) run only after you enable them 
 ```text
 azurose/
 ├── crates/
-│   ├── azurose-app/        # The `azurose` binary: UI (features/, overlays/, ui/, theme/, motion/),
-│   │                       #   media caches (media/), playback queue (playback/), async coordinator (controller/)
 │   ├── azurose-audio/      # libmpv engine and video renderer, Direct ALSA and mixer, PipeWire bridge
 │   ├── azurose-core/       # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
 │   │                       #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme
 │   └── azurose-linux/      # MPRIS2, tray, portals, GPU and power policy, Discord RPC, device reservation,
 │                           #   online artwork, lyrics, public playlist and YouTube Music lookups
+├── legacy/
+│   ├── android/            # Frozen Compose app 1.0.1 (own Gradle and Rust workspaces)
+│   └── desktop-iced/       # Frozen iced app 1.0.0 (`azurose-app`, not built; build from tag legacy-desktop-1.0.0)
 ├── packaging/linux/        # install.sh, package*.sh, PKGBUILD / PKGBUILD-bin, azurose.spec,
-│                           #   desktop entry and hicolor icons
+│                           #   desktop entry and hicolor icons (package the iced app from the tag)
+├── tools/perf/             # Performance measurement scripts and baselines (Flutter migration, P1)
 ├── docs/Architect.md       # Architecture overview, diagrams and subsystem contracts
 ├── Guideline.md            # Contributor and AI-agent handbook with a quick-reference index
 ├── assets/                 # Bundled Roboto fonts and screenshots
@@ -410,7 +417,7 @@ direction.
 
 | Platform | Source | Status |
 |---|---|---|
-| Linux desktop (iced) | `crates/` | Current release line (1.0.x) |
+| Linux desktop (iced) | [`legacy/desktop-iced`](legacy/desktop-iced) (app), `crates/` (shared libraries) | Current release line (1.0.x), frozen; build from tag `legacy-desktop-1.0.0` |
 | Android (Compose) | [`legacy/android`](legacy/android) | Imported from the former `azurose-android` repository, frozen at 1.0.x |
 
 Both apps are frozen while they are rebuilt as a single Rust core + Flutter app for Linux, Android,

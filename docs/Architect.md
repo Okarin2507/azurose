@@ -3,6 +3,12 @@
 > **Scope:** Azurose 1.0.0 for Linux (`crates/azurose-*`).
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
+>
+> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
+> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
+> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
+> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
@@ -103,10 +109,10 @@ flowchart LR
 
 ## 3. Modular Application Layout (`azurose-app`)
 
-`crates/azurose-app/src/` is organized into nine domain-focused top-level modules designed for clear ownership and future extensibility:
+`legacy/desktop-iced/src/` is organized into nine domain-focused top-level modules designed for clear ownership and future extensibility:
 
 ```text
-crates/azurose-app/src/
+legacy/desktop-iced/src/
 ├── main.rs                    # Binary entrypoint & top-level module declarations
 ├── devshot.rs                 # AZUROSE_SHOT automated visual regression harness
 ├── app/                       # Iced App state, Message, shortcuts, view caches, update handlers

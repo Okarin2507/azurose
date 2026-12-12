@@ -1,0 +1,39 @@
+diff --git a/crates/azurose-app/src/app/mod.rs b/crates/azurose-app/src/app/mod.rs
+index 3c96646..f817f78 100644
+--- a/crates/azurose-app/src/app/mod.rs
++++ b/crates/azurose-app/src/app/mod.rs
+@@ -1694,6 +1694,9 @@ impl App {
+     fn view(&self, window_id: iced::window::Id) -> Element<'_, Message> {
+         let _span = tracing::trace_span!("app_view").entered();
+         theme::install(self.theme_anim.current);
++        if !self.albums.is_empty() {
++            p1_spike_first_frame();
++        }
+         if self.mini_window == Some(window_id) {
+             features::render_mini_player(self)
+         } else {
+@@ -1741,3 +1744,24 @@ pub fn format_mm_ss(seconds: f64) -> String {
+         format!("{}:{s:02}", total / 60)
+     }
+ }
++
++/// P1 spike measurement patch (never committed to the app): logs `first_frame <epoch_ns>` to
++/// `AZUROSE_PERF_LOG` the first time the view is built with a non-empty library, the same point
++/// the Flutter spike marks (post-build, pre-raster).
++fn p1_spike_first_frame() {
++    use std::io::Write;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    static DONE: AtomicBool = AtomicBool::new(false);
++    if DONE.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    let Some(path) = std::env::var_os("AZUROSE_PERF_LOG") else {
++        return;
++    };
++    let ns = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map_or(0, |d| d.as_nanos());
++    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
++        let _ = writeln!(f, "first_frame {ns}");
++    }
++}

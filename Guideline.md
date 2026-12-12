@@ -2,6 +2,12 @@
 
 > Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
 > For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
+>
+> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
+> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
+> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
+> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
@@ -14,7 +20,7 @@ Azurose is a **single-binary native Linux music player** built with Rust 2024 (`
 | `crates/azurose-core` | Domain models, atomic JSON stores (`.bak`), scanner, cover cache, M3U/ZIP64 I/O, smart playlists, lyrics parser, tag writer, folder watcher, 32-band PEQ math, `rsgain` runner, listening history/recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
 | `crates/azurose-audio` | `libmpv` engine (`mpv_engine/`), software video render slot (`video.rs`), Direct ALSA output & hardware mixer, PipeWire virtual volume bridge. | `azurose-core`, `iced` |
 | `crates/azurose-linux` | MPRIS2, StatusNotifierItem tray, XDG portals, single-instance socket, hybrid GPU policy, power profiles, Discord RPC, ALSA device reservation, online artwork/lyrics/playlist/YouTube Music lookups. | `iced` |
-| `crates/azurose-app` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
+| `legacy/desktop-iced` | `azurose` binary: modular iced UI (`features/`, `overlays/`, `ui/`, `theme/`, `motion/`), media caches (`media/`), playback queue (`playback/`), and async coordinator (`controller/`). | — |
 
 ---
 
@@ -42,10 +48,10 @@ Use this table to jump straight to the right module before searching the repo:
 
 | Area / Task | Start Here |
 |---|---|
-| **Entrypoint & module map** | `crates/azurose-app/src/main.rs` |
-| **App state, messages & shortcuts** | `crates/azurose-app/src/app/{mod,message,types,shortcuts,window,controller_events}.rs` |
-| **Update handlers by domain** | `crates/azurose-app/src/app/update_{playback,collections,settings,stats,tags,ytm}.rs` |
-| **Coordinator & persistence** | `crates/azurose-app/src/controller/{mod,types,persist}.rs` |
+| **Entrypoint & module map** | `legacy/desktop-iced/src/main.rs` |
+| **App state, messages & shortcuts** | `legacy/desktop-iced/src/app/{mod,message,types,shortcuts,window,controller_events}.rs` |
+| **Update handlers by domain** | `legacy/desktop-iced/src/app/update_{playback,collections,settings,stats,tags,ytm}.rs` |
+| **Coordinator & persistence** | `legacy/desktop-iced/src/controller/{mod,types,persist}.rs` |
 | **Transport, queue & crossfade** | `app/update_playback.rs` → `controller/playback.rs` → `playback/{queue,crossfade}.rs` → `azurose-audio/src/mpv_engine/` |
 | **Output devices, Direct ALSA, PipeWire bridge** | `controller/audio.rs` → `azurose-audio/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
 | **32-band Parametric EQ** | `azurose-core/src/peq.rs`, `features/settings/equalizer.rs`, `controller/audio.rs` |
@@ -60,7 +66,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Full-Screen player & synced lyrics** | `features/fullscreen/{mod,view,lyrics,reveal}.rs` |
 | **Modals, popups, context menus & toasts** | `overlays/{dialogs,popups,context_menu,toasts,cover_picker,lyric_picker,lyrics_batch,smart_modal,tag_editor,shortcuts_modal}.rs` |
 | **Desktop integration (MPRIS, tray, GPU, RPC)** | `controller/integrations.rs`, `azurose-linux/src/{mpris,tray,portal,gpu_policy,power_profile,discord_rpc/,device_reservation,single_instance}.rs` |
-| **Screenshot harness & packaging** | `crates/azurose-app/src/devshot.rs`, `packaging/linux/` |
+| **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs`, `packaging/linux/` |
 
 ---
 
@@ -82,7 +88,7 @@ Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GP
 Run before every commit or pull request:
 
 ```bash
-# 1. Unit tests across all 4 crates
+# 1. Unit tests across the 3 workspace crates
 cargo test --workspace
 
 # 2. Strict lint across all feature combinations
@@ -90,7 +96,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 
-# 3. Visual verification via built-in screenshot harness (always use a scratch AZUROSE_APPDIR)
+# 3. Visual verification via built-in screenshot harness (tag legacy-desktop-1.0.0 only; always use a scratch AZUROSE_APPDIR)
 cargo build -p azurose-app
 AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=/tmp/az-shots \
   AZUROSE_SHOT_STEPS="lib,detail,settings,settingslibrary,settingsonline,eqpage,settingsshortcuts,fs" \
@@ -100,7 +106,7 @@ AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=/tmp/az-shots \
 ### Building Distribution Packages
 
 ```bash
-# Builds target/release/azurose once and produces .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
+# Tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
 packaging/linux/package-all.sh
 
 # Reuse an existing release binary:
