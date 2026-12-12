@@ -289,6 +289,18 @@ pub struct PlatformStartup {
 /// from inside the engine's Tokio runtime, before the first publish. `is_primary` is checked by
 /// the host before it starts the engine at all: a secondary launch was already forwarded to the
 /// running instance and the host exits.
+///
+/// **Tray availability.** A platform without a tray never sends [`PlatformEvent::TrayAvailable`]:
+/// absence means "no tray", not "not probed yet". A platform with a tray sends it at start, on
+/// every enable/disable change and when the tray host goes away. UIs therefore show no tray
+/// affordance until an event says a tray exists.
+///
+/// **Shutdown.** [`PlatformServices::shutdown`] is synchronous but blocks its calling thread until
+/// the platform's own teardown finished (tray shutdown awaited, media session dropped), bounded to
+/// about one second. The engine calls it from a blocking task, never on the coordinator thread; it
+/// must return within that bound even if the platform's task is wedged or panicked. A platform may
+/// keep process-level resources that only need to outlive the engine — the single-instance guard,
+/// for example — until the implementation itself is dropped.
 pub trait PlatformServices: Send + Sync {
     /// Start the OS integrations. Inbound events go through `startup.events`.
     fn start(&mut self, startup: PlatformStartup);
@@ -317,6 +329,12 @@ pub trait PlatformServices: Send + Sync {
     fn set_tray_enabled(&self, enabled: bool);
 
     /// Stop every service; called once when the engine shuts down.
+    ///
+    /// Runs on a blocking task and returns only after this platform's teardown finished (tray
+    /// shutdown awaited, media session dropped), or after the implementation's own bound (about
+    /// one second) when its task is wedged or panicked. Must not be called from inside the
+    /// platform's own task. Dropping the implementation afterwards is the final release point;
+    /// for example `LinuxPlatform` releases single-instance ownership there.
     fn shutdown(&mut self);
 }
 

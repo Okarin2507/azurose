@@ -15,7 +15,9 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::{
     settings as settings_command, transport as transport_command,
 };
+use azurose_engine::protocol::event::platform as platform_event;
 use azurose_engine::protocol::event::EventKind;
+use azurose_engine::protocol::types as protocol_types;
 use support::*;
 
 #[test]
@@ -367,4 +369,98 @@ fn a_secondary_launch_window_action_is_forwarded() {
     );
 
     shutdown(&engine);
+}
+
+#[test]
+fn the_platforms_first_profile_is_the_first_power_tier() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("power-first");
+    let platform = MockPlatform::default();
+    // The platform reports its profile from inside `start`, like `LinuxPlatform`'s task does.
+    platform
+        .0
+        .inject_at_start(PlatformEvent::PowerProfileChanged(PowerProfile::PowerSaver));
+    let engine = start_engine(&dir, &platform);
+
+    let kind = wait_event(
+        &engine,
+        Duration::from_secs(5),
+        "the first PowerTierChanged",
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Platform(platform_event::Event::PowerTierChanged { .. })
+            )
+        },
+    );
+    let EventKind::Platform(platform_event::Event::PowerTierChanged { profile, .. }) = kind else {
+        unreachable!()
+    };
+    assert_eq!(
+        profile,
+        protocol_types::PowerProfile::PowerSaver,
+        "the neutral tier must not be announced before the platform's first profile"
+    );
+
+    shutdown(&engine);
+}
+
+#[test]
+fn the_neutral_tier_is_announced_when_the_platform_reports_no_profile() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("power-default");
+    let platform = MockPlatform::default();
+    let engine = start_engine(&dir, &platform);
+
+    let kind = wait_event(
+        &engine,
+        Duration::from_secs(5),
+        "PowerTierChanged(Unknown)",
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Platform(platform_event::Event::PowerTierChanged {
+                    profile: protocol_types::PowerProfile::Unknown,
+                    ..
+                })
+            )
+        },
+    );
+    let EventKind::Platform(platform_event::Event::PowerTierChanged { tier, .. }) = kind else {
+        unreachable!()
+    };
+    assert_eq!(tier.poll_interval_ms, 250);
+
+    shutdown(&engine);
+}
+
+#[test]
+fn shutdown_complete_waits_for_the_platform_teardown() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("shutdown-order");
+    let platform = MockPlatform::default();
+    let engine = start_engine(&dir, &platform);
+    // A slow teardown makes the ordering observable: an early `ShutdownComplete` would be seen
+    // while this sleep still runs.
+    platform.0.delay_shutdown(Duration::from_millis(300));
+
+    assert!(engine.shutdown());
+    wait_event(
+        &engine,
+        Duration::from_secs(20),
+        "ShutdownComplete",
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Engine(
+                    azurose_engine::protocol::event::engine::Event::ShutdownComplete
+                )
+            )
+        },
+    );
+    assert_eq!(
+        platform.0.shutdowns.load(Ordering::Relaxed),
+        1,
+        "ShutdownComplete was emitted before PlatformServices::shutdown returned"
+    );
 }

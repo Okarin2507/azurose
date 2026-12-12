@@ -97,8 +97,10 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         }),
         enable_tray: settings.enable_tray,
     });
-    // The platform reports the live power profile through its event channel right after start;
-    // until then the neutral tier applies (the default power-profiles-daemon "balanced").
+    // The platform reports the live power profile in its first inbound event; until then the
+    // neutral tier drives the backends but is not announced (the actor's deadline announces it if
+    // the platform never reports a profile). The old iced controller awaited PPD before starting,
+    // which the platform's own task does now.
     let power_profile = PowerProfile::Unknown;
     let render_tier = RenderTier::resolve(power_profile);
     mpv.set_poll_interval(Duration::from_millis(render_tier.poll_interval_ms));
@@ -177,6 +179,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         persist_tx,
         power_profile,
         render_tier,
+        power_tier_announced: false,
         albums: Arc::from(Vec::new()),
         collections: CollectionsData::default(),
         stats: PlayStats::default(),
@@ -219,7 +222,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         emitter,
     };
 
-    coord.apply_render_tier();
+    coord.set_render_tier();
     if coord.discord_rpc.is_none() {
         coord.emit(EventKind::Platform(
             event::platform::Event::DiscordRpcStatus(

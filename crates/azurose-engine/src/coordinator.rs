@@ -45,6 +45,11 @@ use crate::queue::{PlayTracker, PlaybackQueue};
 
 pub(crate) use bootstrap::run;
 
+/// How long the actor holds back the neutral power tier while the platform reports its first
+/// profile. A platform with no profile (headless, no power-profiles-daemon) gets the neutral tier
+/// after this deadline; a reporting platform normally answers well inside it.
+const POWER_TIER_DEADLINE: Duration = Duration::from_millis(500);
+
 /// The coordinator's whole mutable state.
 pub(crate) struct Coordinator {
     pub(crate) settings: AppSettings,
@@ -92,6 +97,9 @@ pub(crate) struct Coordinator {
     pub(crate) persist_tx: mpsc::UnboundedSender<crate::persist::PersistMsg>,
     pub(crate) power_profile: PowerProfile,
     pub(crate) render_tier: RenderTier,
+    /// A `PowerTierChanged` was emitted: the platform's first profile arrived or the deadline
+    /// in [`Coordinator::run`] fired.
+    pub(crate) power_tier_announced: bool,
     pub(crate) albums: Arc<[Album]>,
     pub(crate) collections: CollectionsData,
     pub(crate) stats: PlayStats,
@@ -172,11 +180,20 @@ impl Coordinator {
         }));
     }
 
-    pub(crate) fn apply_render_tier(&mut self) {
+    /// Applies the current profile to the backends without announcing a tier.
+    ///
+    /// Used at bootstrap: the engine needs a poll interval immediately, but the neutral
+    /// `Unknown` tier is not announced while the platform may still report the real profile.
+    pub(crate) fn set_render_tier(&mut self) {
         self.render_tier = RenderTier::resolve(self.power_profile);
         let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
         self.mpv.set_poll_interval(interval);
         self.crossfade.set_poll_interval(interval);
+    }
+
+    pub(crate) fn apply_render_tier(&mut self) {
+        self.set_render_tier();
+        self.power_tier_announced = true;
         self.emit(EventKind::Platform(
             event::platform::Event::PowerTierChanged {
                 profile: protocol_power_profile(self.power_profile),
@@ -219,6 +236,7 @@ impl Coordinator {
         let mut sigterm = unix_signal(tokio::signal::unix::SignalKind::terminate());
         let mut sigint = unix_signal(tokio::signal::unix::SignalKind::interrupt());
         let mut snapshot_rx = Some(snapshot_rx);
+        let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
 
         loop {
             tokio::select! {
@@ -299,6 +317,12 @@ impl Coordinator {
                         Some(evt) => self.handle_platform_event(evt).await,
                         None => self.platform_rx = None,
                     }
+                }
+                // The platform reports its live profile in its first event; until it does (or a
+                // headless platform never does), the neutral tier is held back so a slow
+                // power-profiles-daemon does not flash animations/polling at the wrong tier.
+                _ = tokio::time::sleep_until(power_tier_deadline), if !self.power_tier_announced => {
+                    self.apply_render_tier();
                 }
                 discord_st = recv_opt(&mut self.discord_status_rx) => {
                     match discord_st {

@@ -65,6 +65,10 @@ pub struct MockState {
     pub tray_toggles: Mutex<Vec<TrayToggles>>,
     pub tray_enabled: Mutex<Vec<bool>>,
     pub shutdowns: AtomicUsize,
+    /// Sent during `start`, before the engine's loop drains anything: a platform's first event.
+    pub inject_at_start: Mutex<Option<PlatformEvent>>,
+    /// Simulates slow platform teardown so a test can prove `ShutdownComplete` waits for it.
+    pub shutdown_delay: Mutex<Option<Duration>>,
 }
 
 impl MockState {
@@ -78,6 +82,15 @@ impl MockState {
 
     pub fn inject(&self, event: PlatformEvent) {
         self.sender().send(event);
+    }
+
+    /// Queues an event to send from inside `PlatformServices::start`.
+    pub fn inject_at_start(&self, event: PlatformEvent) {
+        *self.inject_at_start.lock().expect("mock lock") = Some(event);
+    }
+
+    pub fn delay_shutdown(&self, delay: Duration) {
+        *self.shutdown_delay.lock().expect("mock lock") = Some(delay);
     }
 
     pub fn session_with_track(&self, track_id: &str) -> Option<MediaSession> {
@@ -105,8 +118,12 @@ impl Default for MockPlatform {
 
 impl PlatformServices for MockPlatform {
     fn start(&mut self, startup: PlatformStartup) {
-        *self.0.started.lock().expect("mock lock") = Some(startup.events);
+        let sender = startup.events;
+        *self.0.started.lock().expect("mock lock") = Some(sender.clone());
         *self.0.tray_at_start.lock().expect("mock lock") = Some(startup.enable_tray);
+        if let Some(event) = self.0.inject_at_start.lock().expect("mock lock").take() {
+            sender.send(event);
+        }
     }
 
     fn publish_media_session(&self, session: MediaSession) {
@@ -138,6 +155,9 @@ impl PlatformServices for MockPlatform {
     }
 
     fn shutdown(&mut self) {
+        if let Some(delay) = *self.0.shutdown_delay.lock().expect("mock lock") {
+            std::thread::sleep(delay);
+        }
         self.0.shutdowns.fetch_add(1, Ordering::Relaxed);
     }
 }

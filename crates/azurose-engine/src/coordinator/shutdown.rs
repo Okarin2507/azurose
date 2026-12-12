@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use azurose_core::platform::NullPlatform;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -116,11 +117,34 @@ impl Coordinator {
         if let Some(rpc) = self.discord_rpc.take() {
             let _ = tokio::time::timeout(Duration::from_secs(1), rpc.shutdown()).await;
         }
-        self.platform.shutdown();
+        self.shutdown_platform().await;
         self.shutdown_tags();
         self.shutdown_playlists();
         self.shutdown_replay_gain();
         info!("Controller shut down cleanly");
+    }
+
+    /// Runs [`PlatformServices::shutdown`](azurose_core::platform::PlatformServices::shutdown) on
+    /// a blocking thread: it waits (bounded, about a second) for the platform's own teardown —
+    /// tray shutdown awaited, MPRIS dropped — and must not stall the actor's runtime while doing
+    /// so. The platform is put back afterwards, so it lives until the coordinator drops, which is
+    /// after `ShutdownComplete`: `LinuxPlatform` releases single-instance ownership there.
+    async fn shutdown_platform(&mut self) {
+        const BACKSTOP: Duration = Duration::from_secs(2);
+        let platform = std::mem::replace(&mut self.platform, Box::new(NullPlatform));
+        let join = tokio::task::spawn_blocking(move || {
+            let mut platform = platform;
+            platform.shutdown();
+            platform
+        });
+        match tokio::time::timeout(BACKSTOP, join).await {
+            Ok(Ok(platform)) => self.platform = platform,
+            Ok(Err(err)) => warn!(error = %err, "Platform shutdown task failed"),
+            Err(_) => warn!(
+                bound = ?BACKSTOP,
+                "Platform shutdown exceeded its backstop; continuing"
+            ),
+        }
     }
 }
 

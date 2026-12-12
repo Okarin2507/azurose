@@ -185,13 +185,25 @@ single-instance socket directly. Since WP3.4 the boundary lives in `azurose-core
   `tokio::sync::mpsc` sender in the typed handle, so core needs no async runtime; the coordinator
   drains it in one `select!` arm, and `handlers/integrations.rs` maps each event
   (`MediaCommand::Next` calls the same `next_track()` as `Transport::Next`; a power change runs
-  `RenderTier::resolve` and emits `Platform::PowerTierChanged`; second-launch URIs go through
+  `RenderTier::resolve` and emits `Platform::PowerTierChanged`; the neutral `Unknown` tier is
+  announced only if the platform reports no profile within 500 ms; second-launch URIs go through
   `open_uris` and raise the window).
 - **Wiring** — `EngineOptions::platform: Box<dyn PlatformServices>` defaults to `NullPlatform`
   (tests, headless runs). The host builds the implementation: `azurose-cli` in WP3.6, the Flutter
-  bridge in P4. `LinuxPlatform::new(app_dir)` claims single-instance ownership before
-  `engine_init`, so a secondary launch is forwarded and the host exits on
+  bridge in P4. `LinuxPlatform::new(app_dir, open_args)` claims single-instance ownership before
+  `engine_init`, passing the launching command line's paths / `file://` URIs: a secondary launch
+  forwards them as `OPEN:<uri>` lines to the running primary and the host exits on
   `PlatformServices::is_primary() == false`.
+- **Tray absence** — a platform with no tray never sends `PlatformEvent::TrayAvailable`: absence
+  means "no tray", not "not probed yet" (mobile has no tray at all). A tray host that goes away
+  sends `TrayAvailable(false)` after the tray service was shut down, so a UI never keeps a dead
+  tray affordance; enabling and disabling the tray at runtime is the same path.
+- **Shutdown** — `PlatformServices::shutdown` is synchronous but blocks its (blocking) caller
+  until the platform's own teardown finished (tray shutdown awaited, MPRIS dropped), bounded to
+  about one second even when the platform task is wedged or panicked. The engine runs it on
+  `spawn_blocking` after the Discord session and before `ShutdownComplete`; the
+  single-instance guard outlives it until the platform implementation drops, after the engine
+  finished shutting down.
 - **Not platform** — Discord Rich Presence stays an engine → `azurose-online` call: it is a
   network service that behaves the same on every platform.
 
