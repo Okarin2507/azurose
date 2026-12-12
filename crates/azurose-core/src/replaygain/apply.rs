@@ -1,8 +1,8 @@
 //! ReplayGain apply pipeline: measured `r128` results to file tags and the library cache.
 //!
 //! This is the decoder-agnostic part after measurement (ADR 0003 R2-R4). The platform measures
-//! loudness (Android `MediaCodec`; a Symphonia decoder in WP2.8/P3) and hands the results to
-//! [`apply_replay_gain_results`], which:
+//! loudness (Android `MediaCodec`; Symphonia's `decode::measure_file` behind `rg-scan` on
+//! desktop) and hands the results to [`apply_replay_gain_results`], which:
 //!
 //! 1. computes the track gain and the pooled album gain with clip prevention (`-c p` semantics;
 //!    [`crate::r128::track_gain_with_clip_prevention`]);
@@ -63,14 +63,16 @@ pub enum RgAccess {
 /// `check` is a cheap status query; on `attended` scans core calls it a second time after the
 /// platform had its chance to prompt. `open_rw` opens the file for the fd backend, which is how
 /// Android SAF and iOS security-scoped files are written; returning `None` means the id is a real
-/// path and the path backend is used instead. The gate is called from the scan worker thread.
+/// path and the path backend is used instead. `open_rw` is only called with feature `fd-io`;
+/// without it a gate's descriptor is ignored and every write goes through the path backend. The
+/// gate is called from the scan worker thread.
 pub trait RgWriteAccess {
     fn check(&self, id: &str) -> RgAccess;
     fn open_rw(&self, id: &str) -> Option<File>;
 
     /// Scratch directory for the fd backend's backup and work copies (an app-private cache dir on
-    /// Android/iOS). The backend needs at least 2x the file size; the caller sweeps it at start-up
-    /// after a kill (WP2.8).
+    /// Android/iOS). The backend needs at least 2x the file size; the platform calls
+    /// [`crate::tag_writer::sweep_scratch`] at start-up after a kill.
     fn scratch_dir(&self) -> PathBuf {
         std::env::temp_dir()
     }

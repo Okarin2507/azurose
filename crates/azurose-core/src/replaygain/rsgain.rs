@@ -1,7 +1,8 @@
 //! The external `rsgain` runner and batch planner (legacy desktop path, kept for WP2.7).
 //!
 //! The owner decided the runner stays until the ADR 0003 value comparison is accepted; the
-//! in-process pipeline in [`super::apply`] is the replacement once a decoder exists (WP2.8/P3).
+//! in-process pipeline in [`super::apply`], fed by `decode::measure_file` on desktop (feature
+//! `rg-scan`), is the replacement; the scan driver moves to the engine in P3.
 //! The process-spawning parts are behind the `rsgain` feature; the batch planner and the
 //! extension check are pure and stay available in every build.
 

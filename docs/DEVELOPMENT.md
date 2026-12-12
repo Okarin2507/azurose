@@ -36,7 +36,8 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-linux` enables
-  the desktop set (`fs-watch`, `rg-scan`, `rsgain`, `ytm`).
+  the desktop set (`fs-watch`, `rg-scan`, `rsgain`); `ytm` is enabled only through its
+  `youtube-music` feature (on by default for the Linux desktop).
 
   | Feature | Crate | Enables |
   |---|---|---|
@@ -44,8 +45,8 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   | `dsd` | `azurose-core` | DSF/DFF probing and DSD→PCM conversion |
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
   | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
-  | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path |
-  | `ytm` | `azurose-core` | YouTube Music code bubble (off until P10; settings contract types stay) |
+  | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
+  | `ytm` | `azurose-core` | YouTube Music code bubble (off until P10; settings contract types stay); enabled only by `azurose-linux/youtube-music` |
   | `pipewire-bridge`, `tray`, `portal`, `youtube-music` | `azurose-audio`, `azurose-linux` | As before |
 
   ```bash

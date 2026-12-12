@@ -47,10 +47,20 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Test azurose-core feature matrix
+        run: |
+          cargo test -p azurose-core --locked --all-features
+          cargo test -p azurose-core --locked --no-default-features
+
       - name: Clippy
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
+
+      - name: Clippy azurose-core feature matrix
+        run: |
+          cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
+          cargo clippy -p azurose-core --all-targets --locked --no-default-features -- -D warnings
 
       # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
       # and is no longer built here; packaging returns with the Flutter app in P7.

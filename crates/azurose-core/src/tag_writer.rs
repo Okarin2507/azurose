@@ -6,7 +6,8 @@
 //!   SAF). A descriptor cannot be renamed, so the original bytes are backed up in a scratch dir, the
 //!   edit is made on a work copy, the result is written back in place and the backup is restored if
 //!   that write fails (Android 1.0.1 `SafeRewrite.kt`, moved into Rust). A failed restore is its own
-//!   error and keeps the backup file.
+//!   error and renames the kept original to `.tag-keep.*` in the scratch dir, where the sweep never
+//!   removes it.
 //!
 //! ReplayGain is written per ADR 0003 R3: `REPLAYGAIN_*` for every format except Opus, which gets
 //! `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` only (Q7.8, relative to -23 LUFS).
@@ -46,7 +47,8 @@ pub enum TagWriteError {
     #[error("DSD tags are read-only")]
     ReadOnly,
     /// The fd backend failed to write the edited file back and then failed to restore the
-    /// original. The original bytes are kept at `backup`.
+    /// original. The original bytes are kept at `backup` (a `.tag-keep.*` file in the scratch
+    /// dir, which [`sweep_scratch`] never removes).
     #[error("Writing the file failed ({write}) and restoring it failed ({restore}); the original is kept at {}", backup.display())]
     RestoreFailed {
         write: String,
@@ -157,8 +159,9 @@ impl TagWriter {
     /// [`MAX_TAG_COVER_BYTES`], 20 MiB) and its decoded picture. Peak *disk* use in `scratch_dir`
     /// is 2× the file size (backup + work copy), then the file itself is rewritten in place.
     ///
-    /// Call [`sweep_scratch`] at start-up to remove work copies left by a killed process; a
-    /// `RestoreFailed` backup is deliberately kept for the user.
+    /// Call [`sweep_scratch`] at start-up to remove work copies and killed-process backups left
+    /// by an interrupted write; a `RestoreFailed` backup is renamed to `.tag-keep.*` and
+    /// deliberately kept for the user.
     #[cfg(feature = "fd-io")]
     pub fn write_fd<T: RewriteTarget>(
         target: &mut T,
@@ -202,6 +205,13 @@ impl TagWriter {
                 }
                 Err(restore_err) => {
                     let _ = fs::remove_file(&work);
+                    // A backup that must survive for the user gets its own prefix, so
+                    // `sweep_scratch` can tell it apart from a backup left by a killed process.
+                    let keep = unique_sibling(&scratch_dir.join(format!("tag-keep.{ext}")));
+                    let backup = match fs::rename(&backup, &keep) {
+                        Ok(()) => keep,
+                        Err(_) => backup,
+                    };
                     Err(TagWriteError::RestoreFailed {
                         write: write_err.to_string(),
                         restore: restore_err.to_string(),
@@ -256,15 +266,16 @@ fn copy_over<T: RewriteTarget>(src: &Path, target: &mut T) -> io::Result<()> {
     target.sync()
 }
 
-/// Removes work copies left in an fd-backend scratch dir by an interrupted write, older than one
-/// hour, and returns how many files were removed.
+/// Removes work copies and killed-process backups left in an fd-backend scratch dir by an
+/// interrupted write, older than one hour, and returns how many files were removed.
 ///
 /// The fd backend writes `.tag-work.<ext>.<pid>-<seq>.tmp.<ext>` and
 /// `.tag-backup.<ext>.<pid>-<seq>.tmp.<ext>` (`json_store::unique_sibling`). A backup from a
-/// failed restore is kept for the user ([`TagWriteError::RestoreFailed`]) and is **not**
-/// distinguishable by name from one left by a kill, so only `tag-work.*` files are swept; backups
-/// stay in the app-private cache until the user or the OS removes them. The platform (Android,
-/// iOS) calls this at start-up, before the first write. A missing directory is not an error.
+/// failed restore is renamed to `.tag-keep.<ext>.<pid>-<seq>.tmp.<ext>` before it is reported in
+/// [`TagWriteError::RestoreFailed`], so it is kept for the user and is **never** swept; only
+/// `tag-work.*` and `tag-backup.*` files older than [`MAX_AGE`] are removed. The platform
+/// (Android, iOS) calls this at start-up, before the first write. A missing directory is not an
+/// error.
 #[cfg(feature = "fd-io")]
 pub fn sweep_scratch(dir: &Path) -> io::Result<usize> {
     const MAX_AGE: Duration = Duration::from_secs(60 * 60);
@@ -283,7 +294,7 @@ pub fn sweep_scratch(dir: &Path) -> io::Result<usize> {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if !name.starts_with(".tag-work.") {
+        if !name.starts_with(".tag-work.") && !name.starts_with(".tag-backup.") {
             continue;
         }
         let Ok(metadata) = entry.metadata() else {
@@ -465,7 +476,7 @@ pub(crate) fn r128_q78(gain_db: f64) -> Option<i16> {
 }
 
 /// DSF / DFF: lofty cannot write these containers (and must not guess them as something else).
-/// WP2.7 brings the DSD module; this guard only needs the extension.
+/// The DSD modules arrive with the `dsd` feature; this guard only needs the extension.
 fn is_dsd_extension(ext: &str) -> bool {
     ext.eq_ignore_ascii_case("dsf") || ext.eq_ignore_ascii_case("dff")
 }
@@ -1379,6 +1390,11 @@ mod tests {
 
         assert!(backup.exists(), "the backup must be kept");
         assert_eq!(backup.parent(), Some(scratch.as_path()));
+        let kept_name = backup.file_name().unwrap().to_string_lossy();
+        assert!(
+            kept_name.starts_with(".tag-keep."),
+            "a kept backup uses its own prefix, got {kept_name}"
+        );
         assert_eq!(fs::read(&backup).unwrap(), before, "backup is the original");
         let names: Vec<String> = fs::read_dir(&scratch)
             .unwrap()
@@ -1425,7 +1441,7 @@ mod tests {
 
     #[cfg(feature = "fd-io")]
     #[test]
-    fn sweep_scratch_removes_only_old_work_copies() {
+    fn sweep_scratch_removes_old_work_and_backup_copies() {
         use std::fs::FileTimes;
 
         let dir = TempDir::new("tag-sweep");
@@ -1440,16 +1456,24 @@ mod tests {
         };
         let old_work = touch(".tag-work.flac.1-1.tmp.flac", old);
         let fresh_work = touch(".tag-work.flac.1-2.tmp.flac", SystemTime::now());
-        // A RestoreFailed backup and a killed-work backup look the same: keep both.
+        // A killed-process backup is swept; a kept RestoreFailed backup never is.
         let old_backup = touch(".tag-backup.flac.1-3.tmp.flac", old);
+        let old_keep = touch(".tag-keep.flac.1-4.tmp.flac", old);
+        let fresh_keep = touch(".tag-keep.flac.1-5.tmp.flac", SystemTime::now());
         let unrelated = touch("unrelated.tmp", old);
-        let old_dir = scratch.join(".tag-work.flac.1-4.tmp.flac");
+        let old_dir = scratch.join(".tag-work.flac.1-6.tmp.flac");
         fs::create_dir(&old_dir).unwrap();
 
-        assert_eq!(sweep_scratch(&scratch).unwrap(), 1, "exactly the old work copy");
+        assert_eq!(
+            sweep_scratch(&scratch).unwrap(),
+            2,
+            "exactly the old work copy and the old backup"
+        );
         assert!(!old_work.exists());
+        assert!(!old_backup.exists(), "a killed-process backup is swept");
         assert!(fresh_work.exists(), "a recent work copy may belong to a live write");
-        assert!(old_backup.exists(), "a backup is never swept");
+        assert!(old_keep.exists(), "a kept backup is never swept");
+        assert!(fresh_keep.exists(), "a kept backup is never swept");
         assert!(unrelated.exists());
         assert!(old_dir.is_dir(), "directories are not swept");
 
