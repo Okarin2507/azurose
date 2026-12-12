@@ -1,0 +1,22 @@
+[package]
+name = "azurose-platform-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["tray", "portal"]
+tray = ["dep:ksni", "dep:image"]
+portal = ["dep:ashpd"]
+
+[dependencies]
+azurose-core.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+ashpd = { workspace = true, optional = true }
+ksni = { workspace = true, optional = true }
+image = { workspace = true, optional = true }

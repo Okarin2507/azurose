@@ -5,8 +5,9 @@
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
 > **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
-> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Cargo workspace and is not built. The workspace now has five crates (`azurose-core`, `azurose-audio-mpv`,
+> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
@@ -14,33 +15,42 @@
 
 ## 1. System Overview
 
-Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into four crates with a strict, acyclic dependency flow so domain logic, audio DSP, Linux integrations, and GPU UI stay cleanly decoupled:
+Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into five crates with a strict, acyclic dependency flow so domain logic, audio, online lookups, Linux integrations, and GPU UI stay cleanly decoupled:
 
 ```mermaid
 flowchart TB
     APP["azurose-app<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/)"]
-    AUDIO["azurose-audio<br/>libmpv engine & SW video renderer<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge"]
-    LINUX["azurose-linux<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Discord RPC · Power profiles · Single instance<br/>Online artwork, lyrics, playlist & YTM lookups"]
+    AUDIO_MPV["azurose-audio-mpv<br/>libmpv engine & SW video renderer"]
+    AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge · Device reservation"]
+    ONLINE["azurose-online<br/>Discord RPC · Artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
+    PLATFORM["azurose-platform-linux<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Power profiles · Single instance"]
     CORE["azurose-core<br/>Domain models · Atomic JSON stores<br/>Parallel scanner · Covers · Smart playlists<br/>ZIP64 / M3U I/O · 32-band PEQ · Listens & Recaps<br/>Material 3 Tonal Spot scheme"]
 
-    APP --> AUDIO
-    APP --> LINUX
+    APP --> AUDIO_MPV
+    APP --> AUDIO_LINUX
+    APP --> ONLINE
+    APP --> PLATFORM
     APP --> CORE
-    LINUX --> CORE
+    AUDIO_MPV --> AUDIO_LINUX
+    ONLINE --> CORE
+    PLATFORM --> CORE
 ```
 
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
-| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always and the YTM code bubble behind `ytm`, parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
-| **`azurose-audio`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`), Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`). Loads `libmpv` and `libasound` dynamically at runtime. | `azurose-core`, `iced` |
-| **`azurose-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, Discord Rich Presence, ALSA D-Bus device reservation, glibc malloc arena cap) and all network lookups (artwork, artist photos, lyrics, public playlists, YouTube Music). It enables the desktop core features (`fs-watch`, `rg-scan`, `rsgain`); `ytm` only through its `youtube-music` feature. | `iced` |
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
+| **`azurose-audio-mpv`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` for the Direct ALSA format helpers. | `azurose-core`, `iced` |
+| **`azurose-audio-linux`** | Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
+| **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
+| **`azurose-platform-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, glibc malloc arena cap). | `iced` |
 | **`azurose-app`** | The `azurose` executable: iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. | — |
 
 ### Cargo Feature Flags
 
-`azurose-core` defaults to **no features** (the lean, portable build). Each platform crate enables what it uses;
-the Linux desktop crate enables `fs-watch`, `rg-scan` and `rsgain`; `ytm` is enabled only through its
-`youtube-music` feature. Both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
+`azurose-core` defaults to **no features** (the lean, portable build). No workspace crate currently enables
+`fs-watch`, `rg-scan` or `rsgain` (the engine takes the desktop core features over in P3), so CI's `azurose-core`
+feature matrix covers them. `ytm` lives in `azurose-online` and is off by default. Both `--all-features` and
+`--no-default-features` must build cleanly and pass clippy.
 
 | Feature | Crate(s) | Default | Purpose |
 |---|---|---|---|
@@ -49,11 +59,10 @@ the Linux desktop crate enables `fs-watch`, `rg-scan` and `rsgain`; `ytm` is ena
 | `rg-scan` | `azurose-core` | off | In-process Symphonia decoding for ReplayGain (`replaygain::decode::measure_file`): FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF. ADR 0003 R1. |
 | `rsgain` | `azurose-core` | off | The legacy external `rsgain` runner (process spawning; portable code, but only Linux packages the optional tool). The pure batch planner and extension check stay ungated. |
 | `fd-io` | `azurose-core` | off | The tag_writer fd backend (`write_fd`, `RewriteTarget`, `sweep_scratch`) and the ReplayGain apply fd path for Android SAF / iOS security-scoped files. |
-| `ytm` | `azurose-core` | off | The YouTube Music code bubble (`ytm.rs`) until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every build. |
-| `pipewire-bridge` | `azurose-audio` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
-| `tray` | `azurose-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
-| `portal` | `azurose-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
-| `youtube-music` | `azurose-linux` | on | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import; enables `azurose-core/ytm`. |
+| `pipewire-bridge` | `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
+| `tray` | `azurose-platform-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
+| `portal` | `azurose-platform-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
+| `ytm` | `azurose-online` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import. Off until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
 
 **Panic policy.** The release profile uses `panic = "unwind"` on every platform. Core guards third-party parser
 panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics and tag writing; Symphonia in
@@ -176,7 +185,7 @@ flowchart LR
 
 - **Gapless playback:** The next track is pre-appended to mpv's internal playlist; `PlaybackQueue::on_mpv_advanced` reconciles state seamlessly when mpv transitions.
 - **Equal-power crossfade (`playback/crossfade.rs`):** Runs a second spare `MpvEngine` for 2–12 s overlaps on shared outputs. Consecutive tracks from the same album stay gapless, and crossfade automatically bypasses for HTTP streams and Direct ALSA mode.
-- **Direct ALSA & PipeWire bridge (`azurose-audio`):** Reserves the hardware card via D-Bus (`org.freedesktop.ReserveDevice1`), checks exclusive access, and routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`azurose-direct-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
+- **Direct ALSA & PipeWire bridge (`azurose-audio-linux`):** Reserves the hardware card via D-Bus (`org.freedesktop.ReserveDevice1`), checks exclusive access, and routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`azurose-direct-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
 - **32-band Parametric EQ (`azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 2× antialiased `tiny-skia` response graph, 6 built-in presets, custom profiles (unknown keys kept through `extra`, at most 64 after sanitizing), Equalizer APO / AutoEQ `.txt` import/export (Hz/kHz units), and public normalized `biquad_coeffs` / `biquad_mag_db` for platform DSPs. Every platform uses this desktop shape; Android 1.0.1 PEQ data is dropped (ADR 0001 C1).
 - **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus ReplayGain 2.0 scanning. Loudness is measured in process by `core::r128` (ITU-R BS.1770-4, `-18 LUFS`, pooled album gain) with clip prevention (`-c p` semantics). Desktop decodes in process with Symphonia (`replaygain::decode::measure_file`, feature `rg-scan`); Android keeps its `MediaCodec` path through the same analyzer. Chained Ogg links are measured end to end when their sample rate and channel count match (a different format is a typed `UnsupportedContainer` error), and corrupt packets are skipped like rsgain/ffmpeg, with more than 5% (or more than 50) rejected as "too many corrupt packets"; a truncated file ends at its last complete packet. HE-AAC (SBR/PS) is rejected with `UnsupportedCodec` when the container signals it (MP4/M4A AudioSpecificConfig or AAC profile); ADTS `.aac` whose SBR is only signalled in-band is measured as its band-limited AAC-LC core, because Symphonia cannot see it before decoding. The purely in-process end-to-end comparison against rsgain 3.8 passes the ADR 0003 tolerances (0.1 LU, 0.1 dB, 0.001 peak) for FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis and AIFF. `replaygain::apply` writes the result into the file's own tags through `tag_writer` on every platform (`REPLAYGAIN_*`, Opus `R128_*`; ADR 0003 R3) and caches it in `library.json` in one save; a failed or unwritable file gets a per-file outcome and the `replayGainWriteFailed` marker keeps the cache over the stale tag until a write succeeds. A decoded track with no loudness (shorter than one 400 ms block, or fully gated) is written as track gain 0.00 dB / peak 0.000000 with the job's pooled album tags (an all-silent album gets album gain 0.0 / peak 0), like rsgain; only decode failures or unresolvable tracks are skipped. A successful write refreshes the stored `(mtime, size)` stamps, including through the fd backend, so a rescan does not re-parse the file. Permissions go through a platform `RgWriteAccess` gate (SAF/MediaStore/iOS security scope); core never prompts and an unattended scan reports "needs permission". The external `rsgain` runner stays behind the `rsgain` feature for formats Symphonia does not decode (Opus, WMA, WavPack, APE, TAK, MPC, DSF); it is removed only after a later owner decision.
 
@@ -190,11 +199,11 @@ flowchart LR
 |---|---|---|
 | **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs` (feature `fs-watch`), `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`) over platform `TrackSource`s (`DirectoryWalker` for Linux/Windows/iOS folders, `ExternalFeed` for Android MediaStore/SAF, `Sources` for several at once). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. Source-owned prune evidence (ADR 0001 C2): a track missing from a completely walked root that the source confirms gone is safe to remove, an absent or empty-suspect root is suspect, and unreadable or partial roots never prune. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher, compiled only with `fs-watch`. |
 | **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
-| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
+| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `online/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
-| **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
-| **YouTube Music & Music Videos** | `linux/ytm/`, `core/ytm.rs` (feature `ytm`), `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). Core's YTM code bubble is off until P10; its settings/path contract types stay in every build. |
-| **Desktop & Power Integration** | `azurose-linux/`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
+| **Lyrics** | `core/lyrics.rs`, `online/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
+| **YouTube Music & Music Videos** | `online/ytm/` (feature `ytm`), `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). `azurose-online`'s YTM code bubble is off until P10; its settings/path contract types stay in every core build. |
+| **Desktop & Power Integration** | `azurose-platform-linux/`, `azurose-online/discord_rpc/`, `azurose-audio-linux/device_reservation.rs`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
 
 **Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
 track ID itself:
@@ -233,8 +242,8 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 | `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
 | `listens/<year>.jsonl` | Append-only JSON Lines with metadata snapshots | `core::listens::store` |
 | `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`) and their derived blurred backdrops (`*_blur.jpg`, `blur_<hash>.jpg`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
-| `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `linux::ytm::auth` |
-| `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
+| `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `azurose_online::ytm::auth` |
+| `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `azurose_online::artwork_lookup`, `controller/audio` |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
 
 **Atomic `.bak` durability (`core::json_store`, which absorbed the Android `fsutil`):** Every store write writes a unique hidden sibling temp file, hard-links the current file to `<file>.bak`, and atomically renames the temp file into place. On load, a damaged or missing primary is restored from `.bak` (written back atomically, under the store's write lock so it never races a save) while the unreadable file is kept as `.corrupt`; `library.json` remembers that it was restored (`LibraryStore::restored_from_backup`).

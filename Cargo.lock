@@ -111,13 +111,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "azurose-audio"
+name = "azurose-audio-linux"
 version = "1.0.0"
 dependencies = [
  "libloading 0.9.1",
  "libspa",
  "libspa-sys",
  "pipewire",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "zbus 6.5.0",
+]
+
+[[package]]
+name = "azurose-audio-mpv"
+version = "1.0.0"
+dependencies = [
+ "azurose-audio-linux",
+ "libloading 0.9.1",
  "thiserror",
  "tokio",
  "tracing",
@@ -148,14 +160,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "azurose-linux"
+name = "azurose-online"
 version = "1.0.0"
 dependencies = [
- "ashpd",
  "azurose-core",
- "futures-util",
  "image",
- "ksni",
  "libc",
  "serde",
  "serde_json",
@@ -163,6 +172,20 @@ dependencies = [
  "tokio",
  "tracing",
  "ureq",
+ "zbus 6.5.0",
+]
+
+[[package]]
+name = "azurose-platform-linux"
+version = "1.0.0"
+dependencies = [
+ "ashpd",
+ "azurose-core",
+ "futures-util",
+ "image",
+ "ksni",
+ "tokio",
+ "tracing",
  "zbus 6.5.0",
 ]
 

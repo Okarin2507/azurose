@@ -6,13 +6,14 @@
 //! 3. A "Videos" search for `artist title` returns an OMV with the same artist and title and a
 //!    duration within 30% of the song.
 
-use azurose_core::{YtmTrack, is_valid_video_id, split_artists};
+use azurose_core::{is_valid_video_id, split_artists};
 use serde_json::{Value, json};
 
 use crate::artwork_lookup::normalize::normalize_for_match;
 
 use super::innertube::{InnertubeClient, parse_mm_ss, runs_text};
 use super::models::{YtmAuthContext, YtmError};
+use super::shared::YtmTrack;
 
 /// Innertube `params` of the YouTube Music "Videos" search filter.
 const VIDEO_SEARCH_PARAMS: &str = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
@@ -255,7 +256,7 @@ mod tests {
         )
     }
 
-    /// `AZUROSE_TEST_NET=1 cargo test -p azurose-linux -- --ignored finds_a_real`
+    /// `AZUROSE_TEST_NET=1 cargo test -p azurose-online -- --ignored finds_a_real`
     #[test]
     #[ignore = "network"]
     fn finds_a_real_music_video_for_a_song() {

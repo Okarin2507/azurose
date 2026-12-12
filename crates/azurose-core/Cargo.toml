@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [features]
 # The default build is the lean, portable one: no file watcher, no audio decoder, no
-# process-spawning ReplayGain runner, no YouTube Music code. Platform crates enable what they use.
+# process-spawning ReplayGain runner. Platform crates enable what they use.
 default = []
 # DSF/DFF probing and DSD-to-PCM conversion.
 dsd = []
@@ -21,8 +21,6 @@ rsgain = []
 # The tag_writer fd backend (Android SAF descriptors, iOS security-scoped files): `write_fd`,
 # `RewriteTarget` and the ReplayGain apply fd path. The path backend stays in every build.
 fd-io = []
-# YouTube Music types (moved to `azurose-online` in P3; off by default until P10).
-ytm = []
 
 [dependencies]
 crc32fast.workspace = true

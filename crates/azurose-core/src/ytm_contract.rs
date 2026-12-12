@@ -1,7 +1,7 @@
 //! YouTube Music contract types that the settings store and cache paths need in every build.
 //!
-//! The YTM code bubble itself lives in [`crate::ytm`] behind the `ytm` feature (off until P10).
-//! These two enums are on-disk settings values (`YtmQuality`, `YtmVideoMaxHeight`) and
+//! The YTM code bubble itself lives in the `azurose-online` crate behind its `ytm` feature (off
+//! until P10). These two enums are on-disk settings values (`YtmQuality`, `YtmVideoMaxHeight`) and
 //! `is_valid_video_id` guards cache paths, so they stay available without the feature: an
 //! unfeatured build must still load, sanitize and save `native-settings.json` unchanged.
 

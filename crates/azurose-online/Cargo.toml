@@ -1,0 +1,25 @@
+[package]
+name = "azurose-online"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser
+# cookie import (off until P10).
+ytm = ["dep:image", "dep:libc", "dep:zbus"]
+
+[dependencies]
+azurose-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+
+libc = { version = "0.2", optional = true }
+zbus = { workspace = true, optional = true }
+image = { workspace = true, optional = true }

@@ -1,8 +1,9 @@
 # Azurose — Development guide
 
 > **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
-> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Cargo workspace and is not built. The workspace now has five crates (`azurose-core`, `azurose-audio-mpv`,
+> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
@@ -35,9 +36,10 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 ```
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
-  build (**no features**) and each platform crate enables what it uses. `azurose-linux` enables
-  the desktop set (`fs-watch`, `rg-scan`, `rsgain`); `ytm` is enabled only through its
-  `youtube-music` feature (on by default for the Linux desktop).
+  build (**no features**) and each platform crate enables what it uses. `azurose-audio-linux`
+  defaults to `pipewire-bridge`, `azurose-platform-linux` to `tray` and `portal`, and
+  `azurose-online` to no features (`ytm` is opt-in until P10). No workspace crate enables the
+  desktop core features (`fs-watch`, `rg-scan`, `rsgain`); the engine takes them over in P3.
 
   | Feature | Crate | Enables |
   |---|---|---|
@@ -46,8 +48,9 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
   | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
-  | `ytm` | `azurose-core` | YouTube Music code bubble (off until P10; settings contract types stay); enabled only by `azurose-linux/youtube-music` |
-  | `pipewire-bridge`, `tray`, `portal`, `youtube-music` | `azurose-audio`, `azurose-linux` | As before |
+  | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
+  | `pipewire-bridge` | `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
+  | `tray`, `portal` | `azurose-platform-linux` | StatusNotifierItem tray (`ksni`) and XDG Desktop Portals (`ashpd`) |
 
   ```bash
   cargo test -p azurose-core                       # default: no features
@@ -131,7 +134,7 @@ workflow still had them:
 - Release titles, tag messages and release-note headings are `Azurose X.Y.Z` — never append
   `(Linux)` or `(Linux x64)`.
 - **Build-time key:** `AZUROSE_FANART_KEY` (the fanart.tv project key) is read with
-  `option_env!` when `azurose-linux` compiles. CI's release build sets it from the repository
+  `option_env!` when `azurose-online` compiles. CI's release build sets it from the repository
   secret `FANART_KEY`; test and clippy steps run without it. Never commit it. Builds without it
   work; fanart.tv then needs a personal key in Settings.
 

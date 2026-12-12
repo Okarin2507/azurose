@@ -1,5 +1,5 @@
 //! Shared Innertube HTTP client helper used by both public playlist imports (ungated) and
-//! YouTube Music discovery/playback (`youtube-music` feature).
+//! YouTube Music discovery/playback (`ytm` feature).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

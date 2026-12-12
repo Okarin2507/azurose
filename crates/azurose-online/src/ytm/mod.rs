@@ -6,6 +6,7 @@ pub mod browser;
 pub mod innertube;
 pub mod models;
 pub mod music_video;
+mod shared;
 pub mod stream;
 pub mod video_stream;
 
@@ -20,6 +21,10 @@ pub use innertube::{
 };
 pub use models::*;
 pub use music_video::YtmMusicVideo;
+pub use shared::{
+    PlayableTrack, YTM_ART_EDGE, YTM_ART_MAX_CACHE_BYTES, YtmTrack, prune_ytm_art_lru,
+    resolve_ytm_art_path, save_ytm_art, ytm_art_dest_path, ytm_card_art_path,
+};
 pub use video_stream::{ResolvedVideoStream, resolve_music_video};
 pub use stream::{
     StreamResolver, StreamUrlCache, YtDlpResolver, check_ytdlp_tools, classify_ytdlp_stderr,

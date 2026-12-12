@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
-pub use azurose_core::ytm::{BrowserDetection, BrowserInstall, YtmBrowser, YtmBrowserSource};
+pub use crate::ytm::shared::{BrowserDetection, BrowserInstall, YtmBrowser, YtmBrowserSource};
 
 use super::stream::run_command_with_pgid_timeout;
 

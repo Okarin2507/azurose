@@ -4,11 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use crate::Track;
-use crate::covers::{CoverError, ImageLimits, encode_capped_jpeg, sha256_hex_prefix};
-use crate::paths::CoverPaths;
-
-pub use crate::ytm_contract::{YtmQuality, YtmVideoMaxHeight, is_valid_video_id};
+use azurose_core::Track;
+use azurose_core::covers::{CoverError, ImageLimits, encode_capped_jpeg, sha256_hex_prefix};
+use azurose_core::is_valid_video_id;
+use azurose_core::paths::CoverPaths;
 
 pub const YTM_ART_EDGE: u32 = 512;
 pub const YTM_ART_MAX_CACHE_BYTES: u64 = 28 * 1024 * 1024;
