@@ -1,6 +1,7 @@
 # ADR 0002 — Track ID Scheme Across Platforms (O-02)
 
-- **Status:** Accepted by the owner on 2026-12-11 (plan §5.3, O-02). Recorded as an ADR in WP2.2.
+- **Status:** Accepted by the owner on 2026-12-11 (plan §5.3, O-02). Recorded as an ADR in WP2.2 and approved on
+  2026-12-12.
 - **Date:** 2026-12-12
 - **Phase:** P2; first used by iOS in P9
 - **Related:** Guideline invariant 3; `docs/Architect.md` §8 ("Track IDs"); ADR 0001; WP2.5 (`path_mapper`), WP2.10

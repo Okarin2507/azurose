@@ -1,6 +1,6 @@
 # ADR 0001 — Merge Base for Each Core Module (O-01)
 
-- **Status:** Proposed (WP2.2). Needs the owner's approval before WP2.4 starts.
+- **Status:** Accepted by the owner on 2026-12-12, including the answers to C1 and C2 below.
 - **Date:** 2026-12-12
 - **Phase:** P2 (core unification)
 - **Related:** `docs/FLUTTER_MIGRATION_PLAN.md` §4/P2, Appendix A; ADR 0002 (Track IDs); ADR 0003 (ReplayGain)
@@ -94,7 +94,7 @@ For each module, in this order:
 | `covers/{palette,encode,store,gc}.rs` | Desktop | Android behaviour, and **all** of Android `covers/tests.rs` | 2.3.2 |
 | `artist_images.rs`, `collections.rs`, `error_log.rs` | Android | desktop-only functions | 2.3.2 |
 | `covers/mod.rs` | Either (15 changed lines) | — | 2.3.2 |
-| `peq.rs` | Desktop (presets, import / export) | Android `biquad_coeffs`, `biquad_mag_db`, sanitizers, profile limits; reads the Android stored shape (conflict C1); property test that both coefficient paths agree for every filter type (RBJ cookbook is the reference), including the C1 edge cases | 2.3.3 |
+| `peq.rs` | Desktop (presets, import / export) | Android `biquad_coeffs`, `biquad_mag_db`, sanitizers, profile limits; stored shape stays desktop's (C1); property test that both coefficient paths agree for every filter type (RBJ cookbook is the reference), including the C1 edge cases | 2.3.3 |
 | `lyrics.rs`, `stats.rs`, `session.rs` | Android | desktop-only functions | 2.3.4 |
 | `smart.rs` | Android (more tests; same rule fields) | desktop `field`, `count`, `uses_*`, `rules_use_*`, `evaluate_indices` | 2.3.4 |
 | `tag_writer.rs` | Android (fd I/O) | a path-based backend for desktop and iOS behind one I/O trait; tag format per ADR 0003 | 2.3.5 |
@@ -119,13 +119,9 @@ For each module, in this order:
 "Android (likely superset)" rows are a starting point, not a verdict: the merge WP confirms it with a diff and reports
 anything the other side had that the base lacks.
 
-**Timing.** The WP2.3 bases are provisional until the owner approves this ADR. WP2.3 items 1 and 2 may start before
-that (owner, 2026-12-12) because their modules are near-identical; WP2.4 and later wait for the approval.
-
 ### Known Behaviour Conflicts (Owner Decisions, Rule 6)
 
-These are on-disk or user-visible differences found while writing this ADR. Each needs the owner's choice before its
-merge WP; the recommendation is ours.
+These are on-disk or user-visible differences found while writing this ADR. The owner decided both on 2026-12-12.
 
 - **C1 — PEQ stored shape and edge cases (WP2.3 item 3, WP2.4).**
   - Filter-type tokens: desktop `PK` / `LSQ` / `HSQ` / `LP` / `HP` (`rename_all = "UPPERCASE"`); Android `Pk` / `Ls` /
@@ -137,15 +133,44 @@ merge WP; the recommendation is ours.
     a backup entry, so a cross-device import hits this today.
   - Behaviour: default Q 1.41 (desktop) vs 1.0 (Android); desktop clamps f0 to 0.98 × Nyquist and skips bands below
     1e-6 dB, Android drops a band at f0 ≥ 0.495 × fs and skips below 1e-4 dB.
-  - **Recommendation:** read both shapes (serde aliases for tokens and keys); each platform keeps **writing the shape
-    its 1.x app wrote**, so a downgrade on the same device keeps working, and cross-device backups work through the
-    read aliases. Keep desktop's default Q (1.41) and edge handling, since desktop is the base; the property test pins
-    the difference so it is a known, tested choice.
-- **C2 — Prune safety (WP2.6).** Desktop protects tracks under an offline or suspect root (`PrunePolicy`); Android
-  prunes by unreadable / walked / gone and must never call `Path::exists` on `/saf/` IDs. **Recommendation:** keep
-  both safety rules: desktop's safe / suspect split for `DirectoryWalker` roots, Android's SAF and gone-dir handling
-  for `ExternalFeed`; a track is pruned only if the source that owns it says it is gone. WP2.6 lists any remaining
-  case where the two disagree.
+  - **Decision (owner): unify on the desktop shape and behaviour, and drop Android 1.0.1 PEQ data.**
+    - Every platform reads and writes the desktop shape (tokens, band, profile and settings keys), default Q 1.41 and
+      the desktop edge handling.
+    - Android 1.0.1 PEQ data is **not** migrated. Loading it must never fail the settings load or a backup import: an
+      Android-shaped `PeqProfiles` value (or a band that does not parse) is discarded with a log line and replaced by
+      the default, and the other settings load normally. The Android-only PEQ keys (`PeqEnabled`, `PeqPreampDb`,
+      `PeqAutoPreamp`, `PeqActiveProfile`, `PeqBands`) are ignored and not written back.
+    - Users of Android 1.0.1 recreate their PEQ profiles after upgrading; the 2.0.0 release notes say so.
+    - Tests: an `android-1.0.1` settings fixture with PEQ data loads, every non-PEQ key survives, and PEQ comes back as
+      the default.
+- **C2 — Prune safety (WP2.6).**
+  - Today: both sides skip unreadable folders, look only under walked or gone roots, and check that the file is really
+    absent. Desktop splits the result into **safe** (folder online) and **suspect** (absent root, or an empty folder
+    that looks like an unmounted mount point) and lets `PrunePolicy` (`Never` / `Safe` / `ForceAll`) decide; desktop
+    keys are case-sensitive on Unix. Android prunes everything it finds missing, **including tracks under an absent
+    root**, never calls `Path::exists` on `/saf/` IDs (not being listed by the provider is the signal), and lower-cases
+    every key.
+  - **Decision (owner asked for one model for every platform): source-owned evidence plus the desktop policy.**
+    1. Each `TrackSource` reports, per root, one of: **walked completely**, **walked partially** (interrupted, or a
+       sub-folder was unreadable), **unreadable**, **absent**, or **empty-suspect**. `DirectoryWalker` derives this
+       from the filesystem (desktop, Windows, iOS bookmark roots); `ExternalFeed` from MediaStore / SAF (an SAF tree
+       whose permission was revoked is **unreadable**, not absent).
+    2. Each source also answers "is this ID gone?" in its own way: `Path::exists` for real paths, "not listed by the
+       provider in a complete walk" for `/saf/` IDs and MediaStore, bookmark resolution plus a file check for iOS
+       `root:` IDs. Core never calls `Path::exists` itself.
+    3. Each source owns its key comparison: case-sensitive on Linux and iOS, case-insensitive on Windows and Android
+       shared storage (as both 1.x apps do today).
+    4. Classification: a track not seen in this scan is **safe-missing** only if its root was walked completely and the
+       source confirms it is gone; **suspect-missing** if its root is absent or empty-suspect; otherwise it is **kept**
+       (unreadable or partial roots never prune).
+    5. Desktop's `PrunePolicy` applies on every platform: `Never` keeps everything, `Safe` removes safe-missing only,
+       `ForceAll` removes both. The Android 1.0.1 setting `prune_missing = true` maps to `Safe`; the UI offers a
+       one-off "remove missing tracks anyway" (`ForceAll`) when suspect tracks exist (screen and wording in
+       `docs/UX_SPEC.md`).
+    6. **Behaviour change on Android, accepted with this decision:** a removed SD card or an unmounted volume no longer
+       empties the library; its tracks stay as suspect until the user removes them or the root comes back.
+  - WP2.6 ports both sides' prune tests into this model and reports any case where the two 1.x apps would still give a
+    different result.
 
 ## Consequences
 
