@@ -118,13 +118,19 @@ icons (Material Symbols Rounded). Only the container changes with the size class
 | **Compact** < 600 | `NavigationBar`, 5 items, labels always shown | Bar items 1–5 in the order of §2.1 | **Mini player** (64 dp surface) above the bar; full player is a full-screen route | Destination 3, field autofocused | None. Queue, lyrics, audio are tabs of the full player |
 | **Medium** 600–839 | `NavigationRail`, icons with the label of the selected item (`labelType: selected`) | Items 1–4 top, **Settings pinned to the rail footer** (still last) | Bottom **player bar**, condensed (§4.1) | Destination 3; on desktop also the title-bar field | None. Queue and lyrics open the full player |
 | **Expanded** 840–1199 | `NavigationRail`, labels always shown (`labelType: all`) | Items 1–4 top, Settings in the footer | Bottom **player bar** | Title-bar field **and** destination 3 | **"Up next \| Lyrics" pane**, 360 dp, right side, toggled by `Q` / `L` |
-| **Large** ≥ 1200 | `NavigationRail(extended: true)` (icon + label side by side, 220 dp); collapses to the Expanded rail with the menu button (UX-D2) | Same as Expanded | Bottom **player bar** | Same as Expanded | Same pane, 360 dp |
+| **Large** ≥ 1200 | `NavigationRail(extended: true)` (icon + label side by side, 220 dp); a menu `IconButton` at the top of the rail collapses it to the 80 dp Expanded rail (UX-D2); **auto-collapses while the pane is open** (rule below) | Same as Expanded | Bottom **player bar** | Same as Expanded | Same pane, 360 dp |
 
 - **Rule for the pane.** The pane takes 360 dp from the content area. The content area keeps at least 480 dp; below
   that the pane opens over the content as a modal side sheet instead of pushing it (this happens only in an Expanded
-  window narrower than about 920 dp).
+  window narrower than about 920 dp: 80 dp rail + 360 dp pane + 480 dp).
+- **Rail and pane together (UX-D30).** While the pane is open the Large **extended rail collapses to 80 dp** (a temporary
+  state: it does not write `SidebarVisible`, and the rail expands again when the pane closes). Content width with the pane
+  open is therefore `window − 440 dp`: 760 dp at 1200 dp. List-detail (S2b, S5) needs a content area ≥ 720 dp, so **with
+  the pane open it applies only from a 1160 dp window**. In an Expanded window narrower than 1160 dp the pane being open
+  makes S2b and S5 fall back to the pushed-page layout (master list full width; opening an item pushes its page); the
+  selected artist or playlist stays selected and the detail pane returns when the pane closes or the window grows.
 - **Window minimum on desktop:** 480×560 dp, so a narrowed window drops cleanly into Compact (UX-D3). The iced minimum
-  of 900×700 is not kept.
+  of 900×700 is not kept. This goes **beyond iced parity** and is listed in §11 for the owner's approval.
 - **Persisted UI state:** the extended/collapsed state of the Large rail is the existing `SidebarVisible` key
   (UX-D2 repurposes the dead key as UI state, §6.6).
 
@@ -132,16 +138,20 @@ icons (Material Symbols Rounded). Only the container changes with the size class
 
 Routes are declared once in the planned router file (`app/router.dart` in plan §3.8, O-16, not yet created). Top-level destinations are sibling routes
 (`/library`, `/playlists`, `/search`, `/stats`, `/settings`); detail screens are children (`/library/albums/:key`,
-`/library/artists/:key`, `/playlists/:id`, `/settings/:group`, and so on).
+`/library/artists/:key`, `/playlists/:id`, `/settings/:group`, and so on). Album and artist keys contain the separator
+U+001F, so `:key` is always the **percent-encoded** key (`Uri.encodeComponent`), decoded by the route.
 
-Back is one rule on every platform: **back closes the top-most layer, then pops one detail route, then (Compact only)
-returns to Library, then exits (Android only).**
+**One back rule on every platform (closes Q-N3).** Back does the first of these that applies:
+1. close the top-most layer (menu, dialog, popup, selection mode, search focus, full player);
+2. on a detail route, pop it to its parent (a detail route is S3, S4, S6 as a pushed page, a Settings group page);
+3. on a top-level destination other than Library, go to **Library**;
+4. on Library: **exit on Android**; do nothing on desktop and iOS.
 
 | Input | Behaviour |
 |---|---|
-| `Esc` (desktop) | Closes the top-most *transient* layer only: menu, dialog, popup, selection mode, search focus, full player. **Never** switches destination, and does nothing at a top-level page. |
-| `Alt+←` / mouse back button (desktop) | Pops one route in the history (detail → its parent; destination → previous destination). |
-| System back, predictive back (Android) | Layer → detail route → (from a non-Library destination) Library → exit. |
+| `Esc` (desktop) | Closes the top-most *transient* layer only (step 1). **Never** switches destination, and does nothing at a top-level page. |
+| `Alt+←` / mouse back button (desktop) | The back rule, steps 2 to 4. On a detail route it pops the detail; it is not a browser-style history. |
+| System back, predictive back (Android, Compact) | The back rule, steps 1 to 4. |
 | Back button inside a detail page | Always labelled with the parent's name from one ARB template: "Back to {parent}" (`Library`, `Playlists`, `Albums`, …). Replaces the three different labels of audit I-N4. |
 
 Breadcrumbs are not used. Tab (Albums/Artists/Tracks) and scroll position are restored when going back.
@@ -169,14 +179,16 @@ Breadcrumbs are not used. Tab (Albums/Artists/Tracks) and scroll position are re
    | `bit_perfect_kind` | Chip text (ARB with `{rate}`, `{bits}`) | Style |
    |---|---|---|
    | `Perfect` | "Bit-perfect · {bits}/{rate}" (for example "Bit-perfect · 24/96") | tonal, primary container |
-   | `Direct` | "Direct · {bits}/{rate}" | tonal, secondary container |
-   | `NotPerfect` | "Direct · modified" (tooltip says what modifies it: volume, EQ, ReplayGain) | tonal, tertiary container |
+   | `Direct` (a lossy source decoded straight to the card: direct, **not** bit-perfect) | "Direct · {bits}/{rate}" | tonal, secondary container |
+   | `NotPerfect` | "Not bit-perfect" with the generic tooltip "Azurose changes the signal before it reaches the device." (the engine reports no reason: **GAP-E8**) | tonal, tertiary container |
    | `Inactive` / `Unknown` | "Shared output" | outlined |
    | no track loaded | chip hidden | |
-   Clicking it opens the **Audio panel** (a `MenuAnchor` popup on desktop, a modal bottom sheet on Compact): output
+   Clicking it opens the **Audio panel** (O4: a `Dialog` on Medium and up, a modal bottom sheet on Compact; it holds text fields and switches, so it is not a menu): output
    list (shared output and each direct device, "Bit-perfect" tag on direct ones), Equalizer `Switch` with the active
-   profile and an "Open equalizer" link, ReplayGain `SegmentedButton` (Off / Track / Album), crossfade `Slider`, and a
-   footer link "All audio settings" that opens Settings → Audio output. **Each control writes the same setting as its
+   profile and an "Open equalizer" link, ReplayGain `SegmentedButton` (Off / Track / Album), the crossfade control
+   (§6.2: `SegmentedButton` Off · 2 · 4 · 6 · 8 · 10 · 12 s, a `DropdownMenu` on Compact; **disabled with "Not available
+   with direct output" while direct output is active**), and a footer link "All audio settings" that opens Settings →
+   Audio output. **Each control writes the same setting as its
    twin in Settings** (one state, two entry points; UX-D6 answers Q-Q5).
 3. **Supporting pane "Up next | Lyrics" (Expanded and Large).** A `TabBar` with the two tabs. `Q` toggles the pane on
    *Up next*, `L` on *Lyrics*; pressing the key for the tab that is already showing closes the pane. The pane remembers
@@ -188,8 +200,9 @@ Breadcrumbs are not used. Tab (Albums/Artists/Tracks) and scroll position are re
    it. Its content is in §4.7.
 5. **Mini player on Compact.** A 64 dp surface: cover, title and artist, like (hidden below 360 dp width), play/pause,
    next. A thin `LinearProgressIndicator` along the top edge shows progress; swipe left/right skips; tap or swipe up
-   expands. When the output is `Perfect` or `Direct`, the artist line appends " · Bit-perfect" (UX-D6: both bar and
-   mini bar show the state, answering Q-Q4 and audit A-Q3).
+   expands. When the output is `Perfect` the artist line appends " · Bit-perfect"; when it is `Direct` it appends " · Direct"
+   (never "Bit-perfect" for a lossy direct stream; UX-D6: both bar and mini bar show the state, answering Q-Q4 and
+   audit A-Q3).
 6. **Mini-player window (desktop, `Ctrl+M`).** Separate small window, compact components only: cover, title/artist,
    previous / play / next, seek, like, and an "Open Azurose" `IconButton` that raises the main window. No queue and no
    lyrics (iced parity, UX-D8); it remembers its position (`MiniX`, `MiniY`, UI state).
@@ -235,9 +248,9 @@ Routes are planned (the planned `app/router.dart` of plan §3.8, not yet created
 | Id | Screen | Route (planned) | Size-class behaviour | iced 1.0.0 / Compose 1.0.1 origin | WP |
 |---|---|---|---|---|---|
 | S1 | **Shell**: title bar, rail or bar, player bar or mini player, supporting-pane host, scan banner host | (wraps all) | §2.2 | iced top bar + player bar (`iced-01`); Compose `AzuroseShell` | 5.1 |
-| S2 | **Library** with tabs S2a Albums, S2b Artists, S2c Tracks | `/library`, `/library/{albums,artists,tracks}` | Wide: toolbar + grid/list; S2b is list-detail when the content area is ≥ 720 dp. Compact: single pane | `iced-01`, `iced-05`, `iced-06`; Compose Library (no Tracks view) | 5.2 |
-| S3 | **Album detail** | `/library/albums/:key` | Pushed page on every class | `iced-07`; Compose album screen | 5.2 |
-| S4 | **Artist detail** | `/library/artists/:key` | Detail pane of S2b on wide, pushed page otherwise | iced artist page; Compose artist screen | 5.2 |
+| S2 | **Library** with tabs S2a Albums, S2b Artists, S2c Tracks | `/library`, `/library/{albums,artists,tracks}` | Wide: toolbar + grid/list; S2b is list-detail when the content area is ≥ 720 dp (§2.2: with the pane open, from a 1160 dp window). Compact: single pane | `iced-01`, `iced-05`, `iced-06`; Compose Library (no Tracks view) | 5.2 |
+| S3 | **Album detail** | `/library/albums/:key` (percent-encoded key, §2.3) | Pushed page on every class | `iced-07`; Compose album screen | 5.2 |
+| S4 | **Artist detail** | `/library/artists/:key` (percent-encoded key) | Detail pane of S2b on wide, pushed page otherwise | iced artist page; Compose artist screen | 5.2 |
 | S5 | **Playlists** (master list) | `/playlists` | List-detail with S6 when content ≥ 720 dp; otherwise a list that pushes S6 | `iced-09`; Compose Playlists | 5.2 |
 | S6 | **Playlist detail** (Favorites, custom, smart) | `/playlists/:id` | Detail pane of S5 on wide, pushed page otherwise | iced playlist page, `iced-26` (reorder) | 5.2 |
 | S7 | **Smart playlist editor** | dialog over S5/S6 | `Dialog` on wide, `Dialog.fullscreen` on Compact | `iced-10`; Compose smart editor | 5.6 |
@@ -260,8 +273,8 @@ Every overlay is an official component (`MenuAnchor`, `AlertDialog`, `Dialog`, `
 |---|---|---|---|---|
 | O1 | Context menu of every item type | `MenuAnchor` (right-click, `Menu`, `Shift+F10`) → long-press / ⋮ opens a modal bottom sheet | rows, cards, queue rows | 5.0/5.6 |
 | O2 | Selection bar (multi-select) | replaces the toolbar → contextual app bar | S2, S3, S6, S9 | 5.2 |
-| O3 | Add-to-playlist picker | `MenuAnchor` popup with search + "New playlist" → bottom sheet | row "+" button, bar, `Ctrl+P` | 5.6 |
-| O4 | Audio panel | `MenuAnchor` popup from the output chip → bottom sheet | S1 chip, S11 | 5.1 |
+| O3 | Add-to-playlist picker | `Dialog` (Medium and up) with search + "New playlist" → modal bottom sheet (Compact). Not a `MenuAnchor`: it holds a `TextField` and `CheckboxListTile`s | row "+" button, bar, `Ctrl+P` | 5.6 |
+| O4 | Audio panel | `Dialog` (Medium and up) from the output chip → modal bottom sheet (Compact). Not a `MenuAnchor`: it holds `Switch`, `SegmentedButton` and a `DropdownMenu` | S1 chip, S11 | 5.1 |
 | O5 | Album / track tag editor (with cover picker and lyric picker layers) | `Dialog` → `Dialog.fullscreen` | S3, track menu, selection bar | 5.6 |
 | O6 | Lyrics batch fetch | `Dialog` → `Dialog.fullscreen` | Settings → Online sources | 5.6 |
 | O7 | Create / rename playlist | `AlertDialog` with one field | S5, O3 | 5.6 |
@@ -287,7 +300,8 @@ structure and component names, not pixel sizes. Where a block repeats, it is dra
 +--------------------------------------------------------------------------------------------------+
 | Azurose   ( Search your library ........................ Ctrl+F )   [ Add music v ]   ( _ )( o )( x ) |  title bar 48 dp
 +--------+---------------------------------------------------------------------+------------------+
-| ( lib )|                                                                     | [Up next][Lyrics]|
+| ( ☰ )  |  <- menu button, Large only: collapses the extended rail            | [Up next][Lyrics]|
+| ( lib )|                                                                     |                  |
 | Library| page content (S2…S8, S13, S14)                                      |                  |
 | (list) |                                                                     |  supporting pane |
 |Playlist|                                                                     |  360 dp, toggled |
@@ -304,6 +318,7 @@ structure and component names, not pixel sizes. Where a block repeats, it is dra
 +--------------------------------------------------------------------------------------------------+
 ```
 
+- The rail's `( ☰ )` menu button exists only on Large (extended rail); it toggles extended / collapsed (UX-D2).
 - The title bar is the borderless desktop title bar (plan §3.6): a `surface` region, draggable, with the `SearchBar`,
   the **Add music** `FilledButton.tonal` + `MenuAnchor` ("Add folders…", "Add files…", "Rescan library `F5`") and the
   window `IconButton`s (hidden when `ShowTitlebar` is off; the area stays draggable).
@@ -378,7 +393,8 @@ The mini player hides when nothing is loaded (principle 1 still holds: nothing i
 |  [x] 3 selected    [ Play ] [ Play next ] [ Add to queue ] [ Add to playlist v ] ( heart ) ( ⋮ )   ( x ) |
 ```
 
-  `⋮` holds Edit tags, Go to…, Remove from library. `Esc` or (x) clears the selection.
+  `⋮` holds Edit tags and Remove from library (albums only). A selection has no "Go to…" (it has no single target).
+  `Esc` or (x) clears the selection.
 
 **Artists, Expanded** (list-detail when the content area is ≥ 720 dp; pushed page below)
 
@@ -386,7 +402,7 @@ The mini player hides when nothing is loaded (principle 1 still holds: nothing i
 |        |  [ Albums ] [ Artists ] [ Tracks ]                                                       |
 |        |  [ Filter artists...... ]   Sort [ Name v ] (up)                                         |
 |        |  +---------------------------+  +-----------------------------------------------------+ |
-|        |  | (avatar) Ado          2 alb|  | (image)  Ado                                        | |
+|        |  | (avatar) Aster        2 alb|  | (image)  Aster                                      | |
 |        |  | (avatar) Cinder       3 alb|  |          2 albums · 14 tracks                       | |
 |        |  | (avatar) Salt         1 alb|  |  [ Play ] [ Shuffle ]  ( ⋮ )                        | |
 |        |  |  …                        |  |  Most played                                         | |
@@ -408,13 +424,14 @@ The mini player hides when nothing is loaded (principle 1 still holds: nothing i
 |        |  Sort [ Name v ] (up)                                               [ Play ] [ Shuffle ] |
 |        |  +----+ Title / Artist ............ Album ............ Quality ........ Time ..........+ |
 |        |  |cvr | Track name                 Album name         FLAC 24/96      3:41  (♡)(+)(⋮) |
-|        |  |cvr | Another track              Other album        MP3 320         4:02  (♡)(+)(⋮) |
+|        |  |cvr | Another track              Other album        MP3             4:02  (♡)(+)(⋮) |
 |        |  …                                                                                      |
 ```
 
 - Columns (Q-F4, UX-D12): cover 40 dp, **Title** with the artist as the second line, **Album**, **Quality**
-  (`TrackSummary.codec` + bit depth + rate, for example "FLAC 24/96"), **Duration**. The `(♡)(+)(⋮)` actions (like,
-  add to playlist, menu) appear on hover and on focus, always visible on the playing row. Album, Quality and Duration
+  (formatted by the UI from `TrackSummary.codec`, `bits_per_sample` and `sample_rate`: "FLAC 24/96", "FLAC 16/44.1"; a
+  lossy file shows its codec only, "MP3", because `TrackSummary` has no bitrate; a zero bit depth or rate is omitted),
+  **Duration**. The `(♡)(+)(⋮)` actions (like, add to playlist, menu) appear on hover and on focus, always visible on the playing row. Album, Quality and Duration
   columns drop on narrower windows in that order.
 - **Sortable by** the sort menu, not by column headers: Name (title), Artist, Date added, Year, Last played, Play
   count. Album and Quality are display-only (the `LibrarySort` enum has no such variants; adding them is not needed
@@ -496,8 +513,8 @@ heart and ⋮ in the app bar; the same rows without the hover buttons (the ⋮ p
 
 - The master list has three labelled sections: **Favorites** (one row), **Playlists** (custom, with a "+" row), **Smart
   playlists** (with a "+" row). The two kinds are separated by headings, not by a small count (fixes audit I-P2).
-- `⋮` in the header: "New smart playlist…", "Import playlist…" (one entry for M3U/M3U8 and ZIP, UX-D14), "Import from
-  Spotify or YouTube Music link…", "Backup and restore…" (opens Settings → Backup and restore). The backup card of the
+- `⋮` in the header: "New smart playlist…", "Import playlist or backup…" (one entry for M3U/M3U8 and ZIP, UX-D14; the
+  dialog follows the file's kind, §6.2 group 9), "Import from Spotify or YouTube Music link…", "Backup and restore…" (opens Settings → Backup and restore). The backup card of the
   old page is gone.
 - **Detail pane:** a custom playlist supports drag reorder with a visible handle (`SetPlaylistOrder`), per-row remove
   (Undo snackbar, UX-D15), and rename (`F2`, inline title edit). Favorites reorders with `SetLikedOrder`. A smart
@@ -520,18 +537,34 @@ heart and ⋮ in the app bar; the same rows without the hover buttons (the ⋮ p
 +-------------------------------------------------------------+
 ```
 
-  Save stays enabled; an empty name shows the helper "Enter a name" under the field and blocks saving (audit: the old
-  disabled Create gave no reason). `Dialog.fullscreen` on Compact.
+  **Save stays enabled.** Pressing it with an empty name does not save: it shows the helper "Enter a name" under the
+  field and moves focus there (audit: the old disabled Create gave no reason). `Dialog.fullscreen` on Compact.
 
 **Compact:** the master list is the page; tapping a playlist pushes S6. "New playlist" is a `FloatingActionButton`
 (plan §3.6); smart playlists are created from the ⋮ menu. Rows have a ⋮ menu (the playlist catalogue, §7.1).
+
+```
++--------------------------------------+      +--------------------------------------+
+| Playlists                       ( ⋮ )|      | ( ← ) Road trip              ( ⋮ )   |  S6 pushed page
+| (heart) Favorites               11 ⋮ |      | +------+  12 tracks · 48 min          |
+| Playlists                            |      | |cover |  [ Play ]  [ Shuffle ]        |
+| (cvr) Road trip                 12 ⋮ |      | +------+                              |
+| (cvr) Focus                      0 ⋮ |      | (=) 1  Track name        3:41      ⋮ |
+| Smart playlists                      |      | (=) 2  Track name        4:02      ⋮ |
+| (cvr) Recently added               ⋮ |      |  swipe a row to remove (Undo);        |
+| (cvr) Most played                  ⋮ |      |  drag the handle (=) to reorder       |
+|                              ( + )   |      |                                      |
++--------------------------------------+      +--------------------------------------+
+   S5 (FAB = New playlist)                       S6; a smart playlist shows its rules as chips and
+                                                 "Edit rules" instead of handles and remove
+```
 
 ### 4.5 S8 Search
 
 **Expanded.** Frame today: `iced-11`.
 
 ```
-| title bar:  ( Search your library:  ado ................... x )                                  |
+| title bar:  ( Search your library:  ast ................... x )                                  |
 +--------+------------------------------------------------------------------------------------------+
 | rail   |  < All >< Tracks >< Albums >< Artists >< Playlists >< YouTube Music (hidden) >             |
 |(Search |  Tracks  (7)                                                                [ Show all 7 ]|
@@ -539,9 +572,9 @@ heart and ⋮ in the app bar; the same rows without the hover buttons (the ⋮ p
 |        |   …                                                                                      |
 |        |  Albums  (2)                                                                             |
 |        |   (cvr) Album title — Artist · 2024 · 12 tracks                                          |
-|        |  Artists (1)   (img) Ado — 2 albums                                                      |
+|        |  Artists (1)   (img) Aster — 2 albums                                                    |
 |        |  Playlists (0)                                                                           |
-|        |  Enter plays the top hit · Shift+Enter adds it to the queue · ↓ moves into the results   |
+|        |  {play} the top hit · {queue} adds it to the queue · {down} moves into the results       |
 +--------+------------------------------------------------------------------------------------------+
 ```
 
@@ -556,6 +589,8 @@ heart and ⋮ in the app bar; the same rows without the hover buttons (the ⋮ p
   measured in WP5.12).
 - **Idle state** (empty field): "Recent searches" (up to 10, each with a remove (x), plus "Clear recent searches");
   recent searches are UI state (**GAP-U1**).
+- The hint row under the results is one ARB message with a placeholder per key; each shortcut is formatted from the
+  shortcut definition (§10.2 rule 4), never typed into the string.
 - **Keyboard** is §9.3. The first row of the first non-empty group is the **top hit** and is highlighted while the
   focus is in the field; `Enter` activates it.
 
@@ -609,12 +644,13 @@ Tapping a track plays the result list from it (iced and Compose behaviour); the 
   instead. A cross-section move would need **GAP-E2**.
 - **Keyboard reorder** (Q-Q6): `Alt+↑` / `Alt+↓` moves the focused row one place (`MoveInQueue`); `Delete` removes it.
 - **Menu ⋮** (pane header): "Save queue as playlist…", "Clear play next", "Clear queue", "Go to current track".
-- **Clear** (UX-D19, answers Q-Q2): *Clear play next* sends `ClearQueue(PlayNext)` and never touches playback unless the
-  current track is itself in that section. *Clear queue* means "clear everything that has not played yet **and keep the
-  current track playing**". The engine cannot express that today: `ClearQueue(All)` or `ClearQueue(Source)` stops
-  playback whenever the cleared scope contains the current track (`clear_queue` → `stop_to_idle`). That is
-  **GAP-E3** (a scope that keeps the current track). Until it lands, "Clear queue" is not shown when the current track
-  is in the source section, and the footer reads "Playback continues".
+- **Clear** (UX-D19, answers Q-Q2): *Clear play next* sends `ClearQueue(PlayNext)`. *Clear queue* means "clear
+  everything that has not played yet **and keep the current track playing**". The engine cannot express that today:
+  `ClearQueue` stops playback whenever the cleared scope contains the current track (`clear_queue` → `stop_to_idle`), and
+  `All` contains it wherever it sits, including the Play next section. That is **GAP-E3** (a scope that keeps the
+  current track). **Until it lands, the UI hides "Clear queue" whenever `ClearQueue(All)` or `ClearQueue(Source)` would
+  stop the current track, and hides "Clear play next" when the current track is in Play next**; with nothing playing both
+  stay available. The T4c target is measured after GAP-E3 (§5.1).
 - **Undo** (UX-D15): remove, clear and reorder each show an Undo snackbar (§10.4). The engine has no restore or
   insert-at command, so the Undo of a removed *source* item, of any clear, and of a move needs **GAP-E4**.
 - **Save as playlist** (UX-D20): a dialog with one name field (default "Queue · {date}") creates the playlist with
@@ -652,7 +688,8 @@ not, UX-D7).
   The player bar is hidden while this layer shows; the title bar and rail stay.
 - Colour comes from the cover-seeded scheme: tonal surfaces only, no blur (§3.6, §7.3). The cover may be clipped with an
   official `MaterialShapes` shape.
-- The two chips: the **spec chip** (format, rate, depth, bitrate; plain label) and the **output chip** (clickable,
+- The two chips: the **spec chip** (format, rate, depth, bitrate; plain label, formatted by the UI from `StreamInfo` and the
+  track's `TrackSummary`, §10.1) and the **output chip** (clickable,
   opens O4; same states as §2.4). The unlabeled speaker/sliders icons of iced (audit I-Q6) are gone: mute lives on the
   volume control and the audio panel behind the labelled "Audio" `FilledButton.tonal`.
 - Below 1000 dp the cover shrinks and the tabs move under it.
@@ -679,7 +716,8 @@ not, UX-D7).
 - **Tabs** (UX-D21, a modification of the §3.7 three tabs): **Playing · Up next · Lyrics · Audio**. "Playing" is the
   cover page the Compose app had as "Cover"; keeping it a tab means the layout is one `TabBarView`. **Audio** holds
   the output list (with the USB DAC `Switch` and DSD mode on Android), the EQ `Switch` + profile and "Open equalizer",
-  ReplayGain, crossfade and the volume `Slider` (where the platform has an app volume). Tapping the chip on the
+  ReplayGain, crossfade (a `DropdownMenu`, disabled with a reason while direct output is active) and the volume `Slider`
+  (where the platform has an app volume). Tapping the chip on the
   Playing tab jumps to Audio.
 - A **now-playing strip** (seek line, previous, play/pause, next) stays at the bottom of the Up next, Lyrics and Audio
   tabs so transport is always one tap away (principle 1).
@@ -709,7 +747,7 @@ not, UX-D7).
 |        |  | Audio output             |  |                                                   |     |
 |        |  | Equalizer                |  |  Crossfade                                        |     |
 |        |  | Library                  |  |  Fade between tracks. Skipped inside an album.     |     |
-|        |  | Appearance               |  |  Off ░░░░●░░░░░░░ 12 s            (Slider, 0–12)   |     |
+|        |  | Appearance               |  |  ( Off | 2 | 4 | 6 | 8 | 10 | 12 s )  |     |
 |        |  | Online sources           |  |                                                   |     |
 |        |  | Integrations             |  |  ReplayGain mode                                  |     |
 |        |  | History and recaps       |  |  Match loudness between tracks.                   |     |
@@ -735,6 +773,23 @@ not, UX-D7).
 
 **Compact:** page 1 is the search field above the group list (11 `ListTile`s with a one-line summary, for example
 "Crossfade, ReplayGain"); tapping a group pushes its page; search results appear in place of the list.
+
+```
++--------------------------------------+   +--------------------------------------+
+| Settings                             |   | ( ← ) Playback                       |
+| ( Search settings ................ ) |   |                                      |
+| (play)  Playback                  >  |   | ReplayGain                           |
+|         Crossfade, ReplayGain        |   | Match loudness between tracks.       |
+| (spk)   Audio output              >  |   | ( Off | Track | Album )              |
+|         Device, bit-perfect, USB DAC |   |                                      |
+| (eq)    Equalizer                 >  |   | Crossfade                            |
+|         Parametric EQ and profiles   |   | Fade between tracks.  [ Off     v ]  |
+| (lib)   Library                   >  |   | (DropdownMenu: Off, 2 … 12 s)        |
+|  … 11 groups; the list scrolls       |   | Scan ReplayGain automatically  [ on ]|
+|    on short screens                  |   | [ Scan now ]                         |
++--------------------------------------+   +--------------------------------------+
+   S13 index (search above the list)          a group page; back returns to the index
+```
 
 **Equalizer group** (a page of its own, UX-D23, answers Q-S1). Frame today: `iced-19`.
 
@@ -766,6 +821,21 @@ file and are sanitised, no UI). On Compact the band table becomes one expandable
 |        |  | Listen | | Plays  | | Tracks | | Artists| | Albums | | Active |                       |
 |        |  +--------+ +--------+ +--------+ +--------+ +--------+ +--------+                       |
 |        |  Activity (bar chart, CustomPainter)        When you listen (clock)    Weekdays          |
+```
+
+**Compact**
+
+```
++--------------------------------------+
+| Stats                      ( ⋮ )     |   ⋮ = Open recap (when due), Import / Export / Clear history
+| ( Week | 4 weeks | 6 months | …→ )    |   range row scrolls; "Pick month or year…" is its last item
+| [ Overview ][ Tracks ][ Artists ] …→ |   scrollable TabBar
+| +--------+ +--------+                |
+| | 12 h   | | 340    |   KPI cards in a 2-column grid
+| | Listen | | Plays  |
+| +--------+ +--------+                |
+| Activity (bar chart, full width)     |
++--------------------------------------+
 ```
 
 - **One time control (UX-D25, answers audit I-T1).** The rolling ranges are a `SegmentedButton` with *empty selection
@@ -814,7 +884,7 @@ No iced screen exists for this (audit I-E1). Shown while no library source exist
   group*, *library group*, *navigate group*, then a **danger group** (Remove from library, Delete playlist) in the
   error role at the bottom. On Compact the same items form a modal bottom sheet (long-press or ⋮) with a header showing
   the item's cover and title.
-- **Add-to-playlist picker (O3)**: a search field, "New playlist…" first, then every playlist as a `CheckboxListTile`
+- **Add-to-playlist picker (O3)** (a `Dialog` on Medium and up, a modal bottom sheet on Compact): a search field, "New playlist…" first, then every playlist as a `CheckboxListTile`
   with its track count. A checked row means "already in this playlist"; **toggling adds or removes** and the row's
   subtitle changes to "Added" or "Removed" with a polite announcement (fixes audit I-P3). A multi-track selection adds
   with `Collections::AddTracksToPlaylist`; a single track toggles with `TogglePlaylistTracks`. The picker stays open
@@ -842,8 +912,8 @@ No iced screen exists for this (audit I-E1). Shown while no library source exist
 
 ### 5.1 Targets against the baselines
 
-Every target below meets the §3.7 target and is **equal to or better than** its baseline (plan §3.7), with **one stated
-exception: Compact T6** (see the note under the table). Several are *equal*, not better, and say so. Desktop baselines
+Every target below meets the §3.7 target and is **equal to or better than** its baseline (plan §3.7), with **two stated
+exceptions: Compact T6 and Expanded T4c with the pane closed** (see the notes under the table). Several are *equal*, not better, and say so. Desktop baselines
 are measured on iced 1.0.0 (`docs/UX_AUDIT.md` §6.1); compact baselines are inferred from the Compose source
 (`docs/UX_AUDIT.md` §6.2, **[I]**, no device was run), so WP6.5 re-baselines them. WP5.15 measures the Expanded column on the
 Flutter app and records the result in this file; WP6.5 does the Compact column.
@@ -857,14 +927,19 @@ Flutter app and records the result in this file; WP6.5 does the Compact column.
 | T3c | Add several tracks | ≤ 3 | not a selection; 2 × N | **2** from an existing selection: "Add to playlist" in the selection bar, pick. Building the selection costs N clicks, or 2 with a `Shift`-range | not possible | **2** from an existing selection (bar, pick). Building it costs a long-press plus N − 1 taps |
 | T4a | Remove a queue item | 1 action + Undo | **2**, no undo | **1** with the pane open (hover (x)), **2** when it was closed (`Q`, then (x)); **Undo** | 3, no undo | **3** (tap the mini player, Up next, swipe or (x)); **2** when the last used tab is Up next; **Undo** |
 | T4b | Reorder a queue item | 1 drag, undoable | impossible | **1 drag** (or `Alt+↑/↓`); **Undo** | 3 | **3** (expand, Up next, drag); 2 with last tab remembered |
-| T4c | Clear the queue | — | **2**, no confirm, no undo | **2**: pane ⋮, "Clear queue"; **Undo** | 4 (confirm) | **4**: expand, Up next, ⋮, "Clear queue"; **Undo** |
+| T4c | Clear the queue | — | **2**, no confirm, no undo | **2** with the pane open: pane ⋮, "Clear queue"; **3** with it closed: `Q`, ⋮, "Clear queue"; **Undo**. Needs GAP-E3 (§4.6) | 4 (confirm) | **4**: expand, Up next, ⋮, "Clear queue"; **Undo** |
 | T5 | Switch output device or toggle bit-perfect | ≤ 2 from the chip | **2** (no chip) | **2**: click the chip, pick the output | 3 | **3**: expand, tap the chip, pick (USB DAC `Switch` on Android) |
 | T6 | Change any setting by name | search + ≤ 1 | no search; 2 to 4 + scroll; some not in Settings | **2 + type**: Settings (or `Ctrl+,`), type, act on the result row | Settings + scroll + control = 3 | **3, no scroll**: Settings, tap a group, control. With search: Settings, tap the field, type, act = **3 + type**. **Exception:** Compose is 2 steps + a scroll; counting the scroll as a step they are equal, counting steps only this is +1 (note below) |
 | T7 | Keyboard coverage of the catalogue | 100 % | 0 of about 20 | **100 %** (§7.1, §9: every action has a shortcut or is reachable through `Menu` / `Shift+F10`) | n/a | n/a (hardware keyboards follow §9, not measured) |
 
-**Equal, not better, by design.** Expanded: T2 (no pointer needed), T3a, T3b, T4a when the pane is closed, T4c (it can be
-undone and keeps playing) and T5. Compact: T1, T3b, T4c and T5. The gain on those rows is not step count: it is keyboard
-reach, Undo, or an always-visible chip.
+**Equal, not better, by design.** Expanded: T2 (no pointer needed), T3a, T3b, T4a when the pane is closed, T4c with the
+pane open (it can be undone and keeps playing) and T5. Compact: T1, T3b, T4c and T5. The gain on those rows is not step
+count: it is keyboard reach, Undo, or an always-visible chip.
+
+**One more trade-off (Expanded T4c, pane closed).** iced reaches "clear" in 2 steps because its queue is a popup that
+opens on the way; here the pane has to be opened first (`Q`), so the closed-pane count is **3**, one worse than iced. With
+the pane open it is 2. The spec accepts this (the pane is one key away, and the clear is undoable and keeps playing);
+it is listed in §13 for the owner.
 
 **The one trade-off (Compact T6).** Compose reaches a setting in 2 steps plus a scroll through one long page of 11
 panels. The spec splits Settings into 11 short group pages so nothing needs a scroll to find, which makes it 3 steps. If
@@ -897,16 +972,17 @@ sentence per setting, and no important control left outside Settings (backup, hi
    Play next). A snackbar says "Added to queue" with **Undo** (UI-owned, §10.4).
 3. *Remove.* Hover (x) or `Delete` → the row disappears at once, snackbar "Removed from queue" + Undo (needs GAP-E4).
 4. *Reorder.* Drag the handle, or `Alt+↑/↓`; within the section only.
-5. *Clear.* Pane ⋮ → "Clear play next" or "Clear queue" (the playing track keeps playing); Undo snackbar.
+5. *Clear.* Pane ⋮ → "Clear play next" or "Clear queue" (the playing track keeps playing once GAP-E3 lands; until then
+   the entries that would stop it are hidden, §4.6); Undo snackbar.
 6. *Save.* Pane ⋮ or footer → "Save queue as playlist…" → name → created.
-7. *Check the output.* The chip is always on the bar; Compact shows "Bit-perfect" in the mini player line and the chip
-   in the full player.
+7. *Check the output.* The chip is always on the bar; Compact shows "Bit-perfect" or "Direct" in the mini player line and
+   the chip in the full player.
 8. *Lyrics.* `L` opens the pane on Lyrics; click a line to seek.
 
 ### 5.4 Pain point 3: Navigation (P3)
 
 1. The same five destinations in the same order on every class and platform (§2.1). Stats is always there.
-2. `Ctrl+1`…`Ctrl+5` switch destination; `Alt+←` goes back; `Esc` only closes layers (§2.3).
+2. `Ctrl+1`…`Ctrl+5` switch destination; `Alt+←` is back (pops a detail, else goes to Library; §2.3); `Esc` only closes layers.
 3. Library has the same three tabs on desktop and mobile; the Tracks view exists everywhere. `Alt+1/2/3` switch tabs.
 4. The full player never hides the navigation on wide windows (UX-D7).
 5. **Drag and drop (desktop, UX-D27, WP5.14).** Dragging tracks or albums (a multi-selection drags as one item with a
@@ -973,7 +1049,7 @@ update per change and reads `Snapshot.settings_generation`.
 | Key | Control and label | Notes |
 |---|---|---|
 | `ReplayGain` | `SegmentedButton` "ReplayGain": Off / Track / Album | Also in the Audio panel (O4) |
-| `CrossfadeSeconds` | `Slider` "Crossfade", 0–12 s in 1 s steps, 0 reads "Off" | Also in O4. Desktop chips (2…12 s) and Android slider are one control |
+| `CrossfadeSeconds` | "Crossfade": `SegmentedButton` with seven segments Off · 2 · 4 · 6 · 8 · 10 · 12 s (the engine's `CROSSFADE_CHOICES`; any other stored value is normalised to Off); a `DropdownMenu` over the same seven values on Compact, where seven segments do not fit | Also in O4. **Disabled with the subtitle "Not available with direct output" while direct output is active** (the engine ignores crossfade then). Desktop and Android are one control |
 | `AutoReplayGain` | `Switch` "Scan ReplayGain automatically" | |
 | action | `FilledButton.tonal` "Scan ReplayGain now" (`Library::ScanReplayGain`) with a "Cancel" while running (`CancelReplayGain`) | Progress via `LinearProgressIndicator` |
 
@@ -1026,7 +1102,7 @@ stored booleans valid, UX-D28)
 | `ArtistDeezer`, `ArtistNetease`, `ArtistTheaudiodb`, `ArtistFanart`, `ArtistDiscogs` | Five `Switch`es under "Artist pictures" | Action "Refresh artist pictures" (**GAP-B3**) |
 | `LyricsLrclib`, `LyricsNetease`, `LyricsKugou`, `LyricsOvh` | Four `Switch`es under "Lyrics" | Action "Fetch lyrics for the library…" (opens O6, `Lyrics::StartBatch`) |
 | `DiscogsToken`, `TheaudiodbKey`, `FanartKey` | One `ExpansionTile` "API keys" (collapsed) with three obscured text fields | Key-state helper ("Using your key", "Using the built-in key", "Needs a key") |
-| `YtmEnabled`, `YtmQuality`, `YtmAutoplayRadio`, `YtmVideoMaxHeight` | A "YouTube Music" row with its options | **Hidden until P10** (decided, plan WP4.8 note) |
+| `YtmEnabled`, `YtmQuality`, `YtmAutoplayRadio`, `YtmVideoMaxHeight`, `YtmDiscordButton` | A "YouTube Music" row with its options; `YtmDiscordButton` is its `Switch` "Add a YouTube Music button to Discord" (it is a YTM option, so it lives with the other YTM rows, not in Integrations) | **Hidden until P10** (decided, plan WP4.8 note) |
 
 **7 Integrations** (desktop only)
 
@@ -1035,8 +1111,7 @@ stored booleans valid, UX-D28)
 | `EnableTray` | `Switch` "Show a tray icon" | Hidden when the platform reports no tray |
 | `MinimizeToTray` (`Option<bool>`) | `DropdownMenu` "When closing the window": Ask / Minimize to tray / Quit | `None` = Ask; it is also what the first-close prompt writes |
 | `EnableDiscordRpc` | `Switch` "Show what I'm playing on Discord" | Status from `Platform::DiscordRpcStatus` |
-| `DiscordFetchArtwork` | `Switch` "Show album covers on Discord" | Lives here (answers Q-S4); subtitle "Uses the artwork providers above" |
-| `YtmDiscordButton` | `Switch` "Add a YouTube Music button" | Hidden until P10 |
+| `DiscordFetchArtwork` | `Switch` "Show album covers on Discord" | Lives here (answers Q-S4); subtitle "Uses the artwork providers in Online sources" |
 | `DiscordClientId` | **No control.** File-only (decided); environment `AZUROSE_DISCORD_CLIENT_ID` still works | |
 
 **8 History and recaps**
@@ -1052,7 +1127,7 @@ stored booleans valid, UX-D28)
 | Control | Engine command | Notes |
 |---|---|---|
 | "Export backup…" | `Playlists::ExportCollectionsZip` | Playlists, stats, settings and listens (ADR 0001 rules) |
-| "Import backup or playlist…" | `Playlists::ImportCollectionsZip { replace }` for ZIP, `ImportPlaylistM3u` for M3U/M3U8 | **One** entry; the file type chooses the dialog and ZIP asks "Merge" or "Replace" (UX-D14, answers audit I-P1) |
+| "Import backup or playlist…" | `ImportPlaylistM3u` for M3U/M3U8; for ZIP, `inspect_backup_zip` first (**GAP-B5**: core has it, the bridge does not expose it), then `Playlists::ImportCollectionsZip { replace }` | **One** entry (UX-D14, answers audit I-P1). The file decides the dialog, because `ExportPlaylistZip` and `ExportCollectionsZip` write the same container: **a single-playlist ZIP** (`is_single_playlist_export`) adds that playlist, no choice (`replace: false`); **a full backup** offers "Merge" (default, adds what is missing) and "Replace"; **Replace is offered only for a full backup**, and `replace: true` replaces *all* collections (favorites, playlists, smart playlists; `backup/apply.rs`), so it confirms (§8.3). The body names what the file holds ("{playlists} playlists, {liked} favorites, listening history, settings"). Until GAP-B5 lands, every ZIP imports as Merge and Replace is hidden |
 
 **10 Advanced**
 
@@ -1081,8 +1156,8 @@ copy of the list; the Settings → Shortcuts tab is removed, UX-D29), project li
 
 ### 6.4 The YTM rows and Q-S3
 
-`YtmEnabled`, `YtmQuality`, `YtmAutoplayRadio`, `YtmVideoMaxHeight` and `YtmDiscordButton` are in Online sources and
-Integrations as decided, **hidden** until P10; they are listed here so the mapping is complete.
+`YtmEnabled`, `YtmQuality`, `YtmAutoplayRadio`, `YtmVideoMaxHeight` and `YtmDiscordButton` are all in Online sources
+(the "YouTube Music" row), **hidden** until P10; they are listed here so the mapping is complete.
 
 ### 6.5 Controls with no key
 
@@ -1191,6 +1266,7 @@ Feature code never builds its own menu.
 | Action | Applies to | Reachable from | Shortcut | Engine command / query |
 |---|---|---|---|---|
 | Open | all | row click, menu | `Alt+Enter` | UI only |
+| New playlist… / New smart playlist… | (list) | S5 header and "+" rows, Compact FAB, O3 "New playlist…" (O7 name dialog) | via menu | `Collections::CreatePlaylist(name)` (`CreatePlaylistWithTracks` from O3 and the queue); `Collections::SaveSmartPlaylist` via S7 |
 | Play / Shuffle | all | detail buttons, menu | `Enter` / via menu | `Transport::PlaySource` from `tracks_page(Playlist / Liked / SmartPlaylist)` |
 | Play next / Add to queue | all | menu | `Ctrl+Enter` / `Shift+Enter` | `Transport::InsertPlayNext` / `InsertIntoQueue` |
 | Rename | custom | menu, title click | `F2` | `Collections::RenamePlaylist { id, name }` |
@@ -1206,14 +1282,14 @@ Feature code never builds its own menu.
 | Action | Shortcut | Notes |
 |---|---|---|
 | Play, Play next, Add to queue, Add to favorites, Add to playlist…, Edit tags… | as above | one command with all keys |
-| Remove from library… (albums only) | `Shift+Delete` | confirm dialog lists the count |
+| Remove from library… (albums only) | `Shift+Delete` | confirm dialog lists the count. A selection has no "Go to…" |
 | Select all / Clear selection | `Ctrl+A` / `Esc` | UI only |
 
 **Player and output** (bar, full player, mini player, media keys)
 
 | Action | Shortcut | Engine command |
 |---|---|---|
-| Play / pause | `Space` | `Transport::TogglePlayPause` |
+| Play / pause | `Space` (tier 1), `Ctrl+Space` (tier 2, §9.1) | `Transport::TogglePlayPause` |
 | Previous / Next | `←` `→` (tiered, §9.1), `Ctrl+←` `Ctrl+→` | `Transport::Previous` / `Next` |
 | Seek −10 s / +10 s | `Shift+←` `Shift+→` | `Transport::SeekSeconds` (relative position computed in Dart from the snapshot) |
 | Seek to a lyric line or a point on the bar | click | `Transport::SeekSeconds` |
@@ -1236,9 +1312,9 @@ Feature code never builds its own menu.
 | Go to destination 1–5 | rail, bar | `Ctrl+1` … `Ctrl+5`, `Ctrl+,` | UI only |
 | Library tab 1–3 | tab bar | `Alt+1` `Alt+2` `Alt+3` | UI only |
 | Shortcuts sheet | About, anywhere | `?` | UI only |
-| Back | back buttons | `Alt+←` | UI only |
+| Back (the one rule of §2.3) | back buttons | `Alt+←` | UI only |
 | Quit | menu | `Ctrl+Q` | `Engine::Shutdown` |
-| Backup export / import | Settings → Backup and restore | via menu | `Playlists::ExportCollectionsZip`, `ImportCollectionsZip`, `ImportPlaylistM3u` |
+| Backup export / import | Settings → Backup and restore, Playlists ⋮ | via menu | `Playlists::ExportCollectionsZip`, `ImportCollectionsZip`, `ImportPlaylistM3u`; the ZIP kind is read first (**GAP-B5**, §6.2 group 9) |
 | Import from Spotify or YouTube Music link | Playlists ⋮ | via menu | **GAP-B4** |
 | History import / export / clear | Settings, Stats ⋮ | via menu | `History::ImportListens`, `ExportListens`, `ClearListens` |
 | Batch lyrics | Settings → Online sources | via menu | `Lyrics::StartBatch`, `CancelBatch` |
@@ -1278,6 +1354,7 @@ the library never depend on the network.
 | **S10 Lyrics** | "Loading lyrics" (small progress) | "No lyrics for this track" + "Search online" | "Can't read the lyrics file" | unsynced lyrics shown as text with "Not synced" label | "Can't reach the lyrics providers" |
 | **S11 Full player** / **S12 mini** | — (the bar shows the loaded track at once) | nothing loaded: bar shows "Nothing playing" with cover placeholder; mini player hidden | playback failed: bar shows "Can't play this file" + "Skip" (the engine advances after a failure) | buffering: `CircularProgressIndicator` on the play button | — |
 | **O4 Audio panel** | devices refreshing: progress in the list header | "No other outputs found" + "Refresh" | direct open failed: row error "Couldn't open {device}" (device stays selected as shared) | — | — |
+| **Output device lost** (S1 chip, O4; mid-playback) | — | — | the selected device disappears from `Event::Audio::DevicesUpdated`, or playback stops with an `Engine::Notice` of kind `Error`: the chip turns outlined "Output not found", playback shows paused, and a snackbar says "{device} is not available. Choose another output." with the action "Choose output" (opens O4). The selection is **not** silently changed; the user picks. The engine has no coded event for this: **GAP-E9** | — | — |
 | **S13 Settings** | — | search with no hit: "No settings match “{query}”" | save failed: snackbar "Couldn't save settings" + "Retry" | dependent rows disabled with a reason | provider rows: key state "Needs a key" |
 | **S14 Stats** | "Calculating…" for a big history (progress, not a spinner page) | *No listens yet* + explanation of when a listen counts ("half its length or 4 minutes") + "Import history…" | "Can't read your history" | import running: banner "Importing {file}…" | — |
 | **S14 Stats, history off** | — | *Listening history is off*: "Turn it on to see your stats" + `FilledButton` "Turn on listening history" (writes `ListeningStats`) | — | existing data stays visible read-only above the notice | — |
@@ -1305,7 +1382,7 @@ Principle 7: only irreversible actions confirm. Everything else acts and offers 
 |---|---|---|---|
 | Remove from library | Album menu, selection | The engine purges the album entry and its cached covers and has no restore command (`delete_albums`); the only way back is a rescan, which is slow on a large library and not instant like an Undo. Audio files are **not** touched | title "Remove {count, plural, one {this album} other {# albums}} from your library?"; body "Your music files stay where they are. If the folder is still in your library, a rescan adds them back."; actions "Cancel", "Remove" |
 | Clear listening history | Settings, Stats ⋮ | Irreversible data loss | two-step as today: body "This deletes all {count} listens. Export first if you want a copy."; "Cancel", "Delete history" |
-| Replace on import | Backup ZIP "Replace" | Overwrites collections and stats | "Replace your playlists and stats with the backup?"; "Cancel", "Replace" |
+| Replace on import | Full-backup ZIP "Replace" (never offered for a single-playlist ZIP, §6.2 group 9) | `replace: true` replaces **all** collections (favorites, playlists, smart playlists) with the backup's | "Replace your favorites and playlists with the backup?"; "Cancel", "Replace" |
 | Remove missing tracks | scan banner | Prunes entries (§4.11) | see §4.11 |
 | Discard changes | Tag editor | Unsaved edits | "Discard your changes?"; "Keep editing", "Discard" |
 | Delete playlist | custom, smart | **Undo instead** once **GAP-E4** lands; until then a confirm "Delete “{name}”?" with "Cancel", "Delete" | |
@@ -1343,13 +1420,13 @@ definitions, so there is one list (UX-D29).
 
    | Action | Tier 1 (plain, iced) | Tier 2 (always) |
    |---|---|---|
-   | Play / pause | `Space` | media key (no chord: `Space` is consumed only by lists, and they play with `Enter`) |
+   | Play / pause | `Space` | `Ctrl+Space`, media key (`Space` is consumed by lists; `Ctrl+Space` is bound to nothing else in §9) |
    | Previous / next track | `←` / `→` | `Ctrl+←` / `Ctrl+→`, media keys |
    | Seek −10 s / +10 s | `Shift+←` / `Shift+→` | `Ctrl+Shift+←` / `Ctrl+Shift+→` |
    | Volume up / down | `↑` / `↓`, `K` / `J` | `Ctrl+↑` / `Ctrl+↓` |
 
 3. **Single letters** (`F`, `Q`, `L`, `M`, `?`, `/`) are tier 1 and never fire while a text field has focus.
-4. **`Esc` closes one transient layer** and never navigates (§2.3). **`Alt+←`** goes back.
+4. **`Esc` closes one transient layer** and never navigates (§2.3). **`Alt+←`** is back, by the one rule of §2.3 (pops a detail, else goes to Library, then nothing on desktop).
 
 ### 9.2 Global
 
@@ -1366,7 +1443,8 @@ definitions, so there is one list (UX-D29).
 | `F5` | Rescan the library | |
 | `?` | Keyboard shortcuts sheet | |
 | `Ctrl+Q` | Quit | |
-| `Alt+←` | Back | |
+| `Alt+←` | Back (§2.3) | |
+| `Ctrl+Space` | Play / pause | tier 2 of `Space`; works from lists (§9.1) |
 | `Ctrl+Z` | Undo the last undoable edit | only while its snackbar is showing |
 | `Esc` | Close the top-most transient layer | |
 
@@ -1408,9 +1486,9 @@ The settings search field takes focus when Settings opens on a wide window.
 | Binding | iced 1.0.0 | This spec |
 |---|---|---|
 | `Space`, `←` `→`, `Shift+←/→`, `↑` `↓`, `J` `K`, `M`, `Ctrl+S`, `Ctrl+R`, `Ctrl+M`, `F`, `F5`, `Ctrl+Q`, `?`, `Ctrl+F`, `/` | as listed | **Kept**; the plain arrows and `Space` become tier 1 (§9.1) |
-| `Esc` | closes one layer, else goes to the previous page | closes one layer only; `Alt+←` goes back |
+| `Esc` | closes one layer, else goes to the previous page | closes one layer only; `Alt+←` is back (§2.3) |
 | `T` (toggle lyrics/queue panel in video mode) | yes | YTM video, specified in P10 |
-| `Q`, `L`, `Ctrl+1…5`, `Alt+1…3`, `F6`, `Enter` / `Shift+Enter` / `Ctrl+Enter`, `Ctrl+L/P/E`, `Alt+↑/↓`, `Delete`, `F2`, `Menu` | none | **New** |
+| `Ctrl+Space`, `Q`, `L`, `Ctrl+1…5`, `Alt+1…3`, `F6`, `Enter` / `Shift+Enter` / `Ctrl+Enter`, `Ctrl+L/P/E`, `Alt+↑/↓`, `Delete`, `F2`, `Menu` | none | **New** |
 
 ---
 
@@ -1432,7 +1510,11 @@ language can follow.
 - **Errors:** what happened, then what to do, in at most two sentences ("Can't read your library. Try again."). Never
   show a raw error string, an exception name or a path as the message; put them behind "Copy details".
 - **Numbers, dates, durations, units** come from `intl` formatting. Units: "kHz", "bit", "kbps", "dB", "s".
-  "24-bit / 96 kHz" in prose; the engine's quality line (`FLAC / 24BIT / 96KHZ`) is a data label shown verbatim.
+  "24-bit / 96 kHz" in prose. The engine's quality string (`FLAC / 24BIT / 96KHZ`, `AlbumSummary.quality`) is a data
+  label shown **verbatim** on album cards and album headers. Per-track and current-stream specs are not that string: the
+  Tracks Quality column ("FLAC 24/96") and the full player's spec chip ("FLAC · 44.1 kHz · 16-bit · 124 kbps") are
+  formatted by the UI from the structured fields (`codec`, `bits_per_sample`, `sample_rate`, and `bitrate_kbps` from
+  `StreamInfo` for the playing stream) with `intl`.
 
 ### 10.2 ARB mechanics
 
@@ -1440,7 +1522,7 @@ language can follow.
    change per language.
 2. **Plurals and gender use ICU**: `{count, plural, one {1 track} other {# tracks}}`. Select (`{platform, select, …}`) is
    used where the wording differs by platform (for example "Allow access to your music").
-3. **Keys** are `<feature>_<screen>_<element>` in `snake_case` (`library_albums_emptyTitle`); shared nouns live in
+3. **Keys** are `<feature>_<screen>_<element>` in `snake_case` (`library_albums_empty_title`); shared nouns live in
    `common_*` (`common_cancel`, `common_remove`). Every message has a `description` for translators. Strings that are
    reused across surfaces are defined once.
 4. **Shortcuts are not part of a string.** Tooltips are a message ("Play next") plus a separately formatted shortcut
@@ -1523,10 +1605,11 @@ given. "G2" proposals are the ones plan §3.7 marks "the owner approves at G2".
 | 19 | Multi-select on desktop with an action bar (Play, Queue, Add to playlist, Edit tags) | **Accepted, extended** | Also long-press selection on Compact, which Compose had only for delete (UX-D11) |
 | 20 | Drag and drop onto playlists and the queue pane | **Accepted** | With spring-loaded navigation (UX-D27) |
 | 21 | Motion respects `enable_animations` and system reduce-motion | **Accepted** | §6.2 Appearance |
-| 22 | Prefer undo to confirm | **Accepted, one exception class** | Remove from library confirms because the engine cannot restore it (UX-D13); a playlist delete confirms until GAP-E4 |
+| 22 | Prefer undo to confirm | **Accepted** | Remove from library confirms, and that is **not an exception**: principle 7 itself lists deleting albums as an irreversible action (UX-D13). The one temporary exception is a playlist delete, which confirms until GAP-E4 |
 | 23 | Keyboard complete on desktop | **Accepted** | §9 (UX-D32) |
 | 24 | YTM as a source: Local / YTM filter, YTM search group | **Accepted** | Slots reserved and hidden (§2.6) |
 | 25 | Principle 8: optimistic transport, no skeleton shimmer, search < 50 ms | **Accepted** | §8.2; the bridge reconciles with events |
+| 26 | *(not in §3.7)* Desktop minimum window 480×560 dp instead of iced's 900×700 | **Beyond parity, for the owner's approval at G2** | UX-D3: lets a narrowed window drop into Compact. If rejected, the window keeps a larger minimum and Compact on desktop is reachable only on mobile |
 
 ---
 
@@ -1570,7 +1653,7 @@ not design around a change: the Artists tab, the Stats artist rows and artist se
 | Option | Behaviour | Cost |
 |---|---|---|
 | **A. Keep splitting, add a user-editable exception list** (coordinator's recommendation, 2026-12-13) | Collaborations still split; the owner lists names that must stay whole ("Cinder & Salt") | New stored list; a small Settings → Library row "Artist names that are not split"; core change |
-| B. Stop splitting entirely | Every artist string is one artist | Collaborations ("Ado & Ayase") become their own artists; large behaviour change |
+| B. Stop splitting entirely | Every artist string is one artist | Collaborations ("Aster & Quill") become their own artists; large behaviour change |
 | C. Use the album-artist tag first, split only when it is missing | Albums by a band keep their name; singles by collaborators still split | Depends on tag quality; two code paths |
 | D. Aliases and merge UI | The user merges or splits any artist by hand | Largest; needs new data and a new screen |
 
@@ -1578,9 +1661,16 @@ not design around a change: the Artists tab, the Stats artist rows and artist se
 one new row. Nothing in P4 or P5 depends on it; if A is chosen, the row is added to the Library group (§6.2) in a
 later WP and the Artists wireframe does not change.
 
+### Also flagged for review: Expanded T4c with the pane closed (clear the queue)
+
+Three steps (`Q`, ⋮, "Clear queue") against iced's two, because the queue is a pane that must be open first (§5.1). With
+the pane open it is two. Options: **(1)** accept (recommended: undoable, keeps playing, one key from the pane); **(2)** add a
+direct "Clear queue" to the player bar's ⋮ menu, which makes it 2 steps with the pane closed but puts a second home
+for the action next to the queue's own menu. The spec builds (1). It depends on GAP-E3 either way.
+
 ### Also flagged for review: Compact T6 (settings by name)
 
-The only acceptance target that is one step worse than its (inferred) baseline when a scroll is not counted as a step
+An acceptance target that is one step worse than its (inferred) baseline when a scroll is not counted as a step
 (§5.1): 3 steps through short group pages against Compose's 2 steps plus a scroll through one long page. Options: **(1)**
 accept it (recommended: it removes the scroll and the long page the owner named as a pain point); **(2)** open Settings on
 the last used group, which makes a repeat visit 2 steps but hides the group list one step away; **(3)** autofocus the
@@ -1597,10 +1687,10 @@ spec at G2 approves them; any can be reversed by editing the cited section.
 |---|---|---|---|
 | UX-D1 | **Stats is always a destination**; when listening history is off it shows an explanation and a button to turn it on | Hide it when off (§3.7 draft, iced) | Destinations must not change with a toggle (A-N1, I-T3) |
 | UX-D2 | **Large = `NavigationRail(extended: true)`**, collapsible; `SidebarVisible` (unused key) stores it | Permanent `NavigationDrawer` | One official widget for Medium to Large; the key already exists |
-| UX-D3 | Desktop minimum window **480×560 dp** | Keep the iced 900×700 | A narrow window should drop into Compact, not refuse to shrink |
-| UX-D4 | **Back** closes layer, pops route, (Compact) goes to Library, exits (Android); `Esc` only closes layers, `Alt+←` is back | Desktop `Esc` returns to the previous tab; Android always back to Library | One rule for every platform (A-N3) |
+| UX-D3 | Desktop minimum window **480×560 dp** (**beyond iced parity**; §11 row 26 asks the owner to approve it) | Keep the iced 900×700 | A narrow window should drop into Compact, not refuse to shrink |
+| UX-D4 | **One back rule** (§2.3): close the top layer, else pop a detail route, else from a non-Library destination go to Library, else exit on Android (nothing on desktop). `Alt+←`, the mouse back button and Android back all follow it; `Esc` only closes layers. Closes Q-N3 | Desktop `Alt+←` as browser-style history (previous destination); Android always straight to Library | One rule for every platform (A-N3); no second rule for desktop |
 | UX-D5 | Persistent now-playing layer: bar + 360 dp supporting pane on wide, mini player + full-player tabs on Compact and Medium | Pane on Medium; popup queue | Matches §3.6 classes; one queue UI |
-| UX-D6 | **Output chip** on the bar (and in the full player); its popup (Audio panel) holds output, EQ switch, ReplayGain, crossfade, writing the same settings as Settings. Compact mini player appends "· Bit-perfect" | Player-only controls (iced); Settings-only | T5 = 2 steps and settings stay findable |
+| UX-D6 | **Output chip** on the bar (and in the full player); its popup (Audio panel) holds output, EQ switch, ReplayGain, crossfade, writing the same settings as Settings. Compact mini player appends "· Bit-perfect" for `Perfect` and "· Direct" for `Direct`; `NotPerfect` reads "Not bit-perfect" until the engine reports a reason (GAP-E8). The panel is a `Dialog` (bottom sheet on Compact), not a menu | Player-only controls (iced); Settings-only | T5 = 2 steps and settings stay findable |
 | UX-D7 | **Full player is a content-area layer** that keeps rail and title bar and replaces the player bar | Full-window replacement (iced); a side sheet | Navigation always visible (I-N5), transport stays in reach |
 | UX-D8 | Mini-player window stays parity (no queue, no lyrics) | Add queue and lyrics | Not iced parity; the pane covers it |
 | UX-D9 | Search is a destination **and** a title-bar field on wide desktop; autofocus on Compact | Field only; page only | Both entry points exist today; the rail item must highlight (I-N2) |
@@ -1608,12 +1698,12 @@ spec at G2 approves them; any can be reversed by editing the cited section.
 | UX-D11 | Multi-select: desktop (hover checkbox, `Ctrl`/`Shift`-click) and Compact (long-press) for tracks and albums, with a selection bar | Desktop only; albums only | T3c; Compose already selects on long-press |
 | UX-D12 | Tracks columns: cover, Title/Artist, Album, Quality, Duration; sort by the sort menu only | Sortable column headers | `LibrarySort` has no Album/Quality variant; keeps the engine unchanged |
 | UX-D13 | **Remove from library** sits in a separate danger group and **confirms**, with copy that files are not deleted | Undo; keep it among the play actions (iced) | Undo would need a restore command the engine lacks; the way back is a rescan, which is not instant (I-L2, X-12) |
-| UX-D14 | **One** import entry for playlist files and backups; backup, history tools and audio options are home in Settings, with entry points on Playlists ⋮ and Stats ⋮ | Keep the Playlists backup card; two import buttons | I-S9, I-P1, X-6 |
+| UX-D14 | **One** import entry for playlist files and backups; the ZIP is inspected first and the dialog follows its kind (single playlist: no choice; full backup: Merge by default, Replace with a confirm; GAP-B5). Backup, history tools and audio options are home in Settings, with entry points on Playlists ⋮ and Stats ⋮ | Keep the Playlists backup card; two import buttons | I-S9, I-P1, X-6 |
 | UX-D15 | **Undo** for: remove from queue, clear, queue reorder, remove from playlist, delete playlist (and smart playlist), add to queue / playlist. Implemented per §10.4; the restore needs **GAP-E4** | Confirm dialogs for these; Undo for everything | Principle 7; X-1 |
 | UX-D16 | Search results are **dense rows** in groups with a cap and "Show all" | Cover cards (iced) | I-F6 |
 | UX-D17 | Search matches words (AND), case and diacritics, over the fields listed in §4.5 | Substring only; fuzzy | I-F2; fuzzy risks noise and cost. Needs **GAP-C1** |
 | UX-D18 | Queue: Now playing, **Play next** (user), **Next from {source}**; "Add to queue" appends to the user section (verified in the engine); `Alt+↑/↓` reorders inside a section | Append to the source tail; cross-section drag | Matches O-15; the engine forbids cross-section moves |
-| UX-D19 | **Clear queue keeps the current track playing**; "Clear play next" is separate | Clear stops playback (engine today) | Surprise-free; needs **GAP-E3** |
+| UX-D19 | **Clear queue keeps the current track playing**; "Clear play next" is separate. Until GAP-E3, any entry whose scope would stop the current track is hidden | Clear stops playback (engine today) | Surprise-free; needs **GAP-E3** |
 | UX-D20 | **Save queue as playlist** is in 2.0.0, default name "Queue · {date}" | Defer to 2.x | §3.7 and Appendix B list it; one existing command |
 | UX-D21 | Compact full player has **four tabs**: Playing, Up next, Lyrics, Audio, with a transport strip on the last three | Three tabs of §3.7 | One `TabBarView`; the cover page is the Compose "Cover" tab |
 | UX-D22 | No restart action and no diagnostics/logs in 2.0.0; restart-bound settings say "Applies after restart" | Add a restart button; add a log viewer | Not parity; both can come later |
@@ -1624,9 +1714,9 @@ spec at G2 approves them; any can be reversed by editing the cited section.
 | UX-D27 | Drag and drop with spring-loaded Playlists rail item; menu equivalents for each target | Drop only onto the visible list | A drop needs a reachable target |
 | UX-D28 | Provider lists in fixed priority order with switches | Reorderable lists | No stored order key; avoids a format change |
 | UX-D29 | **One** shortcuts sheet (`?`, generated from the shortcut definitions), reached from About; the Settings Shortcuts tab goes | Keep both copies | I-S5, X-9 |
-| UX-D30 | List-detail for **Artists and Playlists** when the content area is ≥ 720 dp; Albums, Tracks and Settings follow their own rules (Settings is list-detail on wide) | List-detail for every Library tab | A grid needs full width |
+| UX-D30 | List-detail for **Artists and Playlists** when the content area is ≥ 720 dp; with the supporting pane open (rail 80 dp, the Large extended rail auto-collapses) that means a window ≥ 1160 dp, below which they fall back to a pushed page with the selection kept (§2.2). Albums, Tracks and Settings follow their own rules (Settings is list-detail on wide) | List-detail for every Library tab; keep the 220 dp extended rail with the pane open | A grid needs full width; 220 + 360 dp would leave 620 dp at 1200 dp |
 | UX-D31 | The **Tracks** tab exists on every size class | Compact without Tracks (Compose) | Q-N1; one IA |
-| UX-D32 | Keyboard: focused widget wins; plain keys are tier 1, chords are tier 2 (§9.1); `Esc` closes a layer only; iced bindings kept | Re-map the arrows; drop tier 1 | Q-N6; no muscle-memory loss, no clash with lists |
+| UX-D32 | Keyboard: focused widget wins; plain keys are tier 1, chords are tier 2 (§9.1; play/pause is `Space` and `Ctrl+Space`); `Esc` closes a layer only; iced bindings kept | Re-map the arrows; drop tier 1 | Q-N6; no muscle-memory loss, no clash with lists |
 | UX-D33 | The UI owns confirmation snackbars for user actions; engine `Notice` is for background events; notices get codes (**GAP-E6**) | Show every notice | Prevents double toasts and Undo-less messages |
 | UX-D34 | Settings: rows carry a one-line description; dependent rows are disabled with a reason; search shows real controls | Tooltips; link results | I-S3, X-10 |
 | UX-D35 | Recent searches: 10 entries, UI state, clearable | Not stored; stored in the settings file as a setting | Q-F5; **GAP-U1** |
@@ -1654,11 +1744,14 @@ shared enums). "Fallback" is what the UI does until the gap is closed so that no
 | **GAP-B3** | Artist pictures: change, reset, refresh (core `artist_images` exists; no engine command) | WP5.2, WP5.5. **Blocks P5 exit** (Appendix B: Library "artist pictures") | Menu items hidden, as a stage |
 | **GAP-B4** | Spotify / YouTube Music link import (`azurose-online::playlist_import`) | WP5.6. **Blocks P5 exit**: iced 1.0.0 has this import; it is not named in Appendix B, so the coordinator confirms scope | Menu item hidden, as a stage |
 | **GAP-E2** | `MoveInQueue` across the Play next and source sections (today `CrossSection` is refused) | WP5.4 (optional) | Reorder inside a section; "Play next" from the row menu |
-| **GAP-E3** | A `ClearQueue` scope that clears everything upcoming and keeps the current track | WP5.4; blocks UX-D19 | "Clear queue" hidden when the current track is in the source section |
+| **GAP-E3** | A `ClearQueue` scope that clears everything upcoming and keeps the current track (today `ClearQueue(All)` stops playback even when the current track is in Play next) | WP5.4; blocks UX-D19 and the T4c measurement | "Clear queue" hidden whenever `ClearQueue(All/Source)` would stop the current track; "Clear play next" hidden when the current track is in Play next |
 | **GAP-E4** | A single-slot, time-boxed Undo journal for queue edits (remove, clear, move) and for playlist deletion, checked against the queue revision / collections generation | WP5.4, WP5.2 | Playlist delete confirms; queue edits have no Undo, which is worse than §5.1 promises, so close this gap before WP5.4 ships (it blocks the §5.1 T4 targets) |
 | **GAP-E5** | `MissingTracks` does not separate safe-missing from suspect roots (ADR 0001 C2) | WP5.6 | One wording, "Remove" |
 | **GAP-E6** | Notices with a stable code and parameters instead of English `format!` text | WP5.1 | Drop `Success`/`Info` after user actions, show `Warn`/`Error` verbatim (§10.4) |
 | **GAP-E7** | Album-scoped ReplayGain scan (Compose album ⋮ item); `ScanReplayGain` is library-wide | WP5.2 / WP6.5. Blocks **Android parity** (a Compose album ⋮ item) | Library-wide only (Settings → Playback) |
+| **GAP-B5** | `inspect_backup_zip` (core) is not reachable from Dart: the bridge needs a function that returns the ZIP kind and counts (`ZipArchiveSummary`: `is_single_playlist_export`, `has_collections`, `has_stats`, `has_settings`, playlist / favorite counts) before `ImportCollectionsZip` | WP5.6 (UX-D14) | Every ZIP imports as Merge; Replace is hidden |
+| **GAP-E8** | `BitPerfectKind::NotPerfect` / `DirectStatus` carry only an English string, no coded reason (volume, EQ, ReplayGain, resampling, channel mixing, bit-depth reduction; `alsa_direct.rs`) | WP5.1 (UX-D6) | Chip reads "Not bit-perfect" with the generic tooltip of §2.4 |
+| **GAP-E9** | No coded event for an output device that disappears mid-playback (only `DevicesUpdated` and an English `Notice`) | WP5.1 (§8.1) | The UI infers it from `DevicesUpdated` and shows the state of §8.1 |
 | **GAP-U1** | A home for UI state without a key: recent searches, pane tab and open state, per-tab view mode. Recommendation: the settings file's `extra` map under a `ui.` prefix (core preserves it on round-trip), written by a UI-state notifier; or a separate small file | WP4.2/WP5.1 | In-memory only |
 
 ---
