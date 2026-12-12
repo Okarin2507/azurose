@@ -1,4 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+/// App dir set by the host at startup (Android `Context.filesDir`, iOS Application Support).
+static APP_DIR_OVERRIDE: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 /// Cover cache naming and app directory resolution
 /// (`~/.azurose/covers/{hash}_thumb.jpg`).
@@ -40,6 +44,27 @@ impl Drop for TestAppDirGuard {
 #[cfg(test)]
 pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
     TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
+}
+
+/// O-04: `%APPDATA%\Azurose`; an existing `%USERPROFILE%\.azurose` is still used when the new
+/// dir does not exist yet (a library made by an earlier Windows build is found, not orphaned).
+/// Without `APPDATA` the profile dir is used.
+fn windows_app_dir(
+    appdata: Option<PathBuf>,
+    userprofile: Option<PathBuf>,
+    is_dir: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let legacy = userprofile.map(|p| p.join(".azurose"));
+    match appdata.filter(|p| !p.as_os_str().is_empty()) {
+        Some(appdata) => {
+            let preferred = appdata.join("Azurose");
+            match legacy {
+                Some(legacy) if !is_dir(&preferred) && is_dir(&legacy) => legacy,
+                _ => preferred,
+            }
+        }
+        None => legacy.unwrap_or_else(|| PathBuf::from(".azurose")),
+    }
 }
 
 fn is_temp_cover_name(name: &str) -> bool {
@@ -87,11 +112,25 @@ pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
 }
 
 impl CoverPaths {
-    /// `~/.azurose`, or `AZUROSE_APPDIR` when set and non-empty (tests run against a scratch copy).
+    /// Sets the app data directory for this process (Android passes `Context.filesDir`, iOS its
+    /// Application Support dir, at startup). Wins over `AZUROSE_APPDIR` and the platform default.
+    pub fn set_app_dir(path: PathBuf) {
+        *APP_DIR_OVERRIDE
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(path);
+    }
+
+    /// The app data directory, in this order: the dir set by [`Self::set_app_dir`];
+    /// `AZUROSE_APPDIR` when set and non-empty (tests run against a scratch copy); else the
+    /// platform default: `%APPDATA%\Azurose` on Windows (O-04, with `%USERPROFILE%\.azurose`
+    /// still used when only that one exists), `~/.azurose` elsewhere.
     pub fn app_dir() -> PathBuf {
         #[cfg(test)]
         if let Some(dir) = TEST_APP_DIR.with(|cell| cell.borrow().clone()) {
             return dir;
+        }
+        if let Some(dir) = &*APP_DIR_OVERRIDE.read().unwrap_or_else(|p| p.into_inner()) {
+            return dir.clone();
         }
         if let Ok(dir) = std::env::var("AZUROSE_APPDIR")
             && !dir.is_empty()
@@ -102,6 +141,13 @@ impl CoverPaths {
         // get a per-process scratch dir (a stray `error_log::write` from a test lands there).
         if cfg!(test) {
             return std::env::temp_dir().join(format!("azurose-unit-tests-{}", std::process::id()));
+        }
+        if cfg!(windows) {
+            return windows_app_dir(
+                std::env::var_os("APPDATA").map(PathBuf::from),
+                std::env::var_os("USERPROFILE").map(PathBuf::from),
+                |p| p.is_dir(),
+            );
         }
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
