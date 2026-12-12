@@ -59,6 +59,18 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   cargo tree -p azurose-core -e normal --depth 1   # default tree: no notify, tokio or symphonia
   ```
 
+  Cross-target check (WP2.9; CI runs the same in the `core-cross-*` jobs, Windows and iOS on their
+  own runners). `cargo check` needs only the Rust std for the target, no NDK or SDK:
+
+  ```bash
+  rustup target add aarch64-linux-android x86_64-linux-android x86_64-pc-windows-msvc aarch64-apple-ios
+  for t in x86_64-unknown-linux-gnu aarch64-linux-android x86_64-linux-android \
+           x86_64-pc-windows-msvc aarch64-apple-ios; do
+    cargo check -p azurose-core --target "$t"
+    cargo clippy -p azurose-core --target "$t" --all-features --lib -- -D warnings
+  done
+  ```
+
   `flate2` is deliberately **not** optional: backup ZIPs need deflate on every platform. The
   ignored ReplayGain harness compares both decoders with rsgain (needs `ffmpeg` and `rsgain`):
 
