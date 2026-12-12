@@ -24,6 +24,24 @@ pub(crate) fn with_test_app_dir<R>(dir: &Path, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Points `CoverPaths::app_dir()` at `dir` on this thread until the guard drops (RAII form of
+/// [`with_test_app_dir`], used by `test_util::TestEnv`).
+#[cfg(test)]
+pub(crate) struct TestAppDirGuard(Option<PathBuf>);
+
+#[cfg(test)]
+impl Drop for TestAppDirGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        TEST_APP_DIR.with(|cell| *cell.borrow_mut() = prev);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
+    TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
+}
+
 fn is_temp_cover_name(name: &str) -> bool {
     name.contains(".tmp") || name.ends_with(".resync-old") || name.ends_with(".shrink-tmp")
 }
@@ -146,11 +164,35 @@ impl CoverPaths {
         }
         path.file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|name| name.starts_with("c_") && !is_temp_cover_name(name))
+            .is_some_and(|name| {
+                name.starts_with("c_")
+                    && !is_temp_cover_name(name)
+                    && !name.to_ascii_lowercase().ends_with("_blur.jpg")
+            })
+    }
+
+    /// A blurred-backdrop cache file (`<stem>_blur.jpg` or `blur_<hash>.jpg`) directly in the cover
+    /// cache. These are derived from covers and are never covers themselves.
+    pub fn is_blur_cache_file(path: &Path) -> bool {
+        if path.parent() != Some(Self::cover_dir().as_path()) {
+            return false;
+        }
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| {
+                if is_temp_cover_name(name) {
+                    return false;
+                }
+                let lower = name.to_ascii_lowercase();
+                lower.ends_with("_blur.jpg") || (lower.starts_with("blur_") && lower.ends_with(".jpg"))
+            })
     }
 
     pub fn is_managed_cover_file(path: &Path) -> bool {
         if path.parent() != Some(Self::cover_dir().as_path()) {
+            return false;
+        }
+        if Self::is_blur_cache_file(path) {
             return false;
         }
         path.file_name()

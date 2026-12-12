@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
+use crate::library::try_delete;
 use crate::paths::CoverPaths;
 
 use super::CoverError;
@@ -162,10 +164,63 @@ pub fn save_cover_bytes(data: &[u8]) -> Result<PathBuf, CoverError> {
     Ok(write_cover_bytes(&final_bytes, &hash, ext)?.path)
 }
 
+/// Where the blurred backdrop of `cover` lives. Always inside the cover cache: a cover already in
+/// the cache keeps `<name>_blur.jpg` beside it, any other file gets `blur_<hash of its path>.jpg`
+/// there, so nothing is ever written next to user files.
+pub(super) fn blur_path_for(cover: &Path) -> Option<PathBuf> {
+    let cover_dir = CoverPaths::cover_dir();
+    if cover.parent() == Some(cover_dir.as_path()) {
+        let stem = cover.file_stem()?.to_str()?;
+        return Some(cover_dir.join(format!("{stem}_blur.jpg")));
+    }
+    // FNV-1a over the path bytes: stable across runs, cheap, 64 bits so collisions are not a concern.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in cover.as_os_str().as_encoded_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(cover_dir.join(format!("blur_{h:016x}.jpg")))
+}
+
+/// A small, heavily blurred copy of a cover (`<name>_blur.jpg` in the cover cache), used as the
+/// full-screen player backdrop on Android versions without a GPU blur. Cached: an existing file
+/// is reused.
+pub fn blurred_backdrop(cover: &Path) -> Option<PathBuf> {
+    let out = blur_path_for(cover)?;
+    if out.is_file() {
+        let meta = fs::metadata(&out).ok();
+        let blur_time = meta.as_ref().and_then(|m| m.modified().ok());
+        let cover_time = fs::metadata(cover).and_then(|m| m.modified()).ok();
+        let stale = matches!((blur_time, cover_time), (Some(b), Some(c)) if c > b);
+        if !stale && meta.is_some_and(|m| m.len() > 0) {
+            return Some(out);
+        }
+    }
+    if !ImageLimits::is_sane_path(cover) {
+        return None;
+    }
+    let reader = ImageReader::open(cover).ok()?.with_guessed_format().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let orient = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder).ok()?;
+    img.apply_orientation(orient);
+    // Blur a tiny version: cheap, and the UI scales it up (it is a blur anyway).
+    let small = img.thumbnail(64, 64).to_rgb8();
+    let blurred = image::imageops::blur(&small, 3.0);
+    let mut bytes = Vec::new();
+    JpegEncoder::new_with_quality(&mut bytes, 80)
+        .encode_image(&DynamicImage::ImageRgb8(blurred))
+        .ok()?;
+    fs::create_dir_all(out.parent()?).ok()?;
+    crate::json_store::write_atomic(&out, &bytes).ok()?;
+    Some(out)
+}
+
 pub struct PlaylistCovers;
 
 impl PlaylistCovers {
     pub const EXTENSIONS: &'static [&'static str] = &["jpg", "jpeg", "png", "webp"];
+    const PREFIX: &'static str = "native_pl_";
 
     pub fn is_supported_ext(path: &Path) -> bool {
         path.extension()
@@ -184,6 +239,47 @@ impl PlaylistCovers {
         let bytes = fs::read(source_path)?;
         let path = save_cover_bytes(&bytes)?;
         Ok(CoverPaths::to_file_url(&path))
+    }
+
+    /// Checks and prepares a picked cover file without writing it (the Android picker flow).
+    pub fn prepare_from_path(source_path: &Path) -> Result<PreparedCover, CoverError> {
+        if !Self::is_supported_ext(source_path) {
+            return Err(CoverError::UnsupportedFormat);
+        }
+        if !ImageLimits::is_sane_path(source_path) {
+            return Err(CoverError::InsaneImage);
+        }
+        let bytes = fs::read(source_path)?;
+        prepare_cover_bytes(&bytes)
+    }
+
+    /// Writes a prepared cover, returning its `file://` URL and whether a new file was created.
+    pub fn save_prepared(prepared: &PreparedCover) -> Result<(String, bool), CoverError> {
+        let saved = write_prepared_cover(prepared)?;
+        Ok((CoverPaths::to_file_url(&saved.path), saved.created))
+    }
+
+    /// Deletes a playlist cover (and any legacy `_thumb` / `_blur` siblings). Callers that support
+    /// shared covers should prefer [`delete_unreferenced_covers`](super::delete_unreferenced_covers).
+    pub fn delete(cover_art: Option<&str>) {
+        let Some(full) = CoverPaths::to_local_path(cover_art) else {
+            return;
+        };
+        let Some(name) = full.file_name().and_then(|n| n.to_str()) else {
+            return;
+        };
+        if !(name.starts_with(Self::PREFIX) || CoverPaths::is_content_cover_file(&full))
+            || full.parent() != Some(CoverPaths::cover_dir().as_path())
+        {
+            return;
+        }
+        let thumb = Self::thumb_for(&full);
+        for file in [&full, &thumb] {
+            try_delete(file);
+            if let Some(blur) = blur_path_for(file) {
+                try_delete(&blur);
+            }
+        }
     }
 
     pub fn thumb_for(full_path: &Path) -> PathBuf {
