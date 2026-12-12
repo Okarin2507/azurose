@@ -137,6 +137,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "azurose-cli"
+version = "1.0.0"
+dependencies = [
+ "azurose-audio-mpv",
+ "azurose-core",
+ "azurose-engine",
+ "azurose-platform-linux",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "azurose-core"
 version = "1.0.0"
 dependencies = [
