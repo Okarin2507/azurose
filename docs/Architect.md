@@ -31,21 +31,34 @@ flowchart TB
 
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
-| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, lofty tag writer, folder watcher, 32-band RBJ biquad PEQ math, `rsgain` runner, listening history & recaps, Material 3 `ui_scheme`. | `iced`, audio, D-Bus, network |
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always and the YTM code bubble behind `ytm`, parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
 | **`azurose-audio`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`), Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`). Loads `libmpv` and `libasound` dynamically at runtime. | `azurose-core`, `iced` |
-| **`azurose-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, Discord Rich Presence, ALSA D-Bus device reservation, glibc malloc arena cap) and all network lookups (artwork, artist photos, lyrics, public playlists, YouTube Music). | `iced` |
+| **`azurose-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, Discord Rich Presence, ALSA D-Bus device reservation, glibc malloc arena cap) and all network lookups (artwork, artist photos, lyrics, public playlists, YouTube Music). It enables the desktop core features (`fs-watch`, `rg-scan`, `rsgain`); `ytm` only through its `youtube-music` feature. | `iced` |
 | **`azurose-app`** | The `azurose` executable: iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. | — |
 
 ### Cargo Feature Flags
 
-All flags are enabled by default. Both `--all-features` and `--no-default-features` must build cleanly.
+`azurose-core` defaults to **no features** (the lean, portable build). Each platform crate enables what it uses;
+the Linux desktop crate enables `fs-watch`, `rg-scan` and `rsgain`; `ytm` is enabled only through its
+`youtube-music` feature. Both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
 
-| Feature | Crate(s) | Purpose |
-|---|---|---|
-| `pipewire-bridge` | `azurose-audio` | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
-| `tray` | `azurose-linux` | StatusNotifierItem system tray icon (`ksni`) for background playback. |
-| `portal` | `azurose-linux` | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
-| `youtube-music` | `azurose-linux`, `azurose-app` | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import (`azurose-core` models stay ungated). |
+| Feature | Crate(s) | Default | Purpose |
+|---|---|---|---|
+| `fs-watch` | `azurose-core` | off | Folder watching (`notify` + `tokio`); gates `watcher.rs` and its re-exports. |
+| `dsd` | `azurose-core` | off | DSF/DFF container probing and DSD→PCM decimation (`dsd_file/`, `dsd_pcm/`). |
+| `rg-scan` | `azurose-core` | off | In-process Symphonia decoding for ReplayGain (`replaygain::decode::measure_file`): FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF. ADR 0003 R1. |
+| `rsgain` | `azurose-core` | off | The legacy external `rsgain` runner (process spawning; portable code, but only Linux packages the optional tool). The pure batch planner and extension check stay ungated. |
+| `fd-io` | `azurose-core` | off | The tag_writer fd backend (`write_fd`, `RewriteTarget`, `sweep_scratch`) and the ReplayGain apply fd path for Android SAF / iOS security-scoped files. |
+| `ytm` | `azurose-core` | off | The YouTube Music code bubble (`ytm.rs`) until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every build. |
+| `pipewire-bridge` | `azurose-audio` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
+| `tray` | `azurose-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
+| `portal` | `azurose-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
+| `youtube-music` | `azurose-linux` | on | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import; enables `azurose-core/ytm`. |
+
+**Panic policy.** The release profile uses `panic = "unwind"` on every platform. Core guards third-party parser
+panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics and tag writing; Symphonia in
+`replaygain::decode`), and no panic may cross a future FFI boundary: the bridge catches panics and logs them to
+`native-error.log` (§8). Never switch a profile to `panic = "abort"`.
 
 ---
 
@@ -164,8 +177,10 @@ flowchart LR
 - **Gapless playback:** The next track is pre-appended to mpv's internal playlist; `PlaybackQueue::on_mpv_advanced` reconciles state seamlessly when mpv transitions.
 - **Equal-power crossfade (`playback/crossfade.rs`):** Runs a second spare `MpvEngine` for 2–12 s overlaps on shared outputs. Consecutive tracks from the same album stay gapless, and crossfade automatically bypasses for HTTP streams and Direct ALSA mode.
 - **Direct ALSA & PipeWire bridge (`azurose-audio`):** Reserves the hardware card via D-Bus (`org.freedesktop.ReserveDevice1`), checks exclusive access, and routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`azurose-direct-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
-- **32-band Parametric EQ (`azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 2× antialiased `tiny-skia` response graph, 6 built-in presets, custom profiles, and Equalizer APO / AutoEQ `.txt` import/export.
-- **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus built-in album-batch ReplayGain 2.0 scanning via `rsgain`.
+- **32-band Parametric EQ (`azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 2× antialiased `tiny-skia` response graph, 6 built-in presets, custom profiles (unknown keys kept through `extra`, at most 64 after sanitizing), Equalizer APO / AutoEQ `.txt` import/export (Hz/kHz units), and public normalized `biquad_coeffs` / `biquad_mag_db` for platform DSPs. Every platform uses this desktop shape; Android 1.0.1 PEQ data is dropped (ADR 0001 C1).
+- **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus ReplayGain 2.0 scanning. Loudness is measured in process by `core::r128` (ITU-R BS.1770-4, `-18 LUFS`, pooled album gain) with clip prevention (`-c p` semantics). Desktop decodes in process with Symphonia (`replaygain::decode::measure_file`, feature `rg-scan`); Android keeps its `MediaCodec` path through the same analyzer. Chained Ogg links are measured end to end when their sample rate and channel count match (a different format is a typed `UnsupportedContainer` error), and corrupt packets are skipped like rsgain/ffmpeg, with more than 5% (or more than 50) rejected as "too many corrupt packets"; a truncated file ends at its last complete packet. HE-AAC (SBR/PS) is rejected with `UnsupportedCodec` when the container signals it (MP4/M4A AudioSpecificConfig or AAC profile); ADTS `.aac` whose SBR is only signalled in-band is measured as its band-limited AAC-LC core, because Symphonia cannot see it before decoding. The purely in-process end-to-end comparison against rsgain 3.8 passes the ADR 0003 tolerances (0.1 LU, 0.1 dB, 0.001 peak) for FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis and AIFF. `replaygain::apply` writes the result into the file's own tags through `tag_writer` on every platform (`REPLAYGAIN_*`, Opus `R128_*`; ADR 0003 R3) and caches it in `library.json` in one save; a failed or unwritable file gets a per-file outcome and the `replayGainWriteFailed` marker keeps the cache over the stale tag until a write succeeds. A decoded track with no loudness (shorter than one 400 ms block, or fully gated) is written as track gain 0.00 dB / peak 0.000000 with the job's pooled album tags (an all-silent album gets album gain 0.0 / peak 0), like rsgain; only decode failures or unresolvable tracks are skipped. A successful write refreshes the stored `(mtime, size)` stamps, including through the fd backend, so a rescan does not re-parse the file. Permissions go through a platform `RgWriteAccess` gate (SAF/MediaStore/iOS security scope); core never prompts and an unattended scan reports "needs permission". The external `rsgain` runner stays behind the `rsgain` feature for formats Symphonia does not decode (Opus, WMA, WavPack, APE, TAK, MPC, DSF); it is removed only after a later owner decision.
+
+- **Tag writes on phones (`fd-io`):** `TagWriter::write_fd` streams the file to the app-private scratch dir, so peak disk use is 2× the file size and the file is never held in RAM; peak heap is the tag data plus the cover bytes (capped at 20 MiB). Android and iOS call `tag_writer::sweep_scratch(dir)` at start-up, before the first write: it removes `.tag-work.*` copies and `.tag-backup.*` copies older than one hour left by a killed process. A failed restore renames its kept original to `.tag-keep.*` and reports that path; `.tag-keep.*` is never swept and stays for the user. The path backend (temp copy + rename beside the file) is always compiled.
 
 ---
 
@@ -173,34 +188,56 @@ flowchart LR
 
 | Subsystem | Key Modules | Highlights |
 |---|---|---|
-| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
-| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
-| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), and keyless Spotify / YouTube public playlist matching. |
+| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs` (feature `fs-watch`), `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`) over platform `TrackSource`s (`DirectoryWalker` for Linux/Windows/iOS folders, `ExternalFeed` for Android MediaStore/SAF, `Sources` for several at once). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. Source-owned prune evidence (ADR 0001 C2): a track missing from a completely walked root that the source confirms gone is safe to remove, an absent or empty-suspect root is suspect, and unreadable or partial roots never prune. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher, compiled only with `fs-watch`. |
+| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
+| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
-| **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
-| **YouTube Music & Music Videos** | `linux/ytm/`, `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). |
+| **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
+| **YouTube Music & Music Videos** | `linux/ytm/`, `core/ytm.rs` (feature `ytm`), `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). Core's YTM code bubble is off until P10; its settings/path contract types stay in every build. |
 | **Desktop & Power Integration** | `azurose-linux/`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
+
+**Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
+track ID itself:
+- `DirectoryWalker` (Linux, Windows, iOS bookmark roots) wraps the 1.x discovery rules: symlinked roots keep their
+  stored IDs, hidden files are scanned, symlink loops are skipped, unreadable sub-folders make the root partial, and
+  an empty folder that looks like an unmounted mount point (mountinfo/fstab) is empty-suspect.
+- `ExternalFeed` is the Android platform feed: explicit MediaStore files, their volume roots, SAF documents with the
+  frozen path-shaped `/saf/<documentId>` ID (the `content://` URI goes to the track's `src`) and a `UriOpener` for tag
+  and cover reads. A revoked SAF grant is *unreadable*, not absent.
+- Each source owns the identity key (verbatim on Linux/iOS, lowercased on Windows/Android shared storage), the play
+  URI, opening, `(mtime, size)`, folder cover images, and `confirm_gone`. Each walk reports per-root evidence:
+  complete, partial, unreadable, absent or empty-suspect. A track under a partial or unreadable root is kept; under
+  an absent or empty-suspect root it is *suspect*; under a complete root the source is asked whether it is gone, and
+  only then is it safe-missing. `PrunePolicy` (`Never` / `Safe` / `ForceAll`) applies on every platform (Android
+  1.0.1's `prune_missing = true` maps to `Safe`), and `ScanResult` reports both `missing_tracks` (safe-missing) and
+  `suspect_tracks` (removable only by the one-off `ForceAll`).
+- Owner decision 9: an ejected SD card or an unmounted volume must not empty the library. The Android adapter
+  remembers the volume roots a successful MediaStore query could see in the device-local
+  `AndroidKnownVolumeRoots` setting (`settings::KEY_KNOWN_VOLUME_ROOTS`, helpers `known_volume_roots` /
+  `remember_volume_roots` in `scanner::source`) and feeds vanished roots back as absent evidence. The key is
+  device-local: the WP2.5 backup layer must never copy it from another device.
 
 ---
 
 ## 6. Persistence & On-Disk Data (`~/.azurose`)
 
-All user state lives under `~/.azurose` (overridable via `$AZUROSE_APPDIR`, which also isolates the single-instance lock):
+All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolved in this order: the dir the host sets at startup with `CoverPaths::set_app_dir` (Android `Context.filesDir`, iOS Application Support); `$AZUROSE_APPDIR` (also isolates the single-instance lock); otherwise `%APPDATA%\Azurose` on Windows (an earlier `%USERPROFILE%\.azurose` stays in use while it holds `library.json` or `native-settings.json` and the new dir holds neither, O-04; resolved once per process) and `~/.azurose` on Linux. Unit tests without a thread-local override use a per-process temp dir, never `~/.azurose` or `$AZUROSE_APPDIR`:
 
 | Path | Format | Owner |
 |---|---|---|
-| `library.json` | `camelCase` — indexed albums & tracks | `core::library` |
+| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4), filled by the scanner from the file's tags and replaced by the apply pipeline after a scan; a re-parse that finds no ReplayGain/R128 tag keeps the cached value, and `replayGainWriteFailed: true` (absent = false) keeps it even over a stale tag until a write succeeds; `scanSchema` records the scanner's tag schema (value 2 re-parses older entries once); `src` is the play URI (SAF `content://`) when present | `core::library` |
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
-| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra` | `core::settings` |
-| `native-stats.json` | `PascalCase` — play counts and last-played timestamps | `core::stats` |
-| `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position | `core::session` |
+| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys, including `AndroidKnownVolumeRoots`, included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots`: up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
+| `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
+| `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position; unknown keys preserved in `extra` | `core::session` |
+| `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
 | `listens/<year>.jsonl` | Append-only JSON Lines with metadata snapshots | `core::listens::store` |
-| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
+| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`) and their derived blurred backdrops (`*_blur.jpg`, `blur_<hash>.jpg`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
 | `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `linux::ytm::auth` |
 | `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
 
-**Atomic `.bak` durability (`core::json_store`):** Every store write writes `<file>.tmp`, hard-links the current file to `<file>.bak`, and atomically renames `.tmp` into place. On load, a damaged or missing primary automatically restores from `.bak` while preserving the unreadable file as `.corrupt`.
+**Atomic `.bak` durability (`core::json_store`, which absorbed the Android `fsutil`):** Every store write writes a unique hidden sibling temp file, hard-links the current file to `<file>.bak`, and atomically renames the temp file into place. On load, a damaged or missing primary is restored from `.bak` (written back atomically, under the store's write lock so it never races a save) while the unreadable file is kept as `.corrupt`; `library.json` remembers that it was restored (`LibraryStore::restored_from_backup`).
 
 ---
 
@@ -219,7 +256,9 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 | Contract | Requirement |
 |---|---|
 | **Material 3 Scheme** | `crates/azurose-core/src/ui_scheme.rs` and its golden test are identical across both repositories. |
-| **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. |
-| **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. |
+| **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. Export strips device-local settings (tokens, audio/GPU/window/Android storage keys) and writes `coverArt` as relative `covers/<name>`; import keeps the stored cover name, writes raw bytes and never overwrites an existing non-empty cover, leaves local values for every settings key the backup does not carry (an Android backup has no desktop PEQ profile), appends the backup's path hints to the device-local `AndroidBackupSourceRoots` list (cap 32, never exported), and runs the post-scan remap for foreign track IDs in collections, stats and listens. |
+| **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. `native-settings.json` is a superset of both 1.x apps; Android 1.0.1 PEQ keys and profiles are dropped on load (ADR 0001 C1), device-local keys (`backup::DEVICE_LOCAL_SETTINGS_KEYS`) never travel in a backup. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
-| **Track IDs** | Local track IDs are absolute paths; `TrackPathMapper` remaps device path prefixes on import. |
+| **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites `scanSchema` always and `replayGain` only when the file carries a tag, so a cached computed gain survives an untagged re-parse; while `replayGainWriteFailed` is true it keeps the cache even over a tag, because the last write to the file failed. |
+| **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource` (ADR 0002 `TrackLocator`); identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |
+| **Missing tracks** | ADR 0001 C2: a track is removed only when its root was walked completely and its source confirms it gone (MediaStore and real paths: file absent on disk; `/saf/`: not listed by a complete walk). Absent or empty-looking roots (unmounted disks, ejected SD cards, remembered Android volumes) make tracks *suspect*; unreadable or partial roots never prune. `PrunePolicy {Never, Safe, ForceAll}` on every platform. |

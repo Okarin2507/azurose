@@ -16,9 +16,7 @@ pub fn file_path() -> PathBuf {
 }
 
 pub fn write(context: &str, message: &str) {
-    let Ok(_guard) = GATE.lock() else {
-        return;
-    };
+    let _guard = GATE.lock().unwrap_or_else(|p| p.into_inner());
     let dir = CoverPaths::app_dir();
     if fs::create_dir_all(&dir).is_err() {
         return;
@@ -61,4 +59,52 @@ fn format_utc_now() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = y + if m <= 2 { 1 } else { 0 };
     format!("{y:04}-{m:02}-{d:02} {hour:02}:{min:02}:{sec:02} UTC")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::TestEnv;
+
+    #[test]
+    fn write_appends_timestamped_entries() {
+        let _env = TestEnv::new("errlog-append");
+        write("scan", "first problem");
+        write("player", "second problem");
+        let text = fs::read_to_string(file_path()).unwrap();
+        assert!(text.contains("[scan] first problem"), "{text}");
+        assert!(text.contains("[player] second problem"), "{text}");
+        assert!(text.contains(" UTC"), "{text}");
+    }
+
+    #[test]
+    fn an_oversized_log_is_rotated() {
+        let _env = TestEnv::new("errlog-rotate");
+        fs::write(file_path(), vec![b'x'; (MAX_BYTES + 10) as usize]).unwrap();
+        write("ctx", "after rotation");
+        let mut old = file_path().into_os_string();
+        old.push(".old");
+        assert!(PathBuf::from(old).exists(), "the big file moved aside");
+        let text = fs::read_to_string(file_path()).unwrap();
+        assert!(
+            text.contains("after rotation") && text.len() < 200,
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_poisoned_gate_still_logs() {
+        let _env = TestEnv::new("errlog-poison");
+        let _ = std::thread::spawn(|| {
+            let _g = GATE.lock().unwrap();
+            panic!("poison the log gate");
+        })
+        .join();
+        write("ctx", "still works");
+        assert!(
+            fs::read_to_string(file_path())
+                .unwrap()
+                .contains("still works")
+        );
+    }
 }

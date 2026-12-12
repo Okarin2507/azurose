@@ -11,7 +11,79 @@ pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
 pub const UNKNOWN_ALBUM: &str = "Unknown Album";
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
 
-#[derive(Debug, Clone)]
+/// ReplayGain tags of a track (dB gain, linear sample peak). `None` = the tag is absent.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ReplayGain {
+    pub track_gain_db: Option<f32>,
+    pub track_peak: Option<f32>,
+    pub album_gain_db: Option<f32>,
+    pub album_peak: Option<f32>,
+}
+
+impl ReplayGain {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Linear factor to apply for `mode` (`"track"`, `"album"`, anything else = off), like mpv's
+    /// `--replaygain`: album mode falls back to the track tags, a track without tags is left
+    /// unchanged (fallback 0 dB), and a boost is limited by the peak so it cannot clip.
+    pub fn factor(&self, mode: &str) -> f32 {
+        let (gain, peak) = match mode {
+            "track" => (self.track_gain_db, self.track_peak),
+            "album" => match self.album_gain_db {
+                Some(g) => (Some(g), self.album_peak),
+                None => (self.track_gain_db, self.track_peak),
+            },
+            _ => return 1.0,
+        };
+        let Some(gain) = gain.filter(|g| g.is_finite()) else {
+            return 1.0;
+        };
+        // A corrupt tag must not turn into an absurd (or infinite) boost.
+        let mut factor = 10f32.powf(gain.clamp(-40.0, 24.0) / 20.0);
+        if let Some(peak) = peak.filter(|p| p.is_finite() && *p > 0.0)
+            && factor * peak > 1.0
+        {
+            factor = 1.0 / peak;
+        }
+        factor
+    }
+
+    /// Peak-limited gain in dB to apply for `mode` (`"track"`, `"album"`, anything else = 0 dB).
+    /// Matches [`Self::factor`] (used for bit-perfect hardware DAC volume ReplayGain).
+    pub fn gain_db(&self, mode: &str) -> f32 {
+        let f = self.factor(mode);
+        if f <= 0.0 || !f.is_finite() || (f - 1.0).abs() < 1e-6 {
+            return 0.0;
+        }
+        (20.0 * f.log10()).clamp(-40.0, 24.0)
+    }
+}
+
+impl From<ReplayGain> for crate::replaygain::ReplayGainTags {
+    fn from(rg: ReplayGain) -> Self {
+        Self {
+            track_gain_db: rg.track_gain_db.map(f64::from),
+            track_peak: rg.track_peak.map(f64::from),
+            album_gain_db: rg.album_gain_db.map(f64::from),
+            album_peak: rg.album_peak.map(f64::from),
+        }
+    }
+}
+
+impl From<crate::replaygain::ReplayGainTags> for ReplayGain {
+    fn from(tags: crate::replaygain::ReplayGainTags) -> Self {
+        Self {
+            track_gain_db: tags.track_gain_db.map(|v| v as f32),
+            track_peak: tags.track_peak.map(|v| v as f32),
+            album_gain_db: tags.album_gain_db.map(|v| v as f32),
+            album_peak: tags.album_peak.map(|v| v as f32),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct Track {
     /// Track identity is the absolute file path.
     pub id: String,
@@ -20,6 +92,11 @@ pub struct Track {
     pub album: String,
     pub duration: f64,
     pub file_path: String,
+    /// The stored `src` (a SAF `content://` URI on Android) when there is one; see
+    /// [`Track::play_uri`]. Not filled for plain files, so a large library holds no third path copy.
+    pub src: Option<String>,
+    /// ReplayGain cache from `library.json` (ADR 0003 R4); the file's tags are the source of truth.
+    pub replay_gain: ReplayGain,
     pub track_number: i32,
     pub disc_number: i32,
     pub codec: String,
@@ -85,6 +162,13 @@ fn normalize_codec_label<'a>(codec: &'a str, file_path: &'a str) -> Cow<'a, str>
         if contains_ascii_ci(trimmed, "WINDOWS MEDIA") || trimmed.eq_ignore_ascii_case("WMA") {
             return Cow::Borrowed("WMA");
         }
+        // DSD (`DSD64`, `DSD128`, …; Android scanner): the rate is the label, not the `.dsf` / `.dff`
+        // extension.
+        if contains_ascii_ci(trimmed, "DSD") {
+            return Cow::Owned(
+                trimmed.to_ascii_uppercase().chars().take(8).collect::<String>().trim().to_owned(),
+            );
+        }
         let ext = Path::new(file_path)
             .extension()
             .and_then(|e| e.to_str())
@@ -125,6 +209,14 @@ fn extension_label(ext: &str) -> Cow<'_, str> {
 }
 
 impl Track {
+    /// What a player opens: the stored `src` URI, else the `file://` URL of `file_path`.
+    pub fn play_uri(&self) -> String {
+        match &self.src {
+            Some(src) => src.clone(),
+            None => crate::paths::CoverPaths::to_file_url(Path::new(&self.file_path)),
+        }
+    }
+
     pub fn short_codec(&self) -> String {
         normalize_codec(&self.codec, &self.file_path)
     }
@@ -145,6 +237,11 @@ impl Track {
         } else {
             first_codec
         }];
+        // DSD: the bit rate (`2.8MHZ`) instead of a meaningless 1-bit depth.
+        if first.sample_rate >= 1_000_000 {
+            parts.push(format!("{:.1}MHZ", f64::from(first.sample_rate) / 1_000_000.0));
+            return Some(parts.join(" / "));
+        }
         if first.bits_per_sample > 0 {
             parts.push(format!("{}BIT", first.bits_per_sample));
         }
@@ -181,6 +278,13 @@ pub struct ArtistSummary {
     pub album_indices: Vec<usize>,
     pub track_count: usize,
     pub newest_added_at: i64,
+}
+
+impl ArtistSummary {
+    /// This artist's albums, newest first; `albums` is the slice they were grouped from.
+    pub fn albums<'a>(&'a self, albums: &'a [Album]) -> impl Iterator<Item = &'a Album> + 'a {
+        self.album_indices.iter().filter_map(|&i| albums.get(i))
+    }
 }
 
 /// Well-known single-artist names containing `/`, `,`, or `&` that must not be split.
@@ -273,6 +377,18 @@ fn split_ampersand(s: &str) -> Vec<&str> {
     parts
 }
 
+/// Whether `trimmed` contains anything [`split_artists_slow`] could split on. The overwhelmingly
+/// common single-artist credit takes the fast path: no regex, no `HashSet`, no allocation.
+fn needs_artist_split(trimmed: &str) -> bool {
+    trimmed.chars().any(|c| {
+        matches!(
+            c,
+            ';' | '；' | '、' | ',' | '，' | '/' | '／' | '&' | '＆' | '×' | '\0'
+        )
+    }) || contains_ascii_ci(trimmed, "feat")
+        || contains_ascii_ci(trimmed, "ft")
+}
+
 /// Splits a multi-artist credit into individual trimmed artist names, preserving order and
 /// deduplicating case-insensitively.
 ///
@@ -285,7 +401,13 @@ pub fn split_artists(raw: &str) -> Vec<&str> {
     if trimmed.is_empty() {
         return Vec::new();
     }
+    if !needs_artist_split(trimmed) {
+        return vec![trimmed];
+    }
+    split_artists_slow(trimmed)
+}
 
+fn split_artists_slow(trimmed: &str) -> Vec<&str> {
     // 1. Unwrap `(feat. ...)` / `[ft. ...]` groups into contiguous subslices of `trimmed`.
     let mut chunks: Vec<&str> = Vec::with_capacity(4);
     let mut cursor = 0;
@@ -369,7 +491,9 @@ pub fn split_artists(raw: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Track, normalize_codec, split_artists};
+    use super::{
+        ReplayGain, Track, needs_artist_split, normalize_codec, split_artists, split_artists_slow,
+    };
 
     #[test]
     fn codec_labels_keep_the_legacy_mapping() {
@@ -401,6 +525,8 @@ mod tests {
             bits_per_sample: 16,
             channels: 2,
             bitrate_kbps: 0,
+            src: None,
+            replay_gain: Default::default(),
             cover_thumb_path: None,
             cover_full_path: None,
         }
@@ -506,5 +632,134 @@ mod tests {
         assert_eq!(split_artists("Ado; ado / ADO"), vec!["Ado"]);
         assert!(split_artists("  / ; ").is_empty());
         assert!(split_artists("").is_empty());
+    }
+
+    #[test]
+    fn dsd_quality_labels_show_the_dsd_rate_not_one_bit() {
+        // The DSD codec string is the label, not the `.dsf` extension.
+        let mut dsd = track("DSD64", "/m/album-track.dsf");
+        dsd.sample_rate = 2_822_400;
+        dsd.bits_per_sample = 1;
+        assert_eq!(
+            Track::album_quality_label_iter([&dsd]).as_deref(),
+            Some("DSD64 / 2.8MHZ")
+        );
+
+        let mut pcm = track("FLAC", "/m/a.flac");
+        pcm.sample_rate = 96_000;
+        pcm.bits_per_sample = 24;
+        assert_eq!(
+            Track::album_quality_label_iter([&pcm]).as_deref(),
+            Some("FLAC / 24BIT / 96KHZ")
+        );
+    }
+
+    #[test]
+    fn split_artists_fast_path_matches_the_full_parser() {
+        for raw in [
+            "Daft Punk",
+            "Miles Davis",
+            "SPY×FAMILY",
+            "R&B",
+            "AC/DC",
+            "Tyler, The Creator",
+            "Ado; B'z",
+            "  Miles Davis  ",
+            "",
+        ] {
+            let trimmed = raw.trim();
+            let expected = if trimmed.is_empty() {
+                Vec::new()
+            } else {
+                split_artists_slow(trimmed)
+            };
+            assert_eq!(split_artists(raw), expected, "{raw:?}");
+        }
+        // A plain credit really does take the fast path (no separator/feature marker).
+        assert!(!needs_artist_split("Miles Davis"));
+        assert!(needs_artist_split("Daft Punk feat. Pharrell"));
+    }
+
+    fn rg(
+        track: Option<f32>,
+        tpeak: Option<f32>,
+        album: Option<f32>,
+        apeak: Option<f32>,
+    ) -> ReplayGain {
+        ReplayGain {
+            track_gain_db: track,
+            track_peak: tpeak,
+            album_gain_db: album,
+            album_peak: apeak,
+        }
+    }
+
+    #[test]
+    fn replay_gain_factor_follows_mode_fallbacks_and_peak() {
+        let tags = rg(Some(-6.0), Some(0.9), Some(-3.0), Some(0.95));
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        assert!(near(tags.factor("track"), 10f32.powf(-6.0 / 20.0)));
+        assert!(near(tags.factor("album"), 10f32.powf(-3.0 / 20.0)));
+        assert_eq!(tags.factor("no"), 1.0);
+        assert_eq!(tags.factor("anything-else"), 1.0);
+        // Album mode without album tags uses the track tags; no tags at all is unity.
+        assert!(near(
+            rg(Some(-6.0), None, None, None).factor("album"),
+            10f32.powf(-6.0 / 20.0)
+        ));
+        assert_eq!(rg(None, Some(0.5), None, None).factor("track"), 1.0);
+        // A boost that would clip is limited to 1 / peak.
+        assert!(near(
+            rg(Some(6.0), Some(0.8), None, None).factor("track"),
+            1.25
+        ));
+        // Without a peak the boost is applied as is.
+        assert!(near(
+            rg(Some(6.0), None, None, None).factor("track"),
+            10f32.powf(6.0 / 20.0)
+        ));
+        // Garbage never poisons the output: huge gains are clamped, not infinite.
+        assert!(
+            rg(Some(1000.0), None, None, None)
+                .factor("track")
+                .is_finite()
+        );
+        assert!(near(
+            rg(Some(1000.0), None, None, None).factor("track"),
+            10f32.powf(24.0 / 20.0)
+        ));
+        assert_eq!(rg(Some(f32::NAN), None, None, None).factor("track"), 1.0);
+
+        // gain_db is the same curve in dB, with no boost/clip above 24 dB.
+        assert!(near(tags.gain_db("track"), -6.0));
+        assert!(near(tags.gain_db("album"), -3.0));
+        assert_eq!(tags.gain_db("no"), 0.0);
+        assert!(near(
+            rg(Some(6.0), Some(0.8), None, None).gain_db("track"),
+            20.0 * 1.25f32.log10()
+        ));
+        assert_eq!(rg(Some(f32::NAN), None, None, None).gain_db("track"), 0.0);
+    }
+
+    #[test]
+    fn replay_gain_converts_from_and_to_tags_round_trip() {
+        let rg = ReplayGain {
+            track_gain_db: Some(-6.5),
+            track_peak: Some(0.9375),
+            album_gain_db: Some(-3.25),
+            album_peak: Some(0.75),
+        };
+        let tags: crate::replaygain::ReplayGainTags = rg.into();
+        assert_eq!(tags.track_gain_db, Some(-6.5f64));
+        assert_eq!(tags.track_peak, Some(0.9375f64));
+        assert_eq!(tags.album_gain_db, Some(-3.25f64));
+        assert_eq!(tags.album_peak, Some(0.75f64));
+
+        let back: ReplayGain = tags.into();
+        assert_eq!(back, rg);
+
+        let empty: crate::replaygain::ReplayGainTags = ReplayGain::default().into();
+        assert_eq!(empty, crate::replaygain::ReplayGainTags::default());
+        assert_eq!(ReplayGain::from(empty), ReplayGain::default());
     }
 }

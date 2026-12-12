@@ -1,0 +1,149 @@
+{
+  "Volume": 0.5,
+  "LibrarySort": "added_desc",
+  "ReplayGain": "album",
+  "LibraryFolders": [],
+  "CrossfadeSeconds": 4,
+  "EqEnabled": false,
+  "EqPreset": "FLAT",
+  "EqGains": [],
+  "PeqEnabled": true,
+  "PeqPreampDb": -4.0,
+  "PeqAutoPreamp": false,
+  "PeqActiveProfile": "Fixture A",
+  "PeqBands": [
+    {
+      "Enabled": true,
+      "FilterType": "Pk",
+      "FreqHz": 1000.0,
+      "GainDb": 3.0,
+      "Q": 1.0
+    },
+    {
+      "Enabled": true,
+      "FilterType": "Ls",
+      "FreqHz": 100.0,
+      "GainDb": 4.0,
+      "Q": 0.71
+    },
+    {
+      "Enabled": true,
+      "FilterType": "Hs",
+      "FreqHz": 8000.0,
+      "GainDb": -2.0,
+      "Q": 0.71
+    },
+    {
+      "Enabled": true,
+      "FilterType": "Lp",
+      "FreqHz": 18000.0,
+      "GainDb": 0.0,
+      "Q": 0.71
+    },
+    {
+      "Enabled": true,
+      "FilterType": "Hp",
+      "FreqHz": 30.0,
+      "GainDb": 0.0,
+      "Q": 0.71
+    }
+  ],
+  "PeqProfiles": [
+    {
+      "Name": "Fixture A",
+      "PreampDb": -4.0,
+      "Bands": [
+        {
+          "Enabled": true,
+          "FilterType": "Pk",
+          "FreqHz": 1000.0,
+          "GainDb": 3.0,
+          "Q": 1.0
+        },
+        {
+          "Enabled": true,
+          "FilterType": "Ls",
+          "FreqHz": 100.0,
+          "GainDb": 4.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "Hs",
+          "FreqHz": 8000.0,
+          "GainDb": -2.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "Lp",
+          "FreqHz": 18000.0,
+          "GainDb": 0.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "Hp",
+          "FreqHz": 30.0,
+          "GainDb": 0.0,
+          "Q": 0.71
+        }
+      ]
+    },
+    {
+      "Name": "Fixture B",
+      "PreampDb": 0.0,
+      "Bands": [
+        {
+          "Enabled": true,
+          "FilterType": "Pk",
+          "FreqHz": 100.0,
+          "GainDb": 0.0,
+          "Q": 1.0
+        },
+        {
+          "Enabled": true,
+          "FilterType": "Pk",
+          "FreqHz": 250.0,
+          "GainDb": 0.0,
+          "Q": 1.0
+        }
+      ]
+    }
+  ],
+  "ScanOnStartup": true,
+  "AutoReplayGain": false,
+  "AccentFromCover": false,
+  "ColorScheme": "dark",
+  "LibraryView": "albums",
+  "ArtworkItunes": true,
+  "ArtworkDeezer": false,
+  "ArtworkMusicbrainz": true,
+  "DiscogsToken": "",
+  "ArtistDeezer": true,
+  "ArtistNetease": true,
+  "ArtistTheaudiodb": true,
+  "TheaudiodbKey": "",
+  "ArtistFanart": true,
+  "FanartKey": "",
+  "ArtistDiscogs": false,
+  "LyricsLrclib": true,
+  "LyricsNetease": true,
+  "LyricsKugou": true,
+  "LyricsOvh": true,
+  "ListeningStats": true,
+  "RecapPopups": true,
+  "RecapSeenMonth": "",
+  "RecapSeenYear": 0,
+  "YtmEnabled": false,
+  "YtmQuality": "high",
+  "YtmAutoplayRadio": true,
+  "YtmVideoMaxHeight": "1080p",
+  "AndroidSafTrees": [
+    "content://com.android.externalstorage.documents/tree/primary%3ASafMusic"
+  ],
+  "AndroidUsbBitPerfect": true,
+  "AndroidUsbDsdMode": "dop",
+  "AndroidUsbKeepAlive": false,
+  "AndroidUsbWarmupMs": 500
+}

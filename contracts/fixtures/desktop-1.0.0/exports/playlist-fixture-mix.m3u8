@@ -1,0 +1,14 @@
+#EXTM3U
+#PLAYLIST:Fixture Mix
+#EXTINF:3,Sine Wave Collective - Root Note
+#EXTALB:Square Roots
+/home/user/Music/Sine Wave Collective/Square Roots/01 - Root Note.mp3
+#EXTINF:3,Synthetic Ensemble - A440 Sine
+#EXTALB:Test Tones Vol. 1
+/home/user/Music/Synthetic Ensemble/Test Tones Vol. 1/01 - A440 Sine.flac
+#EXTINF:3,Synthetic Ensemble - Low Hum
+#EXTALB:Test Tones Vol. 1
+/home/user/Music/Synthetic Ensemble/Test Tones Vol. 1/04 - Low Hum.flac
+#EXTINF:3,Synthetic Ensemble - Guest Tone
+#EXTALB:Mixed Signals
+/home/user/Music/Various/Mixed Signals/01 - Guest Tone.flac

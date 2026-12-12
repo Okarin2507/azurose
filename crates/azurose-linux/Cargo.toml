@@ -9,10 +9,13 @@ rust-version.workspace = true
 default = ["tray", "portal", "youtube-music"]
 tray = ["dep:ksni", "dep:image"]
 portal = ["dep:ashpd"]
-youtube-music = ["dep:libc"]
+youtube-music = ["dep:libc", "azurose-core/ytm"]
 
 [dependencies]
-azurose-core.workspace = true
+# The Linux desktop platform crate is the only consumer in P2, so it turns on the desktop core
+# features (folder watching, in-process ReplayGain decoding, the `rsgain` runner). The engine
+# (P3) takes these over. Mobile builds of core never enable them.
+azurose-core = { workspace = true, features = ["fs-watch", "rg-scan", "rsgain"] }
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -11,7 +11,17 @@ use image::{ColorType, DynamicImage, ImageBuffer, ImageEncoder, ImageReader, Pix
 use super::CoverError;
 
 pub const MAX_COVER_FILE_BYTES: u64 = 30 * 1024 * 1024;
-pub const MAX_PIXELS: u64 = 64_000_000;
+/// Largest decoded cover, in pixels, on desktop (Linux, Windows).
+pub const MAX_PIXELS_DESKTOP: u64 = 64_000_000;
+/// Largest decoded cover on phones (Android, iOS): decoding to RGBA8 peaks at about 100 MB, which a
+/// low-memory phone survives.
+pub const MAX_PIXELS_MOBILE: u64 = 25_000_000;
+/// The limit for this build's platform (owner decision, WP2.3 item 2).
+pub const MAX_PIXELS: u64 = if cfg!(any(target_os = "android", target_os = "ios")) {
+    MAX_PIXELS_MOBILE
+} else {
+    MAX_PIXELS_DESKTOP
+};
 pub const MAX_DIMENSION: u32 = 16_384;
 
 /// Longest edge allowed for stored full-size covers. iced uploads images above ~2 MB

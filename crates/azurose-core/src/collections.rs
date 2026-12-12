@@ -101,26 +101,38 @@ impl CollectionsStore {
 
     /// The saved file, else its `.bak` when the file is unreadable/missing; `None` when neither reads.
     fn load_existing() -> Option<CollectionsData> {
+        // Under the write lock, so a restore from `.bak` never races a save (as the Android core did).
+        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         match load_with_backup(
             &Self::file_path(),
             &Self::backup_path(),
             &Self::corrupt_path(),
             |bytes| serde_json::from_slice::<CollectionsData>(bytes).ok(),
         ) {
-            LoadStatus::Ok(data) => Some(data),
+            LoadStatus::Ok(data) | LoadStatus::Restored(data) => Some(data),
             LoadStatus::Missing | LoadStatus::Corrupt => None,
         }
     }
 
+    /// Saves and logs a failure to `native-error.log` instead of returning it.
     pub fn save(data: &CollectionsData) {
-        if let Ok(json) = serde_json::to_vec_pretty(data) {
-            let _ = save_atomic_locked(
-                &WRITE_LOCK,
-                &Self::file_path(),
-                Some(&Self::backup_path()),
-                &json,
+        if let Err(e) = Self::try_save(data) {
+            crate::error_log::write(
+                "collections",
+                &format!("could not save native-collections.json: {e}"),
             );
         }
+    }
+
+    pub fn try_save(data: &CollectionsData) -> std::io::Result<()> {
+        let json = serde_json::to_vec_pretty(data)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        save_atomic_locked(
+            &WRITE_LOCK,
+            &Self::file_path(),
+            Some(&Self::backup_path()),
+            &json,
+        )
     }
 }
 
@@ -139,22 +151,30 @@ fn de_usize_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> 
     Ok(match v {
         Some(Value::Number(n)) => n
             .as_u64()
-            .map(|x| x as usize)
-            .or_else(|| n.as_i64().filter(|&x| x > 0).map(|x| x as usize))
+            .map(|x| usize::try_from(x).unwrap_or(usize::MAX))
+            .or_else(|| {
+                n.as_i64()
+                    .filter(|&x| x > 0)
+                    .map(|x| usize::try_from(x).unwrap_or(usize::MAX))
+            })
             .unwrap_or(0),
         Some(Value::String(s)) => s
             .trim()
-            .parse::<isize>()
+            .parse::<i64>()
             .ok()
             .filter(|&x| x > 0)
-            .unwrap_or(0) as usize,
+            .map(|x| usize::try_from(x).unwrap_or(usize::MAX))
+            .unwrap_or(0),
         _ => 0,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::test_util::TestEnv;
 
     #[test]
     fn parses_lenient_smart_rule_value_and_negative_limit() {
@@ -170,5 +190,41 @@ mod tests {
         let sp = &data.smart.unwrap()[0];
         assert_eq!(sp.limit, 0);
         assert_eq!(sp.rules[0].value, "2020");
+    }
+
+    #[test]
+    fn huge_limits_saturate_instead_of_wrapping() {
+        let data: CollectionsData =
+            serde_json::from_str(r#"{"smart":[{"id":1,"limit":18446744073709551615},{"id":2,"limit":"9000000000"},{"id":3,"limit":"-4"}]}"#)
+                .unwrap();
+        let smart = data.smart.unwrap();
+        assert_eq!(
+            smart[0].limit,
+            usize::try_from(u64::MAX).unwrap_or(usize::MAX)
+        );
+        assert_eq!(
+            smart[1].limit,
+            usize::try_from(9_000_000_000u64).unwrap_or(usize::MAX)
+        );
+        assert_eq!(smart[2].limit, 0);
+    }
+
+    #[test]
+    fn damaged_collections_come_back_from_the_backup() {
+        let _env = TestEnv::new("collections-recover");
+        let mut d = CollectionsData {
+            liked: vec!["/a".to_owned()],
+            ..Default::default()
+        };
+        CollectionsStore::try_save(&d).unwrap();
+        d.liked.push("/b".to_owned());
+        CollectionsStore::try_save(&d).unwrap();
+        fs::write(CollectionsStore::file_path(), "][").unwrap();
+        let back = CollectionsStore::load();
+        assert_eq!(back.liked, vec!["/a".to_owned()]);
+        // Nothing readable at all: empty data, no panic.
+        fs::remove_file(CollectionsStore::backup_path()).unwrap();
+        fs::write(CollectionsStore::file_path(), "][").unwrap();
+        assert!(CollectionsStore::load().liked.is_empty());
     }
 }

@@ -5,13 +5,32 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# The default build is the lean, portable one: no file watcher, no audio decoder, no
+# process-spawning ReplayGain runner, no YouTube Music code. Platform crates enable what they use.
+default = []
+# DSF/DFF probing and DSD-to-PCM conversion.
+dsd = []
+# `watcher.rs`: folder watching through `notify` + `tokio` (desktop directory roots).
+fs-watch = ["dep:notify", "dep:tokio"]
+# `replaygain::decode`: in-process Symphonia decoding for the ReplayGain scan (ADR 0003 R1).
+rg-scan = ["dep:symphonia"]
+# The legacy external `rsgain` runner (process spawning). The code is portable `std::process`,
+# but only Linux packages the optional `rsgain` tool; see docs/DEVELOPMENT.md and README.md.
+rsgain = []
+# The tag_writer fd backend (Android SAF descriptors, iOS security-scoped files): `write_fd`,
+# `RewriteTarget` and the ReplayGain apply fd path. The path backend stays in every build.
+fd-io = []
+# YouTube Music types (moved to `azurose-online` in P3; off by default until P10).
+ytm = []
+
 [dependencies]
 crc32fast.workspace = true
 fast_image_resize.workspace = true
+# Required, not optional: backup ZIPs need deflate on every platform.
 flate2.workspace = true
 image.workspace = true
 lofty.workspace = true
-notify.workspace = true
 rayon.workspace = true
 regex.workspace = true
 serde.workspace = true
@@ -19,7 +38,11 @@ serde_json.workspace = true
 indexmap = { version = "2", features = ["serde"] }
 thiserror.workspace = true
 material-colors.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 urlencoding.workspace = true
 libc = "0.2"
+
+# Optional dependencies, enabled by their feature (`symphonia` by `rg-scan`).
+notify = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+symphonia = { workspace = true, optional = true }

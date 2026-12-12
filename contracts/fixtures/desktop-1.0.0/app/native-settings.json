@@ -1,0 +1,165 @@
+{
+  "Volume": 0.739130437374115,
+  "AudioDevice": "auto",
+  "LibrarySort": "added_desc",
+  "ReplayGain": "album",
+  "LibraryFolders": [
+    "/home/user/Music"
+  ],
+  "MinimizeToTray": null,
+  "SidebarVisible": true,
+  "ShowTitlebar": true,
+  "CrossfadeSeconds": 4,
+  "EqEnabled": true,
+  "PeqProfile": {
+    "Name": "Fixture A",
+    "Preamp": -4.0,
+    "AutoPreamp": false,
+    "Bands": [
+      {
+        "Enabled": true,
+        "FilterType": "PK",
+        "Freq": 1000.0,
+        "Gain": 3.0,
+        "Q": 1.0
+      },
+      {
+        "Enabled": true,
+        "FilterType": "LSQ",
+        "Freq": 100.0,
+        "Gain": 4.0,
+        "Q": 0.71
+      },
+      {
+        "Enabled": true,
+        "FilterType": "HSQ",
+        "Freq": 8000.0,
+        "Gain": -2.0,
+        "Q": 0.71
+      },
+      {
+        "Enabled": true,
+        "FilterType": "LP",
+        "Freq": 18000.0,
+        "Gain": 0.0,
+        "Q": 0.71
+      },
+      {
+        "Enabled": true,
+        "FilterType": "HP",
+        "Freq": 30.0,
+        "Gain": 0.0,
+        "Q": 0.71
+      }
+    ]
+  },
+  "PeqProfiles": [
+    {
+      "Name": "Fixture B",
+      "Preamp": 0.0,
+      "AutoPreamp": false,
+      "Bands": [
+        {
+          "Enabled": true,
+          "FilterType": "PK",
+          "Freq": 250.0,
+          "Gain": -3.0,
+          "Q": 1.41
+        },
+        {
+          "Enabled": true,
+          "FilterType": "PK",
+          "Freq": 4000.0,
+          "Gain": 2.5,
+          "Q": 2.0
+        }
+      ]
+    },
+    {
+      "Name": "Fixture A",
+      "Preamp": -4.0,
+      "AutoPreamp": false,
+      "Bands": [
+        {
+          "Enabled": true,
+          "FilterType": "PK",
+          "Freq": 1000.0,
+          "Gain": 3.0,
+          "Q": 1.0
+        },
+        {
+          "Enabled": true,
+          "FilterType": "LSQ",
+          "Freq": 100.0,
+          "Gain": 4.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "HSQ",
+          "Freq": 8000.0,
+          "Gain": -2.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "LP",
+          "Freq": 18000.0,
+          "Gain": 0.0,
+          "Q": 0.71
+        },
+        {
+          "Enabled": true,
+          "FilterType": "HP",
+          "Freq": 30.0,
+          "Gain": 0.0,
+          "Q": 0.71
+        }
+      ]
+    }
+  ],
+  "WatchFolders": false,
+  "ScanOnStartup": true,
+  "AutoReplayGain": false,
+  "ListeningStats": true,
+  "RecapPopups": true,
+  "RecapSeenMonth": "",
+  "RecapSeenYear": 0,
+  "AccentFromCover": false,
+  "ColorScheme": "dark",
+  "MiniX": null,
+  "MiniY": null,
+  "LibraryView": "albums",
+  "GpuPreference": "dgpu",
+  "DisplayBackend": "x11",
+  "EnableAnimations": false,
+  "DirectVolumeBridge": "hardware-only",
+  "EnableTray": true,
+  "EnableDiscordRpc": false,
+  "DiscordClientId": "",
+  "DiscordFetchArtwork": true,
+  "ArtworkItunes": true,
+  "ArtworkDeezer": true,
+  "ArtworkMusicbrainz": true,
+  "ArtworkDiscogs": false,
+  "DiscogsToken": "",
+  "ArtistDeezer": true,
+  "ArtistNetease": true,
+  "ArtistTheaudiodb": true,
+  "TheaudiodbKey": "",
+  "ArtistFanart": true,
+  "FanartKey": "",
+  "ArtistDiscogs": false,
+  "LyricsLrclib": true,
+  "LyricsNetease": true,
+  "LyricsKugou": true,
+  "LyricsOvh": true,
+  "YtmEnabled": false,
+  "YtmQuality": "high",
+  "YtmAutoplayRadio": true,
+  "YtmDiscordButton": true,
+  "YtmConnectBannerDismissed": false,
+  "YtmVideoMaxHeight": "1080p",
+  "YtmVideoPanelHidden": false,
+  "YtmVideoPanelHintShown": false
+}
