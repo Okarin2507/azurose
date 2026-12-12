@@ -69,7 +69,12 @@ pub use replaygain::{
     parse_rsgain_version, plan_replaygain_batches, probe_rsgain, probe_rsgain_cmd,
     read_replaygain_tags, run_replaygain_scan,
 };
-pub use scanner::{PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult, Scanner};
+pub use scanner::{
+    DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, RootEvidence, RootStatus,
+    SAF_PREFIX, SafFile, ScanOptions, ScanPhase, ScanProgress, ScanResult, Scanner, Sources,
+    TrackSource, UriOpener, Walk, WalkEntry, is_saf_path, known_volume_roots,
+    remember_volume_roots, saf_logical_path,
+};
 pub use session::{SessionState, SessionStore};
 pub use settings::{
     AppSettings, ColorSchemePref, DirectVolumeBridge, DisplayBackend, GpuPreference,

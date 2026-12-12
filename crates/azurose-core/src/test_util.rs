@@ -76,6 +76,17 @@ pub(crate) fn write_png(path: &Path, rgb: [u8; 3]) {
     fs::write(path, solid_png(32, 32, rgb)).expect("write png");
 }
 
+/// A [`UriOpener`](crate::scanner::UriOpener) for tests: `test://<name>` opens `<dir>/<name>`
+/// (from the Android core's `testing.rs`).
+pub(crate) struct DirOpener(pub(crate) PathBuf);
+
+impl crate::scanner::UriOpener for DirOpener {
+    fn open(&self, uri: &str) -> Option<fs::File> {
+        let name = uri.strip_prefix("test://")?;
+        fs::File::open(self.0.join(name)).ok()
+    }
+}
+
 /// A sandboxed app dir for one test (from the Android core's `testing.rs`): `root/app` becomes
 /// `CoverPaths::app_dir()` on this thread, `root/music` is a scratch music folder, and everything
 /// is removed on drop. The override is per thread, so code under test that reads the app dir from

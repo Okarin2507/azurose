@@ -9,7 +9,6 @@ use crate::models::{VARIOUS_ARTISTS, split_artists};
 
 use super::collect_album_cover_candidates;
 use super::metadata::Parsed;
-use super::path_key;
 
 static DISC_FOLDER_RX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(cd|disc|disk|dvd|vol|volume)[\s._-]*\d+").unwrap());
@@ -254,7 +253,7 @@ fn same_album(
         .entry(key.to_owned())
         .or_insert_with(|| AlbumFolders::from_album(album));
     // One folder-key computation for both folder probes below.
-    let folder = album_folder(&r.file_path);
+    let folder = album_folder(&r.id);
     let folder_key = folder.to_lowercase();
     if folders.is_same_folder_key(&folder_key) {
         return true;
@@ -304,7 +303,7 @@ pub(super) fn resolve_album(
 ) -> (String, bool) {
     // Album-key stability: a track that is already known keeps its album key while its album tag is
     // unchanged, even if the plain key now looks free (a 1.x `Album (Artist)` collision key).
-    if let Some((old_key, _)) = by_path.get(&path_key(&r.file_path))
+    if let Some((old_key, _)) = by_path.get(&r.key)
         && album_key_matches_tag(old_key, r)
         && library.contains_key(old_key)
     {

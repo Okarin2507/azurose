@@ -13,6 +13,7 @@ use lofty::tag::{Accessor, ItemKey};
 #[cfg(feature = "dsd")]
 use lofty::tag::{Tag, TagType};
 
+use super::source::TrackSource;
 #[cfg(feature = "dsd")]
 use crate::dsd_file::{self, DsdFileInfo};
 use crate::error_log;
@@ -22,7 +23,10 @@ use crate::replaygain::read_replaygain_from_tagged;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Parsed {
-    pub file_path: String,
+    /// The ID stored in the library (a real path, a `/saf/` logical ID or a `root:` ID).
+    pub id: String,
+    /// The source identity key of `id` (`TrackSource::key`), computed once by the scan.
+    pub key: String,
     pub title: String,
     pub artist: String,
     pub album_artist: Option<String>,
@@ -52,35 +56,37 @@ pub(super) enum ParseFailure {
 
 /// `parse_file` that survives a panic in the tag parser: the file is skipped and logged.
 pub(super) fn parse_guarded(
-    disk_path: &Path,
-    stored_path: &str,
+    source: &dyn TrackSource,
+    disk_id: &str,
+    stored_id: &str,
+    key: &str,
 ) -> Result<Parsed, ParseFailure> {
-    match catch_unwind(AssertUnwindSafe(|| parse_file(disk_path, stored_path))) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        parse_file(source, disk_id, stored_id, key)
+    })) {
         Ok(parsed) => parsed,
         Err(_) => {
-            error_log::write(
-                "scanner",
-                &format!("panic while parsing {}", disk_path.display()),
-            );
+            error_log::write("scanner", &format!("panic while parsing {stored_id}"));
             Err(ParseFailure::Unparseable)
         }
     }
 }
 
-/// Opens `path` and reads its tags. The file type is taken from the extension when known,
-/// otherwise guessed from the content, mirroring `Probe::open`.
+/// Opens `id` through its source and reads its tags. The file type is taken from the extension
+/// when known, otherwise guessed from the content, mirroring `Probe::open`.
 pub(super) fn read_tagged(
-    path: &Path,
+    source: &dyn TrackSource,
+    id: &str,
     read_cover: bool,
 ) -> Result<TaggedFile, ParseFailure> {
     #[cfg(feature = "dsd")]
-    if is_dsd_path(path) {
-        return read_dsd(path, read_cover).map(|(tagged, _)| tagged);
+    if is_dsd_path(Path::new(id)) {
+        return read_dsd(source, id, read_cover).map(|(tagged, _)| tagged);
     }
-    let file = std::fs::File::open(path).map_err(|_| ParseFailure::Unavailable)?;
+    let file = source.open(id).ok_or(ParseFailure::Unavailable)?;
     let mut probe = Probe::new(BufReader::new(file))
         .options(ParseOptions::new().read_cover_art(read_cover));
-    probe = match FileType::from_path(path) {
+    probe = match FileType::from_path(Path::new(id)) {
         Some(ft) => probe.set_file_type(ft),
         None => probe
             .guess_file_type()
@@ -103,10 +109,11 @@ fn is_dsd_path(path: &Path) -> bool {
 /// properties: they are in the `DsdFileInfo`.
 #[cfg(feature = "dsd")]
 fn read_dsd(
-    path: &Path,
+    source: &dyn TrackSource,
+    id: &str,
     read_cover: bool,
 ) -> Result<(TaggedFile, DsdFileInfo), ParseFailure> {
-    let file = std::fs::File::open(path).map_err(|_| ParseFailure::Unavailable)?;
+    let file = source.open(id).ok_or(ParseFailure::Unavailable)?;
     let mut file = BufReader::new(file);
     let info = dsd_file::probe(&mut file).map_err(|e| match e {
         dsd_file::DsdFileError::Io(_) => ParseFailure::Unavailable,
@@ -152,16 +159,21 @@ fn parse_id3_blob(mut blob: Vec<u8>, read_cover: bool) -> Option<TaggedFile> {
         .ok()
 }
 
-fn parse_file(disk_path: &Path, stored_path: &str) -> Result<Parsed, ParseFailure> {
+fn parse_file(
+    source: &dyn TrackSource,
+    disk_id: &str,
+    stored_id: &str,
+    key: &str,
+) -> Result<Parsed, ParseFailure> {
     #[cfg(feature = "dsd")]
-    let (tagged, dsd) = if is_dsd_path(disk_path) {
-        let (tagged, info) = read_dsd(disk_path, false)?;
+    let (tagged, dsd) = if is_dsd_path(Path::new(stored_id)) {
+        let (tagged, info) = read_dsd(source, disk_id, false)?;
         (tagged, Some(info))
     } else {
-        (read_tagged(disk_path, false)?, None)
+        (read_tagged(source, disk_id, false)?, None)
     };
     #[cfg(not(feature = "dsd"))]
-    let tagged = read_tagged(disk_path, false)?;
+    let tagged = read_tagged(source, disk_id, false)?;
     let props = tagged.properties();
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
 
@@ -181,7 +193,7 @@ fn parse_file(disk_path: &Path, stored_path: &str) -> Result<Parsed, ParseFailur
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
-            disk_path
+            Path::new(stored_id)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("Unknown")
@@ -215,7 +227,7 @@ fn parse_file(disk_path: &Path, stored_path: &str) -> Result<Parsed, ParseFailur
         ),
         None => (
             props.duration().as_secs_f64(),
-            codec_name(tagged.file_type(), disk_path, props.bit_depth()),
+            codec_name(tagged.file_type(), Path::new(stored_id), props.bit_depth()),
             props.sample_rate().unwrap_or(0) as i32,
             props.bit_depth().unwrap_or(0) as i32,
             props.channels().unwrap_or(0) as i32,
@@ -224,14 +236,15 @@ fn parse_file(disk_path: &Path, stored_path: &str) -> Result<Parsed, ParseFailur
     #[cfg(not(feature = "dsd"))]
     let (duration, codec, sample_rate, bits_per_sample, channels) = (
         props.duration().as_secs_f64(),
-        codec_name(tagged.file_type(), disk_path, props.bit_depth()),
+        codec_name(tagged.file_type(), Path::new(stored_id), props.bit_depth()),
         props.sample_rate().unwrap_or(0) as i32,
         props.bit_depth().unwrap_or(0) as i32,
         props.channels().unwrap_or(0) as i32,
     );
 
     Ok(Parsed {
-        file_path: stored_path.to_owned(),
+        id: stored_id.to_owned(),
+        key: key.to_owned(),
         title,
         artist,
         album_artist,

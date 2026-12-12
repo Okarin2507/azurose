@@ -1,21 +1,31 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 use crate::library::{AlbumDto, LibraryError, LibraryStore};
 use crate::paths::CoverPaths;
 
+mod album_refresh;
 mod cover_extract;
-mod discovery;
 mod grouping;
 mod metadata;
 mod prune;
 mod scan;
+mod source;
+#[cfg(test)]
+mod equivalence_tests;
+#[cfg(test)]
+mod feed_tests;
 #[cfg(test)]
 mod tests;
 
-use discovery::walk_paths;
+pub use source::{
+    DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, RootEvidence, RootStatus, SAF_PREFIX,
+    SafFile, Sources, TrackSource, UriOpener, Walk, WalkEntry, is_saf_path, known_volume_roots,
+    remember_volume_roots, saf_logical_path,
+};
+
 use scan::scan_locked;
 
 #[cfg(feature = "dsd")]
@@ -60,7 +70,13 @@ pub struct ScanResult {
     pub updated_tracks: usize,
     pub removed_tracks: usize,
     pub removed_albums: usize,
+    /// Tracks found missing this scan whose root was walked completely, so removing them was safe
+    /// (ADR 0001 C2.4). They are removed when `PrunePolicy` is `Safe` or `ForceAll`.
     pub missing_tracks: usize,
+    /// Tracks found missing this scan whose root is absent or looks unmounted: kept unless the user
+    /// asks for an explicit `PrunePolicy::ForceAll` (owner decision 9: an ejected SD card never
+    /// empties the library).
+    pub suspect_tracks: usize,
     pub merged_albums: usize,
     pub added_paths: Vec<PathBuf>,
     pub updated_paths: Vec<PathBuf>,
@@ -85,7 +101,11 @@ impl ScanResult {
 pub enum PrunePolicy {
     #[default]
     Never,
+    /// Removes safe-missing tracks only: their root was walked completely and the source confirms
+    /// they are gone (ADR 0001 C2.5).
     Safe,
+    /// Also removes suspect-missing tracks (an absent or unmounted root): the one-off "remove
+    /// missing tracks anyway" action.
     ForceAll,
 }
 
@@ -108,11 +128,33 @@ impl Scanner {
     }
 
     pub fn discover(paths: &[PathBuf]) -> Vec<PathBuf> {
-        walk_paths(paths).files
+        let walker = DirectoryWalker::new(paths.to_vec());
+        walker
+            .walk(&|| false)
+            .entries
+            .into_iter()
+            .map(|entry| PathBuf::from(entry.id))
+            .collect()
     }
 
+    /// Scans desktop/iOS folders. Kept as the 1.x entry point: it builds a [`DirectoryWalker`] and
+    /// scans it.
     pub fn scan(
         input_paths: &[PathBuf],
+        options: ScanOptions,
+        cancel: Option<&AtomicBool>,
+        progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
+    ) -> Result<ScanResult, LibraryError> {
+        let _span = tracing::debug_span!("scanner_scan", roots = input_paths.len()).entered();
+        let walker = DirectoryWalker::new(input_paths.to_vec());
+        Self::scan_sources(&[&walker], options, cancel, progress)
+    }
+
+    /// Scans any combination of [`TrackSource`]s into the library (Android: folders + MediaStore +
+    /// SAF trees). Sources are consulted in order; the first source that owns an ID answers its
+    /// key, playback URI and I/O.
+    pub fn scan_sources(
+        sources: &[&dyn TrackSource],
         options: ScanOptions,
         cancel: Option<&AtomicBool>,
         mut progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
@@ -126,12 +168,19 @@ impl Scanner {
             });
         }
 
-        let _span = tracing::debug_span!("scanner_scan", roots = input_paths.len()).entered();
-        let found = walk_paths(input_paths);
+        let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+        let walks: Vec<Walk> = sources.iter().map(|source| source.walk(&cancelled)).collect();
+        if cancelled() {
+            return Ok(ScanResult {
+                cancelled: true,
+                ..ScanResult::default()
+            });
+        }
+
         let _guard = LibraryStore::write_lock()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        scan_locked(&found, options, cancel, progress)
+        scan_locked(sources, &walks, options, cancel, progress)
     }
 }
 
@@ -152,19 +201,6 @@ pub(crate) fn path_key_ref(s: &str) -> std::borrow::Cow<'_, str> {
     #[cfg(not(unix))]
     {
         std::borrow::Cow::Owned(s.to_lowercase())
-    }
-}
-
-/// Whether `path` has the same key as an already-computed `key` (see [`path_key`]).
-#[inline]
-pub(super) fn path_key_eq(path: &str, key: &str) -> bool {
-    #[cfg(unix)]
-    {
-        path == key
-    }
-    #[cfg(not(unix))]
-    {
-        path.to_lowercase() == key
     }
 }
 

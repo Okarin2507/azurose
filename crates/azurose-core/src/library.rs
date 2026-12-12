@@ -306,6 +306,10 @@ impl LibraryStore {
 
     /// Updates `(mtime, size)` stamps in `library.json` for `paths` that changed on disk
     /// (for example after external tag writes like `rsgain`) without re-parsing audio metadata.
+    ///
+    /// This is the path-based desktop path: it stats and keys real filesystem paths. Track IDs that
+    /// are not real paths (SAF `/saf/` documents, iOS `root:` IDs) go through their
+    /// `scanner::TrackSource`, which owns `stamp` and `key` for them.
     pub fn refresh_file_stamps(paths: &[PathBuf]) -> Result<usize, LibraryError> {
         if paths.is_empty() {
             return Ok(0);

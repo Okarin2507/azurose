@@ -6,10 +6,10 @@ use std::sync::atomic::AtomicBool;
 use lofty::file::FileType;
 
 use super::cover_extract::save_cover;
-use super::discovery::walk_paths;
 use super::grouping::merge_split_albums;
 use super::metadata::codec_name;
 use super::prune::{collect_missing, prune_tracks};
+use super::source::{DirectoryWalker, KeyCase, TrackSource};
 use super::*;
 use crate::library::{
     AlbumDto, LibraryMap, LibraryStore, REPLAY_GAIN_KEY, SCAN_SCHEMA, SCAN_SCHEMA_KEY, TrackDto,
@@ -584,7 +584,10 @@ fn prune_removes_each_gone_track_once_per_album() {
         ("/m/nope.flac".to_owned(), "Missing".to_owned()),
     ];
     let mut touched = HashSet::new();
-    assert_eq!(prune_tracks(&mut library, &gone, &mut touched), 2);
+    assert_eq!(
+        prune_tracks(&mut library, &gone, &mut touched, &|id: &str| id.to_owned()),
+        2
+    );
     assert_eq!(library["A"].tracks.as_ref().unwrap().len(), 1);
     assert_eq!(library["B"].tracks.as_ref().unwrap().len(), 1);
     assert_eq!(touched, HashSet::from(["A".to_owned()]));
@@ -724,19 +727,30 @@ fn missing_collection_ignores_unscanned_roots() {
             ..AlbumDto::default()
         },
     );
-    let mut by_path = HashMap::new();
-    for (key, album) in &library {
-        for (idx, t) in album.tracks.iter().flatten().enumerate() {
-            by_path.insert(path_key(t.file_path.as_ref().unwrap()), (key.clone(), idx));
-        }
-    }
-    let found = walk_paths(std::slice::from_ref(&root));
-    let seen: HashSet<String> = found
-        .files
+    let walker = DirectoryWalker::with_key_case(vec![root], KeyCase::Sensitive);
+    let walks = [walker.walk(&|| false)];
+    let sources: [&dyn TrackSource; 1] = [&walker];
+    let by_path: HashMap<String, (String, usize)> = library
         .iter()
-        .map(|f| path_key(&f.to_string_lossy()))
+        .flat_map(|(key, album)| {
+            album
+                .tracks
+                .iter()
+                .flatten()
+                .enumerate()
+                .filter_map(|(idx, t)| {
+                    let fp = t.file_path.as_deref()?;
+                    Some((walker.key(fp), (key.clone(), idx)))
+                })
+                .collect::<Vec<_>>()
+        })
         .collect();
-    let missing = collect_missing(&library, &by_path, &found, &seen);
+    let seen: HashSet<String> = walks[0]
+        .entries
+        .iter()
+        .map(|entry| walker.key(&entry.id))
+        .collect();
+    let missing = collect_missing(&library, &by_path, &sources, &walks, &seen);
     assert_eq!(
         missing
             .safe
