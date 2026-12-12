@@ -92,6 +92,9 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn unique_sibling(dest: &Path) -> PathBuf {
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    // Keep the temp name within the usual 255-byte file-name limit: a long original name is
+    // replaced by a short fixed one (the extension, which lofty needs, is kept).
+    let name = if name.len() > 200 { "azurose" } else { name };
     let tmp_name = match dest.extension().and_then(|e| e.to_str()) {
         Some(ext) => format!(".{name}.{}-{seq}.tmp.{ext}", std::process::id()),
         None => format!(".{name}.{}-{seq}.tmp", std::process::id()),

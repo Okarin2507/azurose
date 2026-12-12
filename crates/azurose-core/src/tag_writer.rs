@@ -31,7 +31,7 @@ use crate::replaygain::ReplayGainTags;
 pub enum TagWriteError {
     #[error("Failed to open or save audio file: {0}")]
     Lofty(String),
-    #[error("Failed to read cover image: {0}")]
+    #[error("File read or write failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("Unsupported audio file (no tag container available)")]
     NoTag,
@@ -148,11 +148,11 @@ impl TagWriter {
         scratch_dir: &Path,
         edit: &TagEdit,
     ) -> Result<(), TagWriteError> {
-        if is_dsd_extension(ext) {
+        let ext = sanitize_ext(ext);
+        if is_dsd_extension(&ext) {
             return Err(TagWriteError::ReadOnly);
         }
         let cover = edit.cover_image.as_deref().map(load_cover).transpose()?;
-        let ext = sanitize_ext(ext);
         fs::create_dir_all(scratch_dir)?;
         let backup = unique_sibling(&scratch_dir.join(format!("tag-backup.{ext}")));
         let work = unique_sibling(&scratch_dir.join(format!("tag-work.{ext}")));
@@ -211,6 +211,12 @@ impl TagWriter {
         let outcome = fs::copy(&dest, &tmp)
             .map_err(|e| TagWriteError::Lofty(e.to_string()))
             .and_then(|_| edit_guarded(&tmp, edit, cover))
+            // Flush the new bytes before the rename, so a power loss cannot leave an empty file.
+            .and_then(|()| {
+                File::open(&tmp)
+                    .and_then(|f| f.sync_all())
+                    .map_err(|e| TagWriteError::Lofty(e.to_string()))
+            })
             .and_then(|()| fault::check(fault::Point::BeforeRename))
             .and_then(|()| fs::rename(&tmp, &dest).map_err(|e| TagWriteError::Lofty(e.to_string())));
         if outcome.is_err() {
@@ -339,9 +345,24 @@ fn edit_in_place(path: &Path, edit: &TagEdit, cover: Option<&Picture>) -> Result
 
 /// ADR 0003 R3: `REPLAYGAIN_*` (Android number formats) everywhere except Opus, which gets
 /// `R128_*` only. Old `REPLAYGAIN_*` keys are removed from Opus files, because the reader prefers
-/// them over `R128_*` and they would hide the new value.
+/// them over `R128_*` and they would hide the new value. A side (track / album) the edit does not
+/// set keeps its old value: an old `REPLAYGAIN_*` gain is carried over as `R128_*` before the
+/// removal, so a partial edit never loses gain data. (Peaks have no R128 form and are dropped.)
 fn apply_replay_gain(tag: &mut Tag, rg: &ReplayGainTags, is_opus: bool) {
     if is_opus {
+        let sides = [
+            (rg.track_gain_db, ItemKey::ReplayGainTrackGain, ItemKey::R128TrackGain),
+            (rg.album_gain_db, ItemKey::ReplayGainAlbumGain, ItemKey::R128AlbumGain),
+        ];
+        for (new_db, rg_key, r128_key) in sides {
+            let db = new_db.filter(|v| v.is_finite()).or_else(|| {
+                tag.get_string(rg_key)
+                    .and_then(crate::replaygain::parse_gain_db)
+            });
+            if let Some(q) = db.and_then(r128_q78) {
+                tag.insert_text(r128_key, q.to_string());
+            }
+        }
         for key in [
             ItemKey::ReplayGainTrackGain,
             ItemKey::ReplayGainTrackPeak,
@@ -349,12 +370,6 @@ fn apply_replay_gain(tag: &mut Tag, rg: &ReplayGainTags, is_opus: bool) {
             ItemKey::ReplayGainAlbumPeak,
         ] {
             tag.remove_key(key);
-        }
-        if let Some(q) = rg.track_gain_db.and_then(r128_q78) {
-            tag.insert_text(ItemKey::R128TrackGain, q.to_string());
-        }
-        if let Some(q) = rg.album_gain_db.and_then(r128_q78) {
-            tag.insert_text(ItemKey::R128AlbumGain, q.to_string());
         }
         return;
     }
@@ -1366,5 +1381,119 @@ mod tests {
             .is_empty(),
             "a ReplayGain-only edit must still be written"
         );
+    }
+
+    fn tag_fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/tags")
+            .join(name)
+    }
+
+    /// ADR 0003 R4: write-then-read for every format lofty can write, on both backends.
+    #[test]
+    fn every_writable_format_roundtrips_on_both_backends() {
+        let dir = TempDir::new("tag-formats");
+        let scratch = dir.join("scratch");
+        for name in ["tone.ogg", "tone.m4a", "tone-alac.m4a", "tone.wav", "tone.aiff", "tone.aac"] {
+            let ext = Path::new(name).extension().unwrap().to_str().unwrap();
+            let edit = TagEdit {
+                title: Some(format!("Title {name}")),
+                artist: Some("Artist".into()),
+                replay_gain: Some(rg_all()),
+                ..Default::default()
+            };
+            let by_path = dir.join(format!("path-{name}"));
+            fs::copy(tag_fixture(name), &by_path).unwrap();
+            TagWriter::write(&by_path, &edit).unwrap_or_else(|e| panic!("{name} path: {e}"));
+
+            let by_fd = dir.join(format!("fd-{name}"));
+            fs::copy(tag_fixture(name), &by_fd).unwrap();
+            let mut f = fs::OpenOptions::new().read(true).write(true).open(&by_fd).unwrap();
+            TagWriter::write_fd(&mut f, ext, &scratch, &edit)
+                .unwrap_or_else(|e| panic!("{name} fd: {e}"));
+            drop(f);
+            assert_dir_empty(&scratch);
+
+            for p in [&by_path, &by_fd] {
+                let tf = Probe::open(p).unwrap().read().unwrap_or_else(|e| panic!("{p:?}: {e}"));
+                let tag = tf.primary_tag().expect("tag");
+                assert_eq!(tag.title().as_deref(), Some(format!("Title {name}").as_str()), "{p:?}");
+                assert_eq!(tag.artist().as_deref(), Some("Artist"), "{p:?}");
+                assert_rg_close(&crate::replaygain::read_replaygain_tags(p));
+            }
+            // Same size (lofty may order ID3v2 frames differently between runs).
+            assert_eq!(fs::metadata(&by_path).unwrap().len(), fs::metadata(&by_fd).unwrap().len(), "{name}: backends agree");
+        }
+        assert_no_tmp_files(&dir);
+    }
+
+    #[test]
+    fn an_unwritable_format_is_an_error_and_stays_untouched() {
+        let dir = TempDir::new("tag-wma");
+        let song = dir.join("tone.wma");
+        fs::copy(tag_fixture("tone.wma"), &song).unwrap();
+        let before = fs::read(&song).unwrap();
+        let edit = TagEdit { title: Some("x".into()), ..Default::default() };
+        assert!(TagWriter::write(&song, &edit).is_err());
+        let scratch = dir.join("scratch");
+        let mut f = fs::OpenOptions::new().read(true).write(true).open(&song).unwrap();
+        assert!(TagWriter::write_fd(&mut f, "wma", &scratch, &edit).is_err());
+        drop(f);
+        assert_eq!(fs::read(&song).unwrap(), before);
+        assert_dir_empty(&scratch);
+        assert_no_tmp_files(&dir);
+    }
+
+    /// Review finding: a partial edit of a 1.0.0-tagged Opus file must not lose the other side.
+    #[test]
+    fn a_partial_opus_edit_keeps_the_other_gain_as_r128() {
+        let dir = TempDir::new("tag-opus-partial");
+        let song = dir.join("song.opus");
+        fs::copy(fixture("Noise Lab/Opus Sampler/01 - Quiet Carrier.opus"), &song).unwrap();
+        let old = crate::replaygain::read_replaygain_tags(&song);
+        let old_album = old.album_gain_db.expect("fixture has an album gain");
+
+        let only_track = ReplayGainTags { track_gain_db: Some(-3.0), ..Default::default() };
+        TagWriter::write(&song, &TagEdit { replay_gain: Some(only_track), ..Default::default() })
+            .unwrap();
+        let back = crate::replaygain::read_replaygain_tags(&song);
+        assert!((back.track_gain_db.unwrap() + 3.0).abs() <= 1.0 / 256.0);
+        assert!((back.album_gain_db.unwrap() - old_album).abs() <= 1.0 / 256.0);
+
+        // No new gain at all: the existing values survive (now as R128).
+        let nan = ReplayGainTags { track_gain_db: Some(f64::NAN), track_peak: Some(0.5), ..Default::default() };
+        TagWriter::write(&song, &TagEdit { replay_gain: Some(nan), ..Default::default() }).unwrap();
+        let again = crate::replaygain::read_replaygain_tags(&song);
+        assert!((again.track_gain_db.unwrap() + 3.0).abs() <= 1.0 / 256.0);
+        assert!((again.album_gain_db.unwrap() - old_album).abs() <= 1.0 / 256.0);
+        let tf = Probe::open(&song).unwrap().read().unwrap();
+        assert!(tf.primary_tag().unwrap().get_string(ItemKey::ReplayGainAlbumGain).is_none());
+    }
+
+    #[test]
+    fn a_dotted_or_padded_dsd_extension_is_still_read_only() {
+        let dir = TempDir::new("tag-fd-dsd-ext");
+        let scratch = dir.join("scratch");
+        let p = dir.join("a.bin");
+        fs::write(&p, b"DSD ").unwrap();
+        let mut f = fs::OpenOptions::new().read(true).write(true).open(&p).unwrap();
+        for ext in [".dsf", "DSF ", ".DFF"] {
+            let err = TagWriter::write_fd(&mut f, ext, &scratch, &TagEdit::default());
+            assert!(matches!(err, Err(TagWriteError::ReadOnly)), "{ext}: {err:?}");
+        }
+        assert!(!scratch.exists());
+    }
+
+    #[test]
+    fn a_long_file_name_still_gets_a_valid_temp_name() {
+        let dir = TempDir::new("tag-long-name");
+        // 80 CJK characters = 240 bytes, plus ".flac": within 255, but not with the temp prefix.
+        let name = format!("{}.flac", "音".repeat(80));
+        let song = dir.join(&name);
+        fs::write(&song, flac_bytes()).unwrap();
+        TagWriter::write(&song, &TagEdit { title: Some("Long".into()), ..Default::default() })
+            .unwrap();
+        assert_eq!(read_tag(&song).title().as_deref(), Some("Long"));
+        assert_no_tmp_files(&dir);
     }
 }

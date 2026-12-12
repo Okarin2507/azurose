@@ -154,7 +154,7 @@ pub struct ReplayGainTags {
 }
 
 /// Parses a gain string such as `"-6.54 dB"`, `"+1.20 dB"`, `"-6.54"` or `" -3,5 dB"`.
-fn parse_gain_db(s: &str) -> Option<f64> {
+pub(crate) fn parse_gain_db(s: &str) -> Option<f64> {
     let t = s.trim();
     let t = match t.len().checked_sub(2).and_then(|i| t.get(i..)) {
         Some(suffix) if suffix.eq_ignore_ascii_case("db") => t[..t.len() - 2].trim_end(),
