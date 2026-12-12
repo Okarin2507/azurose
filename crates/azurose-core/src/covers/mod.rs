@@ -21,8 +21,8 @@ pub use palette::{
     relative_luminance,
 };
 pub use store::{
-    PlaylistCovers, PreparedCover, SavedCover, prepare_cover_bytes, save_cover_bytes,
-    write_prepared_cover,
+    PlaylistCovers, PreparedCover, SavedCover, blurred_backdrop, prepare_cover_bytes,
+    save_cover_bytes, write_prepared_cover,
 };
 
 #[derive(Debug, Error)]

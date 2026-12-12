@@ -146,11 +146,35 @@ impl CoverPaths {
         }
         path.file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|name| name.starts_with("c_") && !is_temp_cover_name(name))
+            .is_some_and(|name| {
+                name.starts_with("c_")
+                    && !is_temp_cover_name(name)
+                    && !name.to_ascii_lowercase().ends_with("_blur.jpg")
+            })
+    }
+
+    /// A blurred-backdrop cache file (`<stem>_blur.jpg` or `blur_<hash>.jpg`) directly in the cover
+    /// cache. These are derived from covers and are never covers themselves.
+    pub fn is_blur_cache_file(path: &Path) -> bool {
+        if path.parent() != Some(Self::cover_dir().as_path()) {
+            return false;
+        }
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| {
+                if is_temp_cover_name(name) {
+                    return false;
+                }
+                let lower = name.to_ascii_lowercase();
+                lower.ends_with("_blur.jpg") || (lower.starts_with("blur_") && lower.ends_with(".jpg"))
+            })
     }
 
     pub fn is_managed_cover_file(path: &Path) -> bool {
         if path.parent() != Some(Self::cover_dir().as_path()) {
+            return false;
+        }
+        if Self::is_blur_cache_file(path) {
             return false;
         }
         path.file_name()

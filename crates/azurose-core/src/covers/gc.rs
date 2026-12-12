@@ -8,7 +8,7 @@ use crate::collections::{CollectionsData, CollectionsStore};
 use crate::library::{LibraryError, LibraryMap, LibraryStore, try_delete};
 use crate::paths::CoverPaths;
 
-use super::store::PlaylistCovers;
+use super::store::{PlaylistCovers, blur_path_for};
 
 /// Collects every playlist cover path (and any `_thumb.jpg` sibling) from `collections`.
 pub fn collect_playlist_cover_paths(collections: &CollectionsData, out: &mut HashSet<PathBuf>) {
@@ -41,8 +41,8 @@ pub fn referenced_cover_paths(
     set
 }
 
-/// Deletes any managed cover file in `candidates` that is no longer referenced in `library`,
-/// `collections`, or `extra_refs`.
+/// Deletes any managed cover file (and its unreferenced blur cache) in `candidates` that is no
+/// longer referenced in `library`, `collections`, or `extra_refs`.
 pub fn delete_unreferenced_covers_with_extra(
     candidates: &[PathBuf],
     library: &LibraryMap,
@@ -54,9 +54,16 @@ pub fn delete_unreferenced_covers_with_extra(
     }
     let mut referenced = referenced_cover_paths(library, collections);
     referenced.extend(extra_refs.iter().cloned());
+    let referenced_blurs: HashSet<PathBuf> =
+        referenced.iter().filter_map(|p| blur_path_for(p)).collect();
     for p in candidates {
         if CoverPaths::is_managed_cover_file(p) && !referenced.contains(p) {
             try_delete(p);
+            if let Some(blur) = blur_path_for(p)
+                && !referenced_blurs.contains(&blur)
+            {
+                try_delete(&blur);
+            }
         }
     }
 }
@@ -127,11 +134,17 @@ pub fn deduplicate_and_sweep_covers(
         referenced.extend(guard.iter().cloned());
     }
 
+    let referenced_blurs: HashSet<PathBuf> =
+        referenced.iter().filter_map(|p| blur_path_for(p)).collect();
+
     let cutoff = sweep_started.checked_sub(Duration::from_secs(5));
     if let Ok(entries) = fs::read_dir(CoverPaths::cover_dir()) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_file() && CoverPaths::is_managed_cover_file(&p) && !referenced.contains(&p) {
+            let sweep_cover = CoverPaths::is_managed_cover_file(&p) && !referenced.contains(&p);
+            let sweep_blur = CoverPaths::is_blur_cache_file(&p) && !referenced_blurs.contains(&p);
+            // A file whose mtime cannot be read is kept (owner decision, WP2.3 item 2).
+            if p.is_file() && (sweep_cover || sweep_blur) {
                 let old_enough = fs::metadata(&p)
                     .and_then(|m| m.modified())
                     .ok()
