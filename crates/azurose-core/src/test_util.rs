@@ -76,6 +76,17 @@ pub(crate) fn write_png(path: &Path, rgb: [u8; 3]) {
     fs::write(path, solid_png(32, 32, rgb)).expect("write png");
 }
 
+/// A [`UriOpener`](crate::scanner::UriOpener) for tests: `test://<name>` opens `<dir>/<name>`
+/// (from the Android core's `testing.rs`).
+pub(crate) struct DirOpener(pub(crate) PathBuf);
+
+impl crate::scanner::UriOpener for DirOpener {
+    fn open(&self, uri: &str) -> Option<fs::File> {
+        let name = uri.strip_prefix("test://")?;
+        fs::File::open(self.0.join(name)).ok()
+    }
+}
+
 /// A sandboxed app dir for one test (from the Android core's `testing.rs`): `root/app` becomes
 /// `CoverPaths::app_dir()` on this thread, `root/music` is a scratch music folder, and everything
 /// is removed on drop. The override is per thread, so code under test that reads the app dir from
@@ -195,6 +206,25 @@ pub(crate) fn set_lyrics(path: &Path, text: &str) {
     let mut tagged = Probe::open(path).expect("open").read().expect("read");
     let tag = tagged.primary_tag_mut().expect("tag");
     tag.insert_text(ItemKey::Lyrics, text.to_owned());
+    tag.save_to_path(path, WriteOptions::default())
+        .expect("save");
+}
+
+/// Adds ReplayGain tags to an already tagged file (values as written by common taggers).
+pub(crate) fn set_replaygain(path: &Path, track: (&str, &str), album: Option<(&str, &str)>) {
+    use lofty::config::WriteOptions;
+    use lofty::file::TaggedFileExt;
+    use lofty::probe::Probe;
+    use lofty::tag::{ItemKey, TagExt};
+
+    let mut tagged = Probe::open(path).expect("open").read().expect("read");
+    let tag = tagged.primary_tag_mut().expect("tag");
+    tag.insert_text(ItemKey::ReplayGainTrackGain, track.0.to_owned());
+    tag.insert_text(ItemKey::ReplayGainTrackPeak, track.1.to_owned());
+    if let Some((gain, peak)) = album {
+        tag.insert_text(ItemKey::ReplayGainAlbumGain, gain.to_owned());
+        tag.insert_text(ItemKey::ReplayGainAlbumPeak, peak.to_owned());
+    }
     tag.save_to_path(path, WriteOptions::default())
         .expect("save");
 }

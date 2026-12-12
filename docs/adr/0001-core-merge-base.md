@@ -155,8 +155,9 @@ These are on-disk or user-visible differences found while writing this ADR. The 
        sub-folder was unreadable), **unreadable**, **absent**, or **empty-suspect**. `DirectoryWalker` derives this
        from the filesystem (desktop, Windows, iOS bookmark roots); `ExternalFeed` from MediaStore / SAF (an SAF tree
        whose permission was revoked is **unreadable**, not absent).
-    2. Each source also answers "is this ID gone?" in its own way: `Path::exists` for real paths, "not listed by the
-       provider in a complete walk" for `/saf/` IDs and MediaStore, bookmark resolution plus a file check for iOS
+    2. Each source also answers "is this ID gone?" in its own way: `Path::exists` for real paths, MediaStore
+       files included (owner decision 2026-12-12: a file MediaStore no longer lists but that is still on disk is kept,
+       as in both 1.x apps), "not listed by the provider in a complete walk" for `/saf/` IDs, bookmark resolution plus a file check for iOS
        `root:` IDs. Core never calls `Path::exists` itself.
     3. Each source owns its key comparison: case-sensitive on Linux and iOS, case-insensitive on Windows and Android
        shared storage (as both 1.x apps do today).

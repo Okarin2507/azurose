@@ -173,13 +173,34 @@ flowchart LR
 
 | Subsystem | Key Modules | Highlights |
 |---|---|---|
-| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
+| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`) over platform `TrackSource`s (`DirectoryWalker` for Linux/Windows/iOS folders, `ExternalFeed` for Android MediaStore/SAF, `Sources` for several at once). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. Source-owned prune evidence (ADR 0001 C2): a track missing from a completely walked root that the source confirms gone is safe to remove, an absent or empty-suspect root is suspect, and unreadable or partial roots never prune. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher. |
 | **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
 | **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
 | **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
 | **YouTube Music & Music Videos** | `linux/ytm/`, `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). |
 | **Desktop & Power Integration** | `azurose-linux/`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
+
+**Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
+track ID itself:
+- `DirectoryWalker` (Linux, Windows, iOS bookmark roots) wraps the 1.x discovery rules: symlinked roots keep their
+  stored IDs, hidden files are scanned, symlink loops are skipped, unreadable sub-folders make the root partial, and
+  an empty folder that looks like an unmounted mount point (mountinfo/fstab) is empty-suspect.
+- `ExternalFeed` is the Android platform feed: explicit MediaStore files, their volume roots, SAF documents with the
+  frozen path-shaped `/saf/<documentId>` ID (the `content://` URI goes to the track's `src`) and a `UriOpener` for tag
+  and cover reads. A revoked SAF grant is *unreadable*, not absent.
+- Each source owns the identity key (verbatim on Linux/iOS, lowercased on Windows/Android shared storage), the play
+  URI, opening, `(mtime, size)`, folder cover images, and `confirm_gone`. Each walk reports per-root evidence:
+  complete, partial, unreadable, absent or empty-suspect. A track under a partial or unreadable root is kept; under
+  an absent or empty-suspect root it is *suspect*; under a complete root the source is asked whether it is gone, and
+  only then is it safe-missing. `PrunePolicy` (`Never` / `Safe` / `ForceAll`) applies on every platform (Android
+  1.0.1's `prune_missing = true` maps to `Safe`), and `ScanResult` reports both `missing_tracks` (safe-missing) and
+  `suspect_tracks` (removable only by the one-off `ForceAll`).
+- Owner decision 9: an ejected SD card or an unmounted volume must not empty the library. The Android adapter
+  remembers the volume roots a successful MediaStore query could see in the device-local
+  `AndroidKnownVolumeRoots` setting (`settings::KEY_KNOWN_VOLUME_ROOTS`, helpers `known_volume_roots` /
+  `remember_volume_roots` in `scanner::source`) and feeds vanished roots back as absent evidence. The key is
+  device-local: the WP2.5 backup layer must never copy it from another device.
 
 ---
 
@@ -189,9 +210,9 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 
 | Path | Format | Owner |
 |---|---|---|
-| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4) and `src` the play URI (SAF `content://`) when present | `core::library` |
+| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4), filled by the scanner from the file's tags and refreshed by `rsgain`; a re-parse that finds no ReplayGain/R128 tag keeps the cached value; `scanSchema` records the scanner's tag schema (value 2 re-parses older entries once); `src` is the play URI (SAF `content://`) when present | `core::library` |
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
-| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots`: up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
+| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys, including `AndroidKnownVolumeRoots`, included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots`: up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
 | `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position; unknown keys preserved in `extra` | `core::session` |
 | `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
@@ -223,4 +244,5 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 | **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. Export strips device-local settings (tokens, audio/GPU/window/Android storage keys) and writes `coverArt` as relative `covers/<name>`; import keeps the stored cover name, writes raw bytes and never overwrites an existing non-empty cover, leaves local values for every settings key the backup does not carry (an Android backup has no desktop PEQ profile), appends the backup's path hints to the device-local `AndroidBackupSourceRoots` list (cap 32, never exported), and runs the post-scan remap for foreign track IDs in collections, stats and listens. |
 | **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
-| **Track IDs** | Local track IDs are absolute paths; `TrackPathMapper` remaps device path prefixes on import. |
+| **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites `scanSchema` always and `replayGain` only when the file carries a tag, so a cached computed gain survives an untagged re-parse. |
+| **Track IDs** | Local track IDs are absolute paths; Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS will use `root:<rootId>/<relPath>` (ADR 0002). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource`; `TrackPathMapper` remaps device path prefixes on import. |

@@ -35,7 +35,8 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 ```
 
 - **Features:** `pipewire-bridge`, `tray`, `portal`, `youtube-music` (all default). `--no-default-features`
-  and `--no-default-features --features youtube-music` must build and pass clippy.
+  and `--no-default-features --features youtube-music` must build and pass clippy. `azurose-core` has an
+  opt-in `dsd` feature (DSF/DFF container probing and DSD scanning): `cargo test -p azurose-core --features dsd`.
 - **Profiles:** `dev` and `test` have `debug = 0` (no debuginfo; the project is not stepped
   through a debugger), while `[profile.dev]` sets `opt-level = 2` for image/raster/palette
   dependencies so cover decoding and UI rendering stay responsive in dev builds. Release builds

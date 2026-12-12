@@ -9,7 +9,7 @@ use crate::settings;
 /// the backup as a path-mapping hint only and is never written to the importing device's settings.
 /// `KEY_BACKUP_SOURCE_ROOTS` is never copied either, but an import appends the backup's path hints
 /// to the local list used by the post-scan remap.
-pub const DEVICE_LOCAL_SETTINGS_KEYS: [&str; 20] = [
+pub const DEVICE_LOCAL_SETTINGS_KEYS: [&str; 21] = [
     "AudioDevice",
     "DirectVolumeBridge",
     "GpuPreference",
@@ -30,4 +30,5 @@ pub const DEVICE_LOCAL_SETTINGS_KEYS: [&str; 20] = [
     settings::KEY_USB_WARMUP_MS,
     settings::KEY_USB_KEEP_ALIVE,
     settings::KEY_BACKUP_SOURCE_ROOTS,
+    settings::KEY_KNOWN_VOLUME_ROOTS,
 ];

@@ -1,23 +1,54 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use lofty::file::TaggedFileExt;
 use lofty::picture::PictureType;
-use lofty::probe::Probe;
 
-use crate::covers::{MAX_COVER_FILE_BYTES, PlaylistCovers, save_cover_bytes, sha256};
+use crate::covers::{ImageLimits, MAX_COVER_FILE_BYTES, save_cover_bytes, sha256};
+use crate::error_log;
 use crate::library::AlbumDto;
 use crate::paths::CoverPaths;
 
 use super::grouping::album_folder;
+use super::metadata::read_tagged;
+use super::source::{TrackSource, source_for};
 
-const FOLDER_COVER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
+/// Folder image files listed during one scan (lowercased `TrackSource::key` -> paths, in the
+/// source's preference order), so albums sharing a folder list it once (Android's
+/// `FolderImageCache`).
+pub(super) type FolderImageCache = HashMap<String, Vec<PathBuf>>;
+
+/// The desktop 1.0.0 rule: at most this many folders are searched for an album cover.
+const MAX_COVER_FOLDERS: usize = 8;
+/// Stop collecting folder image candidates once this many are known.
+const MAX_FOLDER_IMAGES: usize = 32;
+
+pub(super) fn album_cover_missing(album: &AlbumDto) -> bool {
+    let Some(thumb) = CoverPaths::to_local_path(album.cover_art.as_deref()) else {
+        return true;
+    };
+    if !thumb.is_file() {
+        return true;
+    }
+    if let Some(full) = CoverPaths::to_local_path(album.cover_art_full.as_deref())
+        && !full.is_file()
+    {
+        return true;
+    }
+    false
+}
 
 pub(super) fn find_and_save_cover(
     album: &AlbumDto,
+    picture_source: Option<&str>,
+    sources: &[&dyn TrackSource],
     cache: &mut HashMap<[u8; 32], String>,
+    folder_cache: &mut FolderImageCache,
 ) -> Option<(String, String)> {
+    let mut data: Option<Vec<u8>> = picture_source
+        .and_then(|id| source_for(sources, id).and_then(|source| read_embedded_picture(source, id)));
     let tracks: Vec<&str> = album
         .tracks
         .as_deref()
@@ -26,33 +57,71 @@ pub(super) fn find_and_save_cover(
         .filter_map(|t| t.file_path.as_deref())
         .collect();
 
-    let mut data: Option<Vec<u8>> = None;
-    for &p in tracks.iter().take(3) {
-        if let Some(bytes) = read_embedded_picture(Path::new(p)) {
-            data = Some(bytes);
-            break;
+    if data.is_none() {
+        for &id in tracks.iter().take(3) {
+            if picture_source.is_some_and(|ps| ps.eq_ignore_ascii_case(id)) {
+                continue;
+            }
+            if let Some(bytes) =
+                source_for(sources, id).and_then(|source| read_embedded_picture(source, id))
+            {
+                data = Some(bytes);
+                break;
+            }
         }
     }
 
     if data.is_none() {
-        let mut folders: Vec<String> = Vec::new();
-        for &p in &tracks {
-            if let Some(dir) = Path::new(p).parent() {
-                let d = dir.to_string_lossy().into_owned();
-                if !d.is_empty() && !folders.iter().any(|x| x.eq_ignore_ascii_case(&d)) {
-                    folders.push(d);
+        // Collect the album's distinct folders first: the track folder and the album folder (the
+        // parent of a `CD1`/`Disc 2` directory), deduped by the source's case rule and capped like
+        // the desktop 1.0.0 scanner. Listing a folder is then done once per scan, not per track.
+        let mut folders: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        'tracks: for id in tracks {
+            let parent = Path::new(id)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned());
+            let disc_parent = album_folder(id);
+            for folder in [parent, Some(disc_parent)] {
+                let Some(folder) = folder.filter(|f| !f.is_empty()) else {
+                    continue;
+                };
+                let Some(source) = source_for(sources, &folder) else {
+                    continue;
+                };
+                let key = source.key(&folder);
+                if seen.insert(key.clone()) {
+                    folders.push((key, folder));
+                    if folders.len() >= MAX_COVER_FOLDERS {
+                        break 'tracks;
+                    }
                 }
             }
-            let af = album_folder(p);
-            if !af.is_empty() && !folders.iter().any(|x| x.eq_ignore_ascii_case(&af)) {
-                folders.push(af);
-            }
-            if folders.len() >= 8 {
+        }
+
+        let mut images: Vec<PathBuf> = Vec::new();
+        for (key, folder) in folders {
+            if images.len() >= MAX_FOLDER_IMAGES {
                 break;
             }
+            let found = folder_cache.entry(key).or_insert_with(|| {
+                source_for(sources, &folder)
+                    .and_then(|source| source.folder_images(&folder))
+                    .unwrap_or_default()
+            });
+            for image in found {
+                if images.len() >= MAX_FOLDER_IMAGES {
+                    break;
+                }
+                if !images.iter().any(|known| known == image) {
+                    images.push(image.clone());
+                }
+            }
         }
-        for folder in folders.into_iter().take(8) {
-            if let Some(bytes) = read_folder_image(Path::new(&folder)) {
+        for image in images {
+            if fs::metadata(&image).is_ok_and(|meta| meta.len() <= MAX_COVER_FILE_BYTES)
+                && let Ok(bytes) = fs::read(&image)
+            {
                 data = Some(bytes);
                 break;
             }
@@ -62,38 +131,34 @@ pub(super) fn find_and_save_cover(
     save_cover(&data?, cache)
 }
 
-fn read_embedded_picture(source_file: &Path) -> Option<Vec<u8>> {
-    let tagged = Probe::open(source_file).ok()?.read().ok()?;
+fn read_embedded_picture(source: &dyn TrackSource, id: &str) -> Option<Vec<u8>> {
+    // The same parser as `parse_guarded`, so the same panic guard: a bad file has no cover.
+    catch_unwind(AssertUnwindSafe(|| read_embedded_picture_unguarded(source, id))).unwrap_or_else(
+        |_| {
+            error_log::write("scanner", &format!("panic while reading the cover of {id}"));
+            None
+        },
+    )
+}
+
+fn read_embedded_picture_unguarded(source: &dyn TrackSource, id: &str) -> Option<Vec<u8>> {
+    let tagged = read_tagged(source, id, true).ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
     let pic = tag
         .get_picture_type(PictureType::CoverFront)
         .or_else(|| tag.pictures().first())?;
-    (!pic.data().is_empty()).then(|| pic.data().to_vec())
-}
-
-fn read_folder_image(folder: &Path) -> Option<Vec<u8>> {
-    let entries = fs::read_dir(folder).ok()?;
-    let images: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && PlaylistCovers::is_supported_ext(p))
-        .collect();
-    for &target_name in FOLDER_COVER_NAMES {
-        if let Some(match_path) = images.iter().find(|p| {
-            p.file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(|stem| stem.eq_ignore_ascii_case(target_name))
-        }) && let Ok(meta) = fs::metadata(match_path)
-            && meta.len() <= MAX_COVER_FILE_BYTES
-        {
-            return fs::read(match_path).ok();
-        }
+    if pic.data().is_empty() {
+        None
+    } else {
+        Some(pic.data().to_vec())
     }
-    None
 }
 
-fn save_cover(data: &[u8], cache: &mut HashMap<[u8; 32], String>) -> Option<(String, String)> {
-    if data.len() as u64 > MAX_COVER_FILE_BYTES {
+pub(super) fn save_cover(
+    data: &[u8],
+    cache: &mut HashMap<[u8; 32], String>,
+) -> Option<(String, String)> {
+    if !ImageLimits::is_sane_bytes(data) {
         return None;
     }
     let raw_hash = sha256(data);

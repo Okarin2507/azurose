@@ -229,6 +229,10 @@ pub const LIBRARY_SORT_KEYS: [&str; 12] = [
 /// `extra` keys the Android app keeps in `native-settings.json` (device-local: not taken from backups).
 pub const KEY_SAF_TREES: &str = "AndroidSafTrees";
 pub const KEY_USE_MEDIA_STORE: &str = "AndroidUseMediaStore";
+/// Volume roots the last successful MediaStore query could see (device-local, ADR 0001 C2.6 /
+/// owner decision 9: an ejected SD card must not empty the library). The WP2.5 backup layer must
+/// treat it as device-local and never copy it from another device.
+pub const KEY_KNOWN_VOLUME_ROOTS: &str = "AndroidKnownVolumeRoots";
 pub const KEY_USB_BIT_PERFECT: &str = "AndroidUsbBitPerfect";
 /// How DSD reaches a Direct USB DAC: `"auto"` (native, else PCM), `"native"`, `"dop"` or `"pcm"`.
 pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
