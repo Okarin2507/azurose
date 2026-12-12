@@ -6,15 +6,22 @@
 //!   SAF). A descriptor cannot be renamed, so the original bytes are backed up in a scratch dir, the
 //!   edit is made on a work copy, the result is written back in place and the backup is restored if
 //!   that write fails (Android 1.0.1 `SafeRewrite.kt`, moved into Rust). A failed restore is its own
-//!   error and keeps the backup file.
+//!   error and renames the kept original to `.tag-keep.*` in the scratch dir, where the sweep never
+//!   removes it.
 //!
 //! ReplayGain is written per ADR 0003 R3: `REPLAYGAIN_*` for every format except Opus, which gets
 //! `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` only (Q7.8, relative to -23 LUFS).
 
 use std::fs::{self, File};
-use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+#[cfg(feature = "fd-io")]
+use std::io;
+use std::io::{Cursor, Read};
+#[cfg(feature = "fd-io")]
+use std::io::{Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fd-io")]
+use std::time::{Duration, SystemTime};
 
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
@@ -40,7 +47,8 @@ pub enum TagWriteError {
     #[error("DSD tags are read-only")]
     ReadOnly,
     /// The fd backend failed to write the edited file back and then failed to restore the
-    /// original. The original bytes are kept at `backup`.
+    /// original. The original bytes are kept at `backup` (a `.tag-keep.*` file in the scratch
+    /// dir, which [`sweep_scratch`] never removes).
     #[error("Writing the file failed ({write}) and restoring it failed ({restore}); the original is kept at {}", backup.display())]
     RestoreFailed {
         write: String,
@@ -88,11 +96,13 @@ impl TagEdit {
 }
 
 /// What the fd backend writes back into: an open file (Android SAF descriptor), or a test double.
+#[cfg(feature = "fd-io")]
 pub trait RewriteTarget: Read + Write + Seek {
     fn set_len(&mut self, len: u64) -> io::Result<()>;
     fn sync(&mut self) -> io::Result<()>;
 }
 
+#[cfg(feature = "fd-io")]
 impl RewriteTarget for File {
     fn set_len(&mut self, len: u64) -> io::Result<()> {
         File::set_len(self, len)
@@ -142,6 +152,17 @@ impl TagWriter {
     /// Writes `edit` into the file behind `target` (opened read-write, not truncated), whose
     /// format is named by `ext` (`"flac"`, `"opus"`, …). `scratch_dir` (an app-private cache dir)
     /// holds the backup and work copies, which are removed afterwards unless a restore failed.
+    ///
+    /// **Memory on phones:** the audio file is never held in RAM. `target` is copied into the
+    /// backup on disk with [`io::copy`], then into the work copy; lofty edits the work copy on
+    /// disk. Peak heap is the tag data plus, when a cover is embedded, the cover bytes (capped at
+    /// [`MAX_TAG_COVER_BYTES`], 20 MiB) and its decoded picture. Peak *disk* use in `scratch_dir`
+    /// is 2× the file size (backup + work copy), then the file itself is rewritten in place.
+    ///
+    /// Call [`sweep_scratch`] at start-up to remove work copies and killed-process backups left
+    /// by an interrupted write; a `RestoreFailed` backup is renamed to `.tag-keep.*` and
+    /// deliberately kept for the user.
+    #[cfg(feature = "fd-io")]
     pub fn write_fd<T: RewriteTarget>(
         target: &mut T,
         ext: &str,
@@ -184,6 +205,13 @@ impl TagWriter {
                 }
                 Err(restore_err) => {
                     let _ = fs::remove_file(&work);
+                    // A backup that must survive for the user gets its own prefix, so
+                    // `sweep_scratch` can tell it apart from a backup left by a killed process.
+                    let keep = unique_sibling(&scratch_dir.join(format!("tag-keep.{ext}")));
+                    let backup = match fs::rename(&backup, &keep) {
+                        Ok(()) => keep,
+                        Err(_) => backup,
+                    };
                     Err(TagWriteError::RestoreFailed {
                         write: write_err.to_string(),
                         restore: restore_err.to_string(),
@@ -227,6 +255,7 @@ impl TagWriter {
 }
 
 /// Replaces the whole content of `target` with the file at `src`.
+#[cfg(feature = "fd-io")]
 fn copy_over<T: RewriteTarget>(src: &Path, target: &mut T) -> io::Result<()> {
     let mut input = File::open(src)?;
     let len = input.metadata()?.len();
@@ -235,6 +264,55 @@ fn copy_over<T: RewriteTarget>(src: &Path, target: &mut T) -> io::Result<()> {
     target.flush()?;
     target.set_len(len)?;
     target.sync()
+}
+
+/// Removes work copies and killed-process backups left in an fd-backend scratch dir by an
+/// interrupted write, older than one hour, and returns how many files were removed.
+///
+/// The fd backend writes `.tag-work.<ext>.<pid>-<seq>.tmp.<ext>` and
+/// `.tag-backup.<ext>.<pid>-<seq>.tmp.<ext>` (`json_store::unique_sibling`). A backup from a
+/// failed restore is renamed to `.tag-keep.<ext>.<pid>-<seq>.tmp.<ext>` before it is reported in
+/// [`TagWriteError::RestoreFailed`], so it is kept for the user and is **never** swept; only
+/// `tag-work.*` and `tag-backup.*` files older than [`MAX_AGE`] are removed. The platform
+/// (Android, iOS) calls this at start-up, before the first write. A missing directory is not an
+/// error.
+#[cfg(feature = "fd-io")]
+pub fn sweep_scratch(dir: &Path) -> io::Result<usize> {
+    const MAX_AGE: Duration = Duration::from_secs(60 * 60);
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let now = SystemTime::now();
+    let mut removed = 0;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(".tag-work.") && !name.starts_with(".tag-backup.") {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let old = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age >= MAX_AGE);
+        if old && fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 /// Edits the file at `path` in place, turning a panic inside lofty into an error.
@@ -398,7 +476,7 @@ pub(crate) fn r128_q78(gain_db: f64) -> Option<i16> {
 }
 
 /// DSF / DFF: lofty cannot write these containers (and must not guess them as something else).
-/// WP2.7 brings the DSD module; this guard only needs the extension.
+/// The DSD modules arrive with the `dsd` feature; this guard only needs the extension.
 fn is_dsd_extension(ext: &str) -> bool {
     ext.eq_ignore_ascii_case("dsf") || ext.eq_ignore_ascii_case("dff")
 }
@@ -410,6 +488,7 @@ fn is_dsd_path(path: &Path) -> bool {
 }
 
 /// Keeps a caller-given extension safe to use in a scratch file name.
+#[cfg(feature = "fd-io")]
 fn sanitize_ext(ext: &str) -> String {
     let clean: String = ext
         .trim_start_matches('.')
@@ -477,6 +556,7 @@ pub(crate) mod fault {
         /// Both backends: after the tag is edited in memory, before lofty saves it.
         BeforeSave,
         /// fd backend: after the write-back failed, before the restore starts.
+        #[cfg(feature = "fd-io")]
         BeforeRestore,
     }
 
@@ -511,6 +591,7 @@ pub(crate) mod fault {
     }
 
     /// Records that `point` was reached.
+    #[cfg(any(test, feature = "fd-io"))]
     pub(super) fn hit(point: Point) {
         #[cfg(test)]
         HITS.with(|h| h.borrow_mut().push(point));
@@ -684,6 +765,7 @@ mod tests {
         assert!(strays.is_empty(), "temp copies left behind: {strays:?}");
     }
 
+    #[cfg(feature = "fd-io")]
     fn assert_dir_empty(dir: &Path) {
         let names: Vec<String> = fs::read_dir(dir)
             .unwrap()
@@ -851,21 +933,24 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
         assert_no_tmp_files(&dir);
 
-        let scratch = dir.join("scratch");
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(dir.join("a.dsf"))
-            .unwrap();
-        let err = TagWriter::write_fd(&mut file, "dsf", &scratch, &edit);
-        assert!(
-            matches!(err.as_ref(), Err(TagWriteError::ReadOnly)),
-            "{err:?}"
-        );
-        assert!(
-            !scratch.exists(),
-            "the fd backend must not touch scratch for DSD"
-        );
+        #[cfg(feature = "fd-io")]
+        {
+            let scratch = dir.join("scratch");
+            let mut file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(dir.join("a.dsf"))
+                .unwrap();
+            let err = TagWriter::write_fd(&mut file, "dsf", &scratch, &edit);
+            assert!(
+                matches!(err.as_ref(), Err(TagWriteError::ReadOnly)),
+                "{err:?}"
+            );
+            assert!(
+                !scratch.exists(),
+                "the fd backend must not touch scratch for DSD"
+            );
+        }
     }
 
     // ---- ReplayGain ----
@@ -984,6 +1069,7 @@ mod tests {
 
     // ---- fd backend ----
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn fd_write_roundtrips_flac_mp3_and_opus() {
         let dir = TempDir::new("tag-fd-roundtrip");
@@ -1052,6 +1138,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn fd_shrinking_edit_truncates_like_the_path_backend() {
         let dir = TempDir::new("tag-fd-shrink");
@@ -1143,6 +1230,7 @@ mod tests {
     /// A real file whose writes start failing after `fail_after` bytes of the first write-back.
     /// On restoring (`seek(0)` after a failed write) it either heals (`fail_restore == false`) or
     /// keeps failing (`fail_restore == true`).
+    #[cfg(feature = "fd-io")]
     struct Flaky {
         inner: File,
         fail_after: Option<u64>,
@@ -1151,6 +1239,7 @@ mod tests {
         failed: bool,
     }
 
+    #[cfg(feature = "fd-io")]
     impl Flaky {
         fn new(inner: File, fail_after: u64, fail_restore: bool) -> Self {
             Self {
@@ -1163,12 +1252,14 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "fd-io")]
     impl Read for Flaky {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.inner.read(buf)
         }
     }
 
+    #[cfg(feature = "fd-io")]
     impl Write for Flaky {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             match self.fail_after {
@@ -1195,6 +1286,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "fd-io")]
     impl Seek for Flaky {
         fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
             let at = self.inner.seek(pos)?;
@@ -1209,6 +1301,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "fd-io")]
     impl RewriteTarget for Flaky {
         fn set_len(&mut self, len: u64) -> io::Result<()> {
             self.inner.set_len(len)
@@ -1219,6 +1312,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "fd-io")]
     fn fixture_song(dir: &TempDir, name: &str) -> (PathBuf, Vec<u8>) {
         let song = dir.join(name);
         fs::copy(
@@ -1230,6 +1324,7 @@ mod tests {
         (song, before)
     }
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn fd_write_failure_restores_the_original() {
         let dir = TempDir::new("tag-fault-fd-restore");
@@ -1266,6 +1361,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn fd_restore_failure_keeps_the_backup() {
         let dir = TempDir::new("tag-fault-fd-restore-fail");
@@ -1294,6 +1390,11 @@ mod tests {
 
         assert!(backup.exists(), "the backup must be kept");
         assert_eq!(backup.parent(), Some(scratch.as_path()));
+        let kept_name = backup.file_name().unwrap().to_string_lossy();
+        assert!(
+            kept_name.starts_with(".tag-keep."),
+            "a kept backup uses its own prefix, got {kept_name}"
+        );
         assert_eq!(fs::read(&backup).unwrap(), before, "backup is the original");
         let names: Vec<String> = fs::read_dir(&scratch)
             .unwrap()
@@ -1306,6 +1407,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn fd_before_save_fault_leaves_target_and_scratch_clean() {
         let dir = TempDir::new("tag-fault-fd-save");
@@ -1335,6 +1437,51 @@ mod tests {
         assert_dir_empty(&scratch);
         let hits = fault::take_hits();
         assert!(hits.contains(&fault::Point::BeforeSave), "hits: {hits:?}");
+    }
+
+    #[cfg(feature = "fd-io")]
+    #[test]
+    fn sweep_scratch_removes_old_work_and_backup_copies() {
+        use std::fs::FileTimes;
+
+        let dir = TempDir::new("tag-sweep");
+        let scratch = dir.join("scratch");
+        fs::create_dir_all(&scratch).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let touch = |name: &str, modified: SystemTime| -> PathBuf {
+            let path = scratch.join(name);
+            let file = File::create(&path).unwrap();
+            file.set_times(FileTimes::new().set_modified(modified)).unwrap();
+            path
+        };
+        let old_work = touch(".tag-work.flac.1-1.tmp.flac", old);
+        let fresh_work = touch(".tag-work.flac.1-2.tmp.flac", SystemTime::now());
+        // A killed-process backup is swept; a kept RestoreFailed backup never is.
+        let old_backup = touch(".tag-backup.flac.1-3.tmp.flac", old);
+        let old_keep = touch(".tag-keep.flac.1-4.tmp.flac", old);
+        let fresh_keep = touch(".tag-keep.flac.1-5.tmp.flac", SystemTime::now());
+        let unrelated = touch("unrelated.tmp", old);
+        let old_dir = scratch.join(".tag-work.flac.1-6.tmp.flac");
+        fs::create_dir(&old_dir).unwrap();
+
+        assert_eq!(
+            sweep_scratch(&scratch).unwrap(),
+            2,
+            "exactly the old work copy and the old backup"
+        );
+        assert!(!old_work.exists());
+        assert!(!old_backup.exists(), "a killed-process backup is swept");
+        assert!(fresh_work.exists(), "a recent work copy may belong to a live write");
+        assert!(old_keep.exists(), "a kept backup is never swept");
+        assert!(fresh_keep.exists(), "a kept backup is never swept");
+        assert!(unrelated.exists());
+        assert!(old_dir.is_dir(), "directories are not swept");
+
+        assert_eq!(
+            sweep_scratch(&dir.join("missing")).unwrap(),
+            0,
+            "a missing scratch dir is not an error"
+        );
     }
 
     // ---- batch / edit metadata ----
@@ -1390,12 +1537,15 @@ mod tests {
             .join(name)
     }
 
-    /// ADR 0003 R4: write-then-read for every format lofty can write, on both backends.
+    /// ADR 0003 R4: write-then-read for every format lofty can write; the fd backend is covered
+    /// too when the `fd-io` feature is on (Android SAF).
     #[test]
-    fn every_writable_format_roundtrips_on_both_backends() {
+    fn every_writable_format_roundtrips() {
         let dir = TempDir::new("tag-formats");
+        #[cfg(feature = "fd-io")]
         let scratch = dir.join("scratch");
         for name in ["tone.ogg", "tone.m4a", "tone-alac.m4a", "tone.wav", "tone.aiff", "tone.aac"] {
+            #[cfg(feature = "fd-io")]
             let ext = Path::new(name).extension().unwrap().to_str().unwrap();
             let edit = TagEdit {
                 title: Some(format!("Title {name}")),
@@ -1406,24 +1556,48 @@ mod tests {
             let by_path = dir.join(format!("path-{name}"));
             fs::copy(tag_fixture(name), &by_path).unwrap();
             TagWriter::write(&by_path, &edit).unwrap_or_else(|e| panic!("{name} path: {e}"));
+            let tf = Probe::open(&by_path)
+                .unwrap()
+                .read()
+                .unwrap_or_else(|e| panic!("{by_path:?}: {e}"));
+            let tag = tf.primary_tag().expect("tag");
+            assert_eq!(
+                tag.title().as_deref(),
+                Some(format!("Title {name}").as_str()),
+                "{by_path:?}"
+            );
+            assert_eq!(tag.artist().as_deref(), Some("Artist"), "{by_path:?}");
+            assert_rg_close(&crate::replaygain::read_replaygain_tags(&by_path));
 
-            let by_fd = dir.join(format!("fd-{name}"));
-            fs::copy(tag_fixture(name), &by_fd).unwrap();
-            let mut f = fs::OpenOptions::new().read(true).write(true).open(&by_fd).unwrap();
-            TagWriter::write_fd(&mut f, ext, &scratch, &edit)
-                .unwrap_or_else(|e| panic!("{name} fd: {e}"));
-            drop(f);
-            assert_dir_empty(&scratch);
+            #[cfg(feature = "fd-io")]
+            {
+                let by_fd = dir.join(format!("fd-{name}"));
+                fs::copy(tag_fixture(name), &by_fd).unwrap();
+                let mut f = fs::OpenOptions::new().read(true).write(true).open(&by_fd).unwrap();
+                TagWriter::write_fd(&mut f, ext, &scratch, &edit)
+                    .unwrap_or_else(|e| panic!("{name} fd: {e}"));
+                drop(f);
+                assert_dir_empty(&scratch);
 
-            for p in [&by_path, &by_fd] {
-                let tf = Probe::open(p).unwrap().read().unwrap_or_else(|e| panic!("{p:?}: {e}"));
+                let tf = Probe::open(&by_fd)
+                    .unwrap()
+                    .read()
+                    .unwrap_or_else(|e| panic!("{by_fd:?}: {e}"));
                 let tag = tf.primary_tag().expect("tag");
-                assert_eq!(tag.title().as_deref(), Some(format!("Title {name}").as_str()), "{p:?}");
-                assert_eq!(tag.artist().as_deref(), Some("Artist"), "{p:?}");
-                assert_rg_close(&crate::replaygain::read_replaygain_tags(p));
+                assert_eq!(
+                    tag.title().as_deref(),
+                    Some(format!("Title {name}").as_str()),
+                    "{by_fd:?}"
+                );
+                assert_eq!(tag.artist().as_deref(), Some("Artist"), "{by_fd:?}");
+                assert_rg_close(&crate::replaygain::read_replaygain_tags(&by_fd));
+                // Same size (lofty may order ID3v2 frames differently between runs).
+                assert_eq!(
+                    fs::metadata(&by_path).unwrap().len(),
+                    fs::metadata(&by_fd).unwrap().len(),
+                    "{name}: backends agree"
+                );
             }
-            // Same size (lofty may order ID3v2 frames differently between runs).
-            assert_eq!(fs::metadata(&by_path).unwrap().len(), fs::metadata(&by_fd).unwrap().len(), "{name}: backends agree");
         }
         assert_no_tmp_files(&dir);
     }
@@ -1436,12 +1610,15 @@ mod tests {
         let before = fs::read(&song).unwrap();
         let edit = TagEdit { title: Some("x".into()), ..Default::default() };
         assert!(TagWriter::write(&song, &edit).is_err());
-        let scratch = dir.join("scratch");
-        let mut f = fs::OpenOptions::new().read(true).write(true).open(&song).unwrap();
-        assert!(TagWriter::write_fd(&mut f, "wma", &scratch, &edit).is_err());
-        drop(f);
+        #[cfg(feature = "fd-io")]
+        {
+            let scratch = dir.join("scratch");
+            let mut f = fs::OpenOptions::new().read(true).write(true).open(&song).unwrap();
+            assert!(TagWriter::write_fd(&mut f, "wma", &scratch, &edit).is_err());
+            drop(f);
+            assert_dir_empty(&scratch);
+        }
         assert_eq!(fs::read(&song).unwrap(), before);
-        assert_dir_empty(&scratch);
         assert_no_tmp_files(&dir);
     }
 
@@ -1471,6 +1648,7 @@ mod tests {
         assert!(tf.primary_tag().unwrap().get_string(ItemKey::ReplayGainAlbumGain).is_none());
     }
 
+    #[cfg(feature = "fd-io")]
     #[test]
     fn a_dotted_or_padded_dsd_extension_is_still_read_only() {
         let dir = TempDir::new("tag-fd-dsd-ext");

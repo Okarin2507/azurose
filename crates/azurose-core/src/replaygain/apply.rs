@@ -1,8 +1,8 @@
 //! ReplayGain apply pipeline: measured `r128` results to file tags and the library cache.
 //!
 //! This is the decoder-agnostic part after measurement (ADR 0003 R2-R4). The platform measures
-//! loudness (Android `MediaCodec`; a Symphonia decoder in WP2.8/P3) and hands the results to
-//! [`apply_replay_gain_results`], which:
+//! loudness (Android `MediaCodec`; Symphonia's `decode::measure_file` behind `rg-scan` on
+//! desktop) and hands the results to [`apply_replay_gain_results`], which:
 //!
 //! 1. computes the track gain and the pooled album gain with clip prevention (`-c p` semantics;
 //!    [`crate::r128::track_gain_with_clip_prevention`]);
@@ -32,6 +32,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fd-io")]
 use std::time::UNIX_EPOCH;
 
 use crate::library::{
@@ -62,14 +63,16 @@ pub enum RgAccess {
 /// `check` is a cheap status query; on `attended` scans core calls it a second time after the
 /// platform had its chance to prompt. `open_rw` opens the file for the fd backend, which is how
 /// Android SAF and iOS security-scoped files are written; returning `None` means the id is a real
-/// path and the path backend is used instead. The gate is called from the scan worker thread.
+/// path and the path backend is used instead. `open_rw` is only called with feature `fd-io`;
+/// without it a gate's descriptor is ignored and every write goes through the path backend. The
+/// gate is called from the scan worker thread.
 pub trait RgWriteAccess {
     fn check(&self, id: &str) -> RgAccess;
     fn open_rw(&self, id: &str) -> Option<File>;
 
     /// Scratch directory for the fd backend's backup and work copies (an app-private cache dir on
-    /// Android/iOS). The backend needs at least 2x the file size; the caller sweeps it at start-up
-    /// after a kill (WP2.8).
+    /// Android/iOS). The backend needs at least 2x the file size; the platform calls
+    /// [`crate::tag_writer::sweep_scratch`] at start-up after a kill.
     fn scratch_dir(&self) -> PathBuf {
         std::env::temp_dir()
     }
@@ -340,10 +343,10 @@ fn cached_gain(tags: &ReplayGainTags) -> ReplayGain {
     }
 }
 
-/// Writes through the fd backend when the gate supplies a descriptor, else through the path
-/// backend. Returns the `(mtime, size)` stamp to store after a successful write: the fd backend
-/// reads the descriptor's own metadata (SAF logical ids have no real path), falling back to the
-/// gate; the path backend asks the gate, whose default reads the real path.
+/// Writes through the fd backend when the gate supplies a descriptor (feature `fd-io`), else
+/// through the path backend. Returns the `(mtime, size)` stamp to store after a successful write:
+/// the fd backend reads the descriptor's own metadata (SAF logical ids have no real path), falling
+/// back to the gate; the path backend asks the gate, whose default reads the real path.
 fn write_tags(
     id: &str,
     dto: &TrackDto,
@@ -355,26 +358,26 @@ fn write_tags(
         replay_gain: Some(*tags),
         ..TagEdit::default()
     };
-    match access.open_rw(id) {
-        Some(mut file) => {
-            let ext = format_ext(dto)
-                .ok_or_else(|| "cannot determine the audio format for the fd backend".to_owned())?;
-            TagWriter::write_fd(&mut file, &ext, &access.scratch_dir(), &edit)
-                .map_err(|error| error.to_string())?;
-            Ok(file
-                .metadata()
-                .ok()
-                .and_then(|meta| metadata_stamp(&meta))
-                .or_else(|| access.stamp_after_write(id)))
-        }
-        None => {
-            TagWriter::write(path, &edit).map_err(|error| error.to_string())?;
-            Ok(access.stamp_after_write(id))
-        }
+    #[cfg(feature = "fd-io")]
+    if let Some(mut file) = access.open_rw(id) {
+        let ext = format_ext(dto)
+            .ok_or_else(|| "cannot determine the audio format for the fd backend".to_owned())?;
+        TagWriter::write_fd(&mut file, &ext, &access.scratch_dir(), &edit)
+            .map_err(|error| error.to_string())?;
+        return Ok(file
+            .metadata()
+            .ok()
+            .and_then(|meta| metadata_stamp(&meta))
+            .or_else(|| access.stamp_after_write(id)));
     }
+    #[cfg(not(feature = "fd-io"))]
+    let _ = dto;
+    TagWriter::write(path, &edit).map_err(|error| error.to_string())?;
+    Ok(access.stamp_after_write(id))
 }
 
 /// `(mtime_ms, size)` from a written file's metadata.
+#[cfg(feature = "fd-io")]
 fn metadata_stamp(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
     let modified = meta.modified().ok()?;
     let mtime_ms = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64;
@@ -382,6 +385,7 @@ fn metadata_stamp(meta: &std::fs::Metadata) -> Option<(i64, i64)> {
 }
 
 /// The container extension for the fd backend, from the file path or the stored play URI.
+#[cfg(feature = "fd-io")]
 fn format_ext(dto: &TrackDto) -> Option<String> {
     let ext = |value: &str| {
         Path::new(value)

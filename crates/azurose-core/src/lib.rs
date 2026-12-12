@@ -28,8 +28,11 @@ pub mod tag_writer;
 #[cfg(test)]
 pub(crate) mod test_util;
 pub mod ui_scheme;
+#[cfg(feature = "fs-watch")]
 pub mod watcher;
+#[cfg(feature = "ytm")]
 pub mod ytm;
+pub(crate) mod ytm_contract;
 pub(crate) mod zip_archive;
 
 pub use backup::{
@@ -76,11 +79,14 @@ pub use playlist_io::{
 };
 pub use replaygain::{
     RSGAIN_EXTENSIONS, RgAccess, RgAlbumJob, RgApplyReport, RgFileOutcome, RgOutcome,
-    RgTrackMeasure, RgWriteAccess, ReplayGainBatch, ReplayGainError, ReplayGainOptions,
-    ReplayGainPlan, ReplayGainProgress, ReplayGainResult, ReplayGainTags,
-    apply_replay_gain_results, has_replaygain_tags, is_rsgain_supported, parse_rsgain_version,
-    plan_replaygain_batches, probe_rsgain, probe_rsgain_cmd, read_replaygain_tags,
-    run_replaygain_scan,
+    RgTrackMeasure, RgWriteAccess, ReplayGainBatch, ReplayGainPlan, ReplayGainTags,
+    apply_replay_gain_results, has_replaygain_tags, is_rsgain_supported,
+    plan_replaygain_batches, read_replaygain_tags,
+};
+#[cfg(feature = "rsgain")]
+pub use replaygain::{
+    ReplayGainError, ReplayGainOptions, ReplayGainProgress, ReplayGainResult,
+    parse_rsgain_version, probe_rsgain, probe_rsgain_cmd, run_replaygain_scan,
 };
 pub use scanner::{
     DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, RootEvidence, RootStatus,
@@ -95,13 +101,17 @@ pub use settings::{
 };
 pub use smart::{SmartField, SmartPlaylists};
 pub use stats::{PlayStat, PlayStats};
-pub use tag_writer::{MAX_TAG_COVER_BYTES, RewriteTarget, TagEdit, TagWriteError, TagWriter};
+pub use tag_writer::{MAX_TAG_COVER_BYTES, TagEdit, TagWriteError, TagWriter};
+#[cfg(feature = "fd-io")]
+pub use tag_writer::{RewriteTarget, sweep_scratch};
 pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};
+#[cfg(feature = "fs-watch")]
 pub use watcher::{FolderWatcher, nearest_watched_ancestor};
+#[cfg(feature = "ytm")]
 pub use ytm::{
-    BrowserDetection, BrowserInstall, PlayableTrack, YtmBrowser, YtmBrowserSource, YtmQuality,
-    YtmTrack, YtmVideoMaxHeight, is_valid_video_id,
+    BrowserDetection, BrowserInstall, PlayableTrack, YtmBrowser, YtmBrowserSource, YtmTrack,
 };
+pub use ytm_contract::{YtmQuality, YtmVideoMaxHeight, is_valid_video_id};
 pub use zip_archive::ZipError;
 
 pub(crate) fn now_ms() -> i64 {

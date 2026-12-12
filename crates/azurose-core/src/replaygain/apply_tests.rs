@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fd-io")]
 use std::sync::Arc;
 
 use lofty::file::TaggedFileExt;
@@ -16,12 +17,13 @@ use crate::library::{
 };
 use crate::models::Track;
 use crate::r128::{R128TrackResult, album_gain_with_clip_prevention};
-use crate::scanner::{
-    ExternalFeed, PrunePolicy, RootStatus, SafFile, ScanOptions, ScanResult, Scanner, file_stamp,
-    is_saf_path,
-};
+use crate::scanner::{PrunePolicy, ScanOptions, ScanResult, Scanner, file_stamp};
+#[cfg(feature = "fd-io")]
+use crate::scanner::{ExternalFeed, RootStatus, SafFile, is_saf_path};
 use crate::tag_writer::fault::{self, Point};
-use crate::test_util::{DirOpener, Fixture, TestEnv, write_flac};
+#[cfg(feature = "fd-io")]
+use crate::test_util::DirOpener;
+use crate::test_util::{Fixture, TestEnv, write_flac};
 
 // ---- helpers -------------------------------------------------------------------------------
 
@@ -81,6 +83,7 @@ fn silent_result() -> R128TrackResult {
     }
 }
 
+#[cfg(feature = "fd-io")]
 fn only_raw_track() -> TrackDto {
     LibraryStore::load_raw()
         .unwrap()
@@ -90,6 +93,7 @@ fn only_raw_track() -> TrackDto {
         .expect("one track in library.json")
 }
 
+#[cfg(feature = "fd-io")]
 fn saf_file(document_id: &str, name: &str, stamp: (i64, i64)) -> SafFile {
     SafFile {
         document_id: document_id.to_owned(),
@@ -99,6 +103,7 @@ fn saf_file(document_id: &str, name: &str, stamp: (i64, i64)) -> SafFile {
     }
 }
 
+#[cfg(feature = "fd-io")]
 fn saf_feed(env: &TestEnv, document_id: &str, name: &str, stamp: (i64, i64)) -> ExternalFeed {
     let mut feed = ExternalFeed::new();
     feed.set_opener(Arc::new(DirOpener(env.music.clone())));
@@ -109,12 +114,14 @@ fn saf_feed(env: &TestEnv, document_id: &str, name: &str, stamp: (i64, i64)) -> 
 
 /// The default [`RgWriteAccess::stamp_after_write`] cannot stat `/saf/<doc>`; the fd backend must
 /// fall back to the written descriptor's metadata.
+#[cfg(feature = "fd-io")]
 struct LogicalGate {
     id: String,
     file: PathBuf,
     scratch: PathBuf,
 }
 
+#[cfg(feature = "fd-io")]
 impl RgWriteAccess for LogicalGate {
     fn check(&self, id: &str) -> RgAccess {
         if id == self.id {
@@ -184,6 +191,7 @@ impl Gate {
         self
     }
 
+    #[cfg(feature = "fd-io")]
     fn with_fd(mut self) -> Self {
         self.use_fd = true;
         self
@@ -555,6 +563,7 @@ fn an_album_pools_measured_tracks_and_isolates_failed_ones() {
     assert!(!write_failed(&raw_b));
 }
 
+#[cfg(feature = "fd-io")]
 #[test]
 fn the_fd_backend_writes_tags_when_the_gate_supplies_a_descriptor() {
     let env = TestEnv::new("rg-fd-backend");
@@ -621,6 +630,7 @@ fn opus_gets_r128_tags_only_through_apply() {
     assert_eq!(track_by_path(&song).replay_gain.track_gain_db, Some(-6.5));
 }
 
+#[cfg(feature = "fd-io")]
 #[test]
 fn a_saf_fd_write_refreshes_stamps_and_clears_the_marker() {
     let env = TestEnv::new("rg-saf-fd");
@@ -679,6 +689,7 @@ fn a_saf_fd_write_refreshes_stamps_and_clears_the_marker() {
     assert!(again.updated_ids.is_empty(), "{again:?}");
 }
 
+#[cfg(feature = "fd-io")]
 #[test]
 fn an_fd_write_failure_keeps_the_file_and_sets_the_marker() {
     let env = TestEnv::new("rg-fd-fault");

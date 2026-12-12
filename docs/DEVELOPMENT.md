@@ -31,12 +31,48 @@ cargo build -p azurose-app                     # debug binary: target/debug/azur
 cargo run -p azurose-app                       # run it
 cargo test --workspace                         # unit tests (never touch ~/.azurose)
 cargo clippy --workspace --all-targets         # repeat with --all-features and --no-default-features
-cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=abort
+cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=unwind
 ```
 
-- **Features:** `pipewire-bridge`, `tray`, `portal`, `youtube-music` (all default). `--no-default-features`
-  and `--no-default-features --features youtube-music` must build and pass clippy. `azurose-core` has an
-  opt-in `dsd` feature (DSF/DFF container probing and DSD scanning): `cargo test -p azurose-core --features dsd`.
+- **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
+  build (**no features**) and each platform crate enables what it uses. `azurose-linux` enables
+  the desktop set (`fs-watch`, `rg-scan`, `rsgain`); `ytm` is enabled only through its
+  `youtube-music` feature (on by default for the Linux desktop).
+
+  | Feature | Crate | Enables |
+  |---|---|---|
+  | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` |
+  | `dsd` | `azurose-core` | DSF/DFF probing and DSD→PCM conversion |
+  | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
+  | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
+  | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
+  | `ytm` | `azurose-core` | YouTube Music code bubble (off until P10; settings contract types stay); enabled only by `azurose-linux/youtube-music` |
+  | `pipewire-bridge`, `tray`, `portal`, `youtube-music` | `azurose-audio`, `azurose-linux` | As before |
+
+  ```bash
+  cargo test -p azurose-core                       # default: no features
+  cargo test -p azurose-core --all-features
+  cargo test -p azurose-core --no-default-features
+  cargo clippy -p azurose-core --all-targets -- -D warnings
+  cargo clippy -p azurose-core --all-targets --all-features -- -D warnings
+  cargo check --workspace
+  cargo tree -p azurose-core -e normal --depth 1   # default tree: no notify, tokio or symphonia
+  ```
+
+  `flate2` is deliberately **not** optional: backup ZIPs need deflate on every platform. The
+  ignored ReplayGain harness compares both decoders with rsgain (needs `ffmpeg` and `rsgain`):
+
+  ```bash
+  cargo test -p azurose-core --all-features --test r128_vs_rsgain -- --ignored --nocapture
+  ```
+
+  The `r128_measure_file_matches_rsgain_end_to_end` test decodes the synthetic albums with
+  Symphonia only (FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF) and applies the ADR 0003
+  tolerances.
+
+- **Panic policy:** `[profile.release]` uses `panic = "unwind"` on every platform, so the core
+  `catch_unwind` guards around lofty and Symphonia are effective and no panic can cross a future
+  FFI boundary (bridge calls catch and log to `native-error.log`). Do not set `panic = "abort"`.
 - **Profiles:** `dev` and `test` have `debug = 0` (no debuginfo; the project is not stepped
   through a debugger), while `[profile.dev]` sets `opt-level = 2` for image/raster/palette
   dependencies so cover decoding and UI rendering stay responsive in dev builds. Release builds

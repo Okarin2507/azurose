@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::json_store::{LoadStatus, load_with_backup_locked, save_atomic_locked};
 use crate::paths::CoverPaths;
 use crate::peq::PeqProfile;
-use crate::ytm::{YtmQuality, YtmVideoMaxHeight};
+use crate::ytm_contract::{YtmQuality, YtmVideoMaxHeight};
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 

@@ -6,11 +6,17 @@
 //! cargo test -p azurose-core --test r128_vs_rsgain -- --ignored --nocapture
 //! ```
 //!
-//! Generates albums with tones, multichannel layouts, lossy codecs and edge cases, decodes every
-//! file with ffmpeg to interleaved f32, measures it with [`R128Analyzer`], and compares track and
-//! album loudness, gain (with rsgain `-c p` clip prevention on both sides) and sample peak with
-//! `rsgain custom -a -s s -O -c a`. Every album is then copied, tagged with `rsgain custom -a -s i
-//! -c p` (the desktop runner's exact arguments) and read back through `read_replaygain_tags`.
+//! `r128_track_and_album_values_match_rsgain` generates albums with tones, multichannel layouts,
+//! lossy codecs and edge cases, decodes every file with ffmpeg to interleaved f32, measures it
+//! with [`R128Analyzer`], and compares track and album loudness, gain (with rsgain `-c p` clip
+//! prevention on both sides) and sample peak with `rsgain custom -a -s s -O -c a`. Every album is
+//! then copied, tagged with `rsgain custom -a -s i -c p` (the desktop runner's exact arguments)
+//! and read back through `read_replaygain_tags`.
+//!
+//! `r128_measure_file_matches_rsgain_end_to_end` (feature `rg-scan`) runs the same albums through
+//! the in-process Symphonia decoder ([`azurose_core::replaygain::decode::measure_file`]) instead
+//! of ffmpeg and applies the same tolerances: FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis and
+//! AIFF.
 
 use std::collections::HashMap;
 use std::fs;
@@ -155,6 +161,14 @@ fn build_source(root: &Path) -> Vec<AlbumSpec> {
         -20.0,
         &flac24(),
     );
+    tone(
+        &tones.join("tone_44k_16_alac.m4a"),
+        44_100,
+        4.0,
+        997.0,
+        -6.0,
+        &["-c:a", "alac"],
+    );
     // Positive gain whose boosted peak would clip: full-scale short bursts every second at an
     // integrated loudness far below -18 LUFS. rsgain -c p must lower the gain to the peak cap.
     generate(
@@ -170,6 +184,7 @@ fn build_source(root: &Path) -> Vec<AlbumSpec> {
             "tone_44k_16.flac",
             "tone_48k_24.flac",
             "tone_96k_24.flac",
+            "tone_44k_16_alac.m4a",
             "tone_44k_16_peaky.flac",
         ],
     });
@@ -182,6 +197,12 @@ fn build_source(root: &Path) -> Vec<AlbumSpec> {
         "sine=frequency=997:sample_rate=44100:duration=3",
         "volume=-9dB",
         &["-c:a", "pcm_s16le"],
+    );
+    generate(
+        &spaces.join("mono_44k_16.aiff"),
+        "sine=frequency=997:sample_rate=44100:duration=3",
+        "volume=-9dB",
+        &["-c:a", "pcm_s16be"],
     );
     let quad = [
         sine_expr(0.10, 300.0),
@@ -232,6 +253,7 @@ fn build_source(root: &Path) -> Vec<AlbumSpec> {
         dir: spaces,
         names: vec![
             "mono_44k_16.wav",
+            "mono_44k_16.aiff",
             "quad_48k_24.flac",
             "five_one_48k_24.flac",
             "seven_one_48k_24.flac",
@@ -456,12 +478,12 @@ fn assert_close(what: &str, ours: f32, rsgain: f64, tol: f64) {
     );
 }
 
-fn check_album(album: &AlbumSpec, tagged_root: &Path) -> bool {
-    println!("\n=== album {} ===", album.name);
+fn compare_album(
+    album: &AlbumSpec,
+    results: &[R128TrackResult],
+    rows: &HashMap<String, RsRow>,
+) -> bool {
     let mut saw_clip_adjustment = false;
-    let results: Vec<R128TrackResult> = album.paths().iter().map(|p| analyze_file(p)).collect();
-    let rows = rsgain_scan(album);
-
     let album_lufs = album_loudness_lufs(results.iter()).unwrap_or(f32::NEG_INFINITY);
     let (album_gain, album_peak) = album_gain_with_clip_prevention(results.iter());
 
@@ -469,7 +491,7 @@ fn check_album(album: &AlbumSpec, tagged_root: &Path) -> bool {
         "{:<28} {:>9} {:>9} | {:>8} {:>8} | {:>9} {:>9} | clip",
         "file", "LUFS", "rsgain", "gain", "rsgain", "peak", "rsgain"
     );
-    for (name, result) in album.names.iter().zip(&results) {
+    for (name, result) in album.names.iter().zip(results) {
         let row = rows
             .get(*name)
             .unwrap_or_else(|| panic!("rsgain output has no row for {name}"));
@@ -542,6 +564,15 @@ fn check_album(album: &AlbumSpec, tagged_root: &Path) -> bool {
         album_row.peak,
         PEAK_TOL,
     );
+    saw_clip_adjustment
+}
+
+fn check_album(album: &AlbumSpec, tagged_root: &Path) -> bool {
+    println!("\n=== album {} ===", album.name);
+    let results: Vec<R128TrackResult> = album.paths().iter().map(|p| analyze_file(p)).collect();
+    let rows = rsgain_scan(album);
+    let saw_clip_adjustment = compare_album(album, &results, &rows);
+    let (album_gain, album_peak) = album_gain_with_clip_prevention(results.iter());
 
     // Tag round trip through the desktop runner's exact arguments, then read the tags back.
     let tagged = tagged_root.join(album.name);
@@ -584,9 +615,7 @@ fn check_album(album: &AlbumSpec, tagged_root: &Path) -> bool {
     saw_clip_adjustment
 }
 
-#[test]
-#[ignore = "needs ffmpeg + rsgain"]
-fn r128_track_and_album_values_match_rsgain() {
+fn print_tool_versions() {
     let ffmpeg_version = run(Command::new(FFMPEG).arg("-version"), "ffmpeg -version");
     println!(
         "{}",
@@ -608,6 +637,12 @@ fn r128_track_and_album_values_match_rsgain() {
         })
         .unwrap_or_else(|| "rsgain (version unknown)".to_string());
     println!("{rsgain_first}");
+}
+
+#[test]
+#[ignore = "needs ffmpeg + rsgain"]
+fn r128_track_and_album_values_match_rsgain() {
+    print_tool_versions();
 
     let scratch = Scratch::new("r128-vs-rsgain");
     let source_root = scratch.join("source");
@@ -624,4 +659,45 @@ fn r128_track_and_album_values_match_rsgain() {
         "the sample set must exercise rsgain's positive-gain clip prevention"
     );
     println!("\nall {} albums match rsgain", albums.len());
+}
+
+/// End-to-end WP2.8 comparison: the same albums decoded by Symphonia (`measure_file`, no ffmpeg
+/// decode) against rsgain, with the ADR 0003 tolerances.
+#[cfg(feature = "rg-scan")]
+#[test]
+#[ignore = "needs ffmpeg + rsgain"]
+fn r128_measure_file_matches_rsgain_end_to_end() {
+    use azurose_core::replaygain::decode::measure_file;
+
+    print_tool_versions();
+    println!("symphonia 0.6.1 (in-process decoder)");
+
+    let scratch = Scratch::new("r128-measure-file");
+    let source_root = scratch.join("source");
+    fs::create_dir_all(&source_root).unwrap();
+    let albums = build_source(&source_root);
+
+    let mut saw_clip_adjustment = false;
+    for album in &albums {
+        println!("\n=== album {} (Symphonia) ===", album.name);
+        let results: Vec<R128TrackResult> = album
+            .paths()
+            .iter()
+            .map(|path| {
+                measure_file(path).unwrap_or_else(|error| {
+                    panic!("measure_file {}: {error}", path.display())
+                })
+            })
+            .collect();
+        let rows = rsgain_scan(album);
+        saw_clip_adjustment |= compare_album(album, &results, &rows);
+    }
+    assert!(
+        saw_clip_adjustment,
+        "the sample set must exercise rsgain's positive-gain clip prevention"
+    );
+    println!(
+        "\nall {} albums decoded by Symphonia match rsgain",
+        albums.len()
+    );
 }

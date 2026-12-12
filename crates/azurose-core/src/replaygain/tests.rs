@@ -1,20 +1,31 @@
 //! Tests for the `rsgain` runner, the batch planner and tag reading/writing.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "rsgain")]
+use std::ffi::OsString;
+#[cfg(feature = "rsgain")]
 use std::sync::atomic::AtomicBool;
 
+#[cfg(feature = "rsgain")]
 use lofty::file::{AudioFile, TaggedFileExt};
+#[cfg(feature = "rsgain")]
 use lofty::probe::Probe;
+#[cfg(feature = "rsgain")]
 use lofty::tag::{ItemKey, ItemValue, TagItem};
 
+#[cfg(feature = "rsgain")]
 use super::rsgain::build_rsgain_args;
 use super::*;
+#[cfg(feature = "rsgain")]
 use crate::library::{AlbumDto, TrackDto};
 use crate::models::{Album, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
+#[cfg(feature = "rsgain")]
 use crate::scanner::{PrunePolicy, ScanOptions, Scanner};
+#[cfg(feature = "rsgain")]
 use crate::tag_writer::{TagEdit, TagWriter};
+#[cfg(feature = "rsgain")]
 use crate::test_util::{TempDir, minimal_flac_bytes};
 
 fn make_track(path: &str, album: &str) -> Track {
@@ -74,6 +85,7 @@ fn supported_extensions_cover_rsgain_formats_and_reject_aac_alac() {
     }
 }
 
+#[cfg(feature = "rsgain")]
 #[test]
 fn version_parser_strips_ansi_and_extracts_version() {
     assert_eq!(
@@ -88,6 +100,7 @@ fn version_parser_strips_ansi_and_extracts_version() {
     assert_eq!(parse_rsgain_version("unexpected banner"), "rsgain");
 }
 
+#[cfg(feature = "rsgain")]
 #[test]
 fn arg_builder_emits_expected_custom_flags() {
     let album_batch = ReplayGainBatch {
@@ -189,7 +202,7 @@ fn planner_groups_albums_isolates_unknown_and_defers_active_playback() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "rsgain", unix))]
 fn write_exec_script(path: &Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, body).unwrap();
@@ -198,6 +211,7 @@ fn write_exec_script(path: &Path, body: &str) {
     std::fs::set_permissions(path, perms).unwrap();
 }
 
+#[cfg(feature = "rsgain")]
 #[test]
 fn missing_binary_returns_not_installed() {
     let batches = vec![ReplayGainBatch {
@@ -217,7 +231,7 @@ fn missing_binary_returns_not_installed() {
     assert!(matches!(err, ReplayGainError::NotInstalled));
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "rsgain", unix))]
 #[test]
 fn mock_rsgain_run_refreshes_stamps_prevents_rescan_reparse_and_handles_skip_error_cancel() {
     let dir = TempDir::new("rg-runner");
