@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::f64::consts::PI;
 use std::fs::{self, File};
 use std::io::Read;
@@ -5,7 +6,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 
 pub const PEQ_MAX_BANDS: usize = 32;
 /// Most saved profiles [`sanitize_peq_profiles`] keeps (from the Android core).
@@ -167,13 +167,13 @@ pub fn biquad_coeffs(band: &PeqBand, sample_rate: f64) -> Option<BiquadCoeffs> {
     if !c.a0.is_finite() || c.a0.abs() < 1e-18 {
         return None;
     }
-    let inv = 1.0 / c.a0;
+    // Divide (not multiply by 1/a0) so the response matches the 1.0.0 desktop math bit for bit.
     Some(BiquadCoeffs {
-        b0: c.b0 * inv,
-        b1: c.b1 * inv,
-        b2: c.b2 * inv,
-        a1: c.a1 * inv,
-        a2: c.a2 * inv,
+        b0: c.b0 / c.a0,
+        b1: c.b1 / c.a0,
+        b2: c.b2 / c.a0,
+        a1: c.a1 / c.a0,
+        a2: c.a2 / c.a0,
     })
 }
 
@@ -213,12 +213,16 @@ pub fn sanitize_peq_bands<'a>(bands: impl IntoIterator<Item = &'a PeqBand>) -> V
         .collect()
 }
 
-/// Sanitizes profiles, drops case-insensitive duplicate names (the last one wins, in its original
+/// Sanitizes profiles, drops Android 1.0.1-shaped ones (ADR 0001 C1), drops case-insensitive duplicate names (the last one wins, in its original
 /// position order) and keeps at most [`PEQ_MAX_PROFILES`] (from the Android core).
 pub fn sanitize_peq_profiles<'a>(
     profiles: impl IntoIterator<Item = &'a PeqProfile>,
 ) -> Vec<PeqProfile> {
-    let valid: Vec<PeqProfile> = profiles.into_iter().map(PeqProfile::sanitized).collect();
+    let valid: Vec<PeqProfile> = profiles
+        .into_iter()
+        .filter(|p| !p.is_android_shaped())
+        .map(PeqProfile::sanitized)
+        .collect();
     let mut seen: HashSet<String> = HashSet::new();
     let mut cleaned: Vec<PeqProfile> = Vec::new();
     for profile in valid.into_iter().rev() {
@@ -357,7 +361,6 @@ impl PeqBand {
             None => 0.0,
         }
     }
-
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -483,6 +486,17 @@ impl PeqProfile {
         Self::builtin_presets()
             .iter()
             .any(|p| p.name.eq_ignore_ascii_case(name))
+    }
+
+    /// True when this profile was written by Android 1.0.1 (`PreampDb`, or a band with `FreqHz` /
+    /// `GainDb`), which the desktop shape cannot read. ADR 0001 C1 drops such profiles; serde alone
+    /// would accept one with no bands, filling desktop defaults.
+    pub fn is_android_shaped(&self) -> bool {
+        self.extra.contains_key("PreampDb")
+            || self
+                .bands
+                .iter()
+                .any(|b| b.extra.contains_key("FreqHz") || b.extra.contains_key("GainDb"))
     }
 
     pub fn sanitized(&self) -> Self {
@@ -675,8 +689,16 @@ impl PeqProfile {
         if trimmed.starts_with('{')
             && let Ok(mut parsed) = serde_json::from_str::<PeqProfile>(trimmed)
         {
+            if parsed.is_android_shaped() {
+                return Err("This EQ file uses the Android 1.0 format, which is not supported".to_owned());
+            }
             if parsed.name.trim().is_empty() {
                 parsed.name = clean_profile_name(fallback_name);
+            }
+            // A shared file must not carry arbitrary keys into the settings file.
+            parsed.extra.clear();
+            for band in &mut parsed.bands {
+                band.extra.clear();
             }
             return Ok((parsed.sanitized(), 0));
         }
@@ -818,7 +840,8 @@ fn parse_apo_filter_line(line: &str) -> ApoLineResult {
             }
             let mult = if unit.eq_ignore_ascii_case("khz") { 1000.0 } else { 1.0 };
             if let Ok(v) = parse_f64_token(v_tok) {
-                freq = Some(v * mult);
+                // `min` also turns an overflow to infinity into the top of the range.
+                freq = Some((v * mult).min(PEQ_MAX_FREQ));
             }
             continue;
         }
@@ -1440,6 +1463,33 @@ Filter 5: ON NONE
         let huge = "Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1\n".repeat(10_000);
         assert!(huge.len() > PEQ_MAX_IMPORT_BYTES);
         assert!(PeqProfile::parse_import_bytes_detailed(huge.as_bytes(), "x").is_err());
+    }
+
+    #[test]
+    fn android_shaped_profiles_are_detected_and_dropped() {
+        let empty: PeqProfile =
+            serde_json::from_str(r#"{"Name":"X","PreampDb":-3.0,"Bands":[]}"#).unwrap();
+        assert!(empty.is_android_shaped());
+        let desktop = PeqProfile::flat();
+        assert!(!desktop.is_android_shaped());
+        let kept = sanitize_peq_profiles([&empty, &desktop]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].name, "FLAT");
+        assert!(
+            PeqProfile::parse_import_bytes_detailed(
+                br#"{"Name":"X","PreampDb":-3.0,"Bands":[]}"#,
+                "x"
+            )
+            .is_err()
+        );
+        // A desktop JSON import keeps its values but drops unknown keys.
+        let (imported, _) = PeqProfile::parse_import_bytes_detailed(
+            br#"{"Name":"Y","Preamp":-2.0,"AutoPreamp":false,"Bands":[],"Junk":1}"#,
+            "y",
+        )
+        .unwrap();
+        assert!(imported.extra.is_empty());
+        assert_eq!(imported.preamp, -2.0);
     }
 
     #[test]
