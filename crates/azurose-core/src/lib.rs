@@ -1,6 +1,8 @@
 pub mod artist_images;
 pub mod collections;
 pub mod covers;
+#[cfg(feature = "dsd")]
+pub mod dsd_file;
 pub mod error_log;
 pub(crate) mod json_store;
 pub mod library;

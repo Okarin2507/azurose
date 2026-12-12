@@ -198,3 +198,22 @@ pub(crate) fn set_lyrics(path: &Path, text: &str) {
     tag.save_to_path(path, WriteOptions::default())
         .expect("save");
 }
+
+/// Adds ReplayGain tags to an already tagged file (values as written by common taggers).
+pub(crate) fn set_replaygain(path: &Path, track: (&str, &str), album: Option<(&str, &str)>) {
+    use lofty::config::WriteOptions;
+    use lofty::file::TaggedFileExt;
+    use lofty::probe::Probe;
+    use lofty::tag::{ItemKey, TagExt};
+
+    let mut tagged = Probe::open(path).expect("open").read().expect("read");
+    let tag = tagged.primary_tag_mut().expect("tag");
+    tag.insert_text(ItemKey::ReplayGainTrackGain, track.0.to_owned());
+    tag.insert_text(ItemKey::ReplayGainTrackPeak, track.1.to_owned());
+    if let Some((gain, peak)) = album {
+        tag.insert_text(ItemKey::ReplayGainAlbumGain, gain.to_owned());
+        tag.insert_text(ItemKey::ReplayGainAlbumPeak, peak.to_owned());
+    }
+    tag.save_to_path(path, WriteOptions::default())
+        .expect("save");
+}

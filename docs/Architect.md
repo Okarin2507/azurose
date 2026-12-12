@@ -173,7 +173,7 @@ flowchart LR
 
 | Subsystem | Key Modules | Highlights |
 |---|---|---|
-| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
+| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
 | **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
 | **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
@@ -189,7 +189,7 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 
 | Path | Format | Owner |
 |---|---|---|
-| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4) and `src` the play URI (SAF `content://`) when present | `core::library` |
+| `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4), filled by the scanner from the file's tags and refreshed by `rsgain`; `scanSchema` records the scanner's tag schema (value 2 re-parses older entries once); `src` is the play URI (SAF `content://`) when present | `core::library` |
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
 | `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1) | `core::settings` |
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
@@ -223,4 +223,5 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 | **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. |
 | **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
+| **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites only those two keys. |
 | **Track IDs** | Local track IDs are absolute paths; `TrackPathMapper` remaps device path prefixes on import. |

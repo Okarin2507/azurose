@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use lofty::config::ParseOptions;
-use lofty::file::TaggedFileExt;
+use lofty::file::{TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
 use rayon::prelude::*;
@@ -171,28 +171,16 @@ fn parse_peak(s: &str) -> Option<f64> {
 }
 
 /// Converts an R128 gain (Q7.8 integer relative to -23 LUFS) into ReplayGain dB (-18 LUFS reference).
+/// RFC 7845 defines the tag as a signed 16-bit integer: a value outside that range is corrupt and
+/// ignored (Android behaviour), never wrapped or clamped.
 fn parse_r128_gain_db(s: &str) -> Option<f64> {
-    let q: f64 = s.trim().parse().ok()?;
-    let v = q / 256.0 + 5.0;
+    let q: i16 = s.trim().parse().ok()?;
+    let v = f64::from(q) / 256.0 + 5.0;
     v.is_finite().then_some(v)
 }
 
-/// Reads ReplayGain tags with `lofty`. Unreadable files yield `ReplayGainTags::default()`.
-pub fn read_replaygain_tags(path: &Path) -> ReplayGainTags {
-    let Ok(probe) = Probe::open(path) else {
-        return ReplayGainTags::default();
-    };
-    let Ok(tagged) = probe
-        .options(
-            ParseOptions::new()
-                .read_properties(false)
-                .read_cover_art(false),
-        )
-        .read()
-    else {
-        return ReplayGainTags::default();
-    };
-
+/// [`read_replaygain_tags`] for a file that is already parsed: no second open or probe.
+pub(crate) fn read_replaygain_from_tagged(tagged: &TaggedFile) -> ReplayGainTags {
     let first = |key: ItemKey| -> Option<String> {
         tagged
             .tags()
@@ -225,6 +213,24 @@ pub fn read_replaygain_tags(path: &Path) -> ReplayGainTags {
         };
     }
     ReplayGainTags::default()
+}
+
+/// Reads ReplayGain tags with `lofty`. Unreadable files yield `ReplayGainTags::default()`.
+pub fn read_replaygain_tags(path: &Path) -> ReplayGainTags {
+    let Ok(probe) = Probe::open(path) else {
+        return ReplayGainTags::default();
+    };
+    let Ok(tagged) = probe
+        .options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(false),
+        )
+        .read()
+    else {
+        return ReplayGainTags::default();
+    };
+    read_replaygain_from_tagged(&tagged)
 }
 
 impl ReplayGainTags {
@@ -886,6 +892,10 @@ mod tests {
         assert_eq!(parse_r128_gain_db("-1280"), Some(0.0));
         assert_eq!(parse_r128_gain_db("0"), Some(5.0));
         assert_eq!(parse_r128_gain_db("x"), None);
+        // RFC 7845: signed 16-bit Q7.8. Values outside i16 are corrupt and ignored.
+        assert_eq!(parse_r128_gain_db("99999"), None);
+        assert_eq!(parse_r128_gain_db("-99999"), None);
+        assert_eq!(parse_r128_gain_db("-1280.5"), None);
     }
 
     #[test]

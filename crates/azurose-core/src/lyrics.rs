@@ -210,14 +210,51 @@ impl LyricsLoader {
         Self::load_raw_embedded(std::io::BufReader::new(file), audio_path)
     }
 
+    /// Lyrics from the ID3v2 tag a DSF / DFF file embeds (lofty cannot open DSD containers).
+    #[cfg(feature = "dsd")]
+    fn load_dsd_embedded<R: std::io::Read + std::io::Seek>(reader: &mut R) -> Option<String> {
+        let info = crate::dsd_file::probe(reader).ok()?;
+        let mut blob = crate::dsd_file::read_id3_blob(reader, &info)?;
+        // lofty's MPEG reader seeks back from the end for trailing tags: give it room (ID3 padding).
+        blob.extend_from_slice(&[0u8; 128]);
+        let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let tagged = Probe::new(std::io::Cursor::new(blob))
+                .set_file_type(lofty::file::FileType::Mpeg)
+                .options(
+                    ParseOptions::new()
+                        .read_properties(false)
+                        .read_cover_art(false),
+                )
+                .read()
+                .ok()?;
+            let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+            // ID3v2 stores lyrics in `USLT` (`UnsyncLyrics`); `Lyrics` covers the other formats.
+            tag.get_string(ItemKey::Lyrics)
+                .or_else(|| tag.get_string(ItemKey::UnsyncLyrics))
+                .map(str::to_owned)
+        }))
+        .ok()??;
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+
     /// Lyrics embedded in the tag of an audio file read from `reader` (`hint` gives the file name
-    /// for format detection). DSD containers are not read yet (WP2.7).
+    /// for format detection). DSD containers are read through the `dsd` feature.
     pub fn load_raw_embedded<R: std::io::Read + std::io::Seek>(
-        reader: R,
+        #[cfg_attr(not(feature = "dsd"), allow(unused_mut))] mut reader: R,
         hint: &Path,
     ) -> Option<String> {
-        // DSD (`.dsf` / `.dff`) keeps its ID3 block outside lofty's reach; reading it comes with the
-        // `dsd` feature in WP2.7 (Android `dsd_file::read_id3_blob`).
+        #[cfg(feature = "dsd")]
+        if hint
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(crate::dsd_file::is_dsd_extension)
+        {
+            return Self::load_dsd_embedded(&mut reader);
+        }
         let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut probe = Probe::new(reader).options(
                 ParseOptions::new()
@@ -513,6 +550,39 @@ mod tests {
             LyricsLoader::load_embedded(std::io::Cursor::new(Vec::new()), Path::new("noext"))
                 .is_none()
         );
+    }
+
+    #[cfg(feature = "dsd")]
+    #[test]
+    fn dsd_embedded_lyrics_are_read_from_the_id3_tag() {
+        use lofty::config::WriteOptions;
+        use lofty::tag::{Tag, TagExt, TagType};
+
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::UnsyncLyrics, "[00:01.00]from the dsd tag".to_owned());
+        let mut blob = Vec::new();
+        tag.dump_to(&mut blob, WriteOptions::default()).expect("dump id3");
+        let bytes = crate::dsd_file::fixtures::dsf(2_822_400, 2, 4096 * 8, 4096, 1, Some(&blob));
+
+        let text = LyricsLoader::load_raw_embedded(
+            std::io::Cursor::new(bytes),
+            Path::new("x.dsf"),
+        );
+        assert_eq!(text.as_deref(), Some("[00:01.00]from the dsd tag"));
+
+        let doc = LyricsLoader::load_embedded(
+            std::io::Cursor::new(crate::dsd_file::fixtures::dsf(
+                2_822_400,
+                2,
+                4096 * 8,
+                4096,
+                1,
+                Some(&blob),
+            )),
+            Path::new("x.dff"),
+        )
+        .expect("parsed lyrics");
+        assert!(doc.is_synced && doc.source == "TAG");
     }
 
     #[test]

@@ -5,17 +5,14 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::library::{AlbumDto, LibraryMap};
-use crate::models::VARIOUS_ARTISTS;
+use crate::models::{VARIOUS_ARTISTS, split_artists};
 
 use super::collect_album_cover_candidates;
 use super::metadata::Parsed;
+use super::path_key;
 
 static DISC_FOLDER_RX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(cd|disc|disk|dvd|vol|volume)[\s._-]*\d+").unwrap());
-static ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\s*(?:/|&|,|;|、|，|＆|\s+feat\.?\s+|\s+ft\.?\s+|\s+x\s+|\s+with\s+)\s*")
-        .unwrap()
-});
 static SPLIT_ALBUM_RX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?P<base>.+) \((?P<who>[^()]+)\)(?: \d+)?$").unwrap());
 
@@ -104,26 +101,32 @@ pub(super) fn normalize_artist(s: &str) -> String {
 pub(super) fn common_artist<'a>(
     track_artists: impl IntoIterator<Item = Option<&'a str>>,
 ) -> String {
-    let mut common: Option<Vec<String>> = None;
-    for artist in track_artists {
-        let names: Vec<String> = ARTIST_SEP_RX
-            .split(artist.unwrap_or(""))
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .collect();
-        match &mut common {
-            None => common = Some(names),
-            Some(prev) => {
-                let keys: HashSet<String> = names.iter().map(|n| normalize_artist(n)).collect();
-                prev.retain(|n| keys.contains(&normalize_artist(n)));
-                if prev.is_empty() {
-                    break;
-                }
-            }
+    let mut artists = track_artists.into_iter();
+    let Some(first) = artists.next() else {
+        return VARIOUS_ARTISTS.to_owned();
+    };
+    // Keep each display spelling next to its folded key, so later intersections are O(1) per
+    // artist instead of re-normalizing the surviving names again for every track.
+    let mut common: Vec<(&str, String)> = split_artists(first.unwrap_or(""))
+        .into_iter()
+        .map(|name| (name, normalize_artist(name)))
+        .collect();
+    if common.is_empty() {
+        return VARIOUS_ARTISTS.to_owned();
+    }
+    for artist in artists {
+        if common.is_empty() {
+            break;
         }
+        let keys: HashSet<String> = split_artists(artist.unwrap_or(""))
+            .into_iter()
+            .map(normalize_artist)
+            .collect();
+        common.retain(|(_, key)| keys.contains(key));
     }
     common
-        .and_then(|c| c.into_iter().next())
+        .first()
+        .map(|(name, _)| (*name).to_owned())
         .unwrap_or_else(|| VARIOUS_ARTISTS.to_owned())
 }
 
@@ -278,12 +281,36 @@ fn same_album(
             .is_some_and(|a| same_artist(a, &r.artist))
 }
 
+/// Whether a stored album key still represents the parsed album tag. A key that was made unique
+/// with a `" (Artist)"` (or `" (Artist) 2"`) suffix keeps matching when its base is the tag.
+/// True when `key` is the album key the scanner would have produced for this tag: the tag itself,
+/// or a collision key `Album (Who)[ n]` whose `Who` is the track's album artist or artist (so a
+/// real album titled `Album (Deluxe)` does not capture a track retagged to plain `Album`).
+fn album_key_matches_tag(key: &str, r: &Parsed) -> bool {
+    key == r.album
+        || SPLIT_ALBUM_RX.captures(key).is_some_and(|cap| {
+            cap["base"] == *r.album
+                && (same_artist(&cap["who"], &r.artist)
+                    || r.album_artist.as_deref().is_some_and(|aa| same_artist(&cap["who"], aa)))
+        })
+}
+
 pub(super) fn resolve_album(
     library: &mut LibraryMap,
     cache: &mut HashMap<String, AlbumFolders>,
+    by_path: &HashMap<String, (String, usize)>,
     r: &Parsed,
     now_ms: i64,
 ) -> (String, bool) {
+    // Album-key stability: a track that is already known keeps its album key while its album tag is
+    // unchanged, even if the plain key now looks free (a 1.x `Album (Artist)` collision key).
+    if let Some((old_key, _)) = by_path.get(&path_key(&r.file_path))
+        && album_key_matches_tag(old_key, r)
+        && library.contains_key(old_key)
+    {
+        return (old_key.clone(), false);
+    }
+
     let artist = r
         .album_artist
         .as_deref()
@@ -342,6 +369,37 @@ mod tests {
             "Wuthering Waves"
         );
         assert_eq!(common_artist([Some("Alice"), Some("Bob")]), VARIOUS_ARTISTS);
+    }
+
+    #[test]
+    fn common_artist_keeps_whitelisted_band_names() {
+        // `models::split_artists` knows names whose comma/ampersand is part of the band name.
+        for name in ["Earth, Wind & Fire", "Simon & Garfunkel"] {
+            assert_eq!(common_artist([Some(name), Some(name)]), name);
+        }
+        assert_eq!(
+            common_artist([
+                Some("Earth, Wind & Fire; Someone"),
+                Some("Someone / Earth, Wind & Fire")
+            ]),
+            "Earth, Wind & Fire"
+        );
+    }
+
+    #[test]
+    fn album_key_matches_a_collision_suffixed_key() {
+        let parsed = |album: &str, artist: &str, aa: Option<&str>| Parsed {
+            album: album.to_owned(),
+            artist: artist.to_owned(),
+            album_artist: aa.map(str::to_owned),
+            ..Parsed::default()
+        };
+        assert!(album_key_matches_tag("Album", &parsed("Album", "X", None)));
+        assert!(album_key_matches_tag("Album (Artist)", &parsed("Album", "Artist", None)));
+        assert!(album_key_matches_tag("Album (Artist) 2", &parsed("Album", "Y", Some("artist"))));
+        assert!(!album_key_matches_tag("Album (Artist)", &parsed("Other", "Artist", None)));
+        // A real album titled "Album (Deluxe)" does not keep a track retagged to "Album".
+        assert!(!album_key_matches_tag("Album (Deluxe)", &parsed("Album", "Artist", None)));
     }
 
     #[test]

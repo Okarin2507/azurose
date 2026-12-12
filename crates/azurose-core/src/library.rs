@@ -397,25 +397,7 @@ impl LibraryStore {
                     continue;
                 };
                 if let Some(&rg) = map.get(id) {
-                    if rg.is_empty() {
-                        t.extra.remove(REPLAY_GAIN_KEY);
-                    } else {
-                        let mut obj = Map::new();
-                        if let Some(v) = rg.track_gain_db.filter(|x| x.is_finite()) {
-                            obj.insert("trackGain".to_owned(), serde_json::json!(v));
-                        }
-                        if let Some(v) = rg.track_peak.filter(|x| x.is_finite() && *x >= 0.0) {
-                            obj.insert("trackPeak".to_owned(), serde_json::json!(v));
-                        }
-                        if let Some(v) = rg.album_gain_db.filter(|x| x.is_finite()) {
-                            obj.insert("albumGain".to_owned(), serde_json::json!(v));
-                        }
-                        if let Some(v) = rg.album_peak.filter(|x| x.is_finite() && *x >= 0.0) {
-                            obj.insert("albumPeak".to_owned(), serde_json::json!(v));
-                        }
-                        t.extra
-                            .insert(REPLAY_GAIN_KEY.to_owned(), Value::Object(obj));
-                    }
+                    write_replay_gain_extra(&mut t.extra, &rg);
                     updated += 1;
                 }
             }
@@ -441,7 +423,31 @@ fn parse_library(bytes: &[u8]) -> Option<LibraryMap> {
 pub const REPLAY_GAIN_KEY: &str = "replayGain";
 /// Bumped when the scanner starts reading more tags: older library entries are re-parsed once.
 pub const SCAN_SCHEMA_KEY: &str = "scanSchema";
-pub const SCAN_SCHEMA: u64 = 1;
+pub const SCAN_SCHEMA: u64 = 2;
+
+/// Writes `rg` into a track's `extra` under [`REPLAY_GAIN_KEY`], removing the key when `rg` is
+/// empty. Non-finite gains and negative/non-finite peaks are dropped. Shared by the scanner (fresh
+/// and re-parsed tracks) and [`LibraryStore::set_tracks_replay_gain`], so both writes agree.
+pub(crate) fn write_replay_gain_extra(extra: &mut Map<String, Value>, rg: &ReplayGain) {
+    if rg.is_empty() {
+        extra.remove(REPLAY_GAIN_KEY);
+        return;
+    }
+    let mut obj = Map::new();
+    if let Some(v) = rg.track_gain_db.filter(|x| x.is_finite()) {
+        obj.insert("trackGain".to_owned(), serde_json::json!(v));
+    }
+    if let Some(v) = rg.track_peak.filter(|x| x.is_finite() && *x >= 0.0) {
+        obj.insert("trackPeak".to_owned(), serde_json::json!(v));
+    }
+    if let Some(v) = rg.album_gain_db.filter(|x| x.is_finite()) {
+        obj.insert("albumGain".to_owned(), serde_json::json!(v));
+    }
+    if let Some(v) = rg.album_peak.filter(|x| x.is_finite() && *x >= 0.0) {
+        obj.insert("albumPeak".to_owned(), serde_json::json!(v));
+    }
+    extra.insert(REPLAY_GAIN_KEY.to_owned(), Value::Object(obj));
+}
 
 fn replay_gain_from_extra(extra: &Map<String, Value>) -> ReplayGain {
     let Some(rg) = extra.get(REPLAY_GAIN_KEY).and_then(Value::as_object) else {
