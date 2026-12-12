@@ -174,7 +174,7 @@ flowchart LR
 | Subsystem | Key Modules | Highlights |
 |---|---|---|
 | **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs`, `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`). Handles multi-disc albums, compilations, split albums, and per-track artists. 4 s debounced `notify` watcher; missing tracks always ask before pruning. |
-| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
+| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
 | **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
 | **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
@@ -195,7 +195,7 @@ All user state lives under `~/.azurose` (overridable via `$AZUROSE_APPDIR`, whic
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps | `core::stats` |
 | `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position | `core::session` |
 | `listens/<year>.jsonl` | Append-only JSON Lines with metadata snapshots | `core::listens::store` |
-| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
+| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`) and their derived blurred backdrops (`*_blur.jpg`, `blur_<hash>.jpg`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
 | `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `linux::ytm::auth` |
 | `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |

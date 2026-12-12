@@ -271,6 +271,13 @@ mod tests {
             fs::write(&orphan, &img).unwrap();
             age(&orphan);
             let fresh_orphan = cover_dir.join("freshbeef_full.jpg");
+            // Blur caches: an old orphan blur is swept, the blur of a referenced cover is kept.
+            let orphan_blur = cover_dir.join(format!("c_{}_blur.jpg", "ef".repeat(32)));
+            fs::write(&orphan_blur, &img).unwrap();
+            age(&orphan_blur);
+            let live_blur = super::super::store::blur_path_for(&ca_path).unwrap();
+            fs::write(&live_blur, &img).unwrap();
+            age(&live_blur);
             fs::write(&fresh_orphan, &img).unwrap();
 
             let dangling = cover_dir.join(format!("c_{}.jpg", "cd".repeat(32)));
@@ -307,11 +314,13 @@ mod tests {
 
             let res = deduplicate_and_sweep_covers(Some(&cols), None).unwrap();
             assert_eq!(res.migrated_albums, 1, "only the dangling album is cleared");
-            assert_eq!(res.removed_files, 1);
+            assert_eq!(res.removed_files, 2, "the old orphan cover and the old orphan blur");
             assert!(ca_path.exists() && leg_t.exists() && leg_f.exists());
             assert!(pl_full.exists(), "referenced playlist cover survives the sweep");
             assert!(!orphan.exists());
             assert!(fresh_orphan.exists(), "fresh unreferenced files are left for now");
+            assert!(!orphan_blur.exists(), "an old orphan blur cache is swept");
+            assert!(live_blur.exists(), "the blur of a referenced cover is kept");
 
             let updated = LibraryStore::load_raw().unwrap();
             assert_eq!(

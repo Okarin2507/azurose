@@ -177,6 +177,10 @@ fn playlist_cover_deduplicates_content_and_delete_removes_file_and_blur() {
 #[test]
 fn pixel_cap_is_tightened() {
     // Platform-dependent limit: 64 MP on desktop, 25 MP on Android/iOS.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    assert_eq!(MAX_PIXELS, 64_000_000);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    assert_eq!(MAX_PIXELS, 25_000_000);
     let side = (MAX_PIXELS as f64).sqrt() as u32;
     assert!(
         ImageLimits::fits(Some((side, side))),
