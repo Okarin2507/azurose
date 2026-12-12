@@ -290,7 +290,7 @@ impl Coordinator {
         );
         self.emit_ytm_video();
         self.emit_playback();
-        self.sync_mpris().await;
+        self.sync_mpris();
     }
 
     /// Enables the renderer and shows it; false (with a notice) when that failed.

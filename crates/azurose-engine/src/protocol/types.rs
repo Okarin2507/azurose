@@ -48,22 +48,6 @@ impl RepeatMode {
     pub fn is_active(self) -> bool {
         self != Self::Off
     }
-
-    pub fn mpris_loop_status(self) -> &'static str {
-        match self {
-            Self::Off => "None",
-            Self::All => "Playlist",
-            Self::One => "Track",
-        }
-    }
-
-    pub fn from_mpris_loop_status(status: &str) -> Self {
-        match status {
-            "Playlist" => Self::All,
-            "Track" => Self::One,
-            _ => Self::Off,
-        }
-    }
 }
 
 /// How often periodic `Transport::Position` updates are forwarded.

@@ -1,31 +1,4 @@
-/// Tray menu actions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayCommand {
-    /// Left click: hide the window when it is shown, else bring it back (from the mini player too).
-    ToggleWindow,
-    /// "Show Player".
-    ShowWindow,
-    /// "Mini player (Ctrl+M)".
-    ToggleMiniPlayer,
-    /// "Rescan library" (same as F5).
-    RescanLibrary,
-    /// "Minimize to tray on close" checkbox.
-    ToggleMinimizeToTray,
-    /// "Watch library folders for new files" checkbox.
-    ToggleWatchFolders,
-    /// "Accent colour from the cover" checkbox.
-    ToggleAccentFromCover,
-    /// "Exit".
-    Quit,
-}
-
-/// The checkbox states shown in the tray menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct TrayToggles {
-    pub minimize_to_tray: bool,
-    pub watch_folders: bool,
-    pub accent_from_cover: bool,
-}
+use azurose_core::platform::{TrayAction, TrayToggles};
 
 #[cfg(feature = "tray")]
 mod imp {
@@ -34,7 +7,7 @@ mod imp {
     use tokio::sync::mpsc;
     use tracing::debug;
 
-    use super::{TrayCommand, TrayToggles};
+    use super::{TrayAction, TrayToggles};
 
     /// The app glyph (no tile) at the sizes trays ask for, as ARGB32 in network byte order.
     fn icons() -> &'static Vec<ksni::Icon> {
@@ -68,10 +41,10 @@ mod imp {
     struct AzuroseTray {
         title: String,
         toggles: TrayToggles,
-        tx: mpsc::UnboundedSender<TrayCommand>,
+        tx: mpsc::UnboundedSender<TrayAction>,
     }
 
-    fn action(label: &str, cmd: TrayCommand) -> MenuItem<AzuroseTray> {
+    fn action(label: &str, cmd: TrayAction) -> MenuItem<AzuroseTray> {
         StandardItem {
             label: label.to_owned(),
             activate: Box::new(move |this: &mut AzuroseTray| {
@@ -82,7 +55,7 @@ mod imp {
         .into()
     }
 
-    fn checkbox(label: &str, checked: bool, cmd: TrayCommand) -> MenuItem<AzuroseTray> {
+    fn checkbox(label: &str, checked: bool, cmd: TrayAction) -> MenuItem<AzuroseTray> {
         CheckmarkItem {
             label: label.to_owned(),
             checked,
@@ -114,33 +87,33 @@ mod imp {
         }
 
         fn activate(&mut self, _x: i32, _y: i32) {
-            let _ = self.tx.send(TrayCommand::ToggleWindow);
+            let _ = self.tx.send(TrayAction::ToggleWindow);
         }
 
         fn menu(&self) -> Vec<MenuItem<Self>> {
             let t = self.toggles;
             vec![
-                action("Show Player", TrayCommand::ShowWindow),
-                action("Mini player (Ctrl+M)", TrayCommand::ToggleMiniPlayer),
-                action("Rescan library", TrayCommand::RescanLibrary),
+                action("Show Player", TrayAction::ShowWindow),
+                action("Mini player (Ctrl+M)", TrayAction::ToggleMiniPlayer),
+                action("Rescan library", TrayAction::RescanLibrary),
                 MenuItem::Separator,
                 checkbox(
                     "Minimize to tray on close",
                     t.minimize_to_tray,
-                    TrayCommand::ToggleMinimizeToTray,
+                    TrayAction::ToggleMinimizeToTray,
                 ),
                 checkbox(
                     "Watch library folders for new files",
                     t.watch_folders,
-                    TrayCommand::ToggleWatchFolders,
+                    TrayAction::ToggleWatchFolders,
                 ),
                 checkbox(
                     "Accent colour from the cover",
                     t.accent_from_cover,
-                    TrayCommand::ToggleAccentFromCover,
+                    TrayAction::ToggleAccentFromCover,
                 ),
                 MenuItem::Separator,
-                action("Exit", TrayCommand::Quit),
+                action("Exit", TrayAction::Quit),
             ]
         }
     }
@@ -150,7 +123,7 @@ mod imp {
     }
 
     impl TrayService {
-        pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<TrayCommand>), String> {
+        pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<TrayAction>), String> {
             let (tx, rx) = mpsc::unbounded_channel();
             let tray = AzuroseTray {
                 title: "Azurose".to_owned(),
@@ -184,12 +157,12 @@ mod imp {
 mod imp {
     use tokio::sync::mpsc;
 
-    use super::{TrayCommand, TrayToggles};
+    use super::{TrayAction, TrayToggles};
 
     pub struct TrayService;
 
     impl TrayService {
-        pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<TrayCommand>), String> {
+        pub async fn start() -> Result<(Self, mpsc::UnboundedReceiver<TrayAction>), String> {
             Err("System tray support was disabled at compile time".to_owned())
         }
 
@@ -202,3 +175,16 @@ mod imp {
 }
 
 pub use imp::TrayService;
+
+#[cfg(all(test, feature = "tray"))]
+mod bus_tests {
+    use super::TrayService;
+
+    #[tokio::test]
+    #[ignore = "requires a StatusNotifierItem host on the session bus"]
+    async fn the_tray_registers_with_a_status_notifier_host() {
+        let (_service, _actions) = TrayService::start()
+            .await
+            .expect("the tray needs a StatusNotifierWatcher");
+    }
+}

@@ -17,6 +17,7 @@ pub mod lyrics;
 pub mod models;
 pub mod paths;
 pub mod peq;
+pub mod platform;
 pub mod playable;
 pub mod playlist_io;
 pub mod r128;

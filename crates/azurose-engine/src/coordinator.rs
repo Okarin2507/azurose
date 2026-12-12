@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use crate::backend::PlaybackBackend as _;
 
+use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats, ReplayGainTags};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
-use azurose_platform_linux::{MprisCommand, MprisService, PowerProfile, RenderTier, TrayCommand};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
@@ -42,6 +42,11 @@ use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
 pub(crate) use bootstrap::run;
+
+/// How long the actor holds back the neutral power tier while the platform reports its first
+/// profile. A platform with no profile (headless, no power-profiles-daemon) gets the neutral tier
+/// after this deadline; a reporting platform normally answers well inside it.
+const POWER_TIER_DEADLINE: Duration = Duration::from_millis(500);
 
 /// The coordinator's whole mutable state.
 pub(crate) struct Coordinator {
@@ -67,16 +72,19 @@ pub(crate) struct Coordinator {
     /// carries the old position and must not move the seek bar back.
     pub(crate) seek_guard: Option<(f64, Instant)>,
     pub(crate) playback_tick_mode: PlaybackTickMode,
-    pub(crate) mpris: Option<MprisService>,
-    pub(crate) mpris_rx: Option<mpsc::UnboundedReceiver<MprisCommand>>,
     pub(crate) discord_rpc: Option<DiscordRpcService>,
     pub(crate) discord_status_rx: Option<mpsc::UnboundedReceiver<DiscordRpcStatus>>,
-    pub(crate) tray: Option<azurose_platform_linux::TrayService>,
-    pub(crate) tray_rx: Option<mpsc::UnboundedReceiver<TrayCommand>>,
+    /// The host's OS integration; every publish goes through it (`NullPlatform` in tests).
+    pub(crate) platform: Box<dyn PlatformServices>,
+    /// Inbound platform events (media keys, tray, power, colour scheme, second launch).
+    pub(crate) platform_rx: Option<mpsc::UnboundedReceiver<PlatformEvent>>,
     pub(crate) shutting_down: bool,
     pub(crate) persist_tx: mpsc::UnboundedSender<crate::persist::PersistMsg>,
     pub(crate) power_profile: PowerProfile,
     pub(crate) render_tier: RenderTier,
+    /// A `PowerTierChanged` was emitted: the platform's first profile arrived or the deadline
+    /// in [`Coordinator::run`] fired.
+    pub(crate) power_tier_announced: bool,
     pub(crate) albums: Arc<[Album]>,
     pub(crate) collections: CollectionsData,
     pub(crate) stats: PlayStats,
@@ -113,8 +121,6 @@ pub(crate) struct Coordinator {
     pub(crate) last_devices: Vec<DeviceOption>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
     pub(crate) started_at: Instant,
-    pub(crate) power_profile_rx: Option<mpsc::UnboundedReceiver<PowerProfile>>,
-    pub(crate) scheme_rx: Option<mpsc::UnboundedReceiver<bool>>,
     pub(crate) library: LibraryState,
     pub(crate) playlists: PlaylistState,
     pub(crate) listens: ListenState,
@@ -171,10 +177,19 @@ impl Coordinator {
         }));
     }
 
-    pub(crate) fn apply_render_tier(&mut self) {
+    /// Applies the current profile to the backends without announcing a tier.
+    ///
+    /// Used at bootstrap: the engine needs a poll interval immediately, but the neutral
+    /// `Unknown` tier is not announced while the platform may still report the real profile.
+    pub(crate) fn set_render_tier(&mut self) {
         self.render_tier = RenderTier::resolve(self.power_profile);
         let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
         self.mpv.set_poll_interval(interval);
+    }
+
+    pub(crate) fn apply_render_tier(&mut self) {
+        self.set_render_tier();
+        self.power_tier_announced = true;
         self.emit(EventKind::Platform(
             event::platform::Event::PowerTierChanged {
                 profile: protocol_power_profile(self.power_profile),
@@ -209,9 +224,6 @@ impl Coordinator {
         mut self,
         mut cmd_rx: mpsc::UnboundedReceiver<Command>,
         snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
-        mut single_instance_rx: Option<
-            mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>,
-        >,
     ) {
         let mut hw_poll_tick = tokio::time::interval(Duration::from_secs(1));
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -220,6 +232,7 @@ impl Coordinator {
         let mut sigterm = unix_signal(tokio::signal::unix::SignalKind::terminate());
         let mut sigint = unix_signal(tokio::signal::unix::SignalKind::interrupt());
         let mut snapshot_rx = Some(snapshot_rx);
+        let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
 
         loop {
             tokio::select! {
@@ -280,30 +293,17 @@ impl Coordinator {
                 )) => {
                     self.mpv.poll_events();
                 }
-                ppd = recv_opt(&mut self.power_profile_rx) => {
-                    match ppd {
-                        Some(profile) => {
-                            self.power_profile = profile;
-                            self.apply_render_tier();
-                        }
-                        None => self.power_profile_rx = None,
+                platform_evt = recv_opt(&mut self.platform_rx) => {
+                    match platform_evt {
+                        Some(evt) => self.handle_platform_event(evt).await,
+                        None => self.platform_rx = None,
                     }
                 }
-                dark = recv_opt(&mut self.scheme_rx) => {
-                    match dark {
-                        Some(dark) => {
-                            self.emit(EventKind::Platform(
-                                event::platform::Event::SystemColorScheme { dark },
-                            ));
-                        }
-                        None => self.scheme_rx = None,
-                    }
-                }
-                mpris_cmd = recv_opt(&mut self.mpris_rx) => {
-                    match mpris_cmd {
-                        Some(mc) => self.handle_mpris_command(mc).await,
-                        None => self.mpris_rx = None,
-                    }
+                // The platform reports its live profile in its first event; until it does (or a
+                // headless platform never does), the neutral tier is held back so a slow
+                // power-profiles-daemon does not flash animations/polling at the wrong tier.
+                _ = tokio::time::sleep_until(power_tier_deadline), if !self.power_tier_announced => {
+                    self.apply_render_tier();
                 }
                 discord_st = recv_opt(&mut self.discord_status_rx) => {
                     match discord_st {
@@ -315,32 +315,6 @@ impl Coordinator {
                             ));
                         }
                         None => self.discord_status_rx = None,
-                    }
-                }
-                tray_cmd = recv_opt(&mut self.tray_rx) => {
-                    match tray_cmd {
-                        Some(tc) => self.handle_tray_command(tc).await,
-                        None => {
-                            self.tray_rx = None;
-                            self.tray = None;
-                            self.emit(EventKind::Platform(event::platform::Event::TrayAvailable(false)));
-                        }
-                    }
-                }
-                si_cmd = recv_opt(&mut single_instance_rx) => {
-                    match si_cmd {
-                        Some(azurose_platform_linux::SingleInstanceCommand::Raise) => {
-                            self.emit(EventKind::Platform(event::platform::Event::WindowCommand(
-                                crate::protocol::types::WindowAction::Raise,
-                            )));
-                        }
-                        Some(azurose_platform_linux::SingleInstanceCommand::OpenUris(uris)) => {
-                            self.open_uris(uris).await;
-                            self.emit(EventKind::Platform(event::platform::Event::WindowCommand(
-                                crate::protocol::types::WindowAction::Raise,
-                            )));
-                        }
-                        None => single_instance_rx = None,
                     }
                 }
                 watch_paths = recv_opt(&mut self.library.watch_rx) => {

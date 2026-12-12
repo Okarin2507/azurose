@@ -6,14 +6,15 @@
 //! renders state attaches through [`Engine::attach`], which pairs a subscription with the
 //! [`Snapshot`] it must start from.
 //!
-//! The audio backend is built by whoever boots the engine (azurose-cli in WP3.6, the bridge in
-//! P4, tests) and passed in [`EngineOptions::backend`]. TEMPORARY(WP3.4): the platform services
-//! are still started directly by the coordinator.
+//! The host builds both pluggable boundaries before boot: the audio backend (`azurose-cli` in
+//! WP3.6, the Flutter bridge in P4, tests) arrives in [`EngineOptions::backend`], and the OS
+//! integration (media session, tray, power, single instance) in [`EngineOptions::platform`].
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use azurose_core::platform::{NullPlatform, PlatformServices};
 use tokio::runtime::Runtime;
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
@@ -24,32 +25,58 @@ use crate::protocol::{Command, Event, Snapshot};
 /// The process-wide engine created by [`engine_init`].
 static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
 
-/// Extra startup inputs a host passes to the engine (backend, settings, single instance, open).
+/// Extra startup inputs a host passes to the engine (backend, platform services, settings, open).
 ///
-/// Build it with [`EngineOptions::new`]; `engine_init` takes the backend on its own.
+/// Build it with [`EngineOptions::new`]; the audio backend is required, the rest has defaults.
 pub struct EngineOptions {
     /// The audio backend. The engine never constructs one: `azurose-core` has no audio
     /// implementation and `azurose-engine` does not depend on the audio crates.
     pub backend: Box<dyn crate::backend::PlaybackBackend>,
     /// Settings to start with; `None` loads `native-settings.json` from the app dir.
     pub settings: Option<azurose_core::AppSettings>,
-    /// Forwarded single-instance requests (`SHOW` / `OPEN:` lines from a secondary launch).
-    // TEMPORARY(WP3.4): `PlatformServices` will own single-instance forwarding.
-    pub single_instance_rx:
-        Option<mpsc::UnboundedReceiver<azurose_platform_linux::SingleInstanceCommand>>,
+    /// OS integration (media session, tray, power tier, single instance, colour scheme).
+    ///
+    /// The host builds the platform implementation (for example
+    /// `azurose_platform_linux::LinuxPlatform`) and keeps ownership until here; the engine calls
+    /// [`PlatformServices::start`] once from its coordinator task. The default
+    /// [`NullPlatform`] publishes nothing and never sends an event, which is what tests and a
+    /// headless run want. A host that forwards a second launch checks
+    /// [`PlatformServices::is_primary`] before starting the engine.
+    pub platform: Box<dyn PlatformServices>,
     /// Paths / URIs from the launching command line.
     pub open_uris: Vec<String>,
 }
 
 impl EngineOptions {
     /// Startup inputs for a host that owns the audio backend.
+    ///
+    /// Platform services default to [`NullPlatform`]: nothing is published and no inbound event
+    /// arrives. A desktop host sets its implementation with [`EngineOptions::with_platform`].
     pub fn new(backend: Box<dyn crate::backend::PlaybackBackend>) -> Self {
         Self {
             backend,
             settings: None,
-            single_instance_rx: None,
+            platform: Box::new(NullPlatform),
             open_uris: Vec::new(),
         }
+    }
+
+    /// Sets the host's OS integration implementation (MPRIS, tray, power, single instance).
+    pub fn with_platform(mut self, platform: Box<dyn PlatformServices>) -> Self {
+        self.platform = platform;
+        self
+    }
+
+    /// Starts from these settings instead of loading `native-settings.json`.
+    pub fn with_settings(mut self, settings: azurose_core::AppSettings) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// Paths / URIs from the launching command line, opened once the engine is up.
+    pub fn with_open_uris(mut self, uris: Vec<String>) -> Self {
+        self.open_uris = uris;
+        self
     }
 }
 
@@ -195,8 +222,8 @@ pub fn engine_init(
     engine_init_with(app_dir, EngineOptions::new(backend))
 }
 
-/// Starts the process-wide engine with explicit startup inputs (backend, settings, single
-/// instance, cold open).
+/// Starts the process-wide engine with explicit startup inputs (backend, platform services,
+/// settings, cold open).
 ///
 /// Like [`engine_init`], only the first call wins; later calls ignore their inputs.
 pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> Arc<Engine> {
@@ -217,4 +244,15 @@ pub fn engine_start_in_dir(
     backend: Box<dyn crate::backend::PlaybackBackend>,
 ) -> Arc<Engine> {
     Engine::start(app_dir.into(), EngineOptions::new(backend))
+}
+
+/// [`engine_start_in_dir`] with startup inputs (a mock platform, initial settings, cold open).
+///
+/// Engine-starting tests must still run serially and never point the app dir at `~/.azurose`.
+#[doc(hidden)]
+pub fn engine_start_in_dir_with(
+    app_dir: impl Into<PathBuf>,
+    options: EngineOptions,
+) -> Arc<Engine> {
+    Engine::start(app_dir.into(), options)
 }

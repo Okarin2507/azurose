@@ -44,7 +44,7 @@ impl Coordinator {
         self.save_queue_async();
         if !started_new {
             self.sync_mpv_next();
-            self.sync_mpris().await;
+            self.sync_mpris();
         } else {
             self.start_current_track(0.0).await;
         }
@@ -72,7 +72,7 @@ impl Coordinator {
             }
         } else {
             self.sync_mpv_next();
-            self.sync_mpris().await;
+            self.sync_mpris();
             self.maybe_trigger_ytm_autoplay_radio();
         }
     }
@@ -84,7 +84,7 @@ impl Coordinator {
                 self.emit_queue();
                 self.save_queue_async();
                 self.sync_mpv_next();
-                self.sync_mpris().await;
+                self.sync_mpris();
             }
             MoveResult::CrossSection => {
                 warn!(
@@ -126,7 +126,7 @@ impl Coordinator {
             self.stop_to_idle().await;
         } else {
             self.sync_mpv_next();
-            self.sync_mpris().await;
+            self.sync_mpris();
             self.maybe_trigger_ytm_autoplay_radio();
         }
     }

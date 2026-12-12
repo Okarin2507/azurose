@@ -177,9 +177,7 @@ impl Coordinator {
             if self.mpv_loaded_track_id.is_none() {
                 self.save_session_state_async();
             }
-            if let Some(mpris) = &self.mpris {
-                mpris.seeked_to(0).await;
-            }
+            self.platform.publish_seek(0);
         } else if self.queue.step_prev().is_some() {
             self.emit_queue();
             self.start_current_track(0.0).await;
@@ -198,7 +196,7 @@ impl Coordinator {
         self.emit_queue();
         self.save_queue_async();
         self.sync_mpv_next();
-        self.sync_mpris().await;
+        self.sync_mpris();
         self.maybe_trigger_ytm_autoplay_radio();
     }
 
@@ -230,7 +228,7 @@ impl Coordinator {
         self.emit_queue();
         self.save_session_state_async();
         self.sync_mpv_next();
-        self.sync_mpris().await;
+        self.sync_mpris();
         self.maybe_trigger_ytm_autoplay_radio();
     }
 
@@ -256,11 +254,8 @@ impl Coordinator {
         // A seek is a deliberate position change; save it even though the periodic 15 s save
         // would eventually catch it.
         self.save_session_state_async();
-        if let Some(mpris) = &self.mpris {
-            mpris
-                .seeked_to((self.position_s * 1_000_000.0) as i64)
-                .await;
-        }
+        self.platform
+            .publish_seek((self.position_s * 1_000_000.0) as i64);
     }
 
     pub(crate) fn set_playback_tick_mode(&mut self, mode: PlaybackTickMode) {
@@ -373,8 +368,8 @@ impl Coordinator {
         self.load_lyrics_async(&track);
         self.load_accent_async(Some(&track));
         self.save_session_state_async();
-        self.sync_mpris().await;
-        self.sync_tray().await;
+        self.sync_mpris();
+        self.sync_tray();
         self.try_drain_deferred_replay_gain();
                 self.maybe_trigger_ytm_autoplay_radio();
     }
@@ -400,8 +395,8 @@ impl Coordinator {
         }
         self.emit_playback();
         self.save_session_state_async();
-        self.sync_mpris().await;
-        self.sync_tray().await;
+        self.sync_mpris();
+        self.sync_tray();
         self.try_drain_deferred_replay_gain();
     }
 
@@ -431,8 +426,8 @@ impl Coordinator {
         }));
         self.load_accent_async(None);
         self.emit_playback();
-        self.sync_mpris().await;
-        self.sync_tray().await;
+        self.sync_mpris();
+        self.sync_tray();
         self.try_drain_deferred_replay_gain();
     }
 
@@ -449,7 +444,7 @@ impl Coordinator {
             self.pending_restore_seek = (start_seconds > 0.0).then_some(start_seconds);
             self.is_playing = false;
             self.emit_playback();
-            self.sync_mpris().await;
+            self.sync_mpris();
             return;
         }
         match track {

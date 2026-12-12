@@ -10,9 +10,10 @@
 //! * [`Engine`] — the running engine handle: [`Engine::send`], [`Engine::subscribe`],
 //!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`].
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
-//!   carries the audio backend and the startup-only inputs (initial settings, single-instance
-//!   requests, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor outside
-//!   the `OnceLock`; [`backend::silent::SilentBackend`] is a no-op backend for hosts without audio.
+//!   carries the host-built audio backend and platform services plus the startup-only inputs
+//!   (initial settings, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor
+//!   outside the `OnceLock`; [`backend::silent::SilentBackend`] is a no-op backend for hosts
+//!   without audio.
 //! * [`backend`] — the `PlaybackBackend` contract re-exported from `azurose_core::backend`.
 //! * [`Command`], [`Event`] and [`Snapshot`] — the protocol (`crate::protocol`), plain Rust data
 //!   with no player, platform or UI types.
@@ -28,9 +29,10 @@
 //!
 //! Handlers, the queue and the crossfade state are crate-private.
 //!
-//! Audio and platform services plug in through traits: the engine has no dependency on the audio
-//! crates. TEMPORARY(WP3.4): `azurose-online` and `azurose-platform-linux` are still direct
-//! dependencies until `PlatformServices` lands.
+//! Audio and platform services plug in through traits: the engine depends on neither the audio
+//! crates nor `azurose-platform-linux`. The host passes a `PlaybackBackend` and a
+//! `core::platform::PlatformServices` implementation in `EngineOptions`.
+//! `azurose-online` stays a normal dependency (Discord RPC and online lookups).
 
 pub mod attach;
 pub mod backend;
@@ -54,4 +56,7 @@ pub(crate) mod test_util;
 pub use attach::{AttachError, Attached, EventStream, EventStreamError};
 pub use emit::Emitter;
 pub use protocol::*;
-pub use runtime::{Engine, EngineOptions, engine_init, engine_init_with, engine_start_in_dir};
+pub use runtime::{
+    Engine, EngineOptions, engine_init, engine_init_with, engine_start_in_dir,
+    engine_start_in_dir_with,
+};

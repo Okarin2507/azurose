@@ -166,7 +166,6 @@ version = "1.0.0"
 dependencies = [
  "azurose-core",
  "azurose-online",
- "azurose-platform-linux",
  "serde_json",
  "tokio",
  "tracing",

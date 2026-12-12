@@ -1,19 +1,21 @@
 //! Coordinator construction and startup: load stores, start the services, then hand over to the
 //! actor loop. Port of `legacy/desktop-iced/src/controller/mod.rs:186-429`.
 //!
-//! The audio backend arrives in [`EngineOptions`] and is started here; TEMPORARY(WP3.4): the
-//! platform services (MPRIS, tray, Discord, power) are still started directly.
+//! The audio backend and the platform services arrive in [`EngineOptions`] and are started here;
+//! the engine itself has no dependency on the audio or platform crates.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
+use azurose_core::platform::{
+    NullPlatform, PlatformEvent, PlatformEventSender, PlatformStartup, PowerProfile, RenderTier,
+};
 use azurose_core::{
     Album, AppSettings, CollectionsData, CollectionsStore, CoverPaths, LibraryStore, PlayStats,
     SessionStore,
 };
 use azurose_online::{ArtworkProviders, DiscordRpcService, resolve_client_id};
-use azurose_platform_linux::{MprisService, PowerProfileMonitor, RenderTier, TrayService};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -50,9 +52,7 @@ pub(crate) async fn run(
     }
     coord.start_startup_sync();
 
-    coord
-        .run(cmd_rx, snapshot_rx, startup.single_instance_rx.take())
-        .await;
+    coord.run(cmd_rx, snapshot_rx).await;
     // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
     // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
     let _ = closed.send(true);
@@ -90,32 +90,23 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         let _ = backend_tx.send(event);
     }));
 
-    let enable_tray = settings.enable_tray;
-    let ((power_profile, ppd_rx), mpris_res, tray_res) = tokio::join!(
-        PowerProfileMonitor::start(),
-        MprisService::start(),
-        async move { enable_tray.then_some(TrayService::start().await) },
-    );
-    let mut scheme_rx = Some(azurose_platform_linux::portal::watch_color_scheme());
+    // The host built the OS integration (`NullPlatform` for tests/headless). The engine hands it
+    // one event channel and drains that receiver in a single `select!` arm.
+    let mut platform = std::mem::replace(&mut startup.platform, Box::new(NullPlatform));
+    let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
+    platform.start(PlatformStartup {
+        events: PlatformEventSender::new(move |event| {
+            let _ = platform_tx.send(event);
+        }),
+        enable_tray: settings.enable_tray,
+    });
+    // The platform reports the live power profile in its first inbound event; until then the
+    // neutral tier drives the backends but is not announced (the actor's deadline announces it if
+    // the platform never reports a profile). The old iced controller awaited PPD before starting,
+    // which the platform's own task does now.
+    let power_profile = PowerProfile::Unknown;
     let render_tier = RenderTier::resolve(power_profile);
     backend.set_poll_interval(Duration::from_millis(render_tier.poll_interval_ms));
-
-    let (mpris, mpris_rx) = match mpris_res {
-        Ok((svc, rx)) => (Some(svc), Some(rx)),
-        Err(err) => {
-            warn!(error = %err, "MPRIS disabled/unavailable");
-            (None, None)
-        }
-    };
-
-    let (tray, tray_rx) = match tray_res {
-        Some(Ok((svc, rx))) => (Some(svc), Some(rx)),
-        Some(Err(err)) => {
-            warn!(error = %err, "System tray unavailable");
-            (None, None)
-        }
-        None => (None, None),
-    };
 
     let artwork_providers = ArtworkProviders::from_settings(&settings);
     azurose_online::artwork_lookup::shared_resolver().set_providers(artwork_providers.clone());
@@ -162,16 +153,15 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         last_playback_emit: None,
         seek_guard: None,
         playback_tick_mode: crate::protocol::types::PlaybackTickMode::Active,
-        mpris,
-        mpris_rx,
         discord_rpc,
         discord_status_rx,
-        tray,
-        tray_rx,
+        platform,
+        platform_rx: Some(platform_rx),
         shutting_down: false,
         persist_tx,
         power_profile,
         render_tier,
+        power_tier_announced: false,
         albums: Arc::from(Vec::new()),
         collections: CollectionsData::default(),
         stats: PlayStats::default(),
@@ -196,8 +186,6 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         settings_generation: AtomicU64::new(0),
         last_devices: Vec::new(),
         started_at: Instant::now(),
-        power_profile_rx: Some(ppd_rx),
-        scheme_rx: scheme_rx.take(),
         library: crate::handlers::library::LibraryState::new(),
         playlists: crate::handlers::collections::PlaylistState::new(),
         listens: crate::handlers::listens::ListenState::start(),
@@ -209,10 +197,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         emitter,
     };
 
-    coord.apply_render_tier();
-    coord.emit(EventKind::Platform(event::platform::Event::TrayAvailable(
-        coord.tray.is_some(),
-    )));
+    coord.set_render_tier();
     if coord.discord_rpc.is_none() {
         coord.emit(EventKind::Platform(
             event::platform::Event::DiscordRpcStatus(
@@ -220,7 +205,7 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
             ),
         ));
     }
-    coord.sync_tray_toggles().await;
+    coord.sync_tray_toggles();
     coord
         .load_initial_state(library_task, saved_state_task)
         .await;

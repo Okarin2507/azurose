@@ -128,7 +128,7 @@ impl Coordinator {
                     let _ = self.queue.append_auto(tracks);
                     self.emit_queue();
                     self.sync_mpv_next();
-                    self.sync_mpris().await;
+                    self.sync_mpris();
                 }
             }
             Err(YtmError::AuthExpired) => {

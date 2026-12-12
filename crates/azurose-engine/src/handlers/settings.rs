@@ -4,7 +4,6 @@
 
 use azurose_core::{AppSettings, CoverPaths};
 use azurose_online::{ArtworkProviders, DiscordRpcService, resolve_client_id};
-use azurose_platform_linux::TrayService;
 use tokio::sync::mpsc;
 use crate::backend::PlaybackBackend as _;
 
@@ -121,26 +120,16 @@ impl Coordinator {
         }
 
         if prev.enable_tray != next.enable_tray {
-            if next.enable_tray && self.tray.is_none() {
-                if let Ok((svc, rx)) = TrayService::start().await {
-                    self.tray = Some(svc);
-                    self.tray_rx = Some(rx);
-                    self.sync_tray().await;
-                }
-            } else if !next.enable_tray {
-                self.tray_rx = None;
-                if let Some(t) = self.tray.take() {
-                    t.shutdown().await;
-                }
+            // The platform starts/stops the tray and reports availability back as an event.
+            self.platform.set_tray_enabled(next.enable_tray);
+            if next.enable_tray {
+                self.sync_tray();
             }
-            self.emit(EventKind::Platform(event::platform::Event::TrayAvailable(
-                self.tray.is_some(),
-            )));
         }
 
         self.settings_dirty_since = None;
         self.save_settings_async();
-        self.sync_tray_toggles().await;
+        self.sync_tray_toggles();
         self.emit(EventKind::Settings(event::settings::Event::Saved(
             Box::new(next.clone()),
         )));
@@ -159,7 +148,7 @@ impl Coordinator {
                 self.emit_queue();
                 self.save_queue_async();
                 self.sync_mpv_next();
-                self.sync_mpris().await;
+                self.sync_mpris();
             }
         } else {
             if prev.ytm_quality != next.ytm_quality {

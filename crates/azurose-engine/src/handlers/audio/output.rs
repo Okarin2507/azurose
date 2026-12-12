@@ -158,7 +158,7 @@ impl Coordinator {
             VolumeApply::Locked => self.tell_volume_is_locked(),
         }
         self.emit_volume();
-        self.sync_mpris().await;
+        self.sync_mpris();
     }
 
     pub(crate) fn apply_mute(&mut self, muted: bool) {
@@ -208,7 +208,7 @@ impl Coordinator {
                 self.apply_output_change(change);
                 self.sync_mpv_next();
                 self.emit_volume();
-                self.sync_mpris().await;
+                self.sync_mpris();
                 self.emit_direct_status();
             }
             Err(err) => {

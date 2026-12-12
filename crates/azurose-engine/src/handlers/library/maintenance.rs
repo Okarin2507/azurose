@@ -121,7 +121,7 @@ impl Coordinator {
             self.emit_queue();
             self.save_queue_async();
             self.sync_mpv_next();
-            self.sync_mpris().await;
+            self.sync_mpris();
         }
 
         // The queue was reconciled above; skip the duplicate full-track scan inside reload.
