@@ -38,7 +38,9 @@ pub const MAX_BACKUP_JSON_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_BACKUP_COVER_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_BACKUP_COVERS_TOTAL_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_ARCHIVE_TOTAL_BYTES: usize = 64 * 1024 * 1024;
-pub const MAX_BACKUP_COVER_COUNT: usize = MAX_ARCHIVE_ACCEPTED_ENTRIES - 1;
+/// Most playlist cover files in one backup (a full + thumb pair per playlist); one value on every
+/// platform (desktop 1.0.0 used 499).
+pub const MAX_BACKUP_COVER_COUNT: usize = 500;
 pub const MAX_ARCHIVE_ACCEPTED_ENTRIES: usize = 500;
 pub const MAX_ARCHIVE_SCANNED_ENTRIES: usize = 50_000;
 pub const MAX_ARCHIVE_IGNORED_BYTES: u64 = 1 << 30;
@@ -90,7 +92,8 @@ pub fn suggest_export_filename(name: &str, ext: &str) -> String {
         })
         .collect();
     let trimmed = sanitized.trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
-    let base: String = trimmed.chars().take(100).collect();
+    // 80 code points (Android 1.0.1 rule, owner decision for 2.0).
+    let base: String = trimmed.chars().take(80).collect();
     let stem = base.trim_matches(|c: char| c == '.' || c == '_' || c.is_whitespace());
     let stem = if stem.is_empty() { "playlist" } else { stem };
     let clean_ext = ext.trim().trim_start_matches('.');
