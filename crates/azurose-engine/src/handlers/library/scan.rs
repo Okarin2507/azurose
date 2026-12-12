@@ -1,0 +1,274 @@
+//! Off-thread scan orchestration: start, progress/result messages and pending-work drain.
+//!
+//! Split from [`super::library`] to keep files under the 600-line rule.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use azurose_core::scanner::{PrunePolicy, ScanOptions, ScanProgress};
+use azurose_core::{ScanResult, Scanner, deduplicate_and_sweep_covers};
+use tokio::sync::mpsc;
+use tracing::warn;
+
+use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths, library_roots};
+use crate::coordinator::Coordinator;
+use crate::protocol::event::{self as event, EventKind};
+use crate::protocol::types::NoticeKind;
+
+impl Coordinator {
+    pub(crate) async fn handle_scan_msg(&mut self, msg: Option<ScanMsg>) {
+        match msg {
+            Some(ScanMsg::Progress {
+                phase,
+                scanned,
+                total,
+            }) => {
+                self.emit(EventKind::Library(event::library::Event::ScanProgress {
+                    phase: phase.to_owned(),
+                    scanned,
+                    total,
+                }));
+            }
+            Some(ScanMsg::Done(result)) => self.handle_scan_done(result).await,
+            None => {
+                self.library.scan_rx = None;
+                self.library.scan_cancel = None;
+                self.library.scan_job = None;
+            }
+        }
+    }
+
+    pub(crate) async fn handle_scan_done(&mut self, scan_res: Option<Result<ScanOutcome, String>>) {
+        self.library.scan_cancel = None;
+        self.library.scan_rx = None;
+        let job = self.library.scan_job.take();
+        self.emit(EventKind::Library(event::library::Event::ScanFinished));
+        let cancelled = scan_res
+            .as_ref()
+            .is_some_and(|r| r.as_ref().is_ok_and(|o| o.result.cancelled));
+        if cancelled {
+            self.notice(NoticeKind::Info, "Scan cancelled · no changes applied");
+        }
+        let resynced = job
+            .as_ref()
+            .is_some_and(|j| j.kind == ScanKind::CoverResync);
+        let mut auto_rg_paths = Vec::new();
+        match scan_res {
+            Some(Ok(outcome)) => {
+                if self.settings.auto_replay_gain && !resynced {
+                    // The scanner reports opaque ids; on desktop they are the stored paths.
+                    auto_rg_paths.extend(outcome.result.added_ids.iter().map(PathBuf::from));
+                    auto_rg_paths.extend(outcome.result.updated_ids.iter().map(PathBuf::from));
+                }
+                if resynced {
+                    let mut seen = HashSet::new();
+                    let mut cover_paths = album_cover_paths(&self.albums);
+                    seen.extend(cover_paths.iter().cloned());
+                    self.reload_library(true).await;
+                    for p in album_cover_paths(&self.albums) {
+                        if seen.insert(p.clone()) {
+                            cover_paths.push(p);
+                        }
+                    }
+                    self.emit(EventKind::Library(event::library::Event::CoversResynced(
+                        cover_paths,
+                    )));
+                } else {
+                    if outcome.result.changed() || outcome.covers_migrated {
+                        self.reload_library(true).await;
+                        self.remap_stored_ids_after_scan().await;
+                    }
+                    if !outcome.changed_paths.is_empty() {
+                        self.emit(EventKind::Library(
+                            event::library::Event::CoversInvalidated(outcome.changed_paths),
+                        ));
+                    }
+                }
+                if let Some(job) = job {
+                    self.report_scan(&job, &outcome.result);
+                }
+            }
+            Some(Err(err)) => {
+                self.notice(NoticeKind::Error, format!("Scan failed · {err}"));
+            }
+            None => {}
+        }
+        self.play_pending_open().await;
+        if !auto_rg_paths.is_empty() {
+            self.queue_auto_replay_gain(auto_rg_paths);
+        }
+        self.drain_pending_work().await;
+    }
+
+    pub(crate) async fn drain_pending_work(&mut self) {
+        if self.shutting_down || self.is_scan_or_rg_busy() || self.tags.in_flight {
+            return;
+        }
+        if let Some(roots) = self.library.pending_prune.take() {
+            self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::ForceAll);
+            return;
+        }
+        if self.library.pending_cover_resync {
+            self.library.pending_cover_resync = false;
+            let roots = library_roots(&self.settings.library_folders, &self.albums);
+            if !roots.is_empty() {
+                self.library.pending_full_rescan = false;
+                self.library
+                    .pending_watch_paths
+                    .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+                self.start_scan_paths(roots, ScanKind::CoverResync, PrunePolicy::Never);
+                return;
+            }
+        }
+        if self.library.pending_full_rescan {
+            self.library.pending_full_rescan = false;
+            let roots = library_roots(&self.settings.library_folders, &self.albums);
+            self.library
+                .pending_watch_paths
+                .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+            if !roots.is_empty() {
+                self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::Safe);
+                return;
+            }
+        }
+        if self.library.pending_startup_sync {
+            self.library.pending_startup_sync = false;
+            let roots = if self.settings.scan_on_startup {
+                library_roots(&self.settings.library_folders, &self.albums)
+            } else {
+                Vec::new()
+            };
+            self.library
+                .pending_watch_paths
+                .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+            self.start_scan_paths(roots, ScanKind::Startup, PrunePolicy::Safe);
+            return;
+        }
+        if !self.library.pending_manual_paths.is_empty() {
+            let batch = std::mem::take(&mut self.library.pending_manual_paths);
+            self.start_scan_paths(batch, ScanKind::Manual, PrunePolicy::Safe);
+            return;
+        }
+        if !self.library.pending_watch_paths.is_empty() {
+            let batch = std::mem::take(&mut self.library.pending_watch_paths);
+            self.start_scan_paths(batch, ScanKind::Watch, PrunePolicy::Safe);
+            return;
+        }
+        if self.replaygain.pending_full {
+            self.replaygain.pending_full = false;
+            self.replaygain.pending_paths.clear();
+            self.start_replay_gain(crate::handlers::replaygain::ReplayGainKind::Manual, None);
+            return;
+        }
+        if !self.replaygain.pending_paths.is_empty() {
+            let batch: HashSet<PathBuf> = std::mem::take(&mut self.replaygain.pending_paths)
+                .into_iter()
+                .collect();
+            self.start_replay_gain(
+                crate::handlers::replaygain::ReplayGainKind::Auto,
+                Some(batch),
+            );
+            return;
+        }
+        self.try_drain_deferred_replay_gain();
+    }
+
+    pub(crate) fn start_scan_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        kind: ScanKind,
+        prune: PrunePolicy,
+    ) {
+        let is_startup = kind == ScanKind::Startup;
+        if (!is_startup && paths.is_empty()) || self.is_scan_or_rg_busy() {
+            return;
+        }
+        let threads = self.render_tier.scan_threads;
+        let report_progress = matches!(kind, ScanKind::Manual | ScanKind::CoverResync);
+        let resync_covers = kind == ScanKind::CoverResync;
+        if report_progress {
+            self.notice(
+                NoticeKind::Info,
+                if prune == PrunePolicy::ForceAll {
+                    "Scan started · removing missing files"
+                } else if resync_covers {
+                    "Cover resync started"
+                } else {
+                    "Scan started"
+                },
+            );
+            self.emit(EventKind::Library(event::library::Event::ScanProgress {
+                phase: "discovering".to_owned(),
+                scanned: 0,
+                total: 0,
+            }));
+        }
+        self.library.scan_job = Some(ScanJob {
+            kind,
+            roots: paths.clone(),
+            prune,
+        });
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_worker = Arc::clone(&cancel);
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.library.scan_cancel = Some(cancel);
+        self.library.scan_rx = Some(rx);
+        let collections_snapshot = is_startup.then(|| self.collections.clone());
+        let live_playlist_covers = Arc::clone(&self.playlists.live_covers);
+
+        tokio::task::spawn_blocking(move || {
+            let mut last = Instant::now();
+            let progress_tx = tx.clone();
+            let mut cb = |p: ScanProgress| {
+                if report_progress && last.elapsed() >= Duration::from_millis(120) {
+                    last = Instant::now();
+                    let _ = progress_tx.send(ScanMsg::Progress {
+                        phase: p.phase.as_str(),
+                        scanned: p.scanned,
+                        total: p.total,
+                    });
+                }
+            };
+            let result = if is_startup && paths.is_empty() {
+                Ok(ScanResult::default())
+            } else {
+                Scanner::scan(
+                    &paths,
+                    ScanOptions {
+                        prune,
+                        max_threads: Some(threads),
+                        force: false,
+                        resync_covers,
+                    },
+                    Some(&cancel_worker),
+                    Some(&mut cb),
+                )
+                .map_err(|e| e.to_string())
+            };
+            let (covers_migrated, changed_paths) =
+                if is_startup && result.is_ok() && !cancel_worker.load(Ordering::Relaxed) {
+                    match deduplicate_and_sweep_covers(
+                        collections_snapshot.as_ref(),
+                        Some(&live_playlist_covers),
+                    ) {
+                        Ok(dedup) => (dedup.migrated_albums > 0, dedup.changed_paths),
+                        Err(err) => {
+                            warn!(error = %err, "Cover deduplication/sweep failed");
+                            (false, Vec::new())
+                        }
+                    }
+                } else {
+                    (false, Vec::new())
+                };
+            let _ = tx.send(ScanMsg::Done(Some(result.map(|r| ScanOutcome {
+                result: r,
+                covers_migrated,
+                changed_paths,
+            }))));
+        });
+    }
+}

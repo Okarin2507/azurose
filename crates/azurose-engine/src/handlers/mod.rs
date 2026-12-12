@@ -1,10 +1,18 @@
 //! Coordinator handlers, one module per former `controller/*.rs` domain.
 //!
-//! Step 2a ports the transport/audio/settings/integrations domains plus their helpers.
-//! [`stubs`] is the single marked place where later-step domains log "not yet ported".
+//! Every handler mutates coordinator state only; protocol events are emitted by the coordinator
+//! (the single sequencer). Off-thread work reports through handler-owned `mpsc` result channels.
 
 pub(crate) mod audio;
+pub(crate) mod collections;
 mod integrations;
-mod playback;
+pub(crate) mod library;
+pub(crate) mod listens;
+pub(crate) mod lyrics;
+pub(crate) mod playback;
+pub(crate) mod playlists;
+pub(crate) mod replaygain;
 mod settings;
-pub(crate) mod stubs;
+pub(crate) mod tags;
+pub(crate) mod ytm;
+pub(crate) mod ytm_video;

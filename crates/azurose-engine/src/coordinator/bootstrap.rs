@@ -212,6 +212,14 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
         started_at: Instant::now(),
         power_profile_rx: Some(ppd_rx),
         scheme_rx: scheme_rx.take(),
+        library: crate::handlers::library::LibraryState::new(),
+        playlists: crate::handlers::collections::PlaylistState::new(),
+        listens: crate::handlers::listens::ListenState::start(),
+        lyrics: crate::handlers::lyrics::LyricsState::new(),
+        tags: crate::handlers::tags::TagState::new(),
+        replaygain: crate::handlers::replaygain::ReplayGainState::new(),
+        ytm: crate::handlers::ytm::YtmState::new(),
+        ytm_video: crate::handlers::ytm_video::YtmVideoState::new(),
         emitter,
     };
 

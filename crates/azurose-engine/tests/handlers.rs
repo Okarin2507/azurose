@@ -1,0 +1,216 @@
+//! Handler integration tests that need a real coordinator: scan cancellation and the
+//! single-sequencer guarantee for worker-originated events.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use azurose_core::AppSettings;
+use azurose_engine::Engine;
+use azurose_engine::engine_start_in_dir;
+use azurose_engine::protocol::Command;
+use azurose_engine::protocol::command::library;
+use azurose_engine::protocol::event::EventKind;
+
+static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "azurose-engine-handlers-{label}-{}-{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create engine test temp dir");
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn lock_app_dir() -> MutexGuard<'static, ()> {
+    APP_DIR_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The minimal FLAC core uses in its scanner tests: a valid STREAMINFO header only.
+fn minimal_flac_bytes() -> Vec<u8> {
+    let mut v = Vec::with_capacity(46);
+    v.extend_from_slice(b"fLaC");
+    v.extend_from_slice(&[0x80, 0x00, 0x00, 0x22]);
+    v.extend_from_slice(&[0x10, 0x00, 0x10, 0x00]);
+    v.extend_from_slice(&[0x00; 6]);
+    v.extend_from_slice(&[0x0A, 0xC4, 0x42, 0xF0, 0x00, 0x00, 0xAC, 0x44]);
+    v.extend_from_slice(&[0x00; 16]);
+    v.extend_from_slice(&[0xFF, 0xF8, 0x00, 0x00]);
+    v
+}
+
+fn start_engine(dir: &TempDir) -> std::sync::Arc<Engine> {
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let settings = AppSettings {
+        enable_tray: false,
+        enable_discord_rpc: false,
+        watch_folders: false,
+        scan_on_startup: false,
+        ..AppSettings::default()
+    };
+    settings.save();
+    engine_start_in_dir(dir.path().to_path_buf())
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime")
+        .block_on(future)
+}
+
+/// Drains events until the next `ScanFinished`; returns them plus its seq.
+fn wait_scan_finished(engine: &Engine, timeout: Duration) -> (Vec<u64>, u64) {
+    block_on(async {
+        tokio::time::timeout(timeout, async {
+            let mut seqs = Vec::new();
+            while let Some(event) = engine.next_event().await {
+                seqs.push(event.seq);
+                if matches!(
+                    event.kind,
+                    EventKind::Library(
+                        azurose_engine::protocol::event::library::Event::ScanFinished
+                    )
+                ) {
+                    return (seqs.clone(), event.seq);
+                }
+            }
+            panic!("event stream ended before ScanFinished");
+        })
+        .await
+        .expect("timed out waiting for ScanFinished")
+    })
+}
+
+fn shutdown(engine: &Engine) {
+    assert!(engine.shutdown());
+    let done = block_on(async {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while let Some(event) = engine.next_event().await {
+                if matches!(
+                    event.kind,
+                    EventKind::Engine(
+                        azurose_engine::protocol::event::engine::Event::ShutdownComplete
+                    )
+                ) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    });
+    assert!(done, "ShutdownComplete was not received");
+}
+
+#[test]
+fn cancel_scan_stops_a_tempdir_scan_and_emits_scan_finished() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("cancel-scan");
+    let engine = start_engine(&dir);
+
+    // Startup always runs the cover-dedup pass and reports ScanFinished.
+    let _ = wait_scan_finished(&engine, Duration::from_secs(15));
+
+    let library = dir.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let flac = minimal_flac_bytes();
+    for i in 0..2500 {
+        std::fs::write(library.join(format!("{i:05}.flac")), &flac).unwrap();
+    }
+
+    assert!(
+        engine.send(Command::Library(library::Command::ScanFolders(vec![
+            library.clone()
+        ])))
+    );
+    assert!(engine.send(Command::Library(library::Command::CancelScan)));
+
+    let cancelled = block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
+                    text,
+                    ..
+                }) = event.kind
+                    && text.starts_with("Scan cancelled")
+                {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    });
+    assert!(cancelled, "CancelScan did not produce a cancelled scan");
+
+    shutdown(&engine);
+}
+
+#[test]
+fn worker_scan_event_arrives_with_a_higher_seq_than_events_before_it() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("worker-seq");
+    let engine = start_engine(&dir);
+
+    let (_startup_seqs, startup_seq) = wait_scan_finished(&engine, Duration::from_secs(15));
+
+    let library = dir.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let file = library.join("one.flac");
+    std::fs::write(&file, minimal_flac_bytes()).unwrap();
+
+    // An event emitted by the coordinator *before* the worker runs.
+    assert!(engine.send(Command::Audio(
+        azurose_engine::protocol::command::audio::Command::SetVolume(0.73)
+    )));
+    let pre_worker_seq = block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(event) = engine.next_event().await {
+                if matches!(event.kind, EventKind::Audio(_)) {
+                    return event.seq;
+                }
+            }
+            panic!("event stream ended");
+        })
+        .await
+        .expect("no pre-worker audio event")
+    });
+    assert!(pre_worker_seq >= startup_seq);
+
+    assert!(engine.send(Command::Library(library::Command::ScanFiles(vec![file]))));
+    let (scan_seqs, scan_finished_seq) = wait_scan_finished(&engine, Duration::from_secs(20));
+    assert!(
+        scan_finished_seq > pre_worker_seq,
+        "worker ScanFinished seq {scan_finished_seq} was not newer than {pre_worker_seq}"
+    );
+    let mut previous = pre_worker_seq;
+    for seq in scan_seqs {
+        assert!(seq > previous, "seq {seq} was not newer than {previous}");
+        previous = seq;
+    }
+
+    shutdown(&engine);
+}

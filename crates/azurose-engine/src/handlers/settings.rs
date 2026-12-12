@@ -31,8 +31,7 @@ impl Coordinator {
             self.sync_folder_watcher().await;
         }
         if !prev.auto_replay_gain && next.auto_replay_gain {
-            // TODO(step2b): probe rsgain only when `rsgain_version` is unknown; the version and
-            // warning fields return with the ReplayGain handler.
+            self.replaygain.missing_warned = false;
             self.spawn_rsgain_probe(true);
         }
         if prev.accent_from_cover != next.accent_from_cover {
@@ -158,7 +157,7 @@ impl Coordinator {
             }
         } else {
             if prev.ytm_quality != next.ytm_quality {
-                self.on_ytm_quality_changed();
+                self.on_ytm_quality_changed().await;
             }
             if prev.ytm_video_max_height != next.ytm_video_max_height {
                 self.on_ytm_video_settings_changed();
@@ -167,7 +166,11 @@ impl Coordinator {
                 self.sync_discord_rpc();
             }
         }
-        // TODO(step2b): re-announce a pending recap when `listening_stats`/`recap_popups` turn
-        // on (`legacy integrations.rs:256-262`, needs the listens handler).
+        if (!prev.listening_stats && self.settings.listening_stats)
+            || (!prev.recap_popups && self.settings.recap_popups)
+        {
+            // The UI drops a pending recap while the feature is off: announce it again.
+            self.recheck_recap_setting();
+        }
     }
 }

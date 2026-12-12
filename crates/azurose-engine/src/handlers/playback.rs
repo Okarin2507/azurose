@@ -10,6 +10,8 @@
 mod crossfade;
 mod emit;
 mod events;
+#[cfg(feature = "ytm")]
+pub(crate) use events::track_key_is_ytm;
 mod gapless;
 
 use std::path::PathBuf;
@@ -17,6 +19,7 @@ use std::time::Instant;
 
 use azurose_audio_mpv::PlayTarget;
 use azurose_core::PlayableTrack;
+use tracing::warn;
 
 use crate::coordinator::Coordinator;
 use crate::playback_policy::should_emit_on_tick_mode_change;
@@ -26,6 +29,14 @@ use crate::protocol::types::{NoticeKind, PlaybackTickMode, QueueRef, QueueScope,
 
 /// Tracks that fail to load sequentially are skipped up to this many times before stopping.
 pub(crate) const MAX_FAILED_SKIPS: u32 = 5;
+
+impl Coordinator {
+    /// Queue-section operations wait for the two-section model (WP3.2 step 3).
+    // TODO(step3): implement the user/source queue sections and remove this warning path.
+    fn queue_not_yet_ported(&self, what: &str) {
+        warn!(target: "azurose_engine::queue", "{what}: not yet ported (WP3.2 step 3)");
+    }
+}
 
 impl Coordinator {
     pub(crate) async fn handle_transport_command(&mut self, cmd: TransportCommand) {
@@ -51,18 +62,18 @@ impl Coordinator {
                 QueueRef::Source(idx) => self.remove_queue_index(idx as usize).await,
                 // TODO(step3): the flat step-2 queue has no user section; the two-section model
                 // resolves this to `play_next`.
-                QueueRef::PlayNext(_) => self.not_yet_ported("RemoveFromQueue(PlayNext)"),
+                QueueRef::PlayNext(_) => self.queue_not_yet_ported("RemoveFromQueue(PlayNext)"),
             },
-            TransportCommand::MoveInQueue { .. } => self.not_yet_ported("MoveInQueue"),
+            TransportCommand::MoveInQueue { .. } => self.queue_not_yet_ported("MoveInQueue"),
             TransportCommand::ClearQueue(scope) => match scope {
                 QueueScope::All => self.clear_queue().await,
                 QueueScope::PlayNext | QueueScope::Source => {
-                    self.not_yet_ported("ClearQueue(play-next/source)")
+                    self.queue_not_yet_ported("ClearQueue(play-next/source)")
                 }
             },
             TransportCommand::JumpToQueue(queue_ref) => match queue_ref {
                 QueueRef::Source(idx) => self.jump_to_queue_index(idx as usize).await,
-                QueueRef::PlayNext(_) => self.not_yet_ported("JumpToQueue(PlayNext)"),
+                QueueRef::PlayNext(_) => self.queue_not_yet_ported("JumpToQueue(PlayNext)"),
             },
             TransportCommand::TogglePlayPause => self.toggle_play_pause().await,
             TransportCommand::Next => self.next_track().await,
@@ -430,8 +441,14 @@ impl Coordinator {
             .unwrap_or_else(|| track.duration());
         self.is_playing = true;
         match resume_tracker {
-            // TODO(step2b): restore only when the current listen is the same track, as legacy did.
-            Some((heard, recorded)) => {
+            // Crossfade/gapless overlap of the same play: keep the accumulated listen credit.
+            Some((heard, recorded))
+                if self
+                    .listens
+                    .current
+                    .as_ref()
+                    .is_some_and(|(cur, _, _)| cur.runtime_key() == key) =>
+            {
                 self.play_tracker.restore_at(key, pos_s, heard, recorded);
             }
             _ => {
@@ -462,7 +479,7 @@ impl Coordinator {
         self.cancel_ytm_resolve();
         self.cancel_ytm_preresolve();
         self.reset_ytm_track_flags();
-        // TODO(step2b): cancel the lyrics load here (`legacy playback.rs:450-453`).
+        self.cancel_lyrics_load();
         // End of queue / engine exit: the finished play is recorded now (`take_finished` is
         // one-shot, and a replay restarts through `activate_playing_track`).
         self.finalize_listen();
@@ -488,7 +505,7 @@ impl Coordinator {
         self.cancel_ytm_resolve();
         self.cancel_ytm_preresolve();
         self.reset_ytm_track_flags();
-        // TODO(step2b): cancel the lyrics load here (`legacy playback.rs:479-482`).
+        self.cancel_lyrics_load();
         self.mpv.stop_playback();
         self.mpv_next = None;
         self.mpv_loaded_track_id = None;
@@ -499,6 +516,7 @@ impl Coordinator {
         self.duration_s = 0.0;
         self.finalize_listen();
         self.play_tracker.reset(None);
+        self.listens.current = None;
         self.on_ytm_video_track_changed();
         self.emit(EventKind::Transport(
             event::transport::Event::CurrentChanged { track: None },
@@ -518,7 +536,7 @@ impl Coordinator {
         self.cancel_ytm_resolve();
         self.cancel_ytm_preresolve();
         self.reset_ytm_track_flags();
-        // TODO(step2b): cancel the lyrics load here (`legacy playback.rs:511-513`).
+        self.cancel_lyrics_load();
         let Some(track) = self.queue.current().cloned() else {
             return;
         };
@@ -544,7 +562,7 @@ impl Coordinator {
                     .await;
             }
             PlayableTrack::YouTubeMusic(ytm) => {
-                self.start_ytm_track(ytm, start_seconds);
+                self.start_ytm_track(ytm, start_seconds, false, None).await;
             }
         }
     }

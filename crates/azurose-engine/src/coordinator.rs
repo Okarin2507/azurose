@@ -26,6 +26,14 @@ use tracing::{info, warn};
 
 use crate::crossfade::CrossfadeManager;
 use crate::emit::Emitter;
+use crate::handlers::collections::PlaylistState;
+use crate::handlers::library::LibraryState;
+use crate::handlers::listens::ListenState;
+use crate::handlers::lyrics::LyricsState;
+use crate::handlers::replaygain::ReplayGainState;
+use crate::handlers::tags::TagState;
+use crate::handlers::ytm::YtmState;
+use crate::handlers::ytm_video::YtmVideoState;
 use crate::protocol::Command;
 use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
@@ -115,6 +123,14 @@ pub(crate) struct Coordinator {
     pub(crate) started_at: Instant,
     pub(crate) power_profile_rx: Option<mpsc::UnboundedReceiver<PowerProfile>>,
     pub(crate) scheme_rx: Option<mpsc::UnboundedReceiver<bool>>,
+    pub(crate) library: LibraryState,
+    pub(crate) playlists: PlaylistState,
+    pub(crate) listens: ListenState,
+    pub(crate) lyrics: LyricsState,
+    pub(crate) tags: TagState,
+    pub(crate) replaygain: ReplayGainState,
+    pub(crate) ytm: YtmState,
+    pub(crate) ytm_video: YtmVideoState,
     pub(crate) emitter: Emitter,
 }
 
@@ -166,13 +182,13 @@ impl Coordinator {
                     self.apply_updated_settings(*next).await;
                 }
             },
-            Command::Collections(_)
-            | Command::Playlists(_)
-            | Command::Library(_)
-            | Command::Tags(_)
-            | Command::Lyrics(_)
-            | Command::History(_)
-            | Command::Ytm(_) => self.handle_not_yet_ported(cmd),
+            Command::Collections(cmd) => self.handle_collections_command(cmd).await,
+            Command::Playlists(cmd) => self.handle_playlists_command(cmd),
+            Command::Library(cmd) => self.handle_library_command(cmd).await,
+            Command::Tags(cmd) => self.handle_tags_command(cmd).await,
+            Command::Lyrics(cmd) => self.handle_lyrics_command(cmd),
+            Command::History(cmd) => self.route_listen_command(cmd),
+            Command::Ytm(cmd) => self.handle_ytm_command(cmd).await,
             // `Engine::Shutdown` is handled by the select loop before dispatch.
             Command::Engine(engine::Command::Shutdown) => {}
         }
@@ -317,8 +333,42 @@ impl Coordinator {
                         None => single_instance_rx = None,
                     }
                 }
+                watch_paths = recv_opt(&mut self.library.watch_rx) => {
+                    match watch_paths {
+                        Some(paths) => self.handle_watched_paths(paths),
+                        None => self.library.watch_rx = None,
+                    }
+                }
+                scan_msg = recv_opt(&mut self.library.scan_rx) => {
+                    self.handle_scan_msg(scan_msg).await;
+                }
+                tag_msg = recv_opt(&mut self.tags.done_rx) => {
+                    self.handle_tag_msg(tag_msg).await;
+                }
+                pl_msg = recv_opt(&mut self.playlists.io_rx) => {
+                    self.handle_playlist_io_msg(pl_msg).await;
+                }
+                listen_msg = recv_opt(&mut self.listens.msg_rx) => {
+                    self.handle_listens_msg(listen_msg).await;
+                }
+                listen_load = recv_opt(&mut self.listens.load_rx) => {
+                    self.handle_listens_loaded(listen_load);
+                }
+                lyrics_msg = recv_opt(&mut self.lyrics.msg_rx) => {
+                    self.handle_lyrics_msg(lyrics_msg);
+                }
+                rg_msg = recv_opt(&mut self.replaygain.msg_rx) => {
+                    self.handle_rg_msg(rg_msg).await;
+                }
+                ytm_msg = recv_opt(&mut self.ytm.msg_rx) => {
+                    self.handle_ytm_msg(ytm_msg).await;
+                }
+                ytm_video_msg = recv_opt(&mut self.ytm_video.msg_rx) => {
+                    self.handle_ytm_video_msg(ytm_video_msg).await;
+                }
                 _ = hw_poll_tick.tick() => {
                     self.poll_external_mixer_and_save().await;
+                    self.expire_hidden_ytm_video();
                 }
             }
         }

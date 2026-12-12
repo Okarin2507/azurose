@@ -16,7 +16,22 @@ impl Coordinator {
     pub(crate) async fn shutdown(&mut self) {
         self.shutting_down = true;
         self.shutdown_ytm();
+        self.shutdown_ytm_video();
         self.reset_ytm_video();
+        if let Some(cancel) = &self.library.scan_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(cancel) = &self.replaygain.cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(cancel) = &self.lyrics.batch_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(cancel) = self.lyrics.cancel.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        self.library.watcher = None;
+        self.library.watch_rx = None;
 
         // Snapshot playback session before stopping audio, then release audio & direct bit-perfect
         // resources FIRST so ALSA PCM, ReserveDevice1, and PipeWire default-sink pinning are freed
@@ -33,8 +48,28 @@ impl Coordinator {
         .await;
         self.teardown_direct_resources().await;
 
-        // TODO(step2b): drain in-flight tag writes, playlist imports and ReplayGain batches here
-        // (legacy `mod.rs:914-935`) once those handlers move into the engine.
+        // Briefly drain in-flight tag writes, imports, or an active ReplayGain batch before
+        // flushing state.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(350);
+        if self.tags.in_flight
+            && let Some(rx) = self.tags.done_rx.as_mut()
+            && let Ok(Some(res)) = tokio::time::timeout_at(deadline, rx.recv()).await
+        {
+            self.handle_tag_done(res).await;
+        }
+        if self.playlists.import_in_flight
+            && let Some(rx) = self.playlists.io_rx.as_mut()
+            && let Ok(Some(done)) = tokio::time::timeout_at(deadline, rx.recv()).await
+        {
+            self.handle_playlist_io_done(done).await;
+        }
+        if self.replaygain.cancel.is_some()
+            && let Some(rx) = self.replaygain.msg_rx.as_mut()
+            && let Ok(Some(crate::handlers::replaygain::RgMsg::Done(done))) =
+                tokio::time::timeout(Duration::from_millis(1000), rx.recv()).await
+        {
+            self.handle_replay_gain_done(done).await;
+        }
 
         let _ = self.persist_tx.send(PersistMsg::SessionQueue {
             state,
@@ -56,6 +91,9 @@ impl Coordinator {
             let _ = tokio::time::timeout(Duration::from_secs(1), rpc.shutdown()).await;
         }
         self.mpris = None;
+        self.shutdown_tags();
+        self.shutdown_playlists();
+        self.shutdown_replay_gain();
         info!("Controller shut down cleanly");
     }
 }

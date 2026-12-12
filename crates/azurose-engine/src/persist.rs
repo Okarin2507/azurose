@@ -150,6 +150,7 @@ impl Coordinator {
                 .send(PersistMsg::Collections(collections.clone()));
         }
         self.collections = collections.clone();
+        self.sync_live_playlist_covers();
         self.stats = stats.clone();
         self.emit(EventKind::Collections(event::collections::Event::Updated(
             collections,
@@ -199,9 +200,9 @@ impl Coordinator {
         }
     }
 
-    /// Persist collections and announce them. Used by the 2b collections/playlists handlers.
-    #[allow(dead_code)] // TODO(step2b)
+    /// Persist collections and announce them.
     pub(crate) fn persist_collections(&self) {
+        self.sync_live_playlist_covers();
         let data = self.collections.clone();
         self.emit(EventKind::Collections(event::collections::Event::Updated(
             data.clone(),

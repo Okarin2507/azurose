@@ -14,7 +14,7 @@ use tracing::{info, warn};
 use super::MAX_FAILED_SKIPS;
 use crate::coordinator::Coordinator;
 use crate::handlers::audio::{OUTPUT_RETRIES, OUTPUT_RETRY_BASE, direct_failure_message};
-use crate::handlers::stubs::failed_track_rescan_target;
+use crate::handlers::library::failed_track_rescan_target;
 use crate::persist::PersistMsg;
 use crate::playback_policy::stale_after_seek;
 use crate::protocol::event::{self as event, EventKind};
@@ -107,7 +107,7 @@ impl Coordinator {
             }
             EngineEvent::FileLoaded => {
                 self.on_ytm_file_loaded();
-                self.on_ytm_video_file_loaded();
+                self.on_ytm_video_file_loaded().await;
                 self.sync_mpv_next();
             }
             EngineEvent::Buffering(buffering) => {

@@ -1,0 +1,223 @@
+//! YTM authentication: startup load, cookie imports, sign-out and re-auth handling.
+//!
+//! Port of `legacy/desktop-iced/src/controller/ytm.rs` (the auth half). Worker notices travel in
+//! [`YtmAuthTaskDone`] so the coordinator remains the only emitter.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::state::{YtmAuthOp, YtmAuthTaskDone, YtmLyricsAuth};
+use crate::coordinator::Coordinator;
+use crate::protocol::event::{self as event, EventKind};
+use crate::protocol::types::{NoticeKind, RedactedString, YtmAuthUiState};
+use azurose_core::YtmBrowserSource;
+use azurose_online::ytm::{LoadedYtmAuth, YtmAuthStatus, YtmAuthStore, YtmError};
+
+impl Coordinator {
+    pub(crate) fn init_ytm_auth_startup(&mut self) {
+        self.spawn_ytm_auth_task(YtmAuthOp::StartupLoad, |_| Ok((YtmAuthStore::load(), None)));
+    }
+
+    pub(crate) fn import_ytm_cookies_file(&mut self, path: PathBuf) {
+        self.spawn_ytm_auth_task(YtmAuthOp::Import, move |_| {
+            YtmAuthStore::import_cookies_file(&path).map(|auth| (auth, None))
+        });
+    }
+
+    pub(crate) fn import_ytm_cookies_header(&mut self, raw: RedactedString) {
+        self.spawn_ytm_auth_task(YtmAuthOp::Import, move |_| {
+            YtmAuthStore::import_raw_header(raw.as_str()).map(|auth| (auth, None))
+        });
+    }
+
+    /// Signs in from the first browser in `sources` (the chosen one first, then the other
+    /// detected ones) that has a signed-in YouTube session.
+    pub(crate) fn import_ytm_cookies_browser(&mut self, sources: Vec<YtmBrowserSource>) {
+        self.spawn_ytm_auth_task(YtmAuthOp::Import, move |cancel| {
+            YtmAuthStore::import_from_browsers(&sources, cancel).map(|(auth, used)| {
+                // Say which browser's Google account is now in use when it was not the
+                // one the user picked.
+                let notice = sources
+                    .first()
+                    .filter(|picked| **picked != used)
+                    .map(|picked| {
+                        let text = format!(
+                            "{} had no YouTube session · signed in with {} instead",
+                            picked.label(),
+                            used.label()
+                        );
+                        (NoticeKind::Info, text)
+                    });
+                (auth, notice)
+            })
+        });
+    }
+
+    fn spawn_ytm_auth_task<F>(&mut self, op: YtmAuthOp, work: F)
+    where
+        F: FnOnce(&AtomicBool) -> Result<(LoadedYtmAuth, Option<(NoticeKind, String)>), YtmError>
+            + Send
+            + 'static,
+    {
+        self.ytm.auth_import_gen = self.ytm.auth_import_gen.wrapping_add(1);
+        let generation = self.ytm.auth_import_gen;
+        if let Some(prev) = self.ytm.auth_import_cancel.take() {
+            prev.store(true, Ordering::Release);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.ytm.auth_import_cancel = Some(Arc::clone(&cancel));
+        let tx = self.ytm.sender();
+        if op == YtmAuthOp::Import {
+            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(true)));
+        }
+        tokio::task::spawn_blocking(move || {
+            let (result, notice) = match work(&cancel) {
+                Ok((auth, notice)) => (Ok(auth), notice),
+                Err(error) => (Err(error), None),
+            };
+            let _ = tx.send(super::state::YtmMsg::Auth(YtmAuthTaskDone {
+                generation,
+                op,
+                result,
+                notice,
+            }));
+        });
+    }
+
+    fn apply_loaded_ytm_auth(&mut self, loaded: LoadedYtmAuth) -> YtmAuthUiState {
+        self.ytm.auth_epoch = self.ytm.auth_epoch.wrapping_add(1).max(1);
+        let epoch = self.ytm.auth_epoch;
+        self.ytm.cache.clear();
+        self.ytm.preresolve_failed.clear();
+        let ui = match (loaded.status, loaded.context) {
+            (YtmAuthStatus::SignedIn { account_hint, .. }, Some(mut ctx)) => {
+                ctx.auth_epoch = epoch;
+                self.ytm.auth_context = Some(ctx);
+                YtmAuthUiState {
+                    signed_in: true,
+                    account_hint,
+                    needs_reauth: None,
+                    auth_epoch: epoch,
+                }
+            }
+            (YtmAuthStatus::NeedsReauth { reason, .. }, _) => {
+                self.ytm.auth_context = None;
+                YtmAuthUiState {
+                    signed_in: false,
+                    account_hint: None,
+                    needs_reauth: Some(reason),
+                    auth_epoch: epoch,
+                }
+            }
+            _ => {
+                self.ytm.auth_context = None;
+                YtmAuthUiState {
+                    signed_in: false,
+                    account_hint: None,
+                    needs_reauth: None,
+                    auth_epoch: epoch,
+                }
+            }
+        };
+        // Keep the signed-in/guest UI state as the only protocol payload.
+        self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
+            ui: ui.clone(),
+        }));
+        ui
+    }
+
+    pub(crate) fn sign_out_ytm(&mut self) {
+        self.spawn_ytm_auth_task(YtmAuthOp::SignOut, |_| Ok((YtmAuthStore::sign_out(), None)));
+    }
+
+    pub(crate) fn dismiss_ytm_reauth_notice(&mut self) {
+        self.spawn_ytm_auth_task(YtmAuthOp::DismissReauth, |_| {
+            Ok((YtmAuthStore::clear_reauth_notice(), None))
+        });
+    }
+
+    pub(crate) fn expire_ytm_auth(&mut self, expected_epoch: u64, reason: String) {
+        if expected_epoch != self.ytm.auth_epoch || self.ytm.auth_context.is_none() {
+            return;
+        }
+        self.ytm.auth_epoch = self.ytm.auth_epoch.wrapping_add(1).max(1);
+        let epoch = self.ytm.auth_epoch;
+        self.ytm.auth_context = None;
+        self.ytm.cache.clear();
+        self.ytm.preresolve_failed.clear();
+        let ui = YtmAuthUiState {
+            signed_in: false,
+            account_hint: None,
+            needs_reauth: Some(reason.clone()),
+            auth_epoch: epoch,
+        };
+        self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated { ui }));
+        tokio::task::spawn_blocking(move || {
+            let _ = YtmAuthStore::mark_needs_reauth(&reason);
+        });
+        self.notice(
+            NoticeKind::Warn,
+            "YouTube session expired · continuing in Guest mode (re-import cookies)",
+        );
+    }
+
+    pub(crate) fn handle_ytm_auth_task_done(&mut self, done: Option<YtmAuthTaskDone>) {
+        self.ytm.auth_import_cancel = None;
+        let Some(done) = done else {
+            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+            return;
+        };
+        if done.generation != self.ytm.auth_import_gen {
+            return;
+        }
+        if done.op == YtmAuthOp::Import {
+            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+        }
+        if let Some((kind, text)) = done.notice {
+            self.notice(kind, text);
+        }
+        match done.result {
+            Ok(loaded) => {
+                let ui = self.apply_loaded_ytm_auth(loaded);
+                match done.op {
+                    YtmAuthOp::Import if ui.signed_in => {
+                        self.notice(NoticeKind::Success, "Signed in to YouTube Music");
+                    }
+                    YtmAuthOp::SignOut => {
+                        self.notice(NoticeKind::Info, "Signed out of YouTube Music");
+                    }
+                    _ => {}
+                }
+            }
+            Err(YtmError::Cancelled) => {}
+            Err(err) => {
+                if done.op == YtmAuthOp::Import {
+                    self.notice(NoticeKind::Error, format!("YouTube sign-in failed · {err}"));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn ytm_lyrics_auth(&self) -> YtmLyricsAuth {
+        self.ytm.auth_context.clone()
+    }
+
+    pub(crate) fn shutdown_ytm(&mut self) {
+        self.cancel_ytm_resolve();
+        self.cancel_ytm_preresolve();
+        self.cancel_ytm_radio();
+        if let Some(cancel) = self.ytm.auth_import_cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
+        self.ytm.tool_probe_in_flight = false;
+    }
+
+    pub(crate) fn clear_ytm_runtime_state(&mut self) {
+        self.cancel_ytm_resolve();
+        self.cancel_ytm_preresolve();
+        self.cancel_ytm_radio();
+        self.ytm.cache.clear();
+        self.reset_ytm_track_flags();
+    }
+}

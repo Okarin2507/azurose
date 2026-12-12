@@ -1,0 +1,387 @@
+//! Music-video playback: Cover/Video toggle, the mpv surface, fallbacks and reset.
+//!
+//! Split from [`super`] to keep files under the 600-line rule.
+
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use azurose_audio_mpv::PlayTarget;
+use azurose_core::YtmTrack;
+use azurose_online::ytm::{ResolvedVideoStream, YtmError};
+use tracing::debug;
+
+use super::{HIDE_GRACE, STREAM_CAP, VideoUi, YtmVideoResolveDone, map_position};
+use crate::coordinator::Coordinator;
+use crate::protocol::types::NoticeKind;
+
+impl Coordinator {
+    pub(crate) async fn set_ytm_video_view(&mut self, open: bool) {
+        if self.ytm_video.view_open == open {
+            return;
+        }
+        self.ytm_video.view_open = open;
+        if open {
+            self.refresh_ytm_video_probe();
+            // Video mode was left on: bring the video back (the song is already loaded,
+            // so no `FileLoaded` would do it).
+            self.start_wanted_ytm_video(false).await;
+        } else {
+            self.stop_ytm_video_output();
+            self.emit_ytm_video();
+        }
+    }
+
+    /// Stops drawing video (and any pending video resolve) without touching playback.
+    fn stop_ytm_video_output(&mut self) {
+        self.ytm_video.cancel_resolve();
+        self.ytm_video.hidden_at = None;
+        self.ytm_video.ui.shown = false;
+        if self.ytm_video.surface.take().is_some() {
+            self.mpv.disable_video();
+        }
+    }
+
+    /// Turns off a video that stayed hidden behind Cover for [`HIDE_GRACE`]. Called from
+    /// the coordinator's 1 s housekeeping tick.
+    pub(crate) fn expire_hidden_ytm_video(&mut self) {
+        if self
+            .ytm_video
+            .hidden_at
+            .is_some_and(|at| at.elapsed() >= HIDE_GRACE)
+        {
+            debug!("Hidden music video expired; turning video off");
+            self.ytm_video.hidden_at = None;
+            self.ytm_video.ui.shown = false;
+            if self.ytm_video.surface.take().is_some() {
+                self.mpv.disable_video();
+            }
+            self.emit_ytm_video();
+        }
+    }
+
+    /// Starts resolving the current track's music video streams in the background so a
+    /// later Video click skips that step.
+    pub(crate) async fn set_ytm_video_active(&mut self, on: bool) {
+        if !on {
+            self.ytm_video.want_video = false;
+            self.hide_ytm_video_output();
+            return;
+        }
+        self.ytm_video.clicked_at = Some(Instant::now());
+        // Hidden behind Cover but still decoding: just show it again.
+        if let Some(slot) = &self.ytm_video.surface {
+            self.ytm_video.want_video = true;
+            slot.set_hidden(false);
+            self.ytm_video.hidden_at = None;
+            self.ytm_video.ui.shown = true;
+            self.emit_ytm_video();
+            return;
+        }
+        if !self.ytm_video.view_open || !self.ytm_video.ui.available {
+            return;
+        }
+        if !self.mpv.supports_video() {
+            self.notice(
+                NoticeKind::Warn,
+                "This libmpv build cannot draw video (render API missing)",
+            );
+            return;
+        }
+        self.ytm_video.want_video = true;
+        self.start_wanted_ytm_video(true).await;
+    }
+
+    /// Starts (or keeps waiting for) the current track's music video while Video mode is
+    /// selected. Called on a Video click, when the lookup lands and when mpv opened the
+    /// song; it only acts once the song is loaded, so a click during a track change is
+    /// queued instead of refused.
+    pub(super) async fn start_wanted_ytm_video(&mut self, clicked: bool) {
+        if !self.ytm_video.want_video
+            || !self.ytm_video.view_open
+            || self.ytm_video.surface.is_some()
+        {
+            return;
+        }
+        let Some(ytm) = self.current_ytm() else {
+            return;
+        };
+        if self.ytm_video.ui.key.as_deref() != Some(ytm.key.as_ref()) {
+            return;
+        }
+        if self.ytm_video.ui.mv_audio {
+            self.ytm_video.ui.loading = false;
+            self.start_ytm_video_output();
+            return;
+        }
+        self.update_ytm_video_pending(&ytm);
+        let Some(Some(mv_id)) = self.ytm_video.lookup.get(&ytm.video_id).cloned() else {
+            self.emit_ytm_video();
+            return;
+        };
+        if !self.mpv.supports_video() {
+            self.ytm_video.ui.loading = false;
+            self.emit_ytm_video();
+            return;
+        }
+        // mpv has opened the song (`FileLoaded`), so the music video's `loadfile replace`
+        // never races the song's own open.
+        let song_loaded = self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
+            && self.ytm.current_file_loaded
+            && !self.is_ytm_resolving()
+            && !self.crossfade.is_active();
+        if !song_loaded {
+            // `FileLoaded` of the song tries again; `loading` was set above only while
+            // the song is resolving or handed to mpv.
+            self.emit_ytm_video();
+            return;
+        }
+        if !clicked {
+            self.ytm_video.clicked_at = Some(Instant::now());
+        }
+        let max_height = self.settings.ytm_video_max_height.height();
+        let auth_epoch = self.ytm.auth_epoch;
+        if let Some(stream) = self.ytm_video.cached_stream(&mv_id, max_height, auth_epoch) {
+            self.ytm_video.ui.loading = false;
+            self.play_ytm_music_video(ytm, stream).await;
+            return;
+        }
+        // A prefetch for this video is already running: play when it lands.
+        let was_resolving = self.ytm_video.resolve_for.as_deref() == Some(mv_id.as_str());
+        if !was_resolving {
+            self.start_ytm_video_resolve(&ytm, mv_id, true);
+        }
+        // After starting the resolve: it begins with `cancel_resolve`, which clears these.
+        self.ytm_video.play_pending = true;
+        self.ytm_video.ui.loading = true;
+        self.emit_ytm_video();
+    }
+
+    /// Cover selected: hide the video but keep it decoding for [`HIDE_GRACE`]; a load
+    /// still in flight finishes as a prefetch instead of starting playback.
+    fn hide_ytm_video_output(&mut self) {
+        self.ytm_video.play_pending = false;
+        self.ytm_video.ui.loading = false;
+        self.ytm_video.ui.shown = false;
+        if let Some(slot) = &self.ytm_video.surface {
+            slot.set_hidden(true);
+            self.ytm_video.hidden_at = Some(Instant::now());
+        }
+        self.emit_ytm_video();
+    }
+
+    pub(crate) async fn handle_ytm_video_resolve_done(
+        &mut self,
+        done: Option<YtmVideoResolveDone>,
+    ) {
+        let Some(done) = done else {
+            self.ytm_video.resolve_cancel = None;
+            self.ytm_video.resolve_for = None;
+            self.ytm_video.play_pending = false;
+            if std::mem::take(&mut self.ytm_video.ui.loading) {
+                self.emit_ytm_video();
+            }
+            return;
+        };
+        if done.generation != self.ytm_video.resolve_gen {
+            return;
+        }
+        let play = std::mem::take(&mut self.ytm_video.play_pending);
+        self.ytm_video.resolve_cancel = None;
+        self.ytm_video.resolve_for = None;
+        self.ytm_video.ui.loading = false;
+        let stream = match done.result {
+            Ok(stream) => stream,
+            Err(YtmError::Cancelled) => {
+                self.emit_ytm_video();
+                return;
+            }
+            Err(err) => {
+                debug!(error = %err, play, "Music video resolve failed");
+                if play {
+                    self.ytm_video.want_video = false;
+                    self.notice(NoticeKind::Warn, format!("Music video unavailable · {err}"));
+                }
+                self.emit_ytm_video();
+                return;
+            }
+        };
+        debug!(
+            elapsed_ms = done.started.elapsed().as_millis() as u64,
+            play,
+            height = stream.height,
+            "Music video streams resolved"
+        );
+        if self.ytm_video.streams.len() >= STREAM_CAP {
+            self.ytm_video.streams.clear();
+        }
+        self.ytm_video
+            .streams
+            .insert(stream.video_id.clone(), (done.max_height, stream.clone()));
+        let still_current = self.current_ytm().filter(|y| y.key == done.key);
+        match still_current {
+            Some(ytm)
+                if play
+                    && self.ytm_video.view_open
+                    && self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
+                    && !self.is_ytm_resolving()
+                    && !self.crossfade.is_active() =>
+            {
+                self.play_ytm_music_video(ytm, stream).await;
+            }
+            _ => self.emit_ytm_video(),
+        }
+    }
+
+    /// Reloads mpv on the music video at the matching point of the song. The runtime key
+    /// stays the song's, so the queue, listens and stats keep following it.
+    async fn play_ytm_music_video(&mut self, ytm: YtmTrack, stream: ResolvedVideoStream) {
+        let mv_duration = stream.duration_s.filter(|d| d.is_finite() && *d > 0.0);
+        let song_duration = self.duration_s;
+        let pos = map_position(self.position_s, song_duration, mv_duration);
+        let resume = self.play_tracker.snapshot_for_resume(&ytm.key);
+        let target = PlayTarget::HttpStreamWithVideo {
+            video_url: stream.video_url.clone(),
+            audio_url: stream.audio_url.clone(),
+        };
+        self.ytm_video.ui.aspect = (stream.width > 0 && stream.height > 0)
+            .then(|| stream.width as f32 / stream.height as f32);
+        // Renderer and `vid=auto` first, so the file opens with its video track selected.
+        // Without a renderer there is nothing to show: keep playing the song version.
+        if !self.start_ytm_video_output() {
+            return;
+        }
+        if let Some(at) = self.ytm_video.clicked_at {
+            debug!(
+                since_click_ms = at.elapsed().as_millis() as u64,
+                "Loading music video in mpv"
+            );
+        }
+        self.seek_guard = None;
+        self.mpv
+            .play_target_with_pause(&ytm.key, &target, pos, !self.is_playing);
+        self.ytm_video.playing = Some((stream.video_id.clone(), song_duration, mv_duration));
+        // `loadfile replace` dropped the gapless entry; `FileLoaded` appends it again.
+        self.mpv_next = None;
+        self.clear_ytm_current_file_loaded();
+        self.position_s = pos;
+        if let Some(d) = mv_duration {
+            self.duration_s = d;
+        }
+        if let Some((heard, recorded)) = resume {
+            self.play_tracker
+                .restore_at(ytm.key.to_string(), pos, heard, recorded);
+        }
+        self.ytm_video.ui.mv_audio = true;
+        self.emit_ytm_stream_info(
+            &ytm.key,
+            stream.acodec.clone(),
+            stream.abr_kbps,
+            stream.asr_hz,
+        );
+        self.emit_ytm_video();
+        self.emit_playback();
+        self.sync_mpris().await;
+    }
+
+    /// Enables the renderer and shows it; false (with a notice) when that failed.
+    fn start_ytm_video_output(&mut self) -> bool {
+        let max_height = self.settings.ytm_video_max_height.height();
+        self.ytm_video.hidden_at = None;
+        let ok = match self.mpv.enable_video(max_height) {
+            Ok(slot) => {
+                self.ytm_video.surface = Some(slot);
+                self.ytm_video.ui.shown = true;
+                true
+            }
+            Err(err) => {
+                // Leave Video mode, or every following track would fail the same way.
+                self.ytm_video.want_video = false;
+                self.ytm_video.ui.loading = false;
+                self.notice(NoticeKind::Warn, format!("Video output failed · {err}"));
+                false
+            }
+        };
+        self.emit_ytm_video();
+        ok
+    }
+
+    /// A different file is (about to be) playing: video goes off, the next track plays its
+    /// song version, and the view re-probes for the new track.
+    pub(crate) fn on_ytm_video_track_changed(&mut self) {
+        self.stop_ytm_video_output();
+        self.ytm_video.playing = None;
+        self.ytm_video.ui.mv_audio = false;
+        self.refresh_ytm_video_probe();
+    }
+
+    /// The song's stream resolve started: Video mode shows its placeholder meanwhile.
+    pub(crate) fn sync_ytm_video_pending(&mut self) {
+        if let Some(ytm) = self.current_ytm() {
+            let before = self.ytm_video.ui.loading;
+            self.update_ytm_video_pending(&ytm);
+            if before != self.ytm_video.ui.loading {
+                self.emit_ytm_video();
+            }
+        }
+    }
+
+    pub(crate) fn on_ytm_video_settings_changed(&mut self) {
+        // A resolve in flight was for the old height; Video has to be pressed again.
+        if self.ytm_video.resolve_for.is_some() {
+            self.ytm_video.cancel_resolve();
+            self.emit_ytm_video();
+        }
+        self.ytm_video.streams.clear();
+        self.mpv
+            .set_video_max_height(self.settings.ytm_video_max_height.height());
+    }
+
+    /// The current position on the song's timeline (mapped back while the music video's
+    /// audio plays), for reloading the song version.
+    pub(crate) fn ytm_song_position(&self) -> f64 {
+        let pos = self.position_s.max(0.0);
+        match &self.ytm_video.playing {
+            Some((_, song, mv)) if self.ytm_video.ui.mv_audio => {
+                map_position(pos, mv.unwrap_or(0.0), Some(*song).filter(|d| *d > 0.0))
+            }
+            _ => pos,
+        }
+    }
+
+    /// When the music video of `key` was playing and failed or ended early: forgets its
+    /// stream and returns where the song version should resume. The song's own retry and
+    /// cached stream are left alone.
+    pub(crate) fn take_ytm_music_video_fallback(&mut self, key: &str) -> Option<f64> {
+        if !self.ytm_video.ui.mv_audio || self.ytm_video.ui.key.as_deref() != Some(key) {
+            return None;
+        }
+        let pos = self.ytm_song_position();
+        if let Some((mv_id, _, _)) = &self.ytm_video.playing {
+            self.ytm_video.streams.remove(mv_id);
+        }
+        self.ytm_video.want_video = false;
+        self.notice(
+            NoticeKind::Warn,
+            "Music video stopped · playing the song instead",
+        );
+        Some(pos)
+    }
+
+    pub(crate) fn reset_ytm_video(&mut self) {
+        self.ytm_video.want_video = false;
+        self.stop_ytm_video_output();
+        self.ytm_video.probe_gen = self.ytm_video.probe_gen.wrapping_add(1);
+        self.ytm_video.probe_vid = None;
+        self.ytm_video.streams.clear();
+        if self.ytm_video.ui.key.is_some() {
+            self.ytm_video.ui = VideoUi::default();
+            self.emit_ytm_video();
+        }
+    }
+
+    pub(crate) fn shutdown_ytm_video(&mut self) {
+        if let Some(cancel) = self.ytm_video.resolve_cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
+    }
+}

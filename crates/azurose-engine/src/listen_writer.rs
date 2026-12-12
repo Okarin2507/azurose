@@ -5,15 +5,11 @@
 //! `legacy/desktop-iced/src/controller/listens.rs:43-71`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use azurose_core::listens::{Listen, ListenStore};
 use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 
-use crate::coordinator::Coordinator;
-
-#[allow(dead_code)] // TODO(step2b): Append/SaveYears/Clear are sent by the listens handler.
 pub(crate) enum ListenWriterMsg {
     Append(Listen),
     SaveYears(Arc<ListenStore>, Vec<i32>),
@@ -49,15 +45,4 @@ pub(crate) fn spawn_listen_writer() -> mpsc::UnboundedSender<ListenWriterMsg> {
         }
     });
     tx
-}
-
-impl Coordinator {
-    pub(crate) async fn flush_listens(&mut self) {
-        // TODO(step2b): append listens buffered before the history loaded
-        // (`legacy listens.rs:320-323`) once the listens handler owns `listens_pending`.
-        let (done_tx, done_rx) = oneshot::channel();
-        if self.listen_tx.send(ListenWriterMsg::Flush(done_tx)).is_ok() {
-            let _ = tokio::time::timeout(Duration::from_secs(2), done_rx).await;
-        }
-    }
 }
