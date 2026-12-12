@@ -1,0 +1,53 @@
+# Material Symbols Rounded glyphs bundled in this package.
+#
+# One glyph per line: `<Material Symbols name> <codepoint, hex>`. The names and
+# codepoints come from the upstream `MaterialSymbolsRounded[FILL,GRAD,opsz,wght].codepoints`
+# file (google/material-design-icons). Codepoints are stable across versions, so this
+# list is the source of truth for `tool/subset_symbols.sh`, which needs no network
+# access when `AZUROSE_SYMBOLS_SRC` points at the upstream variable font.
+#
+# Add a line when a screen needs a new glyph, then rerun `tool/subset_symbols.sh`.
+# Keep the list minimal: every glyph costs bytes in the app bundle (§7.3 rule 7).
+#
+# Navigation (adaptive scaffold destinations)
+home e9b2
+library_music e030
+search ef7a
+settings e8b8
+# Player controls (§3.6 component mapping)
+play_arrow e037
+pause e034
+skip_next e044
+skip_previous e045
+shuffle e043
+repeat e040
+repeat_one e041
+volume_up e050
+volume_off e04f
+volume_mute e04e
+favorite e87e
+queue_music e03d
+lyrics ec0b
+equalizer e01d
+playlist_play e05f
+subtitles e048
+fullscreen e5d0
+# Library and lists
+album e019
+folder_open e2c8
+sort e164
+add e145
+more_vert e5d4
+music_note e405
+history e8b3
+person f0d3
+tune e429
+# Settings and appearance
+palette e40a
+dark_mode e51c
+light_mode e518
+# Common chrome
+arrow_back e5c4
+chevron_right e5cc
+check e668
+close e5cd

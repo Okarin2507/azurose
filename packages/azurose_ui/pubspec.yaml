@@ -1,0 +1,41 @@
+name: azurose_ui
+description: >-
+  Azurose's Material 3 Expressive theme layer: the theme, the adaptive navigation
+  scaffold and the Material Symbols subset the app draws with.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Pinned exactly: §3.6 makes this package the single source of Material
+  # components for the app, and the Expressive API moves between minor versions.
+  material_ui: 1.13.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # The app draws every icon with the bundled Material Symbols Rounded subset,
+  # but the official components (drawer buttons, back buttons, dialogs, menus)
+  # still use the built-in Material Icons font.
+  uses-material-design: true
+  fonts:
+    # Bundled weights only what the Material 3 type scale uses: 400 and 500.
+    - family: Roboto
+      fonts:
+        - asset: fonts/roboto/Roboto-Regular.ttf
+          weight: 400
+        - asset: fonts/roboto/Roboto-Medium.ttf
+          weight: 500
+    # Subset: only the glyphs listed in tool/symbols.txt. Regenerate with
+    # tool/subset_symbols.sh (see README.md).
+    - family: MaterialSymbolsRounded
+      fonts:
+        - asset: fonts/material_symbols/MaterialSymbolsRounded.ttf
