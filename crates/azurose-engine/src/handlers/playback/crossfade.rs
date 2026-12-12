@@ -30,7 +30,7 @@ impl Coordinator {
                 .cancel(&self.mpv, self.shared_vol, self.shared_muted);
             self.emit_queue();
             self.sync_mpv_next();
-            self.sync_mpris().await;
+            self.sync_mpris();
             return false;
         }
 

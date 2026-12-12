@@ -208,7 +208,7 @@ impl Coordinator {
         self.sync_mpv_next();
         self.emit_volume();
         self.emit_direct_status();
-        self.sync_mpris().await;
+        self.sync_mpris();
         true
     }
 
@@ -511,7 +511,7 @@ impl Coordinator {
         }
         self.sync_mpv_next();
         self.emit_volume();
-        self.sync_mpris().await;
+        self.sync_mpris();
         self.emit_direct_status();
     }
 }

@@ -7,11 +7,10 @@ rust-version.workspace = true
 
 [features]
 # Mirrors the old desktop app (`legacy/desktop-iced/Cargo.toml`), plus the in-process
-# ReplayGain decoder (owner decision 2026-12-12).
-default = ["pipewire-bridge", "tray", "portal", "rg-scan"]
+# ReplayGain decoder (owner decision 2026-12-12). `tray`/`portal` live in
+# `azurose-platform-linux` since WP3.4: the engine only sees `core::platform`.
+default = ["pipewire-bridge", "rg-scan"]
 pipewire-bridge = ["azurose-audio-linux/pipewire-bridge"]
-tray = ["azurose-platform-linux/tray"]
-portal = ["azurose-platform-linux/portal"]
 # In-process ReplayGain measurement (`azurose_core::replaygain::decode`).
 rg-scan = ["azurose-core/rg-scan"]
 # Optional external `rsgain` fallback, used only when the in-process path cannot measure a file.
@@ -22,14 +21,12 @@ ytm = ["azurose-online/ytm"]
 [dependencies]
 # `fs-watch` powers the desktop folder watcher; the engine is desktop-only until WP3.3/3.4.
 azurose-core = { workspace = true, features = ["fs-watch"] }
-# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+# TEMPORARY(WP3.3): replaced by the PlaybackBackend trait.
 azurose-audio-mpv.workspace = true
-# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+# TEMPORARY(WP3.3): replaced by the PlaybackBackend trait.
 azurose-audio-linux.workspace = true
-# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
+# Discord Rich Presence and online lookups; stays a normal engine dependency (WP3.4 scope).
 azurose-online.workspace = true
-# TEMPORARY(WP3.3/WP3.4): replaced by PlaybackBackend / PlatformServices traits.
-azurose-platform-linux.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

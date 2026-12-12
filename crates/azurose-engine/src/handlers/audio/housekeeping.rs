@@ -119,7 +119,7 @@ impl Coordinator {
                             self.current_muted = false;
                             self.shared_muted = false;
                             self.emit_volume();
-                            self.sync_mpris().await;
+                            self.sync_mpris();
                         }
                         if let Some(pw) = &self.pw_bridge {
                             pw.set_mute(muted);

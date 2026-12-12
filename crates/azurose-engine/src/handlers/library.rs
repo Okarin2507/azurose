@@ -296,7 +296,7 @@ impl Coordinator {
                 self.cancel_crossfade_if_target_missing();
                 self.save_queue_async();
                 self.sync_mpv_next();
-                self.sync_mpris().await;
+                self.sync_mpris();
             }
             if !cur_removed {
                 if let Some(cur) = self.queue.current().cloned() {

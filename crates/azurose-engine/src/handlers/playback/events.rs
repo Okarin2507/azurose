@@ -30,7 +30,7 @@ impl Coordinator {
                 }
                 self.position_s = t;
                 self.emit_playback_tick();
-                self.set_mpris_position(t).await;
+                self.set_mpris_position(t);
 
                 if let Some(track_id) =
                     self.play_tracker
@@ -89,7 +89,7 @@ impl Coordinator {
                 self.duration_s = d;
                 self.playback_failures = 0;
                 self.emit_playback();
-                self.sync_mpris().await;
+                self.sync_mpris();
             }
             EngineEvent::Pause(p) => {
                 if p && self.crossfade.is_active() {
@@ -102,8 +102,8 @@ impl Coordinator {
                 self.is_playing = playing;
                 self.emit_playback();
                 self.save_session_state_async();
-                self.sync_mpris().await;
-                self.sync_tray().await;
+                self.sync_mpris();
+                self.sync_tray();
             }
             EngineEvent::FileLoaded => {
                 self.on_ytm_file_loaded();
@@ -282,8 +282,8 @@ impl Coordinator {
         self.position_s = position;
         self.emit_playback();
         self.save_session_state_async();
-        self.sync_mpris().await;
-        self.sync_tray().await;
+        self.sync_mpris();
+        self.sync_tray();
     }
 
     pub(crate) async fn skip_failed_track(&mut self, track: &PlayableTrack, reason: &str) {
