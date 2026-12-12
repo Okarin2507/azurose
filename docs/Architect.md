@@ -4,56 +4,80 @@
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
-> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
-> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
-> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
-> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> **Migration status (G1, 2026-12-12; P3 complete):** the workspace has seven crates (`azurose-core`,
+> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`). `azurose-engine` owns the authoritative `Command`/`Event`/`Snapshot` protocol and the
+> coordinator actor; it is the only UI-agnostic state owner, and `azurose-cli` is its headless host. The iced app
+> moved to `legacy/desktop-iced/` and the Compose app to `legacy/android/`; both are frozen, out of the Cargo
+> workspace and built only from their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and the Linux packages applies to such a checkout. The
+> Flutter app replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
 ## 1. System Overview
 
-Azurose is a native Linux music player shipped as **one standalone binary** (`azurose`). The Cargo workspace is organized into four crates with a strict, acyclic dependency flow so domain logic, audio DSP, Linux integrations, and GPU UI stay cleanly decoupled:
+Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into seven crates with a strict, acyclic dependency flow so domain logic, the engine protocol, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-cli` today, the Flutter bridge from P4 — is the only crate that wires an audio backend and a platform implementation together:
 
 ```mermaid
 flowchart TB
-    APP["azurose-app<br/>Binary 'azurose'<br/>Modular iced UI (features/, overlays/, ui/)<br/>Async Coordinator (controller/)"]
-    AUDIO["azurose-audio<br/>libmpv engine & SW video renderer<br/>Direct ALSA output & hardware mixer<br/>PipeWire virtual volume bridge"]
-    LINUX["azurose-linux<br/>MPRIS2 · Tray · XDG Portals · GPU policy<br/>Discord RPC · Power profiles · Single instance<br/>Online artwork, lyrics, playlist & YTM lookups"]
-    CORE["azurose-core<br/>Domain models · Atomic JSON stores<br/>Parallel scanner · Covers · Smart playlists<br/>ZIP64 / M3U I/O · 32-band PEQ · Listens & Recaps<br/>Material 3 Tonal Spot scheme"]
+    CLI["azurose-cli<br/>Binary azurose-cli<br/>Headless host: play · seek · next · devices<br/>--events · --backend mpv or silent · --platform null or linux"]
+    FLUTTER["Flutter bridge (P4, not in this repo)<br/>Command · Event{seq} · Snapshot"]
+    ENGINE["azurose-engine<br/>Command/Event{seq}/Snapshot protocol<br/>Coordinator · two-section queue · paged queries<br/>persist · listens · crossfade policy"]
+    AUDIO_MPV["azurose-audio-mpv<br/>MpvBackend (core::backend::PlaybackBackend)<br/>Push worker · libmpv engine · crossfade<br/>Direct ALSA · PEQ/ReplayGain staging · SW video"]
+    AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA probing & output · hardware mixer<br/>PipeWire volume bridge · device reservation"]
+    ONLINE["azurose-online<br/>Discord RPC · artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
+    PLATFORM["azurose-platform-linux<br/>LinuxPlatform: core::platform::PlatformServices<br/>MPRIS2 · tray · power tiers · colour scheme<br/>single instance · portals · GPU policy"]
+    CORE["azurose-core<br/>Domain models · atomic JSON stores · scanner<br/>covers · smart playlists · ZIP64/M3U I/O<br/>PEQ · R128/ReplayGain · listens & recaps<br/>PlaybackBackend + PlatformServices contracts"]
 
-    APP --> AUDIO
-    APP --> LINUX
-    APP --> CORE
-    LINUX --> CORE
+    ENGINE --> ONLINE
+    ENGINE --> CORE
+    AUDIO_MPV -->|"Linux only (cfg-gated)"| AUDIO_LINUX
+    AUDIO_MPV --> CORE
+    ONLINE --> CORE
+    PLATFORM --> CORE
+    CLI --> ENGINE
+    CLI --> AUDIO_MPV
+    CLI --> PLATFORM
+    CLI --> CORE
+    FLUTTER -.->|"EngineOptions.backend"| ENGINE
+    FLUTTER -.->|"EngineOptions.platform"| ENGINE
+    FLUTTER -.->|"constructs (P4)"| AUDIO_MPV
+    FLUTTER -.->|"constructs (P4)"| PLATFORM
 ```
+
+`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags.
 
 | Crate | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
-| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always and the YTM code bubble behind `ytm`, parked paged library queries (`library_view/`, moves to the engine in P3), listening history & recaps, Material 3 `ui_scheme`. `flate2` is required in every build because backups need deflate. | `iced`, audio, D-Bus, network |
-| **`azurose-audio`** | In-process `libmpv` engine (`mpv_engine/`), software video frame slot (`video.rs`), Direct ALSA output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`). Loads `libmpv` and `libasound` dynamically at runtime. | `azurose-core`, `iced` |
-| **`azurose-linux`** | Linux desktop integration (MPRIS2, StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU policy, power-profiles-daemon tiers, Discord Rich Presence, ALSA D-Bus device reservation, glibc malloc arena cap) and all network lookups (artwork, artist photos, lyrics, public playlists, YouTube Music). It enables the desktop core features (`fs-watch`, `rg-scan`, `rsgain`); `ytm` only through its `youtube-music` feature. | `iced` |
-| **`azurose-app`** | The `azurose` executable: iced UI shell, Material 3 Expressive component kit, modular feature views, off-thread media caches, playback queue/crossfade, and the async state coordinator. | — |
+| **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), `library_view/` sort, fold, search and artist-grouping primitives for the engine's paged queries, listening history & recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `OutputRequest`, `BackendEvent`, plus the no-audio `SilentBackend`; no platform implementation), and the **platform contract** (`platform.rs`: `PlatformServices`, `PlatformEvent`, `PlatformEventSender`, `MediaSession`, `RenderTier`, `NullPlatform`, std only). `flate2` is required in every build because backups need deflate. | `iced`, any audio implementation, D-Bus, network |
+| **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade *policy* and the active-fade state (`crossfade/`), paged queries (`queries/`), persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach with `ResyncRequired`; session v2 mapping. Audio and the output hardware are reached only through `core::backend::PlaybackBackend` (built by the host, started by the coordinator, §2); OS integration only through `core::platform::PlatformServices` (built by the host, started once by the coordinator, §2). Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any UI/app or bridge type, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-platform-linux` |
+| **`azurose-audio-mpv`** | The desktop `PlaybackBackend`: `MpvBackend` (`backend/`) owns one push-based worker thread (`backend/worker.rs`) over the main in-process `libmpv` engine (`mpv_engine/`), executes the engine's crossfades on a spare instance (`backend/crossfade.rs`), owns Direct ALSA: card reservation, hardware mixer staging, PipeWire volume bridge, output menu, bit-perfect verdict (`backend/direct/`), applies PEQ/ReplayGain/volume, and holds the software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` only under `cfg(target_os = "linux")`, so it still type-checks on Windows/iOS. | `iced`, `azurose-engine` |
+| **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
+| **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
+| **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
+| **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 
 ### Cargo Feature Flags
 
-`azurose-core` defaults to **no features** (the lean, portable build). Each platform crate enables what it uses;
-the Linux desktop crate enables `fs-watch`, `rg-scan` and `rsgain`; `ytm` is enabled only through its
-`youtube-music` feature. Both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
+`azurose-core` defaults to **no features** (the lean, portable build); `azurose-engine` enables core's `fs-watch`,
+defaults to `rg-scan`, and forwards nothing to the audio or platform crates: `pipewire-bridge` lives in
+`azurose-audio-mpv`/`azurose-audio-linux`, and since WP3.4 the engine has no `tray`/`portal` features (they live in
+`azurose-platform-linux`). The engine sees the audio only through `core::backend` and the platform only through
+`core::platform`. The `rsgain` fallback and `ytm` stay off by default. Core's own feature matrix still covers the
+same combinations, and both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
 
 | Feature | Crate(s) | Default | Purpose |
 |---|---|---|---|
-| `fs-watch` | `azurose-core` | off | Folder watching (`notify` + `tokio`); gates `watcher.rs` and its re-exports. |
+| `fs-watch` | `azurose-core` | off (the engine enables it on its own core dependency) | Folder watching (`notify` + `tokio`); gates `watcher.rs` and its re-exports. |
 | `dsd` | `azurose-core` | off | DSF/DFF container probing and DSD→PCM decimation (`dsd_file/`, `dsd_pcm/`). |
-| `rg-scan` | `azurose-core` | off | In-process Symphonia decoding for ReplayGain (`replaygain::decode::measure_file`): FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF. ADR 0003 R1. |
-| `rsgain` | `azurose-core` | off | The legacy external `rsgain` runner (process spawning; portable code, but only Linux packages the optional tool). The pure batch planner and extension check stay ungated. |
+| `rg-scan` | `azurose-core`, `azurose-engine` | off in core, on in the engine | In-process Symphonia decoding for ReplayGain (`replaygain::decode::measure_file`): FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF. ADR 0003 R1. The engine forwards it. |
+| `rsgain` | `azurose-core`, `azurose-engine` | off | The legacy external `rsgain` runner (process spawning; portable code, but only Linux packages the optional tool). The pure batch planner and extension check stay ungated. The engine forwards it. |
 | `fd-io` | `azurose-core` | off | The tag_writer fd backend (`write_fd`, `RewriteTarget`, `sweep_scratch`) and the ReplayGain apply fd path for Android SAF / iOS security-scoped files. |
-| `ytm` | `azurose-core` | off | The YouTube Music code bubble (`ytm.rs`) until P10; the settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every build. |
-| `pipewire-bridge` | `azurose-audio` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). |
-| `tray` | `azurose-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
-| `portal` | `azurose-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
-| `youtube-music` | `azurose-linux` | on | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import; enables `azurose-core/ytm`. |
+| `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). `azurose-audio-mpv` forwards it to `azurose-audio-linux`. |
+| `tray` | `azurose-platform-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
+| `portal` | `azurose-platform-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
+| `ytm` | `azurose-online`, `azurose-engine` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import. Off until P10; the engine forwards it. The settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
 
 **Panic policy.** The release profile uses `panic = "unwind"` on every platform. Core guards third-party parser
 panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics and tag writing; Symphonia in
@@ -64,100 +88,281 @@ panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics 
 
 ## 2. Runtime Topology & Message Flow
 
-Azurose isolates rendering from I/O, audio, and desktop services using a strict **unidirectional actor architecture**:
+Azurose isolates hosts from I/O, audio and desktop services using a strict **unidirectional actor
+architecture**. Since P3 the authoritative state lives in `azurose-engine`, a UI-agnostic crate:
+hosts send `Command`s, read sequenced `Event`s and start from a `Snapshot`. `azurose-cli` is the
+first host; the Flutter bridge follows in P4. Nothing under `crates/` depends on iced, and the
+frozen iced app in `legacy/desktop-iced/` (tag `legacy-desktop-1.0.0`) is a separate program with
+its own coordinator copy.
 
 ```mermaid
 flowchart LR
-    subgraph UI["Main Thread · iced Daemon (winit + wgpu)"]
-        Input["User Input / Shortcuts"] --> Update["App::update"]
-        Update --> View["App::view (mirrors only)"]
+    subgraph HOST["Hosts"]
+        Cli["azurose-cli (WP3.6)<br/>Command · Event{seq} · Snapshot"]
+        Flutter["Flutter bridge (P4)<br/>Command · Event{seq} · Snapshot"]
     end
 
-    subgraph RT["Tokio Runtime ('azurose-rt', 3 workers, 2s bounded shutdown)"]
-        Coord["run_coordinator<br/>(Authoritative State)"]
+    subgraph RT["azurose-engine · Tokio 'azurose-rt' (3 workers, 2s bounded shutdown)"]
+        Coord["Coordinator actor<br/>single sequencer · snapshot builder"]
         Persist["Persist Worker<br/>(coalesced atomic writes)"]
         ListenW["Listen Writer<br/>(in-order JSONL append)"]
         Pool["spawn_blocking Pool<br/>(rayon scans, covers, tags, recaps)"]
     end
 
     subgraph EXT["Native / OS Threads"]
-        MPV["libmpv (main + crossfade spare)"]
-        PW["PipeWire Bridge · ALSA Mixer"]
-        DBUS["MPRIS2 · Tray · Power · Discord IPC · Watcher"]
+        BACK["MpvBackend (PlaybackBackend)<br/>libmpv main + crossfade spare<br/>Direct ALSA reservation · PipeWire bridge · mixer"]
+        PLAT["PlatformServices impl (host)<br/>MPRIS2 · Tray · Power · Colour scheme · Single instance"]
+        ONLINE["Discord RPC IPC · online lookups"]
+        WATCH["Folder watcher (core fs-watch)"]
     end
 
-    Update -- "ControllerCommand (mpsc)" --> Coord
-    Coord -- "ControllerEvent → Message::Controller" --> Update
+    Cli -- "Command (mpsc)" --> Coord
+    Coord -- "Event{seq} (broadcast)" --> Cli
+    Cli -. "attach: subscribe → Snapshot → drop seq ≤ snapshot.seq" .-> Coord
+    Flutter -- "Command (mpsc)" --> Coord
+    Coord -- "Event{seq} (broadcast)" --> Flutter
     Coord --> Persist
     Coord --> ListenW
     Coord --> Pool
-    Coord <--> MPV
-    Coord <--> PW
-    Coord <--> DBUS
+    Coord -- "commands / MediaItem (mpsc)" --> BACK
+    BACK -- "BackendEvent (pushed)" --> Coord
+    Coord <-->|"publish / PlatformEvent"| PLAT
+    Coord <--> ONLINE
+    WATCH --> Coord
 ```
 
-### Startup Sequence (`app::run`)
+### Engine Protocol (`crates/azurose-engine`)
 
-1. **Process setup:** `limit_malloc_arenas()` caps glibc arenas before threads spawn; tracing subscriber and `native-error.log` panic hook initialize.
-2. **Graphics policy:** `AppSettings::load()` → `apply_startup_graphics_policy()` configures `WGPU_*` / Vulkan ICD environment variables (defaulting hybrid NVIDIA laptops to the iGPU).
-3. **Single instance:** `SingleInstance::acquire()` forwards CLI file arguments to an existing primary instance and exits (bypassed with `--no-single-instance`); the primary sweeps stale temp files.
-4. **First-frame polarity:** Queries the desktop light/dark preference (≤ 250 ms timeout) so the very first frame draws in the right polarity without flashing.
-5. **Daemon launch:** Starts `iced::daemon` with `.antialiasing(false)` and a capped Tokio executor. The controller subscription spawns `run_coordinator`, loads `library.json` and listening history off-thread, restores the playback session, initializes `libmpv` and desktop services, and streams `ControllerEvent`s to the UI.
+- **One sequencer.** Every `Event` carries a `seq` assigned by the coordinator's single `Emitter`.
+  Handlers mutate state; off-thread workers send internal result messages to the coordinator and
+  never emit protocol events. `seq` is strictly increasing across handlers, workers and
+  subscribers.
+- **Commands** are grouped in domain enums (`Transport`, `Audio`, `Collections`, `Playlists`,
+  `Library`, `Tags`, `Lyrics`, `History`, `Settings`, `Ytm`, `Engine`) and never carry reply
+  channels: a command is plain data the P4 bridge can serialize.
+- **Attach protocol.** A host calls `Engine::subscribe()`, then `Engine::snapshot()` (or
+  `Engine::attach()`, which does both), applies the snapshot and drops buffered events with
+  `seq <= snapshot.seq`. `Attached::recv` yields only `seq > snapshot.seq`. The snapshot is built
+  inside the actor loop from the state that produced the last event, so `snapshot.seq` is exactly
+  the last emitted sequence number; subscribing first guarantees every newer event is buffered for
+  the hand-off.
+- **Multi-subscriber.** Events fan out through one `tokio::sync::broadcast` buffer
+  (`EVENT_BUFFER`, 1024 events). Each host gets its own receiver. A subscriber that falls behind
+  receives `EventStreamError::ResyncRequired { skipped }` instead of silently losing events and
+  must attach again for a fresh snapshot.
+- **Snapshot shape** (`protocol::snapshot`): playback (current `TrackRef` + its `QueueRef` origin,
+  playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
+  source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
+  id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
+  restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
+  `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
+  with every `Collections::StatsUpdated`) and `tick_mode`. Queue lists, library contents,
+  collections, stats, settings structs and recaps are **not** in the snapshot; they use the paged
+  queries (WP3.5).
+- **Paged queries (WP3.5, `protocol::query`).** Lists are never pushed: a host fetches the rows it
+  renders and every page says which generation it was computed from.
+  - **Library pages** (`Engine::albums_page`, `Engine::artists_page`, `Engine::tracks_page`,
+    `Engine::search`) are answered from an immutable `LibraryFeed` the coordinator publishes
+    *before* the matching event is emitted (`Library::Changed`, `Collections::Updated`,
+    `Collections::StatsUpdated`), so a query issued after a host saw an event reads a feed at least
+    as new as that event. The feed is three `Arc`s (albums, play stats, collections) plus their
+    generations and one monotonic `feed_id`; publishing costs only pointer clones plus the id
+    increment. An older feed never prunes or replaces orders derived from a newer one.
+  - The heavy work runs on the engine runtime's blocking pool (`Handle::spawn_blocking`), never on
+    the coordinator and never on the caller's executor: a host may drive a query future from its
+    own runtime or a plain thread. Artist grouping (`group_artists`), sorted orders
+    (`library_view::sort_albums`/`sort_artists`/`sort_tracks`) and the folded search index are
+    built once per library generation and memoised per sort key and stats generation in a query
+    cache; smart-playlist evaluations are memoised per (library, stats, collections) generation,
+    smart id and local day, so a second page never re-evaluates the rules. A play invalidates the
+    played/plays orders only; a `Library::Changed` that carries a new album slice rebuilds the
+    dataset and every order, a generation bump with the same slice keeps them. A 25 000-track
+    `Tracks` page sorts once (measured 21 ms debug / 4 ms release; a warm page is 0.2 ms) and each
+    later page copies one page of DTOs.
+  - A query future that a host drops (typically after firing it again for a newer event) sets a
+    cancellation flag; a blocking task that has not started yet checks it once and does no work. A
+    feed that was replaced between load and hand-off is reloaded in favour of the newest one.
+  - `albums_page(sort, filter, offset, limit)`, `artists_page(sort, offset, limit)`,
+    `tracks_page(scope, sort, offset, limit)` where `scope` is `All`, `Album(key)`, `Artist(key)`,
+    `Playlist(id)`, `Liked` or `SmartPlaylist(id)`, and `search(query)` capped like Android 1.0.1
+    (`MAX_ALBUM_HITS` 60, `MAX_ARTIST_HITS` 60, `MAX_TRACK_HITS` 200) with `truncated` flags per
+    group. `sort` orders `All`/`Album`/`Artist`; playlists, the liked list and smart playlists keep
+    their collection order (drag order, saved smart sort/limit). An album key is unique within a
+    generation even when two artists share an album name (or several albums are `Unknown Album`):
+    it is `name + U+001F + album artist`, and `TrackScope::Album` takes exactly that key.
+  - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
+    positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
+    `ComputeRecap` cached under that request id before `RecapReady`; the cache keeps the newest 8
+    summaries and evicts only the oldest), `collections()` and `stats()` (the payloads the retired
+    `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events carried, now fetched on
+    demand with their generation). These are small, must match `seq` exactly, and are answered
+    inside the actor between two events. `collections()` returning the whole collections payload is
+    a deliberate exception to paging: the collection set is bounded and small (playlists, their
+    members and the liked list), unlike the library. Smart-playlist search hits carry `None` for
+    their count, and custom playlist hits count only ids still present in the library and carry the
+    playlist cover path.
+  - `Page<T> { items, offset, total, generation }`: `total` counts the whole scope before
+    `offset`/`limit`, `offset` is echoed even past the end, `limit == 0` is an empty page, and no
+    library page returns more than `MAX_PAGE_LIMIT` (10 000) rows. Queue pages clamp to
+    `MAX_QUEUE_PAGE_LIMIT` (500) rows; the queue can hold a whole source, but a host renders a
+    screenful.
+  - DTOs are plain data (no `Arc`, no player/platform handles): `AlbumSummary` (key, name, artist,
+    year, added, track count, duration, cover paths, quality line), `ArtistSummary` (folded key,
+    name, album/track counts, newest added), `TrackSummary` (id, display fields, codec/quality,
+    format, cover), `QueueItem` (`QueueRef` + `TrackRef`), `PlaylistHit`, `SearchResults`. P4's FRB
+    bridge must expose `CollectionsSnapshot` and `RecapSummary` as DTOs (they are fetched on demand
+    now and are not pushed events), alongside the paged query types.
+- **Playback backend.** The engine never touches mpv, ALSA or PipeWire. The host builds a
+  `core::backend::PlaybackBackend` (`MpvBackend` on Linux) and passes it in
+  `EngineOptions::backend`; the coordinator starts it with an event sink and hands it `MediaItem`s
+  (`load`, `set_next`), transport calls, `DspChain`s and output requests. **Events are pushed, not
+  polled**: the backend awaits the main and spare mpv streams and the PipeWire bridge on its own
+  worker thread and forwards position, duration, pause, EOF/advance, buffering, stream info,
+  output status, devices, volume echoes, failures and `Exited` through the sink as they happen.
+  The coordinator keeps one `select!` arm for them and calls `tick` (1 s housekeeping) only for
+  genuinely periodic work. Crossfades are split: the engine decides the pair and, for
+  `CrossfadeMode::EngineSpare`, starts the 40 ms step (`CrossfadeMath`), the backend fades and
+  swaps the spare stream and reports the promoted item; a `CrossfadeMode::BackendDriven` backend
+  reports its own fade end with `BackendEvent::CrossfadeCompleted`. The trait also exposes
+  `MediaSource::Uri` for platform URIs (`content://…`) and
+  `OutputRequest::follow_system_volume`, the backend-specific "keep the system volume/media keys
+  on the app volume" stage (the mpv desktop path uses the PipeWire bridge). Direct ALSA, the
+  hardware volume stage, ReplayGain on the DAC's control and the PipeWire bridge all live in the
+  backend; the engine keeps settings, notices, protocol events and session/housekeeping state.
+  A host without audio passes `core::backend::SilentBackend`.
+- **Two-section queue (O-15).** The user "Play next" section (`play_next`, position) drains before
+  the source context (album/playlist/artist/search/radio: descriptor, play order, pre-shuffle
+  order, cursor, shuffle). Shuffle and repeat apply to the source only; `Repeat::One` loops the
+  current track of either section and `Repeat::All` wraps the source only. Indices are `QueueRef
+  { PlayNext(u32) | Source(u32) }`; queue events carry counts and the revision, never the list.
+  The user items already played are dropped when the current track leaves the user section for a
+  new source, a new insert or a source jump: they are history of a source that is no longer
+  playing. A natural advance into the source (or a crossfade into it) keeps the just-played item
+  reachable with Previous, as the 1.0 hand line did.
+- **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
+  `native-session.json` carry the current section, source cursor, user position and source
+  identity. `UserPos` counts the saved local user ids and is mapped through the library check like
+  the source cursor. A 1.0 session loads as a source context with an empty user section and saves
+  back byte-identically (§6).
 
-### Authoritative Command & Event Boundaries
+### Platform Boundary (WP3.4)
 
-| Domain | `ControllerCommand` (UI → Coordinator) | `ControllerEvent` (Coordinator → UI) |
-|---|---|---|
-| **Transport & Queue** | `PlayTrackList`, `JumpToQueueIndex`, `PlayNextTracks`, `EnqueueTracks`, `RemoveQueueIndex`, `ClearQueue`, `TogglePlayPause`, `Next`, `Previous`, `ToggleShuffle`, `CycleRepeat`, `SeekSeconds`, `SetPlaybackTickMode` | `QueueUpdated`, `TrackChanged`, `PlaybackState`, `BufferingChanged`, `StreamInfoUpdated`, `YtmResolving`, `YtmVideoUpdated`, `LyricsUpdated`, `AccentPaletteChanged` |
-| **Audio & DSP** | `SetVolume`, `ToggleMute`, `SelectAudioDevice`, `RefreshDevices`, `SetEqEnabled`, `ApplyPeqProfile`, `SavePeqProfile`, `DeletePeqProfile`, `ImportPeqFile`, `ExportPeqFile`, `SetReplayGain`, `SetCrossfadeSeconds` | `VolumeState`, `DevicesUpdated`, `DirectStatus` |
-| **Collections & I/O** | `ToggleLike`, `CreatePlaylist`, `DeletePlaylist`, `RenamePlaylist`, `AddTracksToPlaylist`, `TogglePlaylistTracks`, `RemoveTrackFromPlaylist`, `Set*Order`, `SetPlaylistCover`, `SaveSmartPlaylist`, `Export*/Import*` | `CollectionsUpdated`, `LikedChanged`, `StatsUpdated` |
-| **Library & Tags** | `ScanFolders`, `ScanFiles`, `ImportPaths`, `RemoveLibraryFolder`, `RescanLibrary`, `PruneMissing`, `DeleteAlbums`, `ResyncCovers`, `SaveTags`, `ScanReplayGain`, `CancelReplayGain` | `LibraryLoaded`, `ScanProgress`, `ScanFinished`, `MissingTracks`, `TagsSaved`, `CoversInvalidated`, `CoversResynced`, `AlbumsDeleteFinished`, `ReplayGainToolStatus` |
-| **Lyrics & History** | `ReloadCurrentLyrics`, `StartLyricsBatch`, `CancelLyricsBatch`, `ComputeRecap`, `ImportListens`, `ExportListens`, `ClearListens`, `MarkRecapSeen` | `LyricsBatchProgress`, `LyricsBatchFinished`, `ListensChanged`, `RecapDue`, `RecapReady`, `ListenImportDone` |
-| **Settings & YTM** | `UpdateSettings`, `ProbeYtmTools`, `ImportYtmCookies*`, `SignOutYtm`, `StartYtmRadio`, `SetYtmVideoView`, `SetYtmVideoActive`, `Shutdown` | `SettingsSaved`, `YtmToolStatus`, `YtmAuthImporting`, `YtmAuthUpdated`, `PowerTierChanged`, `SystemColorScheme`, `TrayAvailable`, `DiscordRpcStatus`, `WindowCommand`, `Notice`, `ShutdownComplete` |
+The engine never talks to MPRIS, the tray, power-profiles-daemon, the colour-scheme portal or the
+single-instance socket directly. Since WP3.4 the boundary lives in `azurose-core::platform`
+(always compiled, std only, owner decision 2026-12-13), so `core ← engine ← bridge` stays true:
 
-- **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: ~250 ms), `Unfocused` (1 Hz), `Paused` (minimized/hidden: none). A 1.5 s `seek_guard` prevents in-flight polls from snapping the seek bar back after a seek.
-- **Clean shutdown:** `Shutdown` flushes pending store writes, restores any pinned PipeWire default sink, releases ALSA reservations, and replies `ShutdownComplete` (backed by a UI watchdog timer).
+- **Outbound** — `PlatformServices`: `publish_media_session(MediaSession)`, `publish_position`,
+  `publish_seek`, `publish_tray_title`, `publish_tray_toggles`, `set_tray_enabled`, `start` and
+  `shutdown`. The engine decides *what* to publish from queue/playback/settings state; the
+  implementation maps it to the OS (MPRIS2 on Linux, SMTC on Windows, Now Playing on iOS).
+- **Inbound** — `PlatformEvent` delivered through the `PlatformEventSender` handed over in
+  `start`: media keys/MPRIS commands, tray actions, power-profile changes, light/dark scheme
+  changes, second-instance URIs and window actions. The engine wraps its own
+  `tokio::sync::mpsc` sender in the typed handle, so core needs no async runtime; the coordinator
+  drains it in one `select!` arm, and `handlers/integrations.rs` maps each event
+  (`MediaCommand::Next` calls the same `next_track()` as `Transport::Next`; a power change runs
+  `RenderTier::resolve` and emits `Platform::PowerTierChanged`; the neutral `Unknown` tier is
+  announced only if the platform reports no profile within 500 ms; second-launch URIs go through
+  `open_uris` and raise the window).
+- **Wiring** — `EngineOptions::platform: Box<dyn PlatformServices>` defaults to `NullPlatform`
+  (tests, headless runs). The host builds the implementation: `azurose-cli` in WP3.6, the Flutter
+  bridge in P4. `LinuxPlatform::new(app_dir, open_args)` claims single-instance ownership before
+  `engine_init`, passing the launching command line's paths / `file://` URIs: a secondary launch
+  forwards them as `OPEN:<uri>` lines to the running primary and the host exits on
+  `PlatformServices::is_primary() == false`.
+- **Tray absence** — a platform with no tray never sends `PlatformEvent::TrayAvailable`: absence
+  means "no tray", not "not probed yet" (mobile has no tray at all). A tray host that goes away
+  sends `TrayAvailable(false)` after the tray service was shut down, so a UI never keeps a dead
+  tray affordance; enabling and disabling the tray at runtime is the same path.
+- **Shutdown** — `PlatformServices::shutdown` is synchronous but blocks its (blocking) caller
+  until the platform's own teardown finished (tray shutdown awaited, MPRIS dropped), bounded to
+  about one second even when the platform task is wedged or panicked. The engine runs it on
+  `spawn_blocking` after the Discord session and before `ShutdownComplete`; the
+  single-instance guard outlives it until the platform implementation drops, after the engine
+  finished shutting down.
+- **Not platform** — Discord Rich Presence stays an engine → `azurose-online` call: it is a
+  network service that behaves the same on every platform.
+
+`azurose-platform-linux` therefore implements `core::platform::PlatformServices` and depends only
+on core plus its D-Bus/tray libraries; `azurose-engine` has no platform-crate dependency. The
+engine's `tray`/`portal` features moved to `azurose-platform-linux`.
+
+### Startup Sequence
+
+`engine_init(app_dir, backend)` (or `engine_init_with(app_dir, EngineOptions)`) is idempotent behind a
+`OnceLock`: it builds the `azurose-rt` runtime (three workers, two-second bounded shutdown), starts the
+coordinator, loads `library.json`, collections, stats and the session off-thread, starts the host's
+`PlaybackBackend` on the saved output and the host's `PlatformServices` implementation, then serves commands.
+`EngineOptions` carries the backend, the platform (default `NullPlatform`), the startup settings and the cold-open
+URIs; a host without audio passes `core::backend::SilentBackend`. `engine_start_in_dir` and
+`engine_start_in_dir_with` are the non-global test/embedding constructors.
+
+`azurose-cli` is the reference wiring (`crates/azurose-cli/src/host.rs`):
+
+1. **App dir:** `--app-dir`, or `$AZUROSE_APPDIR`, otherwise a fresh temporary directory removed on exit. It refuses the real `~/.azurose` unless `--allow-real-app-dir` is given, so a harness run never touches the owner's library.
+2. **Backend and platform:** `MpvBackend::new()` (output selected by `--device` / `--direct` / the stored `audio_device`), or the deterministic `SimBackend` for `--backend silent` (virtual playhead, `Ended` at the track duration); `NullPlatform` for `--platform null`, `LinuxPlatform::without_single_instance` for `--platform linux`.
+3. **Engine start:** `engine_init_with` starts the `azurose-rt` runtime, the coordinator, the settings/library/session load, and the host's backend and platform. The CLI then sends `Command`s (`PlaySource`, transport, queue edits) and drains `Event`s through `subscribe` + `attach`.
+4. **Cold open:** paths from the command line become album-like sources in command-line order (`--start`, `--shuffle`, `--repeat` apply to the first one); a kept app dir loads its own `native-settings.json` and only the flags given override it.
+
+### Legacy Boundaries (frozen iced app)
+
+The iced 1.0 app keeps its own coordinator and its `ControllerCommand` / `ControllerEvent` pair under
+`legacy/desktop-iced/src/controller/`; it is a separate program that `azurose-engine` does not serve. The engine's
+`Command`/`Event` domains supersede them, with collection payloads replaced by generations/revisions and the
+two-section queue (see the protocol above). Nothing under `crates/` imports iced or a legacy type.
+
+- **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: a tick at least every 250 ms or on a second change), `Unfocused` (once per whole second), `Paused` (none). Explicit state changes always bypass the throttle. A 1.5 s `seek_guard` drops an in-flight position that predates the last seek, so the seek bar never snaps back (2 s near the target ends it early).
+- **Clean shutdown:** `Engine::shutdown()` sends `Shutdown`; the coordinator snapshots the session and stops the backend first (which frees mpv, the spare crossfade stream, the ALSA PCM, `ReserveDevice1` and the pinned PipeWire default sink), flushes the persist and listen workers, ends the Discord session, runs `PlatformServices::shutdown` on a blocking task, then emits `Engine::ShutdownComplete`. Every stage has its own bound, so a wedged backend or platform cannot hang the host.
 
 ---
 
-## 3. Modular Application Layout (`azurose-app`)
+## 3. Modular Crate Layout
 
-`legacy/desktop-iced/src/` is organized into nine domain-focused top-level modules designed for clear ownership and future extensibility:
+The workspace is split by responsibility, and dependencies only point downwards in the
+[§1 graph](#1-system-overview): `azurose-core` (domain + the two contracts) ←
+`azurose-online` / `azurose-audio-*` / `azurose-platform-linux` ← `azurose-engine` (protocol + actor) ←
+`azurose-cli` (wiring). Renderers live outside this repository (Flutter, P4–P5).
 
 ```text
-legacy/desktop-iced/src/
-├── main.rs                    # Binary entrypoint & top-level module declarations
-├── devshot.rs                 # AZUROSE_SHOT automated visual regression harness
-├── app/                       # Iced App state, Message, shortcuts, view caches, update handlers
-├── controller/                # Async coordinator & domain job runners
-├── playback/                  # PlaybackQueue, PlayTracker, CrossfadeManager, library sort specs
-├── media/                     # Off-thread image/cover LRU caches & online artwork/lyrics fetchers
-├── theme/                     # Material 3 semantic color/radii tokens, ThemeAnimator, Roboto fonts
-├── motion/                    # Unified M3 cubic-bezier easing, durations, ripples, page transitions
-├── ui/                        # Centralized M3 Expressive component kit & reusable primitives
-│   ├── buttons.rs             #   Filled, tonal, borderless surface pills, uniform segmented controls, chips
-│   ├── layout.rs              #   Section cards, 2-line setting rows, keycaps, badges, tooltips, dividers
-│   ├── slider.rs / switch.rs / checkbox.rs / play_button.rs / progress.rs
-│   └── dropdown.rs / icons.rs / reorder.rs / smooth_scroll.rs / video_surface.rs
-├── overlays/                  # Floating layers: dialogs, popups, context menus, pickers, toasts, ? modal
-└── features/                  # Self-contained user-facing feature modules
-    ├── mod.rs                 #   Top-level shell composition (render_app) & navigation order
-    ├── shell/                 #   Titlebar, Topbar (declarative NavTabSpec registry), Player Bar, Mini Player
-    ├── library/               #   Albums/Tracks/Artists browsing, detail pages, virtualized grids & Search
-    ├── settings/              #   General, Library, Online, Equalizer (32-band PEQ), Shortcuts (shared catalog)
-    ├── stats/                 #   Listening statistics, rankings, history & custom charts
-    ├── fullscreen/            #   Immersive Now Playing, synced lyrics, blurred backdrop & music video view
-    ├── recap/                 #   Monthly recap card & full-screen yearly listening story
-    └── ytm/                   #   YouTube Music discovery, search, library & collection views
+crates/
+├── azurose-core/src/            # Domain + contracts. Always portable; std-only traits.
+│   ├── backend/                 #   PlaybackBackend, BackendCaps, MediaItem, DspChain,
+│   │                            #   OutputRequest, BackendEvent, SilentBackend
+│   ├── platform.rs              #   PlatformServices, PlatformEvent, MediaSession, RenderTier
+│   ├── scanner/                 #   TrackSource (DirectoryWalker, ExternalFeed, ...), scan phases
+│   ├── covers/ · listens/ · playlist_io/ · zip_archive/ · backup/
+│   ├── replaygain/ · r128/      #   R128 analysis, tag/cache apply, Symphonia decode (`rg-scan`)
+│   ├── library_view/            #   sort, fold, search, artist grouping for the paged queries
+│   └── json_store.rs · settings.rs · session.rs · stats.rs · peq.rs · lyrics.rs · tag_writer.rs
+├── azurose-engine/src/          # UI-agnostic state owner. Depends on core + online only.
+│   ├── runtime.rs · coordinator.rs · attach.rs · emit.rs
+│   ├── protocol/{command,event,snapshot,query,types}.rs
+│   ├── handlers/<domain>.rs     #   port of the old controller/*.rs, one module per domain
+│   ├── queue/ · crossfade/ · queries/
+│   └── persist.rs · listen_writer.rs · playback_policy.rs
+├── azurose-audio-mpv/src/       # Desktop PlaybackBackend: backend/{mod,worker,crossfade,direct,devices}
+│   ├── mpv_engine/              #   libmpv engine, event stream, PEQ equalizer
+│   └── video.rs                 #   software video frame slot
+├── azurose-audio-linux/src/     # alsa_direct · alsa_mixer · pipewire_bridge · device_reservation
+├── azurose-online/src/          # artwork_lookup · lyrics_lookup · discord_rpc · playlist_import
+│   └── ytm/                     #   feature `ytm` (off until P10)
+├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
+│   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
+└── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
 ```
 
-### Extensibility & Future Plugin Readiness
+`legacy/desktop-iced/src/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) keep the old app layout —
+`app/`, `controller/`, `playback/`, `media/`, `theme/`, `motion/`, `ui/`, `overlays/`, `features/` — and are
+reference material only. They are not workspace members and nothing under `crates/` imports them.
 
-The UI layer separates **design tokens** (`theme/`), **interactive primitives** (`ui/`), **overlay infrastructure** (`overlays/`), and **feature modules** (`features/`) cleanly:
+### Extensibility & Platform Portability
 
-- **Zero hardcoded widget chrome in views:** Button elevation, segmented pill uniformity, card radii, tooltips, and setting row anatomy are centralized in `ui/buttons.rs` and `ui/layout.rs`. Updating the visual language changes one module, not dozens of views.
-- **Declarative navigation registry:** Top-level tabs are described via `NavTabSpec` entries in `features/shell/topbar.rs` rather than scattered index counters, providing a natural registration hook for future plugins and custom tabs.
-- **Categorized Settings modules:** Each Settings page (`general`, `library`, `online`, `equalizer`, `shortcuts`) is an independent module returning M3 section cards, allowing future plugins to contribute their own Settings cards or tabs cleanly.
+The extension points are traits and plain data, not a UI toolkit:
+
+- **`PlaybackBackend`** (`crates/azurose-core/src/backend/player.rs`): the only audio boundary. The engine gates features on `BackendCaps` (`bit_perfect`, `gapless`, `crossfade`, `peq_stage`, `dsd`, `hw_volume`, `video`) instead of `cfg`s, so a new platform adds a backend and nothing else. `MpvBackend` is the desktop one; `SilentBackend` is the no-audio one.
+- **`PlatformServices`** (`crates/azurose-core/src/platform.rs`): the only OS boundary (media session, tray, power tier, colour scheme, single instance). `LinuxPlatform` implements it today; `NullPlatform` is the headless default.
+- **Plain protocol data:** `Command`, `Event` and `Snapshot` carry no handles, futures or UI types, so the P4 bridge can serialize them and a host in another language can drive the same actor.
+- **Host-owned wiring:** a host (CLI now, Flutter from P4) constructs the backend and platform, passes them in `EngineOptions`, and decides what to render. The engine never constructs a backend or a platform on its own.
 
 ---
 
@@ -174,11 +379,11 @@ flowchart LR
     ALSA <--> Bridge["Hardware AlsaMixer<br/>↔ Optional PipeWire Virtual Bridge"]
 ```
 
-- **Gapless playback:** The next track is pre-appended to mpv's internal playlist; `PlaybackQueue::on_mpv_advanced` reconciles state seamlessly when mpv transitions.
-- **Equal-power crossfade (`playback/crossfade.rs`):** Runs a second spare `MpvEngine` for 2–12 s overlaps on shared outputs. Consecutive tracks from the same album stay gapless, and crossfade automatically bypasses for HTTP streams and Direct ALSA mode.
-- **Direct ALSA & PipeWire bridge (`azurose-audio`):** Reserves the hardware card via D-Bus (`org.freedesktop.ReserveDevice1`), checks exclusive access, and routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`azurose-direct-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
-- **32-band Parametric EQ (`azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 2× antialiased `tiny-skia` response graph, 6 built-in presets, custom profiles (unknown keys kept through `extra`, at most 64 after sanitizing), Equalizer APO / AutoEQ `.txt` import/export (Hz/kHz units), and public normalized `biquad_coeffs` / `biquad_mag_db` for platform DSPs. Every platform uses this desktop shape; Android 1.0.1 PEQ data is dropped (ADR 0001 C1).
-- **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus ReplayGain 2.0 scanning. Loudness is measured in process by `core::r128` (ITU-R BS.1770-4, `-18 LUFS`, pooled album gain) with clip prevention (`-c p` semantics). Desktop decodes in process with Symphonia (`replaygain::decode::measure_file`, feature `rg-scan`); Android keeps its `MediaCodec` path through the same analyzer. Chained Ogg links are measured end to end when their sample rate and channel count match (a different format is a typed `UnsupportedContainer` error), and corrupt packets are skipped like rsgain/ffmpeg, with more than 5% (or more than 50) rejected as "too many corrupt packets"; a truncated file ends at its last complete packet. HE-AAC (SBR/PS) is rejected with `UnsupportedCodec` when the container signals it (MP4/M4A AudioSpecificConfig or AAC profile); ADTS `.aac` whose SBR is only signalled in-band is measured as its band-limited AAC-LC core, because Symphonia cannot see it before decoding. The purely in-process end-to-end comparison against rsgain 3.8 passes the ADR 0003 tolerances (0.1 LU, 0.1 dB, 0.001 peak) for FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis and AIFF. `replaygain::apply` writes the result into the file's own tags through `tag_writer` on every platform (`REPLAYGAIN_*`, Opus `R128_*`; ADR 0003 R3) and caches it in `library.json` in one save; a failed or unwritable file gets a per-file outcome and the `replayGainWriteFailed` marker keeps the cache over the stale tag until a write succeeds. A decoded track with no loudness (shorter than one 400 ms block, or fully gated) is written as track gain 0.00 dB / peak 0.000000 with the job's pooled album tags (an all-silent album gets album gain 0.0 / peak 0), like rsgain; only decode failures or unresolvable tracks are skipped. A successful write refreshes the stored `(mtime, size)` stamps, including through the fd backend, so a rescan does not re-parse the file. Permissions go through a platform `RgWriteAccess` gate (SAF/MediaStore/iOS security scope); core never prompts and an unattended scan reports "needs permission". The external `rsgain` runner stays behind the `rsgain` feature for formats Symphonia does not decode (Opus, WMA, WavPack, APE, TAK, MPC, DSF); it is removed only after a later owner decision.
+- **Gapless playback:** the engine hands the next item to the backend through `PlaybackBackend::set_next` (`crates/azurose-engine/src/handlers/playback/gapless.rs`); `MpvBackend` pre-appends it to `libmpv`'s playlist and reports the transition as a `BackendEvent`, and the engine reconciles the queue from `MpvAdvance` instead of assuming anything about mpv's internal list.
+- **Equal-power crossfade:** the decision lives in `crates/azurose-engine/src/crossfade/policy.rs` (2–12 s, no fade for Direct ALSA, non-local streams, `Repeat::One`, a same-album run in order, or a track too short to overlap) and the 40 ms step follows from `crossfade/state.rs`; `crates/azurose-audio-mpv/src/backend/crossfade.rs` owns the spare `MpvEngine` that is faded in and swapped into the main slot at 1.0.
+- **Direct ALSA & PipeWire bridge (`crates/azurose-audio-linux/`):** `alsa_direct.rs` probes the card and checks exclusive access, `device_reservation.rs` reserves it via D-Bus (`org.freedesktop.ReserveDevice1`), and `alsa_mixer.rs` routes volume to the DAC's hardware mixer (`AlsaMixer` + `CoalescedHwWriter`). The optional virtual sink (`pipewire_bridge.rs`, node `azurose-direct-bridge`, feature `pipewire-bridge`) relays desktop volume sliders and media keys two-way and records the previous default sink in `direct-default-sink.json` so it is restored cleanly on exit or crash.
+- **32-band Parametric EQ (`crates/azurose-core/src/peq.rs`):** RBJ biquad peaking, low/high shelf, and low/high pass filters with auto-preamp headroom calculation, 5 built-in presets, custom profiles (unknown keys kept through `extra`, at most 64 after sanitizing), Equalizer APO / AutoEQ `.txt` import/export (Hz/kHz units), and public normalized `biquad_coeffs` / `biquad_mag_db` for the DSPs and for any renderer that draws the response curve. The backend applies the chain (`crates/azurose-audio-mpv/src/mpv_engine/equalizer.rs` builds the libmpv `af` filters); the engine owns the profiles and the protocol events (`crates/azurose-engine/src/handlers/audio/dsp.rs`). Every platform uses this desktop shape; Android 1.0.1 PEQ data is dropped (ADR 0001 C1).
+- **ReplayGain:** Off / Track / Album playback (using DAC hardware dB gain in Direct mode when supported) plus ReplayGain 2.0 scanning. Loudness is measured in process by `core::r128` (ITU-R BS.1770-4, `-18 LUFS`, pooled album gain) with clip prevention (`-c p` semantics). Desktop decodes in process with Symphonia (`replaygain::decode::measure_file`, feature `rg-scan`); Android keeps its `MediaCodec` path through the same analyzer. Chained Ogg links are measured end to end when their sample rate and channel count match (a different format is a typed `UnsupportedContainer` error), and corrupt packets are skipped like rsgain/ffmpeg, with more than 5% (or more than 50) rejected as "too many corrupt packets"; a truncated file ends at its last complete packet. HE-AAC (SBR/PS) is rejected with `UnsupportedCodec` when the container signals it (MP4/M4A AudioSpecificConfig or AAC profile); ADTS `.aac` whose SBR is only signalled in-band is measured as its band-limited AAC-LC core, because Symphonia cannot see it before decoding. The purely in-process end-to-end comparison against rsgain 3.8 passes the ADR 0003 tolerances (0.1 LU, 0.1 dB, 0.001 peak) for FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis and AIFF. `replaygain::apply` writes the result into the file's own tags through `tag_writer` on every platform (`REPLAYGAIN_*`, Opus `R128_*`; ADR 0003 R3) and caches it in `library.json` in one save; a failed or unwritable file gets a per-file outcome and the `replayGainWriteFailed` marker keeps the cache over the stale tag until a write succeeds. An album batch skips only when every file already carries the tags; otherwise the whole album is measured so the pooled values cover it. `Unknown Album` tracks are track-only jobs: they write and cache the track values only and leave any album tags already in the file untouched (rsgain track mode). The engine applies one album batch at a time right after measuring it, so a cancel keeps the batches already written and reports the partial outcome; each batch re-checks the active playback paths and defers a file that started playing instead of rewriting it under the player. A decoded track with no loudness (shorter than one 400 ms block, or fully gated) is written as track gain 0.00 dB / peak 0.000000 with the job's pooled album tags (an all-silent album gets album gain 0.0 / peak 0), like rsgain; only decode failures or unresolvable tracks are skipped. A successful write refreshes the stored `(mtime, size)` stamps, including through the fd backend, so a rescan does not re-parse the file. Permissions go through a platform `RgWriteAccess` gate (SAF/MediaStore/iOS security scope); core never prompts and an unattended scan reports "needs permission". The external `rsgain` runner stays behind the `rsgain` feature for formats Symphonia does not decode (Opus, WMA, WavPack, APE, TAK, MPC, DSF); it is removed only after a later owner decision.
 
 - **Tag writes on phones (`fd-io`):** `TagWriter::write_fd` streams the file to the app-private scratch dir, so peak disk use is 2× the file size and the file is never held in RAM; peak heap is the tag data plus the cover bytes (capped at 20 MiB). Android and iOS call `tag_writer::sweep_scratch(dir)` at start-up, before the first write: it removes `.tag-work.*` copies and `.tag-backup.*` copies older than one hour left by a killed process. A failed restore renames its kept original to `.tag-keep.*` and reports that path; `.tag-keep.*` is never swept and stays for the user. The path backend (temp copy + rename beside the file) is always compiled.
 
@@ -188,13 +393,13 @@ flowchart LR
 
 | Subsystem | Key Modules | Highlights |
 |---|---|---|
-| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs` (feature `fs-watch`), `controller/library.rs` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`) over platform `TrackSource`s (`DirectoryWalker` for Linux/Windows/iOS folders, `ExternalFeed` for Android MediaStore/SAF, `Sources` for several at once). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. Source-owned prune evidence (ADR 0001 C2): a track missing from a completely walked root that the source confirms gone is safe to remove, an absent or empty-suspect root is suspect, and unreadable or partial roots never prune. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher, compiled only with `fs-watch`. |
-| **Cover Art & Media Caches** | `core/covers/`, `media/` | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
-| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `linux/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
-| **Listening History, Stats & Recaps** | `core/listens/`, `controller/listens.rs`, `features/{stats,recap}/` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
-| **Lyrics** | `core/lyrics.rs`, `linux/lyrics_lookup/`, `controller/lyrics_batch.rs`, `features/fullscreen/lyrics.rs` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
-| **YouTube Music & Music Videos** | `linux/ytm/`, `core/ytm.rs` (feature `ytm`), `controller/{ytm,ytm_video}.rs`, `audio/video.rs`, `ui/video_surface.rs`, `features/ytm/` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). Core's YTM code bubble is off until P10; its settings/path contract types stay in every build. |
-| **Desktop & Power Integration** | `azurose-linux/`, `controller/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
+| **Library Scanner & Watcher** | `core/scanner/`, `core/watcher.rs` (feature `fs-watch`), `engine/handlers/library{,.rs}` | Three-phase parallel scan (`Discovering` → `Scanning` via `rayon` + `lofty` → `Covers`) over platform `TrackSource`s (`DirectoryWalker` for Linux/Windows/iOS folders, `ExternalFeed` for Android MediaStore/SAF, `Sources` for several at once). Handles multi-disc albums, compilations, split albums, and per-track artists. ReplayGain tags (`REPLAYGAIN_*`, Opus `R128_*`) are read into each track's `extra`; DSF/DFF containers are read behind the `dsd` feature. Source-owned prune evidence (ADR 0001 C2): a track missing from a completely walked root that the source confirms gone is safe to remove, an absent or empty-suspect root is suspect, and unreadable or partial roots never prune. A scan cancelled before the tracks are applied saves nothing; cancelled while fetching covers it keeps the parsed tracks. 4 s debounced `notify` watcher, compiled only with `fs-watch`. |
+| **Cover Art & Media Caches** | `core/covers/`, host image caches (Flutter, P4+) | SHA-256 content-addressed album & playlist covers (`c_<hex>.<ext>`), background GC sweep (also of the derived blurred-backdrop files `<stem>_blur.jpg` / `blur_<hash>.jpg`), a decode limit of 64 MP on desktop and 25 MP on Android/iOS, Material accent palette extraction, off-thread UI image LRU caches, and 28 MiB disk LRU for YTM thumbnails. |
+| **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `online/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
+| **Listening History, Stats & Recaps** | `core/listens/`, `engine/handlers/listens{,.rs}`, `engine/src/listen_writer.rs` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
+| **Lyrics** | `core/lyrics.rs`, `online/lyrics_lookup/`, `engine/handlers/lyrics{,.rs}` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
+| **YouTube Music & Music Videos** | `online/ytm/` (feature `ytm`), `engine/handlers/{ytm,ytm_video}{,.rs}`, `audio-mpv/src/video.rs`, `core::backend::VideoSurface` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). `azurose-online`'s YTM code bubble is off until P10; its settings/path contract types stay in every core build. |
+| **Desktop & Power Integration** | `azurose-platform-linux/`, `azurose-online/discord_rpc/`, `azurose-audio-linux/device_reservation.rs`, `engine/handlers/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
 
 **Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
 track ID itself:
@@ -229,12 +434,12 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
 | `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys, including `AndroidKnownVolumeRoots`, included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots`: up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
-| `native-session.json`, `native-queue*.json` | `PascalCase` — restored local queue, pre-shuffle order, playback position; unknown keys preserved in `extra` | `core::session` |
+| `native-session.json`, `native-queue.json`, `native-queue-original.json`, `native-queue-user.json` | `PascalCase` — restored local queue, pre-shuffle order, user "Play next" order and playback position; unknown keys preserved in `extra`. A 1.0 session has no user file and no split keys (`CurrentSection`, `SourceCursor`, `UserPos`, `SourceKind`, `SourceTitle`, `SourceKey`, `SourceBoundary`); every split key is optional and absent means the 1.0 value, so an old session saves back byte-identically. `Index` keeps the 1.0 meaning (non-YouTube-Music tracks before the source cursor) for old readers. | `core::session` |
 | `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
 | `listens/<year>.jsonl` | Append-only JSON Lines with metadata snapshots | `core::listens::store` |
-| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`) and their derived blurred backdrops (`*_blur.jpg`, `blur_<hash>.jpg`), artist portraits, history & YTM art caches | `core::covers`, `media/` |
-| `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `linux::ytm::auth` |
-| `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `linux::artwork_lookup`, `controller/audio` |
+| `covers/`, `artists/`, `listen-art/`, `ytm-art/` | Content-addressed covers (`c_<hex>.<ext>`) and their derived blurred backdrops (`*_blur.jpg`, `blur_<hash>.jpg`), artist portraits, history & YTM art caches | `core::covers` (host UI caches read them) |
+| `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `azurose_online::ytm::auth` |
+| `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `azurose_online::artwork_lookup`, `azurose-audio-mpv` (`backend/direct/bridge.rs`) |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
 
 **Atomic `.bak` durability (`core::json_store`, which absorbed the Android `fsutil`):** Every store write writes a unique hidden sibling temp file, hard-links the current file to `<file>.bak`, and atomically renames the temp file into place. On load, a damaged or missing primary is restored from `.bak` (written back atomically, under the store's write lock so it never races a save) while the unreadable file is kept as `.corrupt`; `library.json` remembers that it was restored (`LibraryStore::restored_from_backup`).

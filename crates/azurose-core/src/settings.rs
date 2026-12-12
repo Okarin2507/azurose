@@ -11,6 +11,11 @@ use crate::ytm_contract::{YtmQuality, YtmVideoMaxHeight};
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Selectable crossfade durations in seconds (0 disables the crossfade). Both the settings
+/// validation and every UI picker use this list; the engine normalizes any other stored value to
+/// `0`.
+pub const CROSSFADE_CHOICES: [i32; 7] = [0, 2, 4, 6, 8, 10, 12];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GpuPreference {

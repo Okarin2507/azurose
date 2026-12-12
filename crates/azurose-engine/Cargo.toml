@@ -1,0 +1,30 @@
+[package]
+name = "azurose-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Mirrors the old desktop app (`legacy/desktop-iced/Cargo.toml`), plus the in-process
+# ReplayGain decoder (owner decision 2026-12-12). Audio and platform services plug in through
+# the `PlaybackBackend` / `PlatformServices` traits, so the engine no longer depends on the
+# audio or platform crates and forwards neither `pipewire-bridge` nor `tray`/`portal`.
+default = ["rg-scan"]
+# In-process ReplayGain measurement (`azurose_core::replaygain::decode`).
+rg-scan = ["azurose-core/rg-scan"]
+# Optional external `rsgain` fallback, used only when the in-process path cannot measure a file.
+rsgain = ["azurose-core/rsgain"]
+# Off by default until P10 (owner decision).
+ytm = ["azurose-online/ytm"]
+
+[dependencies]
+# `fs-watch` powers the engine's desktop folder watcher.
+azurose-core = { workspace = true, features = ["fs-watch"] }
+# Discord Rich Presence and online lookups; stays a normal engine dependency (WP3.4 scope).
+azurose-online.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

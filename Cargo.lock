@@ -111,7 +111,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "azurose-audio"
+name = "azurose-audio-linux"
 version = "1.0.0"
 dependencies = [
  "libloading 0.9.1",
@@ -121,6 +121,32 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "zbus 6.5.0",
+]
+
+[[package]]
+name = "azurose-audio-mpv"
+version = "1.0.0"
+dependencies = [
+ "azurose-audio-linux",
+ "azurose-core",
+ "libloading 0.9.1",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "azurose-cli"
+version = "1.0.0"
+dependencies = [
+ "azurose-audio-mpv",
+ "azurose-core",
+ "azurose-engine",
+ "azurose-platform-linux",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -148,14 +174,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "azurose-linux"
+name = "azurose-engine"
 version = "1.0.0"
 dependencies = [
- "ashpd",
  "azurose-core",
- "futures-util",
+ "azurose-online",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "azurose-online"
+version = "1.0.0"
+dependencies = [
+ "azurose-core",
  "image",
- "ksni",
  "libc",
  "serde",
  "serde_json",
@@ -163,6 +197,20 @@ dependencies = [
  "tokio",
  "tracing",
  "ureq",
+ "zbus 6.5.0",
+]
+
+[[package]]
+name = "azurose-platform-linux"
+version = "1.0.0"
+dependencies = [
+ "ashpd",
+ "azurose-core",
+ "futures-util",
+ "image",
+ "ksni",
+ "tokio",
+ "tracing",
  "zbus 6.5.0",
 ]
 

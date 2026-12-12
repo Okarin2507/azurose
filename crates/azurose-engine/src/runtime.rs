@@ -1,0 +1,277 @@
+//! Engine runtime bootstrap: [`engine_init`] and the [`Engine`] handle.
+//!
+//! The engine owns one Tokio multi-thread runtime with three workers named `azurose-rt` (the same
+//! cap the iced app used) and one coordinator task on it. Hosts only send [`Command`]s and read
+//! [`Event`]s; every command is asynchronous and no call blocks the host's thread. A host that
+//! renders state attaches through [`Engine::attach`], which pairs a subscription with the
+//! [`Snapshot`] it must start from.
+//!
+//! The host builds both pluggable boundaries before boot: the audio backend (`azurose-cli` in
+//! WP3.6, the Flutter bridge in P4, tests) arrives in [`EngineOptions::backend`], and the OS
+//! integration (media session, tray, power, single instance) in [`EngineOptions::platform`].
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use azurose_core::platform::{NullPlatform, PlatformServices};
+use tokio::runtime::Runtime;
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
+
+use crate::coordinator;
+use crate::emit::Emitter;
+use crate::protocol::{Command, Event, Snapshot};
+use crate::queries::{FeedCell, QueryCache, QueryRequest};
+
+/// The process-wide engine created by [`engine_init`].
+static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
+
+/// Extra startup inputs a host passes to the engine (backend, platform services, settings, open).
+///
+/// Build it with [`EngineOptions::new`]; the audio backend is required, the rest has defaults.
+pub struct EngineOptions {
+    /// The audio backend. The engine never constructs one: `azurose-core` has no audio
+    /// implementation and `azurose-engine` does not depend on the audio crates.
+    pub backend: Box<dyn crate::backend::PlaybackBackend>,
+    /// Settings to start with; `None` loads `native-settings.json` from the app dir.
+    pub settings: Option<azurose_core::AppSettings>,
+    /// OS integration (media session, tray, power tier, single instance, colour scheme).
+    ///
+    /// The host builds the platform implementation (for example
+    /// `azurose_platform_linux::LinuxPlatform`) and keeps ownership until here; the engine calls
+    /// [`PlatformServices::start`] once from its coordinator task. The default
+    /// [`NullPlatform`] publishes nothing and never sends an event, which is what tests and a
+    /// headless run want. A host that forwards a second launch checks
+    /// [`PlatformServices::is_primary`] before starting the engine.
+    pub platform: Box<dyn PlatformServices>,
+    /// Paths / URIs from the launching command line.
+    pub open_uris: Vec<String>,
+}
+
+impl EngineOptions {
+    /// Startup inputs for a host that owns the audio backend.
+    ///
+    /// Platform services default to [`NullPlatform`]: nothing is published and no inbound event
+    /// arrives. A desktop host sets its implementation with [`EngineOptions::with_platform`].
+    pub fn new(backend: Box<dyn crate::backend::PlaybackBackend>) -> Self {
+        Self {
+            backend,
+            settings: None,
+            platform: Box::new(NullPlatform),
+            open_uris: Vec::new(),
+        }
+    }
+
+    /// Sets the host's OS integration implementation (MPRIS, tray, power, single instance).
+    pub fn with_platform(mut self, platform: Box<dyn PlatformServices>) -> Self {
+        self.platform = platform;
+        self
+    }
+
+    /// Starts from these settings instead of loading `native-settings.json`.
+    pub fn with_settings(mut self, settings: azurose_core::AppSettings) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// Paths / URIs from the launching command line, opened once the engine is up.
+    pub fn with_open_uris(mut self, uris: Vec<String>) -> Self {
+        self.open_uris = uris;
+        self
+    }
+}
+
+/// A running engine: the command sender, the event broadcaster and the coordinator's runtime.
+///
+/// `Engine` owns the `azurose-rt` runtime; dropping the last handle shuts the runtime down with a
+/// two-second bound, so a wedged C library can never keep the process alive. Callers that want a
+/// clean shutdown send [`Command::Engine(EngineCommand::Shutdown)`](crate::protocol::command::engine::Command::Shutdown)
+/// and wait for `Engine::ShutdownComplete` first.
+pub struct Engine {
+    commands: mpsc::UnboundedSender<Command>,
+    /// Attach snapshot requests, answered by the actor loop. Kept apart from `Command` so the
+    /// public protocol stays plain data (no reply channels to serialize in P4).
+    pub(crate) snapshots: mpsc::UnboundedSender<oneshot::Sender<Snapshot>>,
+    /// Queries the actor must answer itself (queue pages, recaps, collections, stats). Library
+    /// pages read [`Engine::feed`] instead and never reach the actor.
+    pub(crate) queries: mpsc::UnboundedSender<QueryRequest>,
+    /// The published library feed library pages are computed from (see `crate::queries`).
+    pub(crate) feed: Arc<FeedCell>,
+    /// Sorted orders, artist grouping and the folded search index, built per library generation.
+    pub(crate) query_cache: Arc<QueryCache>,
+    /// The single event source; subscribers clone a broadcast receiver from it.
+    pub(crate) emitter: Emitter,
+    /// The engine's own stream for the [`Engine::next_event`] convenience API.
+    events: Mutex<Option<broadcast::Receiver<Event>>>,
+    /// Set once the coordinator has exited; wakes `next_event` and attached streams.
+    pub(crate) closed: watch::Receiver<bool>,
+    _runtime: RuntimeGuard,
+    /// The engine runtime's handle. Blocking query work is spawned here, so a host may drive a
+    /// query future from any executor (or a plain thread) and does not need a Tokio context.
+    pub(crate) handle: tokio::runtime::Handle,
+    app_dir: PathBuf,
+}
+
+struct RuntimeGuard(Option<Runtime>);
+
+impl Drop for RuntimeGuard {
+    fn drop(&mut self) {
+        if let Some(rt) = self.0.take() {
+            rt.shutdown_timeout(Duration::from_secs(2));
+        }
+    }
+}
+
+impl Engine {
+    /// Starts the runtime and coordinator. Used by [`engine_init`] and by tests.
+    pub(crate) fn start(app_dir: PathBuf, startup: EngineOptions) -> Arc<Self> {
+        // Every store in `azurose-core` resolves through this process-global directory, so the
+        // host must point it here before the coordinator loads anything.
+        azurose_core::CoverPaths::set_app_dir(app_dir.clone());
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(3)
+            .thread_name("azurose-rt")
+            .enable_all()
+            .build()
+            .expect("building the azurose-rt runtime");
+
+        let (emitter, events) = Emitter::channel();
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let (snapshots, snapshot_rx) = mpsc::unbounded_channel();
+        let (queries, query_rx) = mpsc::unbounded_channel();
+        let feed = FeedCell::new();
+        let (closed_tx, closed) = watch::channel(false);
+        let handle = runtime.handle().clone();
+        handle.spawn(coordinator::run(
+            command_rx,
+            snapshot_rx,
+            query_rx,
+            emitter.clone(),
+            Arc::clone(&feed),
+            closed_tx,
+            startup,
+        ));
+
+        Arc::new(Self {
+            commands,
+            snapshots,
+            queries,
+            feed,
+            query_cache: QueryCache::new(),
+            emitter,
+            events: Mutex::new(Some(events)),
+            closed,
+            _runtime: RuntimeGuard(Some(runtime)),
+            handle,
+            app_dir,
+        })
+    }
+
+    /// Queues a command. Returns `false` once the coordinator has exited.
+    pub fn send(&self, command: Command) -> bool {
+        self.commands.send(command).is_ok()
+    }
+
+    /// Waits for the next sequenced event. Returns `None` once the coordinator exited and the
+    /// channel drained.
+    ///
+    /// This is a compatibility shortcut over a private subscriber: a burst larger than the
+    /// broadcast buffer silently skips the oldest events (the `seq` stays increasing). Hosts that
+    /// render state use [`Engine::attach`](crate::Engine::attach), which reports lag instead.
+    pub async fn next_event(&self) -> Option<Event> {
+        let mut guard = self.events.lock().await;
+        let receiver = guard.as_mut()?;
+        let event = loop {
+            match receiver.try_recv() {
+                Ok(event) => break Some(event),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(broadcast::error::TryRecvError::Closed) => break None,
+                Err(broadcast::error::TryRecvError::Empty) => {}
+            }
+            if *self.closed.borrow() {
+                break None;
+            }
+            let mut closed = self.closed.clone();
+            tokio::select! {
+                result = receiver.recv() => match result {
+                    Ok(event) => break Some(event),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break None,
+                },
+                result = closed.changed() => {
+                    if result.is_err() {
+                        break None;
+                    }
+                    // Loop once more so events still buffered when the coordinator exited
+                    // (notably `ShutdownComplete`) are delivered before reporting the end.
+                }
+            }
+        };
+        if event.is_none() {
+            *guard = None;
+        }
+        event
+    }
+
+    /// The app data directory this engine reads and writes.
+    pub fn app_dir(&self) -> &Path {
+        &self.app_dir
+    }
+
+    /// Requests a clean shutdown; the coordinator answers with `Engine::ShutdownComplete`.
+    pub fn shutdown(&self) -> bool {
+        self.send(Command::Engine(
+            crate::protocol::command::engine::Command::Shutdown,
+        ))
+    }
+
+    /// Number of workers the runtime was built with (3, as the legacy app).
+    pub(crate) const WORKERS: usize = 3;
+}
+
+/// Starts the process-wide engine on `backend`, or returns the one already running.
+///
+/// Idempotent: whichever host calls it first (Flutter, the Android service, the iOS app delegate)
+/// wins; later calls ignore `app_dir` and their backend is dropped.
+pub fn engine_init(
+    app_dir: impl Into<PathBuf>,
+    backend: Box<dyn crate::backend::PlaybackBackend>,
+) -> Arc<Engine> {
+    engine_init_with(app_dir, EngineOptions::new(backend))
+}
+
+/// Starts the process-wide engine with explicit startup inputs (backend, platform services,
+/// settings, cold open).
+///
+/// Like [`engine_init`], only the first call wins; later calls ignore their inputs.
+pub fn engine_init_with(app_dir: impl Into<PathBuf>, options: EngineOptions) -> Arc<Engine> {
+    INSTANCE
+        .get_or_init(|| Engine::start(app_dir.into(), options))
+        .clone()
+}
+
+/// Starts an engine that is **not** process-global, with an explicit app directory and backend.
+///
+/// This is the R13 test/embedding constructor: it bypasses [`engine_init`]'s `OnceLock` so a test
+/// binary can start and stop its own engine in a tempdir. The app dir is still the process-global
+/// `azurose-core` directory (`CoverPaths::set_app_dir`), so engine-starting tests must run
+/// serially within one test binary and never point it at `~/.azurose`.
+#[doc(hidden)]
+pub fn engine_start_in_dir(
+    app_dir: impl Into<PathBuf>,
+    backend: Box<dyn crate::backend::PlaybackBackend>,
+) -> Arc<Engine> {
+    Engine::start(app_dir.into(), EngineOptions::new(backend))
+}
+
+/// [`engine_start_in_dir`] with startup inputs (a mock platform, initial settings, cold open).
+///
+/// Engine-starting tests must still run serially and never point the app dir at `~/.azurose`.
+#[doc(hidden)]
+pub fn engine_start_in_dir_with(
+    app_dir: impl Into<PathBuf>,
+    options: EngineOptions,
+) -> Arc<Engine> {
+    Engine::start(app_dir.into(), options)
+}

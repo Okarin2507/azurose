@@ -242,9 +242,7 @@ impl RgWriteAccess for Gate {
 
 fn apply_one(id: &str, gain_db: f32, peak: f32, gate: &dyn RgWriteAccess) -> RgApplyReport {
     apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![RgTrackMeasure::measured(id, result(gain_db, peak, 0.1))],
-        }],
+        &[RgAlbumJob::album(vec![RgTrackMeasure::measured(id, result(gain_db, peak, 0.1))])],
         gate,
         false,
     )
@@ -270,12 +268,10 @@ fn apply_writes_tags_cache_and_stamps_so_a_rescan_does_not_reparse() {
     let (album_gain, album_peak) = album_gain_with_clip_prevention([&r1, &r2]);
     let gate = Gate::writable(env.root.join("scratch"));
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![
-                RgTrackMeasure::measured(id_a.clone(), r1),
-                RgTrackMeasure::measured(id_b.clone(), r2),
-            ],
-        }],
+        &[RgAlbumJob::album(vec![
+            RgTrackMeasure::measured(id_a.clone(), r1),
+            RgTrackMeasure::measured(id_b.clone(), r2),
+        ])],
         &gate,
         false,
     )
@@ -421,9 +417,7 @@ fn an_attended_scan_checks_once_more_and_writes_after_the_grant() {
         .granting_on_second_check();
 
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![RgTrackMeasure::measured(id.clone(), result(-6.0, 0.5, 0.1))],
-        }],
+        &[RgAlbumJob::album(vec![RgTrackMeasure::measured(id.clone(), result(-6.0, 0.5, 0.1))])],
         &gate,
         true,
     )
@@ -513,14 +507,12 @@ fn an_album_pools_measured_tracks_and_isolates_failed_ones() {
     let gate = Gate::writable(env.root.join("scratch")).with_read_only(&id_d);
 
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![
-                RgTrackMeasure::measured(id_a.clone(), r_a),
-                RgTrackMeasure::failed(id_b.clone(), "decoder exploded"),
-                RgTrackMeasure::measured(id_c.clone(), r_c),
-                RgTrackMeasure::measured(id_d.clone(), r_d),
-            ],
-        }],
+        &[RgAlbumJob::album(vec![
+            RgTrackMeasure::measured(id_a.clone(), r_a),
+            RgTrackMeasure::failed(id_b.clone(), "decoder exploded"),
+            RgTrackMeasure::measured(id_c.clone(), r_c),
+            RgTrackMeasure::measured(id_d.clone(), r_d),
+        ])],
         &gate,
         false,
     )
@@ -601,9 +593,7 @@ fn opus_gets_r128_tags_only_through_apply() {
     let measured = result(-6.5, 0.9, 0.1);
     let (album_gain, _) = album_gain_with_clip_prevention([&measured]);
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![RgTrackMeasure::measured(id, measured)],
-        }],
+        &[RgAlbumJob::album(vec![RgTrackMeasure::measured(id, measured)])],
         &gate,
         false,
     )
@@ -728,12 +718,10 @@ fn a_short_track_gets_zero_track_tags_and_the_pooled_album_tags() {
     let (album_gain, album_peak) = album_gain_with_clip_prevention([&r_a]);
     let gate = Gate::writable(env.root.join("scratch"));
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![
-                RgTrackMeasure::measured(id_a, r_a),
-                RgTrackMeasure::measured(id_b.clone(), silent_result()),
-            ],
-        }],
+        &[RgAlbumJob::album(vec![
+            RgTrackMeasure::measured(id_a, r_a),
+            RgTrackMeasure::measured(id_b.clone(), silent_result()),
+        ])],
         &gate,
         false,
     )
@@ -776,12 +764,10 @@ fn an_all_silent_album_writes_zero_track_and_album_tags() {
 
     let gate = Gate::writable(env.root.join("scratch"));
     let report = apply_replay_gain_results(
-        &[RgAlbumJob {
-            tracks: vec![
-                RgTrackMeasure::measured(id_a, silent_result()),
-                RgTrackMeasure::measured(id_b, silent_result()),
-            ],
-        }],
+        &[RgAlbumJob::album(vec![
+            RgTrackMeasure::measured(id_a, silent_result()),
+            RgTrackMeasure::measured(id_b, silent_result()),
+        ])],
         &gate,
         false,
     )

@@ -1,0 +1,222 @@
+//! Coordinator construction and startup: load stores, start the services, then hand over to the
+//! actor loop. Port of `legacy/desktop-iced/src/controller/mod.rs:186-429`.
+//!
+//! The audio backend and the platform services arrive in [`EngineOptions`] and are started here;
+//! the engine itself has no dependency on the audio or platform crates.
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
+
+use azurose_core::platform::{
+    NullPlatform, PlatformEvent, PlatformEventSender, PlatformStartup, PowerProfile, RenderTier,
+};
+use azurose_core::{
+    Album, AppSettings, CollectionsData, CollectionsStore, CoverPaths, LibraryStore, PlayStats,
+    SessionStore,
+};
+use azurose_online::{ArtworkProviders, DiscordRpcService, resolve_client_id};
+use tokio::sync::mpsc;
+use tracing::{info, warn};
+
+use super::Coordinator;
+use crate::backend::{BackendEvent, OutputStatus};
+use crate::crossfade::CrossfadeState;
+use crate::emit::Emitter;
+use crate::listen_writer::spawn_listen_writer;
+use crate::persist::{SavedState, spawn_persist_worker};
+use crate::protocol::Command;
+use crate::protocol::event::{self as event, EventKind};
+use crate::protocol::snapshot::Snapshot;
+use crate::queue::{PlayTracker, PlaybackQueue};
+use crate::runtime::EngineOptions;
+
+pub(crate) async fn run(
+    cmd_rx: mpsc::UnboundedReceiver<Command>,
+    snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
+    query_rx: mpsc::UnboundedReceiver<crate::queries::QueryRequest>,
+    emitter: Emitter,
+    feed: Arc<crate::queries::FeedCell>,
+    closed: tokio::sync::watch::Sender<bool>,
+    mut startup: EngineOptions,
+) {
+    let cold_open_uris = std::mem::take(&mut startup.open_uris);
+    let mut coord = build(&mut startup, emitter, feed).await;
+
+    coord.sync_discord_rpc();
+    coord.initialize_audio_output().await;
+    coord.refresh_devices().await;
+    coord.sync_folder_watcher().await;
+    coord.spawn_rsgain_probe(false);
+    coord.init_ytm_auth_startup();
+    if !cold_open_uris.is_empty() {
+        coord.open_uris(cold_open_uris).await;
+    }
+    coord.start_startup_sync();
+
+    coord.run(cmd_rx, snapshot_rx, query_rx).await;
+    // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
+    // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
+    let _ = closed.send(true);
+}
+
+async fn build(
+    startup: &mut EngineOptions,
+    emitter: Emitter,
+    feed: Arc<crate::queries::FeedCell>,
+) -> Coordinator {
+    let library_task = tokio::task::spawn_blocking(move || {
+        if let Err(e) = LibraryStore::recover_stashed_covers() {
+            warn!(error = %e, "Recovering stashed covers failed");
+        }
+        LibraryStore::load()
+            .map(Arc::<[Album]>::from)
+            .map_err(|e| e.to_string())
+    });
+    // A single result channel for off-thread startup loads: the coordinator emits every protocol
+    // event, so the blocking tasks return data instead of sending `ControllerEvent`s themselves.
+    let saved_state_task: tokio::task::JoinHandle<SavedState> = tokio::task::spawn_blocking(|| {
+        let collections = CollectionsStore::load();
+        SavedState {
+            collections,
+            stats: PlayStats::load(),
+            session: SessionStore::load(),
+            original_queue: SessionStore::load_original_queue(),
+            user_queue: SessionStore::load_user_queue(),
+        }
+    });
+
+    let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
+    let mut backend = std::mem::replace(
+        &mut startup.backend,
+        Box::new(crate::backend::SilentBackend::new()),
+    );
+    let (backend_tx, backend_rx) = mpsc::unbounded_channel::<BackendEvent>();
+    backend.start(std::sync::Arc::new(move |event| {
+        let _ = backend_tx.send(event);
+    }));
+
+    // The host built the OS integration (`NullPlatform` for tests/headless). The engine hands it
+    // one event channel and drains that receiver in a single `select!` arm.
+    let mut platform = std::mem::replace(&mut startup.platform, Box::new(NullPlatform));
+    let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
+    platform.start(PlatformStartup {
+        events: PlatformEventSender::new(move |event| {
+            let _ = platform_tx.send(event);
+        }),
+        enable_tray: settings.enable_tray,
+    });
+    // The platform reports the live power profile in its first inbound event; until then the
+    // neutral tier drives the backends but is not announced (the actor's deadline announces it if
+    // the platform never reports a profile). The old iced controller awaited PPD before starting,
+    // which the platform's own task does now.
+    let power_profile = PowerProfile::Unknown;
+    let render_tier = RenderTier::resolve(power_profile);
+    backend.set_poll_interval(Duration::from_millis(render_tier.poll_interval_ms));
+
+    let artwork_providers = ArtworkProviders::from_settings(&settings);
+    azurose_online::artwork_lookup::shared_resolver().set_providers(artwork_providers.clone());
+    azurose_online::artwork_lookup::shared_resolver().set_artist_sources(
+        azurose_online::artwork_lookup::ArtistSources::from_settings(&settings),
+    );
+
+    let (discord_rpc, discord_status_rx) = if settings.enable_discord_rpc {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let client_id = resolve_client_id(&settings.discord_client_id);
+        let svc = DiscordRpcService::start(
+            client_id,
+            settings.discord_fetch_artwork,
+            artwork_providers,
+            CoverPaths::app_dir().join("discord-art-cache.json"),
+            tx,
+        );
+        (Some(svc), Some(rx))
+    } else {
+        (None, None)
+    };
+
+    let persist_tx = spawn_persist_worker();
+    let listen_tx = spawn_listen_writer();
+    let initial_vol = settings.volume.clamp(0.0, 1.0);
+
+    let mut settings = settings;
+    if !azurose_core::CROSSFADE_CHOICES.contains(&settings.crossfade_seconds) {
+        settings.crossfade_seconds = 0;
+    }
+
+    let mut coord = Coordinator {
+        settings,
+        backend,
+        backend_rx: Some(backend_rx),
+        crossfade: CrossfadeState::new(),
+        output_status: OutputStatus::default(),
+        output_override: None,
+        output_retries: 0,
+        volume_lock_told: false,
+        mpv_next: None,
+        playback_failures: 0,
+        last_playback_emit: None,
+        seek_guard: None,
+        playback_tick_mode: crate::protocol::types::PlaybackTickMode::Active,
+        discord_rpc,
+        discord_status_rx,
+        platform,
+        platform_rx: Some(platform_rx),
+        shutting_down: false,
+        persist_tx,
+        power_profile,
+        render_tier,
+        power_tier_announced: false,
+        albums: Arc::from(Vec::new()),
+        collections: Arc::new(CollectionsData::default()),
+        stats: Arc::new(PlayStats::default()),
+        listen_tx,
+        queue: PlaybackQueue::default(),
+        play_tracker: PlayTracker::default(),
+        mpv_loaded_track_id: None,
+        pending_restore_seek: None,
+        crossfade_attempted_track_id: None,
+        is_playing: false,
+        position_s: 0.0,
+        duration_s: 0.0,
+        buffering: false,
+        shared_vol: initial_vol,
+        shared_muted: false,
+        settings_dirty_since: None,
+        session_last_saved: Instant::now(),
+        queue_revision: 0,
+        library_generation: 0,
+        settings_generation: AtomicU64::new(0),
+        collections_generation: AtomicU64::new(0),
+        stats_generation: AtomicU64::new(0),
+        feed,
+        feed_id: AtomicU64::new(0),
+        last_devices: Vec::new(),
+        started_at: Instant::now(),
+        library: crate::handlers::library::LibraryState::new(),
+        playlists: crate::handlers::collections::PlaylistState::new(),
+        listens: crate::handlers::listens::ListenState::start(),
+        lyrics: crate::handlers::lyrics::LyricsState::new(),
+        tags: crate::handlers::tags::TagState::new(),
+        replaygain: crate::handlers::replaygain::ReplayGainState::new(),
+        ytm: crate::handlers::ytm::YtmState::new(),
+        ytm_video: crate::handlers::ytm_video::YtmVideoState::new(),
+        emitter,
+    };
+
+    coord.set_render_tier();
+    if coord.discord_rpc.is_none() {
+        coord.emit(EventKind::Platform(
+            event::platform::Event::DiscordRpcStatus(
+                crate::protocol::types::DiscordRpcStatus::Disabled,
+            ),
+        ));
+    }
+    coord.sync_tray_toggles();
+    coord
+        .load_initial_state(library_task, saved_state_task)
+        .await;
+
+    info!(workers = crate::runtime::Engine::WORKERS, "Engine started");
+    coord
+}

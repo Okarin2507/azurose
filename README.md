@@ -280,17 +280,20 @@ packaging/linux/package-all.sh
 
 `azurose-core` defaults to **no features** (the lean, portable build). Features are opt-in per
 platform: `fs-watch` (folder watcher), `dsd`, `rg-scan` (in-process Symphonia decoding for
-ReplayGain), `rsgain` (the legacy external runner), `fd-io` (Android SAF / iOS tag writing) and
-`ytm` (YouTube Music, off until P10). The Linux desktop crate enables the desktop set.
+ReplayGain), `rsgain` (the legacy external runner) and `fd-io` (Android SAF / iOS tag writing).
+The YouTube Music code bubble lives in `azurose-online` behind its `ytm` feature (off until P10).
 
-The Linux app's default features are `pipewire-bridge`, `tray`, `portal` and `youtube-music`.
+The crate defaults are `pipewire-bridge` for `azurose-audio-mpv` and `azurose-audio-linux`, `tray`
+and `portal` for `azurose-platform-linux`, `rg-scan` for `azurose-engine` (it has no audio- or
+platform-crate dependency to forward `pipewire-bridge`/`tray`/`portal`), and no features for
+`azurose-online`.
 
 ```bash
-# Minimal build: no PipeWire bridge, tray, portals or YouTube Music
-cargo build --release -p azurose-app --no-default-features
+# Workspace with the default features
+cargo build --workspace
 
-# Minimal build with YouTube Music only
-cargo build --release -p azurose-app --no-default-features --features youtube-music
+# Workspace with every feature, including `ytm`
+cargo build --workspace --all-features
 
 # Core feature matrix
 cargo test -p azurose-core                         # no features
@@ -387,11 +390,16 @@ lyrics, YouTube Music and Discord Rich Presence) run only after you enable them 
 ```text
 azurose/
 ├── crates/
-│   ├── azurose-audio/      # libmpv engine and video renderer, Direct ALSA and mixer, PipeWire bridge
-│   ├── azurose-core/       # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
-│   │                       #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme
-│   └── azurose-linux/      # MPRIS2, tray, portals, GPU and power policy, Discord RPC, device reservation,
-│                           #   online artwork, lyrics, public playlist and YouTube Music lookups
+│   ├── azurose-audio-linux/ # Direct ALSA output and mixer, PipeWire bridge, device reservation
+│   ├── azurose-audio-mpv/   # PlaybackBackend (MpvBackend): libmpv, crossfade, Direct ALSA, video
+│   ├── azurose-core/        # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
+│   │                        #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme,
+│   │                        #   std-only platform services trait (`platform.rs`)
+│   ├── azurose-cli/         # Headless host: play, devices, --events, --backend mpv|silent, --platform null|linux
+│   ├── azurose-engine/      # Command/Event{seq}/Snapshot protocol, coordinator, two-section queue, handlers,
+│   │                        #   crossfade policy, persist worker (UI-agnostic; audio via core::backend)
+│   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
+│   └── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
 ├── legacy/
 │   ├── android/            # Frozen Compose app 1.0.1 (own Gradle and Rust workspaces)
 │   └── desktop-iced/       # Frozen iced app 1.0.0 (`azurose-app`, not built; build from tag legacy-desktop-1.0.0)

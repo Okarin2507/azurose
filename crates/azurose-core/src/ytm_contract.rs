@@ -1,11 +1,14 @@
-//! YouTube Music contract types that the settings store and cache paths need in every build.
+//! YouTube Music contract types that the settings store, the playback protocol and cache paths
+//! need in every build.
 //!
-//! The YTM code bubble itself lives in [`crate::ytm`] behind the `ytm` feature (off until P10).
-//! These two enums are on-disk settings values (`YtmQuality`, `YtmVideoMaxHeight`) and
-//! `is_valid_video_id` guards cache paths, so they stay available without the feature: an
-//! unfeatured build must still load, sanitize and save `native-settings.json` unchanged.
+//! The YTM code bubble itself lives in the `azurose-online` crate behind its `ytm` feature (off
+//! until P10). The settings values (`YtmQuality`, `YtmVideoMaxHeight`), `is_valid_video_id` and
+//! the browser cookie-import descriptors are plain data used by the engine protocol, so they stay
+//! available without the feature: an unfeatured build must still load, sanitize and save
+//! `native-settings.json` unchanged and keep a stable command surface.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +86,191 @@ impl YtmVideoMaxHeight {
 impl fmt::Display for YtmVideoMaxHeight {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.label())
+    }
+}
+
+/// Browsers whose cookies `yt-dlp --cookies-from-browser` can read on Linux. Vendor channels
+/// (Beta, Dev, ...) share the vendor's `yt-dlp` name and therefore its keyring item; Firefox
+/// forks are read through `firefox:<profile root>`.
+///
+/// Cookie import is a YouTube Music concern, but the browser list is plain contract data used by
+/// the engine protocol in every build, so it lives here rather than behind `azurose-online`'s
+/// `ytm` feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum YtmBrowser {
+    Brave,
+    BraveOrigin,
+    BraveBeta,
+    BraveNightly,
+    Chrome,
+    ChromeBeta,
+    ChromeDev,
+    ChromeCanary,
+    Chromium,
+    Edge,
+    EdgeBeta,
+    EdgeDev,
+    Opera,
+    OperaBeta,
+    OperaDeveloper,
+    Vivaldi,
+    VivaldiSnapshot,
+    Whale,
+    Firefox,
+    Zen,
+    LibreWolf,
+    Floorp,
+    Waterfox,
+}
+
+impl YtmBrowser {
+    pub const ALL: [YtmBrowser; 23] = [
+        YtmBrowser::Brave,
+        YtmBrowser::BraveOrigin,
+        YtmBrowser::BraveBeta,
+        YtmBrowser::BraveNightly,
+        YtmBrowser::Chrome,
+        YtmBrowser::ChromeBeta,
+        YtmBrowser::ChromeDev,
+        YtmBrowser::ChromeCanary,
+        YtmBrowser::Chromium,
+        YtmBrowser::Edge,
+        YtmBrowser::EdgeBeta,
+        YtmBrowser::EdgeDev,
+        YtmBrowser::Opera,
+        YtmBrowser::OperaBeta,
+        YtmBrowser::OperaDeveloper,
+        YtmBrowser::Vivaldi,
+        YtmBrowser::VivaldiSnapshot,
+        YtmBrowser::Whale,
+        YtmBrowser::Firefox,
+        YtmBrowser::Zen,
+        YtmBrowser::LibreWolf,
+        YtmBrowser::Floorp,
+        YtmBrowser::Waterfox,
+    ];
+
+    /// The `BROWSER` name `yt-dlp` expects.
+    pub fn ytdlp_name(self) -> &'static str {
+        match self {
+            YtmBrowser::Brave => "brave",
+            YtmBrowser::BraveOrigin => "brave",
+            YtmBrowser::BraveBeta => "brave",
+            YtmBrowser::BraveNightly => "brave",
+            YtmBrowser::Chrome => "chrome",
+            YtmBrowser::ChromeBeta => "chrome",
+            YtmBrowser::ChromeDev => "chrome",
+            YtmBrowser::ChromeCanary => "chrome",
+            YtmBrowser::Chromium => "chromium",
+            YtmBrowser::Edge => "edge",
+            YtmBrowser::EdgeBeta => "edge",
+            YtmBrowser::EdgeDev => "edge",
+            YtmBrowser::Opera => "opera",
+            YtmBrowser::OperaBeta => "opera",
+            YtmBrowser::OperaDeveloper => "opera",
+            YtmBrowser::Vivaldi => "vivaldi",
+            YtmBrowser::VivaldiSnapshot => "vivaldi",
+            YtmBrowser::Whale => "whale",
+            YtmBrowser::Firefox => "firefox",
+            YtmBrowser::Zen => "firefox",
+            YtmBrowser::LibreWolf => "firefox",
+            YtmBrowser::Floorp => "firefox",
+            YtmBrowser::Waterfox => "firefox",
+        }
+    }
+
+    /// Chromium-based: cookies may be encrypted with a key kept in the desktop keyring.
+    /// Firefox and its forks store cookies unencrypted.
+    pub fn is_chromium_based(self) -> bool {
+        !matches!(
+            self,
+            YtmBrowser::Firefox
+                | YtmBrowser::Zen
+                | YtmBrowser::LibreWolf
+                | YtmBrowser::Floorp
+                | YtmBrowser::Waterfox
+        )
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            YtmBrowser::Brave => "Brave",
+            YtmBrowser::BraveOrigin => "Brave Origin",
+            YtmBrowser::BraveBeta => "Brave Beta",
+            YtmBrowser::BraveNightly => "Brave Nightly",
+            YtmBrowser::Chrome => "Chrome",
+            YtmBrowser::ChromeBeta => "Chrome Beta",
+            YtmBrowser::ChromeDev => "Chrome Dev",
+            YtmBrowser::ChromeCanary => "Chrome Canary",
+            YtmBrowser::Chromium => "Chromium",
+            YtmBrowser::Edge => "Edge",
+            YtmBrowser::EdgeBeta => "Edge Beta",
+            YtmBrowser::EdgeDev => "Edge Dev",
+            YtmBrowser::Opera => "Opera",
+            YtmBrowser::OperaBeta => "Opera Beta",
+            YtmBrowser::OperaDeveloper => "Opera Developer",
+            YtmBrowser::Vivaldi => "Vivaldi",
+            YtmBrowser::VivaldiSnapshot => "Vivaldi Snapshot",
+            YtmBrowser::Whale => "Whale",
+            YtmBrowser::Firefox => "Firefox",
+            YtmBrowser::Zen => "Zen",
+            YtmBrowser::LibreWolf => "LibreWolf",
+            YtmBrowser::Floorp => "Floorp",
+            YtmBrowser::Waterfox => "Waterfox",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BrowserInstall {
+    Native,
+    Flatpak,
+    Snap,
+}
+
+/// One importable browser profile location.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct YtmBrowserSource {
+    pub browser: YtmBrowser,
+    pub install: BrowserInstall,
+    /// Profile root handed to `yt-dlp` as `BROWSER:PATH`; it searches it for the newest
+    /// cookie database. Detection always sets it; `None` is only valid for browsers whose
+    /// default folder `yt-dlp` knows.
+    pub profile_root: Option<PathBuf>,
+}
+
+impl YtmBrowserSource {
+    pub fn native(browser: YtmBrowser) -> Self {
+        Self {
+            browser,
+            install: BrowserInstall::Native,
+            profile_root: None,
+        }
+    }
+
+    /// Display label such as `Brave` or `Firefox (Flatpak)`.
+    pub fn label(&self) -> String {
+        match self.install {
+            BrowserInstall::Native => self.browser.label().to_owned(),
+            BrowserInstall::Flatpak => format!("{} (Flatpak)", self.browser.label()),
+            BrowserInstall::Snap => format!("{} (Snap)", self.browser.label()),
+        }
+    }
+}
+
+/// Browsers found on this machine; `default_index` points into `sources`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BrowserDetection {
+    pub sources: Vec<YtmBrowserSource>,
+    pub default_index: Option<usize>,
+}
+
+impl BrowserDetection {
+    /// The source to offer first: the default browser, else the first one found.
+    pub fn preferred(&self) -> Option<&YtmBrowserSource> {
+        self.default_index
+            .and_then(|i| self.sources.get(i))
+            .or_else(|| self.sources.first())
     }
 }
 

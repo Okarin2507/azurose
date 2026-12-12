@@ -127,7 +127,7 @@ pub(crate) fn encode_capped_full_with_ext(
 }
 
 /// Encode `img` as JPEG fitted within `max_edge` x `max_edge`, preserving aspect ratio.
-pub(crate) fn encode_capped_jpeg(
+pub fn encode_capped_jpeg(
     img: &DynamicImage,
     max_edge: u32,
     quality: u8,

@@ -12,6 +12,7 @@ library, device or account data is included. Machine paths are rewritten to neut
 |---|---|---|---|
 | `desktop-1.0.0/` | Azurose 1.0.0 (iced desktop) | tag `legacy-desktop-1.0.0` | Linux x86_64, Xvfb session |
 | `android-1.0.1/` | Azurose 1.0.1 (Compose Android, versionCode 2) | tag `legacy-android-1.0.1` | Android emulator, API 35, x86_64 |
+| `session-v2/` | Session format 2.0 (engine) | hand-written synthetic set | — |
 | `tools/` | Generators and the scrubber used to make the sets | — | — |
 
 ## Layout
@@ -27,6 +28,12 @@ library, device or account data is included. Machine paths are rewritten to neut
   playlist-fixture-mix.m3u8     M3U8 export of "Fixture Mix"
 desktop-1.0.0/audio/  one FLAC, one MP3 and one Opus file after the desktop ReplayGain scan
 ```
+
+`session-v2/` is a hand-written 2.0 session, not an app capture: a shuffled *Square Roots* album
+with two "Play next" tracks, the second one current (`CurrentSection: "user"`), repeat-one, plus
+`native-queue-user.json`. `crates/azurose-engine/src/queue/tests/session_v2.rs` restores it and asserts
+it re-saves byte-identically. The 1.0 file names are unchanged and the new keys are optional, so a
+1.0 session still round-trips without gaining a key.
 
 Left out on purpose: `*.bak` files, `.instance.lock`, `native-error.log` (only start-up GPU errors
 from the virtual display), `covers/tmp`, and Android `profileinstaller` files.

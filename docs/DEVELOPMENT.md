@@ -1,8 +1,10 @@
 # Azurose — Development guide
 
 > **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
-> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Cargo workspace and is not built. The workspace now has seven crates (`azurose-core`,
+> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
+> `azurose-platform-linux`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
@@ -34,10 +36,20 @@ cargo clippy --workspace --all-targets         # repeat with --all-features and 
 cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=unwind
 ```
 
+The iced binary is legacy (§8); for the new engine use `azurose-cli`:
+
+```bash
+cargo run -p azurose-cli -- --help
+cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
+cargo clippy -p azurose-cli --all-targets -- -D warnings
+```
+
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
-  build (**no features**) and each platform crate enables what it uses. `azurose-linux` enables
-  the desktop set (`fs-watch`, `rg-scan`, `rsgain`); `ytm` is enabled only through its
-  `youtube-music` feature (on by default for the Linux desktop).
+  build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
+  `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and
+  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` and
+  `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate), and `azurose-online` to no features (`ytm` is
+  opt-in until P10).
 
   | Feature | Crate | Enables |
   |---|---|---|
@@ -46,8 +58,9 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
   | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
-  | `ytm` | `azurose-core` | YouTube Music code bubble (off until P10; settings contract types stay); enabled only by `azurose-linux/youtube-music` |
-  | `pipewire-bridge`, `tray`, `portal`, `youtube-music` | `azurose-audio`, `azurose-linux` | As before |
+  | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
+  | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
+  | `tray`, `portal` | `azurose-platform-linux` | StatusNotifierItem tray (`ksni`) and XDG Desktop Portals (`ashpd`) |
 
   ```bash
   cargo test -p azurose-core                       # default: no features
@@ -94,6 +107,129 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
   `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
   commit (needs `gh` signed in).
 
+### `azurose-cli` (headless engine harness)
+
+`crates/azurose-cli` is a small host for `azurose-engine`: it builds the backend
+(`azurose-audio-mpv`) and, optionally, the Linux platform services, sends `Command`s and prints the
+event stream. It replaces manual iced-app runs for engine integration tests and hardware checks.
+
+```bash
+cargo run -p azurose-cli -- play [OPTIONS] <folder|file>...
+cargo run -p azurose-cli -- devices [--app-dir <dir>] [--platform linux]
+cargo run -p azurose-cli -- --help
+```
+
+- **App dir:** the CLI never uses `~/.azurose` unless you pass `--allow-real-app-dir`. Precedence
+  is `--app-dir`, then `$AZUROSE_APPDIR`, then a fresh temporary directory under
+  `$XDG_RUNTIME_DIR` (or `/tmp`) that is removed on exit. A kept directory that canonicalizes to
+  `~/.azurose` (or the platform default) is refused with exit 2, so a mistyped path cannot rescan
+  or rewrite the owner's real library; tests and CI must never need the flag.
+  A fresh temporary dir starts from harness defaults (no tray, Discord, folder watcher, startup
+  scan or listening history). A kept directory loads its own `native-settings.json` and the CLI
+  only overlays the fields its flags set (output/device, volume, crossfade, ReplayGain); it keeps
+  its own tray/Discord/watcher/startup-scan/history toggles, because the engine saves settings it
+  receives and the run must not rewrite them.
+- **Backends:** `--backend mpv` (default) is the real path; `--backend silent` is a deterministic
+  in-process backend that reports position and end-of-track without opening a device. Integration
+  tests use it, and it is the reason `cargo test -p azurose-cli` needs neither libmpv nor audio.
+  The silent backend also simulates output switching: a Direct id (`alsa/hw:...`) reports
+  `direct_active: true`, an id containing `fail` fails the switch, and a Direct id containing
+  `inactive` succeeds but stays inactive. The tests use those ids for the failure paths below.
+- **Platform:** headless by default (`NullPlatform`). `--platform linux` builds
+  `LinuxPlatform::without_single_instance` so MPRIS can be checked (`playerctl`, a media applet)
+  without claiming single-instance ownership. The tray stays off unless a kept dir turned it on.
+- **Events:** `--events` prints one line per event, `seq=<n> <domain>.<event> <json>`; the final
+  `status:` block prints the snapshot summary (app dir, state, track, position, output, volume,
+  Direct/bit-perfect verdict, audio path, source, library and last notice). `state` is `ended`
+  when the queue finished, `playing` while it still plays and `stopped` after an interrupt or
+  `--duration`. The CLI uses the attach protocol, so the first printed `seq` can be greater than
+  1: events older than the attach snapshot are already folded into that final status.
+  `--events` is pipe-friendly: a closed stdout (`… | head`) ends the trace, and the run still
+  shuts down cleanly with exit 0.
+- **Shutdown:** one SIGINT/SIGTERM listener is installed at the top of `main`, before the app dir
+  and the engine exist. An interrupt sends `Engine::Shutdown`, waits for `ShutdownComplete` and
+  exits 0. `--duration <secs>` does the same after N seconds **from playback start** (not from
+  process start); `--scan-timeout <secs>` (default 600) bounds only the initial scan. Without
+  `--duration`, the run lasts until the queue ends; `--repeat one|all` without `--duration`
+  therefore runs until Ctrl-C/SIGTERM.
+- **End of queue:** the engine has no explicit "queue ended" event. The CLI treats
+  `PlaybackState { playing: false }` with `QueueChanged { can_next: false }` as a candidate and
+  confirms it after 300 ms without a new `CurrentChanged`; a pause or a repeat restart cancels the
+  candidate. `--repeat one` restarts the current track and `--repeat all` keeps `can_next` true,
+  so both continue until the shutdown conditions above.
+- **Failures:** an `Error` notice aborts the run only once the CLI has started selecting the
+  output or playing; during the scan `ScanFinished` is authoritative (an empty scan is exit 3,
+  "nothing playable"). Output switch failures arrive as a notice before the engine saves settings,
+  so the CLI uses the event kind and the saved device, never the notice text, to fail. `--direct`
+  additionally waits for a `DirectStatus { direct_active: true }` and exits 1 when the card did
+  not open.
+- **Exit codes:** `0` success, `1` engine/scan/output/playback error, `2` invalid command line,
+  `3` nothing playable.
+
+Typical runs:
+
+```bash
+# play a folder gaplessly, printing every event; Ctrl-C stops it
+cargo run -p azurose-cli -- play --events ~/Music/Album
+
+# use a specific shared output and stop after 20 s
+cargo run -p azurose-cli -- play --device pipewire/alsa_output.usb-DAC --duration 20 ~/Music/Album
+
+# start at track 3, seek 30 s, crossfade 4 s, ReplayGain album mode
+cargo run -p azurose-cli -- play --start 3 --seek 30 --crossfade 4 --replaygain album ~/Music/Album
+
+# scripted CI-style smoke run (no hardware)
+cargo run -p azurose-cli -- play --backend silent --duration 3 --events ./fixtures/album
+```
+
+#### Direct ALSA bit-perfect check (hardware, not CI)
+
+The owner runs this on the USB DAC; it is not part of CI (CI has no audio device).
+`--direct` accepts `hw:N,M` and normalises it to the engine's `alsa/hw:N,M`, or you can paste an
+`alsa/hw:...` id from `devices`.
+
+1. List outputs and note the Direct-capable USB card:
+
+   ```bash
+   cargo run -p azurose-cli -- devices
+   # direct-capable outputs (bit-perfect):
+   #   alsa/hw:CARD=Pro,DEV=0   TP35 Pro, USB Audio
+   ```
+
+2. Play a 44.1 kHz / 16-bit FLAC with the card opened exclusively, printing events. Either paste
+   the id from step 1 (`alsa/hw:CARD=Pro,DEV=0`) or use `--direct hw:N,0`, where `N` is the ALSA
+   card number from `cat /proc/asound/cards`:
+
+   ```bash
+   cargo run -p azurose-cli -- play --direct alsa/hw:CARD=Pro,DEV=0 --events /music/flac-44-16/album
+   ```
+
+3. While it plays, read the card's actual hardware parameters (`N` from step 2):
+
+   ```bash
+   cat /proc/asound/cardN/pcm0p/sub0/hw_params
+   ```
+
+   Compare `format`, `rate` and `channels` with the file: for the 44.1/16 file expect
+   `format: S16_LE`, `rate: 44100`, `channels: 2`. Stop with Ctrl-C.
+
+4. Repeat with a 96 kHz / 24-bit FLAC and expect `format: S24_3LE`, `rate: 96000`,
+   `channels: 2`. A rate or format different from the file means something resampled or truncated
+   the samples (usually the card does not support it, or another program holds it); the run is not
+   bit-perfect then.
+
+5. The final status must show the Direct path and the same formats on both sides:
+
+   ```
+   direct: yes
+   bit-perfect: perfect (...)
+   audio-path: in S24_3LE 96000 Hz/2 ch -> out S24_3LE 96000 Hz/2 ch
+   ```
+
+   If `direct: no` or `bit-perfect: not perfect`, check the `last-notice` line: a busy card, a
+   non-USB output, or PipeWire holding the device all show up there. `--direct` intentionally
+   fails with exit code 1 instead of silently falling back: script-friendly and easy to notice.
+
 ### Test conventions
 
 - Tests never use the real data directory: core tests run inside
@@ -131,7 +267,7 @@ workflow still had them:
 - Release titles, tag messages and release-note headings are `Azurose X.Y.Z` — never append
   `(Linux)` or `(Linux x64)`.
 - **Build-time key:** `AZUROSE_FANART_KEY` (the fanart.tv project key) is read with
-  `option_env!` when `azurose-linux` compiles. CI's release build sets it from the repository
+  `option_env!` when `azurose-online` compiles. CI's release build sets it from the repository
   secret `FANART_KEY`; test and clippy steps run without it. Never commit it. Builds without it
   work; fanart.tv then needs a personal key in Settings.
 
