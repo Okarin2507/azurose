@@ -84,9 +84,9 @@ fn variant(kind: &EventKind) -> &'static str {
         },
         EventKind::Settings(settings::Event::Saved(_)) => "Saved",
         EventKind::Collections(event) => match event {
-            collections::Event::Updated(_) => "Updated",
+            collections::Event::Updated => "Updated",
             collections::Event::LikedChanged { .. } => "LikedChanged",
-            collections::Event::StatsUpdated(_) => "StatsUpdated",
+            collections::Event::StatsUpdated => "StatsUpdated",
         },
         EventKind::Ytm(event) => match event {
             ytm::Event::Resolving(_) => "Resolving",
@@ -272,11 +272,11 @@ fn payload(kind: &EventKind) -> Value {
             "replay_gain": settings.replay_gain,
         }),
         EventKind::Collections(event) => match event {
-            collections::Event::Updated(_) => json!({ "updated": true }),
+            collections::Event::Updated => json!({ "updated": true }),
             collections::Event::LikedChanged { added, removed } => {
                 json!({ "added": added.len(), "removed": removed.len() })
             }
-            collections::Event::StatsUpdated(_) => json!({ "updated": true }),
+            collections::Event::StatsUpdated => json!({ "updated": true }),
         },
         EventKind::Ytm(event) => match event {
             ytm::Event::Resolving(key) => json!({ "key": key }),
