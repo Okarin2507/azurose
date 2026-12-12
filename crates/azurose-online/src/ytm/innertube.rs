@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
-use azurose_core::{YtmTrack, is_valid_video_id, split_artists};
+use azurose_core::{is_valid_video_id, split_artists};
 use serde_json::{Value, json};
 
 use crate::artwork_lookup::normalize::{
@@ -17,6 +17,7 @@ use super::models::{
     YtmHomeFeed, YtmPlaylistCard, YtmRadioPage, YtmSearchFilter, YtmSearchResults, YtmShelf,
     YtmShelfItem,
 };
+use super::shared::YtmTrack;
 
 const YTM_HOST: &str = "music.youtube.com";
 const MAX_PLAYLIST_PAGES: usize = 6;

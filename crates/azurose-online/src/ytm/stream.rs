@@ -28,7 +28,7 @@ const CACHE_MAX_TTL: Duration = Duration::from_secs(4 * 3600);
 const CACHE_DEFAULT_TTL: Duration = Duration::from_secs(2 * 3600);
 const MAX_HTTP_STREAM_URL_LEN: usize = 8192;
 
-// Must match `FIXED_YTM_USER_AGENT` in `azurose-audio/src/mpv_engine/mod.rs` so readiness
+// Must match `FIXED_YTM_USER_AGENT` in `azurose-audio-mpv/src/mpv_engine/mod.rs` so readiness
 // probes hit `googlevideo.com` with the exact same User-Agent as libmpv.
 const STREAM_PROBE_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

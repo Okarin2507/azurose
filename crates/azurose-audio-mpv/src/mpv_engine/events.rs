@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
 
-use crate::alsa_direct::AudioFormat;
+use azurose_audio_linux::alsa_direct::AudioFormat;
 use crate::libmpv::{LibMpvClient, MpvEventMsg, MpvValue};
 
 use super::{AudioPath, EOF_SETTLE, EngineEvent, SharedState, TIME_POS_REQUEST_ID};

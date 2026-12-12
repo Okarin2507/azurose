@@ -2,8 +2,10 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use azurose_core::{YtmQuality, YtmTrack, is_valid_video_id};
+use azurose_core::{YtmQuality, is_valid_video_id};
 use thiserror::Error;
+
+use super::shared::YtmTrack;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum YtmError {

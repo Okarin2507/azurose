@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::alsa_direct::{AlsaDirect, AudioFormat};
+use azurose_audio_linux::alsa_direct::{AlsaDirect, AudioFormat};
 use crate::libmpv::{LibMpvClient, LibMpvError, MpvValue};
 use crate::video::VideoFrameSlot;
 
@@ -854,7 +854,7 @@ mod tests {
     use super::*;
 
     /// Renders a real video file through the software render API.
-    /// `AZUROSE_TEST_VIDEO=/abs/clip.mp4 cargo test -p azurose-audio -- --ignored renders_video`
+    /// `AZUROSE_TEST_VIDEO=/abs/clip.mp4 cargo test -p azurose-audio-mpv -- --ignored renders_video`
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs libmpv and a video file"]
     async fn renders_video_frames_into_the_slot_and_stops_cleanly() {

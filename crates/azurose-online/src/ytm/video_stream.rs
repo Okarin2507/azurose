@@ -363,7 +363,7 @@ mod tests {
         .to_string()
     }
 
-    /// `AZUROSE_TEST_NET=1 cargo test -p azurose-linux -- --ignored resolves_a_real`
+    /// `AZUROSE_TEST_NET=1 cargo test -p azurose-online -- --ignored resolves_a_real`
     #[test]
     #[ignore = "network"]
     fn resolves_a_real_music_video() {

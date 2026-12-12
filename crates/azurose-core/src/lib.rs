@@ -30,8 +30,6 @@ pub(crate) mod test_util;
 pub mod ui_scheme;
 #[cfg(feature = "fs-watch")]
 pub mod watcher;
-#[cfg(feature = "ytm")]
-pub mod ytm;
 pub(crate) mod ytm_contract;
 pub(crate) mod zip_archive;
 
@@ -107,10 +105,6 @@ pub use tag_writer::{RewriteTarget, sweep_scratch};
 pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};
 #[cfg(feature = "fs-watch")]
 pub use watcher::{FolderWatcher, nearest_watched_ancestor};
-#[cfg(feature = "ytm")]
-pub use ytm::{
-    BrowserDetection, BrowserInstall, PlayableTrack, YtmBrowser, YtmBrowserSource, YtmTrack,
-};
 pub use ytm_contract::{YtmQuality, YtmVideoMaxHeight, is_valid_video_id};
 pub use zip_archive::ZipError;
 
