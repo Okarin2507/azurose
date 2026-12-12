@@ -23,8 +23,10 @@ use crate::queue::session::{RestoredSession, SavedSession};
 
 pub(crate) enum PersistMsg {
     Settings(Box<AppSettings>),
-    Collections(CollectionsData),
-    Stats(PlayStats),
+    /// Shared with the query feed: no copy of the collections for the write.
+    Collections(Arc<CollectionsData>),
+    /// Shared with the query feed: no copy of the play stats for the write.
+    Stats(Arc<PlayStats>),
     SessionState(SessionState),
     SessionQueue(SavedSession),
     Flush(oneshot::Sender<()>),
@@ -36,8 +38,8 @@ pub(crate) fn spawn_persist_worker() -> mpsc::UnboundedSender<PersistMsg> {
         let mut seq: u64 = 0;
         while let Some(first) = rx.blocking_recv() {
             let mut settings: Option<Box<AppSettings>> = None;
-            let mut collections: Option<CollectionsData> = None;
-            let mut stats: Option<PlayStats> = None;
+            let mut collections: Option<Arc<CollectionsData>> = None;
+            let mut stats: Option<Arc<PlayStats>> = None;
             let mut session_state: Option<(u64, SessionState)> = None;
             let mut session_queue: Option<(u64, SavedSession)> = None;
             let mut flushes: Vec<oneshot::Sender<()>> = Vec::new();
@@ -196,16 +198,14 @@ impl Coordinator {
         if ensure_default_smart_playlists(&mut collections) {
             let _ = self
                 .persist_tx
-                .send(PersistMsg::Collections(collections.clone()));
+                .send(PersistMsg::Collections(Arc::new(collections.clone())));
         }
-        self.collections = collections.clone();
+        self.collections = Arc::new(collections);
         self.sync_live_playlist_covers();
-        self.stats = stats.clone();
-        self.emit(EventKind::Collections(event::collections::Event::Updated(
-            collections,
-        )));
+        self.stats = Arc::new(stats);
+        self.emit(EventKind::Collections(event::collections::Event::Updated));
         self.emit(EventKind::Collections(
-            event::collections::Event::StatsUpdated(Arc::new(stats)),
+            event::collections::Event::StatsUpdated,
         ));
 
         if let Some((state, queue_ids)) = session {
@@ -256,10 +256,8 @@ impl Coordinator {
     /// Persist collections and announce them.
     pub(crate) fn persist_collections(&self) {
         self.sync_live_playlist_covers();
-        let data = self.collections.clone();
-        self.emit(EventKind::Collections(event::collections::Event::Updated(
-            data.clone(),
-        )));
+        let data = Arc::clone(&self.collections);
+        self.emit(EventKind::Collections(event::collections::Event::Updated));
         let _ = self.persist_tx.send(PersistMsg::Collections(data));
     }
 

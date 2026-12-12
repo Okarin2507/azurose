@@ -93,6 +93,171 @@ fn ties_keep_load_order() {
 }
 
 #[test]
+fn year_zero_sorts_last_in_year_ascending() {
+    // Desktop behaviour (Android listed year 0 first).
+    let albums = vec![
+        mk_album("Unk", "X", 0, 1, "a"),
+        mk_album("Known", "Y", 1995, 2, "b"),
+        mk_album("Newer", "Z", 2005, 3, "c"),
+    ];
+    let stats = PlayStats::default();
+    assert_eq!(
+        sort_albums(&albums, LibrarySort::YearAsc, &stats),
+        vec![1, 2, 0]
+    );
+    let tracks = sort_tracks(&albums, LibrarySort::YearAsc, &stats);
+    assert_eq!(tracks, vec![(1, 0), (2, 0), (0, 0)]);
+}
+
+#[test]
+fn sort_field_and_order_cover_every_sort() {
+    // Every variant has a unique stored key, and the sort + order sub-bar round-trips.
+    let mut keys: Vec<&str> = LibrarySort::ALL.iter().map(|s| s.as_str()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), LibrarySort::ALL.len());
+    for sort in LibrarySort::ALL {
+        assert_eq!(LibrarySort::from_parts(sort.field(), sort.order()), sort);
+        assert_eq!(sort.with_field(sort.field()), sort);
+        assert_eq!(sort.toggle_order().toggle_order(), sort);
+        assert_ne!(sort.toggle_order(), sort);
+        assert_eq!(sort.toggle_order().field(), sort.field());
+        assert_eq!(
+            sort.toggle_order().order(),
+            match sort.order() {
+                SortOrder::Asc => SortOrder::Desc,
+                SortOrder::Desc => SortOrder::Asc,
+            }
+        );
+        assert!(!sort.label().is_empty());
+        assert_eq!(sort.label(), LibrarySort::from_key(sort.as_str()).label());
+    }
+    // Field/order labels cover all variants of the orthogonal sub-bar.
+    for field in SortField::ALL {
+        assert!(!field.label().is_empty());
+        for order in [SortOrder::Asc, SortOrder::Desc] {
+            assert!(!order.label().is_empty());
+            assert_eq!(order.toggle().toggle(), order);
+            assert_eq!(LibrarySort::from_parts(field, order).field(), field);
+        }
+    }
+    assert_eq!(SortOrder::default(), SortOrder::Desc);
+    assert_eq!(SortField::default(), SortField::Added);
+    assert_eq!(LibrarySort::default(), LibrarySort::AddedDesc);
+}
+
+#[test]
+fn sort_tracks_handles_title_artist_year_and_stats() {
+    let mut albums = vec![
+        mk_album("Zebra", "Ado", 2024, 10, "Show"),
+        mk_album("alpha", "Zed", 2022, 30, "Alpha"),
+        mk_album("ZeroYear", "Miles", 0, 20, "Middle"),
+    ];
+    let base = albums[0].tracks[0].clone();
+    albums[0].tracks.push(Track {
+        id: "/m/Zebra/02.flac".to_owned(),
+        title: "Bells".to_owned(),
+        artist: "Beta".to_owned(),
+        ..base
+    });
+    let mut stats = PlayStats::default();
+    stats.tracks.insert(
+        "/m/Zebra/02.flac".to_owned(),
+        crate::stats::PlayStat {
+            count: 5,
+            last: 200,
+            ..Default::default()
+        },
+    );
+    stats.tracks.insert(
+        "/m/alpha/01.flac".to_owned(),
+        crate::stats::PlayStat {
+            count: 1,
+            last: 100,
+            ..Default::default()
+        },
+    );
+
+    assert_eq!(
+        sort_tracks(&albums, LibrarySort::NameAsc, &stats),
+        vec![(1, 0), (0, 1), (2, 0), (0, 0)]
+    );
+    assert_eq!(
+        sort_tracks(&albums, LibrarySort::NameDesc, &stats),
+        vec![(0, 0), (2, 0), (0, 1), (1, 0)]
+    );
+    assert_eq!(
+        sort_tracks(&albums, LibrarySort::YearAsc, &stats),
+        vec![(1, 0), (0, 0), (0, 1), (2, 0)]
+    );
+    assert_eq!(
+        sort_tracks(&albums, LibrarySort::PlaysDesc, &stats)[..2],
+        [(0, 1), (1, 0)]
+    );
+    assert_eq!(
+        sort_tracks(&albums, LibrarySort::PlayedAsc, &stats)[..2],
+        [(1, 0), (0, 1)]
+    );
+    // Album/artist ascending played puts unplayed last as well.
+    assert_eq!(
+        sort_albums(&albums, LibrarySort::PlayedAsc, &stats),
+        vec![1, 0, 2]
+    );
+    let artists = group_artists(&albums);
+    assert_eq!(
+        sort_artists(&artists, &albums, LibrarySort::PlaysDesc, &stats)[0],
+        0
+    );
+}
+
+#[test]
+fn track_ties_keep_library_order_in_every_mode() {
+    let albums = vec![
+        mk_album("C", "X", 2000, 5, "same"),
+        mk_album("A", "Y", 2000, 5, "same"),
+        mk_album("B", "Z", 2000, 5, "same"),
+    ];
+    let stats = PlayStats::default();
+    for sort in LibrarySort::ALL {
+        if matches!(
+            sort,
+            LibrarySort::NameAsc
+                | LibrarySort::NameDesc
+                | LibrarySort::ArtistAsc
+                | LibrarySort::ArtistDesc
+        ) {
+            continue;
+        }
+        assert_eq!(
+            sort_tracks(&albums, sort, &stats),
+            vec![(0, 0), (1, 0), (2, 0)],
+            "{sort:?}"
+        );
+    }
+}
+
+#[test]
+fn sort_track_positions_orders_a_subset_like_the_whole_library() {
+    let albums = vec![
+        mk_album("Zebra", "Ado", 2024, 10, "Show"),
+        mk_album("alpha", "Zed", 2022, 30, "Alpha"),
+    ];
+    let stats = PlayStats::default();
+    // One artist page: only alpha's tracks, chosen by name.
+    let mut subset = vec![(1u32, 0u32)];
+    sort_track_positions(&albums, &mut subset, LibrarySort::NameAsc, &stats);
+    assert_eq!(subset, vec![(1, 0)]);
+    // And the same positions the whole-library order keeps for those two albums.
+    let all = sort_tracks(&albums, LibrarySort::ArtistAsc, &stats);
+    let mut two: Vec<(u32, u32)> = all
+        .into_iter()
+        .filter(|(a, _)| *a == 1 || *a == 0)
+        .collect();
+    sort_track_positions(&albums, &mut two, LibrarySort::ArtistAsc, &stats);
+    assert_eq!(two, vec![(0, 0), (1, 0)]); // "Ado" before "Zed"
+}
+
+#[test]
 fn unicode_case_folds_and_sort_keys_roundtrip() {
     let albums = vec![
         mk_album("Élan", "Äther", 2001, 1, "x"),

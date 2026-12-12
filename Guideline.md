@@ -56,6 +56,7 @@ Use this table to jump straight to the right module before searching the repo:
 | Area / Task | Start Here |
 |---|---|
 | **Engine protocol & coordinator** | `crates/azurose-engine/src/{lib,runtime,coordinator,attach,emit}.rs`, `protocol/{command,event,snapshot}.rs`, `handlers/` |
+| **Paged queries, search & snapshot** | `crates/azurose-engine/src/protocol/query.rs` (DTOs, caps), `src/queries/` (published feed, cache, pages), `src/coordinator/snapshot.rs`, `crates/azurose-core/src/library_view/` (sort/fold/search/artist grouping) |
 | **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
 | **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |
 | **Entrypoint & module map (frozen iced app)** | `legacy/desktop-iced/src/main.rs` |

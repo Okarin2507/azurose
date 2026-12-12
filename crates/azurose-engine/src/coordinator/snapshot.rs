@@ -65,6 +65,8 @@ impl Coordinator {
                 restored_from_backup: LibraryStore::restored_from_backup(),
             },
             settings_generation: self.settings_generation.load(Ordering::Relaxed),
+            collections_generation: self.collections_generation.load(Ordering::Relaxed),
+            stats_generation: self.stats_generation.load(Ordering::Relaxed),
             tick_mode: self.playback_tick_mode,
         }
     }

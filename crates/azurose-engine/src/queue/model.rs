@@ -104,6 +104,11 @@ impl PlaybackQueue {
         self.play_next.len()
     }
 
+    /// The user "Play next" section in play order (shared with the queue page query).
+    pub(crate) fn play_next_tracks(&self) -> &[PlayableTrack] {
+        &self.play_next
+    }
+
     pub(crate) fn play_next_pos(&self) -> usize {
         self.play_next_pos
     }
@@ -112,8 +117,7 @@ impl PlaybackQueue {
         self.source.order.len()
     }
 
-    /// The source's play order (shared with the radio dedup and the future queue paging).
-    #[cfg_attr(not(feature = "ytm"), allow(dead_code))] // radio appends; WP3.5 pages it
+    /// The source's play order (shared with the radio dedup and the queue page query).
     pub(crate) fn source_tracks(&self) -> &[PlayableTrack] {
         &self.source.order
     }

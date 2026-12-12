@@ -21,6 +21,7 @@ use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 use crate::coordinator;
 use crate::emit::Emitter;
 use crate::protocol::{Command, Event, Snapshot};
+use crate::queries::{FeedCell, QueryCache, QueryRequest};
 
 /// The process-wide engine created by [`engine_init`].
 static INSTANCE: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -91,6 +92,13 @@ pub struct Engine {
     /// Attach snapshot requests, answered by the actor loop. Kept apart from `Command` so the
     /// public protocol stays plain data (no reply channels to serialize in P4).
     pub(crate) snapshots: mpsc::UnboundedSender<oneshot::Sender<Snapshot>>,
+    /// Queries the actor must answer itself (queue pages, recaps, collections, stats). Library
+    /// pages read [`Engine::feed`] instead and never reach the actor.
+    pub(crate) queries: mpsc::UnboundedSender<QueryRequest>,
+    /// The published library feed library pages are computed from (see `crate::queries`).
+    pub(crate) feed: Arc<FeedCell>,
+    /// Sorted orders, artist grouping and the folded search index, built per library generation.
+    pub(crate) query_cache: Arc<QueryCache>,
     /// The single event source; subscribers clone a broadcast receiver from it.
     pub(crate) emitter: Emitter,
     /// The engine's own stream for the [`Engine::next_event`] convenience API.
@@ -98,6 +106,9 @@ pub struct Engine {
     /// Set once the coordinator has exited; wakes `next_event` and attached streams.
     pub(crate) closed: watch::Receiver<bool>,
     _runtime: RuntimeGuard,
+    /// The engine runtime's handle. Blocking query work is spawned here, so a host may drive a
+    /// query future from any executor (or a plain thread) and does not need a Tokio context.
+    pub(crate) handle: tokio::runtime::Handle,
     app_dir: PathBuf,
 }
 
@@ -128,12 +139,16 @@ impl Engine {
         let (emitter, events) = Emitter::channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
         let (snapshots, snapshot_rx) = mpsc::unbounded_channel();
+        let (queries, query_rx) = mpsc::unbounded_channel();
+        let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
+            query_rx,
             emitter.clone(),
+            Arc::clone(&feed),
             closed_tx,
             startup,
         ));
@@ -141,10 +156,14 @@ impl Engine {
         Arc::new(Self {
             commands,
             snapshots,
+            queries,
+            feed,
+            query_cache: QueryCache::new(),
             emitter,
             events: Mutex::new(Some(events)),
             closed,
             _runtime: RuntimeGuard(Some(runtime)),
+            handle,
             app_dir,
         })
     }

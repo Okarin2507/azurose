@@ -8,7 +8,9 @@
 //! # Public surface
 //!
 //! * [`Engine`] — the running engine handle: [`Engine::send`], [`Engine::subscribe`],
-//!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`].
+//!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`], and the paged queries
+//!   ([`Engine::albums_page`], [`Engine::tracks_page`], [`Engine::search`], [`Engine::queue_page`],
+//!   [`Engine::recap`], [`Engine::collections`], [`Engine::stats`]).
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
 //!   carries the host-built audio backend and platform services plus the startup-only inputs
 //!   (initial settings, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor
@@ -46,6 +48,7 @@ pub(crate) mod handlers;
 pub(crate) mod listen_writer;
 pub(crate) mod persist;
 pub(crate) mod playback_policy;
+pub(crate) mod queries;
 pub(crate) mod queue;
 
 #[cfg(test)]
