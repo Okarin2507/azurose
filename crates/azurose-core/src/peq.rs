@@ -804,11 +804,22 @@ fn parse_apo_filter_line(line: &str) -> ApoLineResult {
     while i < tokens.len() {
         let key = tokens[i].to_ascii_uppercase();
         if key == "FC" && i + 1 < tokens.len() {
-            let v_tok = tokens[i + 1].trim_end_matches(|c: char| c.is_ascii_alphabetic());
-            if let Ok(v) = parse_f64_token(v_tok) {
-                freq = Some(v);
-            }
+            let raw = tokens[i + 1];
+            let v_tok = raw.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            let mut unit = &raw[v_tok.len()..];
             i += 2;
+            // The unit may also be its own token: `Fc 1.5 kHz` (Android 1.0.1 read kHz too).
+            if unit.is_empty()
+                && let Some(next) = tokens.get(i)
+                && (next.eq_ignore_ascii_case("hz") || next.eq_ignore_ascii_case("khz"))
+            {
+                unit = next;
+                i += 1;
+            }
+            let mult = if unit.eq_ignore_ascii_case("khz") { 1000.0 } else { 1.0 };
+            if let Ok(v) = parse_f64_token(v_tok) {
+                freq = Some(v * mult);
+            }
             continue;
         }
         if key == "GAIN" && i + 1 < tokens.len() {
@@ -1402,9 +1413,8 @@ Filter 5: ON NONE
 
         assert!(!profile.bands[1].enabled);
         assert_eq!(profile.bands[1].filter_type, PeqFilterType::Pk);
-        // Behaviour difference: Android converted the glued `1.5 kHz` to 1500 Hz; the desktop
-        // parser reads only the numeric prefix and sanitizes 1.5 Hz to 20 Hz.
-        assert_eq!(profile.bands[1].freq, PEQ_MIN_FREQ);
+        // `Fc 1.5 kHz` (unit as its own token) is 1500 Hz, as Android 1.0.1 read it (owner decision).
+        assert!((profile.bands[1].freq - 1500.0).abs() < 1e-6);
         assert!((profile.bands[1].gain + 3.0).abs() < 1e-6);
         assert!((profile.bands[1].q - std::f64::consts::SQRT_2).abs() < 1e-4);
 
@@ -1430,6 +1440,14 @@ Filter 5: ON NONE
         let huge = "Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1\n".repeat(10_000);
         assert!(huge.len() > PEQ_MAX_IMPORT_BYTES);
         assert!(PeqProfile::parse_import_bytes_detailed(huge.as_bytes(), "x").is_err());
+    }
+
+    #[test]
+    fn apo_frequency_units_hz_and_khz_glued_or_separate() {
+        let text = "Filter 1: ON PK Fc 2kHz Gain 1 dB Q 1\nFilter 2: ON PK Fc 2.5 KHZ Gain 1 dB Q 1\nFilter 3: ON PK Fc 300Hz Gain 1 dB Q 1\nFilter 4: ON PK Fc 400 Hz Gain 1 dB Q 1\n";
+        let (profile, _) = PeqProfile::parse_apo_text_detailed(text, "units").unwrap();
+        let freqs: Vec<f64> = profile.bands.iter().map(|b| b.freq).collect();
+        assert_eq!(freqs, vec![2000.0, 2500.0, 300.0, 400.0]);
     }
 
     #[test]
