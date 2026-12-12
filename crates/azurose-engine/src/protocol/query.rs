@@ -28,8 +28,29 @@ pub const MAX_ARTIST_HITS: u32 = 60;
 /// Most tracks a search returns (Android 1.0.1 `MAX_TRACK_HITS`).
 pub const MAX_TRACK_HITS: u32 = 200;
 
-/// Most rows any page returns, however large a `limit` a host passes (FFI guard).
+/// Most rows any library page returns, however large a `limit` a host passes (FFI guard). Queue
+/// pages have a lower cap, [`MAX_QUEUE_PAGE_LIMIT`].
 pub const MAX_PAGE_LIMIT: u32 = 10_000;
+
+/// Most rows one queue page returns. The queue can hold the whole source (thousands of tracks),
+/// but a host only renders a screenful, so the actor clamps queue pages harder than library pages
+/// to keep each reply small. `total` still reports the whole section.
+pub const MAX_QUEUE_PAGE_LIMIT: u32 = 500;
+
+/// The identity of one album within a library generation.
+///
+/// The album name alone is not unique: two artists can each release `Greatest Hits`, and several
+/// albums can be tagged `Unknown Album`. The key separates the name from its album artist with
+/// U+001F (unit separator), which cannot occur in a normal tag, so it is stable for as long as the
+/// generation is and never collides across artists. It is the `TrackScope::Album` argument and the
+/// [`AlbumSummary::key`] a host sends back.
+pub(crate) fn album_key(name: &str, artist: &str) -> String {
+    let mut key = String::with_capacity(name.len() + artist.len() + 1);
+    key.push_str(name);
+    key.push('\u{1f}');
+    key.push_str(artist);
+    key
+}
 
 /// One page of a list. No page returns more than [`MAX_PAGE_LIMIT`] rows, whatever `limit` is.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +79,8 @@ impl<T> Page<T> {
 /// One album row of a library page. Carries what the grid shows plus its cover paths.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlbumSummary {
-    /// Stable key within the library (`library.json`'s album key, the album name).
+    /// Identity within the library generation: album name + U+001F + album artist (the
+    /// engine's album key). Unique even when two artists share an album name.
     pub key: String,
     pub name: String,
     pub artist: String,
@@ -75,7 +97,7 @@ pub struct AlbumSummary {
 impl AlbumSummary {
     pub(crate) fn from_album(album: &azurose_core::Album) -> Self {
         Self {
-            key: album.name.clone(),
+            key: album_key(&album.name, &album.artist),
             name: album.name.clone(),
             artist: album.artist.clone(),
             year: album.year,
@@ -172,7 +194,7 @@ pub(crate) fn track_quality_label(track: &Track) -> String {
 pub enum TrackScope {
     /// The whole library, in the requested sort.
     All,
-    /// One album, keyed by [`AlbumSummary::key`].
+    /// One album, keyed by [`AlbumSummary::key`] (name + U+001F + album artist).
     Album(String),
     /// The albums of one artist, keyed by [`ArtistSummary::key`] (folded with `artist_key`).
     Artist(String),
@@ -215,9 +237,13 @@ pub struct PlaylistHit {
     pub name: String,
     /// A smart playlist (the entry is a saved rule set) instead of a custom one.
     pub smart: bool,
-    /// Track count of a custom playlist; `None` for a smart playlist (its count needs a full
-    /// evaluation and is not part of a keystroke query).
+    /// Track count of a custom playlist, counting only ids still present in the library; `None`
+    /// for a smart playlist (its count needs a full evaluation and is not part of a keystroke
+    /// query).
     pub track_count: Option<u32>,
+    /// The custom playlist's own cover as a local path, when it has one (Android showed it in the
+    /// search results). `None` for a smart playlist and for a playlist without a cover.
+    pub cover_path: Option<String>,
 }
 
 /// Search hits, capped like Android 1.0.1.
@@ -285,6 +311,9 @@ pub enum QueryError {
     Closed,
     /// The query task panicked or the runtime shut down mid-flight.
     Failed,
+    /// The caller dropped the query future, so the page was not computed. Only a host that
+    /// abandons a page it asked for (typically after a newer event) can see this.
+    Cancelled,
 }
 
 impl std::fmt::Display for QueryError {
@@ -292,6 +321,7 @@ impl std::fmt::Display for QueryError {
         match self {
             Self::Closed => f.write_str("the engine has stopped"),
             Self::Failed => f.write_str("the query task failed"),
+            Self::Cancelled => f.write_str("the query was cancelled"),
         }
     }
 }

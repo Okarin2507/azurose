@@ -106,6 +106,9 @@ pub struct Engine {
     /// Set once the coordinator has exited; wakes `next_event` and attached streams.
     pub(crate) closed: watch::Receiver<bool>,
     _runtime: RuntimeGuard,
+    /// The engine runtime's handle. Blocking query work is spawned here, so a host may drive a
+    /// query future from any executor (or a plain thread) and does not need a Tokio context.
+    pub(crate) handle: tokio::runtime::Handle,
     app_dir: PathBuf,
 }
 
@@ -160,6 +163,7 @@ impl Engine {
             events: Mutex::new(Some(events)),
             closed,
             _runtime: RuntimeGuard(Some(runtime)),
+            handle,
             app_dir,
         })
     }

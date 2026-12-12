@@ -9,11 +9,13 @@
 //!   query issued after a host saw an event reads a feed that is at least as new as the event.
 //!   A page carries the generation it was computed from.
 //!
-//!   The heavy part (artist grouping, sorting 25 000 tracks) runs on the caller's blocking thread
-//!   (`spawn_blocking`) against the published `Arc`s, never on the coordinator task. Sorted
-//!   orders are memoised per library generation, sort key *and* stats generation: a play changes
-//!   the played/plays orders, so those are recomputed for the new stats generation while any
-//!   generation change still invalidates everything.
+//!   The heavy part (artist grouping, sorting 25 000 tracks) runs on the engine runtime's blocking
+//!   pool (`Handle::spawn_blocking`), never on the coordinator task and never on the caller's
+//!   runtime: a host without a Tokio context can still await a query. Sorted orders are memoised
+//!   per library generation, sort key *and* stats generation: a play changes the played/plays
+//!   orders, so those are recomputed for the new stats generation while any generation change
+//!   still invalidates everything. Smart-playlist results are memoised per feed state and local
+//!   day, so paging through one list evaluates its rules once.
 //! * **Queue pages, recap, collections and stats reads** are answered inside the coordinator
 //!   actor, like the snapshot: they are small (a page of queue items, a cached recap, an `Arc`
 //!   clone) and must match `seq` exactly.

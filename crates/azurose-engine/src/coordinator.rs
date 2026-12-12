@@ -118,6 +118,8 @@ pub(crate) struct Coordinator {
     /// The slot the coordinator publishes the immutable [`LibraryFeed`] into before emitting a
     /// library/collections/stats event (see `crate::queries`).
     pub(crate) feed: Arc<FeedCell>,
+    /// Bumped on every feed publish (one monotonic id for the whole feed, see [`LibraryFeed`]).
+    pub(crate) feed_id: AtomicU64,
     /// The last `DevicesUpdated` list, so a snapshot can label the selected output.
     pub(crate) last_devices: Vec<DeviceOption>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
@@ -171,14 +173,16 @@ impl Coordinator {
     ///
     /// Runs *before* the event that describes the change reaches subscribers, so a query issued
     /// after a host saw the event reads a feed at least as new as that event. Only `Arc` clones
-    /// happen here; grouping and sorting stay with the query tasks.
+    /// and one atomic increment happen here; grouping and sorting stay with the query tasks.
     pub(crate) fn publish_feed(&self) {
         self.feed.publish(Arc::new(LibraryFeed {
+            feed_id: self.feed_id.fetch_add(1, Ordering::Relaxed) + 1,
             albums: Arc::clone(&self.albums),
             library_generation: self.library_generation,
             stats: Arc::clone(&self.stats),
             stats_generation: self.stats_generation.load(Ordering::Relaxed),
             collections: Arc::clone(&self.collections),
+            collections_generation: self.collections_generation.load(Ordering::Relaxed),
         }));
     }
 

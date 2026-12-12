@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use azurose_core::SmartPlaylists;
+use azurose_core::CoverPaths;
 use azurose_core::library_view::{LibrarySort, fold};
 
 use super::cache::{CacheState, LibraryFeed};
@@ -213,20 +213,7 @@ pub(crate) fn tracks_page(
             else {
                 return Page::empty(offset, 0, generation);
             };
-            let entries = dataset.positions.iter().filter_map(|&(a, t)| {
-                let album = &dataset.albums[a as usize];
-                album
-                    .tracks
-                    .get(t as usize)
-                    .map(|track| (track, album, (a, t)))
-            });
-            let positions = SmartPlaylists::evaluate_indices(
-                playlist,
-                entries,
-                |id| feed.stats.get(id),
-                |id| feed.collections.liked.iter().any(|liked| liked == id),
-                now_ms(),
-            );
+            let positions = cache.smart_order(feed, playlist, now_ms());
             track_page(&dataset, &positions, offset, limit, generation)
         }
     }
@@ -279,7 +266,17 @@ pub(crate) fn search(dataset: &Dataset, feed: &LibraryFeed, query: &str) -> Sear
                 id: playlist.id,
                 name: playlist.name.clone(),
                 smart: false,
-                track_count: Some(playlist.track_ids.len() as u32),
+                // A playlist keeps ids of tracks that may have left the library; the page
+                // resolves only the present ones, so the hit count must match it.
+                track_count: Some(
+                    playlist
+                        .track_ids
+                        .iter()
+                        .filter(|id| dataset.track_positions.contains_key(*id))
+                        .count() as u32,
+                ),
+                cover_path: CoverPaths::to_local_path(playlist.cover_art.as_deref())
+                    .map(|p| p.to_string_lossy().into_owned()),
             });
         }
     }
@@ -290,6 +287,7 @@ pub(crate) fn search(dataset: &Dataset, feed: &LibraryFeed, query: &str) -> Sear
                 name: smart.name.clone(),
                 smart: true,
                 track_count: None,
+                cover_path: None,
             });
         }
     }

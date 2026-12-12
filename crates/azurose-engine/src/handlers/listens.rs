@@ -7,7 +7,7 @@
 //! All events are emitted by the coordinator: the off-thread import, recap and export tasks send
 //! [`ListenMsg`]s instead of protocol events.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,6 +41,29 @@ pub(crate) enum ListenMsg {
 /// How many computed recaps stay cached for the recap query.
 const RECAP_CACHE: usize = 8;
 
+/// Caches one computed summary, evicting only the oldest entry when the cache is full.
+///
+/// Recomputing an id that is already cached refreshes it without duplicating its key in the
+/// eviction order.
+fn cache_recap(
+    recaps: &mut HashMap<u64, RecapSummary>,
+    order: &mut VecDeque<u64>,
+    request: u64,
+    summary: RecapSummary,
+) {
+    if recaps.remove(&request).is_some() {
+        order.retain(|id| *id != request);
+    }
+    while recaps.len() >= RECAP_CACHE {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        recaps.remove(&oldest);
+    }
+    recaps.insert(request, summary);
+    order.push_back(request);
+}
+
 pub(crate) struct ListenState {
     /// Listening history (copy-on-write: recap jobs hold clones while plays keep landing).
     pub(crate) store: Arc<ListenStore>,
@@ -63,6 +86,8 @@ pub(crate) struct ListenState {
     pub(crate) last_due: Option<RecapPeriod>,
     /// Summaries computed by `ComputeRecap`, by request id (the recap query reads them).
     pub(crate) recaps: HashMap<u64, RecapSummary>,
+    /// The recap keys in insertion order, so hitting [`RECAP_CACHE`] evicts the oldest one.
+    pub(crate) recap_order: VecDeque<u64>,
 }
 
 pub(crate) fn apply_recap_seen(settings: &mut AppSettings, period: RecapPeriod, now: i64) -> bool {
@@ -104,6 +129,7 @@ impl ListenState {
             epoch: 0,
             last_due: None,
             recaps: HashMap::new(),
+            recap_order: VecDeque::new(),
         }
     }
 }
@@ -325,11 +351,14 @@ impl Coordinator {
                 summary,
             }) => {
                 // Cache before emitting: a host that sees `RecapReady` and asks for the summary
-                // must find it.
-                if self.listens.recaps.len() >= RECAP_CACHE {
-                    self.listens.recaps.clear();
-                }
-                self.listens.recaps.insert(request, *summary);
+                // must find it. At the cap only the oldest summary is evicted; the one the host
+                // just asked for is never dropped.
+                cache_recap(
+                    &mut self.listens.recaps,
+                    &mut self.listens.recap_order,
+                    request,
+                    *summary,
+                );
                 self.emit(EventKind::History(event::history::Event::RecapReady {
                     request,
                     period,

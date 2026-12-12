@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 
 use super::pages::window;
 use crate::coordinator::Coordinator;
-use crate::protocol::query::{Page, QueueItem, QueueSection};
+use crate::protocol::query::{MAX_QUEUE_PAGE_LIMIT, Page, QueueItem, QueueSection};
 use crate::protocol::types::{QueueRef, TrackRef};
 
 /// One query the coordinator must answer itself.
@@ -76,7 +76,7 @@ impl Coordinator {
             QueueSection::PlayNext => self.queue.play_next_tracks(),
             QueueSection::Source => self.queue.source_tracks(),
         };
-        let items = window(tracks.len(), offset, limit)
+        let items = queue_window(tracks.len(), offset, limit)
             .map(|index| QueueItem {
                 position: match section {
                     QueueSection::PlayNext => QueueRef::PlayNext(index as u32),
@@ -91,5 +91,26 @@ impl Coordinator {
             total: tracks.len() as u32,
             generation: self.queue_revision,
         }
+    }
+}
+
+/// The queue slice for `offset..offset+limit`, clamped to [`MAX_QUEUE_PAGE_LIMIT`] before
+/// [`window`] applies the shared page guard.
+fn queue_window(total: usize, offset: u32, limit: u32) -> std::ops::Range<usize> {
+    window(total, offset, limit.min(MAX_QUEUE_PAGE_LIMIT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_pages_clamp_to_the_queue_cap() {
+        // A whole 600-track source asked for in one go still returns at most 500 rows.
+        assert_eq!(queue_window(600, 0, 10_000), 0..500);
+        // The clamp is on `limit`, not on `offset`: past it, the tail is still addressable.
+        assert_eq!(queue_window(600, 550, 10_000), 550..600);
+        // A small request is untouched.
+        assert_eq!(queue_window(10, 0, 3), 0..3);
     }
 }

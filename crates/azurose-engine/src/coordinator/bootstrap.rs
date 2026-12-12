@@ -190,6 +190,7 @@ async fn build(
         collections_generation: AtomicU64::new(0),
         stats_generation: AtomicU64::new(0),
         feed,
+        feed_id: AtomicU64::new(0),
         last_devices: Vec::new(),
         started_at: Instant::now(),
         library: crate::handlers::library::LibraryState::new(),

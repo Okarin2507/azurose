@@ -162,34 +162,52 @@ flowchart LR
     *before* the matching event is emitted (`Library::Changed`, `Collections::Updated`,
     `Collections::StatsUpdated`), so a query issued after a host saw an event reads a feed at least
     as new as that event. The feed is three `Arc`s (albums, play stats, collections) plus their
-    generations and costs only pointer clones to publish.
-  - The heavy work runs on the caller's blocking thread, never on the coordinator: artist grouping
-    (`group_artists`), sorted orders (`library_view::sort_albums`/`sort_artists`/`sort_tracks`) and
-    the folded search index are built once per library generation and memoised per sort key and
-    stats generation in a query cache. A play invalidates the played/plays orders only; a
-    `Library::Changed` that carries a new album slice rebuilds the dataset and every order, a
-    generation bump with the same slice keeps them. A 25 000-track `Tracks` page sorts once
-    (measured 21 ms debug / 4 ms release; a warm page is 0.2 ms) and each later page copies one
-    page of DTOs.
+    generations and one monotonic `feed_id`; publishing costs only pointer clones plus the id
+    increment. An older feed never prunes or replaces orders derived from a newer one.
+  - The heavy work runs on the engine runtime's blocking pool (`Handle::spawn_blocking`), never on
+    the coordinator and never on the caller's executor: a host may drive a query future from its
+    own runtime or a plain thread. Artist grouping (`group_artists`), sorted orders
+    (`library_view::sort_albums`/`sort_artists`/`sort_tracks`) and the folded search index are
+    built once per library generation and memoised per sort key and stats generation in a query
+    cache; smart-playlist evaluations are memoised per (library, stats, collections) generation,
+    smart id and local day, so a second page never re-evaluates the rules. A play invalidates the
+    played/plays orders only; a `Library::Changed` that carries a new album slice rebuilds the
+    dataset and every order, a generation bump with the same slice keeps them. A 25 000-track
+    `Tracks` page sorts once (measured 21 ms debug / 4 ms release; a warm page is 0.2 ms) and each
+    later page copies one page of DTOs.
+  - A query future that a host drops (typically after firing it again for a newer event) sets a
+    cancellation flag; a blocking task that has not started yet checks it once and does no work. A
+    feed that was replaced between load and hand-off is reloaded in favour of the newest one.
   - `albums_page(sort, filter, offset, limit)`, `artists_page(sort, offset, limit)`,
     `tracks_page(scope, sort, offset, limit)` where `scope` is `All`, `Album(key)`, `Artist(key)`,
     `Playlist(id)`, `Liked` or `SmartPlaylist(id)`, and `search(query)` capped like Android 1.0.1
     (`MAX_ALBUM_HITS` 60, `MAX_ARTIST_HITS` 60, `MAX_TRACK_HITS` 200) with `truncated` flags per
     group. `sort` orders `All`/`Album`/`Artist`; playlists, the liked list and smart playlists keep
-    their collection order (drag order, saved smart sort/limit).
+    their collection order (drag order, saved smart sort/limit). An album key is unique within a
+    generation even when two artists share an album name (or several albums are `Unknown Album`):
+    it is `name + U+001F + album artist`, and `TrackScope::Album` takes exactly that key.
   - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
     positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
-    `ComputeRecap` cached under that request id before `RecapReady`), `collections()` and `stats()`
-    (the payloads the retired `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events
-    carried, now fetched on demand with their generation). These are small, must match `seq`
-    exactly, and are answered inside the actor between two events.
+    `ComputeRecap` cached under that request id before `RecapReady`; the cache keeps the newest 8
+    summaries and evicts only the oldest), `collections()` and `stats()` (the payloads the retired
+    `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events carried, now fetched on
+    demand with their generation). These are small, must match `seq` exactly, and are answered
+    inside the actor between two events. `collections()` returning the whole collections payload is
+    a deliberate exception to paging: the collection set is bounded and small (playlists, their
+    members and the liked list), unlike the library. Smart-playlist search hits carry `None` for
+    their count, and custom playlist hits count only ids still present in the library and carry the
+    playlist cover path.
   - `Page<T> { items, offset, total, generation }`: `total` counts the whole scope before
     `offset`/`limit`, `offset` is echoed even past the end, `limit == 0` is an empty page, and no
-    page returns more than `MAX_PAGE_LIMIT` (10 000) rows.
+    library page returns more than `MAX_PAGE_LIMIT` (10 000) rows. Queue pages clamp to
+    `MAX_QUEUE_PAGE_LIMIT` (500) rows; the queue can hold a whole source, but a host renders a
+    screenful.
   - DTOs are plain data (no `Arc`, no player/platform handles): `AlbumSummary` (key, name, artist,
     year, added, track count, duration, cover paths, quality line), `ArtistSummary` (folded key,
     name, album/track counts, newest added), `TrackSummary` (id, display fields, codec/quality,
-    format, cover), `QueueItem` (`QueueRef` + `TrackRef`), `PlaylistHit`, `SearchResults`.
+    format, cover), `QueueItem` (`QueueRef` + `TrackRef`), `PlaylistHit`, `SearchResults`. P4's FRB
+    bridge must expose `CollectionsSnapshot` and `RecapSummary` as DTOs (they are fetched on demand
+    now and are not pushed events), alongside the paged query types.
 - **Playback backend.** The engine never touches mpv, ALSA or PipeWire. The host builds a
   `core::backend::PlaybackBackend` (`MpvBackend` on Linux) and passes it in
   `EngineOptions::backend`; the coordinator starts it with an event sink and hands it `MediaItem`s

@@ -10,7 +10,7 @@ use azurose_core::{
 
 use super::cache::{CacheState, LibraryFeed};
 use super::pages;
-use crate::protocol::query::{AlbumFilter, MAX_PAGE_LIMIT, TrackScope};
+use crate::protocol::query::{AlbumFilter, MAX_PAGE_LIMIT, TrackScope, album_key};
 
 fn track(album: &str, idx: usize, title: &str, artist: &str) -> Track {
     Track {
@@ -52,21 +52,25 @@ fn cache(albums: Vec<Album>) -> CacheState {
 
 fn feed(albums: Vec<Album>) -> LibraryFeed {
     LibraryFeed {
+        feed_id: 1,
         albums: Arc::from(albums),
         library_generation: 1,
         stats: Arc::new(PlayStats::default()),
         stats_generation: 0,
         collections: Arc::new(CollectionsData::default()),
+        collections_generation: 0,
     }
 }
 
 fn feed_with(albums: Vec<Album>, stats: PlayStats, collections: CollectionsData) -> LibraryFeed {
     LibraryFeed {
+        feed_id: 2,
         albums: Arc::from(albums),
         library_generation: 1,
         stats: Arc::new(stats),
         stats_generation: 1,
         collections: Arc::new(collections),
+        collections_generation: 1,
     }
 }
 
@@ -98,7 +102,7 @@ fn albums_page_boundaries() {
         first
             .items
             .iter()
-            .map(|a| a.key.as_str())
+            .map(|a| a.name.as_str())
             .collect::<Vec<_>>(),
         vec!["E", "D"]
     );
@@ -142,7 +146,7 @@ fn album_sorts_are_stable_and_year_zero_sorts_last() {
         pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 100, 1)
             .items
             .into_iter()
-            .map(|a| a.key)
+            .map(|a| a.name)
             .collect::<Vec<_>>()
     };
     // Ties keep the library order.
@@ -245,7 +249,7 @@ fn tracks_page_scopes_and_sorts() {
     let one = pages::tracks_page(
         &mut state,
         &feed,
-        &TrackScope::Album("One".to_owned()),
+        &TrackScope::Album(album_key("One", "Ado")),
         LibrarySort::NameDesc,
         0,
         10,
@@ -400,11 +404,13 @@ fn a_play_keeps_name_orders_and_a_same_slice_bump_keeps_the_dataset() {
     ]);
     let mut state = CacheState::for_tests(Arc::clone(&albums), 1);
     let mut feed = LibraryFeed {
+        feed_id: 1,
         albums: Arc::clone(&albums),
         library_generation: 1,
         stats: Arc::new(PlayStats::default()),
         stats_generation: 0,
         collections: Arc::new(CollectionsData::default()),
+        collections_generation: 0,
     };
 
     let dataset = state.dataset(&feed);
@@ -416,6 +422,7 @@ fn a_play_keeps_name_orders_and_a_same_slice_bump_keeps_the_dataset() {
     stats.record_at("/m/One/00.flac", 100);
     feed.stats = Arc::new(stats);
     feed.stats_generation += 1;
+    feed.feed_id += 1;
     assert!(Arc::ptr_eq(&dataset, &state.dataset(&feed)));
     assert!(Arc::ptr_eq(
         &name_order,
@@ -429,6 +436,7 @@ fn a_play_keeps_name_orders_and_a_same_slice_bump_keeps_the_dataset() {
     // A generation bump that carries the same album slice (a failed reorder reloads anyway)
     // keeps the grouped dataset and its orders.
     feed.library_generation += 1;
+    feed.feed_id += 1;
     assert!(Arc::ptr_eq(&dataset, &state.dataset(&feed)));
     assert_eq!(state.library_generation(), 2);
 }
@@ -447,7 +455,7 @@ fn stats_sorts_recompute_when_the_stats_generation_changes() {
         pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 10, 1)
             .items
             .into_iter()
-            .map(|a| a.key)
+            .map(|a| a.name)
             .collect::<Vec<_>>()
     };
     // No plays: both order by added_at descending.
@@ -457,6 +465,7 @@ fn stats_sorts_recompute_when_the_stats_generation_changes() {
     stats.record_at("/m/One/00.flac", 100);
     feed.stats = Arc::new(stats);
     feed.stats_generation = 2;
+    feed.feed_id += 1;
     assert_eq!(order(&mut state, &feed), ["One", "Two"]);
 }
 
@@ -471,7 +480,7 @@ fn cache_is_invalidated_by_a_library_generation_change() {
         pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 10, generation)
             .items
             .into_iter()
-            .map(|a| a.key)
+            .map(|a| a.name)
             .collect::<Vec<_>>()
     };
     assert_eq!(keys(&mut state, &feed), ["One"]);
@@ -483,9 +492,11 @@ fn cache_is_invalidated_by_a_library_generation_change() {
     ];
     feed.albums = Arc::from(albums);
     feed.library_generation = 2;
+    feed.feed_id += 1;
     assert_eq!(keys(&mut state, &feed), ["One", "Two"]);
     assert_eq!(state.dataset(&feed).albums.len(), 2);
     assert_eq!(state.library_generation(), 2);
 }
 
+mod cache_keys;
 mod perf;

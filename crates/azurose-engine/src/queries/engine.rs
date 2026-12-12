@@ -1,10 +1,12 @@
 //! The public query API on [`Engine`]: library pages, search, queue pages and small reads.
 //!
-//! Library queries read the published [`LibraryFeed`] and run their heavy work on a blocking
-//! thread of the caller's runtime; the coordinator task is never involved. The queue, recap,
-//! collections and stats reads go through the actor and are answered between two events.
+//! Library queries read the published [`LibraryFeed`] and run their heavy work on the engine
+//! runtime's blocking pool; the caller needs no Tokio context and the coordinator task is never
+//! involved. The queue, recap, collections and stats reads go through the actor and are answered
+//! between two events.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::library_view::LibrarySort;
 use azurose_core::listens::RecapSummary;
@@ -86,6 +88,9 @@ impl Engine {
     }
 
     /// One page of a queue section; `generation` is the queue revision.
+    ///
+    /// A queue page returns at most [`MAX_QUEUE_PAGE_LIMIT`](crate::protocol::query::MAX_QUEUE_PAGE_LIMIT)
+    /// (500) rows, however large `limit` is; `total` still counts the whole section.
     pub async fn queue_page(
         &self,
         section: QueueSection,
@@ -125,7 +130,7 @@ impl Engine {
             .send(QueryRequest::Collections { reply })
             .map_err(|_| QueryError::Closed)?;
         let (generation, data) = rx.await.map_err(|_| QueryError::Closed)?;
-        let data = run_blocking(move || (*data).clone()).await?;
+        let data = self.run_blocking(move || (*data).clone()).await?;
         Ok(CollectionsSnapshot { generation, data })
     }
 
@@ -136,45 +141,126 @@ impl Engine {
             .send(QueryRequest::Stats { reply })
             .map_err(|_| QueryError::Closed)?;
         let (generation, stats) = rx.await.map_err(|_| QueryError::Closed)?;
-        let rows = run_blocking(move || {
-            let mut rows: Vec<TrackPlayStat> = stats
-                .tracks
-                .iter()
-                .map(|(track_id, stat)| TrackPlayStat {
-                    track_id: track_id.clone(),
-                    plays: stat.count.max(0) as u32,
-                    last_played_ms: stat.last,
-                })
-                .collect();
-            rows.sort_by(|a, b| a.track_id.cmp(&b.track_id));
-            rows
-        })
-        .await?;
+        let rows = self
+            .run_blocking(move || {
+                let mut rows: Vec<TrackPlayStat> = stats
+                    .tracks
+                    .iter()
+                    .map(|(track_id, stat)| TrackPlayStat {
+                        track_id: track_id.clone(),
+                        plays: stat.count.max(0) as u32,
+                        last_played_ms: stat.last,
+                    })
+                    .collect();
+                rows.sort_by(|a, b| a.track_id.cmp(&b.track_id));
+                rows
+            })
+            .await?;
         Ok(StatsSnapshot { generation, rows })
     }
 
-    /// Runs one library query against the published feed, on a blocking thread.
+    /// Runs one library query against the published feed, on the engine's blocking pool.
+    ///
+    /// The work does not run on the caller's runtime: a query is safe to drive from a host
+    /// executor (or from a plain thread with `block_on`) even when this engine owns the only Tokio
+    /// runtime in the process.
+    ///
+    /// A dropped future leaves a cancellation flag set. A blocking task that has not started yet
+    /// checks the flag once and returns without doing any work, so a page the host superseded
+    /// (after a newer event it re-queried) costs nothing. A feed that was already replaced between
+    /// the load and the hand-off is also reloaded in favour of the newest one before spawning.
     async fn query_library<T, F>(&self, f: F) -> Result<T, QueryError>
     where
         T: Send + 'static,
         F: FnOnce(&mut CacheState, &LibraryFeed) -> T + Send + 'static,
     {
         let feed = self.feed.load();
+        let newest = self.feed.load();
+        let feed = if newest.feed_id > feed.feed_id {
+            newest
+        } else {
+            feed
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let guard = Cancellation(Arc::clone(&cancelled));
+        let inner_cancelled = Arc::clone(&cancelled);
         let cache = Arc::clone(&self.query_cache);
-        run_blocking(move || {
-            let mut state = cache.lock();
-            f(&mut state, &feed)
-        })
-        .await
+        let result = self
+            .handle
+            .spawn_blocking(move || {
+                run_unless_cancelled(&cancelled, move || {
+                    let mut state = cache.lock();
+                    // Check again once the lock is ours: a page dropped while queued behind a
+                    // 25 000-track sort must not run after it anyway.
+                    run_unless_cancelled(&inner_cancelled, move || f(&mut state, &feed))
+                })
+                .flatten()
+            })
+            .await
+            .map_err(|_| QueryError::Failed)?;
+        drop(guard);
+        result.ok_or(QueryError::Cancelled)
+    }
+
+    /// Runs `f` on the engine's blocking pool. Used by the actor-read queries, which copy a small
+    /// payload; a host's runtime context is never required.
+    async fn run_blocking<T, F>(&self, f: F) -> Result<T, QueryError>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        self.handle
+            .spawn_blocking(f)
+            .await
+            .map_err(|_| QueryError::Failed)
     }
 }
 
-async fn run_blocking<T, F>(f: F) -> Result<T, QueryError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> T + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|_| QueryError::Failed)
+/// Sets `cancelled` when the query future is dropped (including a host that abandons a page after
+/// a newer event). The blocking task holds the flag; see [`Engine::query_library`].
+struct Cancellation(Arc<AtomicBool>);
+
+impl Drop for Cancellation {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Runs `f` unless the query was cancelled before the blocking task got to start it.
+fn run_unless_cancelled<T>(cancelled: &AtomicBool, f: impl FnOnce() -> T) -> Option<T> {
+    if cancelled.load(Ordering::Relaxed) {
+        None
+    } else {
+        Some(f())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_query_cancels_work_that_has_not_started() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let guard = Cancellation(Arc::clone(&cancelled));
+        drop(guard);
+
+        let mut ran = false;
+        let result = run_unless_cancelled(&cancelled, || {
+            ran = true;
+            7
+        });
+        assert_eq!(result, None);
+        assert!(!ran, "cancelled blocking work must not run");
+
+        // A live query still runs.
+        let live = AtomicBool::new(false);
+        let mut ran = false;
+        let result = run_unless_cancelled(&live, || {
+            ran = true;
+            7
+        });
+        assert_eq!(result, Some(7));
+        assert!(ran);
+    }
 }

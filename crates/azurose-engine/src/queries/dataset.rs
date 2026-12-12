@@ -12,6 +12,8 @@ use std::sync::{Arc, OnceLock};
 use azurose_core::library_view::{artist_key, fold, group_artists};
 use azurose_core::{Album, ArtistSummary};
 
+use crate::protocol::query::album_key;
+
 /// `(album index, track index)` into [`Dataset::albums`].
 pub(crate) type TrackPos = (u32, u32);
 
@@ -23,7 +25,7 @@ pub(crate) struct Dataset {
     pub(crate) positions: Arc<[TrackPos]>,
     /// `Track.id` -> position, for playlist/liked resolution.
     pub(crate) track_positions: HashMap<String, TrackPos>,
-    /// `AlbumSummary::key` (album name) -> album index.
+    /// [`AlbumSummary::key`](crate::protocol::query::AlbumSummary::key) -> album index.
     pub(crate) album_index: HashMap<String, u32>,
     /// `artist_key(name)` -> artist index.
     pub(crate) artist_index: HashMap<String, u32>,
@@ -41,7 +43,7 @@ impl Dataset {
         let mut album_index = HashMap::with_capacity(albums.len());
         let mut artist_index = HashMap::with_capacity(artists.len());
         for (aidx, album) in albums.iter().enumerate() {
-            album_index.insert(album.name.clone(), aidx as u32);
+            album_index.insert(album_key(&album.name, &album.artist), aidx as u32);
             for (tidx, track) in album.tracks.iter().enumerate() {
                 let pos = (aidx as u32, tidx as u32);
                 positions.push(pos);

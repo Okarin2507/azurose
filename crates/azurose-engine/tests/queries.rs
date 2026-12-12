@@ -194,6 +194,32 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
+/// Drives a future on a plain thread with no Tokio runtime installed. Wakes the thread when the
+/// waker fires instead of spinning, but the point is the missing runtime context.
+fn outside_runtime_block_on<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Context, Poll, Wake, Waker};
+
+    struct ThreadWaker(std::thread::Thread);
+    impl Wake for ThreadWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
 #[test]
 fn a_library_page_after_an_event_is_at_least_as_new_as_that_event() {
     let (_guard, dir) = app_dir("consistency");
@@ -217,6 +243,7 @@ fn a_library_page_after_an_event_is_at_least_as_new_as_that_event() {
         ["Album One", "Album Two"]
     );
     assert_eq!(page.items[0].track_count, 2);
+    assert_eq!(page.items[0].key, "Album One\u{1f}Ado");
     assert_eq!(
         page.items[0].quality.as_deref(),
         Some("FLAC / 16BIT / 44.1KHZ")
@@ -294,7 +321,7 @@ fn track_and_search_queries_cover_the_scopes() {
     assert_eq!(all.items[0].key, "/m/one/02.flac");
 
     let album = block_on(engine.tracks_page(
-        TrackScope::Album("Album One".to_owned()),
+        TrackScope::Album("Album One\u{1f}Ado".to_owned()),
         LibrarySort::NameDesc,
         0,
         10,
@@ -533,4 +560,40 @@ fn collections_and_stats_queries_match_their_generations() {
     sorted.sort_by(|a, b| a.track_id.cmp(&b.track_id));
     assert_eq!(sorted, stats_snapshot.rows);
     assert!(stats_snapshot.rows.iter().all(|row| row.plays == 0));
+}
+
+#[test]
+fn a_query_runs_from_a_thread_without_a_tokio_runtime() {
+    let (_guard, dir) = app_dir("no-runtime");
+    seed_library(&dir);
+    let engine = start(&dir);
+    // Let the startup load land before asking for a page.
+    assert_eq!(
+        block_on(engine.snapshot())
+            .expect("snapshot")
+            .library
+            .album_count,
+        2
+    );
+
+    // The engine owns the only runtime; this thread has no Tokio context. `spawn_blocking` on
+    // the caller's context would panic here.
+    let thread_engine = Arc::clone(&engine);
+    let titles = std::thread::spawn(move || {
+        outside_runtime_block_on(thread_engine.tracks_page(
+            TrackScope::All,
+            LibrarySort::NameAsc,
+            0,
+            10,
+        ))
+        .expect("tracks page")
+        .items
+        .into_iter()
+        .map(|track| track.title)
+        .collect::<Vec<_>>()
+    })
+    .join()
+    .expect("query thread");
+
+    assert_eq!(titles, ["Alpha", "So What", "Zebra"]);
 }
