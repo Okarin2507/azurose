@@ -236,6 +236,8 @@ pub const KEY_USB_DSD_MODE: &str = "AndroidUsbDsdMode";
 pub const KEY_USB_WARMUP_MS: &str = "AndroidUsbWarmupMs";
 /// Inaudible AudioTrack heartbeat that keeps OEM power managers from killing Direct USB playback.
 pub const KEY_USB_KEEP_ALIVE: &str = "AndroidUsbKeepAlive";
+/// Path roots learned from imported backups, used by the post-scan track-ID remap (Android key).
+pub const KEY_BACKUP_SOURCE_ROOTS: &str = "AndroidBackupSourceRoots";
 pub const DEFAULT_USB_WARMUP_MS: i32 = 300;
 pub const MAX_USB_WARMUP_MS: i32 = 2000;
 
@@ -314,7 +316,7 @@ impl AppSettings {
 
     /// [`Self::parse_lenient`] plus a note of the Android 1.0.1 PEQ data it dropped (ADR 0001 C1):
     /// Android-only PEQ keys are removed and Android-shaped profiles discarded.
-    fn parse_reporting(text: &str) -> Option<(Self, Option<String>)> {
+    pub(crate) fn parse_reporting(text: &str) -> Option<(Self, Option<String>)> {
         let mut parsed = match serde_json::from_str::<Self>(text) {
             Ok(p) => p,
             Err(_) => Self::parse_per_key(text)?,

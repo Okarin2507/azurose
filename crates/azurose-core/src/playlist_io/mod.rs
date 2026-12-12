@@ -10,23 +10,19 @@ mod cover_names;
 mod m3u;
 mod path_mapper;
 mod zip_export;
-mod zip_import;
 pub(crate) mod zip_read;
 
 pub use cover_names::{
     BackupBundle, BackupCoverFile, BackupListenFile, android_export_cover_name,
     is_android_cover_filename, is_content_cover_filename,
 };
+pub(crate) use cover_names::{extract_cover_basename, validate_import_cover_filename};
 pub use m3u::{
     M3uEntry, M3uImportResult, ParsedM3u, export_m3u8_file, format_m3u8, import_m3u_file,
     import_m3u_str, parse_m3u,
 };
 pub use path_mapper::{MapOutcome, TrackPathMapper, normalize_path_segments};
-pub use zip_export::{
-    build_collections_backup_bundle, build_single_playlist_backup_bundle,
-    export_collections_zip_file, export_playlist_zip_file, write_backup_zip,
-};
-pub use zip_import::{IngestedZipImport, PreparedZipImport, ZipImportReport, prepare_zip_import};
+pub use zip_export::write_backup_zip;
 pub use zip_read::{
     ZipArchiveSummary, inspect_backup_zip, inspect_backup_zip_file, read_backup_zip,
 };
@@ -75,8 +71,6 @@ pub enum PlaylistIoError {
     NoMatchingTracks { total: usize },
     #[error("Backup archive contains no Azurose data files.")]
     EmptyBackup,
-    #[error("Backup archive contains neither native-collections.json nor native-stats.json.")]
-    MissingCollections,
     #[error("Invalid JSON in {file}: {message}")]
     InvalidJson { file: &'static str, message: String },
     #[error("Invalid playlist cover '{name}': {reason}")]
@@ -111,7 +105,7 @@ pub fn suggest_export_filename(name: &str, ext: &str) -> String {
     }
 }
 
-pub(super) fn write_file_direct_or_cleanup(
+pub(crate) fn write_file_direct_or_cleanup(
     dest: &Path,
     write_fn: impl FnOnce(File) -> Result<(), PlaylistIoError>,
 ) -> Result<(), PlaylistIoError> {
@@ -132,7 +126,7 @@ pub fn claim_next_id(used: &mut HashSet<i64>, wanted: i64) -> i64 {
     id
 }
 
-pub(super) fn dedupe_preserving_order(iter: impl Iterator<Item = String>) -> Vec<String> {
+pub(crate) fn dedupe_preserving_order(iter: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for item in iter {

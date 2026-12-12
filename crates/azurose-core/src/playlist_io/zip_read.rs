@@ -422,10 +422,6 @@ pub fn inspect_backup_zip<R: Read + Seek>(reader: R) -> Result<ZipArchiveSummary
         0
     };
 
-    if !has_collections && !has_stats {
-        return Err(PlaylistIoError::MissingCollections);
-    }
-
     Ok(ZipArchiveSummary {
         playlists,
         liked,
