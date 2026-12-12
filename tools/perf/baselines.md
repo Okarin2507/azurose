@@ -53,7 +53,7 @@ fullscreen = full-screen player open (iced: the Now Playing tab). "MB" = MiB (kB
 |---|---|
 | PSS, idle (median) | 95.70 MB (97998 kB) |
 | PSS, playing FLAC (median) | 110.05 MB (112694 kB) |
-| PSS, fullscreen player (median) | 118.25 MB (121090 kB), Now Playing tab; playing on the grid after the harness screenshot is 118.21 MB, so the view adds ~0 |
+| PSS, fullscreen player (median) | ≈ 110 MB clean: measured 118.25 MB (121090 kB) on the Now Playing tab, which includes ~8 MB left by the harness screenshot (playing on the grid after the screenshot: 118.21 MB; before it: 110.05 MB) |
 | RSS, idle (median) | 105.36 MB (107884 kB) |
 | RSS, playing FLAC (median) | 120.79 MB (123692 kB) |
 | RSS, fullscreen player (median) | 128.99 MB (132084 kB) |

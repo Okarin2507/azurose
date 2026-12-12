@@ -46,10 +46,11 @@ while [[ $# -gt 0 ]]; do
     --no-build) BUILD=0; shift ;;
     --iced-auto) ICED_AUTO=1; shift ;;
     --only) ONLY=$2; shift 2 ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+[[ -z $ONLY || $ONLY == iced || $ONLY == flutter ]] || { echo "--only takes iced or flutter" >&2; exit 2; }
 [[ -f "$LIB/library.json" ]] || { echo "no library.json in $LIB" >&2; exit 2; }
 mkdir -p "$OUT"
 OUT=$(realpath "$OUT")
