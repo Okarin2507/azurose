@@ -20,7 +20,7 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | uniffi (Android proof) | 0.32 (same as `legacy/android`) |
 | media3 / JNA | 1.11.1 / 5.19.1 (same as `legacy/android`) |
 | Rust | 1.99.1. Cargokit ignores `rust-toolchain.toml` and builds with `stable`; the spike patches Cargokit to default to 1.99.1 (verified in the built `.so`: rustc `58cf8f9c3`). See risk 5 |
-| Linux renderer | Impeller (OpenGL ES backend) is the default on Linux in 3.50.3; a Skia comparison is **TBD** |
+| Linux renderer | Impeller (OpenGL ES backend) is the default on Linux in 3.50.3; Skia is still available (section 3) |
 | Sizes (main machine) | iced 1.0.0 binary 25 MB; Flutter spike release bundle 30 MB |
 | Third-party plugin (spike only) | `desktop_drop` 0.9.2, for the drag-and-drop probe (Flutter has no file-drop API on Linux) |
 
@@ -32,29 +32,34 @@ Branch `spike/flutter`. Spike code: `spike/azurose_spike` (Linux), `spike/androi
 | Linux CPU while playing (§7.2: ≤ 2 % of one core) | ≤ 2 % | iced 1.98 % median / 2.97 % p95. Flutter spike **about 10 %** median (9.8 % in the scripted run, 10.8 % in a dedicated run), because its progress bar interpolates position on every frame with a `Ticker`; with `AZUROSE_SPIKE_NO_TICKER=1` (bar moves on the 250 ms position ticks only) **1.97 %** median / 2.96 % p95. P5's now-playing bar must not repaint every frame | Indicative: at the budget edge without the per-frame ticker |
 | Cold start to first useful frame | ≤ iced + 0.5 s | Exec → `first_frame` (same point in both apps: first build/view with a non-empty library, before raster; iced via `spike/tools/iced-first-frame.patch`), 3 runs: iced 844 / 139 / 139 ms (median **139 ms**; album-grid run; Artists-view run 807 / 141 / 104), Flutter 364 / 224 / 221 ms (median **224 ms**). Page cache was not dropped (`sudo -n` needs a password), so only the first run of each app is close to cold | Pass |
 | Seek latency, command → playback restarted | < ~50 ms | **Inconclusive.** The timing is from the seek command to `time-pos` moving past the target, which mpv updates about every 50 ms, so results are quantized at ~50 ms. `LibMpvClient` does not surface `playback-restart`, so the exact event needs a P4 change. HwLaptop: p50 ≈ 50 ms outside Flutter; 83 ms p50 / 90 ms p95 inside the app under software-GL load. Main machine (50 seeks on a FLAC track of the real library): p50 50.7 ms, p95 126.1 ms (2.5× the threshold, well above the ~50 ms quantization), max 149.1 ms | Inconclusive |
-| EQ / volume latency | < ~50 ms | **TBD**, not measured. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop). Main machine, 8 runs: sync p50 < 1 µs; async is bimodal, p50 11 µs – 1.16 ms, p95 21 µs – 1.39 ms, max up to 13.5 ms (slow runs look like worker wake-up latency on an idle machine) | TBD |
+| EQ / volume latency | < ~50 ms | **Not measured in P1**: command → audible change needs an audio loopback capture; P4 measures it with the real engine. The Dart → Rust hop is p50 2 µs / p95 4 µs for a sync call, and **p50 1.35 ms / p95 1.75 ms** for an async call through the frb worker pool, which is how `seek`, `set_volume` and `set_peq` travel (HwLaptop). Main machine, 8 runs: sync p50 < 1 µs; async is bimodal, p50 11 µs – 1.16 ms, p95 21 µs – 1.39 ms, max up to 13.5 ms (slow runs look like worker wake-up latency on an idle machine) | TBD |
 | Scrolling 1,000 covers | 60 fps, p95 build + raster < 16 ms | Main machine, synthetic library of 1,000 albums with distinct 300×300 covers (`gen_library.py`), scripted scroll top → bottom → top at ~2,500 px/s, 2,230 frames per run, 3 runs: build + raster p95 **1.70 / 1.93 / 1.71 ms**, max 2.31 ms, 0 frames over 16 ms. (The real 105-album library: p95 2.71 ms, max 8.10 ms). Build + raster is CPU-side frame time from `FrameTiming`; GPU time is not included | Pass |
 | Android idle PSS (album grid, reference phone) | ≤ 1.2× Compose 1.0.1 | Flutter probe 128.9 MiB vs Compose 116.4 MiB = **1.11×** idle; after a full scroll 196.1 vs 249.1 MiB = 0.79× (section 4). The probe has no Rust engine, data layer or other screens; the real engine library (`libazurose_ffi.so`, 6.5 MiB) alone would use most of the 5.8 MiB headroom. This is a §7.2 budget, not a §7.1 G1 threshold | Indicative, not a pass |
 | Android background playback without Flutter | WP1.4 (a)–(d) | **Pass**: (a)–(d) on a Xiaomi 25053RT47C (Android 17, HyperOS 4), see section 4. HyperOS swipe-away force-stops the app (risk 8) | Pass |
 | One native library, both bindings (V-01) | Works | **Pass**: one `.so`; Dart and Kotlin both see the same engine instance in the same pid (twice, two builds) | Pass |
 
 Memory levers for the §4/P1 optimization round: renderer choice, image cache cap, `cacheWidth`, Dart heap flags, malloc
-arenas. Only the EGL vendor and `MALLOC_ARENA_MAX` were tried, in manual runs (section 2). Run-to-run noise of the Flutter idle figure on the main machine is about ±30 MB (manual
+arenas. Only the EGL vendor, `MALLOC_ARENA_MAX` (section 2) and Skia (section 3) were tried, in manual runs. The best combination
+so far, Skia with Mesa-only EGL, is 164.7 MB idle: still above ~120 MB. Run-to-run noise of the Flutter idle figure on the main machine is about ±30 MB (manual
 250.1 MB vs scripted 223.7 MB).
 
-## 3. WP1.3 Linux Desktop Integration Checks (main machine, all TBD)
+## 3. WP1.3 Linux Desktop Integration Checks (main machine)
 
-The spike has a probe for each item. Open the probe panel with the flask button in the app bar.
+Run on 2026-12-12 on the main machine (CachyOS, umbriel Wayland compositor with the noctalia shell, fcitx5 with the
+Lotus Vietnamese engine), on a synthetic library (`gen_library.py`, 60 albums). Input was injected through a
+`/dev/uinput` pointer and keyboard (the compositor treats them as real devices); results were read from the window
+list (`umbriel windows`), `playerctl`, D-Bus and `grim` screenshots of the probe panel. The probe panel opens with the
+flask button in the app bar.
 
 | Check | How (spike) | Result |
 |---|---|---|
-| Borderless window with custom drag and resize (Wayland; X11 if available) | `AZUROSE_SPIKE_BORDERLESS=1`: drag the title area, double-click it, use the window buttons and the 6 px edges | TBD |
-| Fractional scaling 125 % and 150 %, crisp text and icons | Set the desktop scale and look at the grid and bar | TBD |
-| Vietnamese IME (fcitx5 and/or ibus) | Type in the probe panel's search field; the panel shows the text and the composing range | TBD |
-| Drag-and-drop of audio files onto the window | Drop files on the probe panel | TBD |
-| File chooser through the XDG portal | "Open files (XDG portal)": the same `ashpd` call the iced app uses | TBD |
-| MPRIS and tray alongside the GTK main loop | The panel lists the service status; try `playerctl`, the media keys and the tray icon | TBD |
-| Impeller vs Skia renderer | Not wired; check whether 3.50.3 still allows Skia on Linux | TBD |
+| Borderless window with custom drag and resize (Wayland; X11 if available) | `AZUROSE_SPIKE_BORDERLESS=1`, floating window | **Pass, Wayland and X11 (Xwayland, `GDK_BACKEND=x11`).** Dragging the title area by (−100, +75) moved the window by (−97, +74). The 6 px edges resize: right edge +200 → width 1280 → 1480; bottom-right corner −100/−49 → 1380 × 671; left edge +75 → x +75, width −75. Double-click on the title maximizes (1900 × 1026) and restores. Maximize, restore, minimize (window shows as minimized, restored by the compositor) and close (process exits) buttons work. X11: drag, right-edge resize and double-click maximize work the same | Pass |
+| Fractional scaling 125 % and 150 %, crisp text and icons | `wlr-randr --output eDP-1 --scale 1.25 / 1.5`, output screenshots | **Pass.** Layout scales correctly and text stays sharp at both scales (no upscaling blur in zoomed crops). GTK3 has no `wp_fractional_scale`, so the compositor presumably downsamples a 2× buffer: more GPU memory at fractional scales; not measured | Pass |
+| Vietnamese IME (fcitx5 and/or ibus) | Telex keystrokes into the search field with fcitx5 + Lotus active | **Pass (fcitx5).** `Tieesng Vieejt` → "Tiếng Việt"; while typing `ddaay` the field shows the underlined preedit and the panel reports `composing: đây`. ibus is not installed on this machine, not tested | Pass |
+| Drag-and-drop of audio files onto the window | A GTK3 drag source offering two `file://` URIs, dragged onto the probe panel | **Pass.** The panel lists both local paths (`desktop_drop` 0.9.2) | Pass |
+| File chooser through the XDG portal | "Open files (XDG portal)" | **Pass.** The portal opens the desktop's chooser (noctalia `luciole`) titled "Add Music Files" with the "Audio Files" filter; picking a file returns its path to Dart | Pass |
+| MPRIS and tray alongside the GTK main loop | `playerctl`, injected media keys, `org.kde.StatusNotifierItem.Activate` | **Pass.** Player `azurose`: status, metadata (title, artist, album, length, `file://` art URL), next, previous and play-pause work. The media keys (`XF86AudioPlay` / `XF86AudioNext`, routed by the shell to MPRIS) toggle playback and skip. The tray item is registered with the watcher and shown in the panel; `Activate` hides and shows the window. Spike gaps, not platform problems: MPRIS `Play` and `Pause` both toggle, and `Position` is not published (always 0); the tray "Exit" menu item was not exercised | Pass |
+| Impeller vs Skia renderer | `AZUROSE_SPIKE_SKIA=1` (`fl_dart_project_set_enable_impeller(project, FALSE)` in the runner) | **Skia is still selectable in 3.50.3.** Idle PSS on the real library (60 s medians): Impeller 221.4 MB, Skia 205.6 / 204.9 MB (−16 MB); with Mesa-only EGL: Impeller 181.3 MB, Skia **164.7 MB** (1.72× iced's 95.7 MB). Skia's rendering was not checked visually | Info |
 
 ## 4. WP1.4 Android Proof
 
@@ -148,7 +153,7 @@ dropped. The 1,000-cover scroll was run separately on a `gen_library.py` library
 
 Then by hand:
 
-1. WP1.3: run the spike on a scratch copy (`D=$(mktemp -d); cp -r ~/.azurose/. "$D"/`), once normally and once
+1. ~~WP1.3~~ done on 2026-12-12 (section 3). Original steps: run the spike on a scratch copy (`D=$(mktemp -d); cp -r ~/.azurose/. "$D"/`), once normally and once
    with `AZUROSE_SPIKE_BORDERLESS=1`, and walk through section 3. Delete `$D` afterwards.
 2. ~~WP1.4 (a)–(c)~~ done on 2026-12-11 (section 4).
 3. ~~Android Compose 1.0.1 baseline~~ done on 2026-12-11 (risk 3). Proposal (owner to confirm): the Flutter Android comparison waits for a real

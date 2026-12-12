@@ -36,6 +36,7 @@ Measurement switches (all need `AZUROSE_PERF_LOG=<file>`; see `lib/perf.dart`):
 | `AZUROSE_SPIKE_FAIL=1` | Returns a Rust error and a Rust panic; both must arrive in Dart as exceptions |
 | `AZUROSE_SPIKE_EXIT=1` | Exits when the scripted checks are done |
 | `AZUROSE_SPIKE_BORDERLESS=1` | No GTK decorations; the app draws the title bar and resize edges (WP1.3) |
+| `AZUROSE_SPIKE_SKIA=1` | Skia instead of Impeller (`fl_dart_project_set_enable_impeller(FALSE)` in the runner) |
 
 The flask button in the app bar opens the WP1.3 probe panel (IME field, portal chooser, drop target, MPRIS/tray
 status).

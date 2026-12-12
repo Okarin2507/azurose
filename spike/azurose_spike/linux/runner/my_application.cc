@@ -128,6 +128,11 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
+  // AZUROSE_SPIKE_SKIA=1: Skia instead of Impeller (renderer comparison, P1 report section 3).
+  const char* skia = getenv("AZUROSE_SPIKE_SKIA");
+  if (skia != nullptr && strcmp(skia, "1") == 0) {
+    fl_dart_project_set_enable_impeller(project, FALSE);
+  }
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
