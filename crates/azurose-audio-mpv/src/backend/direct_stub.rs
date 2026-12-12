@@ -23,7 +23,6 @@ pub(super) type BridgeRx = tokio::sync::mpsc::UnboundedReceiver<BridgeEvent>;
 #[derive(Debug, Default)]
 pub(super) struct BridgeOutcome {
     pub(super) status_changed: bool,
-    pub(super) app_volume: Option<f64>,
     pub(super) app_muted: Option<bool>,
 }
 
@@ -41,6 +40,10 @@ impl DirectOutput {
     }
 
     pub(super) fn is_active(&self) -> bool {
+        false
+    }
+
+    pub(super) fn has_bridge(&self) -> bool {
         false
     }
 
@@ -65,6 +68,8 @@ impl DirectOutput {
     pub(super) fn set_app_volume(&mut self, _app_volume: f64, _muted: bool) -> VolumeApply {
         VolumeApply::Applied
     }
+
+    pub(super) fn sync_engine_mute(&self, _engine: &MpvEngine) {}
 
     pub(super) fn set_app_mute(&mut self, _muted: bool, _engine: &MpvEngine) {}
 
@@ -137,8 +142,8 @@ impl DirectOutput {
         _engine: &MpvEngine,
         _app_volume: f64,
         _app_muted: bool,
-    ) -> (bool, Option<f64>, Option<bool>) {
-        (false, None, None)
+    ) -> (bool, Option<bool>) {
+        (false, None)
     }
 }
 

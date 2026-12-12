@@ -61,6 +61,13 @@ impl super::DirectOutput {
         }
     }
 
+    /// Re-applies the mixerless mute to a fresh mpv instance (a restart is not muted).
+    pub(crate) fn sync_engine_mute(&self, engine: &MpvEngine) {
+        if self.card.is_some() && self.control.is_none() {
+            engine.set_mute(self.app_muted);
+        }
+    }
+
     pub(crate) fn set_app_mute(&mut self, muted: bool, engine: &MpvEngine) {
         self.app_muted = muted;
         match (self.card, self.control.as_deref()) {
@@ -107,17 +114,17 @@ impl super::DirectOutput {
 
     /// The one-second housekeeping pass: external mixer changes and hardware format changes.
     ///
-    /// Returns `(status_changed, app_volume, app_muted)` for the engine.
+    /// Returns `(status_changed, app_muted)` for the engine.
     pub(crate) async fn tick(
         &mut self,
         _engine: &MpvEngine,
         app_volume: f64,
         app_muted: bool,
-    ) -> (bool, Option<f64>, Option<bool>) {
+    ) -> (bool, Option<bool>) {
         self.app_volume = app_volume;
         self.app_muted = app_muted;
         let Some(card) = self.card else {
-            return (false, None, None);
+            return (false, None);
         };
         let poll_mixer = !self.hw_writer.recently_wrote(HW_WRITE_WINDOW) && self.control.is_some();
         let ctrl = self.control.clone();
@@ -177,7 +184,7 @@ impl super::DirectOutput {
             }
             self.hw_baseline = Some((gen_after, hw_vol, hw_mute));
         }
-        (status_changed, None, app_muted_change)
+        (status_changed, app_muted_change)
     }
 
     /// Builds the output/bit-perfect status as the engine's `DirectStatus` expects it.

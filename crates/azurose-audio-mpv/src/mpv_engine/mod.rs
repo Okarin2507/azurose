@@ -293,6 +293,16 @@ pub struct MpvEngine {
     poll_interval: Duration,
     poll_cfg: Option<watch::Sender<Option<Duration>>>,
     event_tx: mpsc::UnboundedSender<EngineEvent>,
+    /// Test-only: the last `mute` write (unit tests run without libmpv).
+    #[cfg(test)]
+    pub(super) last_mute: Mutex<Option<bool>>,
+    /// Test-only: ordered record of calls that matter for shutdown ordering.
+    #[cfg(test)]
+    pub(super) test_ops: Mutex<Vec<&'static str>>,
+    /// Test-only: makes `is_running` true without libmpv, so backend paths that need a running
+    /// engine can be exercised.
+    #[cfg(test)]
+    pub(super) force_running: AtomicBool,
 }
 
 impl MpvEngine {
@@ -308,10 +318,20 @@ impl MpvEngine {
             poll_interval: Duration::from_millis(500),
             poll_cfg: None,
             event_tx,
+            #[cfg(test)]
+            last_mute: Mutex::new(None),
+            #[cfg(test)]
+            test_ops: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            force_running: AtomicBool::new(false),
         }
     }
 
     pub fn is_running(&self) -> bool {
+        #[cfg(test)]
+        if self.force_running.load(Ordering::Acquire) {
+            return true;
+        }
         self.lib.as_ref().is_some_and(|l| l.is_alive())
     }
 
@@ -684,9 +704,28 @@ impl MpvEngine {
     }
 
     pub fn set_mute(&self, muted: bool) {
+        #[cfg(test)]
+        if let Ok(mut last) = self.last_mute.lock() {
+            *last = Some(muted);
+        }
         if let Some(lib) = &self.lib {
             lib.set_property("mute", if muted { "yes" } else { "no" });
         }
+    }
+
+    /// The last mute written (unit tests only; without libmpv nothing else records it).
+    #[cfg(test)]
+    pub(super) fn recorded_mute(&self) -> Option<bool> {
+        *self.last_mute.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Ordered test-only record of shutdown-relevant calls.
+    #[cfg(test)]
+    pub(super) fn recorded_ops(&self) -> Vec<&'static str> {
+        self.test_ops
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     pub fn stop_playback(&self) {
@@ -709,6 +748,12 @@ impl MpvEngine {
     }
 
     pub fn set_audio_device(&mut self, name: &str) {
+        #[cfg(test)]
+        if name == "null"
+            && let Ok(mut ops) = self.test_ops.lock()
+        {
+            ops.push("device:null");
+        }
         if self.audio_device == name {
             return;
         }
@@ -840,6 +885,10 @@ impl MpvEngine {
     }
 
     pub async fn shutdown_async(&mut self) {
+        #[cfg(test)]
+        if let Ok(mut ops) = self.test_ops.lock() {
+            ops.push("shutdown");
+        }
         if let Some(lib) = self.stop_poll_and_reset() {
             let _ = tokio::task::spawn_blocking(move || lib.shutdown()).await;
         }

@@ -7,7 +7,7 @@ use azurose_core::backend::{BackendErrorKind, BackendEvent, StreamInfo};
 use tracing::warn;
 
 use super::direct;
-use super::worker::BackendWorker;
+use super::worker::{BackendWorker, Command};
 use crate::mpv_engine::{AO_INIT_FAILED, EngineEvent};
 
 impl BackendWorker {
@@ -42,20 +42,18 @@ impl BackendWorker {
                 } else {
                     BackendErrorKind::Playback
                 };
-                let holders = if kind == BackendErrorKind::Output {
-                    self.direct
-                        .device()
-                        .map(direct::pcm_holders)
-                        .unwrap_or_default()
+                if kind == BackendErrorKind::Output {
+                    // Naming the card's holders means walking `/proc`: do that off the worker
+                    // and report the failure when the answer is in.
+                    self.report_output_failure(path, reason);
                 } else {
-                    Vec::new()
-                };
-                self.emit(BackendEvent::Error {
-                    key: path,
-                    reason,
-                    kind,
-                    holders,
-                });
+                    self.emit(BackendEvent::Error {
+                        key: path,
+                        reason,
+                        kind,
+                        holders: Vec::new(),
+                    });
+                }
             }
             EngineEvent::Exited => {
                 // The main engine owns the fade's volume; cancel before the coordinator hears
@@ -115,15 +113,10 @@ impl BackendWorker {
 
     pub(super) fn handle_bridge_event(&mut self, event: direct::BridgeEvent) {
         let outcome = self.direct.on_bridge_event(event);
-        if let Some(volume) = outcome.app_volume {
-            self.volume = volume;
-            self.emit(BackendEvent::VolumeChanged {
-                volume,
-                muted: self.muted,
-            });
-        }
         if let Some(muted) = outcome.app_muted {
-            self.muted = muted;
+            // Mixerless Direct: the bridge's mute *is* the app mute. Apply it through the
+            // normal path so mpv is muted too, not just the reported state.
+            self.set_mute_impl(muted);
             self.emit(BackendEvent::VolumeChanged {
                 volume: self.volume,
                 muted,
@@ -132,6 +125,26 @@ impl BackendWorker {
         if outcome.status_changed {
             self.emit(BackendEvent::Status(self.status_sync()));
         }
+    }
+
+    /// Scans `/proc` for the card's holders off the worker and reports the output failure
+    /// through the command channel once the scan is done.
+    fn report_output_failure(&self, key: String, reason: String) {
+        let device = self.direct.device().map(str::to_owned);
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            let holders = match device {
+                Some(device) => tokio::task::spawn_blocking(move || direct::pcm_holders(&device))
+                    .await
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let _ = commands.send(Command::OutputFailure {
+                key,
+                reason,
+                holders,
+            });
+        });
     }
 
     pub(super) fn fail_crossfade(&mut self, reason: &str) {
