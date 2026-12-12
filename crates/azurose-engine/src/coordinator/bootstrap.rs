@@ -64,12 +64,13 @@ async fn build(startup: &mut EngineOptions, emitter: Emitter) -> Coordinator {
     // event, so the blocking tasks return data instead of sending `ControllerEvent`s themselves.
     let saved_state_task: tokio::task::JoinHandle<SavedState> = tokio::task::spawn_blocking(|| {
         let collections = CollectionsStore::load();
-        (
+        SavedState {
             collections,
-            PlayStats::load(),
-            SessionStore::load(),
-            SessionStore::load_original_queue(),
-        )
+            stats: PlayStats::load(),
+            session: SessionStore::load(),
+            original_queue: SessionStore::load_original_queue(),
+            user_queue: SessionStore::load_user_queue(),
+        }
     });
 
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);

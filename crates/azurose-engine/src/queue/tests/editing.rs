@@ -172,12 +172,12 @@ fn moves_never_touch_the_source_from_before_shuffle() {
         .collect();
     q.set_source(Default::default(), album.clone(), Some(0), None);
     q.set_shuffle(true);
-    let before = q.to_session(0.0).2;
+    let before = q.to_session(0.0).original_ids;
     assert_eq!(
         q.move_in_queue(QueueRef::Source(3), QueueRef::Source(1)),
         MoveResult::Moved
     );
-    assert_eq!(q.to_session(0.0).2, before);
+    assert_eq!(q.to_session(0.0).original_ids, before);
     assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
     q.set_shuffle(false);
     assert_eq!(

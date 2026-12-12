@@ -37,7 +37,7 @@ impl Coordinator {
         // resources FIRST so ALSA PCM, ReserveDevice1, and PipeWire default-sink pinning are freed
         // well ahead of the UI's ForceExit timer.
         self.finalize_listen();
-        let (state, active_ids, original_ids) = self.queue.to_session(self.position_s);
+        let session = self.queue.to_session(self.position_s);
         self.mpv.stop_playback();
         if self.direct_card.is_some() || self.reservation.is_some() {
             self.mpv.set_audio_device("null");
@@ -71,11 +71,9 @@ impl Coordinator {
             self.handle_replay_gain_done(done).await;
         }
 
-        let _ = self.persist_tx.send(PersistMsg::SessionQueue {
-            state,
-            active_ids,
-            original_ids,
-        });
+        let _ = self
+            .persist_tx
+            .send(PersistMsg::SessionQueue(session));
         if self.settings_dirty_since.take().is_some() {
             let _ = self
                 .persist_tx

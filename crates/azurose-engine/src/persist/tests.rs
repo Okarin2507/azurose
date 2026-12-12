@@ -1,4 +1,5 @@
-//! Persist-worker tests: per-type coalescing, flush, and session state/queue ordering.
+//! Persist-worker tests: per-type coalescing, flush, session state/queue ordering and the
+//! user-queue-before-state-file rule (R14).
 
 use super::*;
 use crate::test_util;
@@ -10,8 +11,26 @@ fn state(id: &str, position: f64) -> SessionState {
         position,
         shuffle: false,
         repeat_mode: 0,
-        extra: Default::default(),
+        ..SessionState::default()
     }
+}
+
+fn saved(
+    state: SessionState,
+    source_ids: Vec<String>,
+    original_ids: Vec<String>,
+    user_ids: Vec<String>,
+) -> SavedSession {
+    SavedSession {
+        state,
+        source_ids,
+        original_ids,
+        user_ids,
+    }
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
 }
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
@@ -48,11 +67,12 @@ fn messages_coalesce_per_type_and_a_newer_queue_state_wins() {
         .unwrap();
         tx.send(PersistMsg::SessionState(state("old", 1.0)))
             .unwrap();
-        tx.send(PersistMsg::SessionQueue {
-            state: state("new", 2.0),
-            active_ids: vec!["new".to_owned()],
-            original_ids: vec![],
-        })
+        tx.send(PersistMsg::SessionQueue(saved(
+            state("new", 2.0),
+            ids(&["new"]),
+            vec![],
+            ids(&["user-1"]),
+        )))
         .unwrap();
         flush(&tx).await;
     });
@@ -67,6 +87,10 @@ fn messages_coalesce_per_type_and_a_newer_queue_state_wins() {
         SessionStore::load_original_queue().as_deref(),
         Some(&[][..])
     );
+    assert_eq!(
+        SessionStore::load_user_queue().as_deref(),
+        Some(&["user-1".to_owned()][..])
+    );
     drop(dir);
 }
 
@@ -75,11 +99,12 @@ fn a_newer_standalone_session_state_wins_but_the_queue_is_still_written() {
     let (_guard, dir) = test_util::app_dir("persist-state-newer");
     block_on(async {
         let tx = spawn_persist_worker();
-        tx.send(PersistMsg::SessionQueue {
-            state: state("queued", 1.0),
-            active_ids: vec!["queued".to_owned()],
-            original_ids: vec!["queued".to_owned()],
-        })
+        tx.send(PersistMsg::SessionQueue(saved(
+            state("queued", 1.0),
+            ids(&["queued"]),
+            ids(&["queued"]),
+            ids(&["user-queued"]),
+        )))
         .unwrap();
         tx.send(PersistMsg::SessionState(state("state", 3.0)))
             .unwrap();
@@ -93,6 +118,34 @@ fn a_newer_standalone_session_state_wins_but_the_queue_is_still_written() {
     assert_eq!(
         SessionStore::load_original_queue().as_deref(),
         Some(&["queued".to_owned()][..])
+    );
+    assert_eq!(
+        SessionStore::load_user_queue().as_deref(),
+        Some(&["user-queued".to_owned()][..])
+    );
+    drop(dir);
+}
+
+#[test]
+fn the_user_queue_is_written_before_the_state_file() {
+    let (_guard, dir) = test_util::app_dir("persist-order");
+    write_log::clear();
+    block_on(async {
+        let tx = spawn_persist_worker();
+        tx.send(PersistMsg::SessionQueue(saved(
+            state("current", 4.0),
+            ids(&["current", "next"]),
+            vec![],
+            ids(&["user-current"]),
+        )))
+        .unwrap();
+        flush(&tx).await;
+    });
+
+    assert_eq!(write_log::take(), ["queue", "original", "user", "state"]);
+    assert_eq!(
+        SessionStore::load_user_queue().as_deref(),
+        Some(&["user-current".to_owned()][..])
     );
     drop(dir);
 }

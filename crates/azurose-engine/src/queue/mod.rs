@@ -14,7 +14,7 @@
 mod editing;
 mod model;
 mod navigation;
-mod session;
+pub(crate) mod session;
 mod shuffle;
 mod source;
 mod tracker;

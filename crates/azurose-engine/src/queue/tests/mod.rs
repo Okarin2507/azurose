@@ -7,4 +7,6 @@ mod editing;
 mod navigation;
 mod section;
 mod session;
+mod session_base;
+mod session_v2;
 mod shuffle;

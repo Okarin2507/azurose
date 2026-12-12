@@ -19,17 +19,14 @@ use tracing::{info, warn};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
+use crate::queue::session::SavedSession;
 
 pub(crate) enum PersistMsg {
     Settings(Box<AppSettings>),
     Collections(CollectionsData),
     Stats(PlayStats),
     SessionState(SessionState),
-    SessionQueue {
-        state: SessionState,
-        active_ids: Vec<String>,
-        original_ids: Vec<String>,
-    },
+    SessionQueue(SavedSession),
     Flush(oneshot::Sender<()>),
 }
 
@@ -42,7 +39,7 @@ pub(crate) fn spawn_persist_worker() -> mpsc::UnboundedSender<PersistMsg> {
             let mut collections: Option<CollectionsData> = None;
             let mut stats: Option<PlayStats> = None;
             let mut session_state: Option<(u64, SessionState)> = None;
-            let mut session_queue: Option<(u64, SessionState, Vec<String>, Vec<String>)> = None;
+            let mut session_queue: Option<(u64, SavedSession)> = None;
             let mut flushes: Vec<oneshot::Sender<()>> = Vec::new();
 
             let mut push = |msg: PersistMsg| {
@@ -52,11 +49,7 @@ pub(crate) fn spawn_persist_worker() -> mpsc::UnboundedSender<PersistMsg> {
                     PersistMsg::Collections(c) => collections = Some(c),
                     PersistMsg::Stats(st) => stats = Some(st),
                     PersistMsg::SessionState(s) => session_state = Some((seq, s)),
-                    PersistMsg::SessionQueue {
-                        state,
-                        active_ids,
-                        original_ids,
-                    } => session_queue = Some((seq, state, active_ids, original_ids)),
+                    PersistMsg::SessionQueue(s) => session_queue = Some((seq, s)),
                     PersistMsg::Flush(done) => flushes.push(done),
                 }
             };
@@ -75,26 +68,7 @@ pub(crate) fn spawn_persist_worker() -> mpsc::UnboundedSender<PersistMsg> {
             if let Some(st) = stats {
                 st.save();
             }
-            match (session_queue, session_state) {
-                (Some((q_seq, q_state, active_ids, orig_ids)), Some((s_seq, s_state))) => {
-                    SessionStore::save_queue(&active_ids);
-                    SessionStore::save_original_queue(&orig_ids);
-                    if s_seq >= q_seq {
-                        SessionStore::save_state(&s_state);
-                    } else {
-                        SessionStore::save_state(&q_state);
-                    }
-                }
-                (Some((_, q_state, active_ids, orig_ids)), None) => {
-                    SessionStore::save_queue(&active_ids);
-                    SessionStore::save_original_queue(&orig_ids);
-                    SessionStore::save_state(&q_state);
-                }
-                (None, Some((_, s_state))) => {
-                    SessionStore::save_state(&s_state);
-                }
-                (None, None) => {}
-            }
+            write_session_files(session_queue, session_state);
             for tx_done in flushes {
                 let _ = tx_done.send(());
             }
@@ -103,13 +77,83 @@ pub(crate) fn spawn_persist_worker() -> mpsc::UnboundedSender<PersistMsg> {
     tx
 }
 
-/// Collections, play stats, the saved session, and the unshuffled queue read at startup.
-pub(crate) type SavedState = (
-    CollectionsData,
-    PlayStats,
-    Option<(SessionState, Vec<String>)>,
-    Option<Vec<String>>,
-);
+/// A newer standalone state wins over the one that came with the queue, but the three id lists
+/// always come from the newest `SessionQueue`. The user queue is written before the state file:
+/// a crash between the writes can leave a mismatched set either way, and the loader tolerates it
+/// (R14).
+fn write_session_files(
+    session_queue: Option<(u64, SavedSession)>,
+    session_state: Option<(u64, SessionState)>,
+) {
+    match (session_queue, session_state) {
+        (Some((q_seq, queue)), Some((s_seq, state))) => {
+            write_session_queue(&queue);
+            note_write("state");
+            if s_seq >= q_seq {
+                SessionStore::save_state(&state);
+            } else {
+                SessionStore::save_state(&queue.state);
+            }
+        }
+        (Some((_, queue)), None) => {
+            write_session_queue(&queue);
+            note_write("state");
+            SessionStore::save_state(&queue.state);
+        }
+        (None, Some((_, state))) => {
+            note_write("state");
+            SessionStore::save_state(&state);
+        }
+        (None, None) => {}
+    }
+}
+
+fn write_session_queue(queue: &SavedSession) {
+    note_write("queue");
+    SessionStore::save_queue(&queue.source_ids);
+    note_write("original");
+    SessionStore::save_original_queue(&queue.original_ids);
+    note_write("user");
+    SessionStore::save_user_queue(&queue.user_ids);
+}
+
+/// Records the session write order for the persist tests without touching production builds.
+#[cfg(test)]
+pub(crate) mod write_log {
+    use std::sync::Mutex;
+
+    static ORDER: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+    pub(crate) fn clear() {
+        ORDER.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+
+    pub(crate) fn note(step: &'static str) {
+        ORDER.lock().unwrap_or_else(|p| p.into_inner()).push(step);
+    }
+
+    pub(crate) fn take() -> Vec<&'static str> {
+        std::mem::take(&mut *ORDER.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
+#[cfg(test)]
+fn note_write(step: &'static str) {
+    write_log::note(step);
+}
+
+#[cfg(not(test))]
+fn note_write(_step: &'static str) {}
+
+/// Collections, play stats, the saved session, and the unshuffled and user queues read at startup.
+#[derive(Default)]
+pub(crate) struct SavedState {
+    pub collections: CollectionsData,
+    pub stats: PlayStats,
+    pub session: Option<(SessionState, Vec<String>)>,
+    pub original_queue: Option<Vec<String>>,
+    pub user_queue: Option<Vec<String>>,
+}
 
 impl Coordinator {
     pub(crate) async fn load_initial_state(
@@ -141,8 +185,13 @@ impl Coordinator {
             restored_from_backup: LibraryStore::restored_from_backup(),
         }));
 
-        let (mut collections, stats, session, orig_queue) =
-            saved_state_task.await.unwrap_or_default();
+        let SavedState {
+            mut collections,
+            stats,
+            session,
+            original_queue,
+            user_queue,
+        } = saved_state_task.await.unwrap_or_default();
 
         if ensure_default_smart_playlists(&mut collections) {
             let _ = self
@@ -161,10 +210,13 @@ impl Coordinator {
 
         if let Some((state, queue_ids)) = session {
             let track_map = build_track_map(&self.albums);
-            if let Some(restored) =
-                self.queue
-                    .restore_session(&track_map, &state, &queue_ids, orig_queue.as_deref())
-            {
+            if let Some(restored) = self.queue.restore_session(
+                &track_map,
+                &state,
+                &queue_ids,
+                original_queue.as_deref(),
+                user_queue.as_deref(),
+            ) {
                 let dur = restored.duration();
                 self.duration_s = dur;
                 self.position_s = state.position.clamp(0.0, dur.max(0.0));
@@ -223,13 +275,9 @@ impl Coordinator {
     }
 
     pub(crate) fn save_queue_async(&mut self) {
-        let (state, active_ids, original_ids) = self.queue.to_session(self.position_s);
+        let session = self.queue.to_session(self.position_s);
         self.session_last_saved = Instant::now();
-        let _ = self.persist_tx.send(PersistMsg::SessionQueue {
-            state,
-            active_ids,
-            original_ids,
-        });
+        let _ = self.persist_tx.send(PersistMsg::SessionQueue(session));
     }
 }
 

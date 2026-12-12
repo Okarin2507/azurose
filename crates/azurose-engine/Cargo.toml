@@ -32,3 +32,6 @@ azurose-online.workspace = true
 azurose-platform-linux.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
