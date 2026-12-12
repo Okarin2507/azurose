@@ -1,5 +1,11 @@
 # Azurose — Development guide
 
+> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
+> the Cargo workspace and is not built. The workspace now has three crates (`azurose-core`, `azurose-audio`,
+> `azurose-linux`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
+> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
+> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
+
 > Tracked in git (public repository): no secrets or personal paths. Covers building, testing, CI, packaging, the
 > `AZUROSE_SHOT` screenshot harness and debugging. Architecture lives in `docs/Architect.md`; agent rules in `AGENTS.md`.
 
@@ -61,7 +67,15 @@ cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, 
 
 | Trigger | What runs |
 |---|---|
-| push or PR to `main`, `dev` or `phase/**` | test (`--locked`), clippy `-D warnings` (default and `--no-default-features`), release build, `package.sh`, artifact `azurose-linux-x64` (14 days) |
+| push or PR to `main`, `dev` or `phase/**`, or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates |
+
+Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
+artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the
+workflow still had them:
+
+| Trigger (tag `legacy-desktop-1.0.0`) | What ran |
+|---|---|
+| push or PR to `main` | test, clippy, release build, `package.sh`, artifact `azurose-linux-x64` (14 days) |
 | `workflow_dispatch` with `quick: true` | build and package only (for installing) |
 | tag `vX.Y.Z` | the above, then the `release` job creates or refreshes the GitHub release **`Azurose X.Y.Z`** with the tarball |
 

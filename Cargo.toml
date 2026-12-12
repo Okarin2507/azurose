@@ -4,9 +4,9 @@ members = [
     "crates/azurose-core",
     "crates/azurose-audio",
     "crates/azurose-linux",
-    "crates/azurose-app",
 ]
 # The legacy Android app keeps its own Rust workspace (legacy/android/rust) until P2 merges the cores.
+# The frozen iced app moved to legacy/desktop-iced at G1 and is not built (source of truth: tag legacy-desktop-1.0.0).
 exclude = ["legacy"]
 
 [workspace.package]
