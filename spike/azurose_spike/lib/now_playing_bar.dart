@@ -25,6 +25,10 @@ class PlayerModel {
   Duration _now = Duration.zero;
 
   void attach() {
+    _sub = playerEvents().listen(_on);
+    // AZUROSE_SPIKE_NO_TICKER=1: no per-frame interpolation, the bar moves on the 250 ms ticks
+    // only (CPU experiment for the playing state).
+    if (Platform.environment['AZUROSE_SPIKE_NO_TICKER'] == '1') return;
     _ticker = Ticker((elapsed) {
       _now = elapsed;
       final secs = _basePos + (_now - _baseAt).inMicroseconds / 1e6;
@@ -32,7 +36,6 @@ class PlayerModel {
           ? secs.clamp(0, duration.value)
           : secs;
     });
-    _sub = playerEvents().listen(_on);
   }
 
   void _on(PlayerEvent ev) {
@@ -40,7 +43,7 @@ class PlayerModel {
       case PlayerEvent_Position(:final secs):
         _basePos = secs;
         _baseAt = _now;
-        if (paused.value) position.value = secs;
+        if (paused.value || _ticker == null) position.value = secs;
       case PlayerEvent_Duration(:final secs):
         duration.value = secs;
       case PlayerEvent_Paused(paused: final p):

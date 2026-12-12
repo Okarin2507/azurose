@@ -30,7 +30,7 @@ adb logcat | grep -E 'AzuroseProof|azurose-proof'
 | (b) headset/Bluetooth next → Kotlin → Rust → ExoPlayer | `adb shell cmd media_session dispatch next` or a real headset while playing | **Pass**, with and without the Activity |
 | (c) reopen → Flutter re-attaches with the right state | reopen the app; seq and track must match | **Pass**: same instance and pid, seq 5, track 1/3 |
 
-Cold start of this release APK (`am start -W`, TotalTime): 988 ms (2201117TG), 406 ms (25053RT47C). APK: 17.4 MB (arm64 only).
+Cold start of this release APK (`am start -W`, TotalTime, single runs): 988 ms (2201117TG), 406 ms (25053RT47C; 5-run median 210 ms). APK: 17.4 MB = 16.6 MiB (arm64 only).
 
 ## Memory probe (P1, RAM comparison with the Compose app)
 

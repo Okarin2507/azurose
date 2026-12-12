@@ -31,7 +31,8 @@ Measurement switches (all need `AZUROSE_PERF_LOG=<file>`; see `lib/perf.dart`):
 | `AZUROSE_PERF_LOG` | Appends `first_frame <epoch_ns>` (read by `tools/perf/linux-measure.sh`), `ping`, `frames`, `seek` lines |
 | `AZUROSE_SPIKE_SCROLL=1` | Scripted scroll top → bottom → top over the whole grid, records build+raster per frame |
 | `AZUROSE_SPIKE_SEEK=<file>` | 50 timed seeks on `<file>` (`AZUROSE_SPIKE_AO` picks the mpv `ao`) |
-| `AZUROSE_SPIKE_PLAY=1` | Starts album 0, for the "playing" memory sample |
+| `AZUROSE_SPIKE_PLAY=1` | Starts album 0, for the "playing" memory sample  (scripted checks run only when `AZUROSE_PERF_LOG` is set) |
+| `AZUROSE_SPIKE_NO_TICKER=1` | No per-frame progress interpolation; the bar moves on the 250 ms position ticks only (CPU experiment) |
 | `AZUROSE_SPIKE_FAIL=1` | Returns a Rust error and a Rust panic; both must arrive in Dart as exceptions |
 | `AZUROSE_SPIKE_EXIT=1` | Exits when the scripted checks are done |
 | `AZUROSE_SPIKE_BORDERLESS=1` | No GTK decorations; the app draws the title bar and resize edges (WP1.3) |

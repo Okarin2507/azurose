@@ -24,10 +24,10 @@ measurement. Wherever the Linux app is launched by the script, use a scratch
 | Kernel (`uname -r`) | 7.3.8-1-cachyos |
 | Session type (Wayland / X11) | Wayland |
 | Library track count (and album count) | 983 tracks, 105 albums (copy of the owner's library without the YouTube Music auth files) |
-| Audio setup (format, sample rate, output, EQ) | PipeWire 1.6.12 (PulseAudio API), analog stereo; EQ off; playing = the first track of `PlayAllLibrary` (Ado, local file; exact format not recorded) |
-| Window size / scaling | the app's restored window size, 100 % scaling |
+| Audio setup (format, sample rate, output, EQ) | PipeWire 1.6.12 (PulseAudio API), analog stereo, shared output; EQ off; playing = Ado – AiAiA, FLAC 44.1 kHz / 16-bit (first track of the first album in `library.json`, the same track the Flutter spike plays) |
+| Window size / scaling | the app's restored window size, 100 % scaling; album grid (LibraryView forced to `albums` in the copy) |
 | Binary measured (path and version) | iced 1.0.0 (`legacy-desktop-1.0.0`) + `spike/tools/iced-first-frame.patch`, release build |
-| Exact commands used | `spike/tools/p1-measure.sh --iced-auto --library <copy>` (3 cold starts, 60 s idle, 60 s playing, 60 s Now Playing; caches not dropped) |
+| Exact commands used | `spike/tools/p1-measure.sh --iced-auto --only iced --library <copy>` (3 cold starts, 60 s idle, 60 s playing, 60 s Now Playing; caches not dropped) |
 
 ### Android (Compose 1.0.1)
 
@@ -47,27 +47,27 @@ measurement. Wherever the Linux app is launched by the script, use a scratch
 Method: `linux-measure.sh`, 60 s per state, 1 sample/s from
 `/proc/<pid>/smaps_rollup`; CPU % of one core from `utime+stime` deltas.
 Idle = album grid after startup; playing = a local FLAC track;
-fullscreen = full-screen player open.
+fullscreen = full-screen player open (iced: the Now Playing tab). "MB" = MiB (kB / 1024).
 
 | Metric | Value |
 |---|---|
-| PSS, idle (median) | 89.95 MB (92107 kB) |
-| PSS, playing FLAC (median) | 104.12 MB (106615 kB) |
-| PSS, fullscreen player (median) | 117.45 MB (120267 kB) |
-| RSS, idle (median) | 101.48 MB (103916 kB) |
-| RSS, playing FLAC (median) | 119.43 MB (122292 kB) |
-| RSS, fullscreen player (median) | 132.77 MB (135956 kB) |
-| Anonymous memory, idle (median) | 37.04 MB (37928 kB) |
-| Anonymous memory, playing FLAC (median) | 42.48 MB (43496 kB) |
-| Anonymous memory, fullscreen player (median) | 54.38 MB (55688 kB) |
+| PSS, idle (median) | 95.70 MB (97998 kB) |
+| PSS, playing FLAC (median) | 110.05 MB (112694 kB) |
+| PSS, fullscreen player (median) | 118.25 MB (121090 kB), Now Playing tab; playing on the grid after the harness screenshot is 118.21 MB, so the view adds ~0 |
+| RSS, idle (median) | 105.36 MB (107884 kB) |
+| RSS, playing FLAC (median) | 120.79 MB (123692 kB) |
+| RSS, fullscreen player (median) | 128.99 MB (132084 kB) |
+| Anonymous memory, idle (median) | 35.98 MB (36840 kB) |
+| Anonymous memory, playing FLAC (median) | 40.04 MB (41000 kB) |
+| Anonymous memory, fullscreen player (median) | 48.23 MB (49392 kB) |
 | CPU, idle (median, % of one core) | 0.00 % |
-| CPU, idle (p95, % of one core) | 0.98 % |
-| CPU, playing FLAC (median, % of one core) | 1.97 % |
-| CPU, playing FLAC (p95, % of one core) | 2.95 % |
+| CPU, idle (p95, % of one core) | 0.99 % |
+| CPU, playing FLAC (median, % of one core) | 1.98 % |
+| CPU, playing FLAC (p95, % of one core) | 2.97 % |
 | Threads, idle (max) | 22 |
 | Threads, playing FLAC (max) | 27 |
 | Threads, fullscreen player (max) | 26 |
-| Cold start, exec -> first frame (cold / warm start) | 807 ms first run / 141 ms median of 3 (104–807); page cache not dropped |
+| Cold start, exec -> first frame (cold / warm start) | 844 ms first run / 139 ms median of 3 (139–844); page cache not dropped |
 | Release binary size | 25 MB |
 | Package size (`.tar.gz`) | TBD (measure on the owner's main machine) |
 | Package size (`.deb`) | TBD (measure on the owner's main machine) |

@@ -3,11 +3,17 @@
 # Flutter spike, on a scratch copy of the real library. Run from the repo on branch spike/flutter:
 #
 #   spike/tools/p1-measure.sh [--library DIR] [--out DIR] [--runs N] [--no-build] [--iced-auto]
+#                             [--only iced|flutter]
 #
-# --iced-auto drives iced through its AZUROSE_SHOT harness instead of asking you: step `play`
-# (PlayAllLibrary, so the first library track, not necessarily a 16/44.1 FLAC album) about 6 s
-# after the window opens, then `fs` (Now Playing) after the playing window. The harness takes a
-# window screenshot between the two measurement windows, never inside one.
+# --iced-auto drives iced through its AZUROSE_SHOT harness instead of asking you. Every iced copy
+# opens on the album grid (LibraryView = albums) with a one-track session restored: the first track
+# of the first album in library.json, the same track Flutter plays (AZUROSE_SPIKE_PLAY). Steps:
+# `toggle` (play) ~6 s after the window opens; a screenshot at ~81 s; `hold` (playing, after the
+# screenshot) until a second screenshot at ~102 s; `fs` (the Now Playing tab, iced's full-window
+# player) until a last screenshot at ~177 s, then iced exits. Screenshots fall between the
+# measurement windows: playing 15-75 s, playing-after-screenshot 84-99 s, Now Playing 108-168 s.
+#
+# Library copies never include ytm-auth.json or ytm-cookies.txt.
 #
 # What it does:
 #   1. Builds iced 1.0.0 (tag legacy-desktop-1.0.0) in a temporary worktree with
@@ -31,6 +37,7 @@ OUT="/tmp/azurose-p1-$(date +%Y%m%d-%H%M%S)"
 RUNS=3
 BUILD=1
 ICED_AUTO=0
+ONLY=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --library) LIB=$2; shift 2 ;;
@@ -38,7 +45,8 @@ while [[ $# -gt 0 ]]; do
     --runs) RUNS=$2; shift 2 ;;
     --no-build) BUILD=0; shift ;;
     --iced-auto) ICED_AUTO=1; shift ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    --only) ONLY=$2; shift 2 ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -48,7 +56,9 @@ OUT=$(realpath "$OUT")
 MEASURE="$REPO/tools/perf/linux-measure.sh"
 WORK=$(mktemp -d)
 ICED_TREE="$WORK/iced"
+ICED_PID=""
 cleanup() {
+  [[ -n $ICED_PID ]] && kill "$ICED_PID" 2>/dev/null || true
   git -C "$REPO" worktree remove --force "$ICED_TREE" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -58,6 +68,26 @@ log() { printf '\n== %s\n' "$*"; }
 fresh_copy() { # $1 = name; prints the path of a fresh library copy
   local d="$WORK/lib-$1"
   rm -rf "$d"; mkdir -p "$d"; cp -r "$LIB/." "$d/"
+  rm -f "$d/ytm-auth.json" "$d/ytm-cookies.txt" "$d/.instance.lock"
+  if [[ $1 == iced && $ICED_AUTO -eq 1 ]]; then
+    python3 -I - "$d" <<'PY'
+import json, os, sys
+d = sys.argv[1]
+lib = json.load(open(os.path.join(d, "library.json")))
+track = next(iter(lib.values()))["tracks"][0]["filePath"]
+path = os.path.join(d, "native-settings.json")
+settings = json.load(open(path)) if os.path.exists(path) else {}
+settings["LibraryView"] = "albums"
+json.dump(settings, open(path, "w"))
+json.dump([track], open(os.path.join(d, "native-queue.json"), "w"))
+json.dump([], open(os.path.join(d, "native-queue-original.json"), "w"))
+json.dump({"CurrentId": track, "Index": 0, "Position": 0.0, "Shuffle": False, "RepeatMode": 1},
+          open(os.path.join(d, "native-session.json"), "w"))
+bak = os.path.join(d, "native-settings.json.bak")
+if os.path.exists(bak):
+    os.remove(bak)
+PY
+  fi
   printf '%s' "$d"
 }
 
@@ -101,29 +131,40 @@ measure_app() { # $1 = label, $2 = binary, $3 = extra env for "playing" (Flutter
       --out "$OUT/$label-playing.csv" 2>&1 | tee "$OUT/$label-playing.txt"
   else
     local shot_env=()
-    # play at ~6 s, picture at ~81 s, fs at ~82 s, picture and exit at ~157 s
-    [[ $ICED_AUTO -eq 1 ]] && shot_env=(AZUROSE_SHOT="$OUT/$label-shots" AZUROSE_SHOT_STEPS="play@75000,fs@75000")
+    # timeline in the header comment (--iced-auto)
+    [[ $ICED_AUTO -eq 1 ]] && shot_env=(AZUROSE_SHOT="$OUT/$label-shots" AZUROSE_SHOT_STEPS="toggle@75000,hold@20000,fs@75000")
     env AZUROSE_APPDIR="$d" "${shot_env[@]}" "$MEASURE" --cmd "$bin" --label "$label-started" --duration 5 \
       --keep-running --out "$OUT/$label-started.csv" >"$OUT/$label-started.txt" 2>&1
     local pid
     pid=$(awk '/launched pid/ {gsub(":","",$4); print $4; exit}' "$OUT/$label-started.txt")
+    ICED_PID=$pid
     if [[ $ICED_AUTO -eq 1 ]]; then sleep 10; else
       read -r -p "Start playing a 16/44.1 FLAC album in $label (pid $pid), then press Enter... " _
     fi
     "$MEASURE" --pid "$pid" --label "$label-playing" --duration 60 \
       --out "$OUT/$label-playing.csv" 2>&1 | tee "$OUT/$label-playing.txt"
-    if [[ $ICED_AUTO -eq 1 ]]; then sleep 13; else
+    if [[ $ICED_AUTO -eq 1 ]]; then
+      sleep 8
+      "$MEASURE" --pid "$pid" --label "$label-playing-aftershot" --duration 15 \
+        --out "$OUT/$label-playing-aftershot.csv" 2>&1 | tee "$OUT/$label-playing-aftershot.txt"
+      sleep 8
+    else
       read -r -p "Open the fullscreen player in $label, then press Enter... " _
     fi
     "$MEASURE" --pid "$pid" --label "$label-fullscreen" --duration 60 \
       --out "$OUT/$label-fullscreen.csv" 2>&1 | tee "$OUT/$label-fullscreen.txt"
+    if [[ $ICED_AUTO -eq 1 ]]; then # let the harness take its last picture and exit
+      for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    fi
     kill "$pid" 2>/dev/null || true
+    ICED_PID=""
   fi
 }
 
-measure_app iced "$ICED_BIN" ""
-measure_app flutter "$FLUTTER_BIN" "AZUROSE_SPIKE_PLAY=1"
+[[ $ONLY == flutter ]] || measure_app iced "$ICED_BIN" ""
+[[ $ONLY == iced ]] || measure_app flutter "$FLUTTER_BIN" "AZUROSE_SPIKE_PLAY=1"
 
+if [[ $ONLY != iced ]]; then
 log "Flutter scroll, ping and seek benchmarks"
 d=$(fresh_copy flutter)
 SEEK_FILE=$(python3 -I - "$d/library.json" <<'PY'
@@ -139,6 +180,8 @@ PY
 AZUROSE_APPDIR="$d" AZUROSE_PERF_LOG="$OUT/flutter-bench.perf.log" AZUROSE_SPIKE_SCROLL=1 \
   AZUROSE_SPIKE_SEEK="$SEEK_FILE" AZUROSE_SPIKE_FAIL=1 AZUROSE_SPIKE_EXIT=1 \
   "$FLUTTER_BIN" >"$OUT/flutter-bench.app.log" 2>&1 || true
+
+fi
 
 {
   echo "# P1 measurements $(date -Iseconds)"
