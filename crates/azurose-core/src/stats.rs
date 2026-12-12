@@ -1,27 +1,39 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-use crate::json_store::{LoadStatus, load_with_backup, save_atomic_locked};
+use crate::json_store::{LoadStatus, load_with_backup, save_atomic_bytes};
 use crate::paths::CoverPaths;
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static RMW_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct PlayStat {
     pub count: i32,
     pub last: i64,
+    /// Keys this build does not know, kept so a newer build's data survives a save.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct PlayStats {
     pub tracks: HashMap<String, PlayStat>,
+    /// ASCII-lowercase id -> stored key, built on first miss so a lookup of a never-played track is
+    /// O(1) instead of a scan of every entry. Paired with `tracks.len()` to notice direct edits of
+    /// `tracks` that changed the number of entries; code that swaps keys in place calls
+    /// [`Self::invalidate_index`].
     #[serde(skip)]
-    ci_index: HashMap<String, String>,
+    ci_index: OnceLock<(usize, HashMap<String, String>)>,
+    /// Top-level keys this build does not know.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl PlayStats {
@@ -37,36 +49,51 @@ impl PlayStats {
         CoverPaths::app_dir().join("native-stats.json.corrupt")
     }
 
-    pub fn rebuild_index(&mut self) {
-        self.ci_index.clear();
-        self.ci_index.reserve(self.tracks.len());
-        for k in self.tracks.keys() {
-            self.ci_index
-                .entry(k.to_ascii_lowercase())
-                .or_insert_with(|| k.clone());
-        }
-    }
-
     pub fn load() -> Self {
+        // Under the write lock, so a restore from `.bak` never races a save.
+        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         match load_with_backup(
             &Self::file_path(),
             &Self::backup_path(),
             &Self::corrupt_path(),
             |bytes| serde_json::from_slice::<Self>(bytes).ok(),
         ) {
-            LoadStatus::Ok(mut stats) => {
-                stats.rebuild_index();
-                stats
-            }
+            LoadStatus::Ok(stats) => stats,
             LoadStatus::Missing | LoadStatus::Corrupt => Self::default(),
         }
     }
 
+    /// Forgets the case-insensitive index; call after editing `tracks` in a way that replaces keys.
+    pub fn invalidate_index(&mut self) {
+        self.ci_index.take();
+    }
+
+    /// Desktop name for [`Self::invalidate_index`]: the index is rebuilt lazily on the next miss.
+    pub fn rebuild_index(&mut self) {
+        self.invalidate_index();
+    }
+
+    fn ci_lookup(&self, id: &str) -> Option<&String> {
+        let len = self.tracks.len();
+        let (built_for, index) = self
+            .ci_index
+            .get_or_init(|| (len, build_ci_index(&self.tracks)));
+        if *built_for != len {
+            // `tracks` was edited directly since the index was built: scan until `invalidate_index()`
+            // (stats are reloaded per call, so this is a rare, short-lived state).
+            return self.tracks.keys().find(|k| k.eq_ignore_ascii_case(id));
+        }
+        index.get(&id.to_ascii_lowercase())
+    }
+
     pub fn get(&self, id: &str) -> Option<&PlayStat> {
-        self.tracks.get(id).or_else(|| {
-            let canonical = self.ci_index.get(&id.to_ascii_lowercase())?;
-            self.tracks.get(canonical)
-        })
+        if let Some(stat) = self.tracks.get(id) {
+            return Some(stat);
+        }
+        if self.tracks.is_empty() {
+            return None;
+        }
+        self.ci_lookup(id).and_then(|key| self.tracks.get(key))
     }
 
     pub fn record_now(&mut self, id: &str) {
@@ -74,23 +101,30 @@ impl PlayStats {
     }
 
     pub fn record_at(&mut self, id: &str, when_ms: i64) {
-        let low = id.to_ascii_lowercase();
-        let key = if self.tracks.contains_key(id) {
-            self.ci_index.entry(low).or_insert_with(|| id.to_owned());
+        let key = if self.tracks.is_empty() || self.tracks.contains_key(id) {
             id.to_owned()
-        } else if let Some(existing) = self.ci_index.get(&low).cloned() {
-            existing
         } else {
-            self.ci_index.insert(low, id.to_owned());
-            id.to_owned()
+            self.ci_lookup(id).cloned().unwrap_or_else(|| id.to_owned())
         };
+        if !self.tracks.contains_key(&key) {
+            // A new key: keep the index in step instead of rebuilding it on the next miss.
+            let len_before = self.tracks.len();
+            if let Some((built_for, index)) = self.ci_index.get_mut()
+                && *built_for == len_before
+            {
+                index
+                    .entry(key.to_ascii_lowercase())
+                    .or_insert_with(|| key.clone());
+                *built_for = len_before + 1;
+            }
+        }
         let entry = self.tracks.entry(key).or_default();
-        entry.count += 1;
+        entry.count = entry.count.saturating_add(1);
         entry.last = when_ms;
     }
 
     /// Seconds a track must be heard before it counts as played
-    /// (`(d * 0.5).clamp(d.min(15), 240)`, or 30 s when the length is unknown).
+    /// (half the duration, clamped between `min(duration, 15)` and 240 seconds; 30 s when unknown).
     pub fn threshold(duration_secs: f64) -> f64 {
         if !duration_secs.is_finite() || duration_secs <= 0.0 {
             30.0
@@ -100,33 +134,187 @@ impl PlayStats {
     }
 
     pub fn save(&self) {
-        if let Ok(json) = serde_json::to_vec(self) {
-            let _ = save_atomic_locked(
-                &WRITE_LOCK,
-                &Self::file_path(),
-                Some(&Self::backup_path()),
-                &json,
-            );
+        if let Err(e) = self.try_save() {
+            crate::error_log::write("stats", &format!("could not save native-stats.json: {e}"));
         }
     }
+
+    pub fn try_save(&self) -> std::io::Result<()> {
+        let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let json = serde_json::to_vec(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        save_atomic_bytes(&Self::file_path(), Some(&Self::backup_path()), &json)
+    }
+
+    /// Runs a serialized read-modify-write cycle on `native-stats.json`.
+    pub fn update<R>(f: impl FnOnce(&mut Self) -> R) -> R {
+        Self::with_lock(|stats| {
+            let out = f(stats);
+            stats.save();
+            out
+        })
+    }
+
+    /// Runs `f` with the current `PlayStats` loaded while holding the read-modify-write lock.
+    /// Call `stats.save()` inside `f` when modifications should be persisted.
+    pub fn with_lock<R>(f: impl FnOnce(&mut Self) -> R) -> R {
+        let _guard = RMW_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut stats = Self::load();
+        f(&mut stats)
+    }
+
+    /// Loads `native-stats.json` serialized against a concurrent [`Self::update`].
+    pub fn load_locked() -> Self {
+        let _guard = RMW_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        Self::load()
+    }
+}
+
+fn build_ci_index(tracks: &HashMap<String, PlayStat>) -> HashMap<String, String> {
+    let mut index = HashMap::with_capacity(tracks.len());
+    for k in tracks.keys() {
+        index
+            .entry(k.to_ascii_lowercase())
+            .or_insert_with(|| k.clone());
+    }
+    index
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
-    fn threshold_handles_short_and_long_durations() {
-        assert_eq!(PlayStats::threshold(0.0), 30.0);
-        assert_eq!(PlayStats::threshold(-1.0), 30.0);
-        assert_eq!(PlayStats::threshold(f64::NAN), 30.0);
-        assert_eq!(PlayStats::threshold(2.0), 2.0);
-        assert_eq!(PlayStats::threshold(10.0), 10.0);
-        assert_eq!(PlayStats::threshold(14.0), 14.0);
-        assert_eq!(PlayStats::threshold(20.0), 15.0);
-        assert_eq!(PlayStats::threshold(30.0), 15.0);
-        assert_eq!(PlayStats::threshold(180.0), 90.0);
-        assert_eq!(PlayStats::threshold(480.0), 240.0);
-        assert_eq!(PlayStats::threshold(600.0), 240.0);
+    fn threshold_follows_the_formula_and_ignores_non_finite_durations() {
+        // Short tracks must be heard in full, up to 15 s; long ones at most four minutes.
+        let cases = [
+            (f64::NAN, 30.0),
+            (f64::INFINITY, 30.0),
+            (f64::NEG_INFINITY, 30.0),
+            (0.0, 30.0),
+            (-1.0, 30.0),
+            (2.0, 2.0),
+            (10.0, 10.0),
+            (14.0, 14.0),
+            (20.0, 15.0),
+            (30.0, 15.0),
+            (180.0, 90.0),
+            (480.0, 240.0),
+            (600.0, 240.0),
+        ];
+        for (duration, expected) in cases {
+            assert_eq!(PlayStats::threshold(duration), expected, "{duration}");
+        }
+    }
+
+    #[test]
+    fn get_and_record_match_ids_case_insensitively_without_scanning() {
+        let mut stats = PlayStats::default();
+        stats.record_at("/Music/Song.flac", 10);
+        // Exact hit, case-insensitive hit and a miss.
+        assert_eq!(stats.get("/Music/Song.flac").unwrap().count, 1);
+        assert_eq!(stats.get("/music/song.FLAC").unwrap().count, 1);
+        assert!(stats.get("/music/other.flac").is_none());
+        // Recording under another case bumps the existing entry instead of adding a duplicate.
+        stats.record_at("/MUSIC/SONG.FLAC", 20);
+        assert_eq!(stats.tracks.len(), 1);
+        let e = stats.get("/Music/Song.flac").unwrap();
+        assert_eq!((e.count, e.last), (2, 20));
+        // A brand-new id is findable straight away (the index is kept in step).
+        stats.record_at("/Music/New.flac", 30);
+        assert_eq!(stats.get("/music/new.flac").unwrap().last, 30);
+        assert_eq!(stats.tracks.len(), 2);
+    }
+
+    #[test]
+    fn index_survives_direct_edits_of_tracks() {
+        let mut stats = PlayStats::default();
+        stats.record_at("/a/One.flac", 1);
+        assert!(stats.get("/a/one.flac").is_some()); // builds the index
+        stats
+            .tracks
+            .insert("/a/Two.flac".to_owned(), PlayStat { count: 5, last: 2, ..Default::default() });
+        assert_eq!(
+            stats.get("/a/two.flac").unwrap().count,
+            5,
+            "a changed length is noticed"
+        );
+        stats.tracks.remove("/a/One.flac");
+        stats
+            .tracks
+            .insert("/a/Three.flac".to_owned(), PlayStat { count: 1, last: 3, ..Default::default() });
+        stats.invalidate_index();
+        assert!(stats.get("/a/one.flac").is_none());
+        assert!(stats.get("/a/three.flac").is_some());
+    }
+
+    #[test]
+    fn many_misses_stay_cheap_and_correct() {
+        let mut stats = PlayStats::default();
+        for i in 0..5_000 {
+            stats.record_at(&format!("/m/Track{i}.flac"), i);
+        }
+        let mut misses = 0;
+        for i in 0..20_000 {
+            if stats.get(&format!("/m/never{i}.flac")).is_none() {
+                misses += 1;
+            }
+        }
+        assert_eq!(misses, 20_000);
+        assert_eq!(stats.get("/M/TRACK4999.FLAC").unwrap().last, 4999);
+    }
+
+    #[test]
+    fn count_saturates_instead_of_overflowing() {
+        let mut stats = PlayStats::default();
+        stats.tracks.insert(
+            "x".to_owned(),
+            PlayStat {
+                count: i32::MAX,
+                last: 0,
+                ..Default::default()
+            },
+        );
+        stats.record_at("x", 5);
+        assert_eq!(stats.tracks["x"].count, i32::MAX);
+    }
+
+    #[test]
+    fn index_is_not_serialized_and_cloning_keeps_working() {
+        let mut stats = PlayStats::default();
+        stats.record_at("/a/B.flac", 1);
+        let _ = stats.get("/a/b.flac");
+        let json = serde_json::to_string(&stats).unwrap();
+        assert!(!json.contains("ci_index"), "{json}");
+        let back: PlayStats = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.get("/A/b.FLAC").unwrap().count, 1);
+        assert_eq!(stats.clone().get("/a/b.flac").unwrap().count, 1);
+    }
+
+    #[test]
+    fn damaged_stats_file_is_recovered_from_the_backup() {
+        let _env = crate::test_util::TestEnv::new("stats-recover");
+        let mut stats = PlayStats::default();
+        stats.record_at("/a/1.flac", 1);
+        stats.try_save().unwrap();
+        stats.record_at("/a/1.flac", 2);
+        stats.try_save().unwrap(); // the first save is now the backup
+        fs::write(PlayStats::file_path(), "{ not json").unwrap();
+        let loaded = PlayStats::load();
+        assert_eq!(loaded.tracks["/a/1.flac"].count, 1, "the backup is used");
+        assert!(
+            PlayStats::corrupt_path().exists(),
+            "the damaged file is kept aside"
+        );
+        assert_eq!(
+            PlayStats::load().tracks["/a/1.flac"].count,
+            1,
+            "and the live file was restored"
+        );
+        // No backup and nothing parseable: start empty rather than failing.
+        fs::remove_file(PlayStats::backup_path()).unwrap();
+        fs::write(PlayStats::file_path(), "garbage").unwrap();
+        assert!(PlayStats::load().tracks.is_empty());
     }
 }

@@ -500,7 +500,6 @@ fn desktop_unknown_keys_survive_in_peq() {
 }
 
 #[test]
-#[ignore = "WP2.3 item 4 / WP2.4: PlayStats and PlayStat have no `extra`, unknown keys are dropped"]
 fn desktop_unknown_keys_survive_stats() {
     // `Tracks` maps track IDs to `PlayStat`, so the unknown key goes into the top level and into
     // each `PlayStat`, never into the ID map itself.
@@ -520,7 +519,6 @@ fn desktop_unknown_keys_survive_stats() {
 }
 
 #[test]
-#[ignore = "WP2.3 item 4 / WP2.4: SessionState has no `extra`, unknown keys are dropped"]
 fn desktop_unknown_keys_survive_session() {
     let mut session = read_json(DESKTOP, "app/native-session.json");
     inject_unknown(&mut session, 0);
