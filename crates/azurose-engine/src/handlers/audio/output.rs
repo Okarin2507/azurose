@@ -202,6 +202,11 @@ impl Coordinator {
             self.shared_vol,
             self.shared_muted,
         );
+        // A fade cannot survive a device change: cancel it through the backend before the
+        // switch, and the backend cancels its own at the top of the same switch, so both
+        // sides always agree on whether a spare is still fading.
+        self.crossfade
+            .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         match self.backend.select_output(request).await {
             Ok(change) => {
                 self.settings.audio_device = device;
@@ -211,7 +216,6 @@ impl Coordinator {
                 )));
                 self.output_override = None;
                 self.output_retries = 0;
-                self.crossfade.clear();
                 self.apply_output_change(change);
                 self.sync_mpv_next();
                 self.emit_volume();
@@ -234,8 +238,6 @@ impl Coordinator {
                     OutputError::Backend(_) => format!("Audio output failed · {err}"),
                 };
                 warn!(error = %err, device = id.as_setting(), "Could not switch output");
-                // The switch failed: the backend cancelled its fade, so forget ours too.
-                self.crossfade.clear();
                 self.notice(NoticeKind::Warn, message);
                 self.emit(EventKind::Settings(event::settings::Event::Saved(
                     Box::new(self.settings.clone()),

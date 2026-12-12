@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use azurose_core::backend::{
-    BackendEvent, BackendEventSink, CrossfadeSwap, DspChain, FadeStep, MediaItem, OutputChange,
-    OutputError, OutputInfo, OutputMode, OutputRequest, OutputStatus, VideoSurface, VolumeApply,
+    BackendErrorKind, BackendEvent, BackendEventSink, CrossfadeSwap, DspChain, FadeStep, MediaItem,
+    OutputChange, OutputError, OutputInfo, OutputMode, OutputRequest, OutputStatus, VideoSurface,
+    VolumeApply,
 };
 use azurose_core::replaygain::ReplayGainTags;
 use tokio::sync::{mpsc, oneshot};
@@ -21,6 +22,7 @@ use tracing::info;
 use super::crossfade::CrossfadeRuntime;
 use super::direct::{self, DirectOutput};
 use super::stage::target;
+use super::worker_guard::bridge_rx_after_enter;
 use crate::mpv_engine::{AudioPath, EngineEvent, MpvEngine};
 
 /// How long mpv and the spare may take to shut down before the hardware release runs anyway.
@@ -63,6 +65,12 @@ pub(super) enum Command {
     Shutdown(oneshot::Sender<()>),
     /// A ReplayGain tag read finished off-thread.
     ItemGain { key: String, tags: ReplayGainTags },
+    /// A `/proc` card-holder scan finished off-thread; report the output failure now.
+    OutputFailure {
+        key: String,
+        reason: String,
+        holders: Vec<String>,
+    },
 }
 
 /// The worker's mutable state. Single-threaded: the worker thread owns it outright.
@@ -89,8 +97,8 @@ pub(super) struct BackendWorker {
     pub(super) running: Arc<AtomicBool>,
     pub(super) current_is_http: Arc<AtomicBool>,
     pub(super) video_supported: Arc<AtomicBool>,
-    commands: mpsc::UnboundedSender<Command>,
-    command_rx: mpsc::UnboundedReceiver<Command>,
+    pub(super) commands: mpsc::UnboundedSender<Command>,
+    pub(super) command_rx: mpsc::UnboundedReceiver<Command>,
 }
 
 impl BackendWorker {
@@ -196,7 +204,7 @@ impl BackendWorker {
         self.running.store(false, Ordering::Release);
     }
 
-    async fn handle_command(&mut self, cmd: Command) -> bool {
+    pub(super) async fn handle_command(&mut self, cmd: Command) -> bool {
         match cmd {
             Command::Start(sink) => self.events = Some(sink),
             Command::SelectOutput(request, reply) => {
@@ -285,11 +293,21 @@ impl BackendWorker {
                 return true;
             }
             Command::ItemGain { key, tags } => self.apply_item_gain(&key, tags),
+            Command::OutputFailure {
+                key,
+                reason,
+                holders,
+            } => self.emit(BackendEvent::Error {
+                key,
+                reason,
+                kind: BackendErrorKind::Output,
+                holders,
+            }),
         }
         false
     }
 
-    async fn select_output_impl(
+    pub(super) async fn select_output_impl(
         &mut self,
         request: OutputRequest,
     ) -> Result<OutputChange, OutputError> {
@@ -303,14 +321,17 @@ impl BackendWorker {
         self.muted = request.muted;
         let mut new_volume = None;
         let mut new_muted = None;
+        // An output switch cannot keep a fade: the spare would go on fading on the old sink
+        // while the engine has already forgotten the fade. Cancel it for both branches here,
+        // before any device changes, so the engine and the backend always agree.
+        self.crossfade.cancel(&self.engine, self.volume, self.muted);
         match &request.id {
             azurose_core::backend::OutputId::DirectAlsa(device) => {
-                self.crossfade.cancel(&self.engine, self.volume, self.muted);
                 self.crossfade.shutdown_async().await;
                 self.spare_rx = None;
-                self.bridge_rx = None;
+                let old_bridge_rx = self.bridge_rx.take();
                 let gain = self.current.as_ref().and_then(|item| item.gain);
-                let rx = self
+                let entered = self
                     .direct
                     .enter(
                         &mut self.engine,
@@ -319,8 +340,12 @@ impl BackendWorker {
                         self.dsp.replay_gain,
                         gain,
                     )
-                    .await?;
-                self.set_bridge_rx(rx);
+                    .await;
+                let bridge_alive = self.direct.has_bridge();
+                let (next_bridge_rx, entered) =
+                    bridge_rx_after_enter(old_bridge_rx, entered, bridge_alive);
+                self.bridge_rx = next_bridge_rx;
+                entered?;
                 self.device = device.clone();
                 self.mode = OutputMode::Direct;
                 if !self.engine.is_running() {
@@ -370,8 +395,13 @@ impl BackendWorker {
         })
     }
 
-    async fn shutdown_impl(&mut self) {
+    pub(super) async fn shutdown_impl(&mut self) {
         self.engine.stop_playback();
+        // Detach mpv from the card before stopping it, as the old controller did: a timed
+        // shutdown must not leave libmpv holding the `hw:` PCM.
+        if self.direct.is_active() {
+            self.engine.set_audio_device("null");
+        }
         // Only the audio engines are time-boxed; Direct release and the bridge teardown must
         // always run afterwards or the default sink stays pinned to the bridge.
         let _ = tokio::time::timeout(AUDIO_SHUTDOWN, async {
@@ -392,12 +422,6 @@ impl BackendWorker {
             .store(self.engine.is_running(), Ordering::Release);
         self.video_supported
             .store(self.engine.supports_video(), Ordering::Release);
-    }
-
-    fn set_bridge_rx(&mut self, rx: Option<direct::BridgeRx>) {
-        if rx.is_some() {
-            self.bridge_rx = rx;
-        }
     }
 
     pub(super) async fn outputs_impl(&mut self) -> Vec<OutputInfo> {
@@ -511,6 +535,10 @@ impl BackendWorker {
     }
 
     async fn tick_impl(&mut self) {
+        if self.dsp_settle_at.is_none() && !self.direct.is_active() {
+            // Nothing to settle and no Direct mixer to poll: the 1 s tick has no work.
+            return;
+        }
         if let Some(since) = self.dsp_settle_at
             && since.elapsed() >= Duration::from_millis(600)
         {
@@ -518,13 +546,10 @@ impl BackendWorker {
             self.apply_dsp_force();
         }
         if self.direct.is_active() {
-            let (changed, volume, muted) = self
+            let (changed, muted) = self
                 .direct
                 .tick(&self.engine, self.volume, self.muted)
                 .await;
-            if let Some(volume) = volume {
-                self.volume = volume;
-            }
             if let Some(muted) = muted {
                 self.muted = muted;
                 // An external unmute cleared the app mute: tell the engine, as the old bridge

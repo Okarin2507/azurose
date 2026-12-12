@@ -17,6 +17,8 @@ use super::worker::BackendWorker;
 use super::*;
 use crate::mpv_engine::MpvEngine;
 
+mod fixes;
+
 #[test]
 fn caps_describe_the_mpv_backend() {
     let backend = MpvBackend::new();
@@ -492,5 +494,33 @@ mod linux {
         assert_eq!(app_volume_after_direct(0.5, 0.60, Some(0.40)), 0.5);
         assert_eq!(app_volume_after_direct(0.5, 0.40, Some(0.40)), 0.5);
         assert_eq!(app_volume_after_direct(0.5, 0.20, None), 0.5);
+    }
+
+    /// Finding 2: a mixerless Direct external mute is applied to mpv, not only reported.
+    #[test]
+    fn a_mixerless_external_mute_reaches_mpv() {
+        let mut worker = super::worker();
+        worker.direct = super::super::direct::DirectOutput::active_mixerless_for_test();
+        worker.set_mute_impl(false);
+        assert_eq!(worker.engine.recorded_mute(), Some(false));
+
+        worker.handle_bridge_event(super::super::direct::BridgeEvent::MuteChanged(true));
+        assert!(worker.muted);
+        assert_eq!(
+            worker.engine.recorded_mute(),
+            Some(true),
+            "the external mute never reached mpv"
+        );
+    }
+
+    /// Finding 9: the mixerless mpv mute is re-applied when mpv restarts unmuted.
+    #[test]
+    fn a_restarted_engine_gets_the_mixerless_mute_back() {
+        let mut worker = super::worker();
+        worker.direct = super::super::direct::DirectOutput::active_mixerless_for_test();
+        worker.set_mute_impl(true);
+        worker.engine.set_mute(false);
+        worker.direct.sync_engine_mute(&worker.engine);
+        assert_eq!(worker.engine.recorded_mute(), Some(true));
     }
 }

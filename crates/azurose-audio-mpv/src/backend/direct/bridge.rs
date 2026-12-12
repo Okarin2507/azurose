@@ -32,7 +32,6 @@ fn read_pinned_default(path: &std::path::Path) -> Option<Option<String>> {
 #[derive(Debug, Default)]
 pub(crate) struct BridgeOutcome {
     pub(crate) status_changed: bool,
-    pub(crate) app_volume: Option<f64>,
     pub(crate) app_muted: Option<bool>,
 }
 
@@ -275,6 +274,5 @@ impl DirectOutput {
 
 fn merge(a: &mut BridgeOutcome, b: BridgeOutcome) {
     a.status_changed |= b.status_changed;
-    a.app_volume = b.app_volume.or(a.app_volume);
     a.app_muted = b.app_muted.or(a.app_muted);
 }

@@ -30,6 +30,7 @@ mod stage;
 #[cfg(test)]
 mod tests;
 mod worker;
+mod worker_guard;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,12 +45,19 @@ use tokio::sync::{mpsc, oneshot};
 
 use worker::{BackendWorker, Command};
 
+/// How long the worker runtime may take to drain abandoned blocking tasks after the loop ends.
+const WORKER_RUNTIME_SHUTDOWN: Duration = Duration::from_secs(1);
+/// How long `Drop` waits for the worker thread before detaching it.
+const BACKEND_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// The mpv audio path: one worker thread, one event sink, no polling.
 pub struct MpvBackend {
     commands: mpsc::UnboundedSender<Command>,
     running: Arc<AtomicBool>,
     current_is_http: Arc<AtomicBool>,
     video_supported: Arc<AtomicBool>,
+    /// Set once the worker answered `Shutdown`; `Drop` then only reaps the thread.
+    shutdown_done: Arc<AtomicBool>,
     /// Joined when the handle drops so the worker thread does not outlive the backend.
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -85,7 +93,18 @@ impl MpvBackend {
                     .enable_all()
                     .build()
                     .expect("create the backend runtime");
-                runtime.block_on(worker.run());
+                // Catch a worker panic so the runtime's blocking tasks are still bounded:
+                // dropping a runtime waits for `spawn_blocking` tasks without a limit.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(worker.run());
+                }));
+                // The loop is over, but a `spawn_blocking` task (a tag read, a mixer poll) may
+                // still be running. Bound the drain so an abandoned task cannot keep the
+                // worker thread, and a host's join, alive.
+                runtime.shutdown_timeout(WORKER_RUNTIME_SHUTDOWN);
+                if let Err(payload) = result {
+                    std::panic::resume_unwind(payload);
+                }
             })
             .expect("spawn the backend thread");
         Self {
@@ -93,6 +112,7 @@ impl MpvBackend {
             running,
             current_is_http,
             video_supported,
+            shutdown_done: Arc::new(AtomicBool::new(false)),
             thread: Some(thread),
         }
     }
@@ -100,12 +120,38 @@ impl MpvBackend {
 
 impl Drop for MpvBackend {
     fn drop(&mut self) {
-        // The worker may still be in `shutdown`; joining keeps a test/host from leaking it.
-        if let Some(thread) = self.thread.take() {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // A clean `shutdown()` already stopped the worker; do not run the teardown twice.
+        if !self.shutdown_done.load(Ordering::Acquire) {
             let _ = self.commands.send(Command::Shutdown(oneshot_sender()));
-            let _ = thread.join();
         }
+        // Never join unbounded: `Drop` may run on a tokio worker thread, and a stuck libmpv
+        // or ALSA call must not wedge it. The worker thread is detached after the bound.
+        join_bounded(thread, BACKEND_JOIN_TIMEOUT);
     }
+}
+
+/// Joins `thread`, but gives up after `timeout` and detaches it (a helper thread keeps
+/// waiting on the join so nothing is blocked).
+fn join_bounded(thread: std::thread::JoinHandle<()>, timeout: Duration) {
+    if thread.is_finished() {
+        let _ = thread.join();
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("azurose-backend-join".to_owned())
+        .spawn(move || {
+            let _ = thread.join();
+            let _ = tx.send(());
+        });
+    if spawned.is_err() {
+        // No helper thread could be spawned; dropping the handle detaches the worker.
+        return;
+    }
+    let _ = rx.recv_timeout(timeout);
 }
 
 /// A reply nobody waits for (drop at shutdown).
@@ -282,15 +328,18 @@ impl PlaybackBackend for MpvBackend {
     }
 
     fn shutdown(&mut self) -> BackendFuture<'_, ()> {
-        let running = Arc::clone(&self.running);
         let commands = self.commands.clone();
+        let shutdown_done = Arc::clone(&self.shutdown_done);
         Box::pin(async move {
-            if !running.load(Ordering::Acquire) {
+            if shutdown_done.load(Ordering::Acquire) {
                 return;
             }
             let (tx, rx) = oneshot::channel();
+            // Send even when `running` is false: an `Exited` or a failed start must still
+            // release the Direct card and tear the bridge down.
             if commands.send(Command::Shutdown(tx)).is_ok() {
                 let _ = rx.await;
+                shutdown_done.store(true, Ordering::Release);
             }
         })
     }
