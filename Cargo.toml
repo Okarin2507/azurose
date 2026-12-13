@@ -7,6 +7,7 @@ members = [
     "crates/azurose-online",
     "crates/azurose-platform-linux",
     "crates/azurose-engine",
+    "crates/azurose-bridge",
     "crates/azurose-cli",
 ]
 # The legacy Android app keeps its own Rust workspace (legacy/android/rust) until P2 merges the cores.
@@ -26,6 +27,7 @@ azurose-audio-linux = { path = "crates/azurose-audio-linux", default-features = 
 azurose-online = { path = "crates/azurose-online", default-features = false }
 azurose-platform-linux = { path = "crates/azurose-platform-linux", default-features = false }
 azurose-engine = { path = "crates/azurose-engine" }
+azurose-bridge = { path = "crates/azurose-bridge" }
 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -116,4 +118,11 @@ opt-level = "s"
 # Keep unwinding on every platform: the core guards parser panics with `catch_unwind`
 # (scanner metadata/cover extraction, lyrics, tag_writer), and no panic may cross a future FFI
 # boundary (ADR 0003, WP2.8 owner decision). `panic = "abort"` would make those guards no-ops.
+panic = "unwind"
+
+# The Flutter bridge library (`libazurose.so`, `azurose.dll`, the iOS static library) is built
+# with this profile (D-11). It inherits the release settings unchanged; the explicit `unwind` is
+# the contract frb and uniffi rely on to catch panics at the FFI boundary.
+[profile.release-ffi]
+inherits = "release"
 panic = "unwind"

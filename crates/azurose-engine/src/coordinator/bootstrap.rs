@@ -60,7 +60,7 @@ pub(crate) async fn run(
     let _ = closed.send(true);
 }
 
-async fn build(
+pub(crate) async fn build(
     startup: &mut EngineOptions,
     emitter: Emitter,
     feed: Arc<crate::queries::FeedCell>,
@@ -192,6 +192,10 @@ async fn build(
         feed,
         feed_id: AtomicU64::new(0),
         last_devices: Vec::new(),
+        last_stream_info: std::sync::Mutex::new(None),
+        last_accent: std::sync::Mutex::new(None),
+        last_system_dark: std::sync::Mutex::new(None),
+        last_tray_available: std::sync::Mutex::new(None),
         started_at: Instant::now(),
         library: crate::handlers::library::LibraryState::new(),
         playlists: crate::handlers::collections::PlaylistState::new(),

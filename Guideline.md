@@ -3,14 +3,17 @@
 > Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
 > For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
 >
-> **Migration status (G1, 2026-12-12; P3 complete):** the workspace has seven crates (`azurose-core`,
-> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`); `azurose-engine` owns the authoritative `Command`/`Event{seq}`/`Snapshot` protocol,
-> and `azurose-cli` is the headless host. The iced app moved to `legacy/desktop-iced/` and the Compose app to
-> `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
-> (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT`
-> harness and the Linux packages applies to such a checkout. The Flutter app replaces iced across P4–P5
-> (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge):** the workspace has eight crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`,
+> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`); `azurose-engine` owns the
+> authoritative `Command`/`Event{seq}`/`Snapshot` protocol, `azurose-cli` is the headless host and
+> `azurose-bridge` is the Flutter (frb v2) host. The iced app moved to `legacy/desktop-iced/` and the
+> Compose app to `legacy/android/`; both are frozen, out of the Cargo workspace and built only from
+> their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux
+> packages applies to such a checkout. The Flutter app replaces iced across P4–P5
+> (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in `app/lib/app/shot/` and
+> `tools/shot/`.
 
 ---
 
@@ -29,6 +32,7 @@ bridge from P4. The 1.0 UIs (iced desktop, Compose Android) are frozen under `le
 | `crates/azurose-audio-linux` | Direct ALSA probing and output (`alsa_direct.rs`), hardware mixer (`alsa_mixer.rs`), PipeWire virtual volume bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`), ALSA D-Bus device reservation (`device_reservation.rs`). | `azurose-core`, `iced` |
 | `crates/azurose-online` | Discord Rich Presence (`discord_rpc/`), online artwork/lyrics/public-playlist lookups, YouTube Music (`ytm/`, feature `ytm`, off until P10). | `iced` |
 | `crates/azurose-platform-linux` | `LinuxPlatform` (`core::platform::PlatformServices`): MPRIS2 (`mpris.rs`), StatusNotifierItem tray (`tray.rs`, feature `tray`), single-instance socket, power-profile render tiers, XDG colour scheme; plus XDG portals (`portal.rs`, feature `portal`), hybrid GPU policy (`gpu_policy.rs`) and the glibc malloc arena cap (`malloc_tuning.rs`). | `iced`, `azurose-engine` |
+| `crates/azurose-bridge` | The Flutter (frb v2) host: `init` (same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere), the attach stream (`events` starts with a snapshot and re-attaches on lag), `snapshot`, transport/queue commands, paged library/queue/search/stats reads, collections, recap, cover seed, PEQ curve/profiles and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | `crates/azurose-cli` | Headless host for the engine (`azurose-cli` binary): builds `MpvBackend` or the deterministic silent backend and `NullPlatform`/`LinuxPlatform`, runs `play` and `devices`, prints `--events` as `seq=<n> <domain>.<event> {json}`, and refuses the real `~/.azurose` without `--allow-real-app-dir`. | — |
 | `legacy/desktop-iced`, `legacy/android` | Frozen 1.0 apps (iced `azurose-app` 1.0.0, Compose 1.0.1). Out of the workspace; built only from their tags. | — |
 
@@ -64,6 +68,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `MediaSession`, `RenderTier`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
 | **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |
 | **Headless host & wiring** | `crates/azurose-cli/src/{main,args,host,run}.rs` (`play`, `devices`, `--events`, `--backend`, `--platform`) |
+| **Flutter bridge (frb v2, Dart API)** | `crates/azurose-bridge/src/lib.rs`, `api/mod.rs`, `api/{engine,stream,snapshot,player,library,playlists,search,stats,settings,theme,peq,tags,audio,ytm}.rs`, `api/event.rs`, `api/event/{audio,collections,engine,history,library,lyrics,platform,settings,tags,transport,ytm}.rs`, `app/lib/src/rust/` (generated; never edit), `flutter_rust_bridge.yaml` |
 | **Playback backend contract** | `crates/azurose-core/src/backend/` (`PlaybackBackend`, `BackendCaps`, `BackendEvent`, `MediaItem`, `DspChain`, `OutputRequest`, `SilentBackend`); `crates/azurose-engine/src/backend.rs` re-exports it |
 | **Transport, queue & crossfade** | `crates/azurose-engine/src/handlers/playback{,/events,/crossfade,/gapless,/queue}.rs`, `crossfade/{policy,state}.rs` → `crates/azurose-audio-mpv/src/backend/{mod,crossfade,worker}.rs` |
 | **Output devices, Direct ALSA, PipeWire bridge** | `crates/azurose-engine/src/handlers/audio/` (settings, notices, protocol) → `crates/azurose-audio-mpv/src/backend/{devices.rs,direct/}` → `crates/azurose-audio-linux/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
@@ -76,8 +81,10 @@ Use this table to jump straight to the right module before searching the repo:
 | **Lyrics** | `crates/azurose-engine/src/handlers/lyrics{,/batch}.rs`, `crates/azurose-core/src/lyrics.rs`, `crates/azurose-online/src/lyrics_lookup/` |
 | **YouTube Music (audio, MV, cookies, lyrics)** | `crates/azurose-engine/src/handlers/{ytm,ytm_video}.rs`, `crates/azurose-online/src/ytm/` (feature `ytm`), `crates/azurose-core/src/ytm_contract.rs` |
 | **Desktop integration (MPRIS, tray, power, portals, GPU, RPC)** | `crates/azurose-platform-linux/src/{linux_platform,mpris,tray,portal,gpu_policy,power_profile,single_instance,malloc_tuning}.rs`, `crates/azurose-engine/src/handlers/integrations.rs`, `crates/azurose-online/src/discord_rpc/`, `crates/azurose-audio-linux/src/device_reservation.rs` |
+| **Flutter theme layer (`azurose_ui`, P4–P7)** | `packages/azurose_ui/lib/{theme,adaptive,icons}/` (theme, adaptive scaffold, Material Symbols constants), `packages/azurose_ui/README.md`, bundled font subsets with `tool/subset_roboto.sh` and `tool/subset_symbols.sh` |
+| **Flutter app (`app/`, P4–P7)** | `app/lib/main.dart` (bootstrap), `app/lib/app/` (router, shell, shortcuts, lifecycle, clean exit), `app/lib/core/{bridge,state,actions,platform,l10n,util}/`, `app/lib/features/<feature>/{application,presentation}/`, `app/lib/src/rust/` (generated; never edit), `app/linux/runner/` (`azurose_preinit` before GTK), `app/rust_builder/` (Cargokit) |
 | **Frozen 1.0 apps (iced desktop, Compose Android)** | `legacy/desktop-iced/src/`, `legacy/android/` — reference only; not built from `dev` |
-| **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
+| **Screenshot harness & packaging** | `app/lib/app/shot/` (Flutter `AZUROSE_SHOT`, WP4.5), `tools/shot/` (headless runner + launch matrix), `app/test/goldens/` (widget goldens), `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
 
 ---
 
@@ -96,30 +103,64 @@ Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GP
 
 ## 5. Standard Verification Workflow
 
-Run before every commit or pull request:
+Run before every commit or pull request on `dev` / `phase/**` (the Flutter app is the product tree;
+see `docs/DEVELOPMENT.md` §2–§3 for the full setup):
 
 ```bash
-# 1. Unit tests across the 7 workspace crates
-cargo test --workspace
+export PATH="$HOME/develop/flutter/bin:$PATH"   # Dart and Flutter
 
-# 2. Strict lint across all feature combinations
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --workspace --all-features --all-targets -- -D warnings
-cargo clippy --workspace --no-default-features --all-targets -- -D warnings
+# 1. Rust tests and clippy (the rust.yml matrix; the iced app is not part of the workspace)
+cargo test --workspace --locked
+cargo test --workspace --locked --all-features
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
 
-# 3. Visual verification via built-in screenshot harness (tag legacy-desktop-1.0.0 only; always use a scratch AZUROSE_APPDIR)
-cargo build -p azurose-app
-AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=/tmp/az-shots \
-  AZUROSE_SHOT_STEPS="lib,detail,settings,settingslibrary,settingsonline,eqpage,settingsshortcuts,fs" \
-  ./target/debug/azurose
+# 2. Flutter analysis and tests (CI allows zero warnings in both packages)
+(cd app && flutter analyze && flutter test)
+(cd packages/azurose_ui && flutter analyze && flutter test)
+
+# 3. Linux release build (Cargokit builds the bridge; bundle in app/build/linux/x64/release/bundle/)
+(cd app && flutter build linux --release)
+
+# 4. §3.8 structure checks, with their fixture self-tests (tools/lint/README.md)
+dart tools/lint/check_dart_imports.dart --self-test
+tools/lint/check_crate_deps.sh --self-test
+tools/lint/check_feature_readmes.sh --self-test
+dart tools/lint/check_dart_imports.dart
+tools/lint/check_crate_deps.sh
+tools/lint/check_feature_readmes.sh
+
+# 5. Committed frb bindings must match the pinned codegen (2.13.0)
+tools/ci/check_frb_codegen.sh
+
+# 6. Performance: the budget checker's self-test, then a real measurement (tools/perf/README.md)
+python3 tools/perf/check_budgets.py --self-test
+python3 tools/perf/gen_library.py --out /tmp/azurose-perf --albums 200 --tracks 3
+AZUROSE_APPDIR=/tmp/azurose-perf \
+  tools/perf/linux-measure.sh --cmd "$PWD/app/build/linux/x64/release/bundle/azurose" \
+  --label idle --duration 30 --summary /tmp/azurose-perf/idle.summary --out /tmp/azurose-perf/idle.csv
+python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
 ```
+
+Every checker has a `--self-test`; run it when you change the checker or its fixtures. Never point
+a measurement or a manual run at `~/.azurose`: use `AZUROSE_APPDIR` or a scratch directory.
+
+The iced app (`azurose-app`) is frozen under tag `legacy-desktop-1.0.0` in `legacy/desktop-iced/`
+and its `AZUROSE_SHOT`/`devshot.rs` screenshot harness only applies to a checkout of that tag; do
+not build `cargo build -p azurose-app` from `dev`. The same holds for the frozen Compose app in
+`legacy/android/` (tag `legacy-android-1.0.1`). The Flutter app's screenshot mode and goldens are
+documented in `docs/DEVELOPMENT.md` §6 and `tools/shot/README.md`.
 
 ### Building Distribution Packages
 
 ```bash
-# Tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
+# Frozen iced app, tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces
+# .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
 packaging/linux/package-all.sh
 
 # Reuse an existing release binary:
 SKIP_BUILD=1 packaging/linux/package-all.sh
 ```
+
+Flutter Linux packaging returns in P7.

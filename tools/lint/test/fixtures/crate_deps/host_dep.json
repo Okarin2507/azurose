@@ -1,0 +1,4 @@
+{"packages": [
+  {"name": "azurose-core", "dependencies": []},
+  {"name": "azurose-usb", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}, {"name": "azurose-bridge", "kind": null, "target": null}]}
+]}

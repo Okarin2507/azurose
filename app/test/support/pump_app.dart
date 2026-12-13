@@ -1,0 +1,88 @@
+/// Shared widget-test harness: the real app against a [FakeBridge].
+library;
+
+import 'package:azurose/app/app.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_bridge.dart';
+
+/// A fixed seed and light scheme; the shell tests do not exercise theming.
+const ThemeSetup testTheme = ThemeSetup(
+  seed: 0x6750A4,
+  accentFromCover: false,
+  colorScheme: ColorSchemePreference.light,
+);
+
+/// The same seed in the dark scheme, for the golden tests.
+const ThemeSetup testThemeDark = ThemeSetup(
+  seed: 0x6750A4,
+  accentFromCover: false,
+  colorScheme: ColorSchemePreference.dark,
+);
+
+/// One 4-minute track.
+const Track testTrack = Track(
+  key: '/music/one.flac',
+  title: 'One',
+  artist: 'Artist',
+  album: 'Album',
+  durationS: 240,
+);
+
+/// The album the grid tests show.
+const AlbumSummary testAlbum = AlbumSummary(
+  key: 'Album\u001FArtist',
+  name: 'Album',
+  artist: 'Artist',
+  year: 2020,
+  trackCount: 2,
+  durationS: 240,
+);
+
+/// A track row of [testAlbum].
+const TrackRow testTrackRow = TrackRow(
+  key: '/music/one.flac',
+  title: 'One',
+  artist: 'Artist',
+  album: 'Album',
+  durationS: 240,
+  trackNumber: 1,
+  discNumber: 1,
+);
+
+/// Pumps the real app at [size] against a fresh fake bridge.
+Future<FakeBridge> pumpApp(
+  WidgetTester tester, {
+  required Size size,
+  AppSnapshot? snapshot,
+  List<AlbumSummary> albums = const <AlbumSummary>[],
+  Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  ThemeSetup theme = testTheme,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+
+  final FakeBridge bridge = FakeBridge(
+    currentSnapshot: snapshot ?? testSnapshot(),
+    albums: albums,
+    albumTracks: albumTracks,
+  );
+  addTearDown(bridge.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      child: AzuroseApp(themeSetup: theme),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return bridge;
+}
+
+/// The provider container behind the running app.
+ProviderContainer containerOf(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(AzuroseApp)));

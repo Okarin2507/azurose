@@ -1,0 +1,11 @@
+# `dart_test.yaml` — WP4.5 theme goldens.
+#
+# Run only the goldens, or regenerate them after an intended theme change:
+#
+#   flutter test --tags golden
+#   flutter test --update-goldens --tags golden
+#
+# macOS and Windows developers can exclude them; the committed PNGs are Linux-rendered.
+tags:
+  golden:
+    timeout: 2x

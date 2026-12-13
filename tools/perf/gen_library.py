@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""Generate a synthetic Azurose app dir for performance runs (written for the P1 spike, WP1.2 / WP1.5).
+"""Generate a synthetic Azurose app dir for performance runs (P1 spike, WP1.2 / WP1.5; reused by
+the WP4.6 CI perf job).
 
 Creates <out>/library.json with N albums, one distinct 300x300 JPEG cover per album
 (<out>/covers/), and a few short sine-tone FLAC files the tracks point at (<out>/audio/).
-Everything is synthetic (house rule 5). Never point --out at ~/.azurose.
+Everything is synthetic (house rule 5). Never point --out at ~/.azurose (or a path inside it).
 
 Usage: gen_library.py --out /tmp/azurose-spike [--albums 1000] [--tracks 10]
+       gen_library.py --out /tmp/azurose-i18n --albums 7 --tracks 3 --multilingual
 Then run the app with AZUROSE_APPDIR=/tmp/azurose-spike.
+
+`--multilingual` replaces the names with synthetic Latin, Vietnamese, Thai, Japanese, Korean,
+Chinese, Arabic, Hebrew, Devanagari, Ethiopic and Tibetan samples plus one very long Latin title.
+It is the WP4.5 font-fallback check (Thai base consonants, stacked Vietnamese diacritics, CJK,
+RTL, Indic, Ethiopic, Tibetan and truncation); the performance runs stay on the stable Spike
+names.
 """
 
 import argparse
@@ -23,6 +31,30 @@ AUDIO = [
     ("tone_e_24_96.flac", 96000, "s32", 90, 659),
 ]
 
+# Synthetic names for the WP4.5 font-fallback seed. The Thai title is the exact string from the
+# owner's real-library report; the rest are invented. The long Latin row checks truncation.
+MULTILINGUAL = [
+    ("Hà Nội mùa thu vắng những cơn mưa", "Ca Sĩ Mùa Thu"),
+    ("Nơi này có anh", "Ban Nhạc Gió"),
+    ("夜の散歩", "星野 光"),
+    ("봄의 노래", "김하늘"),
+    ("远方的风", "林小雨"),
+    (
+        "A very long Latin title that should truncate cleanly at the end of a narrow list row "
+        "without pushing the duration off screen or overlapping the play button",
+        "The Long Names",
+    ),
+    ("أغنية الصباح", "فريق الصباح"),
+    ("שיר בוקר", "להקת הבוקר"),
+    ("सुबह की किरण", "सूरज समूह"),
+    ("የጠዋት ዘፈን", "የጠዋት ቡድን"),
+    ("ཞོགས་པའི་གླུ", "ཞོགས་པའི་ཚོགས་པ"),
+    (
+        "Grandma's Home (เพลงประกอบภาพยนตร์ หลานม่า ) - Usha Seamkhum",
+        "Usha Seamkhum",
+    ),
+]
+
 
 def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -33,11 +65,17 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--albums", type=int, default=1000)
     ap.add_argument("--tracks", type=int, default=10)
+    ap.add_argument(
+        "--multilingual",
+        action="store_true",
+        help="use the WP4.5 Latin/Vietnamese/Thai/Japanese/Korean/Chinese samples",
+    )
     args = ap.parse_args()
 
     out = Path(args.out).expanduser().resolve()
-    if out == (Path.home() / ".azurose").resolve():
-        sys.exit("refusing to write into ~/.azurose")
+    real_app_dir = (Path.home() / ".azurose").resolve()
+    if out == real_app_dir or real_app_dir in out.parents:
+        sys.exit(f"refusing to write into ~/.azurose (got {out}); choose a scratch directory")
     covers = out / "covers"
     audio = out / "audio"
     covers.mkdir(parents=True, exist_ok=True)
@@ -59,15 +97,25 @@ def main():
 
     library = {}
     for i in range(args.albums):
-        name = f"Spike Album {i + 1:04d}"
-        artist = f"Spike Artist {i % 97 + 1:02d}"
+        if args.multilingual:
+            sample_title, sample_artist = MULTILINGUAL[i % len(MULTILINGUAL)]
+            cycle = i // len(MULTILINGUAL)
+            name = sample_title if cycle == 0 else f"{sample_title} ({cycle + 1})"
+            artist = sample_artist
+        else:
+            name = f"Spike Album {i + 1:04d}"
+            artist = f"Spike Artist {i % 97 + 1:02d}"
         cover = covers / f"spike_{i + 1:04d}.jpg"
         tracks = []
         for t in range(args.tracks):
             fname, rate, fmt, secs, _ = AUDIO[(i + t) % len(AUDIO)]
             tracks.append({
                 "id": f"spike-{i + 1:04d}-{t + 1:02d}",
-                "title": f"Track {t + 1:02d}",
+                "title": (
+                    name if t == 0 and args.multilingual
+                    else f"{name} · {t + 1:02d}" if args.multilingual
+                    else f"Track {t + 1:02d}"
+                ),
                 "artist": artist,
                 "album": name,
                 "duration": float(secs),

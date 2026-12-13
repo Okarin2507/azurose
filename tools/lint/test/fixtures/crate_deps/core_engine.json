@@ -1,0 +1,4 @@
+{"packages": [
+  {"name": "azurose-core", "dependencies": [{"name": "azurose-engine", "kind": null, "target": null}]},
+  {"name": "azurose-engine", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}]}
+]}

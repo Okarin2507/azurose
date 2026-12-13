@@ -1,0 +1,4 @@
+{"packages": [
+  {"name": "azurose-core", "dependencies": []},
+  {"name": "azurose-cli", "dependencies": [{"name": "iced", "kind": null, "target": null}]}
+]}

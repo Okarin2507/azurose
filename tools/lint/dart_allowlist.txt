@@ -1,0 +1,5 @@
+# Pre-existing §3.8 findings, allowed so CI can gate new code from day one.
+#
+# Format: <path> | <rule> | <detail> | <why it is allowed>
+# Remove an entry when the finding is fixed; an entry that matches no finding fails as stale.
+# Run with --strict to see them as failures.

@@ -1,0 +1,14 @@
+# `dart_test.yaml` — WP4.5 golden tests.
+#
+# Goldens are tagged so the normal `flutter test` run includes them (CI runs on Linux), while a
+# developer on macOS or Windows can exclude them:
+#
+#   flutter test --exclude-tags golden
+#
+# Regenerate after an intended UI change, then review and commit the PNGs:
+#
+#   flutter test --update-goldens --tags golden
+tags:
+  golden:
+    # Font rasterisation plus a 1920×1080 pump is slower than a plain widget test.
+    timeout: 2x

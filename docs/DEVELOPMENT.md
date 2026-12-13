@@ -1,9 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12):** the iced app (`azurose-app`) moved to `legacy/desktop-iced/`; it is out of
-> the Cargo workspace and is not built. The workspace now has seven crates (`azurose-core`,
-> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`). Everything below about the iced app,
+> **Migration status (G1, 2026-12-12; WP4.1 bridge):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has eight crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
+> `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
@@ -23,6 +23,8 @@
 | `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
 | Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
 | `rsgain` (optional) | ReplayGain scanning from Settings |
+| Flutter 3.50.3 / Dart 3.14.3 | the app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
+| `flutter_rust_bridge_codegen` 2.13.0 | regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
 
 ---
 
@@ -43,6 +45,75 @@ cargo run -p azurose-cli -- --help
 cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
 cargo clippy -p azurose-cli --all-targets -- -D warnings
 ```
+
+### Flutter bridge (`azurose-bridge`)
+
+The Dart API and the generated bindings are committed. Regenerate them after any change under
+`crates/azurose-bridge/src/api/` and commit the result; CI fails when they are stale.
+
+```bash
+# One-time tool install (the version is a hard pin; a mismatch fails only at runtime, on the content hash).
+cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+export PATH="$HOME/develop/flutter/bin:$PATH"   # or FLUTTER_ROOT; codegen needs `dart`
+
+# Regenerate from the repository root:
+flutter_rust_bridge_codegen generate
+#   Rust:  crates/azurose-bridge/src/frb_generated.rs
+#   Dart:  app/lib/src/rust/ (committed; only `core/bridge` may import it in P5)
+
+# The same regeneration plus a `git status` check, as CI runs it:
+tools/ci/check_frb_codegen.sh
+
+cargo test -p azurose-bridge                     # engine in a scratch dir, never ~/.azurose
+cargo clippy -p azurose-bridge --all-targets -- -D warnings
+```
+
+- Versions are pinned in three places and must agree: the Rust `flutter_rust_bridge = "=2.13.0"`, the Dart
+  `flutter_rust_bridge: 2.13.0` in `app/pubspec.yaml`, and the codegen binary.
+- The API uses plain structs and fieldless enums only. A Rust enum with data would make frb emit `freezed`
+  classes and require `build_runner`, which §3.8 forbids; events are therefore a flat projection
+  (`api/event.rs`), and commands that carry data are functions rather than one payload enum.
+- One file per feature slice (§3.8): `api/<feature>.rs`. `api/{mod,engine,event}.rs`, the generated code and
+  `app/lib/src/rust/` are shared; the other files belong to one P5 WP each.
+- `[profile.release-ffi]` inherits `release` and keeps `panic = "unwind"` (D-11): frb catches panics at the FFI
+  boundary and the bridge's panic hook appends them to `native-error.log`.
+
+### Flutter app (`app/`)
+
+The app is a normal Flutter project plus one native build hook. `app/rust_builder` vendors Cargokit and builds
+`crates/azurose-bridge` with the workspace's `release-ffi` profile; `app/linux/runner` calls the bridge's Rust
+`azurose_preinit` before GTK. Prerequisites are in §1 (Flutter 3.50.3, Rust 1.99.1, `cmake`, `ninja`, `clang`,
+GTK 3 development files, `libmpv`).
+
+```bash
+cd app
+flutter pub get                  # resolves azurose_ui (path) and the rust_builder plugin
+flutter gen-l10n                 # lib/core/l10n/app_en.arb -> lib/core/l10n/gen (committed)
+flutter analyze                  # zero warnings, generated code excluded
+flutter test                     # unit, widget and golden tests (goldens: Linux only)
+flutter test --tags golden       # the WP4.5 goldens alone (see §6.2)
+flutter build linux --release    # Cargo builds the bridge; bundle in build/linux/x64/release/bundle/
+
+# Run against a scratch library, never ~/.azurose:
+AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
+```
+
+- **Cargokit patches** (toolchain pin 1.99.1, `release-ffi`, artifact naming, Flutter's Dart SDK for the build tool)
+  are documented in [`app/rust_builder/README.md`](../app/rust_builder/README.md). Keep the `Azurose patch` markers
+  when upgrading.
+- **Rust side:** `cargo test -p azurose-bridge` and `cargo clippy -p azurose-bridge --all-targets -- -D warnings`
+  cover `preinit` (single instance, args) as well as the frb API.
+- **Startup.** `azurose_preinit` runs before `gtk_init`: single-instance check (a second launch forwards its paths
+  and exits), glibc arena cap, hybrid-GPU/display environment, and the 250 ms colour-scheme probe that picks the
+  first-frame background. `AZUROSE_APPDIR` isolates both the app dir and the single-instance lock.
+- **Locales.** The runner pins `LC_NUMERIC=C` in `main.cc` and again after `gtk_init` (in `my_application.cc`):
+  libmpv refuses to start under a decimal-comma locale, and GTK resets the locale during startup.
+- **Headless smoke test.** Never launch the app on the owner's desktop display: use
+  `tools/shot/run-headless.sh` (§6.1). Under Xvfb on a Wayland session, force X11 and hide the
+  real compositor: `unset WAYLAND_DISPLAY; export GDK_BACKEND=x11`. Otherwise GTK opens the
+  window on the real desktop session and the Xvfb screenshot stays black. `xvfb-run` + `xdotool`
+  + ImageMagick `import` are enough to start the app, click an album card and capture the player
+  bar; `AZUROSE_SHOT` needs none of that.
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
@@ -106,6 +177,64 @@ cargo clippy -p azurose-cli --all-targets -- -D warnings
 - **Don't build release locally to install.** The owner pushes (agents never push), then runs
   `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
   commit (needs `gh` signed in).
+
+### Structure checks (WP4.10)
+
+`tools/lint/` enforces §3.8 in CI (job `structure` in `.github/workflows/flutter.yml`). Each
+check runs its own fixture self-test first, then the real tree; run both locally (the crate check
+also needs `jq`):
+
+```bash
+export PATH="$HOME/develop/flutter/bin:$PATH"
+dart tools/lint/check_dart_imports.dart --self-test && dart tools/lint/check_dart_imports.dart
+tools/lint/check_crate_deps.sh --self-test && tools/lint/check_crate_deps.sh
+tools/lint/check_feature_readmes.sh --self-test && tools/lint/check_feature_readmes.sh
+```
+
+- `check_dart_imports.dart`: Dart rule 1 import direction, rule 3 file size (warn over 300 lines,
+  fail over 500), rule 4 mechanical naming, the §3.8 tree (file placement), rule 6 package
+  imports.
+- `check_crate_deps.sh`: the crate dependency graph via `cargo metadata --locked --no-deps` and
+  jq, plus **new** Rust files over 600 lines (`rust_size_allowlist.txt` records the existing
+  ones). An allowlist entry that no longer names an oversized file fails as stale. Needs `jq`.
+- `check_feature_readmes.sh`: every feature has a ≤30-line README with the required headings;
+  copy `tools/lint/feature_readme_template.md`.
+- `dart_allowlist.txt` is empty: both pre-existing P4 findings were fixed before the merge.
+  An allowlisted finding prints on every run but does not fail CI; an entry that matches no
+  finding fails as stale. `--strict` shows allowlisted findings as failures.
+
+See `tools/lint/README.md` for each rule, the allowlist format and how to fix a finding. Do not
+add allowlist entries for new code.
+
+### Performance harness (WP4.6)
+
+The Linux budgets of `docs/FLUTTER_MIGRATION_PLAN.md` §7 live in `tools/perf/budgets.json`, and
+the `perf` job in `flutter.yml` measures the release bundle under Xvfb. The same commands locally
+(after `flutter build linux --release`):
+
+```bash
+python3 tools/perf/gen_library.py --out /tmp/azurose-perf --albums 200 --tracks 3
+unset WAYLAND_DISPLAY; export GDK_BACKEND=x11 LC_NUMERIC=C LIBGL_ALWAYS_SOFTWARE=1
+AZUROSE_APPDIR=/tmp/azurose-perf \
+  xvfb-run -a -s "-screen 0 1440x900x24" \
+  tools/perf/linux-measure.sh --cmd "$PWD/app/build/linux/x64/release/bundle/azurose" \
+  --first-window Azurose --label local-idle --duration 30 \
+  --summary /tmp/azurose-perf/idle.summary --out /tmp/azurose-perf/idle.csv
+python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
+```
+
+- `--first-window` measures startup as exec → the visible window, which the Linux runner shows in
+  Flutter's first-frame callback. `AZUROSE_PERF_LOG` (an app-written `first_frame <epoch_ns>`
+  line) is the app-log alternative and takes precedence when set.
+- PSS has no budget yet: D-21 relaxed §7.2 and the owner sets the new number in P4 after this
+  measurement. The check reports PSS and fails only on metrics with an enforced number (idle CPU),
+  with the 10 % tolerance from the JSON. CI has no audio device, so playing CPU stays a manual
+  measurement. Cold start is reported against the §7 number but not enforced in CI
+  (`ci_enforced: false`): that budget assumes the owner's GPU session, while the runner uses Xvfb
+  and llvmpipe (about 2.9 s for the same build locally). A separate CI ceiling will be set from
+  real runner runs later (owner to approve); the P4 exit's cold start is the owner's GPU-session
+  measurement. `python3 tools/perf/check_budgets.py --self-test` checks the checker itself.
+- `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
 
 ### `azurose-cli` (headless engine harness)
 
@@ -248,11 +377,19 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 
 ---
 
-## 3. CI and releases (`.github/workflows/rust.yml`)
+## 3. CI and releases (`.github/workflows/`)
 
-| Trigger | What runs |
-|---|---|
-| push or PR to `main`, `dev` or `phase/**`, or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates |
+| Workflow | Trigger | What runs |
+|---|---|---|
+| `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths `**` minus `legacy/**` and `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
+| `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
+
+`frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
+needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and
+does not build or read `app/`; the generated Dart is checked by `flutter.yml`, whose `changes` job
+restricts the codegen check to `crates/azurose-{bridge,engine,core}/**`, `app/lib/src/rust/**`,
+`flutter_rust_bridge.yaml`, `Cargo.toml`, `Cargo.lock` and `tools/ci/**` (the types the bindings
+mirror).
 
 Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
 artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the
@@ -285,6 +422,11 @@ workflow still had them:
 | `package-all.sh` | builds once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
 | `install-from-ci.sh` | downloads and installs the CI artifact for the current commit via `gh`. |
 
+The Flutter bundle (P4+) contains `data/fontconfig/azurose-fonts.conf`; `main.cc` resolves it
+from `/proc/self/exe` and sets `FONTCONFIG_FILE` unless the user already did. WP5.10's packaging
+must keep the bundle's `data/` tree unchanged. The scripts above still package the frozen iced
+binary.
+
 ### Icons
 
 Installed icons live in `packaging/linux/icons/hicolor/` and are committed. After changing
@@ -308,21 +450,121 @@ The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap
 | Variable | Effect |
 |---|---|
 | `AZUROSE_APPDIR=<dir>` | data folder (also a separate single instance) |
-| `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | force the color scheme (screenshot harness) |
-| `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` | screenshot harness (§6) |
+| `AZUROSE_PERF_LOG=<file>` | Flutter app: append one `first_frame <epoch_ns>` line when the album grid is first painted (`tools/perf/linux-measure.sh` reads it for the cold start) |
+| `AZUROSE_SHOT=<dir>`, `AZUROSE_SHOT_STEPS=…` | Flutter screenshot mode (§6.1); requires `AZUROSE_APPDIR` and refuses `~/.azurose`; the iced app used the same names (§6.4) |
+| `AZUROSE_SILENT_BACKEND=1` | Flutter app: use the engine's `SilentBackend` + `NullPlatform` (no audio device, MPRIS or tray). Scripted/headless runs set it by default |
+| `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | iced 1.0 only: force the color scheme (legacy screenshot harness) |
 | `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |
 | `AZUROSE_MPV_LOG=<file>` | mpv's verbose log (caution: contains signed `googlevideo.com` URLs during YTM playback — do not share publicly) |
 | `AZUROSE_SCROLL_LOG=<file>` | one line per scroll-glide frame: `ms offset target` |
 | `AZUROSE_MOTION_LOG=<file>` | motion frame log |
 | `AZUROSE_DISCORD_CLIENT_ID` | override the Discord application id |
 | `WGPU_BACKEND`, `WGPU_POWER_PREF`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` | GPU selection; non-empty values override the GPU policy |
-| `ICED_PRESENT_MODE` | override the present mode (default AutoVsync) |
+| `ICED_PRESENT_MODE` | iced 1.0 only: override the present mode (default AutoVsync) |
 | `RUST_LOG` | tracing filter (default `info`) |
 | `--no-single-instance` (flag) | skip the single-instance check |
 
 ---
 
-## 6. `AZUROSE_SHOT` screenshot harness (`devshot.rs`)
+## 6. Screenshot and golden harness
+
+### 6.1 Flutter app: `AZUROSE_SHOT` (WP4.5)
+
+The Flutter app captures its own window, replacing the iced `devshot.rs`. With
+`AZUROSE_SHOT=<dir>` and `AZUROSE_SHOT_STEPS=step[@ms],…` it waits for the first library
+snapshot, walks the steps, lets each settle (1 500 ms, or `@ms`), saves
+`<dir>/<n>-<step>.png` from the root `RepaintBoundary` (`toImage`, no screen grab), and then
+shuts down exactly like the window close button: `Engine::Shutdown` →
+`ShutdownComplete` → session/listen files written → GTK app quits. An unknown step exits
+non-zero before the bridge starts.
+
+| Step | Action |
+|---|---|
+| `lib` | Library destination |
+| `detail` | open the first album |
+| `back` | back (Library when there is nothing to pop) |
+| `play` | play the first album |
+| `toggle` | play / pause (needs `--audio`; the silent backend has no pause event and logs a no-op warning) |
+| `next` | next track |
+| `search` | Search destination |
+| `light` / `dark` | force the colour scheme |
+
+Window size is not a step: the Linux runner sizes the window once and has no resize channel.
+It opens maximized, falling back to the monitor work area when no window manager honours the
+hint ([`tools/shot/README.md`](../tools/shot/README.md) has the four launch-matrix cases).
+
+**Run it headless, never on the owner's display.** Shot mode requires a scratch
+`AZUROSE_APPDIR` and refuses one that resolves to `~/.azurose` (the app checks this before the
+bridge starts; `run-headless.sh` checks again). `tools/shot/run-headless.sh` renders into a
+private 1920×1080 display with gamescope's headless backend (real GPU), or `xvfb-run` with
+llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY` and runs the child in
+a private session: a D-Bus daemon with **no service activation** (no portals, gvfs or at-spi), a
+private `XDG_RUNTIME_DIR` (0700, removed by the trap) and `AZUROSE_SILENT_BACKEND=1` by default
+(no speaker output). The trap terminates the child's whole process group on EXIT/INT/TERM, so a
+killed run leaves no gamescope, Xvfb, bus or temp directory behind. Pass `--audio` for a
+deliberate real-audio test: it keeps the private bus/runtime but exports `PIPEWIRE_REMOTE` and
+`PULSE_SERVER` pointing at the owner's real sockets, so audio deliberately goes to their server:
+
+```bash
+python3 tools/perf/gen_library.py --out /tmp/az-shot --albums 12 --tracks 3
+AZUROSE_APPDIR=/tmp/az-shot AZUROSE_SHOT=/tmp/az-shot/shots \
+AZUROSE_SHOT_STEPS="lib,detail,play" \
+  tools/shot/run-headless.sh -- app/build/linux/x64/release/bundle/azurose
+
+# A deliberate real-audio run (still on the private bus):
+AZUROSE_APPDIR=/tmp/az-shot tools/shot/run-headless.sh --audio -- app/build/.../azurose
+```
+
+The mode is free when `AZUROSE_SHOT` is unset: `main.dart` reads the environment once and the
+shot host (the only extra `RepaintBoundary` and listener) is never built. Do not use `grim` or
+`ffmpeg -f x11grab` against the owner's desktop; the in-app capture needs no screen grab.
+
+The CI `perf` job also runs `lib,detail,play` on the release bundle under Xvfb, asserts the
+PNGs and `native-session.json` exist, and uploads the shots as `azurose-linux-shots` (7 days).
+`tools/perf/linux-measure.sh --headless` uses the same display split and measures the app, not
+the compositor; its cold start is the app's `first_frame` line (see §2 "Performance harness").
+
+### 6.2 Golden tests (WP4.5)
+
+Widget goldens run on Linux only (`@TestOn('linux')`), are tagged `golden`, and are committed
+under `app/test/goldens/` and `packages/azurose_ui/test/goldens/`. They load the real Roboto
+and Material Symbols subsets at device pixel ratio 1.0 with fake bridge data, so text and icons
+are real and results do not depend on the machine. Non-Latin scripts use the system fonts
+through fontconfig; the app ships [`app/linux/azurose-fonts.conf`](../app/linux/azurose-fonts.conf)
+(installed to `data/fontconfig/`), which includes the system config and rejects non-scalable
+(bitmap PCF) fonts, so fontconfig falls through to the installed outline Noto fonts for Thai,
+Arabic, Devanagari, Ethiopic and Tibetan. `main.cc` sets `FONTCONFIG_FILE` to it before GTK or
+Flutter initialise, unless the user already set that variable. The theme deliberately has no
+family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
+800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
+is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
+and a typical cover colour, built in the test only.
+
+```bash
+(cd app && flutter test --tags golden)
+
+# After an intended UI change, regenerate and review the PNGs:
+(cd app && flutter test --update-goldens --tags golden)
+(cd packages/azurose_ui && flutter test --update-goldens --tags golden)
+```
+
+`flutter test` runs every test including the goldens. macOS/Windows developers can add
+`--exclude-tags golden` while iterating; CI renders the committed images on Linux.
+
+### 6.3 Launch matrix (runner window sizing)
+
+The runner opens maximized and, with no window manager, uses the monitor work area so the
+window still fills the screen. Re-run the four headless cases after touching
+`app/linux/runner/`: bare Xvfb (no WM), Xvfb + openbox, `weston --backend=headless`, and
+gamescope headless. `tools/shot/launch-matrix.sh --bundle <bundle>` runs all four in a fresh
+`<out>/run-<timestamp>-<pid>` directory (it never deletes its output root), picks free X
+displays, and fails a case on the wrong geometry or a missing maximize state. The commands and
+checks live in [`tools/shot/README.md`](../tools/shot/README.md).
+
+### 6.4 Legacy iced `AZUROSE_SHOT` (`devshot.rs`, frozen)
+
+This applies only to a checkout of tag `legacy-desktop-1.0.0`. The file is frozen with the rest
+of `legacy/`; do not edit it.
 
 With `AZUROSE_SHOT=<dir>` and `AZUROSE_SHOT_STEPS=step,step@ms,…` the app walks through the
 steps a few seconds after the window opens, saves the window's own picture as
@@ -349,7 +591,7 @@ AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=out AZUROSE_THEME=material-dark \
 | Input simulation | `wheel`, `wheelup`, `flick`, `hold`, `dragpress`, `dragdown`, `dragdrop`, `hovercard`, `hoverplay`, `hoverback`, `hoverlogo`, `unhover` |
 | Window & theme | `narrow` (900×700, the minimum), `wide` (1440×880), `light`, `dark` |
 
-### Headless / remote machine
+#### Legacy headless / remote machine (iced)
 
 - Run under Xvfb: `xvfb-run -a -s "-screen 0 1440x900x24"` and set **`WGPU_BACKEND=gl`**:
   Vulkan on a real iGPU usually can't present without DRI3, and there is no CPU renderer.
