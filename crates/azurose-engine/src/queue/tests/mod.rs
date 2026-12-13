@@ -3,7 +3,10 @@
 
 mod base;
 
+mod cross_section;
+mod current_move;
 mod editing;
+mod entry;
 mod navigation;
 mod section;
 mod session;

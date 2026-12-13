@@ -24,7 +24,7 @@ import 'settings.dart';
 import 'snapshot.dart';
 import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `stopped`
+// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Starts the engine, or returns the one already running.
@@ -69,7 +69,9 @@ Future<SnapshotDto> snapshot() => RustLib.instance.api.crateApiEngineSnapshot();
 /// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
 /// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
-/// `events` call retires it.
+/// `events` call retires it. A call against an already stopped engine yields one
+/// `kind == engineStopped` item (not an error), so a host that attached after an early SIGTERM can
+/// still take its clean-exit path.
 Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 
 /// Asks for a clean shutdown.
@@ -79,6 +81,14 @@ Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 /// bridge call after it fails with `EngineClosed`, and `init` cannot restart the engine in this
 /// process.
 Future<void> shutdown() => RustLib.instance.api.crateApiEngineShutdown();
+
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+Future<void> undo({required int token}) =>
+    RustLib.instance.api.crateApiEngineUndo(token: token);
 
 enum BitPerfectKind { unknown, perfect, direct, notPerfect, inactive }
 
@@ -170,7 +180,14 @@ class BridgeInfo {
 
 enum PlaybackTickMode { active, unfocused, paused }
 
-enum QueueScope { all, playNext, source }
+enum QueueScope {
+  all,
+  playNext,
+  source,
+
+  /// Everything that has not played yet; the current track keeps playing.
+  upcoming,
+}
 
 enum RepeatMode { off, all, one }
 
@@ -269,3 +286,5 @@ class TrackRef {
           durationS == other.durationS &&
           isLocal == other.isLocal;
 }
+
+enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }

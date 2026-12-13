@@ -8,7 +8,7 @@ import 'engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `from_engine`, `resolve_start`, `resolve_tracks`, `to_engine`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `from_engine`, `resolve_album`, `resolve_start`, `resolve_tracks`, `to_engine`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Sends a payload-free command.
@@ -55,6 +55,14 @@ Future<void> playAlbum({required String albumKey, int? start, bool? shuffle}) =>
       start: start,
       shuffle: shuffle,
     );
+
+/// Inserts one album, in stored order, at the front of the user "Play next" section.
+Future<void> insertPlayNextAlbum({required String albumKey}) =>
+    RustLib.instance.api.crateApiPlayerInsertPlayNextAlbum(albumKey: albumKey);
+
+/// Appends one album, in stored order, to the end of the user "Play next" section.
+Future<void> addAlbumToQueue({required String albumKey}) =>
+    RustLib.instance.api.crateApiPlayerAddAlbumToQueue(albumKey: albumKey);
 
 /// Inserts tracks at the front of the user "Play next" section.
 Future<void> insertPlayNext({required List<String> trackKeys}) =>

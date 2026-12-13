@@ -17,8 +17,8 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Loading / ready / failed, as far as the shell cares.
-enum ProjectionStatus { loading, ready, failed }
+/// Loading / ready / stopped / failed, as far as the shell cares.
+enum ProjectionStatus { loading, ready, stopped, failed }
 
 /// The projection store's state.
 final class ProjectionState {
@@ -37,6 +37,18 @@ final class ProjectionState {
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
        error = null;
+
+  /// The engine stopped before a snapshot arrived (an early SIGTERM before Dart attached).
+  ///
+  /// There is no state to show; the app's shutdown observer sees [engineStopped] and exits. This
+  /// is deliberately not [failed]: nothing broke and retrying cannot revive the engine.
+  const ProjectionState.stopped()
+    : status = ProjectionStatus.stopped,
+      snapshot = null,
+      error = null,
+      notice = null,
+      quitRequested = false,
+      engineStopped = true;
 
   const ProjectionState.failed(String this.error)
     : status = ProjectionStatus.failed,
@@ -104,6 +116,13 @@ final class ProjectionController extends Notifier<ProjectionState> {
 
   void _onItem(ProjectionEvent item) {
     if (_disposed) {
+      return;
+    }
+    // A terminal item can arrive before any snapshot: an early SIGTERM shut the engine down
+    // before Dart attached. Remember the terminal state so the shutdown observer exits the app.
+    if (item.kind == ProjectionEventKind.engineStopped ||
+        (item.engineStopped && state.status != ProjectionStatus.ready)) {
+      state = const ProjectionState.stopped();
       return;
     }
     if (item.kind == ProjectionEventKind.event) {

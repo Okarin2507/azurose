@@ -62,6 +62,7 @@ Future<FakeBridge> pumpApp(
   List<AlbumSummary> albums = const <AlbumSummary>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
   ThemeSetup theme = testTheme,
+  bool startsStopped = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -71,6 +72,7 @@ Future<FakeBridge> pumpApp(
     currentSnapshot: snapshot ?? testSnapshot(),
     albums: albums,
     albumTracks: albumTracks,
+    startsStopped: startsStopped,
   );
   addTearDown(bridge.dispose);
   await tester.pumpWidget(

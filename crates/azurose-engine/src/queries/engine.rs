@@ -181,6 +181,19 @@ impl Engine {
         Ok(CollectionsSnapshot { generation, data })
     }
 
+    /// Test/diagnostic hook: the track a listen is currently open for, if any.
+    ///
+    /// Not part of the rendering protocol; it lets the engine tests prove that a stopped undo
+    /// does not open a listen for a track that is not audible.
+    #[doc(hidden)]
+    pub async fn active_listen_track(&self) -> Result<Option<String>, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::ActiveListen { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
+    }
+
     /// The play stats as track-id-ordered rows plus the generation the snapshot reports.
     pub async fn stats(&self) -> Result<StatsSnapshot, QueryError> {
         let (reply, rx) = oneshot::channel();

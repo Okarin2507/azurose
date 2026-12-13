@@ -97,6 +97,8 @@ fn variant(kind: &EventKind) -> &'static str {
         },
         EventKind::Engine(event) => match event {
             engine_event::Event::Notice { .. } => "Notice",
+            engine_event::Event::UndoAvailable { .. } => "UndoAvailable",
+            engine_event::Event::UndoExpired { .. } => "UndoExpired",
             engine_event::Event::ShutdownComplete => "ShutdownComplete",
         },
         EventKind::Platform(event) => match event {
@@ -299,6 +301,16 @@ fn payload(kind: &EventKind) -> Value {
             engine_event::Event::Notice { kind, text } => {
                 json!({ "kind": format!("{kind:?}"), "text": text })
             }
+            engine_event::Event::UndoAvailable {
+                kind,
+                token,
+                expires_at_ms,
+            } => json!({
+                "kind": format!("{kind:?}"),
+                "token": token,
+                "expires_at_ms": expires_at_ms,
+            }),
+            engine_event::Event::UndoExpired { token } => json!({ "token": token }),
             engine_event::Event::ShutdownComplete => json!({}),
         },
         EventKind::Platform(event) => match event {

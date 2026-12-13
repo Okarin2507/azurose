@@ -183,6 +183,33 @@ fn every_event_domain_has_a_projection() {
         crate::api::event::EngineEventKind::ShutdownComplete
     );
 
+    // WP5.16a: the undo slot reaches Dart with its kind, token and expiry; the withdrawal carries
+    // the token so a stale snackbar button can be removed.
+    let undo = project(
+        14,
+        EngineEventKind::Engine(engine_event::engine::Event::UndoAvailable {
+            kind: azurose_engine::protocol::types::UndoKind::DeletePlaylist,
+            token: 7,
+            expires_at_ms: 12_345,
+        }),
+    );
+    let payload = undo.engine.expect("engine payload");
+    assert_eq!(payload.kind, crate::api::event::EngineEventKind::UndoAvailable);
+    let available = payload.undo.expect("undo payload");
+    assert_eq!(
+        available.kind,
+        azurose_engine::protocol::types::UndoKind::DeletePlaylist
+    );
+    assert_eq!(available.token, 7);
+    assert_eq!(available.expires_at_ms, 12_345);
+    let expired = project(
+        15,
+        EngineEventKind::Engine(engine_event::engine::Event::UndoExpired { token: 7 }),
+    );
+    let payload = expired.engine.expect("engine payload");
+    assert_eq!(payload.kind, crate::api::event::EngineEventKind::UndoExpired);
+    assert_eq!(payload.expired_token, Some(7));
+
     let platform = project(
         12,
         EngineEventKind::Platform(engine_event::platform::Event::SystemColorScheme {

@@ -88,6 +88,21 @@ pub enum QueueScope {
     All,
     PlayNext,
     Source,
+    /// Everything that has not played yet, in both sections. The current track keeps playing and
+    /// the played history stays reachable with Previous ("Clear queue" in the UX spec).
+    Upcoming,
+}
+
+/// What the single-slot Undo journal remembers.
+///
+/// The UI shows one snackbar at a time; an Undo command names the journal slot by token so a
+/// stale button cannot undo a newer edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoKind {
+    RemoveFromQueue,
+    ClearQueue,
+    MoveInQueue,
+    DeletePlaylist,
 }
 
 /// Where the playback source came from.

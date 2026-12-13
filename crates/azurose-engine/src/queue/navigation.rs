@@ -17,7 +17,7 @@ impl PlaybackQueue {
                     // The whole user section now sits behind the track that was playing.
                     self.source.user_boundary = j + 1;
                 }
-                self.set_current(Current::PlayNext(i as usize));
+                self.select(Current::PlayNext(i as usize));
             }
             QueueRef::Source(i) => {
                 // The jump ends the user line: the items it already played through are stale, the
@@ -25,7 +25,7 @@ impl PlaybackQueue {
                 self.drop_played_user_items();
                 self.play_next_pos = self.play_next.len();
                 self.source.user_boundary = i as usize;
-                self.set_current(Current::Source(i as usize));
+                self.select(Current::Source(i as usize));
             }
         }
         Some(track)
@@ -59,8 +59,8 @@ impl PlaybackQueue {
     ) -> Option<QueueRef> {
         let found = self.find_track_near(hint, track_key)?;
         match found {
-            QueueRef::PlayNext(i) => self.set_current(Current::PlayNext(i as usize)),
-            QueueRef::Source(i) => self.set_current(Current::Source(i as usize)),
+            QueueRef::PlayNext(i) => self.select(Current::PlayNext(i as usize)),
+            QueueRef::Source(i) => self.select(Current::Source(i as usize)),
         }
         Some(found)
     }
@@ -111,7 +111,7 @@ impl PlaybackQueue {
                 .unwrap_or_default();
             self.deal_new_source_round(&last);
         } else {
-            self.set_current(target);
+            self.select(target);
         }
         self.current().cloned()
     }
@@ -123,7 +123,7 @@ impl PlaybackQueue {
         }
         match self.prev_target() {
             Some(target) => {
-                self.set_current(target);
+                self.select(target);
                 self.current().cloned()
             }
             None => self.current().cloned(),
@@ -158,8 +158,8 @@ impl PlaybackQueue {
                 self.reshuffle_after_wrap();
             }
             match slot {
-                QueueRef::PlayNext(i) => self.set_current(Current::PlayNext(i as usize)),
-                QueueRef::Source(i) => self.set_current(Current::Source(i as usize)),
+                QueueRef::PlayNext(i) => self.select(Current::PlayNext(i as usize)),
+                QueueRef::Source(i) => self.select(Current::Source(i as usize)),
             }
             return MpvAdvance::Followed(track);
         }
@@ -173,7 +173,7 @@ impl PlaybackQueue {
                         .unwrap_or_default();
                     self.deal_new_source_round(&last);
                 } else {
-                    self.set_current(want);
+                    self.select(want);
                 }
                 match self.current().cloned() {
                     Some(track) => MpvAdvance::Reload(track),

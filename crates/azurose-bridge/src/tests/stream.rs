@@ -221,3 +221,41 @@ fn a_retired_stream_gets_no_more_events_and_ends() {
 
     assert!(engine.shutdown());
 }
+
+#[test]
+fn a_stopped_engine_yields_a_terminal_item() {
+    let _guard = APP_DIR_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = TempDir::new("terminal");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    AppSettings::default().save();
+    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(SilentBackend::new()));
+    let _ = block_on(engine.snapshot()).expect("snapshot");
+    assert!(engine.shutdown());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !engine.is_closed() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(engine.is_closed());
+    // This drives the exact terminal branch `events()` uses: a stopped engine emits one
+    // EngineStopped item and starts no forwarder, instead of an error the app would render as
+    // "engine disconnected".
+    let seen: Arc<Mutex<Vec<BridgeEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let collected = Arc::clone(&seen);
+    let task = crate::api::engine::start_events(
+        Arc::clone(&engine),
+        move |event| {
+            collected.lock().expect("collected").push(event);
+            true
+        },
+        |_message| {},
+    );
+    assert!(task.is_none(), "a stopped engine starts no forwarder");
+    let items = seen.lock().expect("collected");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, BridgeEventKind::EngineStopped);
+    let payload = items[0].engine.as_ref().expect("engine payload");
+    assert_eq!(
+        payload.kind,
+        crate::api::event::EngineEventKind::ShutdownComplete
+    );
+}

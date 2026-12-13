@@ -108,8 +108,10 @@ fn import_panic_guard_delivers_error_on_panic_and_clears_when_sent() {
 fn pending_import_covers_survive_collection_sync_until_cleared() {
     let live = std::sync::Mutex::new(HashSet::new());
     let pending = std::sync::Mutex::new(HashSet::new());
+    let undo = std::sync::Mutex::new(HashSet::new());
     let existing_path = PathBuf::from("/tmp/covers/c_111111111111111111111111.png");
     let imported_path = PathBuf::from("/tmp/covers/c_222222222222222222222222.png");
+    let held_path = PathBuf::from("/tmp/covers/c_333333333333333333333333.png");
 
     let mut collections = CollectionsData {
         playlists: vec![PlaylistData {
@@ -123,17 +125,23 @@ fn pending_import_covers_survive_collection_sync_until_cleared() {
     };
     live.lock().unwrap().insert(imported_path.clone());
     pending.lock().unwrap().insert(imported_path.clone());
+    undo.lock().unwrap().insert(held_path.clone());
     collections.liked.push("/music/song.flac".to_owned());
 
-    sync_live_playlist_covers_with_pending(&collections, &live, &pending);
+    sync_live_playlist_covers_with_pending(&collections, &live, &pending, &undo);
     let snap = live.lock().unwrap().clone();
-    assert!(snap.contains(&existing_path) && snap.contains(&imported_path));
+    assert!(
+        snap.contains(&existing_path)
+            && snap.contains(&imported_path)
+            && snap.contains(&held_path)
+    );
 
-    clear_pending_and_sync_live_covers(&collections, &live, &pending);
+    clear_pending_and_sync_live_covers(&collections, &live, &pending, &undo);
     let after = live.lock().unwrap().clone();
     assert!(
         pending.lock().unwrap().is_empty()
             && after.contains(&existing_path)
+            && after.contains(&held_path)
             && !after.contains(&imported_path)
     );
 }

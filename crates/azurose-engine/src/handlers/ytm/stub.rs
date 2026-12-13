@@ -40,6 +40,11 @@ impl YtmState {
     pub(crate) fn new() -> Self {
         Self { msg_rx: None }
     }
+
+    /// No YTM resolver exists without the feature: nothing is ever resolving.
+    pub(crate) fn resolving_key(&self) -> Option<String> {
+        None
+    }
 }
 
 impl Coordinator {

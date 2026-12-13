@@ -123,6 +123,8 @@ impl PlaybackQueue {
         self.source.cursor = 0;
         self.source.user_boundary = 0;
         self.current = None;
+        // A restored session replaces the whole queue.
+        self.mark_entry_moved();
 
         let source_len = self.source.order.len();
         if source_len == 0 && self.play_next.is_empty() {
