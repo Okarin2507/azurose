@@ -56,8 +56,10 @@ final class FrbBridge implements Bridge {
   @override
   Future<ThemeSetup> themeSetup() async {
     // I4: the stored preferences come straight from `native-settings.json`, so the first frame
-    // does not wait for the coordinator (library load + audio setup). Later changes arrive as
-    // `Settings::Saved` and `settings()`.
+    // does not wait for the coordinator (library load + audio setup). The app reads this once at
+    // bootstrap. `Settings::Saved` and the current track's cover do not re-theme the running app
+    // yet; TODO(P5): the appearance slice re-reads `color_preferences()` and `cover_seed(...)` on
+    // `Settings::Saved` and `Transport::CurrentChanged`, then rebuilds the theme.
     final rust_theme.ColorPreferences prefs = await rust_theme
         .startupColorPreferences();
     // TODO(P5): the seed is the default accent until the app knows the loaded track's cover path,

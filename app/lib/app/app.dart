@@ -49,8 +49,10 @@ class AzuroseApp extends ConsumerWidget {
           debugShowCheckedModeBanner: false,
           // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
           // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport
-          // bindings never fire. The builder wraps the Navigator, so every route is covered, and
-          // `DefaultTextEditingShortcuts` is still below us, so text fields keep their arrows.
+          // bindings never fire. The builder wraps the Navigator, so every route is covered.
+          // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
+          // keeps its editing keys because our tier-1 actions disable themselves when an
+          // interactive widget has focus, so the key falls through to the field.
           builder: (BuildContext context, Widget? child) =>
               AppShortcuts(child: child ?? const SizedBox.shrink()),
         ),

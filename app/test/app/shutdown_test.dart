@@ -60,7 +60,32 @@ void main() {
 
       bridge.emit(const ProjectionEvent(seq: 3, engineStopped: true));
       await tester.pumpAndSettle();
+      // The app waits one frame plus the raster settle delay before SystemNavigator.pop (I12).
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
       expect(exits.exits, 1, reason: 'ShutdownComplete is the exit point');
+    },
+  );
+
+  testWidgets(
+    'an app-initiated quit waits for the last raster before popping',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+      );
+      final _ExitRecorder exits = _mockExit(tester);
+
+      bridge.emit(const ProjectionEvent(seq: 2, engineStopped: true));
+      await tester.pump();
+      await tester.pump();
+      expect(exits.exits, 0, reason: 'the GTK view is still being rasterised');
+
+      await tester.pump(const Duration(milliseconds: 99));
+      expect(exits.exits, 0);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(exits.exits, 1);
     },
   );
 
@@ -156,6 +181,8 @@ void main() {
     _mockExit(tester);
 
     bridge.emit(const ProjectionEvent(seq: 2, engineStopped: true));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpAndSettle();
     await bridge.endEvents();
     await tester.pumpAndSettle();

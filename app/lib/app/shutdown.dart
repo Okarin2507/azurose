@@ -35,6 +35,11 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
   /// How long a close waits for the engine to finish before letting go anyway.
   static const Duration _shutdownTimeout = Duration(seconds: 3);
 
+  /// A frame plus this much delay lets the compositor finish the raster triggered by
+  /// `engineStopped` before GTK tears the GL view down. Quitting mid-raster segfaulted in
+  /// libgallium; the wait took 12/12 SIGTERM runs from 8 crashes to 0 (I12).
+  static const Duration _rasterSettle = Duration(milliseconds: 100);
+
   late final AppLifecycleListener _lifecycle;
   late final ProviderSubscription<ProjectionState> _projection;
   final Completer<void> _engineStopped = Completer<void>();
@@ -121,6 +126,15 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
       return;
     }
     _exitSent = true;
+    // Let the frame the `engineStopped` state change scheduled finish rasterising, then give the
+    // raster thread a moment to go idle. Destroying the GTK view while it was still drawing
+    // crashed inside libgallium (I12); this wait is the verified mitigation. The frame wait is
+    // bounded so a wedged renderer cannot keep the process alive.
+    await WidgetsBinding.instance.endOfFrame.timeout(
+      const Duration(milliseconds: 500),
+      onTimeout: () {},
+    );
+    await Future<void>.delayed(_rasterSettle);
     // The Linux embedder implements SystemNavigator.pop by quitting the GTK application cleanly
     // (fl_platform_handler's system_navigator_pop -> quit_application), unlike exit(0), which
     // would skip the engine's and GTK's teardown.

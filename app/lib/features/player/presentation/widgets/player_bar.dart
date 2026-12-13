@@ -160,6 +160,7 @@ class _DesktopPlayerBar extends ConsumerWidget {
             Expanded(
               flex: 5,
               child: _SeekBar(
+                key: ValueKey<String>(track?.key ?? ''),
                 controller: controller,
                 durationS: duration,
                 semanticLabel: l10n.playerSeek,
@@ -216,6 +217,7 @@ class _SeekBar extends ConsumerStatefulWidget {
     required this.controller,
     required this.durationS,
     required this.semanticLabel,
+    super.key,
   });
 
   final PlayerController controller;
@@ -231,14 +233,25 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   double? _dragValue;
 
   @override
+  void didUpdateWidget(covariant _SeekBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A new track is a new widget key and resets the state; a duration change on the same state
+    // must drop the old drag too, or the thumb would point past the new end.
+    if (oldWidget.durationS != widget.durationS) {
+      _dragValue = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
     final TextTheme text = Theme.of(context).textTheme;
-    final double max = widget.durationS > 0 ? widget.durationS : 1;
+    final double duration = widget.durationS;
+    final double max = duration > 0 ? duration : 1;
     return ValueListenableBuilder<double>(
       valueListenable: position,
       builder: (BuildContext context, double value, Widget? _) {
-        final double shown = _dragValue ?? clampDouble(value, 0, max);
+        final double shown = clampDouble(_dragValue ?? value, 0, max);
         return Row(
           children: <Widget>[
             Text(formatDuration(shown), style: text.labelSmall),
@@ -248,22 +261,24 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                 max: max,
                 semanticFormatterCallback: (double v) =>
                     '${widget.semanticLabel} ${formatDuration(v)}',
-                onChangeStart: widget.durationS <= 0
+                onChangeStart: duration <= 0
                     ? null
-                    : (double v) => setState(() => _dragValue = v),
-                onChanged: widget.durationS <= 0
+                    : (double v) =>
+                          setState(() => _dragValue = clampDouble(v, 0, max)),
+                onChanged: duration <= 0
                     ? null
-                    : (double v) => setState(() => _dragValue = v),
-                onChangeEnd: widget.durationS <= 0
+                    : (double v) =>
+                          setState(() => _dragValue = clampDouble(v, 0, max)),
+                onChangeEnd: duration <= 0
                     ? null
                     : (double v) {
                         setState(() => _dragValue = null);
-                        widget.controller.seek(v);
+                        widget.controller.seek(clampDouble(v, 0, duration));
                       },
               ),
             ),
             Text(
-              '-${formatDuration((widget.durationS - shown).clamp(0, widget.durationS))}',
+              '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
               style: text.labelSmall,
             ),
           ],

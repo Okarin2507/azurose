@@ -1,10 +1,15 @@
 /// The global keyboard map (UX_SPEC §9.2) and the actions behind it.
 ///
 /// Tier 1 is the plain iced key; tier 2 is the chord that also works while a list has focus.
-/// Transport keys and the tier-1 `/` are disabled while a text field has focus, so typing never
-/// starts or skips playback and never opens Search (UX_SPEC §9.1 rule 1). The actions carry that
-/// gate through `Action.isEnabled`: a disabled action makes `Shortcuts` ignore the key, which then
-/// falls through to `DefaultTextEditingShortcuts` and the focused field, exactly as rule 1 says.
+///
+/// UX_SPEC §9.1 rule 1: the focused widget wins. A text field consumes editing keys, and a list,
+/// grid or control consumes the keys it owns, so the plain-key transport (`Space`, arrows,
+/// `Shift+arrow`) and `/` are disabled whenever primary focus is on an interactive widget. A
+/// disabled action makes `Shortcuts` ignore the key, which then falls through to
+/// `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transports the re-review keeps
+/// unconditional (`Ctrl+Space`, `Ctrl+←/→`, `Ctrl+F`) stay on; `Ctrl+Shift+arrows` still stops at
+/// a text field because there they select words.
+///
 /// Single letters (`Q`, `L`, `F`, `?`) and the supporting pane are P5; navigation, search, back and
 /// the transport are here.
 library;
@@ -18,6 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' show InkResponse;
 
 /// Installs the P4 shortcut map. It must sit below `WidgetsApp` (the app's `MaterialApp.builder`
 /// does that) so its bindings are nearer to the focus than `WidgetsApp.defaultShortcuts`.
@@ -29,27 +35,36 @@ class AppShortcuts extends ConsumerWidget {
   /// One activator per UX_SPEC §9.2 row. `SingleActivator` matches the focused-keyboard state.
   static const Map<ShortcutActivator, Intent>
   bindings = <ShortcutActivator, Intent>{
-    // Transport, tier 1 and tier 2 (UX_SPEC §9.1).
-    SingleActivator(LogicalKeyboardKey.space): TogglePlayPauseIntent(),
+    // Transport, tier 1 (plain, only on the shell) and tier 2 (chord, always).
+    SingleActivator(LogicalKeyboardKey.space): TogglePlayPauseIntent(
+      tier1: true,
+    ),
     SingleActivator(LogicalKeyboardKey.space, control: true):
         TogglePlayPauseIntent(),
-    SingleActivator(LogicalKeyboardKey.arrowRight): NextTrackIntent(),
+    SingleActivator(LogicalKeyboardKey.arrowRight): NextTrackIntent(
+      tier1: true,
+    ),
     SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
         NextTrackIntent(),
-    SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousTrackIntent(),
+    SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousTrackIntent(
+      tier1: true,
+    ),
     SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
         PreviousTrackIntent(),
     SingleActivator(LogicalKeyboardKey.arrowRight, shift: true): SeekIntent(
       PlayerController.seekStepS,
+      tier1: true,
     ),
     SingleActivator(LogicalKeyboardKey.arrowRight, control: true, shift: true):
         SeekIntent(PlayerController.seekStepS),
     SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): SeekIntent(
       -PlayerController.seekStepS,
+      tier1: true,
     ),
     SingleActivator(LogicalKeyboardKey.arrowLeft, control: true, shift: true):
         SeekIntent(-PlayerController.seekStepS),
-    // Search (UX_SPEC §2.5): `/` is tier 1 and never fires in a text field; Ctrl+F always works.
+    // Search (UX_SPEC §2.5): `/` is tier 1 and never fires over a focused widget; Ctrl+F always
+    // works, including from a text field.
     SingleActivator(LogicalKeyboardKey.slash): SlashSearchIntent(),
     SingleActivator(LogicalKeyboardKey.keyF, control: true):
         FocusSearchIntent(),
@@ -84,32 +99,38 @@ class AppShortcuts extends ConsumerWidget {
       shortcuts: bindings,
       child: Actions(
         actions: <Type, Action<Intent>>{
-          // Transport works from the shell; a text field keeps its own keys.
+          // The tier-1 key only fires from the shell; the tier-2 chord always works.
           TogglePlayPauseIntent: _GuardedAction<TogglePlayPauseIntent>(
-            enabled: _notInTextField,
+            enabled: (TogglePlayPauseIntent intent) =>
+                !intent.tier1 || _shellFocus(),
             onInvoke: (TogglePlayPauseIntent intent) =>
                 player.togglePlayPause().ignore(),
           ),
           NextTrackIntent: _GuardedAction<NextTrackIntent>(
-            enabled: _notInTextField,
+            enabled: (NextTrackIntent intent) => !intent.tier1 || _shellFocus(),
             onInvoke: (NextTrackIntent intent) => player.next().ignore(),
           ),
           PreviousTrackIntent: _GuardedAction<PreviousTrackIntent>(
-            enabled: _notInTextField,
+            enabled: (PreviousTrackIntent intent) =>
+                !intent.tier1 || _shellFocus(),
             onInvoke: (PreviousTrackIntent intent) =>
                 player.previous().ignore(),
           ),
           SeekIntent: _GuardedAction<SeekIntent>(
-            enabled: _notInTextField,
+            // Tier 1 is shell-only; the Ctrl+Shift chord would otherwise steal word selection
+            // in a text field, so it stops there too (UX_SPEC §9.1 rule 2). Ctrl+←/→ and
+            // Ctrl+Space are the tier-2 transports the re-review keeps unconditional.
+            enabled: (SeekIntent intent) =>
+                intent.tier1 ? _shellFocus() : _notInTextField(),
             onInvoke: (SeekIntent intent) =>
                 player.seekBy(intent.deltaS).ignore(),
           ),
-          // Ctrl+F always works; `/` is tier 1 and must not be eaten while typing (I3).
+          // Ctrl+F always works; `/` is tier 1 (I3).
           FocusSearchIntent: _GuardedAction<FocusSearchIntent>(
             onInvoke: (FocusSearchIntent intent) => focusSearch(),
           ),
           SlashSearchIntent: _GuardedAction<SlashSearchIntent>(
-            enabled: _notInTextField,
+            enabled: (SlashSearchIntent intent) => _shellFocus(),
             onInvoke: (SlashSearchIntent intent) => focusSearch(),
           ),
           GoToDestinationIntent: _GuardedAction<GoToDestinationIntent>(
@@ -139,25 +160,30 @@ class AppShortcuts extends ConsumerWidget {
 /// A `CallbackAction` that can be disabled, so `Shortcuts` falls through to the focused widget.
 ///
 /// `CallbackAction` always reports itself enabled; overriding `isEnabled` is the documented way to
-/// let a key reach `DefaultTextEditingShortcuts` and the text field beneath (UX_SPEC §9.1 rule 1).
+/// let a key reach the focused control or the outer default shortcuts (UX_SPEC §9.1 rule 1).
 final class _GuardedAction<I extends Intent> extends Action<I> {
   _GuardedAction({required this.onInvoke, this.enabled});
 
   final Object? Function(I intent) onInvoke;
-  final bool Function()? enabled;
+  final bool Function(I intent)? enabled;
 
   @override
-  bool isEnabled(I intent) => enabled?.call() ?? true;
+  bool isEnabled(I intent) => enabled?.call(intent) ?? true;
 
   @override
   Object? invoke(I intent) => onInvoke(intent);
 }
 
-/// UX_SPEC §9.1 rule 1: a text field consumes printable keys and arrows, so the shell's shortcuts
-/// must not fire while one has focus.
-bool _notInTextField() => !_textFieldHasFocus();
+/// True when primary focus is on the shell, not on an interactive widget (UX_SPEC §9.1).
+bool _shellFocus() => !_interactiveFocus();
 
-bool _textFieldHasFocus() {
+/// True while a text field has primary focus.
+///
+/// The tier-2 transports that a text field would otherwise use for editing (Ctrl+Shift+arrows for
+/// word selection) stop here; `Ctrl+F`, `Ctrl+Space` and Ctrl+←/→ stay available (UX-D32).
+bool _notInTextField() => !_textFieldFocus();
+
+bool _textFieldFocus() {
   final BuildContext? context = FocusManager.instance.primaryFocus?.context;
   if (context == null) {
     return false;
@@ -174,4 +200,31 @@ bool _textFieldHasFocus() {
     return true;
   });
   return inTextField;
+}
+
+/// Whether the focused widget is a control, list item, grid item or text field.
+///
+/// Flutter's Material controls all sit on one of three focus implementations: `EditableText`
+/// (text fields), `InkResponse` (buttons, list tiles, cards, navigation items) or
+/// `FocusableActionDetector` (sliders and other custom controls). An ancestor check covers the
+/// `Focus` widget each of them builds, whose own context is what `primaryFocus` points at.
+bool _interactiveFocus() {
+  if (_textFieldFocus()) {
+    return true;
+  }
+  final BuildContext? context = FocusManager.instance.primaryFocus?.context;
+  if (context == null) {
+    // No widget has focus (or only the root scope): the shell owns the keys.
+    return false;
+  }
+  bool interactive = false;
+  context.visitAncestorElements((Element element) {
+    final Widget widget = element.widget;
+    if (widget is FocusableActionDetector || widget is InkResponse) {
+      interactive = true;
+      return false;
+    }
+    return true;
+  });
+  return interactive;
 }

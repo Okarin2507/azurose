@@ -9,6 +9,111 @@ import '../../support/fake_bridge.dart';
 import '../../support/pump_app.dart';
 
 void main() {
+  testWidgets('a position past the duration is clamped to the slider end', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
+    final Finder slider = find.byType(Slider);
+
+    bridge.emit(const ProjectionEvent(seq: 2, positionS: 300));
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.widget<Slider>(slider).value, 240);
+  });
+
+  testWidgets('a drag is clamped and dropped when the duration changes', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
+    final Finder slider = find.byType(Slider);
+
+    tester.widget<Slider>(slider).onChanged!(999);
+    await tester.pump();
+    expect(tester.widget<Slider>(slider).value, 240);
+
+    // A shorter track: the old drag value would point past the new end if it survived.
+    bridge.emit(const ProjectionEvent(seq: 2, durationS: 120));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Slider>(slider).value, 0);
+  });
+
+  testWidgets('a new track drops the drag value', (WidgetTester tester) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
+    final Finder slider = find.byType(Slider);
+
+    tester.widget<Slider>(slider).onChanged!(120);
+    await tester.pump();
+    expect(tester.widget<Slider>(slider).value, 120);
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        currentChanged: true,
+        current: Track(
+          key: '/music/two.flac',
+          title: 'Two',
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 240,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Slider>(slider).value, 0);
+  });
+
+  testWidgets('a zero duration disables the slider and clamps its labels', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 0),
+    );
+    final Slider slider = tester.widget<Slider>(find.byType(Slider));
+
+    expect(slider.value, 0);
+    expect(slider.max, 1);
+    expect(slider.onChanged, isNull);
+    expect(slider.onChangeStart, isNull);
+    expect(slider.onChangeEnd, isNull);
+  });
+
+  testWidgets('a release past the end seeks to the duration, never beyond', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
+    final Finder slider = find.byType(Slider);
+
+    tester.widget<Slider>(slider).onChangeEnd!(999);
+    await tester.pump();
+
+    final List<BridgeCall> seeks = bridge.calls
+        .where((BridgeCall call) => call.name == 'seek')
+        .toList(growable: false);
+    expect(seeks, hasLength(1));
+    expect(seeks.single.argument, 240);
+  });
+
   testWidgets('a position tick does not move the seek thumb during a drag', (
     WidgetTester tester,
   ) async {

@@ -39,8 +39,11 @@ Future<ColorPreferences> colorPreferences() =>
 /// No engine call, no library, no audio backend: the coordinator only answers after the library
 /// and audio setup, and the window must paint the stored scheme before that (I4). The read is
 /// [`AppSettings::load`], which returns the defaults for a missing or damaged file and never
-/// fails, so the caller always gets a usable colour scheme. Later changes arrive as
-/// `Settings::Saved` events and [`color_preferences`].
+/// fails, so the caller always gets a usable colour scheme.
+///
+/// The Flutter app reads this once at bootstrap; it does not re-theme a running app yet.
+/// TODO(P5): the appearance slice re-reads [`color_preferences`] and [`cover_seed`] on
+/// `Settings::Saved` and `Transport::CurrentChanged`.
 Future<ColorPreferences> startupColorPreferences() =>
     RustLib.instance.api.crateApiThemeStartupColorPreferences();
 
