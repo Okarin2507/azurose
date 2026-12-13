@@ -68,45 +68,9 @@ jobs:
       # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
       # and is no longer built here; packaging returns with the Flutter app in P7.
 
-  # WP4.1: the frb bindings committed under app/lib/src/rust and in the bridge crate must match
-  # what the pinned codegen produces. Regeneration needs the crate to expand, so the same system
-  # packages as the build job are installed, plus the Dart SDK (codegen shells out to it).
-  frb-codegen:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config clang libclang-dev \
-            libpipewire-0.3-dev libspa-0.2-dev \
-            libmpv-dev libasound2-dev libdbus-1-dev
-
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Cache the frb codegen binary
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/flutter_rust_bridge_codegen
-          key: frb-codegen-${{ runner.os }}-2.13.0
-
-      - name: Install flutter_rust_bridge_codegen (pinned)
-        run: |
-          if ! flutter_rust_bridge_codegen --version 2>/dev/null | grep -q " 2.13.0$"; then
-            cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
-          fi
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.50.3"
-          channel: stable
-          cache: true
-
-      - name: Check generated bindings are current
-        run: tools/ci/check_frb_codegen.sh
+  # The frb codegen freshness check moved to flutter.yml (WP4.7): it needs the Flutter/Dart SDK
+  # and this workflow ignores app/** (the generated Dart lives there), so a change under
+  # app/lib/src/rust/** never reached the old job here.
 
   # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux; Windows
   # (MSVC) and iOS need their own runners. Default (lean) and all-features builds both.

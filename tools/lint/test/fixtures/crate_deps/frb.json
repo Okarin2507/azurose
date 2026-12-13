@@ -1,0 +1,3 @@
+{"packages": [
+  {"name": "azurose-core", "dependencies": [{"name": "flutter_rust_bridge", "kind": null, "target": null}]}
+]}

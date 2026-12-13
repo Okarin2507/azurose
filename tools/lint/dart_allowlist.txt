@@ -1,0 +1,12 @@
+# Pre-existing §3.8 findings, allowed so CI can gate new code from day one.
+#
+# Format: <path> | <rule> | <detail> | <why it is allowed>
+# Remove an entry when the finding is fixed; the check prints every allowed entry on each run.
+# Run with --strict to see them as failures.
+
+# WP4.2 P4 code. The album card dispatches a player action, so it reaches into the player
+# feature's application layer instead of its barrel. The player barrel is "routes + entry
+# widgets only" (§3.8), so the fix is a deliberate API move (the action catalogue or a player
+# entry point) and belongs to the player/library owner, not to a CI WP.
+app/lib/features/library/presentation/widgets/album_card.dart | import-direction | cross-feature:package:azurose/features/player/application/player_controller.dart | WP4.2: album card uses the player controller directly; move it behind the player barrel or the action catalogue.
+app/lib/features/search/application/search_focus.dart | naming | application-suffix | WP4.2: the focus-request provider is not a controller/notifier; rename or move it when search gets its P5 controller.

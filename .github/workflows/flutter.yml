@@ -1,0 +1,275 @@
+name: Flutter
+
+# WP4.7: the Flutter Linux CI (analyze, test, release bundle), WP4.10: the §3.8 structure checks,
+# WP4.6: the Linux performance budgets. The Rust workspace tests stay in rust.yml; the frb codegen
+# freshness check moved here because it needs the Flutter/Dart SDK and because rust.yml ignores
+# app/** (the generated Dart lives there).
+
+on:
+  push:
+    branches: [main, dev, "phase/**"]
+    paths:
+      - "app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "tools/**"
+      - ".github/workflows/flutter.yml"
+  pull_request:
+    branches: [main, dev, "phase/**"]
+    paths:
+      - "app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "tools/**"
+      - ".github/workflows/flutter.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # CI does not need debuginfo; keeps the cache and the build small.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+concurrency:
+  group: flutter-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # WP4.10: the §3.8 structure checks, each with its own fixture self-test first so a broken check
+  # cannot silently pass the tree.
+  structure:
+    name: Structure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - name: Structure check self-tests
+        run: |
+          dart tools/lint/check_dart_imports.dart --self-test
+          tools/lint/check_crate_deps.sh --self-test
+          tools/lint/check_feature_readmes.sh --self-test
+
+      - name: Structure checks
+        run: |
+          dart tools/lint/check_dart_imports.dart
+          tools/lint/check_crate_deps.sh
+          tools/lint/check_feature_readmes.sh
+
+  # Moved from rust.yml (WP4.7): the committed frb bindings must match the pinned codegen.
+  # Regeneration needs the crate to expand, so the same system packages as the Rust build are
+  # installed, plus the Dart SDK (codegen shells out to it).
+  frb-codegen:
+    name: frb codegen freshness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libmpv-dev libasound2-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache the frb codegen binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-2.13.0
+
+      - name: Install flutter_rust_bridge_codegen (pinned)
+        run: |
+          if ! flutter_rust_bridge_codegen --version 2>/dev/null | grep -q " 2.13.0$"; then
+            cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+          fi
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Check generated bindings are current
+        run: tools/ci/check_frb_codegen.sh
+
+  flutter:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Cache pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Pub get
+        run: |
+          (cd app && flutter pub get)
+          (cd packages/azurose_ui && flutter pub get)
+
+      - name: Analyze (zero warnings)
+        run: |
+          (cd app && flutter analyze)
+          (cd packages/azurose_ui && flutter analyze)
+
+      - name: Test (widget, unit and golden tests)
+        # `flutter test` is deliberately generic: WP4.5's goldens run here once they land.
+        run: |
+          (cd app && flutter test)
+          (cd packages/azurose_ui && flutter test)
+
+  linux-build:
+    name: Linux release bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Derives from crates/azurose-bridge (Linux host): GTK3 for the Flutter runner, ninja/cmake/
+      # clang/pkg-config for Cargokit, libmpv/libasound/libdbus for the engine, PipeWire for the
+      # audio-linux bridge that audio-mpv enables.
+      - name: Install Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libclang-dev \
+            libgtk-3-dev libmpv-dev libasound2-dev libdbus-1-dev \
+            libpipewire-0.3-dev libspa-0.2-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Pub get
+        run: (cd app && flutter pub get)
+
+      - name: Build the Linux release bundle
+        run: (cd app && flutter build linux --release)
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: azurose-linux-bundle
+          path: app/build/linux/x64/release/bundle/
+          retention-days: 7
+          if-no-files-found: error
+
+  # WP4.6: measure the release bundle under Xvfb, post the table to the job summary and fail when a
+  # §7 Linux budget plus 10 % is exceeded. PSS has no budget yet (D-21: owner decision pending), so
+  # it is reported only; budgets live in tools/perf/budgets.json.
+  perf:
+    name: Performance budgets (Linux)
+    needs: [linux-build]
+    runs-on: ubuntu-latest
+    env:
+      PERF_ALBUMS: "200"
+      PERF_TRACKS: "3"
+      PERF_SECONDS: "30"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: azurose-linux-bundle
+          path: app/build/linux/x64/release/bundle
+
+      # Dev packages, not runtime ones: the -dev names are stable across Ubuntu releases and pull
+      # the runtime libraries the bundle links or dlopens (GTK3, libmpv, ALSA, D-Bus, PipeWire).
+      # xdotool detects the window (Flutter's first frame); ffmpeg lets gen_library.py make covers
+      # and tones; Xvfb is the X server.
+      - name: Install measurement packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xdotool ffmpeg \
+            libgtk-3-dev libmpv-dev libasound2-dev libdbus-1-dev libpipewire-0.3-dev
+
+      - name: Make the downloaded bundle executable
+        run: chmod +x app/build/linux/x64/release/bundle/azurose
+
+      - name: Generate the seeded app dir
+        # Synthetic library, never ~/.azurose (house rule 5). Fixed size so runs are comparable.
+        run: |
+          python3 tools/perf/gen_library.py --out "$RUNNER_TEMP/azurose-perf" \
+            --albums "$PERF_ALBUMS" --tracks "$PERF_TRACKS"
+
+      - name: Measure idle PSS, CPU and startup under Xvfb
+        run: |
+          unset WAYLAND_DISPLAY
+          export GDK_BACKEND=x11
+          export LC_NUMERIC=C
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export AZUROSE_APPDIR="$RUNNER_TEMP/azurose-perf"
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            tools/perf/linux-measure.sh \
+              --cmd "$PWD/app/build/linux/x64/release/bundle/azurose" \
+              --first-window Azurose \
+              --label ci-linux-idle \
+              --duration "$PERF_SECONDS" \
+              --summary "$RUNNER_TEMP/azurose-perf/idle.summary" \
+              --out "$RUNNER_TEMP/azurose-perf/idle.csv"
+
+      - name: Check the §7 budgets
+        run: |
+          python3 tools/perf/check_budgets.py \
+            --summary "$RUNNER_TEMP/azurose-perf/idle.summary" \
+            --github-summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: azurose-linux-perf
+          path: |
+            ${{ runner.temp }}/azurose-perf/*.csv
+            ${{ runner.temp }}/azurose-perf/*.csv.app.log
+            ${{ runner.temp }}/azurose-perf/*.summary
+          retention-days: 7
+          if-no-files-found: warn

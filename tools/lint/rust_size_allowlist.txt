@@ -1,0 +1,35 @@
+# Rust files already above the §3.8 600-line soft limit (Rust rule 4), recorded when the check
+# landed (WP4.10) so CI is green today. A file listed here passes; a NEW file above 600 lines
+# fails. Remove a line when the file is split (a WP that touches one of these should split it).
+# The check also prints how many listed files are still oversized.
+crates/azurose-audio-linux/src/alsa_mixer.rs
+crates/azurose-audio-linux/src/pipewire_bridge.rs
+crates/azurose-audio-mpv/src/libmpv.rs
+crates/azurose-audio-mpv/src/mpv_engine/mod.rs
+crates/azurose-audio-mpv/src/video.rs
+crates/azurose-bridge/src/api/engine.rs
+crates/azurose-bridge/src/api/event.rs
+crates/azurose-bridge/src/api/library.rs
+crates/azurose-core/src/library.rs
+crates/azurose-core/src/listens/recap.rs
+crates/azurose-core/src/listens/store.rs
+crates/azurose-core/src/lyrics.rs
+crates/azurose-core/src/models.rs
+crates/azurose-core/src/peq.rs
+crates/azurose-core/src/playlist_io/m3u/tests.rs
+crates/azurose-core/src/replaygain/apply_tests.rs
+crates/azurose-core/src/replaygain/decode.rs
+crates/azurose-core/src/settings.rs
+crates/azurose-core/src/smart.rs
+crates/azurose-core/src/tag_writer.rs
+crates/azurose-core/src/zip_archive/reader.rs
+crates/azurose-core/tests/contracts.rs
+crates/azurose-core/tests/r128_vs_rsgain.rs
+crates/azurose-online/src/artwork_lookup/artist.rs
+crates/azurose-online/src/discord_rpc/worker.rs
+crates/azurose-online/src/lyrics_lookup/mod.rs
+crates/azurose-online/src/playlist_import.rs
+crates/azurose-online/src/ytm/auth.rs
+crates/azurose-online/src/ytm/browser.rs
+crates/azurose-online/src/ytm/innertube.rs
+crates/azurose-online/src/ytm/stream.rs

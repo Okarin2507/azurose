@@ -175,6 +175,58 @@ AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
   `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
   commit (needs `gh` signed in).
 
+### Structure checks (WP4.10)
+
+`tools/lint/` enforces §3.8 in CI (job `structure` in `.github/workflows/flutter.yml`). Each
+check runs its own fixture self-test first, then the real tree; run both locally:
+
+```bash
+export PATH="$HOME/develop/flutter/bin:$PATH"
+dart tools/lint/check_dart_imports.dart --self-test && dart tools/lint/check_dart_imports.dart
+tools/lint/check_crate_deps.sh --self-test && tools/lint/check_crate_deps.sh
+tools/lint/check_feature_readmes.sh --self-test && tools/lint/check_feature_readmes.sh
+```
+
+- `check_dart_imports.dart`: Dart rule 1 import direction, rule 3 file size (warn over 300 lines,
+  fail over 500), rule 4 mechanical naming, rule 6 package imports.
+- `check_crate_deps.sh`: the crate dependency graph via `cargo metadata --no-deps` and jq, plus
+  **new** Rust files over 600 lines (`rust_size_allowlist.txt` records the existing ones). Needs
+  `jq`.
+- `check_feature_readmes.sh`: every feature has a ≤30-line README with the required headings;
+  copy `tools/lint/feature_readme_template.md`.
+- `dart_allowlist.txt` records the two pre-existing P4 findings (the album card's cross-feature
+  import and `search_focus.dart`'s name); they print on every run but do not fail CI. `--strict`
+  shows them as failures.
+
+See `tools/lint/README.md` for each rule, the allowlist format and how to fix a finding. Do not
+add allowlist entries for new code.
+
+### Performance harness (WP4.6)
+
+The Linux budgets of `docs/FLUTTER_MIGRATION_PLAN.md` §7 live in `tools/perf/budgets.json`, and
+the `perf` job in `flutter.yml` measures the release bundle under Xvfb. The same commands locally
+(after `flutter build linux --release`):
+
+```bash
+python3 tools/perf/gen_library.py --out /tmp/azurose-perf --albums 200 --tracks 3
+unset WAYLAND_DISPLAY; export GDK_BACKEND=x11 LC_NUMERIC=C LIBGL_ALWAYS_SOFTWARE=1
+AZUROSE_APPDIR=/tmp/azurose-perf \
+  xvfb-run -a -s "-screen 0 1440x900x24" \
+  tools/perf/linux-measure.sh --cmd "$PWD/app/build/linux/x64/release/bundle/azurose" \
+  --first-window Azurose --label local-idle --duration 30 \
+  --summary /tmp/azurose-perf/idle.summary --out /tmp/azurose-perf/idle.csv
+python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
+```
+
+- `--first-window` measures startup as exec → the visible window, which the Linux runner shows in
+  Flutter's first-frame callback. `AZUROSE_PERF_LOG` (an app-written `first_frame <epoch_ns>`
+  line) is the app-log alternative and takes precedence when set.
+- PSS has no budget yet: D-21 relaxed §7.2 and the owner sets the new number in P4 after this
+  measurement. The check reports PSS and fails only on metrics with a number (idle CPU, cold
+  start), with the 10 % tolerance from the JSON. CI has no audio device, so playing CPU stays a
+  manual measurement.
+- `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
+
 ### `azurose-cli` (headless engine harness)
 
 `crates/azurose-cli` is a small host for `azurose-engine`: it builds the backend
@@ -316,11 +368,16 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 
 ---
 
-## 3. CI and releases (`.github/workflows/rust.yml`)
+## 3. CI and releases (`.github/workflows/`)
 
-| Trigger | What runs |
-|---|---|
-| push or PR to `main`, `dev` or `phase/**`, or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `frb-codegen` regenerates the bridge bindings and fails on a diff |
+| Workflow | Trigger | What runs |
+|---|---|---|
+| `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths-ignore `legacy/**`, `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
+| `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `structure` (§3.8 checks), `frb-codegen` (the stale-bindings check), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
+
+`frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7: it needs the Flutter/Dart SDK, and
+`rust.yml` ignores `app/**`, so a change under `app/lib/src/rust/**` never reached it there.
+`rust.yml` no longer runs it.
 
 Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
 artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the
@@ -376,6 +433,7 @@ The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap
 | Variable | Effect |
 |---|---|
 | `AZUROSE_APPDIR=<dir>` | data folder (also a separate single instance) |
+| `AZUROSE_PERF_LOG=<file>` | `first_frame <epoch_ns>` log for `tools/perf/linux-measure.sh` cold-start runs; the Flutter app does not write it yet, `--first-window` covers it |
 | `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | force the color scheme (screenshot harness) |
 | `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` | screenshot harness (§6) |
 | `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |

@@ -1,0 +1,42 @@
+{
+  "$comment": [
+    "Linux performance budgets from docs/FLUTTER_MIGRATION_PLAN.md section 7.",
+    "tools/perf/check_budgets.py fails a metric when the measurement exceeds budget * (1 + tolerance_pct/100).",
+    "The PSS budgets were relaxed by G1 (D-21): the owner sets new numbers in P4 after the first real-app measurement, so they are null here. The job still measures and reports PSS; it only fails on a budget that exists.",
+    "Cold start: iced's warm-start median in tools/perf/baselines.md is 139 ms, and section 7.2 allows the iced baseline + 0.5 s = 639 ms.",
+    "CPU: section 7.2 allows < 1 % of one core idle and <= 2 % while playing (manual measurement; CI has no audio device)."
+  ],
+  "reference": "docs/FLUTTER_MIGRATION_PLAN.md §7.1-§7.2; tools/perf/baselines.md",
+  "tolerance_pct": 10,
+  "linux": {
+    "pss_idle_mb": {
+      "budget": null,
+      "unit": "MB",
+      "summary_key": "pss_median_kb",
+      "divisor": 1024,
+      "label": "PSS idle (album grid)",
+      "note": "pending owner decision (D-21: §7.2 relaxed; new budget set in P4 after the first real-app measurement). Was ≤ 120 MB. P1 spike reference: 224 MiB."
+    },
+    "cpu_idle_pct": {
+      "budget": 1.0,
+      "unit": "%",
+      "summary_key": "cpu_median_pct",
+      "label": "CPU idle (median, % of one core)",
+      "note": "§7.2: < 1 % of one core idle."
+    },
+    "cold_start_ms": {
+      "budget": 639,
+      "unit": "ms",
+      "summary_key": "cold_start_ms",
+      "label": "Cold start (exec → first frame/window)",
+      "note": "§7.2: ≤ iced baseline + 0.5 s. Iced warm-start median 139 ms (tools/perf/baselines.md) + 500 ms."
+    },
+    "cpu_playing_pct": {
+      "budget": 2.0,
+      "unit": "%",
+      "summary_key": null,
+      "label": "CPU playing FLAC (median, % of one core)",
+      "note": "§7.2: ≤ 2 % of one core while playing. Measured by hand on the owner's machine (tools/perf/linux-measure.sh --pid); CI has no audio device."
+    }
+  }
+}
