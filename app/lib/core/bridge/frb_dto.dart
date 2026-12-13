@@ -50,7 +50,35 @@ QueueState _queueFromDto(rust_snapshot.QueueStateDto dto) => QueueState(
   },
   canNext: dto.canNext,
   canPrevious: dto.canPrevious,
+  sourceTitle: dto.source.descriptor.title,
+  sourceCursor: dto.source.cursor,
+  currentRef: dto.current == null ? null : _queueRefFromDto(dto.current!),
 );
+
+QueueRef _queueRefFromDto(rust_player.QueueRefDto ref) => QueueRef(
+  section: switch (ref.section) {
+    rust_player.QueueSectionDto.playNext => QueueSection.playNext,
+    rust_player.QueueSectionDto.source => QueueSection.source,
+  },
+  index: ref.index,
+);
+
+LyricsUpdated _lyricsFromDto(rust_lyrics_event.LyricsUpdatedDto? dto) =>
+    LyricsUpdated(
+      trackId: dto?.trackId,
+      doc: dto?.lyrics == null
+          ? null
+          : LyricsDoc(
+              lines: dto!.lyrics!.lines
+                  .map(
+                    (rust_lyrics_event.LyricLineDto line) =>
+                        LyricLine(seconds: line.time, text: line.text),
+                  )
+                  .toList(growable: false),
+              isSynced: dto.lyrics!.isSynced,
+              source: dto.lyrics!.source,
+            ),
+    );
 
 AudioState _audioFromDto(rust_snapshot.AudioStateDto dto) => AudioState(
   volume: dto.volume,
@@ -113,6 +141,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   }
 
   final rust_transport.TransportEvent? transport = dto.transport;
+  final rust_lyrics_event.LyricsEvent? lyricsEvent = dto.lyrics;
   final rust_audio.AudioEvent? audio = dto.audio;
   final rust_library_event.LibraryEvent? libraryEvents = dto.libraryEvents;
   final rust_collections.CollectionsEvent? collections = dto.collections;
@@ -138,6 +167,11 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
             : null),
     positionS: transport?.position?.positionS,
     queue: transport?.queue == null ? null : _queueFromEvent(transport!.queue!),
+    lyricsChanged:
+        lyricsEvent?.kind == rust_lyrics_event.LyricsEventKind.updated,
+    lyrics: lyricsEvent?.kind == rust_lyrics_event.LyricsEventKind.updated
+        ? _lyricsFromDto(lyricsEvent!.updated)
+        : null,
     audio: audio == null ? null : _audioPatchFromEvent(audio),
     libraryMeta: libraryEvents?.changed == null
         ? null
@@ -202,20 +236,31 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   );
 }
 
-QueueState _queueFromEvent(rust_transport.QueueChangedDto dto) => QueueState(
-  revision: dto.revision,
-  playNextLen: dto.playNextLen,
-  sourceLen: dto.sourceLen,
-  playNextPos: dto.playNextPos,
-  shuffle: dto.shuffle,
-  repeat: switch (dto.repeat) {
-    rust.RepeatMode.off => RepeatMode.off,
-    rust.RepeatMode.all => RepeatMode.all,
-    rust.RepeatMode.one => RepeatMode.one,
-  },
-  canNext: dto.canNext,
-  canPrevious: dto.canPrevious,
-);
+QueueState _queueFromEvent(rust_transport.QueueChangedDto dto) {
+  final QueueRef? current = dto.current == null
+      ? null
+      : _queueRefFromDto(dto.current!);
+  return QueueState(
+    revision: dto.revision,
+    playNextLen: dto.playNextLen,
+    sourceLen: dto.sourceLen,
+    playNextPos: dto.playNextPos,
+    shuffle: dto.shuffle,
+    repeat: switch (dto.repeat) {
+      rust.RepeatMode.off => RepeatMode.off,
+      rust.RepeatMode.all => RepeatMode.all,
+      rust.RepeatMode.one => RepeatMode.one,
+    },
+    canNext: dto.canNext,
+    canPrevious: dto.canPrevious,
+    // The event carries no source title (the snapshot does); the projection
+    // store preserves the title across events.
+    sourceCursor: current?.section == QueueSection.source
+        ? current!.index
+        : null,
+    currentRef: current,
+  );
+}
 
 AudioPatch? _audioPatchFromEvent(rust_audio.AudioEvent event) {
   switch (event.kind) {

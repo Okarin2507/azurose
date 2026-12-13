@@ -15,6 +15,7 @@ import 'package:azurose/src/rust/api/event/collections.dart'
     as rust_collections;
 import 'package:azurose/src/rust/api/event/engine.dart' as rust_engine_event;
 import 'package:azurose/src/rust/api/event/library.dart' as rust_library_event;
+import 'package:azurose/src/rust/api/event/lyrics.dart' as rust_lyrics_event;
 import 'package:azurose/src/rust/api/event/platform.dart' as rust_platform;
 import 'package:azurose/src/rust/api/event/settings.dart'
     as rust_settings_event;
@@ -205,6 +206,12 @@ final class FrbBridge
   @override
   Future<void> deleteSmartPlaylist(int id) =>
       rust_playlists.deleteSmartPlaylist(id: id);
+
+  @override
+  Future<void> createPlaylistWithTracks({
+    required String name,
+    required List<String> trackIds,
+  }) => rust_playlists.createPlaylistWithTracks(name: name, trackIds: trackIds);
 
   @override
   Future<void> togglePlayPause() =>

@@ -60,6 +60,9 @@ mixin FrbOnlineBridge implements Bridge {
   );
 
   @override
+  Future<void> reloadLyrics() => rust_lyrics.reloadLyrics();
+
+  @override
   Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({
     required String artist,
     required String album,

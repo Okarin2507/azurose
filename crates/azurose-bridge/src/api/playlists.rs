@@ -121,6 +121,22 @@ pub fn create_playlist_from_link_import(
     )
 }
 
+/// Creates a custom playlist from track ids already in the app's hands (WP5.4
+/// "Save queue as playlist"). The engine validates and dedupes the ids and
+/// emits `Collections::Updated` like every collections edit.
+pub fn create_playlist_with_tracks(
+    name: String,
+    track_ids: Vec<String>,
+) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::CreatePlaylistWithTracks {
+            name,
+            track_ids,
+        }),
+    )
+}
+
 /// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
 pub fn delete_playlist(id: i64) -> Result<(), BridgeError> {
     send_or_closed(

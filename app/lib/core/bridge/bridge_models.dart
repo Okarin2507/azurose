@@ -88,6 +88,7 @@ final class UndoAvailable {
   final int token;
   final int expiresAtMs;
 }
+
 /// The playback state the player bar and the projection store fold events into.
 final class PlaybackState {
   const PlaybackState({
@@ -122,6 +123,56 @@ final class PlaybackState {
   );
 }
 
+/// One row address in the two-section queue (WP5.4, O-15): its section plus
+/// the index inside that section.
+final class QueueRef {
+  const QueueRef({required this.section, required this.index});
+
+  final QueueSection section;
+  final int index;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueRef && section == other.section && index == other.index;
+
+  @override
+  int get hashCode => Object.hash(section, index);
+
+  @override
+  String toString() => 'QueueRef(${section.name}, $index)';
+}
+
+/// One queue row as the paged queue query returns it.
+final class QueueItem {
+  const QueueItem({required this.ref, required this.track});
+
+  /// Where the row sits in its section.
+  final QueueRef ref;
+
+  /// The track at that row.
+  final Track track;
+}
+
+/// One page of a queue section (`Bridge.queuePage`).
+final class QueuePage {
+  const QueuePage({
+    required this.items,
+    required this.offset,
+    required this.total,
+    required this.generation,
+  });
+
+  final List<QueueItem> items;
+  final int offset;
+
+  /// Rows in the whole section, before `offset`/`limit`.
+  final int total;
+
+  /// Queue revision this page was computed from.
+  final int generation;
+}
+
 /// Counts and cursors of the two-section queue; never the list itself (§8).
 final class QueueState {
   const QueueState({
@@ -133,6 +184,9 @@ final class QueueState {
     required this.repeat,
     required this.canNext,
     required this.canPrevious,
+    this.sourceTitle,
+    this.sourceCursor,
+    this.currentRef,
   });
 
   final int revision;
@@ -143,6 +197,38 @@ final class QueueState {
   final RepeatMode repeat;
   final bool canNext;
   final bool canPrevious;
+
+  /// The playback source's display title ("Next from …", O-15), from the
+  /// snapshot's source summary. `QueueChanged` events carry no title, so the
+  /// projection store preserves this across them (WP5.4).
+  final String? sourceTitle;
+
+  /// The source cursor: the current row's index inside the source section
+  /// while a source track plays (the snapshot's value; derived from
+  /// [currentRef] on queue-change events for source rows).
+  final int? sourceCursor;
+
+  /// Where the current track sits in the queue, or null when nothing plays.
+  final QueueRef? currentRef;
+
+  QueueState copyWith({
+    String? sourceTitle,
+    int? sourceCursor,
+    QueueRef? currentRef,
+    bool clearCurrentRef = false,
+  }) => QueueState(
+    revision: revision,
+    playNextLen: playNextLen,
+    sourceLen: sourceLen,
+    playNextPos: playNextPos,
+    shuffle: shuffle,
+    repeat: repeat,
+    canNext: canNext,
+    canPrevious: canPrevious,
+    sourceTitle: sourceTitle ?? this.sourceTitle,
+    sourceCursor: sourceCursor ?? this.sourceCursor,
+    currentRef: clearCurrentRef ? null : (currentRef ?? this.currentRef),
+  );
 }
 
 /// The audio state, as far as the player bar needs it.

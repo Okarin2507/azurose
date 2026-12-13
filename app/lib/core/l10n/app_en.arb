@@ -151,6 +151,168 @@
   "@paneLyrics": {
     "description": "Supporting-pane tab name (UX_SPEC §2.4)."
   },
+  "dialogCancel": "Cancel",
+  "@dialogCancel": {
+    "description": "Cancel button of a dialog (UX_SPEC §4.6 save-queue dialog)."
+  },
+  "queueNowPlaying": "Now playing",
+  "@queueNowPlaying": {
+    "description": "Heading of the current-track block in the Up next pane (UX_SPEC §4.6)."
+  },
+  "queuePlayNextHeading": "Play next · {count}",
+  "@queuePlayNextHeading": {
+    "description": "Heading of the user section of the queue, with its upcoming count (UX_SPEC §4.6, O-15).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueNextFromHeading": "Next from {source} · {cursor} of {total}",
+  "@queueNextFromHeading": {
+    "description": "Heading of the source section of the queue: source title, cursor and length (UX_SPEC §4.6, O-15).",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "cursor": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "queueNextUpHeading": "Next up",
+  "@queueNextUpHeading": {
+    "description": "Source-section heading when the engine reported no source title (UX_SPEC §4.6)."
+  },
+  "queueClearShort": "Clear",
+  "@queueClearShort": {
+    "description": "Clear button in the Play next heading (UX_SPEC §4.6)."
+  },
+  "queueClearPlayNext": "Clear play next",
+  "@queueClearPlayNext": {
+    "description": "Pane menu action clearing only the user section (UX_SPEC §4.6)."
+  },
+  "queueGoToCurrent": "Go to current track",
+  "@queueGoToCurrent": {
+    "description": "Pane menu action scrolling back to the playing row (UX_SPEC §4.6)."
+  },
+  "actionSaveQueueAsPlaylist": "Save queue as playlist…",
+  "@actionSaveQueueAsPlaylist": {
+    "description": "Pane menu action opening the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queueSaveAsPlaylist": "Save as playlist",
+  "@queueSaveAsPlaylist": {
+    "description": "Footer button of the Up next pane saving the queue (UX_SPEC §4.6)."
+  },
+  "queueSaveDialogTitle": "Save queue as playlist",
+  "@queueSaveDialogTitle": {
+    "description": "Title of the save-queue name dialog (UX_SPEC §4.6)."
+  },
+  "queueSaveAction": "Save",
+  "@queueSaveAction": {
+    "description": "Confirm button of the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queuePlaylistNameLabel": "Playlist name",
+  "@queuePlaylistNameLabel": {
+    "description": "Text field label of the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queueEmptyTitle": "Nothing in the queue",
+  "@queueEmptyTitle": {
+    "description": "Empty state of the Up next pane (UX_SPEC §8.1 S9)."
+  },
+  "queueEmptyAction": "Play something from your library",
+  "@queueEmptyAction": {
+    "description": "Call to action of the empty queue state, opening the Library (UX_SPEC §8.1 S9)."
+  },
+  "queueLoadError": "Can't load the queue",
+  "@queueLoadError": {
+    "description": "Error state of the Up next pane (UX_SPEC §8.1 S9)."
+  },
+  "queueFooterTracks": "{count, plural, =1{1 track} other{{count} tracks}}",
+  "@queueFooterTracks": {
+    "description": "Upcoming-track count in the Up next pane footer (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueShowMore": "Show more",
+  "@queueShowMore": {
+    "description": "Button loading the next page of a long queue section (UX_SPEC §4.6)."
+  },
+  "queueSelectedCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@queueSelectedCount": {
+    "description": "Selection count in the queue selection bar (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueRemoveSelected": "Remove",
+  "@queueRemoveSelected": {
+    "description": "Button removing the selected queue rows (UX_SPEC §4.6)."
+  },
+  "queueClearSelection": "Clear selection",
+  "@queueClearSelection": {
+    "description": "Tooltip of the queue selection bar's clear button (UX_SPEC §4.6)."
+  },
+  "queueDragHandle": "Drag to reorder",
+  "@queueDragHandle": {
+    "description": "Semantics label of a queue row's drag handle (UX_SPEC §4.6)."
+  },
+  "queueOpenMenu": "Queue options",
+  "@queueOpenMenu": {
+    "description": "Tooltip of the Up next pane's overflow menu (UX_SPEC §4.6)."
+  },
+  "lyricsLoading": "Loading lyrics",
+  "@lyricsLoading": {
+    "description": "Loading state of the Lyrics tab (UX_SPEC §8.1 S10)."
+  },
+  "lyricsNoneTitle": "No lyrics for this track",
+  "@lyricsNoneTitle": {
+    "description": "Empty state of the Lyrics tab (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSearchOnline": "Search online",
+  "@lyricsSearchOnline": {
+    "description": "Button fetching lyrics online for the current track (UX_SPEC §4.6, §8.1 S10)."
+  },
+  "lyricsReload": "Reload",
+  "@lyricsReload": {
+    "description": "Button reloading the current track's lyrics (UX_SPEC §4.6)."
+  },
+  "lyricsSynced": "Synced",
+  "@lyricsSynced": {
+    "description": "Sync state of synced lyrics in the Lyrics tab header (UX_SPEC §4.6)."
+  },
+  "lyricsNotSynced": "Not synced",
+  "@lyricsNotSynced": {
+    "description": "Sync state of plain lyrics in the Lyrics tab header (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSourceLine": "Source: {source} · {state}",
+  "@lyricsSourceLine": {
+    "description": "Header line of the Lyrics tab: lyrics source and sync state (UX_SPEC §4.6).",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsSearchNone": "No lyrics found online",
+  "@lyricsSearchNone": {
+    "description": "Snackbar when an online lyrics search finds nothing to apply (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSearchUnreachable": "Can't reach the lyrics providers",
+  "@lyricsSearchUnreachable": {
+    "description": "Snackbar when the lyrics providers cannot be reached (UX_SPEC §8.1 S10 offline)."
+  },
   "shortcutsSheet": "Keyboard shortcuts",
   "@shortcutsSheet": {
     "description": "Title of the ? shortcuts sheet (UX_SPEC §9)."
@@ -337,6 +499,10 @@
         "type": "String"
       }
     }
+  },
+  "snackMovedInQueue": "Moved in the queue",
+  "@snackMovedInQueue": {
+    "description": "Confirmation after reordering a queue row (UX_SPEC §4.6)."
   },
   "snackClearedQueue": "Cleared the queue",
   "@snackClearedQueue": {

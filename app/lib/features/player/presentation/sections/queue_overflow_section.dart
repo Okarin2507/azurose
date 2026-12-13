@@ -1,0 +1,92 @@
+/// The Up next pane's overflow menu row (WP5.4, UX_SPEC §4.6).
+///
+/// "Save queue as playlist…", "Clear play next" (hidden while a play-next
+/// track is playing), "Clear queue" and "Go to current track". Commands
+/// go through `core/actions`, so the clears carry their Undo snackbar.
+library;
+
+import 'dart:async';
+
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/player/application/queue_controller.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The pane header's ⋮ row.
+class QueueOverflowSection extends ConsumerWidget {
+  const QueueOverflowSection({
+    required this.queue,
+    required this.pane,
+    required this.onSave,
+    required this.onGoToCurrent,
+    super.key,
+  });
+
+  final QueueState? queue;
+  final QueuePaneState? pane;
+  final VoidCallback onSave;
+  final VoidCallback onGoToCurrent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final bool currentInPlayNext =
+        queue?.currentRef?.section == QueueSection.playNext;
+    final bool canSave =
+        pane != null &&
+        queue != null &&
+        (queue!.playNextLen > 0 || queue!.sourceLen > 0);
+    final List<UiMenuAction> actions = <UiMenuAction>[
+      if (canSave)
+        UiMenuAction(
+          id: 'queue.saveAsPlaylist',
+          label: l10n.actionSaveQueueAsPlaylist,
+          icon: AzuroseIcons.playlistPlay,
+          onSelected: onSave,
+        ),
+      if (!currentInPlayNext && (queue?.playNextLen ?? 0) > 0)
+        UiMenuAction(
+          id: 'queue.clearPlayNext',
+          label: l10n.queueClearPlayNext,
+          icon: AzuroseIcons.close,
+          onSelected: () => unawaited(
+            commands.clearQueue(
+              QueueClearScope.playNext,
+              confirmation: l10n.snackClearedQueue,
+              undoLabel: l10n.snackUndo,
+            ),
+          ),
+        ),
+      UiMenuAction(
+        id: 'queue.clear',
+        label: l10n.actionClearQueue,
+        icon: AzuroseIcons.close,
+        onSelected: () => unawaited(
+          commands.clearQueue(
+            QueueClearScope.upcoming,
+            confirmation: l10n.snackClearedQueue,
+            undoLabel: l10n.snackUndo,
+          ),
+        ),
+      ),
+      UiMenuAction(
+        id: 'queue.goToCurrent',
+        label: l10n.queueGoToCurrent,
+        icon: AzuroseIcons.queueMusic,
+        onSelected: onGoToCurrent,
+      ),
+    ];
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ActionMenuButton(
+        tooltip: l10n.queueOpenMenu,
+        sections: <UiMenuSection>[UiMenuSection(actions: actions)],
+      ),
+    );
+  }
+}

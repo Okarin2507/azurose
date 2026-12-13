@@ -1,9 +1,9 @@
 /// The supporting pane host (S9/S10, UX_SPEC §2.4, §4.6, WP5.1).
 ///
 /// A 360 dp right-hand surface with the official `TabBar` — "Up next" and
-/// "Lyrics" — built once here so WP5.4 fills both tabs instead of growing a
-/// second pane inside the full player. WP5.1 ships the host with placeholder
-/// tab bodies; the queue rows, drag reorder and synced lyrics are WP5.4's.
+/// "Lyrics" — built once here so the full player (WP5.3) reuses the same
+/// tab bodies instead of growing a second pane. The bodies are WP5.4's
+/// `UpNextTab` and `LyricsTab` from `features/player`.
 ///
 /// The shell decides where the pane lives (inline pushes the content;
 /// narrower windows get it as a modal overlay — §2.2's pane rule). This
@@ -14,7 +14,7 @@ library;
 
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/placeholder_body.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,10 +109,9 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
               ],
             ),
             Expanded(
-              // WP5.4 builds the queue and lyrics bodies here.
               child: TabBarView(
                 controller: _tabs,
-                children: const <Widget>[PlaceholderBody(), PlaceholderBody()],
+                children: const <Widget>[UpNextTab(), LyricsTab()],
               ),
             ),
           ],

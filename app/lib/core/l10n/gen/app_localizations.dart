@@ -301,6 +301,198 @@ abstract class AppLocalizations {
   /// **'Lyrics'**
   String get paneLyrics;
 
+  /// Cancel button of a dialog (UX_SPEC §4.6 save-queue dialog).
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get dialogCancel;
+
+  /// Heading of the current-track block in the Up next pane (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Now playing'**
+  String get queueNowPlaying;
+
+  /// Heading of the user section of the queue, with its upcoming count (UX_SPEC §4.6, O-15).
+  ///
+  /// In en, this message translates to:
+  /// **'Play next · {count}'**
+  String queuePlayNextHeading(int count);
+
+  /// Heading of the source section of the queue: source title, cursor and length (UX_SPEC §4.6, O-15).
+  ///
+  /// In en, this message translates to:
+  /// **'Next from {source} · {cursor} of {total}'**
+  String queueNextFromHeading(String source, int cursor, int total);
+
+  /// Source-section heading when the engine reported no source title (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Next up'**
+  String get queueNextUpHeading;
+
+  /// Clear button in the Play next heading (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get queueClearShort;
+
+  /// Pane menu action clearing only the user section (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear play next'**
+  String get queueClearPlayNext;
+
+  /// Pane menu action scrolling back to the playing row (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to current track'**
+  String get queueGoToCurrent;
+
+  /// Pane menu action opening the save-queue dialog (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Save queue as playlist…'**
+  String get actionSaveQueueAsPlaylist;
+
+  /// Footer button of the Up next pane saving the queue (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Save as playlist'**
+  String get queueSaveAsPlaylist;
+
+  /// Title of the save-queue name dialog (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Save queue as playlist'**
+  String get queueSaveDialogTitle;
+
+  /// Confirm button of the save-queue dialog (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get queueSaveAction;
+
+  /// Text field label of the save-queue dialog (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist name'**
+  String get queuePlaylistNameLabel;
+
+  /// Empty state of the Up next pane (UX_SPEC §8.1 S9).
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in the queue'**
+  String get queueEmptyTitle;
+
+  /// Call to action of the empty queue state, opening the Library (UX_SPEC §8.1 S9).
+  ///
+  /// In en, this message translates to:
+  /// **'Play something from your library'**
+  String get queueEmptyAction;
+
+  /// Error state of the Up next pane (UX_SPEC §8.1 S9).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t load the queue'**
+  String get queueLoadError;
+
+  /// Upcoming-track count in the Up next pane footer (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 track} other{{count} tracks}}'**
+  String queueFooterTracks(int count);
+
+  /// Button loading the next page of a long queue section (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get queueShowMore;
+
+  /// Selection count in the queue selection bar (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 selected} other{{count} selected}}'**
+  String queueSelectedCount(int count);
+
+  /// Button removing the selected queue rows (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get queueRemoveSelected;
+
+  /// Tooltip of the queue selection bar's clear button (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get queueClearSelection;
+
+  /// Semantics label of a queue row's drag handle (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to reorder'**
+  String get queueDragHandle;
+
+  /// Tooltip of the Up next pane's overflow menu (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Queue options'**
+  String get queueOpenMenu;
+
+  /// Loading state of the Lyrics tab (UX_SPEC §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'Loading lyrics'**
+  String get lyricsLoading;
+
+  /// Empty state of the Lyrics tab (UX_SPEC §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'No lyrics for this track'**
+  String get lyricsNoneTitle;
+
+  /// Button fetching lyrics online for the current track (UX_SPEC §4.6, §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'Search online'**
+  String get lyricsSearchOnline;
+
+  /// Button reloading the current track's lyrics (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get lyricsReload;
+
+  /// Sync state of synced lyrics in the Lyrics tab header (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Synced'**
+  String get lyricsSynced;
+
+  /// Sync state of plain lyrics in the Lyrics tab header (UX_SPEC §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'Not synced'**
+  String get lyricsNotSynced;
+
+  /// Header line of the Lyrics tab: lyrics source and sync state (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Source: {source} · {state}'**
+  String lyricsSourceLine(String source, String state);
+
+  /// Snackbar when an online lyrics search finds nothing to apply (UX_SPEC §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'No lyrics found online'**
+  String get lyricsSearchNone;
+
+  /// Snackbar when the lyrics providers cannot be reached (UX_SPEC §8.1 S10 offline).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t reach the lyrics providers'**
+  String get lyricsSearchUnreachable;
+
   /// Title of the ? shortcuts sheet (UX_SPEC §9).
   ///
   /// In en, this message translates to:
@@ -546,6 +738,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removed “{title}” from the queue'**
   String snackRemovedFromQueue(String title);
+
+  /// Confirmation after reordering a queue row (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Moved in the queue'**
+  String get snackMovedInQueue;
 
   /// Confirmation after clearing the queue (UX_SPEC §10.4).
   ///

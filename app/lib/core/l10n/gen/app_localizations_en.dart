@@ -127,6 +127,124 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paneLyrics => 'Lyrics';
 
   @override
+  String get dialogCancel => 'Cancel';
+
+  @override
+  String get queueNowPlaying => 'Now playing';
+
+  @override
+  String queuePlayNextHeading(int count) {
+    return 'Play next · $count';
+  }
+
+  @override
+  String queueNextFromHeading(String source, int cursor, int total) {
+    return 'Next from $source · $cursor of $total';
+  }
+
+  @override
+  String get queueNextUpHeading => 'Next up';
+
+  @override
+  String get queueClearShort => 'Clear';
+
+  @override
+  String get queueClearPlayNext => 'Clear play next';
+
+  @override
+  String get queueGoToCurrent => 'Go to current track';
+
+  @override
+  String get actionSaveQueueAsPlaylist => 'Save queue as playlist…';
+
+  @override
+  String get queueSaveAsPlaylist => 'Save as playlist';
+
+  @override
+  String get queueSaveDialogTitle => 'Save queue as playlist';
+
+  @override
+  String get queueSaveAction => 'Save';
+
+  @override
+  String get queuePlaylistNameLabel => 'Playlist name';
+
+  @override
+  String get queueEmptyTitle => 'Nothing in the queue';
+
+  @override
+  String get queueEmptyAction => 'Play something from your library';
+
+  @override
+  String get queueLoadError => 'Can\'t load the queue';
+
+  @override
+  String queueFooterTracks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '1 track',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get queueShowMore => 'Show more';
+
+  @override
+  String queueSelectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selected',
+      one: '1 selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get queueRemoveSelected => 'Remove';
+
+  @override
+  String get queueClearSelection => 'Clear selection';
+
+  @override
+  String get queueDragHandle => 'Drag to reorder';
+
+  @override
+  String get queueOpenMenu => 'Queue options';
+
+  @override
+  String get lyricsLoading => 'Loading lyrics';
+
+  @override
+  String get lyricsNoneTitle => 'No lyrics for this track';
+
+  @override
+  String get lyricsSearchOnline => 'Search online';
+
+  @override
+  String get lyricsReload => 'Reload';
+
+  @override
+  String get lyricsSynced => 'Synced';
+
+  @override
+  String get lyricsNotSynced => 'Not synced';
+
+  @override
+  String lyricsSourceLine(String source, String state) {
+    return 'Source: $source · $state';
+  }
+
+  @override
+  String get lyricsSearchNone => 'No lyrics found online';
+
+  @override
+  String get lyricsSearchUnreachable => 'Can\'t reach the lyrics providers';
+
+  @override
   String get shortcutsSheet => 'Keyboard shortcuts';
 
   @override
@@ -270,6 +388,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String snackRemovedFromQueue(String title) {
     return 'Removed “$title” from the queue';
   }
+
+  @override
+  String get snackMovedInQueue => 'Moved in the queue';
 
   @override
   String get snackClearedQueue => 'Cleared the queue';
