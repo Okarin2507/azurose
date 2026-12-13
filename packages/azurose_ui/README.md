@@ -1,7 +1,7 @@
 # azurose_ui
 
 Azurose's Material 3 Expressive theme layer (`docs/FLUTTER_MIGRATION_PLAN.md` §3.6): the app theme, the
-adaptive navigation scaffold and the icon set. Every Material widget comes from the official
+adaptive navigation scaffold, the shared composite widgets (WP5.0) and the icon set. Every Material widget comes from the official
 [`material_ui`](https://pub.dev/packages/material_ui) package; this package never builds a Material component.
 
 - **Pinned `material_ui`:** `1.13.0` exactly (no caret). It is also the newest version on pub.dev as of
@@ -68,6 +68,33 @@ swaps the navigation component.
 `bottomBar` is a full-width slot below the body **and** the rail, and above the compact `NavigationBar`; the app
 shell puts its player bar there so it spans the whole window (UX_SPEC §2.4). Supporting panes and app bars still
 belong to the app shell (`app/lib/app/shell/`, WP4.2 and P5).
+
+### Composites (WP5.0)
+
+| API | Purpose |
+|---|---|
+| `CoverImage` | A cover from the Rust cover-cache path, decoded at `laid-out size × device pixel ratio`; letter tile or icon placeholder and an error fallback. |
+| `AlbumCard` | A filled `Card` with cover, title, subtitle and the engine's quality label; hover/focus play button, optional selection checkbox and menu slot; `Enter` plays, `Alt+Enter` opens. |
+| `TrackRow` | A `ListTile` row with number/cover, title, artist, duration, the playing equalizer, `ListTile.selected`, and slots for the catalogue's actions and overflow menu; `Enter`, `Ctrl+Enter`, `Shift+Enter` and `Space` reach the callbacks. |
+| `NowPlayingSurface` | The cover + title/artist block for the player bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
+| `ActionMenuButton` and `UiMenuSection`/`UiMenuAction` | The one menu presenter: `MenuAnchor` on wide windows and an official modal bottom sheet on compact; entries keep the catalogue's order and danger group. |
+
+These take plain data, localised strings and callbacks, never bridge models or commands;
+`app/lib/core/actions/` builds their menus. No Material component is reimplemented.
+
+### Shared composite widgets (WP5.0)
+
+These are the only custom widgets §3.6 allows, because Material has no component for them. They are
+app-agnostic: plain data, labels and callbacks in; no bridge model, no localisation, no business
+logic. They compose official components and scheme roles only.
+
+| Widget | Purpose |
+|---|---|
+| `CoverImage` | A cover from a Rust cover-cache path, decoded at `cacheWidth`/`cacheHeight` = laid-out size × DPR, with a letter-tile placeholder and an error fallback. |
+| `AlbumCard` | A filled `Card`: cover, title, subtitle, quality data label, official selection checkbox, hover/focus play button; `Enter` plays, `Alt+Enter` opens, `Space` selects. |
+| `TrackRow` | A `ListTile` row: number or cover, title, artist, duration, equalizer for the playing row, `ListTile.selected`, action slots and the catalogue's menu; Enter / Ctrl+Enter / Shift+Enter / Space. |
+| `NowPlayingSurface` | The cover + title/artist block for the bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
+| `ActionMenuButton` | The one action-menu presenter: `MenuAnchor` on wide windows, a modal bottom sheet on compact, from `UiMenuSection`/`UiMenuAction`. |
 
 ### Icons
 

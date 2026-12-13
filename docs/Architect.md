@@ -62,8 +62,8 @@ flowchart TB
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
-| **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
-| **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
+| **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the shared composites from WP5.0 (`lib/widgets/`: `CoverImage`, `AlbumCard`, `TrackRow`, `NowPlayingSurface`, the `ActionMenu` presenter), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
+| **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), `core/actions/` is the one action catalogue (player/app groups plus the Track/Album/Artist/Playlist/Queue item menus and the Undo snackbar queue; every surface renders it), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
 
 ### Cargo Feature Flags
 
@@ -441,7 +441,7 @@ app/                             # Flutter Linux app (P4–P5)
 ├── lib/main.dart                #   bootstrap: Bridge.init, theme inputs, runApp
 ├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart
 ├── lib/core/                    #   bridge/ (the only src/rust importer) · state/ (projection store) ·
-│                                #   actions/ · platform/ · l10n/ · util/
+│                                #   actions/ (one catalogue; the only menu builder) · platform/ · l10n/ · util/
 ├── lib/features/<feature>/      #   library · player · playlists · search · stats · settings
 │                                #   (barrel + README, application/, presentation/{pages,sections,widgets,layouts})
 ├── lib/src/rust/                #   frb-generated Dart, committed, never edited
@@ -452,12 +452,14 @@ packages/
 └── azurose_ui/                  # Flutter theme layer (P4–P7); no Rust, no app code
     ├── lib/theme/               #   build_theme · color · typography · motion · shapes (MaterialShapes re-export)
     ├── lib/adaptive/            #   window_size_class · adaptive_scaffold (UX-D2 navigation)
+    ├── lib/widgets/             #   WP5.0 composites: cover, album card, track row, now-playing, action menu
     ├── lib/icons/               #   Material Symbols Rounded constants
     ├── fonts/                   #   Roboto + Material Symbols subsets (Apache-2.0, licences beside them)
     └── tool/                    #   subset_roboto.sh · subset_symbols.sh (pinned sources, fontTools 4.69.1)
 ```
 
 `packages/azurose_ui` depends only on Flutter and `material_ui`; the app imports it through one barrel,
+including the WP5.0 composite widgets (which take plain data and callbacks, never bridge types),
 `azurose_ui.dart`, and gets every Material widget from `material_ui` directly. Fonts are committed binaries
 generated by the two `tool/subset_*.sh` scripts, which pin the upstream files by commit and SHA-256 and pin
 fontTools 4.69.1, so a regeneration is byte-identical.

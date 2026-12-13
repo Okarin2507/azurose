@@ -47,6 +47,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2021,
     trackCount: 6,
     durationS: 1520,
+    quality: 'FLAC / 24BIT / 96KHZ',
   ),
   AlbumSummary(
     key: 'Blue Hour\u001FMira Vale',
@@ -55,6 +56,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2019,
     trackCount: 4,
     durationS: 1080,
+    quality: 'FLAC / 16BIT / 44.1KHZ',
   ),
   AlbumSummary(
     key: 'Coastlines\u001FNorthern Drift',
@@ -63,6 +65,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2023,
     trackCount: 5,
     durationS: 1310,
+    quality: 'MP3',
   ),
   AlbumSummary(
     key: 'Dusk Parade\u001FThe Paper Kites',
@@ -71,6 +74,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2018,
     trackCount: 3,
     durationS: 840,
+    quality: 'FLAC / 24BIT / 48KHZ',
   ),
   AlbumSummary(
     key: 'Ember\u001FSolstice',
@@ -79,6 +83,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2022,
     trackCount: 7,
     durationS: 1880,
+    quality: 'FLAC / 16BIT / 44.1KHZ',
   ),
   AlbumSummary(
     key: 'Fathom\u001FMarina Reef',
@@ -87,6 +92,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2020,
     trackCount: 4,
     durationS: 990,
+    quality: 'AAC',
   ),
   AlbumSummary(
     key: 'Glasshouse\u001FAda Fern',
@@ -95,6 +101,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2017,
     trackCount: 5,
     durationS: 1200,
+    quality: 'FLAC / 16BIT / 44.1KHZ',
   ),
   AlbumSummary(
     key: 'Harbour Lights\u001FThe Quays',
@@ -103,6 +110,7 @@ const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
     year: 2016,
     trackCount: 4,
     durationS: 1050,
+    quality: 'FLAC / 24BIT / 96KHZ',
   ),
 ];
 
