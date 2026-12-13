@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'engine.dart';
+import 'library.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -55,6 +56,50 @@ Future<void> playAlbum({required String albumKey, int? start, bool? shuffle}) =>
       start: start,
       shuffle: shuffle,
     );
+
+/// Starts playback of a key-based scope (artist, playlist, smart playlist, favorites, album, the
+/// whole library, the Albums tab grid or an explicit album selection), building the track list in
+/// Rust (GAP-B1).
+///
+/// `sort` is the Tracks-page order, or `None` for the natural order (album stored order, artist
+/// albums oldest first, collection order). `filter` applies to library scopes; playlists,
+/// favorites, smart playlists, `Albums` and `AlbumKeys` keep their own order. A `start` index
+/// addresses the resolved list and is rejected when it is past its end.
+Future<void> playScope({
+  required TrackScopeDto scope,
+  LibrarySort? sort,
+  required TrackFilter filter,
+  int? start,
+  bool? shuffle,
+}) => RustLib.instance.api.crateApiPlayerPlayScope(
+  scope: scope,
+  sort: sort,
+  filter: filter,
+  start: start,
+  shuffle: shuffle,
+);
+
+/// Inserts a key-based scope at the front of the user "Play next" section (GAP-B1).
+Future<void> insertPlayNextScope({
+  required TrackScopeDto scope,
+  LibrarySort? sort,
+  required TrackFilter filter,
+}) => RustLib.instance.api.crateApiPlayerInsertPlayNextScope(
+  scope: scope,
+  sort: sort,
+  filter: filter,
+);
+
+/// Appends a key-based scope to the end of the user "Play next" section (GAP-B1).
+Future<void> addScopeToQueue({
+  required TrackScopeDto scope,
+  LibrarySort? sort,
+  required TrackFilter filter,
+}) => RustLib.instance.api.crateApiPlayerAddScopeToQueue(
+  scope: scope,
+  sort: sort,
+  filter: filter,
+);
 
 /// Inserts one album, in stored order, at the front of the user "Play next" section.
 Future<void> insertPlayNextAlbum({required String albumKey}) =>

@@ -1,9 +1,6 @@
-/// The app-side face of the Rust bridge.
+/// Plain app-side state models shared by the bridge interface and the projection store.
 ///
-/// This file is the only place outside `core/bridge/frb_bridge.dart` that knows what the
-/// projection store (O-05) and the widgets consume; it holds plain immutable models and an
-/// interface, never a generated `src/rust` type (§3.8 Dart rule 1). The frb implementation maps
-/// DTOs here, and tests implement the same interface with a fake.
+/// No generated `src/rust` type appears here (§3.8 Dart rule 1); `frb_bridge.dart` maps the DTOs.
 library;
 
 /// The audio backend the bridge built at `init`.
@@ -49,45 +46,6 @@ final class Track {
   final double durationS;
 }
 
-/// One row of a track list (album detail, and later the Tracks tab and playlists).
-final class TrackRow {
-  const TrackRow({
-    required this.key,
-    required this.title,
-    required this.artist,
-    required this.album,
-    required this.durationS,
-    required this.trackNumber,
-    required this.discNumber,
-  });
-
-  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
-  final String key;
-  final String title;
-  final String artist;
-  final String album;
-  final double durationS;
-  final int trackNumber;
-  final int discNumber;
-}
-
-/// One page of a track list.
-final class TrackPage {
-  const TrackPage({
-    required this.items,
-    required this.offset,
-    required this.total,
-    required this.generation,
-  });
-
-  final List<TrackRow> items;
-  final int offset;
-
-  /// Rows in the whole list before `offset`/`limit`.
-  final int total;
-  final int generation;
-}
-
 /// Repeat mode of the playback source.
 enum RepeatMode { off, all, one }
 
@@ -105,13 +63,24 @@ enum PlaySourceKind {
 /// A queue row's section (the engine's two-section queue, O-15).
 enum QueueSection { playNext, source }
 
-/// What [Bridge.clearQueue] clears.
-///
-/// `upcoming` arrives with WP5.16a (GAP-E3); the coordinator merges it into
-/// phase/p5 after this WP, and the catalogue then exposes the queue entries
-/// that need it.
+/// What [Bridge.clearQueue] clears (GAP-E3).
 enum QueueClearScope { all, playNext, source, upcoming }
 
+/// What an undo slot restores (the engine's `UndoKind`).
+enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }
+
+/// The live undo slot announced by `Engine::UndoAvailable`.
+final class UndoAvailable {
+  const UndoAvailable({
+    required this.kind,
+    required this.token,
+    required this.expiresAtMs,
+  });
+
+  final UndoKind kind;
+  final int token;
+  final int expiresAtMs;
+}
 /// The playback state the player bar and the projection store fold events into.
 final class PlaybackState {
   const PlaybackState({
@@ -279,189 +248,6 @@ final class AudioPatch {
   final String? bitPerfectStatus;
   final bool? isDirect;
   final BitPerfect? bitPerfectKind;
-}
-
-/// A `Notice` the engine raised (errors, scan results, …).
-final class Notice {
-  const Notice({required this.level, required this.text});
-
-  final NoticeLevel level;
-  final String text;
-}
-
-/// Severity of a [Notice].
-enum NoticeLevel { info, success, warn, error }
-
-/// What an undo slot restores (the engine's `UndoKind`).
-enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }
-
-/// The live undo slot announced by `Engine::UndoAvailable`.
-final class UndoAvailable {
-  const UndoAvailable({
-    required this.kind,
-    required this.token,
-    required this.expiresAtMs,
-  });
-
-  final UndoKind kind;
-  final int token;
-  final int expiresAtMs;
-}
-
-/// What one [ProjectionEvent] item is.
-///
-/// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
-enum ProjectionEventKind {
-  /// One sequenced engine event; the payload fields of [ProjectionEvent] are set.
-  event,
-
-  /// The stream's first item: apply [ProjectionEvent.snapshot] before folding any event.
-  snapshot,
-
-  /// The subscriber lagged; the bridge already re-attached and the item carries the fresh
-  /// snapshot. Apply it and continue with the events that follow.
-  resync,
-
-  /// The engine stopped before this subscription could attach: there is no state, only the
-  /// terminal shutdown result. The app exits through its normal shutdown path.
-  engineStopped,
-}
-
-/// One item of the attach stream, in the app's own vocabulary.
-///
-/// For [ProjectionEventKind.event] every payload field is optional: an event carries only the
-/// domain it belongs to. `seq` is the engine's sequence number. A snapshot or resync item carries
-/// the full state in [snapshot] and its `seq`; the payload fields are then unused.
-final class ProjectionEvent {
-  const ProjectionEvent({
-    this.kind = ProjectionEventKind.event,
-    required this.seq,
-    this.snapshot,
-    this.resyncSkipped,
-    this.current,
-    this.currentChanged = false,
-    this.playing,
-    this.durationS,
-    this.buffering,
-    this.positionS,
-    this.queue,
-    this.audio,
-    this.libraryMeta,
-    this.settingsChanged = false,
-    this.collectionsChanged = false,
-    this.statsChanged = false,
-    this.notice,
-    this.undo,
-    this.undoExpiredToken,
-    this.quitRequested = false,
-    this.engineStopped = false,
-  });
-
-  /// An attach stream's first item.
-  ProjectionEvent.snapshot(AppSnapshot snapshot)
-    : this(
-        kind: ProjectionEventKind.snapshot,
-        seq: snapshot.seq,
-        snapshot: snapshot,
-      );
-
-  /// The re-attach marker; [snapshot] is the fresh state and [skipped] the dropped event count.
-  ProjectionEvent.resync(AppSnapshot snapshot, {required int skipped})
-    : this(
-        kind: ProjectionEventKind.resync,
-        seq: snapshot.seq,
-        snapshot: snapshot,
-        resyncSkipped: skipped,
-      );
-
-  final ProjectionEventKind kind;
-  final int seq;
-
-  /// The full state on a snapshot or resync item.
-  final AppSnapshot? snapshot;
-
-  /// Resync: how many events the bridge's buffer dropped before the re-attach.
-  final int? resyncSkipped;
-
-  /// Set when the current track changed; [current] is then null for "stopped".
-  final bool currentChanged;
-  final Track? current;
-  final bool? playing;
-  final double? durationS;
-  final bool? buffering;
-
-  /// A position tick; it goes to the `ValueNotifier`, never through a provider rebuild.
-  final double? positionS;
-
-  final QueueState? queue;
-  final AudioPatch? audio;
-  final LibraryMeta? libraryMeta;
-  final bool settingsChanged;
-  final bool collectionsChanged;
-  final bool statsChanged;
-  final Notice? notice;
-
-  /// `Engine::UndoAvailable`: a new undo slot is open.
-  final UndoAvailable? undo;
-
-  /// `Engine::UndoExpired`: this token can no longer be undone.
-  final int? undoExpiredToken;
-
-  /// `WindowCommand(Quit)`: the engine (or the tray / media session) asks the host to close.
-  ///
-  /// The engine may already be shutting down: send `Engine::Shutdown` if it has not been sent,
-  /// then wait for [engineStopped] before ending the process.
-  final bool quitRequested;
-
-  /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
-  /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.
-  final bool engineStopped;
-}
-
-/// One album row of the paged grid.
-final class AlbumSummary {
-  const AlbumSummary({
-    required this.key,
-    required this.name,
-    required this.artist,
-    required this.year,
-    required this.trackCount,
-    required this.durationS,
-    this.coverThumbPath,
-    this.quality,
-  });
-
-  /// Opaque: send it back unchanged; never rebuild it from the album name.
-  final String key;
-  final String name;
-  final String artist;
-  final int year;
-  final int trackCount;
-  final double durationS;
-
-  /// A file path into the Rust cover cache; the UI loads it with `Image.file`.
-  final String? coverThumbPath;
-
-  /// The engine's quality label (`FLAC / 24BIT / 96KHZ`), shown verbatim on a
-  /// card as a data label (UX_SPEC §10.1).
-  final String? quality;
-}
-
-/// One page of the album grid.
-final class AlbumPage {
-  const AlbumPage({
-    required this.items,
-    required this.offset,
-    required this.total,
-    required this.generation,
-  });
-
-  final List<AlbumSummary> items;
-  final int offset;
-
-  /// Rows in the whole list before `offset`/`limit`.
-  final int total;
-  final int generation;
 }
 
 /// The colour-scheme preference stored in the settings.

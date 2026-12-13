@@ -15,7 +15,10 @@ mod sort;
 
 pub use artists::group_artists;
 pub use playlists::ensure_default_smart_playlists;
-pub use search::{artist_key, contains_folded, fold, search_albums, search_artists};
+pub use search::{
+    artist_key, contains_folded, fold, folded_terms, matches_terms, search_albums,
+    search_artists,
+};
 pub use sort::{
     LibrarySort, SortField, SortOrder, sort_albums, sort_artists, sort_library, sort_track_positions,
     sort_tracks,

@@ -11,7 +11,9 @@ use super::{
 };
 use crate::api::engine::{self, BridgeBackend, BridgeErrorCode};
 use crate::api::event::{BridgeEvent, BridgeEventKind};
-use crate::api::library::{self, TrackScopeDto, TrackScopeKind};
+use crate::api::library::{
+    self, AlbumFilter, ArtistFilter, TrackFilter, TrackScopeDto, TrackScopeKind,
+};
 use crate::api::player::{self, EngineCommand, QueueSectionDto};
 use crate::api::{peq, playlists, settings, stats, theme};
 
@@ -71,7 +73,7 @@ fn bridge_end_to_end() {
 
     // A paged query: the grid page and the album's track list.
     let albums =
-        block_on(library::albums_page(LibrarySort::AddedDesc, None, 0, 10)).expect("albums page");
+        block_on(library::albums_page(LibrarySort::AddedDesc, AlbumFilter::all(), 0, 10)).expect("albums page");
     assert_eq!(albums.total, 3);
     assert_eq!(albums.items.len(), 3);
     let album = albums
@@ -87,9 +89,10 @@ fn bridge_end_to_end() {
         TrackScopeDto {
             kind: TrackScopeKind::Album,
             key: Some(album.key.clone()),
-            id: None,
+            ..TrackScopeDto::default()
         },
         LibrarySort::NameAsc,
+        TrackFilter::all(),
         0,
         10,
     ))
@@ -101,10 +104,10 @@ fn bridge_end_to_end() {
     let capped = block_on(library::tracks_page(
         TrackScopeDto {
             kind: TrackScopeKind::All,
-            key: None,
-            id: None,
+            ..TrackScopeDto::default()
         },
         LibrarySort::NameAsc,
+        TrackFilter::all(),
         0,
         10_000,
     ))
@@ -114,6 +117,49 @@ fn bridge_end_to_end() {
         capped.items.len(),
         usize::try_from(engine::MAX_PAGE_ROWS).expect("cap fits usize")
     );
+
+    // GAP-Q1: text and chip filters reach the engine through the bridge.
+    let filtered_albums = block_on(library::albums_page(
+        LibrarySort::NameAsc,
+        AlbumFilter {
+            text: Some("album one".to_owned()),
+            ..AlbumFilter::all()
+        },
+        0,
+        10,
+    ))
+    .expect("filtered albums page");
+    assert_eq!(filtered_albums.total, 1);
+    assert_eq!(filtered_albums.items[0].name, "Album One");
+    let filtered_artists = block_on(library::artists_page(
+        LibrarySort::NameAsc,
+        ArtistFilter {
+            text: Some("mil".to_owned()),
+        },
+        0,
+        10,
+    ))
+    .expect("filtered artists page");
+    assert_eq!(filtered_artists.total, 1);
+    assert_eq!(filtered_artists.items[0].name, "Miles");
+    let filtered_tracks = block_on(library::tracks_page(
+        TrackScopeDto {
+            kind: TrackScopeKind::All,
+            ..TrackScopeDto::default()
+        },
+        LibrarySort::NameAsc,
+        TrackFilter {
+            text: Some("so what".to_owned()),
+            ..TrackFilter::all()
+        },
+        0,
+        10,
+    ))
+    .expect("filtered tracks page");
+    assert_eq!(filtered_tracks.total, 1);
+    assert_eq!(filtered_tracks.items[0].title, "So What");
+    assert_eq!(filtered_tracks.items[0].year, 1959);
+    assert_eq!(filtered_tracks.items[0].added_at, 2);
 
     let hits = block_on(library::search("Zebra".to_owned())).expect("search");
     assert_eq!(hits.tracks.len(), 1);
@@ -214,22 +260,19 @@ fn bridge_end_to_end() {
         None,
     ))
     .expect("play_source with a repeated id");
-    wait_for(&mut stream, |kind| {
-        matches!(
-            kind,
-            EngineEventKind::Transport(
-                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
-            )
-        )
+    // A previous play leaves its CurrentChanged unread; poll the snapshot for the state this
+    // play must reach instead of matching the next event (the pre-existing end-to-end flake).
+    let snapshot = super::end_to_end_scopes::wait_for_snapshot(&running, |snapshot| {
+        snapshot.queue.current
+            == Some(azurose_engine::protocol::types::QueueRef::Source(2))
+            && snapshot.playback.current.as_ref().is_some_and(|track| {
+                track.key == "/m/one/01.flac"
+            })
     });
-    let snapshot = block_on(engine::snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.source.len, 4);
     assert_eq!(
         snapshot.queue.current,
-        Some(player::QueueRefDto {
-            section: QueueSectionDto::Source,
-            index: 2,
-        }),
+        Some(azurose_engine::protocol::types::QueueRef::Source(2)),
         "a repeated id starts at the requested occurrence"
     );
     assert_eq!(
@@ -251,22 +294,18 @@ fn bridge_end_to_end() {
         None,
     ))
     .expect("play_source with a repeated id after a missing id");
-    wait_for(&mut stream, |kind| {
-        matches!(
-            kind,
-            EngineEventKind::Transport(
-                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
-            )
-        )
+    let snapshot = super::end_to_end_scopes::wait_for_snapshot(&running, |snapshot| {
+        snapshot.queue.source.len == 3
+            && snapshot.queue.current
+                == Some(azurose_engine::protocol::types::QueueRef::Source(1))
+            && snapshot.playback.current.as_ref().is_some_and(|track| {
+                track.key == "/m/one/01.flac"
+            })
     });
-    let snapshot = block_on(engine::snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.source.len, 3);
     assert_eq!(
         snapshot.queue.current,
-        Some(player::QueueRefDto {
-            section: QueueSectionDto::Source,
-            index: 1,
-        }),
+        Some(azurose_engine::protocol::types::QueueRef::Source(1)),
         "the missing id consumed no resolved slot; the second occurrence is at 1"
     );
     assert_eq!(
@@ -457,6 +496,20 @@ fn bridge_end_to_end() {
     let restored =
         block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10)).expect("restored page");
     assert_eq!(restored.total, 4);
+
+    // GAP-B1: key-based artist playback resolves the source and tracks in Rust.
+    super::end_to_end_scopes::play_artist_scope(&running, &mut stream);
+
+    // GAP-E7: the album ReplayGain command reaches the engine; an unknown key is a notice.
+    library::scan_replay_gain_album("Nope\u{1f}Nobody".to_owned()).expect("scan album");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Engine(
+                azurose_engine::protocol::event::engine::Event::Notice { text, .. }
+            ) if text.contains("album not found")
+        )
+    });
 
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {

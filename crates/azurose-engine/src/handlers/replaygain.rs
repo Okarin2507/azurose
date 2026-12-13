@@ -60,6 +60,54 @@ pub(crate) enum RgMsg {
     Done(Option<ReplayGainOutcome>),
 }
 
+/// What an album-scoped ReplayGain request should do, given the current coordinator state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AlbumScanAction {
+    /// The album key names no library album.
+    Missing,
+    /// The album has no tracks.
+    Empty,
+    /// No ReplayGain scanner is compiled in.
+    Unavailable,
+    /// A ReplayGain pass is already running.
+    Running,
+    /// A library scan or tag write is running: remember the album for the drain.
+    Queue,
+    /// Start now.
+    Start,
+}
+
+pub(crate) fn album_scan_action(
+    album_exists: bool,
+    album_empty: bool,
+    available: bool,
+    replaygain_busy: bool,
+    scan_busy: bool,
+    tags_busy: bool,
+) -> AlbumScanAction {
+    if !album_exists {
+        AlbumScanAction::Missing
+    } else if album_empty {
+        AlbumScanAction::Empty
+    } else if !available {
+        AlbumScanAction::Unavailable
+    } else if replaygain_busy {
+        AlbumScanAction::Running
+    } else if scan_busy || tags_busy {
+        AlbumScanAction::Queue
+    } else {
+        AlbumScanAction::Start
+    }
+}
+
+fn queue_manual_paths(state: &mut ReplayGainState, targets: impl IntoIterator<Item = PathBuf>) {
+    for path in targets {
+        if !state.pending_manual_paths.contains(&path) {
+            state.pending_manual_paths.push(path);
+        }
+    }
+}
+
 pub(crate) struct ReplayGainState {
     pub(crate) cancel: Option<Arc<AtomicBool>>,
     pub(crate) msg_rx: Option<mpsc::UnboundedReceiver<RgMsg>>,
@@ -68,6 +116,8 @@ pub(crate) struct ReplayGainState {
     /// them before writing each batch so a file that started playing is deferred.
     pub(crate) active_playback: Arc<Mutex<HashSet<PathBuf>>>,
     pub(crate) pending_full: bool,
+    /// One album's tracks queued by `ScanReplayGainAlbum` while a scan or tag write is running.
+    pub(crate) pending_manual_paths: Vec<PathBuf>,
     pub(crate) pending_paths: Vec<PathBuf>,
     pub(crate) deferred_paths: Vec<PathBuf>,
     pub(crate) missing_warned: bool,
@@ -81,6 +131,7 @@ impl ReplayGainState {
             active_paths: HashSet::new(),
             active_playback: Arc::new(Mutex::new(HashSet::new())),
             pending_full: false,
+            pending_manual_paths: Vec::new(),
             pending_paths: Vec::new(),
             deferred_paths: Vec::new(),
             missing_warned: false,
@@ -120,6 +171,7 @@ impl Coordinator {
 
     pub(crate) fn cancel_replay_gain(&mut self) {
         self.replaygain.pending_full = false;
+        self.replaygain.pending_manual_paths.clear();
         self.replaygain.pending_paths.clear();
         if let Some(cancel) = &self.replaygain.cancel {
             cancel.store(true, Ordering::Release);
@@ -178,6 +230,59 @@ impl Coordinator {
             return;
         }
         self.start_replay_gain(ReplayGainKind::Manual, None);
+    }
+
+    /// Album-scoped ReplayGain scan (GAP-E7): one album's files through the same planner, worker,
+    /// progress events and notices as the library-wide scan. It writes tags exactly like the
+    /// existing scan (ADR 0003 R3/R4); the scope only narrows the target set.
+    pub(crate) fn scan_replay_gain_album(&mut self, album_key: &str) {
+        let album = self
+            .albums
+            .iter()
+            .find(|album| crate::protocol::query::album_key(&album.name, &album.artist) == album_key);
+        let action = album_scan_action(
+            album.is_some(),
+            album.is_some_and(|album| album.tracks.is_empty()),
+            replay_gain_available(),
+            self.replaygain.cancel.is_some(),
+            self.library.scan_cancel.is_some(),
+            self.tags.in_flight,
+        );
+        match action {
+            AlbumScanAction::Missing => {
+                self.notice(NoticeKind::Error, "ReplayGain · album not found");
+            }
+            AlbumScanAction::Empty => {
+                self.notice(NoticeKind::Info, "ReplayGain · album is empty");
+            }
+            AlbumScanAction::Unavailable => {
+                self.notice(
+                    NoticeKind::Error,
+                    "ReplayGain failed · no ReplayGain scanner is compiled in",
+                );
+            }
+            AlbumScanAction::Running => {
+                self.notice(NoticeKind::Info, "ReplayGain in progress");
+            }
+            AlbumScanAction::Queue => {
+                let targets = album
+                    .expect("an existing album for a queued scan")
+                    .tracks
+                    .iter()
+                    .map(|track| PathBuf::from(&track.file_path));
+                queue_manual_paths(&mut self.replaygain, targets);
+                self.notice(NoticeKind::Info, "Scan in progress · ReplayGain queued");
+            }
+            AlbumScanAction::Start => {
+                let targets: HashSet<PathBuf> = album
+                    .expect("an existing album for a started scan")
+                    .tracks
+                    .iter()
+                    .map(|track| PathBuf::from(&track.file_path))
+                    .collect();
+                self.start_replay_gain(ReplayGainKind::Manual, Some(targets));
+            }
+        }
     }
 
     pub(crate) fn queue_auto_replay_gain(&mut self, paths: Vec<PathBuf>) {

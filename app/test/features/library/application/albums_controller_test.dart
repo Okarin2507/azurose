@@ -95,7 +95,7 @@ void main() {
           .where((BridgeCall call) => call.name == 'albumsPage')
           .map(
             (BridgeCall call) =>
-                (call.argument! as Map<String, int>)['offset']!,
+                (call.argument! as Map<String, Object>)['offset']! as int,
           )
           .toList(growable: false);
       expect(offsets, containsAllInOrder(<int>[0, 100, 200, 300]));
@@ -131,7 +131,7 @@ void main() {
       () => bridge.calls.any(
         (BridgeCall call) =>
             call.name == 'albumsPage' &&
-            (call.argument as Map<String, int>)['offset'] == 100,
+            (call.argument as Map<String, Object>)['offset'] == 100,
       ),
       'the late page request',
     );
@@ -158,7 +158,7 @@ void main() {
               .where(
                 (BridgeCall call) =>
                     call.name == 'albumsPage' &&
-                    (call.argument as Map<String, int>)['offset'] == 0,
+                    (call.argument as Map<String, Object>)['offset'] == 0,
               )
               .length >=
           2,
@@ -212,7 +212,7 @@ void main() {
       () => bridge.calls.any(
         (BridgeCall call) =>
             call.name == 'albumsPage' &&
-            (call.argument as Map<String, int>)['offset'] == 100,
+            (call.argument as Map<String, Object>)['offset'] == 100,
       ),
       'the late page request',
     );
@@ -267,7 +267,7 @@ void main() {
         .where(
           (BridgeCall call) =>
               call.name == 'albumsPage' &&
-              (call.argument! as Map<String, int>)['offset'] == offset,
+              (call.argument! as Map<String, Object>)['offset'] == offset,
         )
         .length;
 
@@ -393,7 +393,7 @@ void main() {
       () => bridge.calls.any(
         (BridgeCall call) =>
             call.name == 'albumsPage' &&
-            (call.argument as Map<String, int>)['offset'] == 100,
+            (call.argument as Map<String, Object>)['offset'] == 100,
       ),
       'the late page request',
     );

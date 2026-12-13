@@ -251,6 +251,18 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_saved_under_the_1_0_artist_key_is_found() {
+        let _env = TestEnv::new("artist-legacy-key");
+        // The 1.0 key is Unicode lowercase only (no diacritic folding), so a picture saved for
+        // "Beyoncé" stays addressable after this build's search fold changes.
+        let key = crate::library_view::artist_key("Beyoncé");
+        assert_eq!(key, "beyoncé");
+        let saved = save_artist_image(&key, &png(120, 120, [3, 4, 5])).unwrap();
+        assert_eq!(saved, artist_image_path("beyoncé"));
+        assert_eq!(resolve_artist_image_path(&key), Some((saved, false)));
+    }
+
+    #[test]
     fn custom_artist_image_is_preferred_and_survives_clear_and_auto_save() {
         let _env = TestEnv::new("artist-custom");
         let auto = save_artist_image("daft punk", &png(200, 200, [1, 2, 3])).unwrap();

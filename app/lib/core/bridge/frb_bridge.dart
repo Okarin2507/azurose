@@ -6,6 +6,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/frb_library_bridge.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust;
 import 'package:azurose/src/rust/api/event.dart' as rust_event;
 import 'package:azurose/src/rust/api/event/audio.dart' as rust_audio;
@@ -17,7 +18,6 @@ import 'package:azurose/src/rust/api/event/platform.dart' as rust_platform;
 import 'package:azurose/src/rust/api/event/settings.dart'
     as rust_settings_event;
 import 'package:azurose/src/rust/api/event/transport.dart' as rust_transport;
-import 'package:azurose/src/rust/api/library.dart' as rust_library;
 import 'package:azurose/src/rust/api/player.dart' as rust_player;
 import 'package:azurose/src/rust/api/playlists.dart' as rust_playlists;
 import 'package:azurose/src/rust/api/settings.dart' as rust_settings;
@@ -28,7 +28,7 @@ import 'package:azurose/src/rust/frb_generated.dart';
 part 'frb_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
-final class FrbBridge implements Bridge {
+final class FrbBridge with FrbLibraryQueries implements Bridge {
   bool _initialized = false;
 
   @override
@@ -86,81 +86,11 @@ final class FrbBridge implements Bridge {
   Stream<ProjectionEvent> events() => rust.events().map(_eventFromDto);
 
   @override
-  Future<AlbumPage> albumsPage({
-    required int offset,
-    required int limit,
-  }) async {
-    final rust_library.AlbumPage page = await rust_library.albumsPage(
-      sort: rust_library.LibrarySort.addedDesc,
-      offset: offset,
-      limit: limit,
-    );
-    return AlbumPage(
-      items: page.items
-          .map(
-            (rust_library.AlbumSummary a) => AlbumSummary(
-              key: a.key,
-              name: a.name,
-              artist: a.artist,
-              year: a.year,
-              trackCount: a.trackCount,
-              durationS: a.durationS,
-              coverThumbPath: a.coverThumb,
-              quality: (a.quality == null || a.quality!.isEmpty)
-                  ? null
-                  : a.quality,
-            ),
-          )
-          .toList(growable: false),
-      offset: page.offset,
-      total: page.total,
-      generation: page.generation,
-    );
-  }
-
-  @override
-  Future<TrackPage> tracksPage({
-    required String albumKey,
-    required int offset,
-    required int limit,
-  }) async {
-    final rust_library.TrackPage page = await rust_library.tracksPage(
-      scope: rust_library.TrackScopeDto(
-        kind: rust_library.TrackScopeKind.album,
-        key: albumKey,
-      ),
-      // One album's rows share an `added_at`; the stable sort therefore keeps the engine's disc
-      // and track order.
-      sort: rust_library.LibrarySort.addedDesc,
-      offset: offset,
-      limit: limit,
-    );
-    return TrackPage(
-      items: page.items
-          .map(
-            (rust_library.TrackSummary t) => TrackRow(
-              key: t.key,
-              title: t.title,
-              artist: t.artist,
-              album: t.album,
-              durationS: t.durationS,
-              trackNumber: t.trackNumber,
-              discNumber: t.discNumber,
-            ),
-          )
-          .toList(growable: false),
-      offset: page.offset,
-      total: page.total,
-      generation: page.generation,
-    );
-  }
-
-  @override
-  Future<void> playAlbum(String albumKey, {int? start, bool shuffle = false}) =>
+  Future<void> playAlbum(String albumKey, {int? start, bool? shuffle}) =>
       rust_player.playAlbum(
         albumKey: albumKey,
         start: start,
-        shuffle: shuffle ? true : null,
+        shuffle: shuffle,
       );
 
   @override

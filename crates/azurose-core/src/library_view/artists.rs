@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::models::{Album, ArtistSummary, UNKNOWN_ARTIST, split_artists};
 
-use super::search::fold;
+use super::search::identity_fold;
 
 /// Groups the albums by individual album artist (splitting multi-artist credits on separators
 /// such as `;`, `/`, `、`, `feat.`, ` × `), in the order the artists first appear in the library.
@@ -21,7 +21,7 @@ pub fn group_artists(albums: &[Album]) -> Vec<ArtistSummary> {
             split
         };
         for name in names {
-            let i = *by_key.entry(fold(name)).or_insert_with(|| {
+            let i = *by_key.entry(identity_fold(name)).or_insert_with(|| {
                 artists.push(ArtistSummary {
                     name: name.to_owned(),
                     album_indices: Vec::new(),

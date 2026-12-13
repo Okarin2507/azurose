@@ -40,6 +40,8 @@ thiserror.workspace = true
 material-colors.workspace = true
 tracing.workspace = true
 urlencoding.workspace = true
+# Diacritic and compatibility folding for library search (GAP-C1): NFKC/NFKD tables only, no I/O.
+unicode-normalization = "0.1"
 libc = "0.2"
 
 # Optional dependencies, enabled by their feature (`symphonia` by `rg-scan`).

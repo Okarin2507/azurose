@@ -16,7 +16,7 @@
 use azurose_core::CollectionsData;
 use azurose_core::Track;
 
-use super::types::{QueueRef, TrackRef};
+use super::types::{QueueRef, SourceDescriptor, TrackRef};
 
 pub use azurose_core::library_view::LibrarySort;
 pub use azurose_core::listens::RecapSummary;
@@ -120,7 +120,7 @@ impl AlbumSummary {
 /// One artist row of a library page, grouped from the album artists like the artist grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtistSummary {
-    /// Page key ([`azurose_core::library_view::artist_key`], case-folded).
+    /// Page key ([`azurose_core::library_view::artist_key`], 1.0 Unicode-lowercase identity).
     pub key: String,
     pub name: String,
     pub album_count: u32,
@@ -157,11 +157,15 @@ pub struct TrackSummary {
     pub sample_rate: i32,
     pub bits_per_sample: i32,
     pub channels: i32,
+    /// The album's year (`0` when unknown); the scanner stores the year on the album.
+    pub year: i32,
+    /// The album's added time in Unix milliseconds; the scanner stores it on the album.
+    pub added_at: i64,
     pub cover_thumb: Option<String>,
 }
 
 impl TrackSummary {
-    pub(crate) fn from_track(track: &Track) -> Self {
+    pub(crate) fn from_track(track: &Track, album: &azurose_core::Album) -> Self {
         let codec = track.short_codec();
         Self {
             key: track.id.clone(),
@@ -176,6 +180,8 @@ impl TrackSummary {
             sample_rate: track.sample_rate,
             bits_per_sample: track.bits_per_sample,
             channels: track.channels,
+            year: album.year,
+            added_at: album.added_at,
             cover_thumb: track
                 .cover_thumb_path
                 .as_deref()
@@ -196,24 +202,55 @@ pub enum TrackScope {
     All,
     /// One album, keyed by [`AlbumSummary::key`] (name + U+001F + album artist).
     Album(String),
-    /// The albums of one artist, keyed by [`ArtistSummary::key`] (folded with `artist_key`).
+    /// The albums of one artist, keyed by [`ArtistSummary::key`] (1.0 identity key).
     Artist(String),
     /// A custom playlist, in its stored (drag) order.
     Playlist(i64),
-    /// Liked Songs, in its stored order.
+    /// Favorites, in their stored order.
     Liked,
     /// A smart playlist, evaluated with the saved rules, sort and limit.
     SmartPlaylist(i64),
+    /// The filtered/sorted album grid the Albums tab currently shows (GAP-B1):
+    /// every track of every matching album, each album in stored disc/track order.
+    Albums {
+        sort: LibrarySort,
+        filter: AlbumFilter,
+    },
+    /// An explicit album selection, in the caller's order; each album in stored disc/track order.
+    AlbumKeys(Vec<String>),
 }
 
-/// The album filter of [`Engine::albums_page`](crate::Engine::albums_page).
+/// A resolved track scope: its playback source descriptor and every track, in play order.
 ///
-/// The frozen desktop library grid has no filter; this exists so an artist page can page that
-/// artist's albums without a second query, and it defaults to every album.
+/// The bridge builds playback/queue commands from this, so only a key or an id ever crosses the
+/// FFI (GAP-B1).
+#[derive(Debug, Clone)]
+pub struct ResolvedScope {
+    pub source: SourceDescriptor,
+    pub tracks: Vec<azurose_core::PlayableTrack>,
+}
+
+/// The text and chip filter of the album grid (GAP-Q1, UX-D10).
+///
+/// Text and every selected chip combine with AND. `artist` is the artist-detail scope and is
+/// independent of the chips.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AlbumFilter {
     /// Only albums whose album artist key ([`azurose_core::library_view::artist_key`]) matches.
     pub artist: Option<String>,
+    /// As-you-type text over the album name and album artist (case- and diacritic-insensitive,
+    /// every whitespace-separated word must match; see [`azurose_core::library_view::fold`]).
+    pub text: Option<String>,
+    /// The album contains a favorite track.
+    pub favorites: bool,
+    /// The album contains a lossless track with bit depth > 16 or sample rate > 48 kHz.
+    pub hi_res: bool,
+    /// The album contains a lossless track (FLAC, ALAC, WAV/PCM, AIFF, WV, APE).
+    pub lossless: bool,
+    /// The album contains a DSD track.
+    pub dsd: bool,
+    /// The album was added within the last 30 days.
+    pub recently_added: bool,
 }
 
 impl AlbumFilter {
@@ -226,7 +263,74 @@ impl AlbumFilter {
     pub fn artist(key: impl Into<String>) -> Self {
         Self {
             artist: Some(key.into()),
+            ..Self::default()
         }
+    }
+
+    /// Whether any chip is selected.
+    pub fn chips_active(&self) -> bool {
+        self.favorites || self.hi_res || self.lossless || self.dsd || self.recently_added
+    }
+
+    /// Whether the filter can reject any row (an artist scope alone is applied by the page).
+    pub fn is_active(&self) -> bool {
+        self.text.as_deref().is_some_and(|text| !text.trim().is_empty()) || self.chips_active()
+    }
+}
+
+/// The text filter of the artist grid (the artist tab has no chips).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistFilter {
+    /// As-you-type text over the artist name.
+    pub text: Option<String>,
+}
+
+impl ArtistFilter {
+    /// Every artist.
+    pub fn all() -> Self {
+        Self::default()
+    }
+
+    /// Whether a text query is present.
+    pub fn is_active(&self) -> bool {
+        self.text.as_deref().is_some_and(|text| !text.trim().is_empty())
+    }
+}
+
+/// The text and chip filter of the tracks list (GAP-Q1, UX-D10).
+///
+/// Text matches the track title, artist and album name with word-AND semantics. Every selected
+/// chip also has to match (chips combine with AND, exactly like the album tab).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackFilter {
+    /// As-you-type text over title, artist and album.
+    pub text: Option<String>,
+    /// The track is a favorite.
+    pub favorites: bool,
+    /// A lossless file with bit depth > 16 or sample rate > 48 kHz.
+    pub hi_res: bool,
+    /// A lossless file (FLAC, ALAC, WAV/PCM, AIFF, WV, APE).
+    pub lossless: bool,
+    /// A DSD file.
+    pub dsd: bool,
+    /// The album was added within the last 30 days.
+    pub recently_added: bool,
+}
+
+impl TrackFilter {
+    /// Every track.
+    pub fn all() -> Self {
+        Self::default()
+    }
+
+    /// Whether any chip is selected.
+    pub fn chips_active(&self) -> bool {
+        self.favorites || self.hi_res || self.lossless || self.dsd || self.recently_added
+    }
+
+    /// Whether the filter can reject any row.
+    pub fn is_active(&self) -> bool {
+        self.text.as_deref().is_some_and(|text| !text.trim().is_empty()) || self.chips_active()
     }
 }
 
