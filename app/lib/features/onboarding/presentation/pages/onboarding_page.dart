@@ -5,7 +5,8 @@
 /// desktop picker and starts the scan, "Skip for now" lands in Library's
 /// empty state and is not repeated. While the picker is open a thin progress
 /// line tops the screen (§8.2 rule 1); a picker failure swaps the body for
-/// its failure sentence and the same button retries.
+/// its failure sentence and the same button retries, except when no system
+/// picker exists at all — then there is no useless retry, only Skip.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -35,11 +36,17 @@ class OnboardingPage extends ConsumerWidget {
             child: StateMessage(
               icon: AzuroseIcons.libraryMusic,
               title: l10n.onboardingTitle,
-              body: state.pickFailed
+              body: state.pickUnavailable
+                  ? l10n.onboardingPickerUnavailableBody
+                  : state.pickFailed
                   ? l10n.onboardingPickFailedBody
                   : l10n.onboardingBody,
-              actionLabel: l10n.onboardingChooseFolders,
-              onAction: controller.pickFolders,
+              // No FileChooser portal: a retry cannot work, so only Skip
+              // stays (WP5.13 review).
+              actionLabel: state.pickUnavailable
+                  ? null
+                  : l10n.onboardingChooseFolders,
+              onAction: state.pickUnavailable ? null : controller.pickFolders,
               secondaryLabel: l10n.onboardingSkip,
               onSecondary: controller.skip,
             ),

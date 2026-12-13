@@ -303,7 +303,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Scanning scanning · 4 of 9'), findsOneWidget);
+    expect(find.text('Reading tags · 4 of 9'), findsOneWidget);
     await tester.tap(find.text('Cancel scan'));
     await tester.pumpAndSettle();
     expect(_call(bridge, 'cancelScan'), isNotNull);

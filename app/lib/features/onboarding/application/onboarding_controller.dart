@@ -30,6 +30,7 @@ final class OnboardingState {
     this.foldersChosen = false,
     this.picking = false,
     this.pickFailed = false,
+    this.pickUnavailable = false,
   });
 
   /// Null while the persisted skip flag is still loading; then true/false.
@@ -47,16 +48,23 @@ final class OnboardingState {
   /// the same button retries.
   final bool pickFailed;
 
+  /// No system folder picker exists (no FileChooser portal): the screen
+  /// says so instead of offering a retry that cannot work, and only Skip
+  /// remains (WP5.13 review).
+  final bool pickUnavailable;
+
   OnboardingState copyWith({
     bool? skipped,
     bool? foldersChosen,
     bool? picking,
     bool? pickFailed,
+    bool? pickUnavailable,
   }) => OnboardingState(
     skipped: skipped ?? this.skipped,
     foldersChosen: foldersChosen ?? this.foldersChosen,
     picking: picking ?? this.picking,
     pickFailed: pickFailed ?? this.pickFailed,
+    pickUnavailable: pickUnavailable ?? this.pickUnavailable,
   );
 }
 
@@ -108,12 +116,17 @@ final class OnboardingController extends Notifier<OnboardingState> {
   /// "Choose folders": open the picker, then send `Library::ScanFolders`.
   ///
   /// Cancelling the picker leaves everything unchanged; a picker failure
-  /// raises [OnboardingState.pickFailed] so the screen can say so inline.
+  /// raises [OnboardingState.pickFailed] so the screen can say so inline,
+  /// and a missing system picker raises [OnboardingState.pickUnavailable].
   Future<void> pickFolders() async {
     if (state.picking) {
       return;
     }
-    state = state.copyWith(picking: true, pickFailed: false);
+    state = state.copyWith(
+      picking: true,
+      pickFailed: false,
+      pickUnavailable: false,
+    );
     try {
       final List<String> folders = await _bridge.pickMusicFolders();
       if (folders.isEmpty) {
@@ -123,8 +136,14 @@ final class OnboardingController extends Notifier<OnboardingState> {
       await _bridge.scanFolders(folders);
       state = state.copyWith(picking: false, foldersChosen: true);
     } on Object catch (error) {
-      debugPrint('OnboardingController.pickFolders failed: $error');
-      state = state.copyWith(picking: false, pickFailed: true);
+      debugPrint(
+        'OnboardingController.pickFolders failed: ${formatBridgeError(error)}',
+      );
+      state = state.copyWith(
+        picking: false,
+        pickFailed: true,
+        pickUnavailable: isFolderPickerUnavailable(error),
+      );
     }
   }
 }

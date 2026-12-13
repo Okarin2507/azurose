@@ -72,9 +72,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// read (review WP5.1 Nit 4).
   int? _handledSettingsGeneration;
 
-  /// The restored-from-backup dialog (§8.4) shows once per session: once it
-  /// was shown (either action), the flag never re-arms while the shell lives.
-  bool _restoredDialogDone = false;
+  /// Guards against scheduling the restored-from-backup dialog twice from
+  /// this mount; the once-per-session claim itself lives in
+  /// `restoredDialogShownProvider`, which outlives the shell (review WP5.13).
   bool _restoredDialogShowing = false;
 
   @override
@@ -117,10 +117,15 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   /// The one-time restored-from-backup dialog (§8.4): the library file was
   /// damaged and the last good copy restored, so offer a rescan to pick up
-  /// recent changes. Shown once per session, when the projection first
-  /// reports the restore; Dismiss only closes it for this session.
+  /// recent changes. Shown once per session (the claim lives in
+  /// `restoredDialogShownProvider`, not in this State, so leaving the shell
+  /// for the full-player route cannot re-arm it); Dismiss only closes it
+  /// for this session.
   void _maybeShowRestoredDialog(bool restored) {
-    if (!restored || _restoredDialogDone || _restoredDialogShowing) {
+    if (!restored || _restoredDialogShowing) {
+      return;
+    }
+    if (ref.read(restoredDialogShownProvider)) {
       return;
     }
     _restoredDialogShowing = true;
@@ -134,10 +139,18 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   Future<void> _showRestoredDialog() async {
+    // Claim before showing: another mount must not claim it again.
+    if (!ref.read(restoredDialogShownProvider.notifier).claim()) {
+      _restoredDialogShowing = false;
+      return;
+    }
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final bool? rescan = await showRestoredFromBackupDialog(context, l10n);
-    _restoredDialogShowing = false;
-    _restoredDialogDone = true;
+    bool? rescan;
+    try {
+      rescan = await showRestoredFromBackupDialog(context, l10n);
+    } finally {
+      _restoredDialogShowing = false;
+    }
     if (rescan == true && mounted) {
       ref.read(libraryPlaybackProvider).rescanLibrary().ignore();
     }

@@ -3,10 +3,13 @@
 /// Skip persisting, and the empty-library scanning variant (§4.10).
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,6 +28,11 @@ BridgeCall? _call(FakeBridge bridge, String name) {
   }
   return null;
 }
+
+/// The gate must stay off (no redirect to /welcome) while the projection is
+/// loading/failed/stopped or the persisted skip flag is still loading: each
+/// case is exercised end-to-end below through the fake bridge (WP5.13 review
+/// "gate safety cases").
 
 void main() {
   testWidgets('a fresh install shows onboarding and gates other routes', (
@@ -61,7 +69,7 @@ void main() {
     expect(containerOf(tester).read(onboardingRequiredProvider), isFalse);
   });
 
-  testWidgets('folders without tracks yet still show the empty state only', (
+  testWidgets('tracks without folders do not show onboarding', (
     WidgetTester tester,
   ) async {
     await pumpApp(
@@ -226,4 +234,154 @@ void main() {
       expect(find.text('Add music'), findsOneWidget);
     },
   );
+
+  testWidgets('a cancelled first scan does not bounce back to welcome', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: _fresh(),
+    );
+    bridge.pickedFolders = <String>['/music'];
+
+    await tester.tap(find.text('Choose folders'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnboardingPage), findsNothing);
+
+    // The scan runs, then is cancelled before any Library::Changed: the
+    // snapshot copy still says no folders/no tracks, and the finished line
+    // expires after five seconds. None of that may re-gate to /welcome.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        scanProgress: ScanProgress(phase: 'scanning', scanned: 1, total: 9),
+      ),
+    );
+    await tester.pump();
+    bridge.emit(const ProjectionEvent(seq: 3, scanFinishedCancelled: true));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OnboardingPage), findsNothing);
+    expect(find.text('Library is empty'), findsOneWidget);
+  });
+
+  testWidgets('no system picker: unavailable sentence, Skip kept, no retry', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: _fresh(),
+    );
+    bridge.pickFoldersError = const rust_engine.BridgeError(
+      code: rust_engine.BridgeErrorCode.folderPickerUnavailable,
+      message: 'the FileChooser portal is not available',
+    );
+
+    await tester.tap(find.text('Choose folders'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OnboardingPage), findsOneWidget);
+    expect(
+      find.text(
+        "The system folder picker isn't available here. "
+        'Skip for now — you can add music later.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Choose folders'),
+      findsNothing,
+      reason: 'a retry cannot work without a portal, so it is not offered',
+    );
+    expect(find.text('Skip for now'), findsOneWidget);
+
+    await tester.tap(find.text('Skip for now'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnboardingPage), findsNothing);
+    expect(find.text('Library is empty'), findsOneWidget);
+  });
+
+  group('the gate safety cases (no redirect)', () {
+    testWidgets('the projection is still loading', (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _fresh(),
+        hangEvents: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(containerOf(tester).read(onboardingRequiredProvider), isFalse);
+    });
+
+    testWidgets('the projection has failed', (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _fresh(),
+      );
+      expect(find.byType(OnboardingPage), findsOneWidget);
+
+      await bridge.endEvents();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byType(OnboardingPage),
+        findsNothing,
+        reason:
+            'a failed projection must not keep the gate closed; the '
+            'router leaves /welcome for the failure surface',
+      );
+      expect(containerOf(tester).read(onboardingRequiredProvider), isFalse);
+    });
+
+    testWidgets('the projection stopped before a snapshot', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _fresh(),
+        startsStopped: true,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(containerOf(tester).read(onboardingRequiredProvider), isFalse);
+    });
+
+    testWidgets('the skip flag is still loading', (WidgetTester tester) async {
+      final Completer<Map<String, String>> gate =
+          Completer<Map<String, String>>();
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _fresh(),
+        uiStateGate: gate,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        find.byType(OnboardingPage),
+        findsNothing,
+        reason: 'no flash of the welcome screen while skipped is unknown',
+      );
+      expect(containerOf(tester).read(onboardingRequiredProvider), isFalse);
+
+      gate.complete(<String, String>{});
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(OnboardingPage),
+        findsOneWidget,
+        reason: 'once the flag loads (not skipped), the gate engages',
+      );
+    });
+  });
 }

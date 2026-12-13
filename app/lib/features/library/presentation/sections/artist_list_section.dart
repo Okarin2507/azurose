@@ -12,6 +12,7 @@ import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/artist_actions.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -232,7 +233,10 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
         body: l10n.libraryLoadErrorBody,
         actionLabel: l10n.libraryRetry,
         onAction: () => ref.read(artistsProvider.notifier).refresh().ignore(),
-        detail: error.toString(),
+        detail: formatBridgeError(
+          error,
+          libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+        ),
         copyDetailLabel: l10n.commonCopyDetails,
       ),
       data: (ArtistsState state) {
@@ -265,7 +269,10 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
           return LibraryEmptyState(
             onAddMusic: () => ref
                 .read(libraryPlaybackProvider)
-                .pickAndScanMusicFolders()
+                .pickAndScanMusicFolders(
+                  failureText: l10n.onboardingPickFailedBody,
+                  unavailableText: l10n.onboardingPickerUnavailableBody,
+                )
                 .ignore(),
             onRescan: () =>
                 ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),

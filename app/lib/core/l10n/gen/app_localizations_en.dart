@@ -398,7 +398,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String scanScanning(String phase, int scanned, int total) {
-    return 'Scanning $phase · $scanned of $total';
+    String _temp0 = intl.Intl.selectLogic(phase, {
+      'discovering': 'Finding files',
+      'scanning': 'Reading tags',
+      'covers': 'Finding covers',
+      'replaygain': 'Measuring ReplayGain',
+      'other': 'Scanning files',
+    });
+    return '$_temp0 · $scanned of $total';
   }
 
   @override
@@ -576,6 +583,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Azurose couldn\'t open the folder picker. Try again.';
 
   @override
+  String get onboardingPickerUnavailableBody =>
+      'The system folder picker isn\'t available here. Skip for now — you can add music later.';
+
+  @override
   String get libraryEmptyScanning => 'Scanning';
 
   @override
@@ -584,7 +595,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libraryLoadErrorBody =>
-      'Try again. If it keeps happening, restart Azurose.';
+      'Try again. Restart Azurose if this keeps happening.';
 
   @override
   String get commonCopyDetails => 'Copy details';

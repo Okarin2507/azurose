@@ -763,10 +763,10 @@ abstract class AppLocalizations {
   /// **'Cancel scan'**
   String get libraryCancelScan;
 
-  /// Scan banner while a scan runs (UX_SPEC §8.4); phase is the engine's phase name.
+  /// Scan banner while a scan runs (UX_SPEC §8.4); the phase select maps the engine's phase names (discovering/scanning/covers/replaygain) to localized words, never shown raw.
   ///
   /// In en, this message translates to:
-  /// **'Scanning {phase} · {scanned} of {total}'**
+  /// **'{phase, select, discovering {Finding files} scanning {Reading tags} covers {Finding covers} replaygain {Measuring ReplayGain} other {Scanning files}} · {scanned} of {total}'**
   String scanScanning(String phase, int scanned, int total);
 
   /// Scan banner after a finished scan (UX_SPEC §8.4).
@@ -997,6 +997,12 @@ abstract class AppLocalizations {
   /// **'Azurose couldn\'t open the folder picker. Try again.'**
   String get onboardingPickFailedBody;
 
+  /// Onboarding body when no system folder picker exists (no FileChooser portal): no useless retry is offered, only Skip (WP5.13 review).
+  ///
+  /// In en, this message translates to:
+  /// **'The system folder picker isn\'t available here. Skip for now — you can add music later.'**
+  String get onboardingPickerUnavailableBody;
+
   /// Empty-library title while the first scan runs (UX_SPEC §4.10: the Albums empty state shows "Scanning" instead of "Add music").
   ///
   /// In en, this message translates to:
@@ -1012,7 +1018,7 @@ abstract class AppLocalizations {
   /// Second sentence of the library read-failure error state (UX_SPEC §8.1 S2, §8.2 rule 2).
   ///
   /// In en, this message translates to:
-  /// **'Try again. If it keeps happening, restart Azurose.'**
+  /// **'Try again. Restart Azurose if this keeps happening.'**
   String get libraryLoadErrorBody;
 
   /// Copies the technical detail behind an error state to the clipboard (UX_SPEC §8.2 rule 2).

@@ -12,6 +12,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -162,7 +163,10 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
                 .read(albumTracksProvider(albumKey).notifier)
                 .refresh()
                 .ignore(),
-            detail: error.toString(),
+            detail: formatBridgeError(
+              error,
+              libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+            ),
             copyDetailLabel: l10n.commonCopyDetails,
           ),
           data: (AlbumTracksState state) {

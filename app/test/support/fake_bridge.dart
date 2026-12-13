@@ -18,6 +18,14 @@ final class BridgeCall {
   String toString() => 'BridgeCall($name, $argument)';
 }
 
+/// The info [FakeBridge.init] returns; the pump harnesses also install it as
+/// the `bridgeInfoProvider` override, like bootstrap does for the real one.
+const BridgeInfo testBridgeInfo = BridgeInfo(
+  appDir: '/tmp/azurose-test',
+  backend: BridgeBackend.silent,
+  reused: false,
+);
+
 /// Why the fake refused a playback command.
 enum FakeBridgeErrorCode { nothingToPlay, invalidArgument }
 
@@ -166,11 +174,7 @@ final class FakeBridge implements Bridge {
     List<String> openUris = const <String>[],
   }) async {
     calls.add(const BridgeCall('init'));
-    return const BridgeInfo(
-      appDir: '/tmp/azurose-test',
-      backend: BridgeBackend.silent,
-      reused: false,
-    );
+    return testBridgeInfo;
   }
 
   @override
@@ -201,9 +205,20 @@ final class FakeBridge implements Bridge {
     return coverPaths[trackKey];
   }
 
+  /// When true, [events] never emits (the projection stays `loading`).
+  bool hangEvents = false;
+
+  /// When set, [uiState] waits for it (the onboarding skip flag still
+  /// loading, WP5.13 review gate-safety tests).
+  Completer<Map<String, String>>? uiStateGate;
+
   @override
   Stream<ProjectionEvent> events() async* {
     eventsCalls++;
+    if (hangEvents) {
+      await Completer<void>().future;
+      return;
+    }
     final StreamController<ProjectionEvent> controller =
         StreamController<ProjectionEvent>.broadcast();
     _events = controller;
@@ -740,9 +755,17 @@ final class FakeBridge implements Bridge {
   /// When set, [pickMusicFolders] throws it (the onboarding failure state).
   Object? pickFoldersError;
 
+  /// When set, [pickMusicFolders] waits for it (the picker is "open"), so a
+  /// test can act while a pick is in flight.
+  Completer<List<String>>? pickGate;
+
   @override
   Future<List<String>> pickMusicFolders() async {
     calls.add(const BridgeCall('pickMusicFolders'));
+    final Completer<List<String>>? gate = pickGate;
+    if (gate != null) {
+      return gate.future;
+    }
     final Object? error = pickFoldersError;
     if (error != null) {
       throw error;
@@ -781,6 +804,10 @@ final class FakeBridge implements Bridge {
   @override
   Future<Map<String, String>> uiState() async {
     calls.add(const BridgeCall('uiState'));
+    final Completer<Map<String, String>>? gate = uiStateGate;
+    if (gate != null) {
+      return gate.future;
+    }
     final List<String> keys = uiStateStore.keys.toList()..sort();
     return <String, String>{
       for (final String key in keys) key: uiStateStore[key]!,

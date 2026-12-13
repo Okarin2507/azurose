@@ -5,8 +5,10 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -198,8 +200,11 @@ void main() {
     expect(find.text('Six 5'), findsOneWidget);
 
     // The next library reload fails its track page; the error replaces the
-    // expanded list.
-    bridge.tracksPageError = StateError('boom');
+    // expanded list. A real generated BridgeError, as the frb layer throws.
+    bridge.tracksPageError = const rust_engine.BridgeError(
+      code: rust_engine.BridgeErrorCode.libraryUnavailable,
+      message: 'library.json is unreadable',
+    );
     bridge.setSnapshot(testSnapshot(libraryGeneration: 2));
     bridge.emit(
       const ProjectionEvent(
@@ -217,12 +222,35 @@ void main() {
     // §8.2 rule 2: the second sentence says what to do, and the technical
     // detail sits behind Copy details instead of in the message.
     expect(
-      find.text('Try again. If it keeps happening, restart Azurose.'),
+      find.text('Try again. Restart Azurose if this keeps happening.'),
       findsOneWidget,
     );
     expect(find.text('Copy details'), findsOneWidget);
+    // The clipboard gets the formatted code + message + library path, never
+    // "Instance of 'BridgeError'" (WP5.13 review).
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     await tester.tap(find.text('Copy details'));
     await tester.pumpAndSettle();
+    expect(
+      copied,
+      'libraryUnavailable: library.json is unreadable\n'
+      '/tmp/azurose-test/library.json',
+    );
 
     // Retry (with the failure cleared) must reload the expanded provider,
     // not the collapsed top-five one still on screen behind the error.
