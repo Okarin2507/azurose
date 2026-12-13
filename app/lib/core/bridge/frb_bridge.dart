@@ -48,6 +48,7 @@ final class FrbBridge implements Bridge {
       backend: switch (info.backend) {
         rust.BridgeBackend.mpv => BridgeBackend.mpv,
         rust.BridgeBackend.silent => BridgeBackend.silent,
+        rust.BridgeBackend.foreign => BridgeBackend.foreign,
       },
       reused: info.reused,
     );
