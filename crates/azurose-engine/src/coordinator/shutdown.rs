@@ -82,8 +82,13 @@ impl Coordinator {
             let mut notices = Vec::new();
             let mut done = None;
             drain_until(&mut self.playlists.io_rx, deadline, |msg| match msg {
-                PlaylistIoDone::Notice { kind, text } => {
-                    notices.push((kind, text));
+                PlaylistIoDone::Notice {
+                    kind,
+                    text,
+                    code,
+                    params,
+                } => {
+                    notices.push((kind, text, code, params));
                     false
                 }
                 terminal => {
@@ -92,8 +97,8 @@ impl Coordinator {
                 }
             })
             .await;
-            for (kind, text) in notices {
-                self.notice(kind, text);
+            for (kind, text, code, params) in notices {
+                self.notice_coded(kind, text, code, params);
             }
             if let Some(done) = done {
                 self.handle_playlist_io_done(done).await;

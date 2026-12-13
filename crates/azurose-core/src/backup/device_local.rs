@@ -2,6 +2,13 @@
 
 use crate::settings;
 
+/// Whether `key` is device-local by prefix rather than by exact name: every UI-state key
+/// (`ui.*`, GAP-U1) stays on its device, so a backup never carries window size, recent
+/// searches or the locale setting to another machine, and an import never overwrites them.
+pub fn is_device_local_key(key: &str) -> bool {
+    DEVICE_LOCAL_SETTINGS_KEYS.contains(&key) || settings::is_ui_state_key(key)
+}
+
 /// Device-local settings keys: never exported and never overwritten by an import.
 ///
 /// These are the JSON key names as serialized in `native-settings.json` (PascalCase typed fields

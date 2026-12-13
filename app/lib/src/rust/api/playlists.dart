@@ -14,6 +14,15 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<CollectionsSnapshotDto> collections() =>
     RustLib.instance.api.crateApiPlaylistsCollections();
 
+/// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14).
+///
+/// Reads and validates the archive metadata on a blocking thread and returns the summary the
+/// import dialog follows: a single-playlist export imports with no choice, a full backup
+/// offers Merge/Replace. Pure file work: no engine state is touched, so it also works before
+/// `init` completes.
+Future<ZipArchiveSummary> inspectBackupZip({required String path}) =>
+    RustLib.instance.api.crateApiPlaylistsInspectBackupZip(path: path);
+
 /// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against the
 /// local library (GAP-B4): the structured preview (name, matched and unmatched items) the import
 /// dialog shows before creating anything. The URL is validated before any network work.
@@ -276,4 +285,55 @@ class UnmatchedRemoteTrack {
           artist == other.artist &&
           album == other.album &&
           durationS == other.durationS;
+}
+
+class ZipArchiveSummary {
+  final int playlists;
+  final int liked;
+  final int smart;
+  final int statsTracks;
+  final int listenFiles;
+  final bool hasCollections;
+  final bool hasStats;
+  final bool hasSettings;
+  final bool isSinglePlaylistExport;
+
+  const ZipArchiveSummary({
+    required this.playlists,
+    required this.liked,
+    required this.smart,
+    required this.statsTracks,
+    required this.listenFiles,
+    required this.hasCollections,
+    required this.hasStats,
+    required this.hasSettings,
+    required this.isSinglePlaylistExport,
+  });
+
+  @override
+  int get hashCode =>
+      playlists.hashCode ^
+      liked.hashCode ^
+      smart.hashCode ^
+      statsTracks.hashCode ^
+      listenFiles.hashCode ^
+      hasCollections.hashCode ^
+      hasStats.hashCode ^
+      hasSettings.hashCode ^
+      isSinglePlaylistExport.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ZipArchiveSummary &&
+          runtimeType == other.runtimeType &&
+          playlists == other.playlists &&
+          liked == other.liked &&
+          smart == other.smart &&
+          statsTracks == other.statsTracks &&
+          listenFiles == other.listenFiles &&
+          hasCollections == other.hasCollections &&
+          hasStats == other.hasStats &&
+          hasSettings == other.hasSettings &&
+          isSinglePlaylistExport == other.isSinglePlaylistExport;
 }

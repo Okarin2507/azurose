@@ -37,7 +37,7 @@ use crate::protocol::Command;
 use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::snapshot::Snapshot;
-use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
+use crate::protocol::types::{DeviceOption, NoticeCode, NoticeKind, NoticeParam, PlaybackTickMode};
 use crate::queries::{FeedCell, LibraryFeed, QueryRequest};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
@@ -267,16 +267,62 @@ impl Coordinator {
     }
 
     pub(crate) fn notice(&self, kind: NoticeKind, text: impl Into<String>) {
+        self.notice_coded(kind, text, None, Vec::new());
+    }
+
+    /// Emits a coded notice (GAP-E6): `code`/`params` let the host localize the message while
+    /// `text` stays the English fallback for hosts that do not (CLI, logs).
+    pub(crate) fn notice_coded(
+        &self,
+        kind: NoticeKind,
+        text: impl Into<String>,
+        code: Option<NoticeCode>,
+        params: Vec<NoticeParam>,
+    ) {
         let text = text.into();
         // Toasts are transient; keep a copy in the log so a missed message can still be read.
+        let code_name = code.map(|c| c.as_str());
         match kind {
-            NoticeKind::Error | NoticeKind::Warn => warn!(?kind, "{text}"),
-            NoticeKind::Info | NoticeKind::Success => info!(?kind, "{text}"),
+            NoticeKind::Error | NoticeKind::Warn => warn!(?kind, ?code_name, "{text}"),
+            NoticeKind::Info | NoticeKind::Success => info!(?kind, ?code_name, "{text}"),
         }
         self.emit(EventKind::Engine(event::engine::Event::Notice {
             kind,
             text,
+            code,
+            params,
         }));
+    }
+
+    /// Emits `Audio::OutputDeviceLost` when the selected device vanished from `next` (GAP-E9).
+    ///
+    /// `prev` is the device list before the update. Only a device that was present before and
+    /// is selected now counts, so the first device list (or an unrelated unplug) stays silent.
+    /// The lost device's label comes from the previous list.
+    pub(crate) fn note_output_device_lost(&self, prev: &[DeviceOption], next: &[DeviceOption]) {
+        let selected = &self.settings.audio_device;
+        if selected.is_empty() || selected == "auto" {
+            return;
+        }
+        if next.iter().any(|device| &device.id == selected) {
+            return;
+        }
+        let Some(lost) = prev.iter().find(|device| &device.id == selected) else {
+            return;
+        };
+        self.emit(EventKind::Audio(event::audio::Event::OutputDeviceLost {
+            device_id: lost.id.clone(),
+            device_name: lost.label.clone(),
+        }));
+        self.notice_coded(
+            NoticeKind::Error,
+            format!("{0} is not available. Choose another output.", lost.label),
+            Some(NoticeCode::OutputDeviceLost),
+            vec![
+                NoticeParam::new("device_id", lost.id.clone()),
+                NoticeParam::new("device_name", lost.label.clone()),
+            ],
+        );
     }
 
     /// Applies the current profile to the backends without announcing a tier.
@@ -307,6 +353,9 @@ impl Coordinator {
             Command::Settings(cmd) => match cmd {
                 crate::protocol::command::settings::Command::Update(next) => {
                     self.apply_updated_settings(*next).await;
+                }
+                crate::protocol::command::settings::Command::UpdateUiState(patch) => {
+                    self.apply_ui_state_patch(patch);
                 }
             },
             Command::Collections(cmd) => self.handle_collections_command(cmd).await,

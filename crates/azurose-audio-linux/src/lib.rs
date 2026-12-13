@@ -4,8 +4,8 @@ pub mod device_reservation;
 pub mod pipewire_bridge;
 
 pub use alsa_direct::{
-    AlsaDirect, AlsaHwParams, AudioFormat, BitPerfectKind, BitPerfectStatus, DIRECT_PREFIX,
-    DirectDevice, evaluate_bit_perfect, parse_hw_params,
+    AlsaDirect, AlsaHwParams, AudioFormat, BitPerfectKind, BitPerfectReason, BitPerfectStatus, DIRECT_PREFIX,
+    DirectDevice, bit_perfect_reasons_for_alteration, evaluate_bit_perfect, parse_hw_params,
 };
 pub use alsa_mixer::{AlsaMixer, CoalescedHwWriter, HwGain, HwVolume, cubic_db, cubic_level};
 pub use device_reservation::{DeviceReservation, ReservationError};

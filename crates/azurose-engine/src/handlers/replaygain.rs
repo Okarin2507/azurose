@@ -21,7 +21,7 @@ mod scan;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 #[cfg(not(feature = "rg-scan"))]
 use scan::BatchRunOutcome;
 use scan::format_replaygain_notice;
@@ -162,9 +162,11 @@ impl Coordinator {
             && !self.replaygain.missing_warned
         {
             self.replaygain.missing_warned = true;
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Warn,
                 "Automatic ReplayGain · no ReplayGain scanner is compiled in",
+                Some(NoticeCode::ReplayGainNotAvailable),
+                Vec::new(),
             );
         }
     }
@@ -210,23 +212,40 @@ impl Coordinator {
 
     pub(crate) fn scan_replay_gain_library(&mut self) {
         if self.albums.is_empty() {
-            self.notice(NoticeKind::Info, "ReplayGain · library is empty");
+            self.notice_coded(
+                NoticeKind::Info,
+                "ReplayGain · library is empty",
+                Some(NoticeCode::ReplayGainEmpty),
+                Vec::new(),
+            );
             return;
         }
         if !replay_gain_available() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
                 "ReplayGain failed · no ReplayGain scanner is compiled in",
+                Some(NoticeCode::ReplayGainNotAvailable),
+                Vec::new(),
             );
             return;
         }
         if self.replaygain.cancel.is_some() {
-            self.notice(NoticeKind::Info, "ReplayGain in progress");
+            self.notice_coded(
+                NoticeKind::Info,
+                "ReplayGain in progress",
+                Some(NoticeCode::ScanInProgress),
+                vec![NoticeParam::new("operation", "replay_gain")],
+            );
             return;
         }
         if self.library.scan_cancel.is_some() || self.tags.in_flight {
             self.replaygain.pending_full = true;
-            self.notice(NoticeKind::Info, "Scan in progress · ReplayGain queued");
+            self.notice_coded(
+                NoticeKind::Info,
+                "Scan in progress · ReplayGain queued",
+                Some(NoticeCode::ScanInProgress),
+                vec![NoticeParam::new("operation", "replay_gain")],
+            );
             return;
         }
         self.start_replay_gain(ReplayGainKind::Manual, None);
@@ -250,19 +269,36 @@ impl Coordinator {
         );
         match action {
             AlbumScanAction::Missing => {
-                self.notice(NoticeKind::Error, "ReplayGain · album not found");
+                self.notice_coded(
+                    NoticeKind::Error,
+                    "ReplayGain · album not found",
+                    Some(NoticeCode::ReplayGainAlbumNotFound),
+                    vec![NoticeParam::new("album", album_key)],
+                );
             }
             AlbumScanAction::Empty => {
-                self.notice(NoticeKind::Info, "ReplayGain · album is empty");
+                self.notice_coded(
+                    NoticeKind::Info,
+                    "ReplayGain · album is empty",
+                    Some(NoticeCode::ReplayGainEmpty),
+                    vec![NoticeParam::new("album", album_key)],
+                );
             }
             AlbumScanAction::Unavailable => {
-                self.notice(
+                self.notice_coded(
                     NoticeKind::Error,
                     "ReplayGain failed · no ReplayGain scanner is compiled in",
+                    Some(NoticeCode::ReplayGainNotAvailable),
+                    Vec::new(),
                 );
             }
             AlbumScanAction::Running => {
-                self.notice(NoticeKind::Info, "ReplayGain in progress");
+                self.notice_coded(
+                NoticeKind::Info,
+                "ReplayGain in progress",
+                Some(NoticeCode::ScanInProgress),
+                vec![NoticeParam::new("operation", "replay_gain")],
+            );
             }
             AlbumScanAction::Queue => {
                 let targets = album
@@ -271,7 +307,12 @@ impl Coordinator {
                     .iter()
                     .map(|track| PathBuf::from(&track.file_path));
                 queue_manual_paths(&mut self.replaygain, targets);
-                self.notice(NoticeKind::Info, "Scan in progress · ReplayGain queued");
+                self.notice_coded(
+                NoticeKind::Info,
+                "Scan in progress · ReplayGain queued",
+                Some(NoticeCode::ScanInProgress),
+                vec![NoticeParam::new("operation", "replay_gain")],
+            );
             }
             AlbumScanAction::Start => {
                 let targets: HashSet<PathBuf> = album
@@ -342,17 +383,29 @@ impl Coordinator {
         if plan.batches.is_empty() {
             if kind == ReplayGainKind::Manual {
                 if deferred_count > 0 {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Info,
                         "ReplayGain · playing album deferred until track changes",
+                        Some(NoticeCode::ReplayGainFinished),
+                        vec![NoticeParam::new("deferred", deferred_count.to_string())],
                     );
                 } else if unsupported_tracks > 0 {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Info,
                         "ReplayGain complete · no supported tracks",
+                        Some(NoticeCode::ReplayGainFinished),
+                        vec![NoticeParam::new(
+                            "unsupported",
+                            unsupported_tracks.to_string(),
+                        )],
                     );
                 } else {
-                    self.notice(NoticeKind::Info, "ReplayGain · library is empty");
+                    self.notice_coded(
+                NoticeKind::Info,
+                "ReplayGain · library is empty",
+                Some(NoticeCode::ReplayGainEmpty),
+                Vec::new(),
+            );
                 }
             }
             return;
@@ -361,7 +414,12 @@ impl Coordinator {
         self.replaygain.active_paths = plan.all_batch_paths();
         let report_skips = kind == ReplayGainKind::Manual;
         if report_skips {
-            self.notice(NoticeKind::Info, "ReplayGain started");
+            self.notice_coded(
+                NoticeKind::Info,
+                "ReplayGain started",
+                Some(NoticeCode::ReplayGainStarted),
+                Vec::new(),
+            );
             self.emit(EventKind::Library(event::library::Event::ScanProgress {
                 phase: "replaygain".to_owned(),
                 scanned: 0,
@@ -506,13 +564,13 @@ impl Coordinator {
                 }
             }
             outcome.deferred_count += outcome.deferred_paths.len();
-            if let Some((kind, text)) =
+            if let Some((kind, text, code, params)) =
                 format_replaygain_notice(&outcome, self.replaygain.missing_warned)
             {
                 if !replay_gain_available() && outcome.kind == ReplayGainKind::Auto {
                     self.replaygain.missing_warned = true;
                 }
-                self.notice(kind, text);
+                self.notice_coded(kind, text, Some(code), params);
             }
             if outcome.tagged_tracks > 0 || outcome.failed_tracks > 0 {
                 // The library cache changed (written gains or the write-failed marker);

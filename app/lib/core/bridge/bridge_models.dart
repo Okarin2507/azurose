@@ -88,6 +88,7 @@ final class UndoAvailable {
   final int token;
   final int expiresAtMs;
 }
+
 /// The playback state the player bar and the projection store fold events into.
 final class PlaybackState {
   const PlaybackState({
@@ -145,6 +146,49 @@ final class QueueState {
   final bool canPrevious;
 }
 
+/// One coded reason the signal is not bit-perfect (GAP-E8).
+///
+/// The chip localizes these; [AudioState.bitPerfectStatus] stays the fallback text.
+enum BitPerfectReason {
+  volume,
+  equalizer,
+  replayGain,
+  resampling,
+  channelMixing,
+  bitDepthReduction,
+  lossyCodec,
+  sharedOutput,
+  hardwareUnavailable,
+  other,
+}
+
+/// What a backup / single-playlist ZIP holds (GAP-B5), read before importing it (§6.2).
+final class ZipArchiveSummary {
+  const ZipArchiveSummary({
+    required this.playlists,
+    required this.liked,
+    required this.smart,
+    required this.statsTracks,
+    required this.listenFiles,
+    required this.hasCollections,
+    required this.hasStats,
+    required this.hasSettings,
+    required this.isSinglePlaylistExport,
+  });
+
+  final int playlists;
+  final int liked;
+  final int smart;
+  final int statsTracks;
+  final int listenFiles;
+  final bool hasCollections;
+  final bool hasStats;
+  final bool hasSettings;
+
+  /// True only for a one-playlist ZIP with no stats/settings/history: the import dialog
+  /// offers no Merge/Replace choice for it (UX-D14).
+  final bool isSinglePlaylistExport;
+}
 /// The audio state, as far as the player bar needs it.
 final class AudioState {
   const AudioState({
@@ -154,6 +198,7 @@ final class AudioState {
     this.bitPerfectStatus,
     required this.isDirect,
     required this.bitPerfectKind,
+    this.bitPerfectReasons = const <BitPerfectReason>[],
   });
 
   final double volume;
@@ -169,6 +214,9 @@ final class AudioState {
   final String? bitPerfectStatus;
   final bool isDirect;
   final BitPerfect bitPerfectKind;
+
+  /// Coded not-bit-perfect reasons (GAP-E8); empty when perfect or unknown.
+  final List<BitPerfectReason> bitPerfectReasons;
 }
 
 /// Library counts and generation.
@@ -245,6 +293,7 @@ final class AudioPatch {
     this.bitPerfectStatus,
     this.isDirect,
     this.bitPerfectKind,
+    this.bitPerfectReasons,
   });
 
   final double? volume;
@@ -258,6 +307,9 @@ final class AudioPatch {
   final String? bitPerfectStatus;
   final bool? isDirect;
   final BitPerfect? bitPerfectKind;
+
+  /// Coded not-bit-perfect reasons (GAP-E8) carried by this patch, when it has any.
+  final List<BitPerfectReason>? bitPerfectReasons;
 }
 
 /// The colour-scheme preference stored in the settings.
