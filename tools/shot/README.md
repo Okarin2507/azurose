@@ -22,13 +22,15 @@ The wrapper uses `gamescope --backend headless -W 1920 -H 1080` when installed (
 falls back to `xvfb-run` + llvmpipe on CI runners. It clears `WAYLAND_DISPLAY` and `DISPLAY`, so
 nothing can appear on the caller's session, refuses an `AZUROSE_APPDIR` at or above
 `~/.azurose`, and forwards `AZUROSE_APPDIR`, `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` and
-`AZUROSE_PERF_LOG`. It runs the child under `dbus-run-session` (private session bus: no MPRIS
-player, tray item or portal on the owner's bus) with `AZUROSE_SILENT_BACKEND=1` (the engine's
-silent backend + null platform: no speaker output). `--audio` is the explicit real-audio opt-in;
-the private bus stays. It returns the app's exit code (gamescope itself always exits 0, so the
-wrapper records the child's status and treats a missing status file as failure). The private
-bus may start `xdg-desktop-portal-gtk` stubs without a display; their `Gtk-WARNING`s are not the
-app's and do not fail anything.
+`AZUROSE_PERF_LOG`. It runs the child in a private session (`headless-env.sh`): a D-Bus
+daemon started from a config with **no service directories** (nothing can activate portals,
+gvfs or at-spi) and a private `XDG_RUNTIME_DIR` (0700, removed by the trap). The default
+`AZUROSE_SILENT_BACKEND=1` selects the engine's silent backend + null platform (no speaker
+output, MPRIS or tray); `--audio` is the explicit real-audio opt-in and the private bus still
+has no services. The trap kills the child's whole process group on EXIT/INT/TERM and removes
+the status file and runtime dir, so `timeout 8 tools/shot/run-headless.sh -- sleep 301` leaves
+nothing behind. It returns the app's exit code (gamescope itself always exits 0, so the wrapper
+records the child's status and treats a missing status file as failure).
 
 ## `AZUROSE_SHOT` steps (WP4.5)
 
@@ -56,6 +58,10 @@ and saves the session, then exits non-zero. An unknown step exits non-zero befor
 starts. Shot mode requires `AZUROSE_APPDIR` and refuses `~/.azurose`. Window-size steps do not
 exist: the Linux runner sizes the window once at startup and exposes no resize channel; the
 widget goldens cover the size classes instead.
+
+CI's screenshot smoke uses `AZUROSE_SILENT_BACKEND=1` so it is deterministic on a runner without
+an audio device. It therefore does not exercise `MpvBackend`/`LinuxPlatform` startup, and there
+is deliberately no real-audio CI run; the owner's GPU session covers the real backend.
 
 ## Golden tests
 
@@ -115,9 +121,12 @@ python3 tools/perf/gen_library.py --out "$SEED" --albums 12 --tracks 3
 ```
 
 The script writes a fresh `<out>/run-<timestamp>-<pid>` directory and never deletes the output
-root; it refuses `$HOME`, `~/.azurose`, `/` and their parents. It picks a free X display instead
-of a fixed number, verifies its own Xvfb owns the socket, and fails a case unless the width is
-1920, the height is within the case's range and (for openbox) both maximize flags are set.
+root; it refuses `$HOME` itself, `~`, `/`, `~/.azurose` and their parents, but allows a subdir of
+`$HOME` such as `~/.cache/...`. It picks a free X display instead of a fixed number, verifies its
+own Xvfb owns the socket, and fails a case unless the width is 1920, the height is within the
+case's range and (for openbox) both maximize flags are set. Every case runs in the same private
+session as `run-headless.sh` (no D-Bus service activation, private runtime dir, silent backend);
+weston's socket lives in that short private runtime, not under `--out`.
 
 1. **No WM (bare Xvfb).**
    ```bash

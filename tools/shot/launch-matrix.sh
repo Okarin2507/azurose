@@ -24,6 +24,10 @@
 set -euo pipefail
 
 PROG=${0##*/}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=headless-env.sh
+source "$SCRIPT_DIR/headless-env.sh"
+
 BUNDLE=""
 SEED=${TMPDIR:-/tmp}/az-launch-matrix-seed
 OUT=${TMPDIR:-/tmp}/az-launch-matrix
@@ -87,15 +91,16 @@ AZUROSE_REAL=$(resolve_path "${HOME_DIR:-/nonexistent}/.azurose")
 OUT_REAL=$(resolve_path "$OUT")
 SEED_REAL=$(resolve_path "$SEED")
 
-# Never delete or write into the owner's data, home or the filesystem root. The script no longer
-# deletes its output root at all; it only creates one fresh run subdirectory.
-for protected in "$AZUROSE_REAL" "$HOME_REAL" "/"; do
-  if [[ $OUT_REAL == "$protected" \
-     || $OUT_REAL == "$protected"/* \
-     || $protected == "$OUT_REAL"/* ]]; then
-    die "refusing --out $OUT_REAL: it is, contains or is a parent of $protected"
-  fi
-done
+# Never delete or write into the owner's data, home itself or the filesystem root. The script
+# does not delete its output root at all; it only creates one fresh run subdirectory. A subdir
+# of $HOME (for example ~/.cache/...) is allowed; ~/.azurose and anything inside it are not.
+if [[ $OUT_REAL == "/" || $OUT_REAL == "$HOME_REAL" \
+   || $OUT_REAL == "$AZUROSE_REAL" || $OUT_REAL == "$AZUROSE_REAL"/* ]]; then
+  die "refusing --out $OUT_REAL: choose a scratch directory outside ~/.azurose"
+fi
+if [[ $HOME_REAL == "$OUT_REAL"/* || $AZUROSE_REAL == "$OUT_REAL"/* ]]; then
+  die "refusing --out $OUT_REAL: it is a parent of $HOME_REAL or $AZUROSE_REAL"
+fi
 if [[ $SEED_REAL == "$AZUROSE_REAL" || $SEED_REAL == "$AZUROSE_REAL"/* ]]; then
   die "refusing --seed $SEED_REAL: never run the matrix against ~/.azurose"
 fi
@@ -126,6 +131,7 @@ cleanup() {
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
+  headless_env_cleanup
 }
 trap cleanup EXIT
 
@@ -255,6 +261,7 @@ record_case() {
 }
 
 echo "== a: bare Xvfb (no window manager)"
+headless_env_start || die "could not start the private headless session"
 start_xvfb || die "could not start Xvfb"
 APPDIR_A=$RUN_DIR/a-app
 cp -a "$SEED" "$APPDIR_A"
@@ -272,8 +279,10 @@ EXIT_A=$?
 set -e
 record_case a "$APPDIR_A" "$RUN_DIR/a.log" "$EXIT_A" "$APPDIR_A/shots/1-lib.png" "$SIZE_A" 1920 1080 1080 no-check ""
 stop_xvfb
+headless_env_cleanup
 
 echo "== b: Xvfb + openbox"
+headless_env_start || die "could not start the private headless session"
 start_xvfb || die "could not start Xvfb"
 DISPLAY=":$XVFB_DISPLAY" openbox > "$RUN_DIR/b.openbox.log" 2>&1 &
 PIDS+=("$!")
@@ -295,20 +304,20 @@ EXIT_B=$?
 set -e
 record_case b "$APPDIR_B" "$RUN_DIR/b.log" "$EXIT_B" "$APPDIR_B/shots/1-lib.png" "$SIZE_B" 1920 1000 - yes "$STATE_B"
 stop_xvfb
+headless_env_cleanup
 
 echo "== c: weston headless"
-RUNTIME="$RUN_DIR/weston-runtime"
-mkdir -p "$RUNTIME"
-chmod 700 "$RUNTIME"
-XDG_RUNTIME_DIR="$RUNTIME" weston --backend=headless --width=1920 --height=1080 \
+headless_env_start || die "could not start the private headless session"
+# The socket lives in the short private runtime dir, not under --out (Unix socket path limit).
+weston --backend=headless --width=1920 --height=1080 \
   --socket=az-matrix > "$RUN_DIR/c.weston.log" 2>&1 &
 WESTON_PID=$!
 PIDS+=("$WESTON_PID")
-wait_for_file "$RUNTIME/az-matrix" 10 || die "weston did not start"
+wait_for_file "$XDG_RUNTIME_DIR/az-matrix" 10 || die "weston did not start"
 APPDIR_C=$RUN_DIR/c-app
 cp -a "$SEED" "$APPDIR_C"
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=az-matrix GDK_BACKEND=wayland \
+WAYLAND_DISPLAY=az-matrix GDK_BACKEND=wayland \
   AZUROSE_APPDIR="$APPDIR_C" \
   AZUROSE_SHOT="$APPDIR_C/shots" AZUROSE_SHOT_STEPS="$STEPS" \
   timeout 120 "$BUNDLE" > "$RUN_DIR/c.log" 2>&1
@@ -318,6 +327,7 @@ SIZE_C=$(sed -n 's/.*Azurose shot: window \([0-9]*x[0-9]*\) dp.*/\1/p' "$RUN_DIR
 record_case c "$APPDIR_C" "$RUN_DIR/c.log" "$EXIT_C" "$APPDIR_C/shots/1-lib.png" "${SIZE_C:-unknown}" 1920 1000 - no-check ""
 kill "$WESTON_PID" 2>/dev/null || true
 wait "$WESTON_PID" 2>/dev/null || true
+headless_env_cleanup
 
 echo "== d: gamescope headless"
 APPDIR_D=$RUN_DIR/d-app

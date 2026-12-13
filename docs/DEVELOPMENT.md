@@ -492,11 +492,12 @@ hint ([`tools/shot/README.md`](../tools/shot/README.md) has the four launch-matr
 `AZUROSE_APPDIR` and refuses one that resolves to `~/.azurose` (the app checks this before the
 bridge starts; `run-headless.sh` checks again). `tools/shot/run-headless.sh` renders into a
 private 1920×1080 display with gamescope's headless backend (real GPU), or `xvfb-run` with
-llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY`, runs the child under
-`dbus-run-session` (a private session bus, so no MPRIS/tray/portal item touches the owner's
-session), uses `AZUROSE_SILENT_BACKEND=1` by default (no speaker output), forwards the
-`AZUROSE_*` variables and returns the app's exit code. Pass `--audio` for a deliberate real-audio
-test:
+llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY` and runs the child in
+a private session: a D-Bus daemon with **no service activation** (no portals, gvfs or at-spi), a
+private `XDG_RUNTIME_DIR` (0700, removed by the trap) and `AZUROSE_SILENT_BACKEND=1` by default
+(no speaker output). The trap terminates the child's whole process group on EXIT/INT/TERM, so a
+killed run leaves no gamescope, Xvfb, bus or temp directory behind. Pass `--audio` for a
+deliberate real-audio test (the private bus still has no services):
 
 ```bash
 python3 tools/perf/gen_library.py --out /tmp/az-shot --albums 12 --tracks 3
@@ -523,8 +524,10 @@ Widget goldens run on Linux only (`@TestOn('linux')`), are tagged `golden`, and 
 under `app/test/goldens/` and `packages/azurose_ui/test/goldens/`. They load the real Roboto
 and Material Symbols subsets at device pixel ratio 1.0 with fake bridge data, so text and icons
 are real and results do not depend on the machine. The theme also names system outline families
-(`AzuroseTypography.fallbackFamilies`) so Thai, Arabic, Hebrew and CJK do not resolve to the
-fontconfig bitmap fonts that render blank on some systems. Sizes: compact 400×800, medium
+(`AzuroseTypography.fallbackFamilies`) for Thai and Arabic, the scripts whose fontconfig
+charset query resolves to a bitmap PCF font here and renders blank; CJK, Hebrew and Vietnamese
+already resolve to outline fonts and are deliberately not listed (each extra family costs PSS
+even for a Latin-only library). Sizes: compact 400×800, medium
 800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
 is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
 and a typical cover colour, built in the test only.

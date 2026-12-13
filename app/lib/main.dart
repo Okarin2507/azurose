@@ -86,7 +86,10 @@ void _requireShotAppDir() {
   }
   final String home = Platform.environment['HOME'] ?? '';
   if (home.isEmpty) {
-    return;
+    stderr.writeln(
+      'Azurose: AZUROSE_SHOT needs HOME to validate AZUROSE_APPDIR.',
+    );
+    exit(2);
   }
   final String appDir = _resolved(raw);
   final String realDir = _resolved('$home/.azurose');

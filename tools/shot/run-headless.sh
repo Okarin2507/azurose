@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-headless.sh - run a GUI command on a private 1920x1080 headless display.
+# run-headless.sh - run a GUI command on a private 1920x1080 headless session.
 #
 # The owner works on a tiling Wayland desktop. Launching the app there steals focus and shows
 # windows, so screenshot and measurement runs use this wrapper instead:
@@ -10,15 +10,17 @@
 # with no window on the owner's session. When gamescope is missing (CI runners), the script
 # falls back to `xvfb-run` and the llvmpipe software renderer.
 #
-# The app is expected to exit on its own (AZUROSE_SHOT does); the wrapper returns its exit code.
-# AZUROSE_APPDIR, AZUROSE_SHOT, AZUROSE_SHOT_STEPS and AZUROSE_PERF_LOG pass through. The script
-# refuses ~/.azurose (house rule 5) and never inherits the caller's WAYLAND_DISPLAY or DISPLAY,
-# so nothing can appear on the owner's desktop.
+# The child runs in a private session (tools/shot/headless-env.sh): a D-Bus daemon with no
+# service activation (no portals, gvfs or at-spi), a private XDG_RUNTIME_DIR (0700, removed by
+# the trap) and the engine's silent backend + null platform by default. The child's whole
+# process group is terminated on EXIT/INT/TERM, so a killed run leaves no game scope, Xvfb,
+# D-Bus daemon or temp directory behind. `--audio` keeps the real audio backend (the private
+# bus still has no services).
 #
-# Defaults: the engine's silent backend (no audio device, no MPRIS/tray) and a private D-Bus
-# session, so nothing registers on the owner's session bus or plays on their speakers. Pass
-# `--audio` for a deliberate real-audio test (the private bus still keeps platform services off
-# the owner's session).
+# AZUROSE_APPDIR, AZUROSE_SHOT, AZUROSE_SHOT_STEPS and AZUROSE_PERF_LOG pass through. When
+# AZUROSE_APPDIR is set it is validated and must not be ~/.azurose (house rule 5); app and shot
+# runs require it (shot mode itself refuses to start without it). The script never inherits the
+# caller's WAYLAND_DISPLAY or DISPLAY, so nothing can appear on the owner's desktop.
 #
 # Usage:
 #   tools/shot/run-headless.sh [--gamescope | --xvfb] [--width N --height N] [--audio]
@@ -32,13 +34,20 @@
 set -euo pipefail
 
 PROG=${0##*/}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=headless-env.sh
+source "$SCRIPT_DIR/headless-env.sh"
+
 BACKEND=auto
 WIDTH=1920
 HEIGHT=1080
 AUDIO=0
+STATUS_FILE=""
+CHILD_PID=""
+FINISHED=0
 
 usage() {
-  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -96,21 +105,24 @@ done
 [[ $BACKEND =~ ^(auto|gamescope|xvfb)$ ]] || die "--backend must be auto, gamescope or xvfb"
 [[ $WIDTH =~ ^[0-9]+$ && $WIDTH -ge 320 ]] || die "--width must be a positive integer"
 [[ $HEIGHT =~ ^[0-9]+$ && $HEIGHT -ge 240 ]] || die "--height must be a positive integer"
+command -v setsid >/dev/null 2>&1 || die "setsid not found (util-linux)"
 
-# House rule 5: never run against the owner's real library.
+# House rule 5: when an app dir is given, never run against the owner's real library. A generic
+# command (the trap test) may omit it; the app/shot guards refuse a missing one themselves.
 APPDIR=${AZUROSE_APPDIR:-}
-[[ -n $APPDIR ]] || die "AZUROSE_APPDIR must name a scratch app dir (never ~/.azurose)"
-if command -v realpath >/dev/null 2>&1; then
-  APPDIR_RESOLVED=$(realpath -m -- "$APPDIR")
-  REAL_RESOLVED=$(realpath -m -- "${HOME:-}/.azurose")
-else
-  APPDIR_RESOLVED=$APPDIR
-  REAL_RESOLVED=${HOME:-}/.azurose
-fi
-if [[ $APPDIR_RESOLVED == "$REAL_RESOLVED" \
-   || $APPDIR_RESOLVED == "$REAL_RESOLVED"/* \
-   || $REAL_RESOLVED == "$APPDIR_RESOLVED"/* ]]; then
-  die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
+if [[ -n $APPDIR ]]; then
+  if command -v realpath >/dev/null 2>&1; then
+    APPDIR_RESOLVED=$(realpath -m -- "$APPDIR")
+    REAL_RESOLVED=$(realpath -m -- "${HOME:-}/.azurose")
+  else
+    APPDIR_RESOLVED=$APPDIR
+    REAL_RESOLVED=${HOME:-}/.azurose
+  fi
+  if [[ $APPDIR_RESOLVED == "$REAL_RESOLVED" \
+     || $APPDIR_RESOLVED == "$REAL_RESOLVED"/* \
+     || $REAL_RESOLVED == "$APPDIR_RESOLVED"/* ]]; then
+    die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
+  fi
 fi
 
 # Forward the shot/perf variables explicitly; they are inherited, but naming them documents the
@@ -121,28 +133,10 @@ for variable in AZUROSE_APPDIR AZUROSE_SHOT AZUROSE_SHOT_STEPS AZUROSE_PERF_LOG;
   fi
 done
 
-# Scripted runs default to the engine's SilentBackend + NullPlatform: no speaker output, no
-# MPRIS player and no tray item. `--audio` is the explicit real-audio opt-in.
-if (( AUDIO == 0 )); then
-  export AZUROSE_SILENT_BACKEND=1
-else
-  unset AZUROSE_SILENT_BACKEND
-fi
-
-# A private session bus keeps MPRIS, the tray and portals away from the owner's session even if
-# the silent backend is overridden.
-command -v dbus-run-session >/dev/null 2>&1 \
-  || die "dbus-run-session not found; install dbus (the private session bus is required)"
-
 # Nothing may fall back to the owner's session display.
 unset WAYLAND_DISPLAY
 unset DISPLAY
 export GDK_BACKEND=x11
-# Headless has no accessibility bus and no desktop portal; these keep GTK from activating them
-# on the private session bus (their stub processes otherwise log GTK warnings).
-export NO_AT_BRIDGE=1
-export GTK_A11Y=none
-export GTK_USE_PORTAL=0
 
 if [[ $BACKEND == auto ]]; then
   if command -v gamescope >/dev/null 2>&1; then
@@ -155,16 +149,52 @@ fi
 if [[ $BACKEND == gamescope ]]; then
   command -v gamescope >/dev/null 2>&1 \
     || die "gamescope not found; use --xvfb or install gamescope"
+else
+  command -v xvfb-run >/dev/null 2>&1 \
+    || die "xvfb-run not found; install xvfb or use --gamescope"
+fi
+
+if (( AUDIO == 1 )); then
+  HEADLESS_AUDIO=1
+fi
+headless_env_start || die "could not start the private session"
+
+cleanup() {
+  local status=$?
+  if (( FINISHED == 1 )); then
+    return
+  fi
+  FINISHED=1
+  trap - EXIT INT TERM
+  if [[ -n $CHILD_PID ]] && kill -0 "$CHILD_PID" 2>/dev/null; then
+    kill -TERM -- "-$CHILD_PID" 2>/dev/null || kill -TERM "$CHILD_PID" 2>/dev/null || true
+    local waited=0
+    while kill -0 "$CHILD_PID" 2>/dev/null && (( waited < 50 )); do
+      sleep 0.1
+      waited=$((waited + 1))
+    done
+    kill -KILL -- "-$CHILD_PID" 2>/dev/null || true
+    wait "$CHILD_PID" 2>/dev/null || true
+  fi
+  rm -f "$STATUS_FILE"
+  headless_env_cleanup
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+STATUS_FILE="$HEADLESS_RUNTIME/status"
+if [[ $BACKEND == gamescope ]]; then
   # gamescope exits 0 even when the app fails, so capture the app's own status in a temp file.
-  STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/azurose-shot-status.XXXXXX")
-  gamescope_status=0
-  set +e
   GC_STATUS_FILE=$STATUS_FILE \
-    dbus-run-session -- \
-    gamescope --backend headless -W "$WIDTH" -H "$HEIGHT" -- \
+    setsid -w gamescope --backend headless -W "$WIDTH" -H "$HEIGHT" -- \
     env GDK_BACKEND=x11 bash -c \
-    '"$@"; status=$?; printf "%s" "$status" > "$GC_STATUS_FILE"' _ "$@"
-  gamescope_status=$?
+    '"$@"; status=$?; printf "%s" "$status" > "$GC_STATUS_FILE"' _ "$@" &
+  CHILD_PID=$!
+  set +e
+  wait "$CHILD_PID"
+  child_status=$?
   set -e
   status=""
   if [[ -s $STATUS_FILE ]]; then
@@ -172,8 +202,8 @@ if [[ $BACKEND == gamescope ]]; then
   fi
   rm -f "$STATUS_FILE"
   if [[ ! $status =~ ^[0-9]+$ ]]; then
-    if (( gamescope_status != 0 )); then
-      status=$gamescope_status
+    if (( child_status != 0 )); then
+      status=$child_status
     else
       printf '%s: error: gamescope exited 0 without running the command (no child status)\n' "$PROG" >&2
       status=1
@@ -182,7 +212,11 @@ if [[ $BACKEND == gamescope ]]; then
   exit "$status"
 fi
 
-command -v xvfb-run >/dev/null 2>&1 \
-  || die "xvfb-run not found; install xvfb or use --gamescope"
-exec dbus-run-session -- xvfb-run -a -s "-screen 0 ${WIDTH}x${HEIGHT}x24" \
-  env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 "$@"
+setsid -w xvfb-run -a -s "-screen 0 ${WIDTH}x${HEIGHT}x24" \
+  env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 "$@" &
+CHILD_PID=$!
+set +e
+wait "$CHILD_PID"
+status=$?
+set -e
+exit "$status"

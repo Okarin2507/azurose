@@ -63,6 +63,11 @@
 set -euo pipefail
 
 PROG=${0##*/}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Private D-Bus (no service activation), private XDG_RUNTIME_DIR and the silent backend for
+# --headless runs. See tools/shot/headless-env.sh.
+# shellcheck source=../shot/headless-env.sh
+source "$SCRIPT_DIR/../shot/headless-env.sh"
 HOME_DIR=${HOME:-}
 LABEL=sample
 DURATION=60
@@ -126,7 +131,10 @@ method, the AZUROSE_PERF_LOG cold-start format and --first-window).
                      Samples the app process, not the wrapper, and sets
                      AZUROSE_PERF_LOG automatically when unset, so cold
                      start comes from the app's first_frame line.
-                     --first-window is ignored (no display is exported).
+                     The session is private (no D-Bus service activation,
+                     private XDG_RUNTIME_DIR) and uses the silent backend;
+                     set HEADLESS_AUDIO=1 for real audio. --first-window
+                     is ignored (no display is exported).
   --headless-backend auto|gamescope|xvfb
                      Pick the headless backend (default: auto).
   --summary FILE     Write the machine-readable key=value summary that
@@ -212,6 +220,7 @@ cleanup_headless() {
     kill "$XVFB_PID" 2>/dev/null || true
     wait "$XVFB_PID" 2>/dev/null || true
   fi
+  headless_env_cleanup
 }
 trap cleanup_headless EXIT
 
@@ -420,6 +429,9 @@ fi
 if (( HEADLESS == 1 )) && [[ -z $CMD_STRING ]]; then
   die "--headless only works with --cmd (there is no exec timestamp in --pid mode)"
 fi
+if (( HEADLESS == 1 )) && (( KEEP_RUNNING == 1 )); then
+  die "--headless does not support --keep-running (the private session is cleaned up)"
+fi
 if (( HEADLESS == 0 )) && [[ $HEADLESS_BACKEND != auto ]]; then
   die "--headless-backend needs --headless"
 fi
@@ -538,6 +550,7 @@ if [[ -n $CMD_STRING ]]; then
     die "cannot write app log file: $APP_LOG_FILE"
   fi
   if (( HEADLESS == 1 )); then
+    headless_env_start || die "could not start the private headless session"
     if [[ $HEADLESS_BACKEND == auto ]]; then
       if command -v gamescope >/dev/null 2>&1; then
         HEADLESS_BACKEND=gamescope

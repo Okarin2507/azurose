@@ -95,10 +95,13 @@ Total 171,592 bytes (~168 KiB). Only the two Roboto weights the M3 type scale us
 - **Material Symbols Rounded:** only the glyphs in [`tool/symbols.txt`](tool/symbols.txt).
 
 The bundled Roboto is a Latin/Vietnamese subset. `AzuroseTypography.fallbackFamilies` names
-system outline families (`Noto Sans Thai`, `Noto Sans CJK …`, `Noto Sans Arabic`, `Noto Sans
-Hebrew`, …) before fontconfig's own order: fontconfig can list bitmap PCF fonts first for a
-script (Thai resolves to `Misc Fixed` by charset on CachyOS), and Skia paints those as blank
-glyphs. Missing families are skipped and unmatched scripts still reach the system fallback.
+the system outline families whose fontconfig charset query returns a **bitmap PCF** font on
+this machine: `Noto Sans Thai` (Thai resolves to `7x13.pcf.gz`) and `Noto Sans Arabic`
+(Arabic to `10x20.pcf.gz`). Skia paints PCF bitmap fonts as blank glyphs, so naming the
+outline family first fixes them. CJK (wqy-zenhei), Hebrew (DejaVu Sans) and Vietnamese (the
+bundled subset) already resolve to outline fonts and are deliberately not listed; every
+extra family is mapped into PSS even for a Latin-only library. CJK therefore keeps
+fontconfig's default outline font (wqy-zenhei on this machine).
 The theme uses `ThemeData(fontFamily: AzuroseTypography.assetFamily)` rather than
 `fontFamily` + `package`, because `ThemeData.package` would also prefix the fallback family
 names (`packages/azurose_ui/Noto Sans Thai`), which no system font has.

@@ -27,23 +27,15 @@ abstract final class AzuroseTypography {
 
   /// System outline families tried before fontconfig's own fallback order.
   ///
-  /// Fontconfig can list bitmap PCF fonts first for a script — Thai resolves
-  /// to `Misc Fixed` by charset on CachyOS — and Skia paints those as blank
-  /// glyphs. Naming the Noto outline families first keeps Thai, Arabic,
-  /// Hebrew and CJK legible without bundling multi-megabyte fonts (§7.3 rule
-  /// 7); a missing family is skipped, and unmatched scripts still reach the
-  /// system fallback.
+  /// Only the scripts whose fontconfig charset query returns a bitmap PCF font are listed.
+  /// On this machine `fc-match ':charset=0e01'` (Thai) resolves to `7x13.pcf.gz` and
+  /// `:charset=0600` (Arabic) to `10x20.pcf.gz`; Skia paints those as blank glyphs. Naming the
+  /// outline Noto family first fixes both. CJK (wqy-zenhei), Hebrew (DejaVu Sans) and
+  /// Vietnamese (the bundled Roboto subset) already resolve to outline fonts, so they are
+  /// deliberately not listed: every extra family is mapped into PSS even for a Latin library.
   static const List<String> fallbackFamilies = <String>[
     'Noto Sans Thai',
-    'Noto Sans Thai Looped',
     'Noto Sans Arabic',
-    'Noto Sans Hebrew',
-    'Noto Sans CJK JP',
-    'Noto Sans CJK KR',
-    'Noto Sans CJK SC',
-    'Noto Sans CJK TC',
-    'Noto Sans',
-    'DejaVu Sans',
   ];
 
   /// The bundled weights, and nothing else (§7.3 rule 7).
