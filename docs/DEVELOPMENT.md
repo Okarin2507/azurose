@@ -378,12 +378,15 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 
 | Workflow | Trigger | What runs |
 |---|---|---|
-| `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths-ignore `legacy/**`, `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
-| `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `structure` (§3.8 checks), `frb-codegen` (the stale-bindings check), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
+| `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths `**` minus `legacy/**` and `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
+| `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
 
-`frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7: it needs the Flutter/Dart SDK, and
-`rust.yml` ignores `app/**`, so a change under `app/lib/src/rust/**` never reached it there.
-`rust.yml` no longer runs it.
+`frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
+needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and
+does not build or read `app/`; the generated Dart is checked by `flutter.yml`, whose `changes` job
+restricts the codegen check to `crates/azurose-{bridge,engine,core}/**`, `app/lib/src/rust/**`,
+`flutter_rust_bridge.yaml`, `Cargo.toml`, `Cargo.lock` and `tools/ci/**` (the types the bindings
+mirror).
 
 Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
 artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the

@@ -1,23 +1,25 @@
 name: Rust
 
+# Rust workspace tests and cross-target checks. legacy/ and app/ are excluded: this workflow builds
+# no UI. The frb codegen freshness check runs in flutter.yml, which has the Flutter/Dart SDK.
+
 on:
   push:
     branches: [main, dev, "phase/**"]
-    # Everything except legacy/ and app/, plus the generated Dart bindings: a change under
-    # app/lib/src/rust/** must run the frb-codegen freshness check.
     paths:
       - "**"
       - "!legacy/**"
       - "!app/**"
-      - "app/lib/src/rust/**"
   pull_request:
     branches: [main, dev, "phase/**"]
     paths:
       - "**"
       - "!legacy/**"
       - "!app/**"
-      - "app/lib/src/rust/**"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -32,6 +34,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -78,14 +81,14 @@ jobs:
       # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
       # and is no longer built here; packaging returns with the Flutter app in P7.
 
-  # The frb codegen freshness check moved to flutter.yml (WP4.7): it needs the Flutter/Dart SDK
-  # and this workflow ignores app/** (the generated Dart lives there), so a change under
-  # app/lib/src/rust/** never reached the old job here.
+  # The frb codegen freshness check runs in flutter.yml (WP4.7): regenerating the bindings shells
+  # out to `dart`, so it belongs with the Flutter jobs. This workflow does not build or read app/.
 
   # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux; Windows
   # (MSVC) and iOS need their own runners. Default (lean) and all-features builds both.
   core-cross-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       # rust-toolchain.toml pins the toolchain; add the targets to that one (a `targets:` input on
@@ -104,6 +107,7 @@ jobs:
 
   core-cross-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
@@ -116,6 +120,7 @@ jobs:
 
   core-cross-ios:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Add the iOS target to the pinned toolchain
