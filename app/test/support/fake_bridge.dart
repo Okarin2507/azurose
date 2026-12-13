@@ -53,6 +53,22 @@ final class FakeBridge implements Bridge {
   /// When true, [shutdown] emits `ShutdownComplete`, as the real engine does.
   bool emitShutdownComplete = false;
 
+  /// The preferences [colorPreferences] returns; a test may change them before
+  /// emitting a `settingsChanged` event to exercise live re-theming.
+  ColorPreferences preferences = const ColorPreferences(
+    accentFromCover: false,
+    colorScheme: ColorSchemePreference.system,
+  );
+
+  /// The shell settings [shellSettings] returns.
+  ShellSettings settings = const ShellSettings(
+    showTitlebar: true,
+    sidebarVisible: true,
+  );
+
+  /// Cover paths by track key, served by [trackCoverPath].
+  final Map<String, String?> coverPaths = <String, String?>{};
+
   /// Thrown by the next `albumsPage` call once its gate completes (a late failed page).
   Object? albumsPageError;
 
@@ -89,6 +105,24 @@ final class FakeBridge implements Bridge {
       accentFromCover: false,
       colorScheme: ColorSchemePreference.system,
     );
+  }
+
+  @override
+  Future<ColorPreferences> colorPreferences() async {
+    calls.add(const BridgeCall('colorPreferences'));
+    return preferences;
+  }
+
+  @override
+  Future<ShellSettings> shellSettings() async {
+    calls.add(const BridgeCall('shellSettings'));
+    return settings;
+  }
+
+  @override
+  Future<String?> trackCoverPath(String trackKey) async {
+    calls.add(BridgeCall('trackCoverPath', trackKey));
+    return coverPaths[trackKey];
   }
 
   @override
@@ -388,6 +422,7 @@ AppSnapshot testSnapshot({
   int albumCount = 0,
   QueueState? queue,
   AudioState? audio,
+  PlatformState platform = const PlatformState.empty(),
 }) => AppSnapshot(
   seq: seq,
   playback: PlaybackState(
@@ -426,4 +461,5 @@ AppSnapshot testSnapshot({
   settingsGeneration: 0,
   collectionsGeneration: 0,
   statsGeneration: 0,
+  platform: platform,
 );

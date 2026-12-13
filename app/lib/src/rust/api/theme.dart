@@ -27,6 +27,19 @@ Future<CoverSeed> coverSeed({
   accentFromCover: accentFromCover,
 );
 
+/// The cover thumbnail path for one track key.
+///
+/// The playback `TrackRef` carries no cover path, so the player bar and the
+/// mini player look the current track's cover up here: the engine resolves the
+/// key through the published library feed (`tracks_by_keys`) and the track's
+/// album cover paths come back. The thumbnail is preferred (the UI decodes it
+/// at display size, §7.3); the full path is the fallback. An unknown key — a
+/// stream, a track the library no longer has — yields `None`, never an error,
+/// so the UI falls back to the letter tile. This is a query, not a command: it
+/// sends nothing to the coordinator.
+Future<String?> trackCoverPath({required String trackKey}) =>
+    RustLib.instance.api.crateApiThemeTrackCoverPath(trackKey: trackKey);
+
 /// Reads the colour preferences from the engine's live settings.
 ///
 /// For changes after startup: the first frame must not wait for the coordinator, so it uses
@@ -41,9 +54,9 @@ Future<ColorPreferences> colorPreferences() =>
 /// [`AppSettings::load`], which returns the defaults for a missing or damaged file and never
 /// fails, so the caller always gets a usable colour scheme.
 ///
-/// The Flutter app reads this once at bootstrap; it does not re-theme a running app yet.
-/// TODO(P5): the appearance slice re-reads [`color_preferences`] and [`cover_seed`] on
-/// `Settings::Saved` and `Transport::CurrentChanged`.
+/// The Flutter app reads this once at bootstrap for the first frame; after
+/// that it re-reads [`color_preferences`] on `Settings::Saved` and takes the
+/// live seed from the engine's `AccentPaletteChanged` events (WP5.1).
 Future<ColorPreferences> startupColorPreferences() =>
     RustLib.instance.api.crateApiThemeStartupColorPreferences();
 

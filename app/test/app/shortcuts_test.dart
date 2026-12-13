@@ -10,7 +10,8 @@ import 'package:azurose/features/search/search.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+// Hide the animation RepeatMode enum; the bridge model's is meant here.
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../support/fake_bridge.dart';
 import '../support/pump_app.dart';
@@ -137,7 +138,21 @@ void main() {
       final FakeBridge bridge = await pumpApp(
         tester,
         size: const Size(1000, 800),
-        snapshot: testSnapshot(current: testTrack, durationS: 240),
+        snapshot: testSnapshot(
+          current: testTrack,
+          durationS: 240,
+          // The Next button is disabled at the end of the queue (WP5.1).
+          queue: const QueueState(
+            revision: 1,
+            playNextLen: 0,
+            sourceLen: 2,
+            playNextPos: 0,
+            shuffle: false,
+            repeat: RepeatMode.off,
+            canNext: true,
+            canPrevious: false,
+          ),
+        ),
       );
       final Finder nextButton = find.ancestor(
         of: find.byIcon(AzuroseIcons.skipNext),

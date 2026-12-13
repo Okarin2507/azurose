@@ -488,6 +488,9 @@ non-zero before the bridge starts.
 | `next` | next track |
 | `search` | Search destination |
 | `light` / `dark` | force the colour scheme |
+| `pane` | supporting pane open on "Up next" (WP5.1) |
+| `pane-lyrics` | supporting pane open on "Lyrics" (WP5.1) |
+| `player` | full-player route (WP5.1) |
 
 Window size is not a step: the Linux runner sizes the window once and has no resize channel.
 It opens maximized, falling back to the monitor work area when no window manager honours the

@@ -99,6 +99,16 @@ void main() {
     ]);
   });
 
+  test('parses the WP5.1 shell steps', () {
+    final List<ShotStep> steps = parseShotSteps('lib,pane,pane-lyrics,player');
+    expect(steps.map((ShotStep step) => step.name), <String>[
+      'lib',
+      'pane',
+      'pane-lyrics',
+      'player',
+    ]);
+  });
+
   test('keeps repeated steps (a toggle pair captures both states)', () {
     expect(
       parseShotSteps('toggle,toggle').map((ShotStep step) => step.name),

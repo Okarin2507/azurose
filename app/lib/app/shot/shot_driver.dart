@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -18,6 +19,7 @@ import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -60,6 +62,12 @@ final class ShotDriver {
         await _ref.read(playerControllerProvider).next();
       case 'search':
         _router.go(SearchRoutes.search);
+      case 'pane':
+        _openPane(SupportingPaneTab.upNext);
+      case 'pane-lyrics':
+        _openPane(SupportingPaneTab.lyrics);
+      case 'player':
+        _router.go(PlayerRoutes.fullPlayer);
       case 'light':
         setTheme(_withScheme(base, ColorSchemePreference.light));
       case 'dark':
@@ -111,6 +119,12 @@ final class ShotDriver {
         }
       case 'search':
         _expectPath(SearchRoutes.search);
+      case 'pane':
+        _expectPane(SupportingPaneTab.upNext);
+      case 'pane-lyrics':
+        _expectPane(SupportingPaneTab.lyrics);
+      case 'player':
+        _expectPath(PlayerRoutes.fullPlayer);
       case 'back':
       case 'light':
       case 'dark':
@@ -122,6 +136,29 @@ final class ShotDriver {
 
   String get _currentPath =>
       _router.routerDelegate.currentConfiguration.uri.path;
+
+  /// Opens the supporting pane on [tab] the way `Q` / `L` do (WP5.1): the
+  /// shot window is wide, so the pane itself is what the capture must show.
+  void _openPane(SupportingPaneTab tab) {
+    final SupportingPaneController notifier = _ref.read(
+      supportingPaneProvider.notifier,
+    );
+    if (!_ref.read(supportingPaneProvider).isOpen) {
+      notifier.toggle(tab);
+    } else {
+      notifier.select(tab);
+    }
+  }
+
+  void _expectPane(SupportingPaneTab tab) {
+    final SupportingPaneState pane = _ref.read(supportingPaneProvider);
+    if (!pane.isOpen || pane.tab != tab) {
+      throw StateError(
+        'pane step did not open the pane on $tab '
+        '(isOpen: ${pane.isOpen}, tab: ${pane.tab})',
+      );
+    }
+  }
 
   void _expectPath(String expected) {
     if (_currentPath != expected) {

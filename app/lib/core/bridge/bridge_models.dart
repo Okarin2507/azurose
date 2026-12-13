@@ -6,6 +6,14 @@
 /// DTOs here, and tests implement the same interface with a fake.
 library;
 
+import 'package:azurose/core/bridge/bridge_platform.dart';
+
+// The platform types and the projection-event item live in sibling files
+// (file-size rule, §3.8 Dart rule 3); they are part of this library's public
+// surface, re-exported so `bridge.dart` consumers see one vocabulary.
+export 'package:azurose/core/bridge/bridge_events.dart';
+export 'package:azurose/core/bridge/bridge_platform.dart';
+
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
   /// The real desktop backend (`libmpv`, Direct ALSA, the PipeWire bridge).
@@ -169,9 +177,6 @@ final class QueueState {
   final bool canPrevious;
 }
 
-/// Whether the device receives the signal unchanged (UX_SPEC §2.4, output chip).
-enum BitPerfect { unknown, perfect, direct, notPerfect, inactive }
-
 /// The audio state, as far as the player bar needs it.
 final class AudioState {
   const AudioState({
@@ -224,6 +229,7 @@ final class AppSnapshot {
     required this.settingsGeneration,
     required this.collectionsGeneration,
     required this.statsGeneration,
+    this.platform = const PlatformState.empty(),
   });
 
   final int seq;
@@ -235,6 +241,9 @@ final class AppSnapshot {
   final int collectionsGeneration;
   final int statsGeneration;
 
+  /// The last platform/audio values (devices, Direct status, accent, …).
+  final PlatformState platform;
+
   AppSnapshot copyWith({
     int? seq,
     PlaybackState? playback,
@@ -244,6 +253,7 @@ final class AppSnapshot {
     int? settingsGeneration,
     int? collectionsGeneration,
     int? statsGeneration,
+    PlatformState? platform,
   }) => AppSnapshot(
     seq: seq ?? this.seq,
     playback: playback ?? this.playback,
@@ -253,6 +263,7 @@ final class AppSnapshot {
     settingsGeneration: settingsGeneration ?? this.settingsGeneration,
     collectionsGeneration: collectionsGeneration ?? this.collectionsGeneration,
     statsGeneration: statsGeneration ?? this.statsGeneration,
+    platform: platform ?? this.platform,
   );
 }
 
@@ -308,116 +319,6 @@ final class UndoAvailable {
   final int expiresAtMs;
 }
 
-/// What one [ProjectionEvent] item is.
-///
-/// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
-enum ProjectionEventKind {
-  /// One sequenced engine event; the payload fields of [ProjectionEvent] are set.
-  event,
-
-  /// The stream's first item: apply [ProjectionEvent.snapshot] before folding any event.
-  snapshot,
-
-  /// The subscriber lagged; the bridge already re-attached and the item carries the fresh
-  /// snapshot. Apply it and continue with the events that follow.
-  resync,
-
-  /// The engine stopped before this subscription could attach: there is no state, only the
-  /// terminal shutdown result. The app exits through its normal shutdown path.
-  engineStopped,
-}
-
-/// One item of the attach stream, in the app's own vocabulary.
-///
-/// For [ProjectionEventKind.event] every payload field is optional: an event carries only the
-/// domain it belongs to. `seq` is the engine's sequence number. A snapshot or resync item carries
-/// the full state in [snapshot] and its `seq`; the payload fields are then unused.
-final class ProjectionEvent {
-  const ProjectionEvent({
-    this.kind = ProjectionEventKind.event,
-    required this.seq,
-    this.snapshot,
-    this.resyncSkipped,
-    this.current,
-    this.currentChanged = false,
-    this.playing,
-    this.durationS,
-    this.buffering,
-    this.positionS,
-    this.queue,
-    this.audio,
-    this.libraryMeta,
-    this.settingsChanged = false,
-    this.collectionsChanged = false,
-    this.statsChanged = false,
-    this.notice,
-    this.undo,
-    this.undoExpiredToken,
-    this.quitRequested = false,
-    this.engineStopped = false,
-  });
-
-  /// An attach stream's first item.
-  ProjectionEvent.snapshot(AppSnapshot snapshot)
-    : this(
-        kind: ProjectionEventKind.snapshot,
-        seq: snapshot.seq,
-        snapshot: snapshot,
-      );
-
-  /// The re-attach marker; [snapshot] is the fresh state and [skipped] the dropped event count.
-  ProjectionEvent.resync(AppSnapshot snapshot, {required int skipped})
-    : this(
-        kind: ProjectionEventKind.resync,
-        seq: snapshot.seq,
-        snapshot: snapshot,
-        resyncSkipped: skipped,
-      );
-
-  final ProjectionEventKind kind;
-  final int seq;
-
-  /// The full state on a snapshot or resync item.
-  final AppSnapshot? snapshot;
-
-  /// Resync: how many events the bridge's buffer dropped before the re-attach.
-  final int? resyncSkipped;
-
-  /// Set when the current track changed; [current] is then null for "stopped".
-  final bool currentChanged;
-  final Track? current;
-  final bool? playing;
-  final double? durationS;
-  final bool? buffering;
-
-  /// A position tick; it goes to the `ValueNotifier`, never through a provider rebuild.
-  final double? positionS;
-
-  final QueueState? queue;
-  final AudioPatch? audio;
-  final LibraryMeta? libraryMeta;
-  final bool settingsChanged;
-  final bool collectionsChanged;
-  final bool statsChanged;
-  final Notice? notice;
-
-  /// `Engine::UndoAvailable`: a new undo slot is open.
-  final UndoAvailable? undo;
-
-  /// `Engine::UndoExpired`: this token can no longer be undone.
-  final int? undoExpiredToken;
-
-  /// `WindowCommand(Quit)`: the engine (or the tray / media session) asks the host to close.
-  ///
-  /// The engine may already be shutting down: send `Engine::Shutdown` if it has not been sent,
-  /// then wait for [engineStopped] before ending the process.
-  final bool quitRequested;
-
-  /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
-  /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.
-  final bool engineStopped;
-}
-
 /// One album row of the paged grid.
 final class AlbumSummary {
   const AlbumSummary({
@@ -467,7 +368,7 @@ final class AlbumPage {
 /// The colour-scheme preference stored in the settings.
 enum ColorSchemePreference { system, dark, light }
 
-/// The theme inputs read once at bootstrap.
+/// The theme inputs read once at bootstrap, and the live theme's start state.
 final class ThemeSetup {
   const ThemeSetup({
     required this.seed,
@@ -479,6 +380,47 @@ final class ThemeSetup {
   final int seed;
   final bool accentFromCover;
   final ColorSchemePreference colorScheme;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ThemeSetup &&
+          seed == other.seed &&
+          accentFromCover == other.accentFromCover &&
+          colorScheme == other.colorScheme;
+
+  @override
+  int get hashCode => Object.hash(seed, accentFromCover, colorScheme);
+}
+
+/// The live colour preferences, re-read when settings are saved.
+final class ColorPreferences {
+  const ColorPreferences({
+    required this.accentFromCover,
+    required this.colorScheme,
+  });
+
+  final bool accentFromCover;
+  final ColorSchemePreference colorScheme;
+}
+
+/// The shell's slice of the settings: the two switches the shell itself reads.
+///
+/// The full settings model belongs to the settings feature (WP5.5); the shell
+/// only needs whether the desktop title bar's window buttons show and whether
+/// the large rail starts extended (`SidebarVisible`, UX-D2).
+final class ShellSettings {
+  const ShellSettings({
+    required this.showTitlebar,
+    required this.sidebarVisible,
+  });
+
+  /// `ShowTitlebar`: when off, the title bar keeps its drag region but hides
+  /// the window buttons (and the search field).
+  final bool showTitlebar;
+
+  /// `SidebarVisible`: the Large rail's extended state (UX-D2).
+  final bool sidebarVisible;
 }
 
 /// How often the engine emits position ticks (plan §3.2, tick throttling).

@@ -293,4 +293,76 @@ class AppLocalizationsEn extends AppLocalizations {
   String snackSavedQueue(String name) {
     return 'Saved “$name”';
   }
+
+  @override
+  String get windowMinimize => 'Minimize';
+
+  @override
+  String get windowMaximize => 'Maximize';
+
+  @override
+  String get windowRestore => 'Restore';
+
+  @override
+  String get windowClose => 'Close';
+
+  @override
+  String get titleSearchTooltip => 'Search (Ctrl+F)';
+
+  @override
+  String get sidebarCollapse => 'Collapse sidebar';
+
+  @override
+  String get sidebarExpand => 'Expand sidebar';
+
+  @override
+  String get paneClose => 'Close pane';
+
+  @override
+  String get playerQueueTooltip => 'Up next (Q)';
+
+  @override
+  String get playerLyricsTooltip => 'Lyrics (L)';
+
+  @override
+  String get playerUnmute => 'Unmute';
+
+  @override
+  String get outputChipTooltip => 'Audio output';
+
+  @override
+  String outputBitPerfect(int bits, String rate) {
+    return 'Bit-perfect · $bits/$rate';
+  }
+
+  @override
+  String outputDirect(int bits, String rate) {
+    return 'Direct · $bits/$rate';
+  }
+
+  @override
+  String get outputBitPerfectPlain => 'Bit-perfect';
+
+  @override
+  String get outputDirectPlain => 'Direct';
+
+  @override
+  String get outputNotBitPerfect => 'Not bit-perfect';
+
+  @override
+  String get outputNotBitPerfectHint =>
+      'Azurose changes the signal before it reaches the device.';
+
+  @override
+  String get outputShared => 'Shared output';
+
+  @override
+  String playerArtistBitPerfect(String artist) {
+    return '$artist · Bit-perfect';
+  }
+
+  @override
+  String playerArtistDirect(String artist) {
+    return '$artist · Direct';
+  }
 }

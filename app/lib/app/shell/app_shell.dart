@@ -1,14 +1,34 @@
-/// The shell (S1, UX_SPEC §2.2, §4.1): adaptive navigation, the page, and the player bar.
+/// The shell (S1, UX_SPEC §2.2, §4.1): borderless title bar, adaptive
+/// navigation, the page, the supporting pane and the player bar.
 ///
-/// `AdaptiveScaffold` (from `azurose_ui`) picks the official navigation component for the window
-/// size class and keeps the page's state across a resize. The shell puts the persistent player
-/// bar in its full-width bottom slot, below the page *and* the rail, so music is always one action
-/// away (§3.7 principle 1, UX_SPEC §2.4).
+/// `AdaptiveScaffold` (from `azurose_ui`) picks the official navigation
+/// component for the window size class and keeps the page's state across a
+/// resize. The shell stacks, top to bottom: the desktop title bar (drag,
+/// wide search field, window buttons — §2.5, §4.1), the page row (rail,
+/// content, and on wide windows the 360 dp "Up next | Lyrics" supporting
+/// pane), and the persistent player bar in the full-width bottom slot, so
+/// music is always one action away (§3.7 principle 1, UX_SPEC §2.4).
+///
+/// Pane rules (§2.2): the pane pushes the content while at least 480 dp of
+/// content remains (window ≥ 920 dp with the collapsed rail); below that it
+/// overlays as a modal side sheet. While the pane is open the Large extended
+/// rail auto-collapses to 80 dp (UX-D30, temporary — it does not write the
+/// persisted sidebar state). On medium/compact the queue and lyrics toggles
+/// open the full-player route instead; WP5.3 turns that into the wide-window
+/// content layer.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/supporting_pane.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/core/actions/snackbar_host.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/player.dart';
@@ -19,7 +39,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The composition shell around every destination.
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({required this.location, required this.child, super.key});
 
   /// The current location, used to highlight the destination.
@@ -29,15 +49,80 @@ class AppShell extends ConsumerWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  /// The user's rail state (UX-D2): false = extended on Large. Seeded from
+  /// the persisted `SidebarVisible` setting; the toggle updates it locally —
+  /// writing it back belongs to the settings feature (WP5.5) / GAP-U1
+  /// (WP5.16d), so no ad-hoc settings key is invented here.
+  bool _railCollapsedByUser = false;
+  bool _railTouched = false;
+
+  /// `ShowTitlebar`: hides the title bar's window buttons (the drag area and
+  /// search field stay, UX_SPEC §4.1). Defaults to showing them.
+  bool _showTitlebar = true;
+
+  int _handledSettingsGeneration = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadShellSettings());
+  }
+
+  Future<void> _loadShellSettings() async {
+    try {
+      final ShellSettings shell = await ref
+          .read(bridgeProvider)
+          .shellSettings();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _showTitlebar = shell.showTitlebar;
+        if (!_railTouched) {
+          _railCollapsedByUser = !shell.sidebarVisible;
+        }
+      });
+    } on Object catch (error) {
+      debugPrint('AppShell: shell settings failed: $error');
+    }
+  }
+
+  void _onPaneKey(SupportingPaneTab tab) {
+    final double width = MediaQuery.sizeOf(context).width;
+    if (width >= 840) {
+      ref.read(supportingPaneProvider.notifier).toggle(tab);
+    } else {
+      context.go(PlayerRoutes.fullPlayer);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ProjectionState projection = ref.watch(projectionProvider);
-    // The bridge stream broke or the engine crashed: one official state surface with a retry
-    // (which re-subscribes; every subscription starts with a fresh snapshot). A clean shutdown is
-    // `engineStopped`, not a failure, and the app is about to exit.
+    // `ShowTitlebar` can change in Settings (WP5.5): re-read on save. The
+    // generation guard keeps this to one read per save.
+    ref.listen<ProjectionState>(projectionProvider, (
+      ProjectionState? previous,
+      ProjectionState next,
+    ) {
+      final int generation = next.snapshot?.settingsGeneration ?? -1;
+      if (generation >= 0 && generation != _handledSettingsGeneration) {
+        _handledSettingsGeneration = generation;
+        unawaited(_loadShellSettings());
+      }
+    });
+    // The bridge stream broke or the engine crashed: one official state
+    // surface with a retry (which re-subscribes; every subscription starts
+    // with a fresh snapshot). A clean shutdown is `engineStopped`, not a
+    // failure, and the app is about to exit.
     if (projection.status == ProjectionStatus.stopped) {
-      // The engine stopped before a snapshot arrived: there is nothing to draw while the
-      // shutdown observer closes the process.
+      // The engine stopped before a snapshot arrived: there is nothing to
+      // draw while the shutdown observer closes the process.
       return const Scaffold(body: SizedBox.shrink());
     }
     if (projection.status == ProjectionStatus.failed) {
@@ -51,25 +136,93 @@ class AppShell extends ConsumerWidget {
         ),
       );
     }
-    final int selected = destinationIndexFor(location);
+    final int selected = destinationIndexFor(widget.location);
     final bool hasTrack = projection.snapshot?.playback.current != null;
-    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final double width = MediaQuery.sizeOf(context).width;
+    final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
+
+    final SupportingPaneState pane = ref.watch(supportingPaneProvider);
+    // §2.2 pane rule: inline while the content keeps ≥ 480 dp (80 dp rail +
+    // 360 dp pane + 480 dp = 920 dp), a modal side sheet below that.
+    final bool paneInline = pane.isOpen && width >= 920;
+    final bool paneOverlay = pane.isOpen && width >= 840 && width < 920;
+    final bool railCollapsed =
+        _railCollapsedByUser || (pane.isOpen && width >= 1200);
+
+    final Widget body = Row(
+      children: <Widget>[
+        Expanded(child: widget.child),
+        if (paneInline) const SupportingPane(),
+      ],
+    );
+
+    final Widget scaffold = AdaptiveScaffold(
+      destinations: buildDestinations(l10n),
+      selectedIndex: selected,
+      onDestinationSelected: (int index) => context.go(destinationPaths[index]),
+      railCollapsed: railCollapsed,
+      onRailMenuPressed: width >= 1200
+          ? () {
+              _railTouched = true;
+              setState(() => _railCollapsedByUser = !_railCollapsedByUser);
+            }
+          : null,
+      railMenuTooltip: railCollapsed
+          ? l10n.sidebarExpand
+          : l10n.sidebarCollapse,
+      body: body,
+      bottomBar: PlayerBar(
+        onCoverTap: () => context.go(PlayerRoutes.fullPlayer),
+        onQueuePressed: () => _onPaneKey(SupportingPaneTab.upNext),
+        onLyricsPressed: () => _onPaneKey(SupportingPaneTab.lyrics),
+        queueActive: pane.isOpen && pane.tab == SupportingPaneTab.upNext,
+        lyricsActive: pane.isOpen && pane.tab == SupportingPaneTab.lyrics,
+      ),
+    );
+
+    Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (isDesktop) TitleBar(showWindowButtons: _showTitlebar),
+        Expanded(child: scaffold),
+      ],
+    );
+    if (paneOverlay) {
+      content = Stack(
+        children: <Widget>[
+          content,
+          Positioned.fill(
+            child: Stack(
+              children: <Widget>[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      ref.read(supportingPaneProvider.notifier).close(),
+                  child: SizedBox.expand(
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.scrim
+                          .withValues(alpha: 0.32),
+                    ),
+                  ),
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: SupportingPane(elevation: 8),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     // The host is outside AdaptiveScaffold's Scaffold, so its inset includes
     // the compact NavigationBar (80 dp) as well as the 64 dp mini player or
     // the 88 dp desktop bar (UX_SPEC §10.4 rule 2).
+    final bool compact = width < 600;
     final double bottomInset = compact
         ? (hasTrack ? 152 : 88)
         : (hasTrack ? 96 : 8);
-    return ActionSnackBarHost(
-      bottomInset: bottomInset,
-      child: AdaptiveScaffold(
-        destinations: buildDestinations(l10n),
-        selectedIndex: selected,
-        onDestinationSelected: (int index) =>
-            context.go(destinationPaths[index]),
-        body: child,
-        bottomBar: const PlayerBar(),
-      ),
-    );
+    return ActionSnackBarHost(bottomInset: bottomInset, child: content);
   }
 }

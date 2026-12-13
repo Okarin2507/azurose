@@ -92,7 +92,14 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1000, 800));
 
-    await tester.tap(find.byIcon(AzuroseIcons.search));
+    // The title bar's field carries the same glyph (WP5.1); the rail item is
+    // the destination tap.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.byIcon(AzuroseIcons.search),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byType(SearchPage), findsOneWidget);

@@ -288,6 +288,103 @@ void main() {
     expect(container.read(libraryGenerationProvider), 7);
   });
 
+  test('platform events fold into the snapshot platform state', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+    expect(
+      container.read(projectionProvider).snapshot!.platform.devices,
+      isEmpty,
+    );
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        devices: <DeviceOption>[
+          DeviceOption(id: 'pipewire', label: 'PipeWire', isDirect: false),
+          DeviceOption(id: 'hw:1', label: 'USB DAC', isDirect: true),
+        ],
+        directStatus: DirectStatus(
+          audioDevice: 'hw:1',
+          bitPerfectStatus: 'Bit-perfect · 96 kHz · 24-bit · S32_LE',
+          bitPerfectKind: BitPerfect.perfect,
+          directActive: true,
+          directVolumeHint: '',
+          audioPath: AudioPath(
+            output: AudioFormat(format: 'S32_LE', rate: 96000, channels: 2),
+          ),
+        ),
+        accent: AccentState(
+          palette: CoverPalette(accent: 0x112233, glow: 0x445566, vivid: true),
+          trackId: '/music/one.flac',
+        ),
+        systemDark: true,
+        trayAvailable: false,
+        power: PowerTier(
+          profile: PowerProfile.powerSaver,
+          tier: RenderTier(
+            enableAnimations: false,
+            pollIntervalMs: 2000,
+            scanThreads: 1,
+          ),
+        ),
+      ),
+    );
+    await _waitFor(
+      () => container.read(projectionProvider).snapshot?.seq == 2,
+      'the platform event',
+    );
+
+    final PlatformState platform = container
+        .read(projectionProvider)
+        .snapshot!
+        .platform;
+    expect(platform.devices, hasLength(2));
+    expect(platform.devices.last.isDirect, isTrue);
+    expect(platform.directStatus?.bitPerfectKind, BitPerfect.perfect);
+    expect(platform.directStatus?.audioPath.output?.rate, 96000);
+    expect(platform.accent?.palette?.accent, 0x112233);
+    expect(platform.accent?.trackId, '/music/one.flac');
+    expect(platform.systemDark, isTrue);
+    expect(platform.trayAvailable, isFalse);
+    expect(platform.power?.profile, PowerProfile.powerSaver);
+    expect(platform.power?.tier.enableAnimations, isFalse);
+  });
+
+  test('a cleared stream info replaces, not merges', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(
+        seq: 1,
+        platform: const PlatformState(
+          streamInfo: StreamInfo(
+            key: 'ytm:x',
+            codec: 'opus',
+            bitrateKbps: 128,
+            sampleRate: 48000,
+          ),
+        ),
+      ),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+    expect(
+      container.read(projectionProvider).snapshot!.platform.streamInfo?.key,
+      'ytm:x',
+    );
+
+    bridge.emit(const ProjectionEvent(seq: 2, streamInfoChanged: true));
+    await _waitFor(
+      () => container.read(projectionProvider).snapshot?.seq == 2,
+      'the stream clear',
+    );
+    expect(
+      container.read(projectionProvider).snapshot!.platform.streamInfo,
+      isNull,
+    );
+  });
+
   test('a terminal item before the snapshot ends the app cleanly', () async {
     final FakeBridge bridge = FakeBridge(
       currentSnapshot: testSnapshot(seq: 1),

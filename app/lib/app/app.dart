@@ -2,6 +2,7 @@
 /// observer. Bootstrapping lives in `main.dart`; this file only composes (§3.8 `app/`).
 library;
 
+import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shutdown.dart';
@@ -19,13 +20,19 @@ import 'package:material_ui/material_ui.dart';
 class AzuroseApp extends ConsumerWidget {
   const AzuroseApp({required this.themeSetup, super.key});
 
-  /// The seed and the colour-scheme preference read at bootstrap.
+  /// The seed and the colour-scheme preference read at bootstrap; the live
+  /// theme controller starts from it and keys its family entry by it.
   final ThemeSetup themeSetup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // §3.6: the scheme is seeded from Rust `scheme_seed` (0xRRGGBB) and Tonal Spot.
-    final Color seed = Color(0xFF000000 | themeSetup.seed);
+    // §3.6: the scheme is seeded from Rust `scheme_seed` (0xRRGGBB) and Tonal
+    // Spot. WP5.1: the live theme controller re-seeds from the playing cover's
+    // accent and re-reads the colour preferences on `Settings::Saved`; the
+    // System preference follows the platform's reported dark mode when the
+    // engine has one (the portal report can precede Flutter's own).
+    final AppThemeState effective = ref.watch(appThemeProvider(themeSetup));
+    final Color seed = Color(0xFF000000 | effective.seed);
     final ThemeData light = buildTheme(
       seed: seed,
       brightness: Brightness.light,
@@ -38,8 +45,13 @@ class AzuroseApp extends ConsumerWidget {
               AppLocalizations.of(context).appTitle,
           theme: light,
           darkTheme: dark,
-          themeMode: switch (themeSetup.colorScheme) {
-            ColorSchemePreference.system => ThemeMode.system,
+          themeMode: switch (effective.colorScheme) {
+            ColorSchemePreference.system =>
+              effective.systemDark == null
+                  ? ThemeMode.system
+                  : effective.systemDark!
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
             ColorSchemePreference.dark => ThemeMode.dark,
             ColorSchemePreference.light => ThemeMode.light,
           },

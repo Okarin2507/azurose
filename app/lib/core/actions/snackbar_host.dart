@@ -171,27 +171,49 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
                         _focused = focused;
                         _applyPause();
                       },
-                      child: SnackBar(
-                        // The host owns dismissal; the default Dismissible
-                        // needs a ScaffoldMessenger this widget does not use.
-                        dismissDirection: DismissDirection.none,
-                        // material_ui 1.13 persists an action bar by default;
-                        // the host timer is the only thing that dismisses it.
-                        persist: true,
-                        duration: _durationFor(message),
-                        animation: const AlwaysStoppedAnimation<double>(1),
-                        behavior: SnackBarBehavior.floating,
-                        margin: EdgeInsets.zero,
-                        content: Text(message.text),
-                        action: message.actionLabel == null
-                            ? null
-                            : SnackBarAction(
-                                label: message.actionLabel!,
-                                onPressed: () {
-                                  message.onAction?.call();
-                                  _dismiss();
-                                },
-                              ),
+                      // WP5.1 (WP5.0 carry-over): the bar animates in with a
+                      // short fade-and-rise instead of popping. The SnackBar's
+                      // own animation stays stopped (the host owns timing);
+                      // the wrapper is keyed by message so each new bar
+                      // animates once. Reduced-motion users get no travel.
+                      child: TweenAnimationBuilder<double>(
+                        key: ObjectKey(message),
+                        tween: Tween<double>(begin: 0, end: 1),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        builder:
+                            (BuildContext context, double t, Widget? child) =>
+                                Opacity(
+                                  opacity: t.clamp(0.0, 1.0).toDouble(),
+                                  child: Transform.translate(
+                                    offset: Offset(0, 8 * (1 - t)),
+                                    child: child,
+                                  ),
+                                ),
+                        child: SnackBar(
+                          // The host owns dismissal; the default Dismissible
+                          // needs a ScaffoldMessenger this widget does not use.
+                          dismissDirection: DismissDirection.none,
+                          // material_ui 1.13 persists an action bar by default;
+                          // the host timer is the only thing that dismisses it.
+                          persist: true,
+                          duration: _durationFor(message),
+                          animation: const AlwaysStoppedAnimation<double>(1),
+                          behavior: SnackBarBehavior.floating,
+                          margin: EdgeInsets.zero,
+                          content: Text(message.text),
+                          action: message.actionLabel == null
+                              ? null
+                              : SnackBarAction(
+                                  label: message.actionLabel!,
+                                  onPressed: () {
+                                    message.onAction?.call();
+                                    _dismiss();
+                                  },
+                                ),
+                        ),
                       ),
                     ),
                   ),

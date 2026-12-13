@@ -26,8 +26,23 @@ abstract interface class Bridge {
   /// The colour preferences and the initial scheme seed, read before the first frame.
   ///
   /// Must not wait for the engine bootstrap (I4): the stored preferences come straight from the
-  /// settings file. Changes after startup arrive as events and `settings()`.
+  /// settings file. Changes after startup arrive as events and [colorPreferences].
   Future<ThemeSetup> themeSetup();
+
+  /// The live colour preferences from the engine's settings (accent-from-cover
+  /// and the colour-scheme preference), re-read after `Settings::Saved` so the
+  /// running app re-themes without a restart (WP5.1).
+  Future<ColorPreferences> colorPreferences();
+
+  /// The shell's slice of the settings (`showTitlebar`, `sidebarVisible`).
+  Future<ShellSettings> shellSettings();
+
+  /// The cover thumbnail path for one track key, looked up from the track's
+  /// album in the bridge (the playback `TrackRef` carries no cover path).
+  ///
+  /// Null for an unknown key or a cover-less track; the UI shows the letter
+  /// tile then. Used by the player cover lookup (`currentCoverProvider`).
+  Future<String?> trackCoverPath(String trackKey);
 
   /// The attach stream: one snapshot item first, then sequenced events already filtered to
   /// `seq > snapshot.seq`; a lagging subscriber gets a resync item carrying a fresh snapshot.

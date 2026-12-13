@@ -13,6 +13,11 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // WP5.1 (O-06): the borderless window and its Dart channel. The window is
+  // owned by the application; the channel is owned here and released in
+  // dispose. Neither outlives the application object.
+  GtkWindow* window;
+  FlMethodChannel* window_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -52,6 +57,110 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// WP5.1 (O-06) borderless window channel ("azurose/window", Dart:
+// lib/app/shell/window_controls.dart). The Dart title bar owns the chrome;
+// these GTK calls are its operations. Every handler answers exactly once.
+
+static bool window_arg_int(FlValue* args, const char* key, int64_t* out) {
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return false;
+  }
+  FlValue* value = fl_value_lookup_string(args, key);
+  if (value == nullptr) {
+    return false;
+  }
+  const FlValueType type = fl_value_get_type(value);
+  if (type == FL_VALUE_TYPE_INT) {
+    *out = fl_value_get_int(value);
+    return true;
+  }
+  if (type == FL_VALUE_TYPE_FLOAT) {
+    *out = static_cast<int64_t>(fl_value_get_float(value));
+    return true;
+  }
+  return false;
+}
+
+static void window_method_call(FlMethodChannel* channel,
+                               FlMethodCall* method_call,
+                               gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  GtkWindow* window = self->window;
+  const char* method = fl_method_call_get_name(method_call);
+  FlValue* args = fl_method_call_get_args(method_call);
+
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (strcmp(method, "minimize") == 0) {
+    if (window != nullptr) {
+      gtk_window_iconify(window);
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_null()));
+  } else if (strcmp(method, "toggleMaximized") == 0) {
+    if (window != nullptr) {
+      if (gtk_window_is_maximized(window)) {
+        gtk_window_unmaximize(window);
+      } else {
+        gtk_window_maximize(window);
+      }
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_null()));
+  } else if (strcmp(method, "isMaximized") == 0) {
+    const bool maximized =
+        window != nullptr && gtk_window_is_maximized(window);
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_bool(maximized)));
+  } else if (strcmp(method, "startMove") == 0) {
+    int64_t x = 0;
+    int64_t y = 0;
+    int64_t button = 1;
+    if (window != nullptr && window_arg_int(args, "x", &x) &&
+        window_arg_int(args, "y", &y)) {
+      window_arg_int(args, "button", &button);
+      // The Dart pan carries no GDK event serial, so the grab is stamped
+      // with the current monotonic time. On Wayland a compositor may still
+      // refuse a move whose serial it cannot tie to a pointer event; the
+      // drag then simply does not start (double-click maximise and the
+      // buttons are unaffected).
+      gtk_window_begin_move_drag(
+          window, static_cast<guint>(button), static_cast<int>(x),
+          static_cast<int>(y),
+          static_cast<guint32>(g_get_monotonic_time() / 1000));
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_null()));
+  } else {
+    response =
+        FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("azurose/window: failed to respond to %s: %s", method,
+              error != nullptr ? error->message : "unknown error");
+  }
+}
+
+// Pushes maximised changes the window manager makes (keyboard shortcuts,
+// tiling) to Dart, so the title bar's glyph never lies.
+static gboolean window_state_event(GtkWidget* widget,
+                                   GdkEventWindowState* event,
+                                   gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->window_channel != nullptr &&
+      (event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED) != 0) {
+    const bool maximized =
+        (event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+    g_autoptr(FlValue) args = fl_value_new_map();
+    fl_value_set_string_take(args, "maximized", fl_value_new_bool(maximized));
+    fl_method_channel_invoke_method(self->window_channel,
+                                    "windowStateChanged", args, nullptr,
+                                    nullptr, nullptr);
+  }
+  return FALSE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -64,6 +173,7 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
   // WP4.5: desktop windows are normally maximized on a 1920x1080 monitor. The small default
   // stays as the restore size when a window manager honours the maximize hint; without one,
   // the window is given the monitor's work area below so it still fills the screen.
@@ -94,7 +204,26 @@ static void my_application_activate(GApplication* application) {
 
   gtk_window_set_title(window, "Azurose");
 
+  // WP5.1 (O-06): borderless. The Dart title bar (app/lib/app/shell/
+  // title_bar.dart) carries the drag region and the window buttons over the
+  // "azurose/window" channel below. Maximise-on-start and the bare-X
+  // work-area sizing above are unchanged (D-25).
+  gtk_window_set_decorated(window, FALSE);
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // WP5.1 (O-08 measurement): honor FLUTTER_ENGINE_SWITCHES for the renderer
+  // choice. The stock embedder does not read the variable on this Flutter
+  // version (verified headless: Impeller starts either way), so the runner
+  // applies the `--enable-impeller=false` / `--no-enable-impeller` tokens
+  // itself. Unset means the platform default (Impeller today); the O-08
+  // decision in WP5.1 keeps or flips that default here.
+  const char* engine_switches = getenv("FLUTTER_ENGINE_SWITCHES");
+  if (engine_switches != nullptr &&
+      (strstr(engine_switches, "no-enable-impeller") != nullptr ||
+       strstr(engine_switches, "enable-impeller=false") != nullptr ||
+       strstr(engine_switches, "enable-impeller=0") != nullptr)) {
+    fl_dart_project_set_enable_impeller(project, FALSE);
+  }
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
@@ -127,6 +256,16 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  // WP5.1 (O-06): the window channel the Dart title bar drives.
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "azurose/window", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel,
+                                            window_method_call, self, nullptr);
+  g_signal_connect(window, "window-state-event",
+                   G_CALLBACK(window_state_event), self);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -174,6 +313,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

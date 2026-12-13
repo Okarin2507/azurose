@@ -377,5 +377,115 @@
         "type": "String"
       }
     }
+  },
+  "windowMinimize": "Minimize",
+  "@windowMinimize": {
+    "description": "Tooltip of the borderless title bar's minimize button (UX_SPEC §4.1)."
+  },
+  "windowMaximize": "Maximize",
+  "@windowMaximize": {
+    "description": "Tooltip of the borderless title bar's maximize button (UX_SPEC §4.1)."
+  },
+  "windowRestore": "Restore",
+  "@windowRestore": {
+    "description": "Tooltip of the borderless title bar's restore button, shown while maximized."
+  },
+  "windowClose": "Close",
+  "@windowClose": {
+    "description": "Tooltip of the borderless title bar's close button (UX_SPEC §4.1)."
+  },
+  "titleSearchTooltip": "Search (Ctrl+F)",
+  "@titleSearchTooltip": {
+    "description": "Tooltip of the title-bar search field on wide windows (UX_SPEC §2.5)."
+  },
+  "sidebarCollapse": "Collapse sidebar",
+  "@sidebarCollapse": {
+    "description": "Tooltip of the Large rail's menu button while the rail is extended (UX-D2)."
+  },
+  "sidebarExpand": "Expand sidebar",
+  "@sidebarExpand": {
+    "description": "Tooltip of the Large rail's menu button while the rail is collapsed (UX-D2)."
+  },
+  "paneClose": "Close pane",
+  "@paneClose": {
+    "description": "Tooltip of the supporting pane's close button (UX_SPEC §4.6)."
+  },
+  "playerQueueTooltip": "Up next (Q)",
+  "@playerQueueTooltip": {
+    "description": "Tooltip of the player bar's queue button (UX_SPEC §2.4, §9.2)."
+  },
+  "playerLyricsTooltip": "Lyrics (L)",
+  "@playerLyricsTooltip": {
+    "description": "Tooltip of the player bar's lyrics button (UX_SPEC §2.4, §9.2)."
+  },
+  "playerUnmute": "Unmute",
+  "@playerUnmute": {
+    "description": "Tooltip of the player bar's mute button while muted."
+  },
+  "outputChipTooltip": "Audio output",
+  "@outputChipTooltip": {
+    "description": "Tooltip of the player bar's output / bit-perfect chip (UX_SPEC §2.4)."
+  },
+  "outputBitPerfect": "Bit-perfect · {bits}/{rate}",
+  "@outputBitPerfect": {
+    "description": "Output chip text for a bit-perfect stream (UX_SPEC §2.4): source bit depth / rate in kHz.",
+    "placeholders": {
+      "bits": {
+        "type": "int"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "outputDirect": "Direct · {bits}/{rate}",
+  "@outputDirect": {
+    "description": "Output chip text for a lossy source decoded straight to the card (direct, not bit-perfect).",
+    "placeholders": {
+      "bits": {
+        "type": "int"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "outputBitPerfectPlain": "Bit-perfect",
+  "@outputBitPerfectPlain": {
+    "description": "Output chip text when the stream's bit depth or rate is unknown."
+  },
+  "outputDirectPlain": "Direct",
+  "@outputDirectPlain": {
+    "description": "Output chip text for direct output when the stream's bit depth or rate is unknown."
+  },
+  "outputNotBitPerfect": "Not bit-perfect",
+  "@outputNotBitPerfect": {
+    "description": "Output chip text when the signal is changed before it reaches the device (UX_SPEC §2.4)."
+  },
+  "outputNotBitPerfectHint": "Azurose changes the signal before it reaches the device.",
+  "@outputNotBitPerfectHint": {
+    "description": "Tooltip of the output chip in the not-bit-perfect state (UX_SPEC §2.4)."
+  },
+  "outputShared": "Shared output",
+  "@outputShared": {
+    "description": "Output chip text for the shared (system mixer) output (UX_SPEC §2.4)."
+  },
+  "playerArtistBitPerfect": "{artist} · Bit-perfect",
+  "@playerArtistBitPerfect": {
+    "description": "Mini-player artist line while a bit-perfect stream plays (UX_SPEC §2.4).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      }
+    }
+  },
+  "playerArtistDirect": "{artist} · Direct",
+  "@playerArtistDirect": {
+    "description": "Mini-player artist line while a lossy source plays direct (never labelled bit-perfect).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -13,6 +13,19 @@ AppSnapshot _snapshotFromDto(rust_snapshot.SnapshotDto dto) => AppSnapshot(
   settingsGeneration: dto.settingsGeneration,
   collectionsGeneration: dto.collectionsGeneration,
   statsGeneration: dto.statsGeneration,
+  platform: PlatformState(
+    devices: dto.devices
+        .map((rust_audio.DeviceOption d) => _deviceFromDto(d))
+        .toList(growable: false),
+    directStatus: _directStatusFromDto(dto.directStatus),
+    streamInfo: dto.streamInfo == null
+        ? null
+        : _streamInfoFromDto(dto.streamInfo!),
+    systemDark: dto.systemDark,
+    trayAvailable: dto.trayAvailable,
+    accent: dto.accent == null ? null : _accentFromDto(dto.accent!),
+    power: dto.power == null ? null : _powerTierFromDto(dto.power!),
+  ),
 );
 
 PlaybackState _playbackFromDto(rust_snapshot.PlaybackStateDto dto) =>
@@ -150,6 +163,33 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
           ),
     undo: engine?.undo == null ? null : _undoFromDto(engine!.undo!),
     undoExpiredToken: engine?.expiredToken,
+    devices: audio?.devices == null
+        ? null
+        : audio!.devices!
+              .map((rust_audio.DeviceOption d) => _deviceFromDto(d))
+              .toList(growable: false),
+    directStatus: audio?.directStatus == null
+        ? null
+        : _directStatusFromDto(audio!.directStatus!),
+    streamInfoChanged: audio?.kind == rust_audio.AudioEventKind.streamInfo,
+    streamInfo: audio?.streamInfo == null
+        ? null
+        : _streamInfoFromDto(audio!.streamInfo!),
+    accent: transport?.accent == null
+        ? null
+        : _accentFromDto(transport!.accent!),
+    systemDark:
+        platform?.kind == rust_platform.PlatformEventKind.systemColorScheme
+        ? platform!.dark
+        : null,
+    trayAvailable:
+        platform?.kind == rust_platform.PlatformEventKind.trayAvailable
+        ? platform!.trayAvailable
+        : null,
+    power: platform?.power == null ? null : _powerTierFromDto(platform!.power!),
+    discordStatus: platform?.discord == null
+        ? null
+        : _discordFromDto(platform!.discord!),
   );
 }
 

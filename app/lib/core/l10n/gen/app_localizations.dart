@@ -576,6 +576,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved “{name}”'**
   String snackSavedQueue(String name);
+
+  /// Tooltip of the borderless title bar's minimize button (UX_SPEC §4.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get windowMinimize;
+
+  /// Tooltip of the borderless title bar's maximize button (UX_SPEC §4.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Maximize'**
+  String get windowMaximize;
+
+  /// Tooltip of the borderless title bar's restore button, shown while maximized.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get windowRestore;
+
+  /// Tooltip of the borderless title bar's close button (UX_SPEC §4.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get windowClose;
+
+  /// Tooltip of the title-bar search field on wide windows (UX_SPEC §2.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Search (Ctrl+F)'**
+  String get titleSearchTooltip;
+
+  /// Tooltip of the Large rail's menu button while the rail is extended (UX-D2).
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse sidebar'**
+  String get sidebarCollapse;
+
+  /// Tooltip of the Large rail's menu button while the rail is collapsed (UX-D2).
+  ///
+  /// In en, this message translates to:
+  /// **'Expand sidebar'**
+  String get sidebarExpand;
+
+  /// Tooltip of the supporting pane's close button (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Close pane'**
+  String get paneClose;
+
+  /// Tooltip of the player bar's queue button (UX_SPEC §2.4, §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Up next (Q)'**
+  String get playerQueueTooltip;
+
+  /// Tooltip of the player bar's lyrics button (UX_SPEC §2.4, §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics (L)'**
+  String get playerLyricsTooltip;
+
+  /// Tooltip of the player bar's mute button while muted.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get playerUnmute;
+
+  /// Tooltip of the player bar's output / bit-perfect chip (UX_SPEC §2.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Audio output'**
+  String get outputChipTooltip;
+
+  /// Output chip text for a bit-perfect stream (UX_SPEC §2.4): source bit depth / rate in kHz.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit-perfect · {bits}/{rate}'**
+  String outputBitPerfect(int bits, String rate);
+
+  /// Output chip text for a lossy source decoded straight to the card (direct, not bit-perfect).
+  ///
+  /// In en, this message translates to:
+  /// **'Direct · {bits}/{rate}'**
+  String outputDirect(int bits, String rate);
+
+  /// Output chip text when the stream's bit depth or rate is unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit-perfect'**
+  String get outputBitPerfectPlain;
+
+  /// Output chip text for direct output when the stream's bit depth or rate is unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get outputDirectPlain;
+
+  /// Output chip text when the signal is changed before it reaches the device (UX_SPEC §2.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Not bit-perfect'**
+  String get outputNotBitPerfect;
+
+  /// Tooltip of the output chip in the not-bit-perfect state (UX_SPEC §2.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose changes the signal before it reaches the device.'**
+  String get outputNotBitPerfectHint;
+
+  /// Output chip text for the shared (system mixer) output (UX_SPEC §2.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Shared output'**
+  String get outputShared;
+
+  /// Mini-player artist line while a bit-perfect stream plays (UX_SPEC §2.4).
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · Bit-perfect'**
+  String playerArtistBitPerfect(String artist);
+
+  /// Mini-player artist line while a lossy source plays direct (never labelled bit-perfect).
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · Direct'**
+  String playerArtistDirect(String artist);
 }
 
 class _AppLocalizationsDelegate
