@@ -1,0 +1,35 @@
+[package]
+name = "azurose-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "flutter_rust_bridge surface of the Azurose engine for the Flutter app."
+
+# One native library per app: cdylib for the Flutter bundle, staticlib for the iOS runner and
+# rlib so the bridge's Rust tests can link it.
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+azurose-core.workspace = true
+azurose-engine.workspace = true
+# The Dart package that goes with this crate is pinned to the same version (WP4.2 pubspec).
+# A mismatch only fails at runtime (content hash), never at build time.
+flutter_rust_bridge = "=2.13.0"
+# Settings snapshots and the collections DTO cross the bridge as plain data.
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+
+# The desktop host: exactly what `azurose-cli` wires into `EngineOptions` on Linux. Other
+# platforms get the silent backend and `NullPlatform`, so the crate still compiles there.
+[target.'cfg(target_os = "linux")'.dependencies]
+azurose-audio-mpv = { workspace = true, features = ["pipewire-bridge"] }
+azurose-platform-linux = { workspace = true, features = ["tray", "portal"] }
+
+# The frb macro emits `cfg(frb_expand)` for the codegen pass; without the check-cfg entry every
+# build warns.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

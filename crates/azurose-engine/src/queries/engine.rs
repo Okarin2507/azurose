@@ -2,14 +2,15 @@
 //!
 //! Library queries read the published [`LibraryFeed`] and run their heavy work on the engine
 //! runtime's blocking pool; the caller needs no Tokio context and the coordinator task is never
-//! involved. The queue, recap, collections and stats reads go through the actor and are answered
-//! between two events.
+//! involved. The queue, recap, collections, stats and settings reads go through the actor and are
+//! answered between two events.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::library_view::LibrarySort;
 use azurose_core::listens::RecapSummary;
+use azurose_core::{AppSettings, PlayableTrack};
 use tokio::sync::oneshot;
 
 use super::cache::{CacheState, LibraryFeed};
@@ -87,6 +88,52 @@ impl Engine {
         .await
     }
 
+    /// Resolves library track ids (`Track.id`, the `TrackSummary::key`) to playable tracks in the
+    /// requested order.
+    ///
+    /// Served from the published library feed, so playback commands never re-read
+    /// `library.json`. Ids that no longer exist are skipped; the result may be empty. The work
+    /// runs on the engine's blocking pool like every other library query.
+    pub async fn tracks_by_keys(&self, keys: &[String]) -> Result<Vec<PlayableTrack>, QueryError> {
+        let keys = keys.to_vec();
+        self.query_library(move |state, feed| {
+            let dataset = state.dataset(feed);
+            keys.iter()
+                .filter_map(|key| dataset.track_positions.get(key).copied())
+                .map(|(album, track)| {
+                    PlayableTrack::Local(
+                        dataset.albums[album as usize].tracks[track as usize].clone(),
+                    )
+                })
+                .collect()
+        })
+        .await
+    }
+
+    /// One album's tracks in stored order, keyed by [`AlbumSummary::key`].
+    ///
+    /// Served from the published library feed. An unknown key (a stale album row from an older
+    /// library generation) yields an empty list, not an error.
+    pub async fn album_tracks(
+        &self,
+        album_key: impl Into<String>,
+    ) -> Result<Vec<PlayableTrack>, QueryError> {
+        let key = album_key.into();
+        self.query_library(move |state, feed| {
+            let dataset = state.dataset(feed);
+            let Some(&album) = dataset.album_index.get(&key) else {
+                return Vec::new();
+            };
+            dataset.albums[album as usize]
+                .tracks
+                .iter()
+                .cloned()
+                .map(PlayableTrack::Local)
+                .collect()
+        })
+        .await
+    }
+
     /// One page of a queue section; `generation` is the queue revision.
     ///
     /// A queue page returns at most [`MAX_QUEUE_PAGE_LIMIT`](crate::protocol::query::MAX_QUEUE_PAGE_LIMIT)
@@ -157,6 +204,20 @@ impl Engine {
             })
             .await?;
         Ok(StatsSnapshot { generation, rows })
+    }
+
+    /// The coordinator's live settings.
+    ///
+    /// The actor answers with a clone of the same `AppSettings` it uses for playback and that
+    /// every `Settings::Saved` event describes. Unlike reading `native-settings.json`, this is
+    /// never one revision behind the announced event, and it keeps the `extra` keys and PEQ
+    /// profiles a newer build stored even when this host only knows the stable fields.
+    pub async fn settings(&self) -> Result<AppSettings, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::Settings { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
     }
 
     /// Runs one library query against the published feed, on the engine's blocking pool.

@@ -1,0 +1,22 @@
+# Codegen version is pinned by the command line and CI, not by this file:
+# `cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked`.
+
+# Rust side of the generated bindings. `rust_input` is scanned for the Dart API; engine and core
+# types are mirrored from `api/*.rs`, never redefined.
+rust_input: crate::api
+rust_root: crates/azurose-bridge
+rust_output: crates/azurose-bridge/src/frb_generated.rs
+
+# Dart side, committed. WP4.2 builds the Flutter project around it.
+dart_output: app/lib/src/rust
+
+# Dart `int` is 64-bit on every target we ship (Linux, Android, Windows, iOS); no `BigInt`.
+type_64bit_int: true
+# Dart 3 records and sealed classes; the app requires Dart 3.14 (P1 report).
+dart3: true
+# No Riverpod/freezed build step: the bridge API uses plain structs and fieldless enums only.
+build_runner: false
+# Native-only app: do not emit the wasm/web entrypoint.
+web: false
+# Fail the codegen instead of emitting a half-generated file.
+stop_on_error: true

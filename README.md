@@ -392,6 +392,8 @@ azurose/
 ├── crates/
 │   ├── azurose-audio-linux/ # Direct ALSA output and mixer, PipeWire bridge, device reservation
 │   ├── azurose-audio-mpv/   # PlaybackBackend (MpvBackend): libmpv, crossfade, Direct ALSA, video
+│   ├── azurose-bridge/      # Flutter (frb v2) host: attach stream, commands, paged queries,
+│   │                        #   event projection, settings/PEQ/theme DTOs (cdylib + staticlib)
 │   ├── azurose-core/        # Models, atomic JSON stores, scanner, covers, M3U and ZIP64 I/O, smart rules,
 │   │                        #   parametric EQ, ReplayGain, listening history and recaps, tag writer, M3 scheme,
 │   │                        #   std-only platform services trait (`platform.rs`)

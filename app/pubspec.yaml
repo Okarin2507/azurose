@@ -1,0 +1,20 @@
+name: azurose
+description: Azurose — local music player.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The Dart half of the bridge; must match the Rust `flutter_rust_bridge` pin exactly
+  # (`=2.13.0`), or every call fails at runtime with a content-hash mismatch.
+  flutter_rust_bridge: 2.13.0
+  # frb-generated code imports these directly (fixed-size arrays, `@internal`).
+  collection: ^1.18.0
+  meta: ^1.15.0
+
+flutter:
+  uses-material-design: true

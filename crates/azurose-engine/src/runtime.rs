@@ -92,8 +92,8 @@ pub struct Engine {
     /// Attach snapshot requests, answered by the actor loop. Kept apart from `Command` so the
     /// public protocol stays plain data (no reply channels to serialize in P4).
     pub(crate) snapshots: mpsc::UnboundedSender<oneshot::Sender<Snapshot>>,
-    /// Queries the actor must answer itself (queue pages, recaps, collections, stats). Library
-    /// pages read [`Engine::feed`] instead and never reach the actor.
+    /// Queries the actor must answer itself (queue pages, recaps, collections, stats, settings).
+    /// Library pages read [`Engine::feed`] instead and never reach the actor.
     pub(crate) queries: mpsc::UnboundedSender<QueryRequest>,
     /// The published library feed library pages are computed from (see `crate::queries`).
     pub(crate) feed: Arc<FeedCell>,
@@ -217,6 +217,26 @@ impl Engine {
     /// The app data directory this engine reads and writes.
     pub fn app_dir(&self) -> &Path {
         &self.app_dir
+    }
+
+    /// Whether the coordinator has stopped. A stopped engine cannot be revived: `send` and every
+    /// query fail, and a host must start a new process. The bridge uses this to reject `init`
+    /// after a shutdown instead of handing back a dead engine.
+    pub fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+
+    /// Runs `future` on the engine runtime.
+    ///
+    /// Hosts use this for work that must live exactly as long as the engine (the bridge's event
+    /// forwarder, a command pump) instead of building a second Tokio runtime next to the engine's
+    /// own. The future is dropped when the runtime shuts down.
+    pub fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: std::future::Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.handle.spawn(future)
     }
 
     /// Requests a clean shutdown; the coordinator answers with `Engine::ShutdownComplete`.

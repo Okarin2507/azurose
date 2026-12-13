@@ -3,14 +3,15 @@
 > Fast-onboarding reference and quick-research index for human contributors and AI coding agents.
 > For the full system design, data flows, and diagrams, see [`docs/Architect.md`](docs/Architect.md).
 >
-> **Migration status (G1, 2026-12-12; P3 complete):** the workspace has seven crates (`azurose-core`,
-> `azurose-engine`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`); `azurose-engine` owns the authoritative `Command`/`Event{seq}`/`Snapshot` protocol,
-> and `azurose-cli` is the headless host. The iced app moved to `legacy/desktop-iced/` and the Compose app to
-> `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
-> (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`, the `AZUROSE_SHOT`
-> harness and the Linux packages applies to such a checkout. The Flutter app replaces iced across P4–P5
-> (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge):** the workspace has eight crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`,
+> `azurose-audio-linux`, `azurose-online`, `azurose-platform-linux`); `azurose-engine` owns the
+> authoritative `Command`/`Event{seq}`/`Snapshot` protocol, `azurose-cli` is the headless host and
+> `azurose-bridge` is the Flutter (frb v2) host. The iced app moved to `legacy/desktop-iced/` and the
+> Compose app to `legacy/android/`; both are frozen, out of the Cargo workspace and built only from
+> their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
+> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and the Linux packages applies to such a
+> checkout. The Flutter app replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
 
 ---
 
@@ -29,6 +30,7 @@ bridge from P4. The 1.0 UIs (iced desktop, Compose Android) are frozen under `le
 | `crates/azurose-audio-linux` | Direct ALSA probing and output (`alsa_direct.rs`), hardware mixer (`alsa_mixer.rs`), PipeWire virtual volume bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`), ALSA D-Bus device reservation (`device_reservation.rs`). | `azurose-core`, `iced` |
 | `crates/azurose-online` | Discord Rich Presence (`discord_rpc/`), online artwork/lyrics/public-playlist lookups, YouTube Music (`ytm/`, feature `ytm`, off until P10). | `iced` |
 | `crates/azurose-platform-linux` | `LinuxPlatform` (`core::platform::PlatformServices`): MPRIS2 (`mpris.rs`), StatusNotifierItem tray (`tray.rs`, feature `tray`), single-instance socket, power-profile render tiers, XDG colour scheme; plus XDG portals (`portal.rs`, feature `portal`), hybrid GPU policy (`gpu_policy.rs`) and the glibc malloc arena cap (`malloc_tuning.rs`). | `iced`, `azurose-engine` |
+| `crates/azurose-bridge` | The Flutter (frb v2) host: `init` (same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere), the attach stream (`events` starts with a snapshot and re-attaches on lag), `snapshot`, transport/queue commands, paged library/queue/search/stats reads, collections, recap, cover seed, PEQ curve/profiles and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | `crates/azurose-cli` | Headless host for the engine (`azurose-cli` binary): builds `MpvBackend` or the deterministic silent backend and `NullPlatform`/`LinuxPlatform`, runs `play` and `devices`, prints `--events` as `seq=<n> <domain>.<event> {json}`, and refuses the real `~/.azurose` without `--allow-real-app-dir`. | — |
 | `legacy/desktop-iced`, `legacy/android` | Frozen 1.0 apps (iced `azurose-app` 1.0.0, Compose 1.0.1). Out of the workspace; built only from their tags. | — |
 
@@ -64,6 +66,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `MediaSession`, `RenderTier`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
 | **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |
 | **Headless host & wiring** | `crates/azurose-cli/src/{main,args,host,run}.rs` (`play`, `devices`, `--events`, `--backend`, `--platform`) |
+| **Flutter bridge (frb v2, Dart API)** | `crates/azurose-bridge/src/lib.rs`, `api/mod.rs`, `api/{engine,stream,snapshot,player,library,playlists,search,stats,settings,theme,peq,tags,audio,ytm}.rs`, `api/event.rs`, `api/event/{audio,collections,engine,history,library,lyrics,platform,settings,tags,transport,ytm}.rs`, `app/lib/src/rust/` (generated; never edit), `flutter_rust_bridge.yaml` |
 | **Playback backend contract** | `crates/azurose-core/src/backend/` (`PlaybackBackend`, `BackendCaps`, `BackendEvent`, `MediaItem`, `DspChain`, `OutputRequest`, `SilentBackend`); `crates/azurose-engine/src/backend.rs` re-exports it |
 | **Transport, queue & crossfade** | `crates/azurose-engine/src/handlers/playback{,/events,/crossfade,/gapless,/queue}.rs`, `crossfade/{policy,state}.rs` → `crates/azurose-audio-mpv/src/backend/{mod,crossfade,worker}.rs` |
 | **Output devices, Direct ALSA, PipeWire bridge** | `crates/azurose-engine/src/handlers/audio/` (settings, notices, protocol) → `crates/azurose-audio-mpv/src/backend/{devices.rs,direct/}` → `crates/azurose-audio-linux/src/{alsa_direct,alsa_mixer,pipewire_bridge}.rs` |
@@ -100,7 +103,7 @@ Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GP
 Run before every commit or pull request:
 
 ```bash
-# 1. Unit tests across the 7 workspace crates
+# 1. Unit tests across the 8 workspace crates
 cargo test --workspace
 
 # 2. Strict lint across all feature combinations
