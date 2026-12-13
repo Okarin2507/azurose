@@ -400,6 +400,7 @@ final class AlbumSummary {
     required this.trackCount,
     required this.durationS,
     this.coverThumbPath,
+    this.quality,
   });
 
   /// Opaque: send it back unchanged; never rebuild it from the album name.
@@ -412,6 +413,10 @@ final class AlbumSummary {
 
   /// A file path into the Rust cover cache; the UI loads it with `Image.file`.
   final String? coverThumbPath;
+
+  /// The engine's quality label (`FLAC / 24BIT / 96KHZ`), shown verbatim on a
+  /// card as a data label (UX_SPEC §10.1).
+  final String? quality;
 }
 
 /// One page of the album grid.

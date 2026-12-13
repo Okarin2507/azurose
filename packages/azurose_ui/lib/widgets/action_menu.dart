@@ -17,11 +17,15 @@ class UiMenuAction {
   const UiMenuAction({
     required this.label,
     required this.onSelected,
+    this.id,
     this.icon,
     this.shortcut,
     this.enabled = true,
     this.danger = false,
   });
+
+  /// The catalogue id, for tests and analytics; not rendered.
+  final String? id;
 
   final String label;
   final VoidCallback onSelected;
