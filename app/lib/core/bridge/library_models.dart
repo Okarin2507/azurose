@@ -341,6 +341,68 @@ final class TrackRow {
   final String? coverThumbPath;
 }
 
+/// One playlist a global search matched (small enough to return in full).
+final class PlaylistHit {
+  const PlaylistHit({
+    required this.id,
+    required this.name,
+    required this.smart,
+    this.trackCount,
+    this.coverPath,
+  });
+
+  /// The custom or smart playlist id.
+  final int id;
+  final String name;
+
+  /// A smart playlist (the entry is a saved rule set).
+  final bool smart;
+
+  /// Tracks in the playlist still in the library; null for a smart playlist
+  /// (its count needs a full evaluation and is not part of a keystroke query).
+  final int? trackCount;
+
+  /// The playlist's own cover as a local path, when it has one.
+  final String? coverPath;
+}
+
+/// Whether a search group held more hits than its engine cap returned.
+final class SearchTruncation {
+  const SearchTruncation({
+    this.albums = false,
+    this.artists = false,
+    this.tracks = false,
+  });
+
+  final bool albums;
+  final bool artists;
+  final bool tracks;
+}
+
+/// One capped global-search answer (UX_SPEC §4.5): tracks, albums, artists
+/// and playlists, each group in the engine's order and at its cap.
+final class SearchResults {
+  const SearchResults({
+    required this.tracks,
+    required this.albums,
+    required this.artists,
+    required this.playlists,
+    this.truncated = const SearchTruncation(),
+  });
+
+  final List<TrackRow> tracks;
+  final List<AlbumSummary> albums;
+  final List<ArtistSummary> artists;
+
+  /// Matching custom and smart playlists (uncapped: the list is small).
+  final List<PlaylistHit> playlists;
+  final SearchTruncation truncated;
+
+  /// Whether every group is empty.
+  bool get isEmpty =>
+      tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty;
+}
+
 /// One page of a track list.
 final class TrackPage {
   const TrackPage({

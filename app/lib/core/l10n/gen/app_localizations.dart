@@ -259,6 +259,78 @@ abstract class AppLocalizations {
   /// **'Search your library'**
   String get searchHint;
 
+  /// The type chip that shows every search group (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get searchFilterAll;
+
+  /// Hint text of the Search page field on Compact (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Search tracks, albums, artists'**
+  String get searchCompactHint;
+
+  /// Heading of one search result group, with its hit count (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ({count})'**
+  String searchGroupHeading(String name, int count);
+
+  /// Expands one search group to all its returned hits (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Show all {count}'**
+  String searchShowAll(int count);
+
+  /// No-hits title of global search (UX_SPEC §8.1 S8).
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches “{query}”'**
+  String searchNothingMatches(String query);
+
+  /// Body of the search no-hits state (UX_SPEC §8.1 S8).
+  ///
+  /// In en, this message translates to:
+  /// **'Try fewer words'**
+  String get searchTryFewerWords;
+
+  /// Error title of global search (UX_SPEC §8.1 S8).
+  ///
+  /// In en, this message translates to:
+  /// **'Search failed'**
+  String get searchFailed;
+
+  /// Partial state of a search group the engine capped (UX_SPEC §4.5, §8.1 S8).
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first {count}. Refine your search.'**
+  String searchTruncated(int count);
+
+  /// Heading of the recent-searches list on the idle Search page (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Recent searches'**
+  String get searchRecentTitle;
+
+  /// Clears every recent search (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear recent searches'**
+  String get searchClearRecents;
+
+  /// Tooltip of one recent search's remove button (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove recent search'**
+  String get searchRemoveRecent;
+
+  /// Keyboard hint under the search results; each placeholder is a formatted shortcut (UX_SPEC §4.5).
+  ///
+  /// In en, this message translates to:
+  /// **'{play} the top hit · {queue} adds it to the queue · {down} moves into the results'**
+  String searchKeyboardHint(String play, String queue, String down);
+
   /// Shuffle toggle label (UX_SPEC §7.1).
   ///
   /// In en, this message translates to:

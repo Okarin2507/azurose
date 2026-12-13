@@ -22,3 +22,23 @@ final NotifierProvider<SearchFocusController, int> searchFocusProvider =
       SearchFocusController.new,
       name: 'searchFocus',
     );
+
+/// Increments for every request to move focus into the results (↓ in the
+/// field, UX_SPEC §9.3). The title-bar field cannot reach the page's rows
+/// (import direction forbids it), so it bumps this counter instead and the
+/// Search page focuses its first visible row.
+final class SearchResultsFocusController extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  /// Asks the Search page to focus its first visible result row.
+  void request() => state = state + 1;
+}
+
+/// The results-focus request counter.
+final NotifierProvider<SearchResultsFocusController, int>
+searchResultsFocusProvider =
+    NotifierProvider<SearchResultsFocusController, int>(
+      SearchResultsFocusController.new,
+      name: 'searchResultsFocus',
+    );

@@ -65,6 +65,7 @@ Future<FakeBridge> pumpApp(
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
   Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
   Set<String> likedTrackKeys = const <String>{},
+  List<PlaylistHit> searchPlaylists = const <PlaylistHit>[],
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
 }) async {
@@ -80,6 +81,7 @@ Future<FakeBridge> pumpApp(
     albumTracks: albumTracks,
     artistTracks: artistTracks,
     likedTrackKeys: likedTrackKeys,
+    searchPlaylists: searchPlaylists,
     startsStopped: startsStopped,
   );
   addTearDown(bridge.dispose);
