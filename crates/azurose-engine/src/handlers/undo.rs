@@ -1,10 +1,10 @@
 //! Undo command handling and journal upkeep (GAP-E4).
 //!
 //! Queue and playlist edits arm one slot; `Undo` applies it once. A queue slot is dropped by the
-//! actor's expiry timer, a newer journaled edit, any track change, an explicit user edit, or a
-//! settings/library change that removed queued tracks. Automatic changes that leave the current
-//! track alone keep it. See [`crate::undo`] for the invalidation rules and the documented playback
-//! behaviour.
+//! actor's expiry timer, a newer journaled edit, any current-entry change, an explicit user edit,
+//! or a settings/library change that removed queued tracks. Automatic changes that leave the
+//! current entry alone keep it. See [`crate::undo`] for the invalidation rules and the documented
+//! playback behaviour.
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -25,9 +25,13 @@ impl Coordinator {
     /// two playlists can share a content-addressed cover, and the old slot's cleanup must not
     /// collect the file the new slot still needs.
     pub(crate) async fn arm_undo(&mut self, kind: UndoKind, action: UndoAction) {
+        // A move the edit made is folded in first, so the slot records the post-edit entry.
+        self.sync_entry_gen();
         let generation = match &action {
             UndoAction::Queue { .. } => self.queue_revision,
-            UndoAction::Playlist { .. } => self.collections_generation.load(Ordering::Relaxed),
+            UndoAction::Playlist { .. } | UndoAction::SmartPlaylist { .. } => {
+                self.collections_generation.load(Ordering::Relaxed)
+            }
         };
         let token = self.undo_next_token;
         self.undo_next_token += 1;
@@ -35,14 +39,14 @@ impl Coordinator {
         let expires_at_ms = deadline
             .saturating_duration_since(self.started_at)
             .as_millis() as u64;
-        let (current_key, play_start_gen) = match &action {
+        let (current_key, entry_gen) = match &action {
             UndoAction::Queue { .. } => (
                 self.queue
                     .current()
                     .map(|track| track.runtime_key().to_owned()),
-                self.play_start_gen,
+                self.entry_gen,
             ),
-            UndoAction::Playlist { .. } => (None, 0),
+            UndoAction::Playlist { .. } | UndoAction::SmartPlaylist { .. } => (None, 0),
         };
         let slot = UndoSlot {
             token,
@@ -50,7 +54,7 @@ impl Coordinator {
             deadline,
             generation,
             current_key,
-            play_start_gen,
+            entry_gen,
             action,
         };
         self.pin_undo_cover(&slot.action);
@@ -88,6 +92,7 @@ impl Coordinator {
         let Some(slot) = self.undo.take() else {
             return;
         };
+        self.sync_entry_gen();
         let stale = slot.expired(Instant::now())
             || (slot.kind == UndoKind::DeletePlaylist
                 && self.collections_generation.load(Ordering::Relaxed) != slot.generation);
@@ -121,6 +126,18 @@ impl Coordinator {
                 playlists.insert(at, data);
                 self.persist_collections();
             }
+            UndoAction::SmartPlaylist { data, index } => {
+                let smart = Arc::make_mut(&mut self.collections)
+                    .smart
+                    .get_or_insert_with(Vec::new);
+                if smart.iter().any(|playlist| playlist.id == data.id) {
+                    // A newer smart playlist took the id; never overwrite live data.
+                    return;
+                }
+                let at = index.min(smart.len());
+                smart.insert(at, data);
+                self.persist_collections();
+            }
         }
     }
 
@@ -141,10 +158,12 @@ impl Coordinator {
         self.release_undo_covers(slot.action).await;
     }
 
-    /// Withdraws a queue slot as soon as the current track changes for any reason: natural end,
-    /// gapless/crossfade advance, Next/Previous/Jump, a play on an empty queue, open-file or radio.
-    /// Called from `emit_queue`, the single announcement every queue change goes through.
+    /// Withdraws a queue slot as soon as the current entry changes for any reason: natural end,
+    /// gapless/crossfade advance, an error skip, Next/Previous/Jump, a play on an empty queue,
+    /// open-file or radio. Called from `emit_queue`, the single announcement every queue change
+    /// goes through; it folds the queue's entry-move flag into `entry_gen` first.
     pub(crate) fn withdraw_queue_undo_if_current_changed(&mut self) {
+        self.sync_entry_gen();
         let Some(slot) = self.undo.as_ref() else {
             return;
         };
@@ -155,7 +174,7 @@ impl Coordinator {
             .queue
             .current()
             .map(|track| track.runtime_key().to_owned());
-        if now == slot.current_key && self.play_start_gen == slot.play_start_gen {
+        if now == slot.current_key && self.entry_gen == slot.entry_gen {
             return;
         }
         self.drop_queue_undo();
@@ -172,7 +191,8 @@ impl Coordinator {
             .current()
             .map(|track| track.runtime_key().to_owned());
         let audible = self.audible_key();
-        queue_current != slot.current_key
+        self.entry_gen != slot.entry_gen
+            || queue_current != slot.current_key
             || audible
                 .as_deref()
                 .is_some_and(|key| Some(key) != slot.current_key.as_deref())
@@ -220,6 +240,8 @@ impl Coordinator {
             UndoAction::Playlist { data, .. } => {
                 data.track_ids.iter().any(|id| removed.contains(id))
             }
+            // A smart playlist holds rules, not track ids.
+            UndoAction::SmartPlaylist { .. } => false,
         };
         if holds {
             self.drop_any_undo();
@@ -231,6 +253,7 @@ impl Coordinator {
         match &self.undo.as_ref()?.action {
             UndoAction::Queue { queue, .. } => Some(queue.all_track_ids()),
             UndoAction::Playlist { data, .. } => Some(data.track_ids.iter().cloned().collect()),
+            UndoAction::SmartPlaylist { .. } => Some(std::collections::HashSet::new()),
         }
     }
 
@@ -366,6 +389,8 @@ impl Coordinator {
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
         self.queue = queue;
+        // The snapshot replaces every row: count it as an entry move (no slot is open now).
+        self.queue.mark_entry_moved();
         self.queue.set_repeat(live_repeat);
         debug_assert_eq!(
             self.queue.shuffle(),

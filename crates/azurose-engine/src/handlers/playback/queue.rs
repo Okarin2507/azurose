@@ -43,9 +43,6 @@ impl Coordinator {
         } else {
             self.queue.insert_into_queue(tracks)
         };
-        if started_new {
-            self.note_new_source();
-        }
         self.emit_queue();
         self.save_queue_async();
         if !started_new {
@@ -63,11 +60,11 @@ impl Coordinator {
         let had_current = current_ref_before.is_some();
         let current_before = self.queue.current().map(|track| track.runtime_key().to_owned());
         let was_current = current_ref_before == Some(queue_ref);
+        // Removing the current row is an entry move even when the next row slides into its index;
+        // the queue records it. Removing another row only re-indexes the current one.
         if !self.queue.remove(queue_ref) {
             return;
         }
-        // A removed current row moves the queue to the next entry (a duplicate id still counts).
-        self.note_current_entry(current_ref_before);
         let stopped = had_current && self.queue.current_ref().is_none();
         let changed_current = current_before.as_deref()
             != self.queue.current().map(|track| track.runtime_key());
@@ -92,7 +89,7 @@ impl Coordinator {
             self.maybe_trigger_ytm_autoplay_radio();
         }
         // Arm after the edit's own audio transition: a removed current row starts the next track,
-        // and the slot records that track's play-start generation.
+        // and the slot records that entry's generation.
         self.arm_undo(
             UndoKind::RemoveFromQueue,
             UndoAction::Queue {
@@ -140,7 +137,6 @@ impl Coordinator {
         let before_shape = (before.play_next_len(), before.source_len());
         let before_current = before.current_ref();
         let current_before = before.current().map(|track| track.runtime_key().to_owned());
-        let current_ref_before = before.current_ref();
         let position_before = self.position_s;
         let cleared_current = before_current.is_some_and(|cur| {
             matches!(
@@ -157,7 +153,6 @@ impl Coordinator {
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
         self.queue.clear(scope);
-        self.note_current_entry(current_ref_before);
         let changed = (self.queue.play_next_len(), self.queue.source_len()) != before_shape
             || self.queue.current_ref() != before_current;
         let stopped = cleared_current && self.queue.current_ref().is_none();

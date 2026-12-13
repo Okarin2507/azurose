@@ -44,6 +44,7 @@ impl PlaybackQueue {
             self.current = Some(Current::PlayNext(c - 1));
         }
         if was_current {
+            self.mark_entry_moved();
             self.advance_after_user_removal();
         }
         true
@@ -73,6 +74,7 @@ impl PlaybackQueue {
             self.source.user_boundary -= 1;
         }
         if was_current {
+            self.mark_entry_moved();
             if self.play_next_pos < self.play_next.len() {
                 let next = self.play_next_pos;
                 self.set_current(Current::PlayNext(next));
@@ -108,6 +110,7 @@ impl PlaybackQueue {
             self.play_next_pos = 0;
             if matches!(self.current, Some(Current::PlayNext(_))) {
                 self.current = None;
+                self.mark_entry_moved();
             }
         }
         if matches!(scope, QueueScope::All | QueueScope::Source) {
@@ -118,6 +121,7 @@ impl PlaybackQueue {
             self.source.descriptor = Default::default();
             if matches!(self.current, Some(Current::Source(_))) {
                 self.current = None;
+                self.mark_entry_moved();
             }
         }
     }
@@ -241,6 +245,12 @@ impl PlaybackQueue {
         self.play_next.insert(to, removed);
         if was_current {
             // The moved track keeps playing; it is a user item now and is the played boundary.
+            // The user section re-anchors where the row was: what followed it plays after the
+            // section, and the source history ends with the track before it.
+            self.source.user_boundary = from;
+            self.source.cursor = from
+                .saturating_sub(1)
+                .min(self.source.order.len().saturating_sub(1));
             self.set_current(Current::PlayNext(to));
         } else if matches!(self.current, Some(Current::Source(_))) {
             // New user items play right behind the source track that is playing.
@@ -425,6 +435,7 @@ impl PlaybackQueue {
             self.source.cursor = 0;
             self.source.user_boundary = 0;
             self.current = None;
+            self.mark_entry_moved();
             return (true, true);
         }
 

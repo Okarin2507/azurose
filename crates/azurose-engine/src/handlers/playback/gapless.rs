@@ -62,9 +62,7 @@ impl Coordinator {
     }
 
     pub(crate) async fn step_queue(&mut self, from_eof: bool) {
-        let before = self.queue.current_ref();
         if self.queue.step_next(from_eof).is_some() {
-            self.note_current_entry(before);
             self.emit_queue();
             self.start_current_track(0.0).await;
         } else if from_eof {

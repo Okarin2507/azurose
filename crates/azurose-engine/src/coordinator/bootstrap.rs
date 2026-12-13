@@ -229,7 +229,7 @@ pub(crate) async fn build(
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,
-        play_start_gen: 0,
+        entry_gen: 0,
         library_generation: 0,
         settings_generation: AtomicU64::new(0),
         collections_generation: AtomicU64::new(0),

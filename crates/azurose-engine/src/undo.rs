@@ -4,20 +4,22 @@
 //! slot (and withdraws the old button with `Engine::UndoExpired`). An `Undo` command names the
 //! slot by token, so a stale button can never undo a newer edit.
 //!
-//! A queue slot records the current track as it was immediately after the edit. It stays valid
-//! only while that is still the current track: **any** track change withdraws it — natural end,
-//! gapless or crossfade advance, Next/Previous/Jump, a play on an empty queue, an open file or a
-//! radio start. A monotonically increasing queue-entry generation also catches starting a second
-//! copy of the same id; retries, resumes, resolve completions and repeat-one replays do not bump
-//! it. Automatic queue changes that leave the current track alone (radio `append_auto`, a repeat
-//! toggle) keep it. Explicit user edits
+//! A queue slot records the current queue *entry* (row) as it was immediately after the edit. It
+//! stays valid only while that entry is still current: **any** entry change withdraws it — natural
+//! end, an error skip, gapless or crossfade advance, Next/Previous/Jump, a play on an empty queue,
+//! an open file or a radio start. The queue module flags every entry move (`PlaybackQueue::select`
+//! for navigation, `mark_entry_moved` for a removed or replaced current row) and the coordinator
+//! folds the flag into `entry_gen` in `sync_entry_gen`, so a second copy of the same id is a
+//! change while retries, resumes, resolve completions, backend restarts and repeat-one (or
+//! one-track repeat-all) replays, gapless or not, keep it. Automatic queue changes that leave the
+//! current entry alone (radio `append_auto`, a repeat toggle) keep it. Explicit user edits
 //! (insert, remove, clear, move, a new source, shuffle) always withdraw it, whatever they do to the
 //! current track.
 //!
 //! A slot is also invalidated by:
 //!
 //! * **expiry** — [`UNDO_WINDOW`] after the edit (the snackbar itself is 6 s, with slack);
-//! * **a collections change** for a playlist delete;
+//! * **a collections change** for a playlist delete (custom or smart, both `DeletePlaylist`);
 //! * **a library change that removed a track the slot's snapshot references** (an album purge or a
 //!   rescan); an additive rescan keeps the slot;
 //! * **replacement** — a newer journaled edit takes the single slot;
@@ -35,7 +37,7 @@
 
 use std::time::{Duration, Instant};
 
-use azurose_core::PlaylistData;
+use azurose_core::{PlaylistData, SmartPlaylistData};
 
 use crate::protocol::types::UndoKind;
 use crate::queue::PlaybackQueue;
@@ -55,9 +57,9 @@ pub(crate) struct UndoSlot {
     /// The current track key immediately after the edit (queue slots). The slot is only valid
     /// while the current track is still this one; any track change withdraws it.
     pub(crate) current_key: Option<String>,
-    /// The queue-entry generation after the edit. A duplicate id started at another entry is
-    /// still a track change, so the key alone is not enough; retries/resumes do not bump it.
-    pub(crate) play_start_gen: u64,
+    /// The coordinator's `entry_gen` after the edit. A duplicate id started at another entry is
+    /// still an entry change, so the key alone is not enough; retries/resumes do not bump it.
+    pub(crate) entry_gen: u64,
     pub(crate) action: UndoAction,
 }
 
@@ -87,13 +89,20 @@ pub(crate) enum UndoAction {
         /// without an undo; an undo restores the reference, so the file must still exist.
         cover_gc: Option<String>,
     },
+    /// A deleted smart playlist (same `UndoKind::DeletePlaylist` and the same collections
+    /// invalidation as a custom playlist; it has no cover).
+    SmartPlaylist {
+        data: SmartPlaylistData,
+        /// Position in `CollectionsData::smart`.
+        index: usize,
+    },
 }
 
 impl UndoAction {
     /// The deleted playlist's cover URL, when this slot holds one.
     pub(crate) fn cover(&self) -> Option<&str> {
         match self {
-            Self::Queue { .. } => None,
+            Self::Queue { .. } | Self::SmartPlaylist { .. } => None,
             Self::Playlist { cover_gc, .. } => cover_gc.as_deref(),
         }
     }

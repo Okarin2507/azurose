@@ -1,4 +1,4 @@
-//! WP5.16a round 4: retries/resumes/resolves do not withdraw Undo; entry moves do.
+//! WP5.16a rounds 4–5: retries/resumes/resolves do not withdraw Undo; entry moves do.
 #![allow(clippy::too_many_arguments)]
 
 #[path = "support/harness.rs"]
@@ -123,8 +123,10 @@ fn an_output_retry_keeps_the_undo() {
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b", "c"]);
 }
 
+/// The non-gapless EOF path (`Ended` → `step_queue`); `wp516a_entry` covers the gapless
+/// `Advanced` path that the engine uses when the backend preloaded the replay.
 #[test]
-fn repeat_one_replay_keeps_the_undo() {
+fn repeat_one_replay_after_ended_keeps_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-repeat-one");
     let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
@@ -139,11 +141,16 @@ fn repeat_one_replay_keeps_the_undo() {
     wait_snapshot(&engine, "repeat one", |snapshot| {
         snapshot.queue.repeat == RepeatMode::One
     });
-    let before = block_on(engine.snapshot()).expect("snapshot").queue.current;
+    let before = block_on(engine.snapshot()).expect("snapshot");
     handle.emit(azurose_engine::backend::BackendEvent::Ended);
+    // `step_queue` announces the queue again: wait for that, not for a state that already held.
     wait_snapshot(&engine, "the repeat-one replay", |snapshot| {
-        snapshot.queue.repeat == RepeatMode::One && snapshot.queue.current == before
+        snapshot.queue.revision > before.queue.revision
     });
+    assert_eq!(
+        block_on(engine.snapshot()).expect("snapshot").queue.current,
+        before.queue.current
+    );
     // Still live: undo the removed row.
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
     wait_snapshot(&engine, "the restored source row", |snapshot| {
@@ -237,7 +244,19 @@ fn a_start_that_completes_after_the_edit_keeps_the_undo() {
         QueueRef::Source(2),
     )));
     let (token, _) = wait_undo_available(&engine);
+    handle.clear_calls();
     handle.emit(azurose_engine::backend::BackendEvent::FileLoaded);
+    // Backend events and commands travel on separate channels: wait until the actor has handled
+    // `FileLoaded` (it re-hands the gapless next file) before sending Undo.
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, Call::SetNext(_)),
+            Duration::from_secs(10)
+        )
+        .is_some(),
+        "FileLoaded was not handled"
+    );
     assert!(
         engine.send(Command::Engine(engine_command::Command::Undo { token })),
         "a late start completion must not withdraw the slot"

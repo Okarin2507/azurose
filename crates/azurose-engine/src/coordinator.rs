@@ -114,9 +114,11 @@ pub(crate) struct Coordinator {
     pub(crate) session_last_saved: Instant,
     /// Bumped for every `QueueChanged` so clients can invalidate cached pages.
     pub(crate) queue_revision: u64,
-    /// Bumped every time a track actually starts (including a second copy of the same id). The
-    /// queue undo slot compares it so a duplicate id cannot hide a track change.
-    pub(crate) play_start_gen: u64,
+    /// Bumped when the queue's current entry (row) moves to another row or is removed/replaced,
+    /// including a second copy of the same id; a retry, resume, resolve completion or repeat-one
+    /// replay of the same row keeps it. Only `sync_entry_gen` writes it, from the queue's flag.
+    /// The queue undo slot compares it so a duplicate id cannot hide an entry change.
+    pub(crate) entry_gen: u64,
     /// Library load counter for `Library::Changed` (core has no generation of its own).
     pub(crate) library_generation: u64,
     /// Bumped together with every `Settings::Saved` event; `Snapshot` exposes it.

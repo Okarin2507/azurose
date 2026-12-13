@@ -43,7 +43,7 @@ impl PlaybackQueue {
         }
         if idle {
             // Nothing was playing: the first inserted track starts.
-            self.set_current(Current::PlayNext(at));
+            self.select(Current::PlayNext(at));
             return true;
         }
         // Inserted at or after the unplayed boundary, so they stay unplayed.

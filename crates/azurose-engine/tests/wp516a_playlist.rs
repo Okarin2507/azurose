@@ -266,3 +266,133 @@ fn a_backup_restore_withdraws_the_playlist_undo() {
         "the backup restored the playlist"
     );
 }
+
+fn smart(id: i64, name: &str) -> azurose_core::SmartPlaylistData {
+    azurose_core::SmartPlaylistData {
+        id,
+        name: name.to_owned(),
+        rules: vec![azurose_core::SmartRule {
+            field: "artist".to_owned(),
+            op: "contains".to_owned(),
+            value: name.to_owned(),
+        }],
+        ..azurose_core::SmartPlaylistData::default()
+    }
+}
+
+#[test]
+fn a_deleted_smart_playlist_comes_back_in_place() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-smart-playlist");
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    CollectionsStore::save(&CollectionsData {
+        smart: Some(vec![smart(101, "First"), smart(102, "Gone"), smart(103, "Last")]),
+        ..CollectionsData::default()
+    });
+    let (engine, _handle) = start(&dir, base_settings());
+    wait_collections_updated(&engine);
+    let before = block_on(engine.collections()).expect("collections").data;
+    let smart_before = before.smart.clone().expect("smart playlists");
+    let gone_at = smart_before
+        .iter()
+        .position(|sp| sp.id == 102)
+        .expect("seeded smart playlist");
+
+    engine.send(Command::Collections(
+        collections_command::Command::DeleteSmartPlaylist(102),
+    ));
+    wait_collections_updated(&engine);
+    let (token, kind) = wait_undo_available(&engine);
+    assert_eq!(kind, azurose_engine::protocol::types::UndoKind::DeletePlaylist);
+    let during = block_on(engine.collections()).expect("collections").data;
+    assert!(!during.smart.unwrap_or_default().iter().any(|sp| sp.id == 102));
+
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_collections_updated(&engine);
+    let after = block_on(engine.collections()).expect("collections").data;
+    assert_eq!(after.smart, before.smart, "same playlist, same position");
+    assert_eq!(after.smart.as_ref().unwrap()[gone_at].id, 102);
+    assert_eq!(after.playlists, before.playlists);
+
+    shutdown(&engine);
+    let bytes = std::fs::read(CollectionsStore::file_path()).expect("collections file");
+    assert_eq!(
+        bytes,
+        serde_json::to_vec_pretty(&before).expect("serialize the pre-delete data"),
+        "the on-disk format must round-trip exactly"
+    );
+}
+
+#[test]
+fn a_later_collections_edit_invalidates_a_smart_playlist_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-smart-invalidated");
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    CollectionsStore::save(&CollectionsData {
+        smart: Some(vec![smart(201, "Gone")]),
+        ..CollectionsData::default()
+    });
+    let (engine, _handle) =
+        start_with_undo_window(&dir, base_settings(), std::time::Duration::from_secs(60));
+    wait_collections_updated(&engine);
+    engine.send(Command::Collections(
+        collections_command::Command::DeleteSmartPlaylist(201),
+    ));
+    let (token, _) = wait_undo_available(&engine);
+    engine.send(Command::Collections(
+        collections_command::Command::SaveSmartPlaylist(smart(0, "New")),
+    ));
+    wait_undo_expired_fast(&engine, token);
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_undo_expired_fast(&engine, token);
+    let data = block_on(engine.collections()).expect("collections").data;
+    assert!(
+        !data.smart.unwrap_or_default().iter().any(|sp| sp.id == 201),
+        "a stale smart-playlist undo is refused"
+    );
+}
+
+#[test]
+fn a_backup_restore_withdraws_the_smart_playlist_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-smart-backup");
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    CollectionsStore::save(&CollectionsData {
+        smart: Some(vec![smart(301, "Backed up")]),
+        ..CollectionsData::default()
+    });
+    let (engine, _handle) =
+        start_with_undo_window(&dir, base_settings(), std::time::Duration::from_secs(60));
+    wait_collections_updated(&engine);
+    let backup = dir.path().join("collections.zip");
+    engine.send(Command::Playlists(
+        azurose_engine::protocol::command::playlists::Command::ExportCollectionsZip {
+            dest: backup.clone(),
+        },
+    ));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !backup.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(backup.exists(), "the collections backup was not written");
+    engine.send(Command::Collections(
+        collections_command::Command::DeleteSmartPlaylist(301),
+    ));
+    let (token, _) = wait_undo_available(&engine);
+    engine.send(Command::Playlists(
+        azurose_engine::protocol::command::playlists::Command::ImportCollectionsZip {
+            path: backup,
+            replace: true,
+        },
+    ));
+    wait_undo_expired_fast(&engine, token);
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_undo_expired_fast(&engine, token);
+    let data = block_on(engine.collections()).expect("collections").data;
+    let restored = data.smart.unwrap_or_default();
+    assert_eq!(
+        restored.iter().filter(|sp| sp.id == 301).count(),
+        1,
+        "the backup restored the smart playlist once; the stale undo added no copy"
+    );
+}

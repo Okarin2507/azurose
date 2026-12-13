@@ -269,30 +269,42 @@ flowchart LR
     becomes a user item and re-anchors the user section behind the playing source track; a user
     item moved into the source joins the source context at the drop position (before the
     user-section gap it becomes history, at or after it, upcoming). Moving the current row keeps
-    it current and playing.
+    it current and playing; the playing source row dragged into "Play next" re-anchors the user
+    section where that row was, so the source track that followed it plays after the section and
+    Previous returns to the one before it.
   - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
-    remove, clear or move replaced, or a deleted playlist (data, list index and cover path), for
-    8 s (`UNDO_WINDOW`; the snackbar is 6 s). A queue slot records the current track as it was
-    right after the edit and is valid only while that is still the current track. It is dropped by
-    expiry, a newer journaled edit, shutdown, any track change (natural end, gapless or crossfade
-    advance, Next/Previous/Jump, a play on an empty queue, an open file, a radio start; a second
-    copy of the same id counts because entry moves carry a queue-entry generation, while retries,
-    resumes, resolve completions and repeat-one do not bump it), an explicit user queue edit (insert, remove, clear, move, a new source, shuffle toggle), a collections change
-    for a playlist delete, or a library change that removed a track the slot's snapshot
-    references (an album purge/rescan; an additive rescan keeps it). A playlist id that was never
-    in the library (`ytm:` streams, an unplugged drive) is not such a removal. Automatic changes that leave
-    the current track alone (radio `append_auto`, a repeat toggle) keep the slot. `Engine::Undo
-    { token }` applies it once; a stale token or a queue current/loaded track that no longer
-    matches the post-edit current is refused with `Engine::UndoExpired` and leaves the live queue
-    untouched. The UI learns about the slot through `Engine::UndoAvailable { kind, token,
-    expires_at_ms }` and withdraws a stale button on `Engine::UndoExpired { token }`. Queue undo
-    restores both sections, the current index and the played boundary and keeps the live repeat
-    mode. It never jumps the audio unless the original edit changed the current track and playback
-    is playing at undo time; otherwise the restored queue adopts the loaded/resolving track. An
-    edit that stopped playback restores the queue, its position and the current-track
-    announcements without resuming and without starting a listen for the silent track. A deleted
-    playlist's cover stays pinned in the live set until its slot is dropped, so a shared
-    content-addressed cover survives a replacement and the undo. No on-disk format changes.
+    remove, clear or move replaced, or a deleted custom or smart playlist (data and list index;
+    for a custom playlist also its cover path), for 8 s (`UNDO_WINDOW`; the snackbar is 6 s). Both
+    playlist kinds use `UndoKind::DeletePlaylist`. A queue slot records the current *entry* (the
+    queue row, not the track id) as it was right after the edit and is valid only while that entry
+    is still current. The queue module alone decides when the current entry moves:
+    `PlaybackQueue::select` (navigation) flags a move only for another row, and a removed or
+    replaced current row (`remove`, `clear`, a library/YTM removal, a new source, a start from
+    idle, a session restore, an undo restore) is flagged even when the next row slides into the
+    same index; re-indexing the same row (edits elsewhere, drags, shuffle toggles) is not. The
+    coordinator folds that flag into `entry_gen` in one place (`sync_entry_gen`, run by
+    `emit_queue`, `arm_undo` and `Undo`). So a second copy of the same id counts as a change
+    (Next, an error skip, a gapless advance, a crossfade swap), while retries, resumes, resolve
+    completions, backend restarts, a session-restored Play and repeat-one (or one-track
+    repeat-all) replays, gapless or not, keep the slot. The slot is dropped by expiry, a newer
+    journaled edit, shutdown, an entry change, an explicit user queue edit (insert, remove, clear,
+    move, a new source, shuffle toggle), a collections change for a playlist delete (including a
+    backup restore), or a library change that removed a track the slot's snapshot references (an
+    album purge/rescan; an additive rescan keeps it). A playlist id that was never in the library
+    (`ytm:` streams, an unplugged drive) is not such a removal. Automatic changes that leave the
+    current entry alone (radio `append_auto`, a repeat toggle) keep the slot. `Engine::Undo
+    { token }` applies it once; a stale token, an entry generation that moved, or a queue
+    current/loaded track that no longer matches the post-edit current is refused with
+    `Engine::UndoExpired` and leaves the live queue untouched. The UI learns about the slot through
+    `Engine::UndoAvailable { kind, token, expires_at_ms }` and withdraws a stale button on
+    `Engine::UndoExpired { token }`. Queue undo restores both sections, the current index and the
+    played boundary and keeps the live repeat mode. It never jumps the audio unless the original
+    edit changed the current track and playback is playing at undo time; otherwise the restored
+    queue adopts the loaded/resolving track. An edit that stopped playback restores the queue, its
+    position and the current-track announcements without resuming and without starting a listen
+    for the silent track. A deleted playlist's cover stays pinned in the live set until its slot is
+    dropped, so a shared content-addressed cover survives a replacement and the undo. No on-disk
+    format changes.
 - **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
   `native-session.json` carry the current section, source cursor, user position and source
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like

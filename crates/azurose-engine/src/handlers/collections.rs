@@ -182,7 +182,7 @@ impl Coordinator {
             } => self.set_playlist_cover(playlist_id, image_path).await,
             CollectionsCommand::RemovePlaylistCover(id) => self.remove_playlist_cover(id).await,
             CollectionsCommand::SaveSmartPlaylist(sp) => self.save_smart_playlist(sp),
-            CollectionsCommand::DeleteSmartPlaylist(id) => self.delete_smart_playlist(id),
+            CollectionsCommand::DeleteSmartPlaylist(id) => self.delete_smart_playlist(id).await,
         }
     }
 
@@ -545,11 +545,26 @@ impl Coordinator {
         self.persist_collections();
     }
 
-    pub(crate) fn delete_smart_playlist(&mut self, id: i64) {
+    /// Deletes a smart playlist and arms Undo (UX_SPEC §10.4: custom and smart playlists alike).
+    pub(crate) async fn delete_smart_playlist(&mut self, id: i64) {
+        let existing = self.collections.smart.as_ref().and_then(|list| {
+            list.iter()
+                .enumerate()
+                .find(|(_, playlist)| playlist.id == id)
+                .map(|(index, playlist)| (index, playlist.clone()))
+        });
+        let Some((index, data)) = existing else {
+            return;
+        };
         if let Some(list) = &mut Arc::make_mut(&mut self.collections).smart {
             list.retain(|x| x.id != id);
-            self.persist_collections();
         }
+        self.persist_collections();
+        self.arm_undo(
+            UndoKind::DeletePlaylist,
+            UndoAction::SmartPlaylist { data, index },
+        )
+        .await;
     }
 
     /// Ensures the built-in smart-playlist examples exist after a restore.

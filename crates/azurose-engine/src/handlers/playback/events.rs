@@ -94,7 +94,8 @@ impl Coordinator {
                 match self.queue.on_mpv_advanced(&key, expected) {
                     MpvAdvance::Followed(track) => {
                         self.playback_failures = 0;
-                        self.note_new_source();
+                        // A gapless repeat-one (or one-track repeat-all) replay follows into the
+                        // same row; the queue only records an entry move for another row.
                         self.emit_queue();
                         self.emit_cached_stream_info_for_current();
                         self.activate_playing_track(track, 0.0, 0.0, None).await;
@@ -106,7 +107,6 @@ impl Coordinator {
                             "The backend entered a track that is no longer next; loading the intended one"
                         );
                         self.playback_failures = 0;
-                        self.note_new_source();
                         self.emit_queue();
                         self.start_current_track(0.0).await;
                     }

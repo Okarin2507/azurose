@@ -65,19 +65,14 @@ impl Coordinator {
         }
     }
 
-    /// Bumps the queue-entry generation when the current entry moved. A duplicate id started at
-    /// another slot still changes the entry; a resume/retry of the same entry does not.
-    pub(crate) fn note_current_entry(&mut self, before: Option<QueueRef>) {
-        if self.queue.current_ref() != before {
-            self.play_start_gen = self.play_start_gen.wrapping_add(1);
-            self.withdraw_queue_undo_if_current_changed();
+    /// Folds a current-entry move recorded by the queue into `entry_gen`. The queue module is the
+    /// only place that decides whether the current row changed (see `PlaybackQueue::select` and
+    /// `mark_entry_moved`); this is the only writer of `entry_gen`. Called by `emit_queue` (via
+    /// the undo withdrawal), `arm_undo` and `undo`, so a move is never attributed to a later slot.
+    pub(crate) fn sync_entry_gen(&mut self) {
+        if self.queue.take_entry_moved() {
+            self.entry_gen = self.entry_gen.wrapping_add(1);
         }
-    }
-
-    /// A new source replaces the queue even when its start slot has the same `QueueRef`.
-    pub(crate) fn note_new_source(&mut self) {
-        self.play_start_gen = self.play_start_gen.wrapping_add(1);
-        self.withdraw_queue_undo_if_current_changed();
     }
 
     /// Starts a new source. The unplayed user items stay and play after its start track.
@@ -96,7 +91,6 @@ impl Coordinator {
         self.cancel_ytm_radio();
         self.queue
             .set_source(source, tracks, start_index, shuffle);
-        self.note_new_source();
         self.playback_failures = 0;
         self.emit_queue();
         self.save_queue_async();
@@ -107,9 +101,7 @@ impl Coordinator {
         self.playback_failures = 0;
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
-        let before = self.queue.current_ref();
         if self.queue.jump_to(queue_ref).is_some() {
-            self.note_current_entry(before);
             self.emit_queue();
             self.start_current_track(0.0).await;
         }
@@ -171,7 +163,6 @@ impl Coordinator {
             self.drop_queue_undo();
             self.queue
                 .set_source(SourceDescriptor::default(), vec![first], Some(0), None);
-            self.note_new_source();
             self.emit_queue();
             self.save_queue_async();
             self.start_current_track(0.0).await;
@@ -204,9 +195,7 @@ impl Coordinator {
             }
             self.platform.publish_seek(0);
         } else {
-            let before = self.queue.current_ref();
             if self.queue.step_prev().is_some() {
-                self.note_current_entry(before);
                 self.emit_queue();
                 self.start_current_track(0.0).await;
             }
