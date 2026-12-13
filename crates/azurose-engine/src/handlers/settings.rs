@@ -20,6 +20,9 @@ impl Coordinator {
         next.peq_profiles = prev.peq_profiles.clone();
         next.replay_gain = prev.replay_gain.clone();
         next.crossfade_seconds = prev.crossfade_seconds;
+        // Unknown keys belong to newer builds (and round-trip through `extra`): a save from an
+        // older host that does not know them must never drop them.
+        next.extra = prev.extra.clone();
         // Coordinator-owned markers: a stale UI copy must not roll them back.
         next.recap_seen_month = prev.recap_seen_month.clone();
         next.recap_seen_year = prev.recap_seen_year;

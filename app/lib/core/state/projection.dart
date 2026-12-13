@@ -1,10 +1,10 @@
 /// The projection store (O-05): the UI's single copy of the engine state.
 ///
-/// The attach protocol is the one from plan §3.2: subscribe to `events()` **first**, then take
-/// `snapshot()`, apply it, and drop the buffered events whose `seq` is at or below the snapshot's
-/// (the bridge buffers them for exactly this window). Every later event must carry the next
-/// sequence number; a gap, or the bridge's `resync_skipped` marker, re-takes the snapshot instead
-/// of guessing.
+/// The attach protocol is the bridge's one call: `events()` starts with a **snapshot item**, then
+/// forwards only events with a higher `seq`; a lagging subscriber gets a `resync` item that
+/// already carries the fresh snapshot. The store applies the snapshot, folds each event in `seq`
+/// order, ignores items at or below the applied sequence, and re-subscribes on a gap (every
+/// subscription starts with a snapshot, so no separate snapshot call exists).
 ///
 /// Position ticks never pass through a provider rebuild (§3.7 rule 8): they update
 /// [playbackPositionProvider]'s `ValueNotifier`, which only the seek bar listens to.
@@ -45,12 +45,10 @@ final class ProjectionState {
   final Notice? notice;
 }
 
-/// Applies the snapshot, then folds every event in sequence order.
+/// Applies the first snapshot item, then folds every event in sequence order.
 final class ProjectionController extends Notifier<ProjectionState> {
   StreamSubscription<ProjectionEvent>? _subscription;
-  final List<ProjectionEvent> _pending = <ProjectionEvent>[];
   int _appliedSeq = 0;
-  bool _attaching = false;
   bool _resyncing = false;
   bool _disposed = false;
 
@@ -61,27 +59,47 @@ final class ProjectionController extends Notifier<ProjectionState> {
       unawaited(_subscription?.cancel());
       _subscription = null;
     });
-    unawaited(_attach());
+    _subscribe();
     return const ProjectionState.loading();
   }
 
-  Future<void> _attach() async {
-    if (_attaching) {
-      return;
-    }
-    _attaching = true;
-    final Bridge bridge = ref.read(bridgeProvider);
-    _subscription = bridge.events().listen(_onEvent, onError: _onStreamError);
-    await _takeSnapshot();
+  void _subscribe() {
+    _subscription = ref
+        .read(bridgeProvider)
+        .events()
+        .listen(_onItem, onError: _onStreamError);
   }
 
-  /// Re-attaches after a gap: the old stream is replaced and a fresh snapshot is taken.
+  void _onItem(ProjectionEvent item) {
+    if (_disposed) {
+      return;
+    }
+    if (item.kind == ProjectionEventKind.event) {
+      _applyEvent(item);
+      return;
+    }
+    // Snapshot and resync both carry the full state; a resync replaces what the store had.
+    final AppSnapshot? snapshot = item.snapshot;
+    if (snapshot == null) {
+      // The bridge contract guarantees the payload; ignore a malformed item rather than crash.
+      return;
+    }
+    _applySnapshot(snapshot);
+  }
+
+  void _applySnapshot(AppSnapshot snapshot) {
+    _appliedSeq = snapshot.seq;
+    _resyncing = false;
+    _setPosition(snapshot.playback.positionS);
+    state = ProjectionState.ready(snapshot);
+  }
+
+  /// Re-subscribes after a gap: the new stream starts with a fresh snapshot item.
   void _resync() {
     if (_resyncing || _disposed) {
       return;
     }
     _resyncing = true;
-    _pending.clear();
     unawaited(_resubscribe());
   }
 
@@ -92,73 +110,25 @@ final class ProjectionController extends Notifier<ProjectionState> {
     if (_disposed) {
       return;
     }
-    _subscription = ref
-        .read(bridgeProvider)
-        .events()
-        .listen(_onEvent, onError: _onStreamError);
-    await _takeSnapshot();
+    _subscribe();
   }
 
-  Future<void> _takeSnapshot() async {
-    try {
-      final AppSnapshot snapshot = await ref.read(bridgeProvider).snapshot();
-      if (_disposed) {
-        return;
-      }
-      _appliedSeq = snapshot.seq;
-      _resyncing = false;
-      _setPosition(snapshot.playback.positionS);
-      state = ProjectionState.ready(snapshot);
-      _drainPending();
-    } on Object catch (error) {
-      if (_disposed) {
-        return;
-      }
-      _resyncing = false;
-      state = ProjectionState.failed(error.toString());
-    }
-  }
-
-  void _drainPending() {
-    while (_pending.isNotEmpty &&
-        state.status == ProjectionStatus.ready &&
-        !_resyncing) {
-      final ProjectionEvent event = _pending.removeAt(0);
-      // Events buffered before the snapshot that it already covers are exactly the ones the
-      // bridge told us to drop (plan §3.2, step 2).
-      if (event.seq != 0 && event.seq <= _appliedSeq) {
-        continue;
-      }
-      _apply(event);
-    }
-  }
-
-  void _onEvent(ProjectionEvent event) {
-    if (state.status != ProjectionStatus.ready || _resyncing) {
-      _pending.add(event);
+  void _applyEvent(ProjectionEvent event) {
+    // Events are folded only after the stream's snapshot item, and never across a re-subscribe:
+    // the new stream's snapshot covers whatever was emitted during the hand-off.
+    if (_resyncing || state.status != ProjectionStatus.ready) {
       return;
     }
-    _apply(event);
-  }
-
-  void _apply(ProjectionEvent event) {
-    if (event.resyncRequired) {
+    if (event.seq <= _appliedSeq) {
+      // The snapshot already covers this event (or it is a duplicate).
+      return;
+    }
+    if (event.seq != _appliedSeq + 1) {
       _resync();
       return;
     }
-    // Sequence 0 is the bridge's own marker; real events always advance by one.
-    if (event.seq != 0 && event.seq != _appliedSeq + 1) {
-      _resync();
-      return;
-    }
-    final AppSnapshot? snapshot = state.snapshot;
-    if (snapshot == null) {
-      _resync();
-      return;
-    }
-    if (event.seq != 0) {
-      _appliedSeq = event.seq;
-    }
+    final AppSnapshot snapshot = state.snapshot!;
+    _appliedSeq = event.seq;
 
     final PlaybackState playback = snapshot.playback.copyWith(
       current: event.current,
@@ -194,7 +164,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
 
     state = ProjectionState.ready(
       snapshot.copyWith(
-        seq: event.seq == 0 ? snapshot.seq : event.seq,
+        seq: event.seq,
         playback: playback,
         queue: event.queue,
         audio: audio,
@@ -231,6 +201,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
     if (_disposed) {
       return;
     }
+    _resyncing = false;
     state = ProjectionState.failed(error.toString());
   }
 

@@ -59,7 +59,7 @@ flowchart TB
 | **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
-| **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle and the last saved settings. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
+| **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
 | **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
@@ -162,9 +162,15 @@ flowchart LR
   id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
   restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
   `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
-  with every `Collections::StatsUpdated`) and `tick_mode`. Queue lists, library contents,
-  collections, stats, settings structs and recaps are **not** in the snapshot; they use the paged
-  queries (WP3.5).
+  with every `Collections::StatsUpdated`), `tick_mode`, and the last platform/audio state the
+  actor announced: `devices` (the last `DevicesUpdated` list), `direct_status` (the output chip,
+  always computable from the settings and the backend's last status), `stream_info` (the last
+  YouTube Music stream), `system_dark` (last `SystemColorScheme`), `tray_available` (last
+  `TrayAvailable`), `accent` (last `AccentPaletteChanged`: palette plus queue entry) and `power`
+  (last announced `PowerTierChanged`). Sporadic events are recorded by the coordinator's single
+  `emit`, so a late attach sees the last value even if the event never fires again. Queue lists,
+  library contents, collections, stats, settings structs and recaps are **not** in the snapshot;
+  they use the paged queries (WP3.5).
 - **Paged queries (WP3.5, `protocol::query`).** Lists are never pushed: a host fetches the rows it
   renders and every page says which generation it was computed from.
   - **Library pages** (`Engine::albums_page`, `Engine::artists_page`, `Engine::tracks_page`,
@@ -196,13 +202,21 @@ flowchart LR
     their collection order (drag order, saved smart sort/limit). An album key is unique within a
     generation even when two artists share an album name (or several albums are `Unknown Album`):
     it is `name + U+001F + album artist`, and `TrackScope::Album` takes exactly that key.
+  - **Track resolution for playback** (`Engine::tracks_by_keys(keys)` and
+    `Engine::album_tracks(album_key)`) also reads the published feed: the `Dataset`'s
+    `Track.id -> (album, track)` map and `album_key -> album` map resolve in library order without
+    re-reading `library.json`. Ids that no longer exist are skipped (an unknown album key yields an
+    empty list), so a host mimics "play these rows" with one small async call instead of a 34–45 ms
+    JSON parse per command.
   - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
     positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
     `ComputeRecap` cached under that request id before `RecapReady`; the cache keeps the newest 8
     summaries and evicts only the oldest), `collections()` and `stats()` (the payloads the retired
     `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events carried, now fetched on
-    demand with their generation). These are small, must match `seq` exactly, and are answered
-    inside the actor between two events. `collections()` returning the whole collections payload is
+    demand with their generation), and `settings()` (a clone of the coordinator's authoritative
+    `AppSettings`, including `extra` keys and PEQ profiles this build does not edit). These are
+    small, must match `seq` exactly, and are answered inside the actor between two events.
+    `collections()` returning the whole collections payload is
     a deliberate exception to paging: the collection set is bounded and small (playlists, their
     members and the liked list), unlike the library. Smart-playlist search hits carry `None` for
     their count, and custom playlist hits count only ids still present in the library and carry the
@@ -250,6 +264,47 @@ flowchart LR
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like
   the source cursor. A 1.0 session loads as a source context with an empty user section and saves
   back byte-identically (§6).
+
+### Flutter Bridge (`crates/azurose-bridge`, P4)
+
+The frb v2 host is a thin projection of the engine. It owns no state beyond the process-wide
+`Arc<Engine>`; every call sends one command or asks the engine for a page or a small actor read.
+`init` serialises concurrent callers (the Dart isolate, an Android service) and
+rejects a restart after `ShutdownComplete` with `EngineClosed`.
+
+- **Attach contract, in one call.** `events()` starts `Engine::attach` and takes the
+  broadcast subscription *synchronously* before it returns (it polls the attach future once, which
+  is where `attach` subscribes; the snapshot round-trip finishes on `azurose-rt`). The stream's
+  first item is `kind = Snapshot` with the full `SnapshotDto`; every following `kind = Event` item
+  already has `seq > snapshot.seq`, because the engine's `Attached` filters them. A lagging
+  subscriber is re-attached in the same task and gets one `kind = Resync` item carrying the fresh
+  snapshot (and `resync_skipped` for logs) — Dart applies it and continues without calling
+  anything. `snapshot()` stays for ad-hoc reads only. **Dart switches on `kind` first**; `seq == 0`
+  never means "resync".
+- **Event projection.** Each engine `Event` becomes one flat `BridgeEvent` with a `kind` and
+  optional domain payloads (transport, audio, collections, library, tags, lyrics, history,
+  settings, YTM, engine, platform); exactly one is set for `kind = Event`. This keeps `freezed` and
+  `build_runner` out of the app (§3.8 Dart rule 8) and makes new engine variants additive. Events
+  carry a change plus a generation/revision, never a growable list. Cover lists are capped at 256
+  paths; a larger `CoversInvalidated`/`CoversResynced` sets `covers_all = true` and sends no list.
+  The projection is split per domain under `api/event/*.rs` so a P5 package edits only its file.
+- **Commands and queries.** Transport/queue commands live in `api/player.rs`; a command that needs
+  `PlayableTrack`s resolves ids through `Engine::tracks_by_keys` / `Engine::album_tracks`, and the
+  `start` index is remapped to the resolved track (a start id that is gone fails with
+  `NothingToPlay` instead of playing a neighbour). Library, queue and stats pages are clamped to
+  500 rows at the bridge (`MAX_PAGE_ROWS`) on top of the engine caps; collections and recaps are
+  bounded payloads. The bridge never reads `library.json`.
+- **Settings.** `settings()`, `peq_profiles()`, `peq_enabled()` and `color_preferences()` read
+  through `Engine::settings()`, an actor query answered from the coordinator's in-memory
+  `AppSettings`; there is no bridge-side settings cache, so a detach, a lag or a save while no
+  event stream is attached cannot leave a stale copy. Volume is deliberately not authoritative
+  there: the live value is the snapshot's `audio.volume` plus `Audio.VolumeChanged`, which also
+  carries hardware/system echoes. `save_settings` sends only DTO fields; the coordinator keeps
+  `extra` (unknown keys) and the PEQ profiles from its live settings, so a save cannot drop a
+  newer build's data even when `native-settings.json` is missing or damaged.
+- **Threading.** frb's worker pool runs the async calls, the bridge's event forwarder runs on the
+  engine runtime (`Engine::spawn`), and `MpvBackend` owns its worker threads. The bridge adds no
+  runtime and no thread of its own; no call blocks the Dart UI thread.
 
 ### Platform Boundary (WP3.4)
 
@@ -316,7 +371,7 @@ repeats it for Flutter (same backend and platform on Linux, silent/null for test
 1. **Locale.** `main.cc` pins `LC_NUMERIC` to `C`; libmpv refuses to create a client under a decimal-comma locale (`mpv_create` returns null and the engine reports "the audio engine could not be started"). GTK resets the locale in `gtk_init`, so `my_application_activate` pins it again before the engine starts.
 2. **`azurose_preinit(argc, argv)`** (`crates/azurose-bridge/src/preinit.rs`), before `gtk_init`: the single-instance check claims the per-app-dir lock (a secondary launch forwards its paths/URIs over the Unix socket and exits; the guard lives for the process), `limit_malloc_arenas()`, the hybrid-GPU/display environment from `native-settings.json`, and the XDG colour-scheme portal with a 250 ms timeout. The result drives the initial window background, so the first frame is light or dark without a flash.
 3. **Dart bootstrap.** `main(List<String> args)` passes the launch paths/URIs as cold-open URIs, calls `Bridge.init`, reads the theme inputs (`cover_seed`, colour preferences) and `runApp`s.
-4. **Attach.** The projection store subscribes to `events()` **before** `snapshot()`, applies the snapshot and drops buffered events at or below its `seq`; every later event must advance `seq` by one, and a gap or the bridge's `resync_skipped` marker re-takes the snapshot. App focus/lifecycle map to `setTickMode` (`Active`/`Unfocused`/`Paused`).
+4. **Attach.** The projection store calls `events()` once: the stream's first item is the snapshot, followed by events already filtered to `seq > snapshot.seq`; a lagging subscriber gets one `resync` item that carries the fresh snapshot. The store applies the snapshot, folds events in `seq` order, ignores items at or below the applied `seq`, and re-subscribes on a gap (every subscription starts with a snapshot; there is no separate startup `snapshot()` call). App focus/lifecycle map to `setTickMode` (`Active`/`Unfocused`/`Paused`).
 
 ### Legacy Boundaries (frozen iced app)
 
@@ -364,11 +419,18 @@ crates/
 ├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
 │   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
 ├── azurose-bridge/src/          # Flutter host: frb v2 API + generated bindings
-│   ├── api/engine.rs            #   init · send · events · snapshot · transport/queue commands
-│   ├── api/event.rs             #   sequenced event projection (no freezed/build_runner)
-│   ├── api/library.rs           #   paged album/artist/track/queue/search/collections/stats/recap
-│   ├── api/theme.rs · peq.rs · settings.rs
-│   ├── api/<feature>.rs         #   one stub per §3.8 slice, owned by a P5 WP
+│   ├── api/engine.rs            #   init · send · events · snapshot · error type
+│   ├── api/stream.rs            #   attach forwarder, resync and stream retirement
+│   ├── api/snapshot.rs          #   SnapshotDto and the projection DTOs
+│   ├── api/player.rs            #   transport/queue commands and id resolution
+│   ├── api/library.rs           #   paged album/artist/track/queue/search reads
+│   ├── api/playlists.rs         #   collections, smart playlists and the liked list
+│   ├── api/stats.rs             #   paged play stats and recaps
+│   ├── api/settings.rs          #   typed settings read (Engine::settings) and save
+│   ├── api/theme.rs · peq.rs    #   cover seed/colour prefs, PEQ curves/profiles
+│   ├── api/tags.rs · audio.rs · ytm.rs · search.rs  # feature slices (mostly stubs)
+│   ├── api/event.rs             #   BridgeEvent projection entry
+│   ├── api/event/<domain>.rs    #   one projection file per protocol domain
 │   ├── preinit.rs               #   C ABI called by the Linux runner before gtk_init (WP4.3)
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal

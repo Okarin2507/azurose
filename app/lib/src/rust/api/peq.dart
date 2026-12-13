@@ -28,9 +28,21 @@ Future<List<PeqCurvePoint>> responseCurve({
   maxHz: maxHz,
 );
 
-/// The profile stored in `native-settings.json` (the one playback uses when PEQ is on).
+/// The profile stored in the engine's live settings (the one playback uses when PEQ is on).
 Future<PeqProfileDto> currentProfile() =>
     RustLib.instance.api.crateApiPeqCurrentProfile();
+
+/// Every saved PEQ profile, in the order the settings list them.
+///
+/// This is the `peq_profiles` list a host edits; the settings DTO deliberately omits it so a save
+/// can never drop a profile. Names are unique case-insensitively (the engine sanitises them on
+/// load).
+Future<List<PeqProfileDto>> peqProfiles() =>
+    RustLib.instance.api.crateApiPeqPeqProfiles();
+
+/// The saved profile names, for a picker that does not need the bands yet.
+Future<List<String>> peqProfileNames() =>
+    RustLib.instance.api.crateApiPeqPeqProfileNames();
 
 /// Whether PEQ processing is enabled in the settings.
 Future<bool> peqEnabled() => RustLib.instance.api.crateApiPeqPeqEnabled();

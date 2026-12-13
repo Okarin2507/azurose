@@ -5,18 +5,26 @@
 //!
 //! * PEQ lives behind [`crate::api::peq`] and the audio commands, so editing a band cannot drop
 //!   keys this build does not know about.
-//! * `save_settings` loads the persisted settings first and only overwrites the fields the DTO
-//!   carries, so `extra` (a newer build's keys) and PEQ data survive every save.
+//! * `save_settings` sends the DTO fields on top of defaults; the engine keeps `extra` (a newer
+//!   build's keys) and every PEQ profile from its live settings, so a save from this build can
+//!   never drop them. The engine stays the single writer.
 //!
-//! Saving goes through `Command::Settings::Update`, so the engine stays the single writer and the
-//! `Settings::Saved` event (with the saved values) reaches every listener.
+//! Saving goes through `Command::Settings::Update`, so the `Settings::Saved` event (with the saved
+//! values) reaches every listener.
+//!
+//! Reads go through the engine's [`Engine::settings`](azurose_engine::Engine::settings) query: the
+//! coordinator answers with its authoritative in-memory settings, so a read is never stuck at the
+//! last event this process happened to see (after a detach, a lag, or a save while no event
+//! stream is attached). The query also carries the PEQ profiles and `extra` keys this DTO omits.
 //!
 //! Some fields are engine-owned and keep their live value on save, whatever the DTO carries:
 //! `volume`, `audio_device`, `library_folders`, `eq_enabled`, `replay_gain`, `crossfade_seconds`,
-//! the PEQ profiles and the recap markers. Change them with their own commands (`set_volume`,
-//! the audio/PEQ commands) and read the `Settings::Saved` event afterwards.
-
-use std::sync::Mutex;
+//! the PEQ profiles, the recap markers and unknown keys. Change them with their own commands
+//! (`set_volume`, the audio/PEQ commands) and read the `Settings::Saved` event afterwards.
+//!
+//! **Volume is not settings state.** The live volume is the snapshot's `audio.volume` and every
+//! `Audio.VolumeChanged` event, because the engine also echoes hardware/system volume changes.
+//! [`settings`] reports the last saved value the engine holds, which can lag the live volume.
 
 use azurose_core::AppSettings;
 use azurose_engine::protocol::Command;
@@ -217,44 +225,39 @@ impl SettingsDto {
     }
 }
 
-/// The last settings the engine announced. The engine writes the file asynchronously and emits
-/// `Settings::Saved` before that write lands, so reading the file right after a save could be one
-/// revision stale; the event is authoritative.
-static CACHE: Mutex<Option<AppSettings>> = Mutex::new(None);
-
-/// The settings currently in effect.
+/// The engine's live settings, as the settings screens read them.
 ///
-/// Returns the values of the last `Settings::Saved` event when there was one, else reads
-/// `native-settings.json` (defaults when the file is missing).
-pub fn settings() -> Result<SettingsDto, BridgeError> {
-    let _ = engine()?;
-    Ok(SettingsDto::from_settings(&current_settings()))
+/// The values come from the coordinator itself, not from a bridge-side cache or a re-read of
+/// `native-settings.json`: a save is visible as soon as the actor applied it, even when no event
+/// stream is attached, and the copy is never one revision behind an announced `Settings::Saved`.
+///
+/// **Volume is not authoritative here** — read the snapshot's `audio.volume` and fold
+/// `Audio.VolumeChanged`; hardware/system volume changes update those long before a settings save.
+pub async fn settings() -> Result<SettingsDto, BridgeError> {
+    let settings = current_settings().await?;
+    Ok(SettingsDto::from_settings(&settings))
 }
 
 /// The engine's live settings for the bridge's own reads (colour preferences, PEQ state).
-pub(crate) fn current_settings() -> AppSettings {
-    let cached = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    cached.unwrap_or_else(AppSettings::load)
+pub(crate) async fn current_settings() -> Result<AppSettings, BridgeError> {
+    let engine = engine()?;
+    Ok(engine.settings().await?)
 }
 
-/// Records the settings a `Settings::Saved` event carried.
-pub(crate) fn remember(settings: &AppSettings) {
-    *CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(settings.clone());
-}
-
-/// Saves `settings` through the engine, preserving PEQ data and unknown keys.
+/// Saves `settings` through the engine.
+///
+/// The DTO carries no PEQ profiles and no unknown keys: the engine keeps both from its live
+/// settings (`apply_updated_settings`), exactly like the fields it owns outright. Nothing is
+/// re-read from disk here, so a missing or damaged `native-settings.json` cannot erase them.
 pub fn save_settings(settings: SettingsDto) -> Result<(), BridgeError> {
     let engine = engine()?;
-    let mut merged = AppSettings::load();
-    settings.apply_to(&mut merged);
+    // The engine compares fields it owns (volume, audio device, PEQ, `extra`, markers) against
+    // its live settings and keeps those; the rest comes from the DTO.
+    let mut next = AppSettings::default();
+    settings.apply_to(&mut next);
     send_or_closed(
         &engine,
-        Command::Settings(settings_command::Command::Update(Box::new(merged))),
+        Command::Settings(settings_command::Command::Update(Box::new(next))),
     )
 }
 

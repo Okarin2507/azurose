@@ -44,7 +44,7 @@ There is no local radius or opacity table: custom widgets use `MaterialShapes` a
 
 | API | Purpose |
 |---|---|
-| `AdaptiveScaffold` | Navigation plus body; switches component with the window size class. |
+| `AdaptiveScaffold` | Navigation, body and an optional full-width `bottomBar`; switches component with the window size class. |
 | `AdaptiveDestination` | One destination: `icon`, `selectedIcon`, `label`. |
 | `WindowSizeClass` | `compact`, `medium`, `expanded`, `large`, `extraLarge`, from window width. |
 | `AdaptiveNavigation` | `bar`, `rail`, `railWithLabels`, `extendedRail`. |
@@ -60,9 +60,13 @@ The size classes use exclusive upper bounds (600, 840, 1200, 1600 dp), so fracti
 599.5 dp are compact. Large and extra-large use the extended rail rather than the drawer §3.6 sketched
 (UX decision UX-D2): one navigation component across every desktop width.
 
-The widget is dumb: destinations, selected index, callback and body in; no state, no bridge, no logic. Its one
-piece of state is the body's `GlobalKey`, so a stateful screen survives a resize that swaps the navigation
-component. Player bars, supporting panes and app bars belong to the app shell (`app/lib/app/shell/`, WP4.2 and P5).
+The widget is dumb: destinations, selected index, callback, body and an optional `bottomBar` in; no state, no
+bridge, no logic. Its one piece of state is the body's `GlobalKey`, so a stateful screen survives a resize that
+swaps the navigation component.
+
+`bottomBar` is a full-width slot below the body **and** the rail, and above the compact `NavigationBar`; the app
+shell puts its player bar there so it spans the whole window (UX_SPEC §2.4). Supporting panes and app bars still
+belong to the app shell (`app/lib/app/shell/`, WP4.2 and P5).
 
 ### Icons
 

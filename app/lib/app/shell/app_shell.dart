@@ -1,8 +1,9 @@
 /// The shell (S1, UX_SPEC §2.2, §4.1): adaptive navigation, the page, and the player bar.
 ///
 /// `AdaptiveScaffold` (from `azurose_ui`) picks the official navigation component for the window
-/// size class and keeps the page's state across a resize. The shell stacks the persistent player
-/// bar under the page, so music is always one action away (§3.7 principle 1).
+/// size class and keeps the page's state across a resize. The shell puts the persistent player
+/// bar in its full-width bottom slot, below the page *and* the rail, so music is always one action
+/// away (§3.7 principle 1, UX_SPEC §2.4).
 library;
 
 import 'package:azurose/app/shell/destinations.dart';
@@ -31,13 +32,8 @@ class AppShell extends ConsumerWidget {
       destinations: buildDestinations(l10n),
       selectedIndex: selected,
       onDestinationSelected: (int index) => context.go(destinationPaths[index]),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Expanded(child: child),
-          const PlayerBar(),
-        ],
-      ),
+      body: child,
+      bottomBar: const PlayerBar(),
     );
   }
 }

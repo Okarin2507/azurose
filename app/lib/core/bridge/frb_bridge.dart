@@ -8,8 +8,18 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust;
 import 'package:azurose/src/rust/api/event.dart' as rust_event;
+import 'package:azurose/src/rust/api/event/audio.dart' as rust_audio;
+import 'package:azurose/src/rust/api/event/collections.dart'
+    as rust_collections;
+import 'package:azurose/src/rust/api/event/engine.dart' as rust_engine_event;
+import 'package:azurose/src/rust/api/event/library.dart' as rust_library_event;
+import 'package:azurose/src/rust/api/event/settings.dart'
+    as rust_settings_event;
+import 'package:azurose/src/rust/api/event/transport.dart' as rust_transport;
 import 'package:azurose/src/rust/api/library.dart' as rust_library;
+import 'package:azurose/src/rust/api/player.dart' as rust_player;
 import 'package:azurose/src/rust/api/settings.dart' as rust_settings;
+import 'package:azurose/src/rust/api/snapshot.dart' as rust_snapshot;
 import 'package:azurose/src/rust/api/theme.dart' as rust_theme;
 import 'package:azurose/src/rust/frb_generated.dart';
 
@@ -61,10 +71,6 @@ final class FrbBridge implements Bridge {
   }
 
   @override
-  Future<AppSnapshot> snapshot() async =>
-      _snapshotFromDto(await rust.snapshot());
-
-  @override
   Stream<ProjectionEvent> events() => rust.events().map(_eventFromDto);
 
   @override
@@ -98,26 +104,30 @@ final class FrbBridge implements Bridge {
   }
 
   @override
-  Future<void> playAlbum(String albumKey) => rust.playAlbum(albumKey: albumKey);
+  Future<void> playAlbum(String albumKey) =>
+      rust_player.playAlbum(albumKey: albumKey);
 
   @override
   Future<void> togglePlayPause() =>
-      rust.send(command: rust.EngineCommand.togglePlayPause);
+      rust_player.send(command: rust_player.EngineCommand.togglePlayPause);
 
   @override
-  Future<void> next() => rust.send(command: rust.EngineCommand.next);
+  Future<void> next() =>
+      rust_player.send(command: rust_player.EngineCommand.next);
 
   @override
-  Future<void> previous() => rust.send(command: rust.EngineCommand.previous);
+  Future<void> previous() =>
+      rust_player.send(command: rust_player.EngineCommand.previous);
 
   @override
-  Future<void> seek(double seconds) => rust.seek(seconds: seconds);
+  Future<void> seek(double seconds) => rust_player.seek(seconds: seconds);
 
   @override
-  Future<void> setVolume(double volume) => rust.setVolume(volume: volume);
+  Future<void> setVolume(double volume) =>
+      rust_player.setVolume(volume: volume);
 
   @override
-  Future<void> setTickMode(TickMode mode) => rust.setTickMode(
+  Future<void> setTickMode(TickMode mode) => rust_player.setTickMode(
     mode: switch (mode) {
       TickMode.active => rust.PlaybackTickMode.active,
       TickMode.unfocused => rust.PlaybackTickMode.unfocused,
@@ -133,7 +143,7 @@ final class FrbBridge implements Bridge {
 // DTO -> app model mapping
 // ---------------------------------------------------------------------------------------------
 
-AppSnapshot _snapshotFromDto(rust.SnapshotDto dto) => AppSnapshot(
+AppSnapshot _snapshotFromDto(rust_snapshot.SnapshotDto dto) => AppSnapshot(
   seq: dto.seq,
   playback: _playbackFromDto(dto.playback),
   queue: _queueFromDto(dto.queue),
@@ -144,15 +154,16 @@ AppSnapshot _snapshotFromDto(rust.SnapshotDto dto) => AppSnapshot(
   statsGeneration: dto.statsGeneration,
 );
 
-PlaybackState _playbackFromDto(rust.PlaybackStateDto dto) => PlaybackState(
-  current: dto.current == null ? null : _trackFromDto(dto.current!),
-  playing: dto.playing,
-  positionS: dto.positionS,
-  durationS: dto.durationS,
-  buffering: dto.buffering,
-);
+PlaybackState _playbackFromDto(rust_snapshot.PlaybackStateDto dto) =>
+    PlaybackState(
+      current: dto.current == null ? null : _trackFromDto(dto.current!),
+      playing: dto.playing,
+      positionS: dto.positionS,
+      durationS: dto.durationS,
+      buffering: dto.buffering,
+    );
 
-QueueState _queueFromDto(rust.QueueStateDto dto) => QueueState(
+QueueState _queueFromDto(rust_snapshot.QueueStateDto dto) => QueueState(
   revision: dto.revision,
   playNextLen: dto.playNextLen,
   sourceLen: dto.source.len,
@@ -167,7 +178,7 @@ QueueState _queueFromDto(rust.QueueStateDto dto) => QueueState(
   canPrevious: dto.canPrevious,
 );
 
-AudioState _audioFromDto(rust.AudioStateDto dto) => AudioState(
+AudioState _audioFromDto(rust_snapshot.AudioStateDto dto) => AudioState(
   volume: dto.volume,
   muted: dto.muted,
   outputLabel: dto.outputLabel,
@@ -175,14 +186,15 @@ AudioState _audioFromDto(rust.AudioStateDto dto) => AudioState(
   bitPerfectKind: _bitPerfect(dto.bitPerfectKind),
 );
 
-LibraryMeta _libraryMetaFromDto(rust.LibraryMetaDto dto) => LibraryMeta(
-  generation: dto.generation,
-  albumCount: dto.albumCount,
-  trackCount: dto.trackCount,
-  restoredFromBackup: dto.restoredFromBackup,
-);
+LibraryMeta _libraryMetaFromDto(rust_snapshot.LibraryMetaDto dto) =>
+    LibraryMeta(
+      generation: dto.generation,
+      albumCount: dto.albumCount,
+      trackCount: dto.trackCount,
+      restoredFromBackup: dto.restoredFromBackup,
+    );
 
-LibraryMeta _libraryMetaFromChanged(rust_event.LibraryChangedDto dto) =>
+LibraryMeta _libraryMetaFromChanged(rust_library_event.LibraryChangedDto dto) =>
     LibraryMeta(
       generation: dto.generation,
       albumCount: dto.albumCount,
@@ -207,18 +219,33 @@ BitPerfect _bitPerfect(rust.BitPerfectKind kind) => switch (kind) {
 };
 
 ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
-  final rust_event.TransportEvent? transport = dto.transport;
-  final rust_event.AudioEvent? audio = dto.audio;
-  final rust_event.LibraryEvent? libraryEvents = dto.libraryEvents;
-  final rust_event.CollectionsEvent? collections = dto.collections;
-  final rust_event.SettingsEvent? settings = dto.settings;
-  final rust_event.EngineEventDto? engine = dto.engine;
+  final ProjectionEventKind kind = switch (dto.kind) {
+    rust_event.BridgeEventKind.event => ProjectionEventKind.event,
+    rust_event.BridgeEventKind.snapshot => ProjectionEventKind.snapshot,
+    rust_event.BridgeEventKind.resync => ProjectionEventKind.resync,
+  };
+  // Snapshot and resync items carry the full state and no domain payload: read the kind first.
+  if (kind != ProjectionEventKind.event) {
+    final rust_snapshot.SnapshotDto? snapshot = dto.snapshot;
+    return ProjectionEvent(
+      kind: kind,
+      seq: dto.seq,
+      snapshot: snapshot == null ? null : _snapshotFromDto(snapshot),
+      resyncSkipped: dto.resyncSkipped,
+    );
+  }
+
+  final rust_transport.TransportEvent? transport = dto.transport;
+  final rust_audio.AudioEvent? audio = dto.audio;
+  final rust_library_event.LibraryEvent? libraryEvents = dto.libraryEvents;
+  final rust_collections.CollectionsEvent? collections = dto.collections;
+  final rust_settings_event.SettingsEvent? settings = dto.settings;
+  final rust_engine_event.EngineEventDto? engine = dto.engine;
 
   return ProjectionEvent(
     seq: dto.seq,
-    resyncRequired: dto.resyncSkipped != null,
     currentChanged:
-        transport?.kind == rust_event.TransportEventKind.currentChanged,
+        transport?.kind == rust_transport.TransportEventKind.currentChanged,
     current: transport?.current == null
         ? null
         : _trackFromDto(transport!.current!),
@@ -226,7 +253,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     durationS: transport?.playback?.durationS,
     buffering:
         transport?.buffering ??
-        (transport?.kind == rust_event.TransportEventKind.playbackState
+        (transport?.kind == rust_transport.TransportEventKind.playbackState
             ? transport?.playback?.buffering
             : null),
     positionS: transport?.position?.positionS,
@@ -235,12 +262,13 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     libraryMeta: libraryEvents?.changed == null
         ? null
         : _libraryMetaFromChanged(libraryEvents!.changed!),
-    settingsChanged: settings?.kind == rust_event.SettingsEventKind.saved,
+    settingsChanged:
+        settings?.kind == rust_settings_event.SettingsEventKind.saved,
     collectionsChanged:
-        collections?.kind == rust_event.CollectionsEventKind.updated ||
-        collections?.kind == rust_event.CollectionsEventKind.likedChanged,
+        collections?.kind == rust_collections.CollectionsEventKind.updated ||
+        collections?.kind == rust_collections.CollectionsEventKind.likedChanged,
     statsChanged:
-        collections?.kind == rust_event.CollectionsEventKind.statsUpdated,
+        collections?.kind == rust_collections.CollectionsEventKind.statsUpdated,
     notice: engine?.notice == null
         ? null
         : Notice(
@@ -250,7 +278,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   );
 }
 
-QueueState _queueFromEvent(rust_event.QueueChangedDto dto) => QueueState(
+QueueState _queueFromEvent(rust_transport.QueueChangedDto dto) => QueueState(
   revision: dto.revision,
   playNextLen: dto.playNextLen,
   sourceLen: dto.sourceLen,
@@ -265,16 +293,16 @@ QueueState _queueFromEvent(rust_event.QueueChangedDto dto) => QueueState(
   canPrevious: dto.canPrevious,
 );
 
-AudioPatch? _audioPatchFromEvent(rust_event.AudioEvent event) {
+AudioPatch? _audioPatchFromEvent(rust_audio.AudioEvent event) {
   switch (event.kind) {
-    case rust_event.AudioEventKind.volumeChanged:
-      final rust_event.VolumeDto? volume = event.volume;
+    case rust_audio.AudioEventKind.volumeChanged:
+      final rust_audio.VolumeDto? volume = event.volume;
       if (volume == null) {
         return null;
       }
       return AudioPatch(volume: volume.volume, muted: volume.muted);
-    case rust_event.AudioEventKind.directStatus:
-      final rust_event.DirectStatus? status = event.directStatus;
+    case rust_audio.AudioEventKind.directStatus:
+      final rust_audio.DirectStatus? status = event.directStatus;
       if (status == null) {
         return null;
       }
@@ -286,17 +314,17 @@ AudioPatch? _audioPatchFromEvent(rust_event.AudioEvent event) {
         isDirect: status.directActive,
         bitPerfectKind: _bitPerfect(status.bitPerfectKind),
       );
-    case rust_event.AudioEventKind.devicesUpdated:
-    case rust_event.AudioEventKind.streamInfo:
-    case rust_event.AudioEventKind.replayGainStatus:
+    case rust_audio.AudioEventKind.devicesUpdated:
+    case rust_audio.AudioEventKind.streamInfo:
+    case rust_audio.AudioEventKind.replayGainStatus:
       // P4's player bar does not draw them; P5 adds the output panel.
       return null;
   }
 }
 
-NoticeLevel _noticeLevel(rust_event.NoticeKind kind) => switch (kind) {
-  rust_event.NoticeKind.info => NoticeLevel.info,
-  rust_event.NoticeKind.success => NoticeLevel.success,
-  rust_event.NoticeKind.warn => NoticeLevel.warn,
-  rust_event.NoticeKind.error => NoticeLevel.error,
+NoticeLevel _noticeLevel(rust_engine_event.NoticeKind kind) => switch (kind) {
+  rust_engine_event.NoticeKind.info => NoticeLevel.info,
+  rust_engine_event.NoticeKind.success => NoticeLevel.success,
+  rust_engine_event.NoticeKind.warn => NoticeLevel.warn,
+  rust_engine_event.NoticeKind.error => NoticeLevel.error,
 };

@@ -27,7 +27,7 @@ Future<CoverSeed> coverSeed({
   accentFromCover: accentFromCover,
 );
 
-/// Reads the colour preferences from `native-settings.json`.
+/// Reads the colour preferences from the engine's live settings.
 Future<ColorPreferences> colorPreferences() =>
     RustLib.instance.api.crateApiThemeColorPreferences();
 

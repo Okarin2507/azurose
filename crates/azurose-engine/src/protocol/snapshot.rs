@@ -7,9 +7,16 @@
 //! The snapshot holds scalars and identities only: queue lists, library contents, collections,
 //! stats, settings structs and recaps are fetched with the paged queries (WP3.5,
 //! [`crate::protocol::query`]).
+//!
+//! It also carries the last platform/audio state the actor announced (devices, Direct status,
+//! stream info, system colour scheme, tray availability, cover accent and power tier), so a host
+//! that attaches late does not have to wait for the next occurrence of a sporadic event.
+
+use azurose_core::CoverPalette;
 
 use super::types::{
-    BitPerfectKind, PlaybackTickMode, QueueRef, RepeatMode, SourceDescriptor, TrackRef,
+    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile, QueueRef,
+    RenderTier, RepeatMode, SourceDescriptor, StreamInfo, TrackRef,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +36,37 @@ pub struct Snapshot {
     /// [`stats`](crate::Engine::stats) query.
     pub stats_generation: u64,
     pub tick_mode: PlaybackTickMode,
+    /// The last `Audio::DevicesUpdated` list (empty until the backend reports one).
+    pub devices: Vec<DeviceOption>,
+    /// The output chip data of the current audio path. Always computable from the settings and
+    /// the backend's last `OutputStatus`, so a late attach sees it before the next status event.
+    pub direct_status: DirectStatus,
+    /// The last `Audio::StreamInfoUpdated` (YouTube Music streams; `None` when nothing played).
+    pub stream_info: Option<StreamInfo>,
+    /// The last `Platform::SystemColorScheme` (`true` = the desktop prefers dark).
+    pub system_dark: Option<bool>,
+    /// The last `Platform::TrayAvailable`; `None` until the platform reports one.
+    pub tray_available: Option<bool>,
+    /// The last `Transport::AccentPaletteChanged`, so a fresh UI can build its seed.
+    pub accent: Option<AccentSnapshot>,
+    /// The last `Platform::PowerTierChanged`, once a tier was announced.
+    pub power: Option<PowerTierSnapshot>,
+}
+
+/// The last cover palette the engine announced.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AccentSnapshot {
+    /// `None` when the cover has no usable palette (or accent-from-cover is off).
+    pub palette: Option<CoverPalette>,
+    /// The queue entry the palette belongs to, so a late attach can drop a stale result.
+    pub track_id: Option<String>,
+}
+
+/// The last announced power tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PowerTierSnapshot {
+    pub profile: PowerProfile,
+    pub tier: RenderTier,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

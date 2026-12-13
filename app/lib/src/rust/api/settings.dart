@@ -8,17 +8,25 @@ import 'engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_to`, `current_settings`, `from_settings`, `remember`
+// These functions are ignored because they are not marked as `pub`: `apply_to`, `current_settings`, `from_settings`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
-/// The settings currently in effect.
+/// The engine's live settings, as the settings screens read them.
 ///
-/// Returns the values of the last `Settings::Saved` event when there was one, else reads
-/// `native-settings.json` (defaults when the file is missing).
+/// The values come from the coordinator itself, not from a bridge-side cache or a re-read of
+/// `native-settings.json`: a save is visible as soon as the actor applied it, even when no event
+/// stream is attached, and the copy is never one revision behind an announced `Settings::Saved`.
+///
+/// **Volume is not authoritative here** — read the snapshot's `audio.volume` and fold
+/// `Audio.VolumeChanged`; hardware/system volume changes update those long before a settings save.
 Future<SettingsDto> settings() =>
     RustLib.instance.api.crateApiSettingsSettings();
 
-/// Saves `settings` through the engine, preserving PEQ data and unknown keys.
+/// Saves `settings` through the engine.
+///
+/// The DTO carries no PEQ profiles and no unknown keys: the engine keeps both from its live
+/// settings (`apply_updated_settings`), exactly like the fields it owns outright. Nothing is
+/// re-read from disk here, so a missing or damaged `native-settings.json` cannot erase them.
 Future<void> saveSettings({required SettingsDto settings}) =>
     RustLib.instance.api.crateApiSettingsSaveSettings(settings: settings);
 
