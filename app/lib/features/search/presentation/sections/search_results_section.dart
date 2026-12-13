@@ -29,6 +29,7 @@ class SearchResultsSection extends ConsumerWidget {
     required this.onActivate,
     required this.onOpen,
     required this.onGoToArtist,
+    required this.onTrackTap,
     required this.onRetry,
     required this.onFilterSelected,
     required this.onToggleGroup,
@@ -59,6 +60,10 @@ class SearchResultsSection extends ConsumerWidget {
 
   /// "Go to artist" navigation from a track or album row.
   final void Function(String artistKey) onGoToArtist;
+
+  /// Single-click behaviour for a track hit (the layout owns the
+  /// Compact-play vs Expanded-select/double-click-play rule, §7.1).
+  final void Function(SearchHitRef hit, int flatIndex) onTrackTap;
 
   /// The error state's "Try again".
   final VoidCallback onRetry;
@@ -116,11 +121,14 @@ class SearchResultsSection extends ConsumerWidget {
         children: <Widget>[
           Icon(AzuroseIcons.close, color: scheme.error),
           const SizedBox(width: 8),
-          Text(
-            l10n.searchFailed,
-            style: text.bodyMedium?.copyWith(color: scheme.error),
+          Expanded(
+            child: Text(
+              l10n.searchFailed,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodyMedium?.copyWith(color: scheme.error),
+            ),
           ),
-          const Spacer(),
           TextButton(onPressed: onRetry, child: Text(l10n.libraryRetry)),
         ],
       ),
@@ -217,7 +225,11 @@ class SearchResultsSection extends ConsumerWidget {
     String? playingKey,
   ) {
     final List<SearchHitRef> hits = visibleSearchHits(state);
-    int flatIndexOf(SearchHitRef hit) => hits.indexOf(hit);
+    // Precomputed once per build (round-1 nit: indexOf per row was O(n^2)).
+    final Map<String, int> indexById = <String, int>{
+      for (int i = 0; i < hits.length; i++) hits[i].id: i,
+    };
+    int flatIndexOf(SearchHitRef hit) => indexById[hit.id] ?? 0;
 
     Widget tileFor(SearchHitRef hit) => wrapRow(
       hit,
@@ -231,6 +243,7 @@ class SearchResultsSection extends ConsumerWidget {
         onActivate: (SearchActivation mode) => onActivate(hit, mode),
         onOpen: () => onOpen(hit),
         onGoToArtist: onGoToArtist,
+        onTrackTap: () => onTrackTap(hit, flatIndexOf(hit)),
       ),
     );
 
@@ -264,7 +277,7 @@ class SearchResultsSection extends ConsumerWidget {
           ),
           showAllLabel: showAllLabel(
             results.tracks.length,
-            GlobalSearchController.initialTrackHits,
+            searchInitialTrackHits,
             SearchHitKind.track,
           ),
           onShowAll: () => onToggleGroup(SearchHitKind.track),
@@ -284,7 +297,7 @@ class SearchResultsSection extends ConsumerWidget {
           ),
           showAllLabel: showAllLabel(
             results.albums.length,
-            GlobalSearchController.initialAlbumHits,
+            searchInitialAlbumHits,
             SearchHitKind.album,
           ),
           onShowAll: () => onToggleGroup(SearchHitKind.album),
@@ -304,7 +317,7 @@ class SearchResultsSection extends ConsumerWidget {
           ),
           showAllLabel: showAllLabel(
             results.artists.length,
-            GlobalSearchController.initialArtistHits,
+            searchInitialArtistHits,
             SearchHitKind.artist,
           ),
           onShowAll: () => onToggleGroup(SearchHitKind.artist),
@@ -324,7 +337,7 @@ class SearchResultsSection extends ConsumerWidget {
           ),
           showAllLabel: showAllLabel(
             results.playlists.length,
-            GlobalSearchController.initialPlaylistHits,
+            searchInitialPlaylistHits,
             SearchHitKind.playlist,
           ),
           onShowAll: () => onToggleGroup(SearchHitKind.playlist),

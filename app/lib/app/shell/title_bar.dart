@@ -66,6 +66,13 @@ class _TitleBarState extends ConsumerState<TitleBar> {
   /// The field-key handler (see [_onHardwareKey]).
   late final bool Function(KeyEvent) _hardwareHandler;
 
+  /// The title-field focus listener (see [_onTitleFieldFocusChanged]).
+  late final VoidCallback _titleFocusListener;
+
+  /// The title search focus node, captured in [initState] because `ref`
+  /// is unsafe in [dispose] (round-1 fix).
+  late final FocusNode _titleSearchFocus;
+
   @override
   void initState() {
     super.initState();
@@ -76,11 +83,25 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     );
     _hardwareHandler = _onHardwareKey;
     HardwareKeyboard.instance.addHandler(_hardwareHandler);
+    // Regaining the title field (click, Ctrl+F, ↑ from the results) bumps
+    // the focus counter so the Search page resets its highlight to the
+    // top hit (§4.5, round-1 important). Fires only on a focus gain, so
+    // the page's own focus-back request cannot loop.
+    _titleFocusListener = _onTitleFieldFocusChanged;
+    _titleSearchFocus = ref.read(titleSearchFocusProvider);
+    _titleSearchFocus.addListener(_titleFocusListener);
     ref.read(windowControlsProvider).ensureListener();
+  }
+
+  void _onTitleFieldFocusChanged() {
+    if (_titleSearchFocus.hasFocus) {
+      ref.read(searchFocusProvider.notifier).request();
+    }
   }
 
   @override
   void dispose() {
+    _titleSearchFocus.removeListener(_titleFocusListener);
     HardwareKeyboard.instance.removeHandler(_hardwareHandler);
     _searchController.dispose();
     super.dispose();
@@ -106,36 +127,45 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     }
   }
 
-  /// Field keys while the title field has focus: ArrowDown moves into
-  /// the results, Escape clears and leaves the field, and Enter activates
-  /// the top hit (UX_SPEC §9.3). A hardware
-  /// handler, not a Focus ancestor: the editable text consumes these
-  /// keys before any ancestor sees them. The results live in the Search
-  /// page, so ArrowDown bumps the results-focus counter it listens to.
+  /// Field keys while the title field has focus (UX_SPEC §9.3), via the
+  /// shared classifier with the compact field: composing IME input owns
+  /// Enter/Esc, modified ↓ is a text-editing key, first Esc clears (focus
+  /// stays), Esc on an empty field leaves it. The results live in the
+  /// Search page, so ArrowDown bumps the results-focus counter it
+  /// listens to.
   bool _onHardwareKey(KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        !ref.read(titleSearchFocusProvider).hasPrimaryFocus) {
+    if (event is! KeyDownEvent || !_titleSearchFocus.hasPrimaryFocus) {
       return false;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      if (visibleSearchHits(ref.read(searchControllerProvider)).isEmpty) {
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final SearchFieldKeyAction action = classifySearchFieldKey(
+      key: event.logicalKey,
+      shift: keyboard.isShiftPressed,
+      control: keyboard.isControlPressed,
+      alt: keyboard.isAltPressed,
+      composing: searchFieldIsComposing(_searchController.value),
+    );
+    switch (action) {
+      case SearchFieldKeyAction.ignore:
         return false;
-      }
-      ref.read(searchResultsFocusProvider.notifier).request();
-      return true;
+      case SearchFieldKeyAction.moveIntoResults:
+        if (visibleSearchHits(ref.read(searchControllerProvider)).isEmpty) {
+          return false;
+        }
+        ref.read(searchResultsFocusProvider.notifier).request();
+        return true;
+      case SearchFieldKeyAction.escape:
+        if (_searchController.text.isEmpty) {
+          _titleSearchFocus.unfocus();
+        } else {
+          _searchController.clear();
+          ref.read(searchControllerProvider.notifier).setQuery('');
+        }
+        return true;
+      case SearchFieldKeyAction.activateTopHit:
+        _activateTopHit();
+        return true;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      _searchController.clear();
-      ref.read(searchControllerProvider.notifier).setQuery('');
-      ref.read(titleSearchFocusProvider).unfocus();
-      return true;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-      _activateTopHit();
-      return true;
-    }
-    return false;
   }
 
   /// Enter in the field activates the top hit; Shift/Ctrl pick queue /

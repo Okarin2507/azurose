@@ -222,6 +222,7 @@ final class AlbumSummary {
     this.quality,
     this.coverThumbPath,
     this.coverFullPath,
+    this.artistKey,
   });
 
   /// Opaque: send it back unchanged; never rebuild it from the album name.
@@ -241,6 +242,11 @@ final class AlbumSummary {
   /// A file path into the Rust cover cache; the UI loads it with `Image.file`.
   final String? coverThumbPath;
   final String? coverFullPath;
+
+  /// The engine's single-artist page key for [artist] (`TrackScope.artist`),
+  /// or null when the credit is a collaboration. Never rebuild it from the
+  /// name in Dart (WP5.12 review round 1).
+  final String? artistKey;
 }
 
 /// One artist row of the paged grid.
@@ -311,6 +317,7 @@ final class TrackRow {
     this.year = 0,
     this.addedAt = 0,
     this.coverThumbPath,
+    this.artistKey,
   });
 
   /// `Track.id`: the absolute file path for local files. Engine commands take it back.
@@ -339,6 +346,10 @@ final class TrackRow {
 
   /// A file path into the Rust cover cache; the UI loads it with `Image.file`.
   final String? coverThumbPath;
+
+  /// The engine's single-artist page key for [artist], or null when the
+  /// credit is a collaboration (WP5.12 review round 1).
+  final String? artistKey;
 }
 
 /// One playlist a global search matched (small enough to return in full).

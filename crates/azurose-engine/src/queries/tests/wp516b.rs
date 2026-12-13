@@ -279,3 +279,42 @@ fn search_folds_diacritics_fullwidth_and_requires_every_word() {
     assert_eq!(pages::search(&jdataset, &jfeed, "sakura").tracks.len(), 1);
 }
 
+
+#[test]
+fn track_and_album_summaries_carry_the_engine_artist_key() {
+    // The DTO key is the engine's own single-artist key (WP5.12 review): one
+    // part after `split_artists` keeps its preserved band name whole, a
+    // collaboration credit has no key, and the lowercase is Rust's Unicode
+    // lowercase (`İ` -> `i` + combining dot, word-final `Σ` -> `ς`), which
+    // Dart cannot reproduce.
+    use crate::protocol::query::{AlbumSummary, TrackSummary};
+
+    let cases: &[(&str, Option<&str>)] = &[
+        ("İpek", Some("i\u{307}pek")),
+        ("ΟΔΟΣ", Some("\u{3bf}\u{3b4}\u{3bf}\u{3c2}")),
+        ("AC/DC", Some("ac/dc")),
+        ("Florence + The Machine", Some("florence + the machine")),
+        ("Tyler, The Creator", Some("tyler, the creator")),
+        ("Singer feat. Guest", None),
+        ("Singer featuring Guest", None),
+        ("Singer (feat. Guest)", None),
+        ("A & B", None),
+    ];
+    for (artist, expected) in cases {
+        let album = album("Keys", artist, 2024, 1, vec![
+            track("Keys", 0, "Song", artist, "FLAC", 16, 44_100),
+        ]);
+        let summary = TrackSummary::from_track(&album.tracks[0], &album);
+        assert_eq!(
+            summary.artist_key.as_deref(),
+            *expected,
+            "track artist {artist:?}",
+        );
+        let album_summary = AlbumSummary::from_album(&album);
+        assert_eq!(
+            album_summary.artist_key.as_deref(),
+            *expected,
+            "album artist {artist:?}",
+        );
+    }
+}

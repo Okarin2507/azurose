@@ -3108,19 +3108,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AlbumSummary dco_decode_album_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return AlbumSummary(
       key: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       artist: dco_decode_String(arr[2]),
-      year: dco_decode_i_32(arr[3]),
-      addedAt: dco_decode_CastedPrimitive_i_64(arr[4]),
-      trackCount: dco_decode_u_32(arr[5]),
-      durationS: dco_decode_f_64(arr[6]),
-      coverThumb: dco_decode_opt_String(arr[7]),
-      coverFull: dco_decode_opt_String(arr[8]),
-      quality: dco_decode_opt_String(arr[9]),
+      artistKey: dco_decode_opt_String(arr[3]),
+      year: dco_decode_i_32(arr[4]),
+      addedAt: dco_decode_CastedPrimitive_i_64(arr[5]),
+      trackCount: dco_decode_u_32(arr[6]),
+      durationS: dco_decode_f_64(arr[7]),
+      coverThumb: dco_decode_opt_String(arr[8]),
+      coverFull: dco_decode_opt_String(arr[9]),
+      quality: dco_decode_opt_String(arr[10]),
     );
   }
 
@@ -5808,24 +5809,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TrackSummary dco_decode_track_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return TrackSummary(
       key: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
       artist: dco_decode_String(arr[2]),
-      album: dco_decode_String(arr[3]),
-      durationS: dco_decode_f_64(arr[4]),
-      trackNumber: dco_decode_i_32(arr[5]),
-      discNumber: dco_decode_i_32(arr[6]),
-      codec: dco_decode_String(arr[7]),
-      quality: dco_decode_String(arr[8]),
-      sampleRate: dco_decode_i_32(arr[9]),
-      bitsPerSample: dco_decode_i_32(arr[10]),
-      channels: dco_decode_i_32(arr[11]),
-      year: dco_decode_i_32(arr[12]),
-      addedAt: dco_decode_CastedPrimitive_i_64(arr[13]),
-      coverThumb: dco_decode_opt_String(arr[14]),
+      artistKey: dco_decode_opt_String(arr[3]),
+      album: dco_decode_String(arr[4]),
+      durationS: dco_decode_f_64(arr[5]),
+      trackNumber: dco_decode_i_32(arr[6]),
+      discNumber: dco_decode_i_32(arr[7]),
+      codec: dco_decode_String(arr[8]),
+      quality: dco_decode_String(arr[9]),
+      sampleRate: dco_decode_i_32(arr[10]),
+      bitsPerSample: dco_decode_i_32(arr[11]),
+      channels: dco_decode_i_32(arr[12]),
+      year: dco_decode_i_32(arr[13]),
+      addedAt: dco_decode_CastedPrimitive_i_64(arr[14]),
+      coverThumb: dco_decode_opt_String(arr[15]),
     );
   }
 
@@ -6154,6 +6156,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_key = sse_decode_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_artist = sse_decode_String(deserializer);
+    var var_artistKey = sse_decode_opt_String(deserializer);
     var var_year = sse_decode_i_32(deserializer);
     var var_addedAt = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_trackCount = sse_decode_u_32(deserializer);
@@ -6165,6 +6168,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       key: var_key,
       name: var_name,
       artist: var_artist,
+      artistKey: var_artistKey,
       year: var_year,
       addedAt: var_addedAt,
       trackCount: var_trackCount,
@@ -9803,6 +9807,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_key = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_artist = sse_decode_String(deserializer);
+    var var_artistKey = sse_decode_opt_String(deserializer);
     var var_album = sse_decode_String(deserializer);
     var var_durationS = sse_decode_f_64(deserializer);
     var var_trackNumber = sse_decode_i_32(deserializer);
@@ -9819,6 +9824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       key: var_key,
       title: var_title,
       artist: var_artist,
+      artistKey: var_artistKey,
       album: var_album,
       durationS: var_durationS,
       trackNumber: var_trackNumber,
@@ -10179,6 +10185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.key, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.artist, serializer);
+    sse_encode_opt_String(self.artistKey, serializer);
     sse_encode_i_32(self.year, serializer);
     sse_encode_CastedPrimitive_i_64(self.addedAt, serializer);
     sse_encode_u_32(self.trackCount, serializer);
@@ -13410,6 +13417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.key, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_String(self.artist, serializer);
+    sse_encode_opt_String(self.artistKey, serializer);
     sse_encode_String(self.album, serializer);
     sse_encode_f_64(self.durationS, serializer);
     sse_encode_i_32(self.trackNumber, serializer);

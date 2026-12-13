@@ -227,6 +227,9 @@ class AlbumSummary {
   final String key;
   final String name;
   final String artist;
+
+  /// The album artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final int year;
   final int addedAt;
   final int trackCount;
@@ -239,6 +242,7 @@ class AlbumSummary {
     required this.key,
     required this.name,
     required this.artist,
+    this.artistKey,
     required this.year,
     required this.addedAt,
     required this.trackCount,
@@ -253,6 +257,7 @@ class AlbumSummary {
       key.hashCode ^
       name.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       year.hashCode ^
       addedAt.hashCode ^
       trackCount.hashCode ^
@@ -269,6 +274,7 @@ class AlbumSummary {
           key == other.key &&
           name == other.name &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           year == other.year &&
           addedAt == other.addedAt &&
           trackCount == other.trackCount &&
@@ -729,6 +735,9 @@ class TrackSummary {
   final String key;
   final String title;
   final String artist;
+
+  /// The track artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final String album;
   final double durationS;
   final int trackNumber;
@@ -750,6 +759,7 @@ class TrackSummary {
     required this.key,
     required this.title,
     required this.artist,
+    this.artistKey,
     required this.album,
     required this.durationS,
     required this.trackNumber,
@@ -769,6 +779,7 @@ class TrackSummary {
       key.hashCode ^
       title.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       album.hashCode ^
       durationS.hashCode ^
       trackNumber.hashCode ^
@@ -790,6 +801,7 @@ class TrackSummary {
           key == other.key &&
           title == other.title &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           album == other.album &&
           durationS == other.durationS &&
           trackNumber == other.trackNumber &&

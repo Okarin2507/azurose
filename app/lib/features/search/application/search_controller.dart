@@ -14,212 +14,14 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:azurose/features/search/application/search_state_notifier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The type chips of §4.5. The YouTube Music chip and group are reserved
-/// slots (§2.6) and stay hidden until P10, so no YTM value exists yet.
-enum SearchTypeFilter { all, tracks, albums, artists, playlists }
-
-/// One result group, in display order (§4.5: Tracks, Albums, Artists,
-/// Playlists; the reserved YTM group would follow Playlists).
-enum SearchHitKind { track, album, artist, playlist }
-
-/// What activating a hit does (UX_SPEC §9.3).
-enum SearchActivation { play, queue, playNext }
-
-/// The confirmation texts for queue / play-next, built by the caller from
-/// its localisations (the `CatalogueCommands` pattern).
-typedef SearchConfirmations = ({
-  String Function(int count) playsNext,
-  String Function(int count) addedToQueue,
-});
-
-/// One visible hit: its kind plus the row it renders and acts on.
-final class SearchHitRef {
-  const SearchHitRef({
-    required this.kind,
-    this.track,
-    this.trackIndex,
-    this.album,
-    this.artist,
-    this.playlist,
-  });
-
-  final SearchHitKind kind;
-
-  /// Set for [SearchHitKind.track]; [trackIndex] is its index in the whole
-  /// returned track list (the Play start), not the visible position.
-  final TrackRow? track;
-  final int? trackIndex;
-
-  final AlbumSummary? album;
-  final ArtistSummary? artist;
-  final PlaylistHit? playlist;
-
-  /// Stable identity for focus nodes and keys.
-  String get id => switch (kind) {
-    SearchHitKind.track => 'track:${track!.key}',
-    SearchHitKind.album => 'album:${album!.key}',
-    SearchHitKind.artist => 'artist:${artist!.key}',
-    SearchHitKind.playlist => 'playlist:${playlist!.id}',
-  };
-}
-
-/// The search page and title-bar field share this state (§2.5).
-final class SearchState {
-  const SearchState({
-    required this.query,
-    this.results,
-    this.pending = false,
-    this.showProgress = false,
-    this.failed = false,
-    this.filter = SearchTypeFilter.all,
-    this.expanded = const <SearchHitKind>{},
-    this.recents = const <String>[],
-  });
-
-  /// The field text as typed (the engine query is its trim).
-  final String query;
-
-  /// The last completed answer; kept while a new query is in flight (§8.1).
-  final SearchResults? results;
-  final bool pending;
-
-  /// True once a search has been pending for over 300 ms (§8.1).
-  final bool showProgress;
-
-  /// The last search failed; the page shows the error state with a retry.
-  final bool failed;
-
-  final SearchTypeFilter filter;
-
-  /// Groups expanded past their first screenful (§4.5 "Show all").
-  final Set<SearchHitKind> expanded;
-
-  /// Recent searches, newest first (UI state, §6.6).
-  final List<String> recents;
-
-  /// The trimmed engine query.
-  String get trimmedQuery => query.trim();
-
-  bool get isIdle => trimmedQuery.isEmpty;
-
-  SearchState copyWith({
-    String? query,
-    SearchResults? results,
-    bool clearResults = false,
-    bool? pending,
-    bool? showProgress,
-    bool? failed,
-    SearchTypeFilter? filter,
-    Set<SearchHitKind>? expanded,
-    List<String>? recents,
-  }) => SearchState(
-    query: query ?? this.query,
-    results: clearResults ? null : (results ?? this.results),
-    pending: pending ?? this.pending,
-    showProgress: showProgress ?? this.showProgress,
-    failed: failed ?? this.failed,
-    filter: filter ?? this.filter,
-    expanded: expanded ?? this.expanded,
-    recents: recents ?? this.recents,
-  );
-}
-
-/// The hits the page shows, flattened in display order: the type filter and
-/// each group's expanded/collapsed cap applied (§4.5). This one list drives
-/// the rows, the top hit and the arrow-key traversal, so they cannot drift.
-List<SearchHitRef> visibleSearchHits(SearchState state) {
-  final SearchResults? results = state.results;
-  if (results == null) {
-    return const <SearchHitRef>[];
-  }
-  bool want(SearchHitKind kind) => switch ((state.filter, kind)) {
-    (SearchTypeFilter.all, _) => true,
-    (SearchTypeFilter.tracks, SearchHitKind.track) => true,
-    (SearchTypeFilter.albums, SearchHitKind.album) => true,
-    (SearchTypeFilter.artists, SearchHitKind.artist) => true,
-    (SearchTypeFilter.playlists, SearchHitKind.playlist) => true,
-    _ => false,
-  };
-  final List<SearchHitRef> hits = <SearchHitRef>[];
-  void addGroup<T>(
-    SearchHitKind kind,
-    List<T> items,
-    int initialCap,
-    SearchHitRef Function(T item, int index) make,
-  ) {
-    if (!want(kind)) {
-      return;
-    }
-    final int end = state.expanded.contains(kind)
-        ? items.length
-        : items.length.clamp(0, initialCap);
-    for (int i = 0; i < end; i++) {
-      hits.add(make(items[i], i));
-    }
-  }
-
-  addGroup(
-    SearchHitKind.track,
-    results.tracks,
-    GlobalSearchController.initialTrackHits,
-    (TrackRow track, int i) =>
-        SearchHitRef(kind: SearchHitKind.track, track: track, trackIndex: i),
-  );
-  addGroup(
-    SearchHitKind.album,
-    results.albums,
-    GlobalSearchController.initialAlbumHits,
-    (AlbumSummary album, _) =>
-        SearchHitRef(kind: SearchHitKind.album, album: album),
-  );
-  addGroup(
-    SearchHitKind.artist,
-    results.artists,
-    GlobalSearchController.initialArtistHits,
-    (ArtistSummary artist, _) =>
-        SearchHitRef(kind: SearchHitKind.artist, artist: artist),
-  );
-  addGroup(
-    SearchHitKind.playlist,
-    results.playlists,
-    GlobalSearchController.initialPlaylistHits,
-    (PlaylistHit playlist, _) =>
-        SearchHitRef(kind: SearchHitKind.playlist, playlist: playlist),
-  );
-  return hits;
-}
-
-/// The folded artist key for one artist [name], or null when the name is a
-/// collaboration the engine splits into several artists (`A & B`, `A, B`,
-/// `(feat. B)`): those have no single key, and the bridge offers no
-/// name-to-key query, so Go-to-artist stays hidden for them. Mirrors the
-/// engine's 1.0 identity (see `libraryArtistKey` in `features/library`,
-/// which a feature may not import past its barrel).
-String? searchArtistKeyFor(String name) {
-  final String trimmed = name.trim();
-  if (trimmed.isEmpty) {
-    return 'unknown artist';
-  }
-  if (RegExp(
-    r'[&＆+,，;；/／、×]|\b(?:feat|ft)\.',
-    caseSensitive: false,
-  ).hasMatch(trimmed)) {
-    return null;
-  }
-  return trimmed.toLowerCase();
-}
+export 'package:azurose/features/search/application/search_state_notifier.dart';
 
 /// Holds the query, the debounced bridge search, the type filter, the
 /// expanded groups and the recent searches.
 final class GlobalSearchController extends Notifier<SearchState> {
-  /// Rows a collapsed group shows first (§4.5: 8 / 6 / 5 / 5).
-  static const int initialTrackHits = 8;
-  static const int initialAlbumHits = 6;
-  static const int initialArtistHits = 5;
-  static const int initialPlaylistHits = 5;
-
   /// The UI-state key of the recent searches (GAP-U1, §6.6).
   static const String recentsKey = 'ui.search.recents';
 
@@ -231,6 +33,11 @@ final class GlobalSearchController extends Notifier<SearchState> {
 
   /// How long a search may pend before the progress line shows (§8.1).
   Duration progressAfter = const Duration(milliseconds: 300);
+
+  /// The current query generation (bumped on every text change); the
+  /// activation path compares it across an awaited immediate search so
+  /// Enter can never act on a superseded query (round-1 blocker).
+  int get queryGeneration => _generation;
 
   Timer? _debounce;
   Timer? _progressTimer;
@@ -246,12 +53,23 @@ final class GlobalSearchController extends Notifier<SearchState> {
       _progressTimer?.cancel();
     });
     // A library change invalidates the cached answer: re-run the query.
-    ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
+    // A collections change does the same for playlist hits (round 1,
+    // important): a deleted or renamed playlist must leave the results.
+    void rerun(int next) {
       if (next == 0 || state.isIdle || state.pending) {
         return;
       }
       unawaited(retry());
-    });
+    }
+
+    ref.listen<int>(
+      libraryGenerationProvider,
+      (int? previous, int next) => rerun(next),
+    );
+    ref.listen<int>(
+      collectionsGenerationProvider,
+      (int? previous, int next) => rerun(next),
+    );
     unawaited(_loadRecents());
     return const SearchState(query: '');
   }
@@ -303,6 +121,18 @@ final class GlobalSearchController extends Notifier<SearchState> {
     });
   }
 
+  /// Cancels any pending debounce and searches the current query now.
+  /// Enter-in-field activation uses this so it never acts on an earlier
+  /// query's results while a newer query is still debouncing (round-1
+  /// blocker); the caller re-checks [queryGeneration] after the await.
+  Future<void> searchNow() async {
+    _debounce?.cancel();
+    if (!state.pending) {
+      state = state.copyWith(pending: true, failed: false);
+    }
+    await _runSearch();
+  }
+
   /// Re-runs the current query now (the error state's "Try again", and the
   /// library-generation reload).
   Future<void> retry() async {
@@ -330,6 +160,7 @@ final class GlobalSearchController extends Notifier<SearchState> {
       _progressTimer?.cancel();
       state = state.copyWith(
         results: results,
+        resultsQuery: query,
         pending: false,
         showProgress: false,
         failed: false,

@@ -9,6 +9,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
+import 'package:azurose/features/search/presentation/widgets/search_album_tile.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,7 @@ TrackRow _track(String title) => TrackRow(
   codec: 'FLAC',
   bitsPerSample: 16,
   sampleRate: 44100,
+  artistKey: 'aster',
 );
 
 const AlbumSummary _album = AlbumSummary(
@@ -41,6 +43,7 @@ const AlbumSummary _album = AlbumSummary(
   year: 2024,
   trackCount: 2,
   durationS: 400,
+  artistKey: 'aster',
 );
 
 const ArtistSummary _artist = ArtistSummary(
@@ -62,11 +65,12 @@ Future<FakeBridge> _pumpSearch(
   WidgetTester tester, {
   required Size size,
   List<TrackRow>? tracks,
+  List<AlbumSummary>? albums,
 }) async {
   final FakeBridge bridge = await pumpApp(
     tester,
     size: size,
-    albums: const <AlbumSummary>[_album],
+    albums: albums ?? const <AlbumSummary>[_album],
     artists: const <ArtistSummary>[_artist],
     libraryTracks:
         tracks ?? <TrackRow>[_track('Aster One'), _track('Aster Two')],
@@ -244,7 +248,7 @@ void main() {
     expect(_calls(bridge, 'playTracks'), isEmpty);
   });
 
-  testWidgets('Esc in the field clears the query and leaves the field', (
+  testWidgets('Esc clears first (focus stays), then leaves the field', (
     WidgetTester tester,
   ) async {
     await _pumpSearch(tester, size: _compact);
@@ -252,12 +256,15 @@ void main() {
     expect(find.text('Tracks (2)'), findsOneWidget);
     expect(_fieldHasFocus(), isTrue);
 
+    // Round-1 coordinator decision: first Esc clears, second Esc leaves.
     await _press(tester, LogicalKeyboardKey.escape);
-
-    expect(_fieldHasFocus(), isFalse, reason: 'Esc leaves the field (§9.3)');
+    expect(_fieldHasFocus(), isTrue, reason: 'clearing keeps field focus');
     expect(find.text('Tracks (2)'), findsNothing);
     expect(find.text('Search your library'), findsOneWidget);
     expect(containerOf(tester).read(searchControllerProvider).query, isEmpty);
+
+    await _press(tester, LogicalKeyboardKey.escape);
+    expect(_fieldHasFocus(), isFalse, reason: 'Esc on empty field leaves it');
   });
 
   testWidgets('no hits: Nothing matches + Try fewer words', (
@@ -382,6 +389,178 @@ void main() {
       );
     },
   );
+
+  testWidgets('Enter while a newer query pends plays the new top hit', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    expect(find.text('Aster One'), findsOneWidget);
+
+    // Type the refined query and hit Enter inside the debounce window:
+    // the search runs now and the NEW top hit plays (round-1 blocker).
+    await tester.enterText(find.byType(SearchBar).first, 'aster two');
+    await _press(tester, LogicalKeyboardKey.enter);
+
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+    final Map<String, Object?> argument =
+        _calls(bridge, 'playTracks').single.argument! as Map<String, Object?>;
+    expect(argument['title'], 'aster two');
+    expect(argument['keys'], <String>['/music/Aster Two.flac']);
+    expect(argument['start'], 0);
+    expect(containerOf(tester).read(searchControllerProvider).recents, <String>[
+      'aster two',
+    ], reason: 'the recorded recent is the query that produced the hit');
+  });
+
+  testWidgets('Enter on the first query plays instead of swallowing the key', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await tester.enterText(find.byType(SearchBar).first, 'aster');
+
+    await _press(tester, LogicalKeyboardKey.enter);
+
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+  });
+
+  testWidgets('Enter does nothing while the search is failed', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    bridge.searchError = StateError('boom');
+    await _type(tester, 'aster two');
+    expect(find.text('Search failed'), findsOneWidget);
+
+    await _press(tester, LogicalKeyboardKey.enter);
+
+    expect(
+      _calls(bridge, 'playTracks'),
+      isEmpty,
+      reason: 'stale hits behind the error banner must not act',
+    );
+    expect(_calls(bridge, 'addToQueue'), isEmpty);
+  });
+
+  testWidgets('regaining the field resets the highlight to the top hit', (
+    WidgetTester tester,
+  ) async {
+    await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      contains('Aster Two'),
+    );
+
+    // Click back into the field: the highlight returns to the top hit, so
+    // the next ↓ lands on Aster One again (round-1 important).
+    await tester.tap(find.byType(SearchBar).first);
+    await tester.pumpAndSettle();
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      contains('Aster One'),
+    );
+  });
+
+  testWidgets('changing the type chip resets the highlight', (
+    WidgetTester tester,
+  ) async {
+    const AlbumSummary second = AlbumSummary(
+      key: 'Aster Grove\u001FAster',
+      name: 'Aster Grove',
+      artist: 'Aster',
+      year: 2022,
+      trackCount: 4,
+      durationS: 800,
+      artistKey: 'aster',
+    );
+    await _pumpSearch(
+      tester,
+      size: _compact,
+      albums: const <AlbumSummary>[_album, second],
+    );
+    await _type(tester, 'aster');
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+
+    final List<SearchAlbumTile> tiles = tester
+        .widgetList<SearchAlbumTile>(find.byType(SearchAlbumTile))
+        .toList();
+    expect(tiles, hasLength(2));
+    expect(
+      tiles.first.isSelected,
+      isTrue,
+      reason: 'the first album kept the highlight after the filter change',
+    );
+    expect(tiles.last.isSelected, isFalse);
+  });
+
+  testWidgets('Expanded: one tap selects a track, a fast second tap plays', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _wide);
+    await _type(tester, 'aster');
+
+    await tester.tap(find.text('Aster Two'));
+    await tester.pump();
+    expect(
+      _calls(bridge, 'playTracks'),
+      isEmpty,
+      reason: 'a single click on Expanded selects, never plays (§7.1)',
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      contains('Aster Two'),
+    );
+
+    await tester.tap(find.text('Aster Two'));
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+  });
+
+  testWidgets('IME composing owns Enter (Japanese/Vietnamese input)', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+
+    final TextEditingController field = tester
+        .widget<EditableText>(find.byType(EditableText).first)
+        .controller;
+    field.value = const TextEditingValue(
+      text: 'aster',
+      selection: TextSelection.collapsed(offset: 5),
+      composing: TextRange(start: 0, end: 5),
+    );
+    await _press(tester, LogicalKeyboardKey.enter);
+    expect(
+      _calls(bridge, 'playTracks'),
+      isEmpty,
+      reason: 'Enter confirms the composition, never plays (round-1)',
+    );
+
+    field.value = const TextEditingValue(
+      text: 'aster',
+      selection: TextSelection.collapsed(offset: 5),
+    );
+    await _press(tester, LogicalKeyboardKey.enter);
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+  });
+
+  testWidgets('wide track rows show the quality label', (
+    WidgetTester tester,
+  ) async {
+    await _pumpSearch(tester, size: _wide);
+    await _type(tester, 'aster');
+    expect(find.textContaining('FLAC 16/44.1'), findsWidgets);
+  });
 
   testWidgets('tapping a track plays the result list from it (compact)', (
     WidgetTester tester,

@@ -230,6 +230,7 @@ AlbumSummary _albumSummary(rust.AlbumSummary album) => AlbumSummary(
       : album.quality,
   coverThumbPath: album.coverThumb,
   coverFullPath: album.coverFull,
+  artistKey: album.artistKey,
 );
 
 ArtistSummary _artistSummary(rust.ArtistSummary artist) => ArtistSummary(
@@ -264,4 +265,5 @@ TrackRow _trackRow(rust.TrackSummary track) => TrackRow(
   year: track.year,
   addedAt: track.addedAt,
   coverThumbPath: track.coverThumb,
+  artistKey: track.artistKey,
 );

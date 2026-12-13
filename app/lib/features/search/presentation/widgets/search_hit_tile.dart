@@ -25,6 +25,7 @@ class SearchHitTile extends StatelessWidget {
     required this.onActivate,
     required this.onOpen,
     required this.onGoToArtist,
+    required this.onTrackTap,
     this.isPlaying = false,
     super.key,
   });
@@ -46,6 +47,10 @@ class SearchHitTile extends StatelessWidget {
   /// "Go to artist" from a track or album row.
   final void Function(String artistKey) onGoToArtist;
 
+  /// Single-click behaviour for a track hit (Compact plays; Expanded
+  /// selects, a fast second click plays — the layout decides, §7.1).
+  final VoidCallback onTrackTap;
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -55,12 +60,19 @@ class SearchHitTile extends StatelessWidget {
     switch (hit.kind) {
       case SearchHitKind.track:
         final TrackRow track = hit.track!;
-        final String? artistKey = searchArtistKeyFor(track.artist);
+        final String? artistKey = track.artistKey;
+        final String quality = formatTrackQuality(
+          codec: track.codec,
+          bitsPerSample: track.bitsPerSample,
+          sampleRate: track.sampleRate,
+        );
+        final bool wide = MediaQuery.sizeOf(context).width >= 600;
         return SearchTrackTile(
           track: track,
           subtitle: <String>[
             track.artist,
             if (track.album.isNotEmpty) track.album,
+            if (wide && quality.isNotEmpty) quality,
           ].join(' · '),
           durationLabel: formatDuration(track.durationS),
           playingLabel: l10n.trackPlaying,
@@ -68,6 +80,7 @@ class SearchHitTile extends StatelessWidget {
           menuController: menuController,
           isSelected: isSelected,
           isPlaying: isPlaying,
+          onTap: onTrackTap,
           onPlay: play,
           onQueue: queue,
           onPlayNext: next,
@@ -77,7 +90,7 @@ class SearchHitTile extends StatelessWidget {
         );
       case SearchHitKind.album:
         final AlbumSummary album = hit.album!;
-        final String? artistKey = searchArtistKeyFor(album.artist);
+        final String? artistKey = album.artistKey;
         return SearchAlbumTile(
           album: album,
           subtitle: <String>[

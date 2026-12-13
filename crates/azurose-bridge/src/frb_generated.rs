@@ -3099,6 +3099,7 @@ const _: fn() = || {
         let _: String = AlbumSummary.key;
         let _: String = AlbumSummary.name;
         let _: String = AlbumSummary.artist;
+        let _: Option<String> = AlbumSummary.artist_key;
         let _: i32 = AlbumSummary.year;
         let _: i64 = AlbumSummary.added_at;
         let _: u32 = AlbumSummary.track_count;
@@ -3332,6 +3333,7 @@ const _: fn() = || {
         let _: String = TrackSummary.key;
         let _: String = TrackSummary.title;
         let _: String = TrackSummary.artist;
+        let _: Option<String> = TrackSummary.artist_key;
         let _: String = TrackSummary.album;
         let _: f64 = TrackSummary.duration_s;
         let _: i32 = TrackSummary.track_number;
@@ -3475,6 +3477,7 @@ impl SseDecode for crate::api::library::AlbumSummary {
         let mut var_key = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_artist = <String>::sse_decode(deserializer);
+        let mut var_artistKey = <Option<String>>::sse_decode(deserializer);
         let mut var_year = <i32>::sse_decode(deserializer);
         let mut var_addedAt = <i64>::sse_decode(deserializer);
         let mut var_trackCount = <u32>::sse_decode(deserializer);
@@ -3486,6 +3489,7 @@ impl SseDecode for crate::api::library::AlbumSummary {
             key: var_key,
             name: var_name,
             artist: var_artist,
+            artist_key: var_artistKey,
             year: var_year,
             added_at: var_addedAt,
             track_count: var_trackCount,
@@ -7114,6 +7118,7 @@ impl SseDecode for crate::api::library::TrackSummary {
         let mut var_key = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_artist = <String>::sse_decode(deserializer);
+        let mut var_artistKey = <Option<String>>::sse_decode(deserializer);
         let mut var_album = <String>::sse_decode(deserializer);
         let mut var_durationS = <f64>::sse_decode(deserializer);
         let mut var_trackNumber = <i32>::sse_decode(deserializer);
@@ -7130,6 +7135,7 @@ impl SseDecode for crate::api::library::TrackSummary {
             key: var_key,
             title: var_title,
             artist: var_artist,
+            artist_key: var_artistKey,
             album: var_album,
             duration_s: var_durationS,
             track_number: var_trackNumber,
@@ -7815,6 +7821,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::library::AlbumSumm
             self.0.key.into_into_dart().into_dart(),
             self.0.name.into_into_dart().into_dart(),
             self.0.artist.into_into_dart().into_dart(),
+            self.0.artist_key.into_into_dart().into_dart(),
             self.0.year.into_into_dart().into_dart(),
             self.0.added_at.into_into_dart().into_dart(),
             self.0.track_count.into_into_dart().into_dart(),
@@ -10921,6 +10928,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::library::TrackSumm
             self.0.key.into_into_dart().into_dart(),
             self.0.title.into_into_dart().into_dart(),
             self.0.artist.into_into_dart().into_dart(),
+            self.0.artist_key.into_into_dart().into_dart(),
             self.0.album.into_into_dart().into_dart(),
             self.0.duration_s.into_into_dart().into_dart(),
             self.0.track_number.into_into_dart().into_dart(),
@@ -11414,6 +11422,7 @@ impl SseEncode for crate::api::library::AlbumSummary {
         <String>::sse_encode(self.key, serializer);
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.artist, serializer);
+        <Option<String>>::sse_encode(self.artist_key, serializer);
         <i32>::sse_encode(self.year, serializer);
         <i64>::sse_encode(self.added_at, serializer);
         <u32>::sse_encode(self.track_count, serializer);
@@ -14279,6 +14288,7 @@ impl SseEncode for crate::api::library::TrackSummary {
         <String>::sse_encode(self.key, serializer);
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.artist, serializer);
+        <Option<String>>::sse_encode(self.artist_key, serializer);
         <String>::sse_encode(self.album, serializer);
         <f64>::sse_encode(self.duration_s, serializer);
         <i32>::sse_encode(self.track_number, serializer);

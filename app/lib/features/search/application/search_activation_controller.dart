@@ -24,30 +24,64 @@ final class SearchActivationController {
     return hits.isEmpty ? null : hits.first;
   }
 
-  /// Activates the top hit of [state]; false when there is nothing to do.
+  /// Activates the top hit; false when there is nothing to do.
+  ///
+  /// Round-1 blocker: Enter must never act on an earlier query's hits.
+  /// While a newer query is pending (debouncing or in flight) the debounce
+  /// is cancelled and the search runs now; the hit is activated only when
+  /// the query generation is unchanged across that await and the fresh
+  /// answer belongs to the current query. While the search is failed the
+  /// top hit is not activated at all.
   Future<bool> activateTopHit(
     SearchState state,
     SearchActivation mode, {
     required SearchConfirmations confirmations,
   }) async {
-    final SearchHitRef? hit = topHit(state);
+    if (state.failed) {
+      return false;
+    }
+    SearchState current = state;
+    final bool stale =
+        current.pending || current.resultsQuery != current.trimmedQuery;
+    if (stale && !current.isIdle) {
+      final GlobalSearchController notifier = _ref.read(
+        searchControllerProvider.notifier,
+      );
+      final int generation = notifier.queryGeneration;
+      await notifier.searchNow();
+      if (notifier.queryGeneration != generation) {
+        return false;
+      }
+      current = _ref.read(searchControllerProvider);
+      if (current.failed || current.resultsQuery != current.trimmedQuery) {
+        return false;
+      }
+    }
+    final SearchHitRef? hit = topHit(current);
     if (hit == null) {
       return false;
     }
     return activate(hit, mode, confirmations: confirmations);
   }
 
-  /// Plays, queues or plays-next one hit (§7.1) and records the current
-  /// query as a recent search. A track plays the returned track list from
-  /// that track (§4.5 compact / §7.1 entry).
+  /// Plays, queues or plays-next one hit (§7.1) and records the query the
+  /// hit belongs to as a recent search. A track plays the returned track
+  /// list from that track (§4.5 compact / §7.1 entry). No-op while the
+  /// search is failed (round-1 blocker: the error banner's stale hits must
+  /// not act).
   Future<bool> activate(
     SearchHitRef hit,
     SearchActivation mode, {
     required SearchConfirmations confirmations,
   }) async {
     final SearchState state = _ref.read(searchControllerProvider);
+    if (state.failed) {
+      return false;
+    }
     final CatalogueCommands commands = _commands;
-    _ref.read(searchControllerProvider.notifier).recordRecent(state.query);
+    _ref
+        .read(searchControllerProvider.notifier)
+        .recordRecent(state.resultsQuery ?? state.query);
     switch ((hit.kind, mode)) {
       case (SearchHitKind.track, SearchActivation.play):
         await commands.playTracks(
@@ -55,7 +89,9 @@ final class SearchActivationController {
               .map((TrackRow track) => track.key)
               .toList(),
           kind: PlaySourceKind.search,
-          title: state.trimmedQuery.isEmpty ? null : state.trimmedQuery,
+          title: (state.resultsQuery ?? state.trimmedQuery).isEmpty
+              ? null
+              : (state.resultsQuery ?? state.trimmedQuery),
           start: hit.trackIndex ?? 0,
         );
       case (SearchHitKind.track, SearchActivation.queue):

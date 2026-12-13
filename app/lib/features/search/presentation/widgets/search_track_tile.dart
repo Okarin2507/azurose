@@ -25,6 +25,7 @@ class SearchTrackTile extends ConsumerWidget {
     required this.menuController,
     required this.isSelected,
     required this.isPlaying,
+    required this.onTap,
     required this.onPlay,
     required this.onQueue,
     required this.onPlayNext,
@@ -47,6 +48,10 @@ class SearchTrackTile extends ConsumerWidget {
   final bool isSelected;
   final bool isPlaying;
 
+  /// Single click: plays on Compact, selects/-double-click-plays on
+  /// Expanded (§7.1, round-1 important) — the layout decides.
+  final VoidCallback onTap;
+
   /// Plays the returned track list from this track (§4.5, §7.1).
   final VoidCallback onPlay;
   final VoidCallback onQueue;
@@ -67,7 +72,7 @@ class SearchTrackTile extends ConsumerWidget {
       playingSemanticLabel: playingLabel,
       focusNode: focusNode,
       menuController: menuController,
-      onTap: onPlay,
+      onTap: onTap,
       onPlay: onPlay,
       onPlayNext: onPlayNext,
       onAddToQueue: onQueue,

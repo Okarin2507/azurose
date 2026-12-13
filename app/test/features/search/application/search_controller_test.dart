@@ -10,6 +10,8 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/features/search/application/search_activation_controller.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
+import 'package:azurose/features/search/application/search_focus_controller.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -329,6 +331,123 @@ void main() {
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'addAlbumToQueue'),
       hasLength(1),
+    );
+  });
+
+  test(
+    'a collections change re-runs the query (playlist hits refresh)',
+    () async {
+      final FakeBridge bridge = _bridge(
+        playlists: const <PlaylistHit>[
+          PlaylistHit(id: 7, name: 'Aster Mix', smart: false, trackCount: 3),
+        ],
+      );
+      addTearDown(bridge.dispose);
+      final ProviderContainer container = _container(bridge);
+
+      SearchState state = await _search(container, 'aster');
+      expect(state.results!.playlists, hasLength(1));
+
+      // The playlist is deleted: the engine bumps the collections generation
+      // and the cached answer must re-run (round-1 important).
+      bridge.searchPlaylists = const <PlaylistHit>[];
+      bridge.emit(const ProjectionEvent(seq: 2, collectionsChanged: true));
+      await _waitFor(
+        () =>
+            container
+                .read(searchControllerProvider)
+                .results
+                ?.playlists
+                .isEmpty ??
+            false,
+        'the refreshed results without the playlist',
+      );
+      state = container.read(searchControllerProvider);
+      expect(state.results!.playlists, isEmpty);
+      expect(_searchCalls(bridge), <String>['aster', 'aster']);
+    },
+  );
+
+  test('field-key classification guards IME and modified arrows', () {
+    SearchFieldKeyAction classify(
+      LogicalKeyboardKey key, {
+      bool shift = false,
+      bool control = false,
+      bool alt = false,
+      bool composing = false,
+    }) => classifySearchFieldKey(
+      key: key,
+      shift: shift,
+      control: control,
+      alt: alt,
+      composing: composing,
+    );
+
+    // Plain keys (round-1 coordinator keys: arrows move, Esc acts, Enter
+    // activates).
+    expect(
+      classify(LogicalKeyboardKey.arrowDown),
+      SearchFieldKeyAction.moveIntoResults,
+    );
+    expect(classify(LogicalKeyboardKey.escape), SearchFieldKeyAction.escape);
+    expect(
+      classify(LogicalKeyboardKey.enter),
+      SearchFieldKeyAction.activateTopHit,
+    );
+    expect(
+      classify(LogicalKeyboardKey.enter, shift: true),
+      SearchFieldKeyAction.activateTopHit,
+      reason: 'Shift+Enter still activates (queue is picked by modifier)',
+    );
+
+    // Modified arrows/Escape are text-editing keys: the field keeps them.
+    expect(
+      classify(LogicalKeyboardKey.arrowDown, shift: true),
+      SearchFieldKeyAction.ignore,
+    );
+    expect(
+      classify(LogicalKeyboardKey.arrowDown, control: true),
+      SearchFieldKeyAction.ignore,
+    );
+    expect(
+      classify(LogicalKeyboardKey.arrowDown, alt: true),
+      SearchFieldKeyAction.ignore,
+    );
+    expect(
+      classify(LogicalKeyboardKey.escape, shift: true),
+      SearchFieldKeyAction.ignore,
+    );
+
+    // While composing, the IME owns Enter and Escape.
+    for (final LogicalKeyboardKey key in <LogicalKeyboardKey>[
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.escape,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      expect(
+        classify(key, composing: true),
+        SearchFieldKeyAction.ignore,
+        reason: '$key during composition',
+      );
+    }
+    expect(
+      searchFieldIsComposing(
+        const TextEditingValue(
+          text: 'aster',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5),
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      searchFieldIsComposing(
+        const TextEditingValue(
+          text: 'aster',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      ),
+      isFalse,
     );
   });
 

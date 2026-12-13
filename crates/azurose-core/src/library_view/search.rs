@@ -164,6 +164,19 @@ pub fn artist_key(name: &str) -> String {
     })
 }
 
+/// The single-artist page key for one raw credit: `Some(key)` when
+/// [`split_artists`](crate::split_artists) yields exactly one part
+/// (preserved band names stay whole), `None` for a collaboration credit,
+/// and the unknown-artist key for an empty credit. Hosts send this back
+/// unchanged and never rebuild it from the name (WP5.12 round 1).
+pub fn single_artist_key(artist: &str) -> Option<String> {
+    match crate::split_artists(artist).as_slice() {
+        [only] => Some(artist_key(only)),
+        [] => Some(artist_key(artist)),
+        _ => None,
+    }
+}
+
 /// SEARCH, ALBUMS: albums whose name or artist matches every query word (already folded).
 pub fn search_albums(albums: &[Album], q: &str) -> Vec<usize> {
     let terms = folded_terms(q);
