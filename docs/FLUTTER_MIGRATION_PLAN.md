@@ -62,7 +62,7 @@
 | P3 | Engine extraction and crate restructure | Done (merged into `dev`) | 2026-12-12 | 2026-12-13 |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Done (merged into `dev`) | 2026-12-13 | 2026-12-13 |
 | P5 | Linux parity with the new UX | In progress (branch `phase/p5`) | 2026-12-13 | |
-| P6 | Android parity | Not started | | |
+| P6 | Android parity | In progress (branch `phase/p6`, started early from `phase/p5`) | 2026-12-14 | |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
 | P9 | iOS (free sideload) | Not started | | |
@@ -1280,10 +1280,12 @@ after; report deltas.
 **Goal:** the Flutter Android app matches Compose 1.0.1 (excluding YTM). It is driven by the Rust engine and upgrades the
 existing install in place.
 
-- [ ] **WP6.1 Move Android Rust.**
+- [x] **WP6.1 Move Android Rust.**
   - `legacy/android/rust/azurose-usb` → `crates/azurose-usb`.
-  - Classify the 83 `azurose-ffi` exports: **UI-facing** → frb API (most of them); **service/backend-facing** → uniffi in
-    `azurose-bridge`.
+  - Classify the 83 `#[uniffi::export]` declarations (217 callables) in `azurose-ffi`: **UI-facing** → frb API (94);
+    **service/backend-facing** → uniffi in `azurose-bridge` (37, incl. `R128BatchScanner` MediaCodec PCM path and
+    `MediaLibraryService` twins); **delete** (86); plus 2 foreign traits (`ScanProgressListener`, `UriOpener`). See
+    `docs/android/ffi-classification.md`.
 - [ ] **WP6.2 `packages/azurose_platform/android`.**
   - Port `AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`,
     `usb/`, `dsd/` and `dsp/`.
@@ -1340,7 +1342,8 @@ confirm the UI re-attaches with correct state; log the engine instance pointer f
 - [ ] **WP7.1** Bump the version to **2.0.0** (O-07) with `tools/version/bump`. Unify CI on `v*` tags. `release.yml`
   builds the Linux packages and the Android APKs and publishes a GitHub Release titled `Azurose 2.0.0`.
 - [ ] **WP7.2** Write release notes plus an upgrade note for the friends: data is kept; YTM is temporarily unavailable.
-- [ ] **WP7.3** Delete `legacy/` (history stays reachable through the `legacy-*` tags) and the legacy workflows.
+- [ ] **WP7.3** Delete `legacy/` (history stays reachable through the `legacy-*` tags; P10 reads the Android pure-Rust
+  `ytm/` module from `legacy-android-1.0.1`) and the legacy workflows.
 - [ ] **WP7.4** Fully rewrite `Guideline.md` and `docs/Architect.md` for the Flutter + Rust architecture, and update the README
   platform table and resource figures with fresh measurements. Replace Guideline §4 (iced UI rules) with the §3.6
   UI rules, and apply O-12.
@@ -1469,7 +1472,8 @@ bit-perfect on iOS; report caps as sample-rate matched.
 
 - [ ] **WP10.1 Choose a base (O-10).**
   - Desktop: `azurose-online/ytm`, using yt-dlp + Node.js + innertube.
-  - Android: pure-Rust `ytm/` with `decipher`, `player` and `parse` (about 5.8k lines).
+  - Android: pure-Rust `ytm/` with `decipher`, `player` and `parse` (about 5.8k lines; read from tag
+    `legacy-android-1.0.1` at `legacy/android/rust/azurose-core/src/ytm` once WP7.3 deletes `legacy/`).
   - Recommendation: **the Android pure-Rust implementation**. It needs no external tools, so it is lighter and portable
     to Windows and iOS.
 - [ ] **WP10.2** Audio streaming, sign-in (cookie import), Home/Explore/Search/Library, and radio on Linux, Android and Windows.
@@ -1838,6 +1842,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 
 ---
 | 2026-12-13 | **WP5.16a merged** into `phase/p5` (`fba27fe`): `ClearQueue(Upcoming)`, single-slot undo journal (`Command::Undo{token}`, `UndoAvailable` / `UndoExpired`; remove / clear / move in queue, delete custom or smart playlist; 8 s), cross-section queue moves, key-based album queue calls in the bridge, session persisted before the audio release, early-SIGTERM latch, `EngineStopped` terminal bridge item. Rule refined by the coordinator: an Undo is valid only while the current queue **entry** (row) is unchanged; repeat-one replay, retries, resume and session-restored Play keep it, and the queue itself decides entry moves. The playing source row dragged into "Play next" re-anchors the user section (played user items above it stay played; coordinator chose this over dropping them). Reviews (Claude Sonnet 5.5 high, 5 rounds): 2 blockers + 4 important, then 1 blocker + 4 important, then 1 blocker + 2 important, then 1 blocker + 4 important, then 2 doc nits (fixed by the coordinator). **First D-26 escalation:** round 5 was implemented by Claude Opus 5.5 medium after four DeepSeek rounds kept missing current-entry paths. 880 Rust tests (976 with all features), 117 Flutter tests on the merged tree. |
+| 2026-12-14 | **P6 started early** (owner-approved deviation: `phase/p6` branched from `phase/p5` at `db2e657` while P5 is still in progress; Android SDK/NDK 27.3+28.2 already installed). **WP6.1 merged** into `phase/p6` (ticked): moved `legacy/android/rust/azurose-usb` → `crates/azurose-usb` (pure renames, `git log --follow` preserved, Android check/clippy in `rust.yml`, leaf-crate enforcement in `tools/lint/check_crate_deps.sh`, in-tree legacy path dep kept compiling); classified all 83 `#[uniffi::export]` declarations (217 callables: 94 frb, 37 uniffi incl. `R128BatchScanner` MediaCodec PCM path per ADR 0003 R1 and `MediaLibraryService` twins, 86 delete) + 2 foreign traits in `docs/android/ffi-classification.md`. Coordinator decision: P10 reads Android's pure-Rust `ytm/` (`legacy/android/rust/azurose-core/src/ytm`) from tag `legacy-android-1.0.1` so WP7.3 can delete `legacy/` cleanly. Reviews: round 1 (Claude Sonnet 5.5 high) 0 blockers + 4 important + 8 nits, fixed in `fe06851`; round 2 (Gemini 4 Hydrogen high) no findings. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
