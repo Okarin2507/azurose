@@ -336,6 +336,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try again. If it keeps happening, restart Azurose; details are in native-error.log.'**
   String get engineDisconnectedHint;
+
+  /// The artist and year line under an album's title (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · {year}'**
+  String albumCardSubtitle(String artist, int year);
+
+  /// Accessibility label of the equalizer glyph on the playing track row.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing'**
+  String get trackPlaying;
+
+  /// Tooltip of a row or card overflow menu (UX_SPEC §7, O1).
+  ///
+  /// In en, this message translates to:
+  /// **'More options'**
+  String get actionMoreOptions;
+
+  /// Track, album, artist and playlist action (UX_SPEC §7.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Play next'**
+  String get actionPlayNext;
+
+  /// Track, album, artist and playlist action (UX_SPEC §7.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Add to queue'**
+  String get actionAddToQueue;
+
+  /// Add the item to the Favorites collection.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to favorites'**
+  String get actionAddToFavorites;
+
+  /// Remove the item from the Favorites collection.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from favorites'**
+  String get actionRemoveFromFavorites;
+
+  /// Open the add-to-playlist picker (UX_SPEC O3).
+  ///
+  /// In en, this message translates to:
+  /// **'Add to playlist…'**
+  String get actionAddToPlaylist;
+
+  /// Remove a row from the playlist it is shown in.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from this playlist'**
+  String get actionRemoveFromPlaylist;
+
+  /// Remove a row from the queue.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from queue'**
+  String get actionRemoveFromQueue;
+
+  /// Move a queue or playlist row up (Alt+Up).
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get actionMoveUp;
+
+  /// Move a queue or playlist row down (Alt+Down).
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get actionMoveDown;
+
+  /// Jump to a queue row and start it.
+  ///
+  /// In en, this message translates to:
+  /// **'Play now'**
+  String get actionPlayNow;
+
+  /// Open the album of the selected track.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to album'**
+  String get actionGoToAlbum;
+
+  /// Open the artist of the selected album or track.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to artist'**
+  String get actionGoToArtist;
+
+  /// Open the track tag editor (UX_SPEC O5).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit tags…'**
+  String get actionEditTags;
+
+  /// Open the album tag editor (UX_SPEC O5).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit album tags…'**
+  String get actionEditAlbumTags;
+
+  /// The album danger action; it confirms first (UX_SPEC §8.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from library…'**
+  String get actionRemoveFromLibrary;
+
+  /// Open the item's detail page.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get actionOpen;
+
+  /// Create a custom playlist (UX_SPEC O7).
+  ///
+  /// In en, this message translates to:
+  /// **'New playlist…'**
+  String get actionNewPlaylist;
+
+  /// Create a smart playlist (UX_SPEC O7).
+  ///
+  /// In en, this message translates to:
+  /// **'New smart playlist…'**
+  String get actionNewSmartPlaylist;
+
+  /// Rename a custom playlist (F2).
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get actionRename;
+
+  /// Pick a cover for a custom playlist.
+  ///
+  /// In en, this message translates to:
+  /// **'Change cover…'**
+  String get actionChangeCover;
+
+  /// Remove a custom playlist's cover.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove cover'**
+  String get actionRemoveCover;
+
+  /// Open the smart playlist editor (Ctrl+E).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit rules…'**
+  String get actionEditRules;
+
+  /// Export a playlist as an M3U8 file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as M3U8'**
+  String get actionExportM3U8;
+
+  /// Export a custom playlist as a ZIP file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as ZIP'**
+  String get actionExportZip;
+
+  /// Delete a custom or smart playlist (danger).
+  ///
+  /// In en, this message translates to:
+  /// **'Delete playlist'**
+  String get actionDeletePlaylist;
+
+  /// Pick an artist picture (GAP-B3).
+  ///
+  /// In en, this message translates to:
+  /// **'Change picture…'**
+  String get actionChangePicture;
+
+  /// Reset an artist picture to the letter tile (GAP-B3).
+  ///
+  /// In en, this message translates to:
+  /// **'Reset picture'**
+  String get actionResetPicture;
+
+  /// The single action of an undoable snackbar (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get snackUndo;
+
+  /// Confirmation after Add to queue (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Added to queue} other{{count} tracks added to queue}}'**
+  String snackAddedToQueue(int count);
+
+  /// Confirmation after Play next (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Plays next} other{{count} tracks play next}}'**
+  String snackPlaysNext(int count);
+
+  /// Confirmation after removing one queue row (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Removed “{title}” from the queue'**
+  String snackRemovedFromQueue(String title);
+
+  /// Confirmation after clearing the queue (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Cleared the queue'**
+  String get snackClearedQueue;
+
+  /// Confirmation after removing a track from a playlist (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from “{name}”'**
+  String snackRemovedFromPlaylist(String name);
+
+  /// Confirmation after deleting a playlist (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted “{name}”'**
+  String snackDeletedPlaylist(String name);
+
+  /// Confirmation after adding tracks to a playlist (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Added to “{name}”'**
+  String snackAddedToPlaylist(String name);
+
+  /// Confirmation after saving the queue as a playlist (UX_SPEC §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Saved “{name}”'**
+  String snackSavedQueue(String name);
 }
 
 class _AppLocalizationsDelegate

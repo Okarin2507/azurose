@@ -174,5 +174,204 @@
   "engineDisconnectedHint": "Try again. If it keeps happening, restart Azurose; details are in native-error.log.",
   "@engineDisconnectedHint": {
     "description": "Body of the engine disconnect state (UX_SPEC §8 rules: one sentence plus a retry)."
+  },
+  "albumCardSubtitle": "{artist} · {year}",
+  "@albumCardSubtitle": {
+    "description": "The artist and year line under an album's title (UX_SPEC §4.2).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "trackPlaying": "Playing",
+  "@trackPlaying": {
+    "description": "Accessibility label of the equalizer glyph on the playing track row."
+  },
+  "actionMoreOptions": "More options",
+  "@actionMoreOptions": {
+    "description": "Tooltip of a row or card overflow menu (UX_SPEC §7, O1)."
+  },
+  "actionPlayNext": "Play next",
+  "@actionPlayNext": {
+    "description": "Track, album, artist and playlist action (UX_SPEC §7.1)."
+  },
+  "actionAddToQueue": "Add to queue",
+  "@actionAddToQueue": {
+    "description": "Track, album, artist and playlist action (UX_SPEC §7.1)."
+  },
+  "actionAddToFavorites": "Add to favorites",
+  "@actionAddToFavorites": {
+    "description": "Add the item to the Favorites collection."
+  },
+  "actionRemoveFromFavorites": "Remove from favorites",
+  "@actionRemoveFromFavorites": {
+    "description": "Remove the item from the Favorites collection."
+  },
+  "actionAddToPlaylist": "Add to playlist…",
+  "@actionAddToPlaylist": {
+    "description": "Open the add-to-playlist picker (UX_SPEC O3)."
+  },
+  "actionRemoveFromPlaylist": "Remove from this playlist",
+  "@actionRemoveFromPlaylist": {
+    "description": "Remove a row from the playlist it is shown in."
+  },
+  "actionRemoveFromQueue": "Remove from queue",
+  "@actionRemoveFromQueue": {
+    "description": "Remove a row from the queue."
+  },
+  "actionMoveUp": "Move up",
+  "@actionMoveUp": {
+    "description": "Move a queue or playlist row up (Alt+Up)."
+  },
+  "actionMoveDown": "Move down",
+  "@actionMoveDown": {
+    "description": "Move a queue or playlist row down (Alt+Down)."
+  },
+  "actionPlayNow": "Play now",
+  "@actionPlayNow": {
+    "description": "Jump to a queue row and start it."
+  },
+  "actionGoToAlbum": "Go to album",
+  "@actionGoToAlbum": {
+    "description": "Open the album of the selected track."
+  },
+  "actionGoToArtist": "Go to artist",
+  "@actionGoToArtist": {
+    "description": "Open the artist of the selected album or track."
+  },
+  "actionEditTags": "Edit tags…",
+  "@actionEditTags": {
+    "description": "Open the track tag editor (UX_SPEC O5)."
+  },
+  "actionEditAlbumTags": "Edit album tags…",
+  "@actionEditAlbumTags": {
+    "description": "Open the album tag editor (UX_SPEC O5)."
+  },
+  "actionRemoveFromLibrary": "Remove from library…",
+  "@actionRemoveFromLibrary": {
+    "description": "The album danger action; it confirms first (UX_SPEC §8.3)."
+  },
+  "actionOpen": "Open",
+  "@actionOpen": {
+    "description": "Open the item's detail page."
+  },
+  "actionNewPlaylist": "New playlist…",
+  "@actionNewPlaylist": {
+    "description": "Create a custom playlist (UX_SPEC O7)."
+  },
+  "actionNewSmartPlaylist": "New smart playlist…",
+  "@actionNewSmartPlaylist": {
+    "description": "Create a smart playlist (UX_SPEC O7)."
+  },
+  "actionRename": "Rename",
+  "@actionRename": {
+    "description": "Rename a custom playlist (F2)."
+  },
+  "actionChangeCover": "Change cover…",
+  "@actionChangeCover": {
+    "description": "Pick a cover for a custom playlist."
+  },
+  "actionRemoveCover": "Remove cover",
+  "@actionRemoveCover": {
+    "description": "Remove a custom playlist's cover."
+  },
+  "actionEditRules": "Edit rules…",
+  "@actionEditRules": {
+    "description": "Open the smart playlist editor (Ctrl+E)."
+  },
+  "actionExportM3U8": "Export as M3U8",
+  "@actionExportM3U8": {
+    "description": "Export a playlist as an M3U8 file."
+  },
+  "actionExportZip": "Export as ZIP",
+  "@actionExportZip": {
+    "description": "Export a custom playlist as a ZIP file."
+  },
+  "actionDeletePlaylist": "Delete playlist",
+  "@actionDeletePlaylist": {
+    "description": "Delete a custom or smart playlist (danger)."
+  },
+  "actionChangePicture": "Change picture…",
+  "@actionChangePicture": {
+    "description": "Pick an artist picture (GAP-B3)."
+  },
+  "actionResetPicture": "Reset picture",
+  "@actionResetPicture": {
+    "description": "Reset an artist picture to the letter tile (GAP-B3)."
+  },
+  "snackUndo": "Undo",
+  "@snackUndo": {
+    "description": "The single action of an undoable snackbar (UX_SPEC §10.4)."
+  },
+  "snackAddedToQueue": "{count, plural, =1{Added to queue} other{{count} tracks added to queue}}",
+  "@snackAddedToQueue": {
+    "description": "Confirmation after Add to queue (UX_SPEC §10.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snackPlaysNext": "{count, plural, =1{Plays next} other{{count} tracks play next}}",
+  "@snackPlaysNext": {
+    "description": "Confirmation after Play next (UX_SPEC §10.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snackRemovedFromQueue": "Removed “{title}” from the queue",
+  "@snackRemovedFromQueue": {
+    "description": "Confirmation after removing one queue row (UX_SPEC §10.4).",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "snackClearedQueue": "Cleared the queue",
+  "@snackClearedQueue": {
+    "description": "Confirmation after clearing the queue (UX_SPEC §10.4)."
+  },
+  "snackRemovedFromPlaylist": "Removed from “{name}”",
+  "@snackRemovedFromPlaylist": {
+    "description": "Confirmation after removing a track from a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackDeletedPlaylist": "Deleted “{name}”",
+  "@snackDeletedPlaylist": {
+    "description": "Confirmation after deleting a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackAddedToPlaylist": "Added to “{name}”",
+  "@snackAddedToPlaylist": {
+    "description": "Confirmation after adding tracks to a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackSavedQueue": "Saved “{name}”",
+  "@snackSavedQueue": {
+    "description": "Confirmation after saving the queue as a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }

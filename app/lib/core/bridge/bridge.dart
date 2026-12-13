@@ -91,6 +91,27 @@ final class TrackPage {
 /// Repeat mode of the playback source.
 enum RepeatMode { off, all, one }
 
+/// The kind of source [Bridge.playTracks] starts (the engine's `SourceKind`).
+enum PlaySourceKind {
+  album,
+  artist,
+  playlist,
+  liked,
+  smartPlaylist,
+  search,
+  library,
+}
+
+/// A queue row's section (the engine's two-section queue, O-15).
+enum QueueSection { playNext, source }
+
+/// What [Bridge.clearQueue] clears.
+///
+/// `upcoming` arrives with WP5.16a (GAP-E3); the coordinator merges it into
+/// phase/p5 after this WP, and the catalogue then exposes the queue entries
+/// that need it.
+enum QueueClearScope { all, playNext, source }
+
 /// The playback state the player bar and the projection store fold events into.
 final class PlaybackState {
   const PlaybackState({
@@ -463,12 +484,45 @@ abstract interface class Bridge {
   });
 
   /// Plays one album by its opaque key, in stored order, optionally starting at `start`.
-  Future<void> playAlbum(String albumKey, {int? start});
+  Future<void> playAlbum(String albumKey, {int? start, bool shuffle = false});
 
-  /// Play / pause, previous, next.
+  /// Starts a playback source from track keys; the engine resolves the keys.
+  ///
+  /// [kind], [title] and [key] build the engine's source descriptor. The list
+  /// is a track-key list already in the app's hands (a page, a playlist, a
+  /// selection): no whole-library list is ever built in Dart.
+  Future<void> playTracks({
+    required List<String> trackKeys,
+    PlaySourceKind kind = PlaySourceKind.library,
+    String? title,
+    String? key,
+    int? start,
+    bool shuffle = false,
+  });
+
+  /// Inserts tracks at the front of "Play next" / appends them to the queue.
+  Future<void> insertPlayNext(List<String> trackKeys);
+  Future<void> addToQueue(List<String> trackKeys);
+
+  /// Jumps to, removes or clears queue rows (O-15, WP5.4).
+  Future<void> jumpToQueue({required QueueSection section, required int index});
+  Future<void> removeFromQueue({
+    required QueueSection section,
+    required int index,
+  });
+  Future<void> clearQueue(QueueClearScope scope);
+
+  /// Play / pause, previous, next, shuffle, repeat.
   Future<void> togglePlayPause();
   Future<void> next();
   Future<void> previous();
+  Future<void> toggleShuffle();
+  Future<void> cycleRepeat();
+  Future<void> toggleMute();
+
+  /// Library scan controls (UX_SPEC §7.1 "App").
+  Future<void> rescanLibrary();
+  Future<void> cancelScan();
 
   /// Seeks to an absolute position in seconds, and sets the linear volume (`0.0..=1.0`).
   Future<void> seek(double seconds);

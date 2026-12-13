@@ -150,8 +150,71 @@ final class FrbBridge implements Bridge {
   }
 
   @override
-  Future<void> playAlbum(String albumKey, {int? start}) =>
-      rust_player.playAlbum(albumKey: albumKey, start: start);
+  Future<void> playAlbum(String albumKey, {int? start, bool shuffle = false}) =>
+      rust_player.playAlbum(
+        albumKey: albumKey,
+        start: start,
+        shuffle: shuffle ? true : null,
+      );
+
+  @override
+  Future<void> playTracks({
+    required List<String> trackKeys,
+    PlaySourceKind kind = PlaySourceKind.library,
+    String? title,
+    String? key,
+    int? start,
+    bool shuffle = false,
+  }) => rust_player.playSource(
+    source: rust.SourceDescriptor(
+      kind: switch (kind) {
+        PlaySourceKind.album => rust.SourceKind.album,
+        PlaySourceKind.artist => rust.SourceKind.artist,
+        PlaySourceKind.playlist => rust.SourceKind.playlist,
+        PlaySourceKind.liked => rust.SourceKind.liked,
+        PlaySourceKind.smartPlaylist => rust.SourceKind.smartPlaylist,
+        PlaySourceKind.search => rust.SourceKind.search,
+        PlaySourceKind.library => rust.SourceKind.library_,
+      },
+      title: title,
+      key: key,
+    ),
+    trackKeys: trackKeys,
+    start: start,
+    shuffle: shuffle ? true : null,
+  );
+
+  @override
+  Future<void> insertPlayNext(List<String> trackKeys) =>
+      rust_player.insertPlayNext(trackKeys: trackKeys);
+
+  @override
+  Future<void> addToQueue(List<String> trackKeys) =>
+      rust_player.addToQueue(trackKeys: trackKeys);
+
+  @override
+  Future<void> jumpToQueue({
+    required QueueSection section,
+    required int index,
+  }) => rust_player.jumpToQueue(section: _queueSection(section), index: index);
+
+  @override
+  Future<void> removeFromQueue({
+    required QueueSection section,
+    required int index,
+  }) => rust_player.removeFromQueue(
+    section: _queueSection(section),
+    index: index,
+  );
+
+  @override
+  Future<void> clearQueue(QueueClearScope scope) => rust_player.clearQueue(
+    scope: switch (scope) {
+      QueueClearScope.all => rust.QueueScope.all,
+      QueueClearScope.playNext => rust.QueueScope.playNext,
+      QueueClearScope.source => rust.QueueScope.source,
+    },
+  );
 
   @override
   Future<void> togglePlayPause() =>
@@ -164,6 +227,26 @@ final class FrbBridge implements Bridge {
   @override
   Future<void> previous() =>
       rust_player.send(command: rust_player.EngineCommand.previous);
+
+  @override
+  Future<void> toggleShuffle() =>
+      rust_player.send(command: rust_player.EngineCommand.toggleShuffle);
+
+  @override
+  Future<void> cycleRepeat() =>
+      rust_player.send(command: rust_player.EngineCommand.cycleRepeat);
+
+  @override
+  Future<void> toggleMute() =>
+      rust_player.send(command: rust_player.EngineCommand.toggleMute);
+
+  @override
+  Future<void> rescanLibrary() =>
+      rust_player.send(command: rust_player.EngineCommand.rescanLibrary);
+
+  @override
+  Future<void> cancelScan() =>
+      rust_player.send(command: rust_player.EngineCommand.cancelScan);
 
   @override
   Future<void> seek(double seconds) => rust_player.seek(seconds: seconds);
@@ -184,6 +267,12 @@ final class FrbBridge implements Bridge {
   @override
   Future<void> shutdown() => rust.shutdown();
 }
+
+rust_player.QueueSectionDto _queueSection(QueueSection section) =>
+    switch (section) {
+      QueueSection.playNext => rust_player.QueueSectionDto.playNext,
+      QueueSection.source => rust_player.QueueSectionDto.source,
+    };
 
 // ---------------------------------------------------------------------------------------------
 // DTO -> app model mapping
