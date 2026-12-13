@@ -106,6 +106,8 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   final rust_settings_event.SettingsEvent? settings = dto.settings;
   final rust_engine_event.EngineEventDto? engine = dto.engine;
   final rust_platform.PlatformEvent? platform = dto.platform;
+  final rust_library_event.ArtistPictureChangedDto? artistPicture =
+      libraryEvents?.artistPicture;
 
   return ProjectionEvent(
     seq: dto.seq,
@@ -127,6 +129,13 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     libraryMeta: libraryEvents?.changed == null
         ? null
         : _libraryMetaFromChanged(libraryEvents!.changed!),
+    artistPictureChanged: artistPicture == null
+        ? null
+        : ArtistPictureChanged(
+            artistKey: artistPicture.artistKey,
+            path: artistPicture.path,
+            custom: artistPicture.custom,
+          ),
     settingsChanged:
         settings?.kind == rust_settings_event.SettingsEventKind.saved,
     collectionsChanged:

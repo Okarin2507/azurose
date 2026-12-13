@@ -26,8 +26,8 @@ use crate::frb_generated::StreamSink;
 
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
-    SourceDescriptor, SourceKind, TrackRef, UndoKind,
+    ArtistPictureInfo, BitPerfectKind, DeviceOption, DirectStatus, LyricsSaveTarget,
+    PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind, TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -54,6 +54,9 @@ pub enum BridgeErrorCode {
     NothingToPlay,
     /// The argument cannot be expressed as an engine command (NaN volume, non-finite seek, …).
     InvalidArgument,
+    /// An online lookup (lyrics, covers, playlist link) failed; `message` says what happened
+    /// (no providers enabled, rate-limited, playlist private, …).
+    OnlineFailed,
     /// Anything else; `message` says what happened.
     Internal,
 }
@@ -120,6 +123,26 @@ impl From<azurose_engine::protocol::query::QueryError> for BridgeError {
                 BridgeErrorCode::QueryCancelled,
                 "the query was superseded before it ran",
             ),
+        }
+    }
+}
+
+impl From<azurose_engine::protocol::query::OnlineLookupError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::OnlineLookupError) -> Self {
+        use azurose_engine::protocol::query::OnlineLookupError;
+        match err {
+            OnlineLookupError::InvalidQuery => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
+        }
+    }
+}
+
+impl From<azurose_engine::protocol::query::PlaylistLinkImportError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::PlaylistLinkImportError) -> Self {
+        use azurose_engine::protocol::query::PlaylistLinkImportError;
+        match err {
+            PlaylistLinkImportError::InvalidUrl => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
         }
     }
 }
@@ -497,4 +520,21 @@ pub enum _UndoKind {
     ClearQueue,
     MoveInQueue,
     DeletePlaylist,
+}
+
+#[frb(mirror(LyricsSaveTarget))]
+pub enum _LyricsSaveTarget {
+    /// Beside the audio file as `<audio>.lrc` (desktop).
+    Sidecar,
+    /// The app-private `lyrics_cache/` entry (mobile).
+    Cache,
+}
+
+#[frb(mirror(ArtistPictureInfo))]
+pub struct _ArtistPictureInfo {
+    /// The canonical 1.0 artist key the picture was resolved for.
+    pub artist_key: String,
+    pub path: String,
+    /// True for a user-customized picture, false for an auto-fetched one.
+    pub custom: bool,
 }

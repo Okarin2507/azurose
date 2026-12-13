@@ -18,7 +18,10 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 mod maintenance;
+pub(crate) mod online;
 mod scan;
+
+pub(crate) use online::OnlineMsg;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;
@@ -68,11 +71,15 @@ pub(crate) struct LibraryState {
     /// `CancelScan` reached the coordinator: the cancelled scan keeps queued full rescans for later.
     pub(crate) cancel_requested_by_user: bool,
     pub(crate) scan_rx: Option<mpsc::UnboundedReceiver<ScanMsg>>,
+    /// GAP-B2/GAP-B3 online operations (album cover set, artist pictures) report here.
+    pub(crate) online_tx: mpsc::UnboundedSender<OnlineMsg>,
+    pub(crate) online_rx: Option<mpsc::UnboundedReceiver<OnlineMsg>>,
     pub(crate) pending_open_play: Vec<PathBuf>,
 }
 
 impl LibraryState {
     pub(crate) fn new() -> Self {
+        let (online_tx, online_rx) = mpsc::unbounded_channel();
         Self {
             watcher: None,
             watch_rx: None,
@@ -87,6 +94,8 @@ impl LibraryState {
             scan_cancel: None,
             cancel_requested_by_user: false,
             scan_rx: None,
+            online_tx,
+            online_rx: Some(online_rx),
             pending_open_play: Vec::new(),
         }
     }
@@ -222,6 +231,11 @@ impl Coordinator {
                 }
             }
             LibraryCommand::CancelScan => self.cancel_scan(),
+            LibraryCommand::SetAlbumCoverFromUrls { album_key, urls } => self.start_set_album_cover(album_key, urls),
+            LibraryCommand::ChangeArtistPicture { artist_key, image_path } => self.start_change_artist_picture(artist_key, image_path),
+            LibraryCommand::ResetArtistPicture { artist_key } => self.start_reset_artist_picture(artist_key),
+            LibraryCommand::RefreshArtistPicture { artist_key, artist_name } => self.start_refresh_artist_picture(artist_key, artist_name),
+            LibraryCommand::RefreshAllArtistPictures => self.start_refresh_all_artist_pictures(),
         }
     }
 

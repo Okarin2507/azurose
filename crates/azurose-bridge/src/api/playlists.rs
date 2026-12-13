@@ -5,9 +5,14 @@
 //! reads collections but never writes them back wholesale, so a save cannot drop a newer build's
 //! data.
 
-use azurose_engine::protocol::command::{collections, Command};
+use azurose_engine::protocol::command::{collections, playlists as playlists_command, Command};
+use flutter_rust_bridge::frb;
 
 use crate::api::engine::{engine, send_or_closed, BridgeError};
+
+pub use azurose_engine::protocol::query::{
+    LinkImportSource, MatchedRemoteTrack, RemotePlaylistPreview, UnmatchedRemoteTrack,
+};
 
 /// All custom playlists, smart playlists and the liked list, plus the generation.
 pub async fn collections() -> Result<CollectionsSnapshotDto, BridgeError> {
@@ -94,6 +99,28 @@ pub struct SmartRuleDto {
 }
 
 
+/// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against the
+/// local library (GAP-B4): the structured preview (name, matched and unmatched items) the import
+/// dialog shows before creating anything. The URL is validated before any network work.
+pub async fn preview_playlist_link_import(url: String) -> Result<RemotePlaylistPreview, BridgeError> {
+    Ok(engine()?.preview_playlist_link_import(url).await?)
+}
+
+/// Creates the playlist a link-import preview matched (GAP-B4). The engine validates the ids
+/// and emits `Collections::Updated` like every collections edit.
+pub fn create_playlist_from_link_import(
+    name: String,
+    track_ids: Vec<String>,
+) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::CreatePlaylistFromLinkImport {
+            name,
+            track_ids,
+        }),
+    )
+}
+
 /// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
 pub fn delete_playlist(id: i64) -> Result<(), BridgeError> {
     send_or_closed(
@@ -108,4 +135,41 @@ pub fn delete_smart_playlist(id: i64) -> Result<(), BridgeError> {
         &engine()?,
         Command::Collections(collections::Command::DeleteSmartPlaylist(id)),
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mirrored engine / core types
+// ---------------------------------------------------------------------------------------------
+
+#[frb(mirror(LinkImportSource))]
+pub enum _LinkImportSource {
+    Spotify,
+    YouTubeMusic,
+}
+
+#[frb(mirror(MatchedRemoteTrack))]
+pub struct _MatchedRemoteTrack {
+    pub remote_title: String,
+    pub remote_artist: String,
+    /// `Track.id` of the local match: what the create command stores.
+    pub local_track_id: String,
+    pub local_title: String,
+    pub local_artist: String,
+}
+
+#[frb(mirror(UnmatchedRemoteTrack))]
+pub struct _UnmatchedRemoteTrack {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: Option<f64>,
+}
+
+#[frb(mirror(RemotePlaylistPreview))]
+pub struct _RemotePlaylistPreview {
+    pub source: LinkImportSource,
+    /// The remote playlist's own name (the create dialog's default).
+    pub name: String,
+    pub matched: Vec<MatchedRemoteTrack>,
+    pub unmatched: Vec<UnmatchedRemoteTrack>,
 }

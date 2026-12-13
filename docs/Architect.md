@@ -261,6 +261,37 @@ flowchart LR
     members and the liked list), unlike the library. Smart-playlist search hits carry `None` for
     their count, and custom playlist hits count only ids still present in the library and carry the
     playlist cover path.
+  - **Online queries and commands (WP5.16c, GAP-B2/B3/B4).** Searches are async reads on the
+    engine's blocking pool, like the pages: `search_online_lyrics(OnlineLyricsQuery)` runs the
+    enabled `azurose-online::lyrics_lookup` providers concurrently and returns deduped
+    `OnlineLyricCandidate`s in the iced picker's order (synced first, then a provider's best, then
+    LRCLIB/NetEase/KuGou/Lyrics.ovh), each carrying the text applying it would save;
+    `search_online_album_covers(artist, album)` does the same over the `artwork_lookup`
+    providers (iTunes, Deezer, MusicBrainz, Discogs) in provider order. A search every provider
+    answered with nothing is `Ok(vec![])`; failures surface as `OnlineLookupError` only when
+    nothing was found. Dropping the future sets the providers' cancellation flag. The mutations
+    are commands: `Lyrics::ApplyLyrics { track_id, text, target }` writes the sidecar `.lrc`
+    beside the file (`LyricsSaveTarget::Sidecar`, desktop) or the app-private `lyrics_cache/`
+    entry (`Cache`, mobile — the host picks, the engine never guesses) and re-emits
+    `Lyrics::Updated` when the track is playing; `Library::SetAlbumCoverFromUrls { album_key,
+    urls }` downloads the picker's chosen cover (`download_first`) and stores it through core's
+    `LibraryStore::set_album_cover` (decode + sanity inside core), then reloads the library.
+    `preview_playlist_link_import(url)` validates the URL first, fetches the public Spotify /
+    YouTube Music playlist and matches it against the published feed's albums, returning a
+    structured `RemotePlaylistPreview` (source, name, matched/unmatched items);
+    `Playlists::CreatePlaylistFromLinkImport { name, track_ids }` creates the matched playlist
+    through the shared create-with-tracks path, emitting `Collections::Updated`.
+  - **Artist pictures (GAP-B3).** `Engine::artist_picture(key)` resolves the on-disk picture
+    (custom `c_…` before auto `a_…`) after canonicalizing the input with the 1.0 `artist_key`
+    (trim + Unicode lowercase only, never the folded search key — the WP5.16b invariant, so
+    1.0.0 `artists/{a_,c_}<sha256(key)>.jpg` files keep resolving). Commands:
+    `ChangeArtistPicture { artist_key, image_path }` (path sanity check, then core's
+    `save_custom_artist_image`, miss forgotten), `ResetArtistPicture` (custom removed, auto
+    fallback reported), `RefreshArtistPicture { artist_key, artist_name }` (that artist's miss
+    forgotten, then re-fetched online and stored as the auto picture; a customized picture still
+    wins), and `RefreshAllArtistPictures` (the Settings action: every auto picture and miss
+    cleared, customized kept). All four emit `Library::ArtistPictureChanged { artist_key, path,
+    custom }` (refresh-all emits only its notice) on completion.
   - `Page<T> { items, offset, total, generation }`: `total` counts the whole scope before
     `offset`/`limit`, `offset` is echoed even past the end, `limit == 0` is an empty page, and no
     library page returns more than `MAX_PAGE_LIMIT` (10 000) rows. Queue pages clamp to
@@ -385,6 +416,13 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `start` index is remapped to the resolved track (a start id that is gone fails with
   `NothingToPlay` instead of playing a neighbour). `insert_play_next_album` and
   `add_album_to_queue` resolve the whole album in Rust, so only the opaque album key crosses FFI.
+  The WP5.16c online surface follows the same split: `api/lyrics.rs` (`search_online_lyrics`,
+  `apply_lyrics`), `api/library.rs` (`search_online_album_covers`, `set_album_cover_from_urls`,
+  `artist_picture`, `change_artist_picture`, `reset_artist_picture`, `refresh_artist_picture`,
+  `refresh_all_artist_pictures`) and `api/playlists.rs` (`preview_playlist_link_import`,
+  `create_playlist_from_link_import`) are thin projections of the engine commands/queries above;
+  lookup failures map to the additive `BridgeErrorCode::OnlineFailed` (invalid queries/links stay
+  `InvalidArgument`), and `Library::ArtistPictureChanged` projects as a library event payload.
   `clear_queue` takes the `Upcoming` scope and `undo(token)` names the engine's single undo slot;
   `EngineEventDto` carries `UndoAvailableDto { kind, token, expires_at_ms }` and the withdrawn
   token. Library, queue and stats pages are clamped to

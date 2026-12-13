@@ -66,6 +66,62 @@ Future<SearchResults> search({required String query}) =>
 Future<void> scanReplayGainAlbum({required String albumKey}) =>
     RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
 
+/// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
+/// Candidates keep provider order; an empty list means every provider answered, none matched.
+Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({
+  required String artist,
+  required String album,
+}) => RustLib.instance.api.crateApiLibrarySearchOnlineAlbumCovers(
+  artist: artist,
+  album: album,
+);
+
+/// Sets the chosen online cover on one album (GAP-B2): the first URL that downloads a sane
+/// image is stored by core and the library reloads (`Library::Changed` plus a notice).
+Future<void> setAlbumCoverFromUrls({
+  required String albumKey,
+  required List<String> urls,
+}) => RustLib.instance.api.crateApiLibrarySetAlbumCoverFromUrls(
+  albumKey: albumKey,
+  urls: urls,
+);
+
+/// The picture currently resolved for one artist (GAP-B3), custom before auto-fetched, or `None`
+/// when the artist has none. The key is canonicalized with the 1.0 `artist_key` in the engine.
+Future<ArtistPictureInfo?> artistPicture({required String artistKey}) =>
+    RustLib.instance.api.crateApiLibraryArtistPicture(artistKey: artistKey);
+
+/// Sets the user-customized artist picture from a local image file (GAP-B3). The outcome arrives
+/// as `Library::ArtistPictureChanged` plus a notice.
+Future<void> changeArtistPicture({
+  required String artistKey,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiLibraryChangeArtistPicture(
+  artistKey: artistKey,
+  imagePath: imagePath,
+);
+
+/// Removes the customized artist picture; the auto-fetched one takes over (GAP-B3).
+Future<void> resetArtistPicture({required String artistKey}) => RustLib
+    .instance
+    .api
+    .crateApiLibraryResetArtistPicture(artistKey: artistKey);
+
+/// Re-fetches one artist's picture online (GAP-B3): its cached miss is forgotten first, then
+/// the auto-fetched picture is replaced when a service has one.
+Future<void> refreshArtistPicture({
+  required String artistKey,
+  required String artistName,
+}) => RustLib.instance.api.crateApiLibraryRefreshArtistPicture(
+  artistKey: artistKey,
+  artistName: artistName,
+);
+
+/// Clears every auto-fetched artist picture and cached miss (the Settings action, GAP-B3);
+/// customized pictures are preserved.
+Future<void> refreshAllArtistPictures() =>
+    RustLib.instance.api.crateApiLibraryRefreshAllArtistPictures();
+
 /// One page of a queue section (at most 500 rows; `total` still counts the whole section).
 Future<QueuePage> queuePage({
   required QueueSectionDto section,
@@ -316,6 +372,59 @@ enum LibrarySort {
   playedAsc,
   playsDesc,
   playsAsc,
+}
+
+class OnlineCoverCandidate {
+  final String title;
+  final String artist;
+
+  /// Release year, when the service gives one.
+  final String? year;
+
+  /// The picker's identity for this candidate and its small picture.
+  final String thumbUrl;
+
+  /// The pictures to download, largest first (each one tried in turn).
+  final List<String> fullUrls;
+
+  /// `iTunes`, `Deezer`, `MusicBrainz`, or `Discogs`.
+  final String source;
+
+  /// The match the single-cover resolver would pick on its own.
+  final bool best;
+
+  const OnlineCoverCandidate({
+    required this.title,
+    required this.artist,
+    this.year,
+    required this.thumbUrl,
+    required this.fullUrls,
+    required this.source,
+    required this.best,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      artist.hashCode ^
+      year.hashCode ^
+      thumbUrl.hashCode ^
+      fullUrls.hashCode ^
+      source.hashCode ^
+      best.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OnlineCoverCandidate &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          artist == other.artist &&
+          year == other.year &&
+          thumbUrl == other.thumbUrl &&
+          fullUrls == other.fullUrls &&
+          source == other.source &&
+          best == other.best;
 }
 
 class PlaylistHit {

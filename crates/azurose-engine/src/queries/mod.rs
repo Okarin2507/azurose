@@ -19,6 +19,9 @@
 //! * **Queue pages, recap, collections, stats and settings reads** are answered inside the
 //!   coordinator actor, like the snapshot: they are small (a page of queue items, a cached recap,
 //!   an `Arc` clone, a settings clone) and must match `seq` exactly.
+//! * **Online queries** (`online`, WP5.16c) read settings and the feed snapshot, then run the
+//!   network searches and playlist matching on the blocking pool: lyric/cover candidate searches
+//!   (GAP-B2), the artist-picture path read (GAP-B3) and the playlist-link preview (GAP-B4).
 //!
 //! # The feed
 //!
@@ -31,6 +34,7 @@ mod cache;
 mod dataset;
 mod engine;
 mod filters;
+mod online;
 mod pages;
 mod requests;
 mod scope;

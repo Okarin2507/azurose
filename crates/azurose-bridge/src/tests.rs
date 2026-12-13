@@ -19,6 +19,7 @@ use crate::api::stream::{StartedAttach, start_attach};
 
 mod end_to_end;
 mod end_to_end_scopes;
+mod online;
 mod projection;
 mod stream;
 

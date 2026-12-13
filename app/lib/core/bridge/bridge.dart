@@ -10,4 +10,5 @@ export 'package:azurose/core/bridge/bridge_api.dart';
 export 'package:azurose/core/bridge/bridge_models.dart';
 export 'package:azurose/core/bridge/event_models.dart';
 export 'package:azurose/core/bridge/library_models.dart';
+export 'package:azurose/core/bridge/online_models.dart';
 export 'package:azurose/core/bridge/track_scope.dart';

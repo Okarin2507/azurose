@@ -2,6 +2,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_models.dart';
+import 'package:azurose/core/bridge/online_models.dart';
 
 /// A `Notice` the engine raised (errors, scan results, …).
 final class Notice {
@@ -53,6 +54,7 @@ final class ProjectionEvent {
     this.queue,
     this.audio,
     this.libraryMeta,
+    this.artistPictureChanged,
     this.settingsChanged = false,
     this.collectionsChanged = false,
     this.statsChanged = false,
@@ -102,6 +104,9 @@ final class ProjectionEvent {
   final QueueState? queue;
   final AudioPatch? audio;
   final LibraryMeta? libraryMeta;
+
+  /// `Library::ArtistPictureChanged` (GAP-B3): the picture resolved for one artist now.
+  final ArtistPictureChanged? artistPictureChanged;
   final bool settingsChanged;
   final bool collectionsChanged;
   final bool statsChanged;

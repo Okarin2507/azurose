@@ -16,6 +16,8 @@ pub enum LibraryEventKind {
     CoversInvalidated,
     CoversResynced,
     AlbumsDeleteFinished,
+    /// An artist picture changed (GAP-B3); see `artist_picture`.
+    ArtistPictureChanged,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -32,6 +34,9 @@ pub struct LibraryEvent {
     /// `CoversInvalidated`/`CoversResynced`: the change touched more than [`MAX_COVER_PATHS`]
     /// covers, so the UI must reload every cached cover instead of a list.
     pub covers_all: Option<bool>,
+    /// `ArtistPictureChanged`: the artist and the picture resolved for them (`None` path when
+    /// the artist now has no picture).
+    pub artist_picture: Option<ArtistPictureChangedDto>,
 }
 
 impl LibraryEvent {
@@ -101,6 +106,18 @@ impl From<library_events::Event> for LibraryEvent {
                 }
             }
             E::AlbumsDeleteFinished => Self::new(LibraryEventKind::AlbumsDeleteFinished),
+            E::ArtistPictureChanged {
+                artist_key,
+                path,
+                custom,
+            } => Self {
+                artist_picture: Some(ArtistPictureChangedDto {
+                    artist_key,
+                    path: path.map(|p| p.to_string_lossy().into_owned()),
+                    custom,
+                }),
+                ..Self::new(LibraryEventKind::ArtistPictureChanged)
+            },
         }
     }
 }
@@ -134,6 +151,16 @@ pub struct ScanProgressDto {
     pub phase: String,
     pub scanned: usize,
     pub total: usize,
+}
+
+/// `ArtistPictureChanged` payload: the canonical 1.0 artist key and the picture resolved for
+/// them now (`path = None` when the artist has no picture).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistPictureChangedDto {
+    pub artist_key: String,
+    pub path: Option<String>,
+    /// True when `path` is a user-customized picture, false for an auto-fetched one.
+    pub custom: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

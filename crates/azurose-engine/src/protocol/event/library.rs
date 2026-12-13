@@ -29,4 +29,11 @@ pub enum Event {
     /// Resync covers finished: only images already loaded should reload pixels.
     CoversResynced(Vec<PathBuf>),
     AlbumsDeleteFinished,
+    /// An artist picture changed (GAP-B3): `path` is the newly resolved picture (custom first,
+    /// then auto), or `None` when the artist now has none. `artist_key` is the canonical 1.0 key.
+    ArtistPictureChanged {
+        artist_key: String,
+        path: Option<PathBuf>,
+        custom: bool,
+    },
 }

@@ -8,6 +8,7 @@ pub mod audio;
 pub mod engine;
 pub mod event;
 pub mod library;
+pub mod lyrics;
 pub mod peq;
 pub mod player;
 pub mod playlists;
