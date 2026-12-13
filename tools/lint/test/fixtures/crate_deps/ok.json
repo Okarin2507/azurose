@@ -12,6 +12,7 @@
       {"name": "azurose-audio-linux", "kind": null, "target": "cfg(target_os = \"linux\")"}
     ]},
     {"name": "azurose-platform-linux", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}]},
+    {"name": "azurose-usb", "dependencies": []},
     {"name": "azurose-bridge", "dependencies": [
       {"name": "azurose-core", "kind": null, "target": null},
       {"name": "azurose-engine", "kind": null, "target": null},
