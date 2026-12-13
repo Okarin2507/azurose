@@ -3,20 +3,77 @@
 //! Split from [`super::library`] to keep files under the 600-line rule.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use azurose_core::scanner::{PrunePolicy, ScanOptions, ScanProgress};
-use azurose_core::{ScanResult, Scanner, deduplicate_and_sweep_covers};
+use azurose_core::scanner::{PrunePolicy, ScanOptions, ScanProgress, is_root_id, is_saf_path};
+use azurose_core::{Album, CoverPaths, ScanResult, Scanner, deduplicate_and_sweep_covers};
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths, library_roots};
+use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
+
+pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = if raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("file://") {
+        CoverPaths::to_local_path(Some(raw))?
+    } else {
+        PathBuf::from(raw)
+    };
+    path.exists()
+        .then(|| std::fs::canonicalize(&path).unwrap_or(path))
+}
+
+pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = folders
+        .iter()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .chain(
+            albums
+                .iter()
+                .flat_map(|a| a.tracks.iter())
+                .filter_map(|t| Path::new(&t.file_path).parent())
+                .filter(|d| !d.as_os_str().is_empty())
+                .map(Path::to_path_buf),
+        )
+        .collect();
+    dirs.sort_by(|a, b| {
+        a.as_os_str()
+            .len()
+            .cmp(&b.as_os_str().len())
+            .then_with(|| a.cmp(b))
+    });
+    dirs.dedup();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for d in dirs {
+        if !roots.iter().any(|r| d.starts_with(r)) {
+            roots.push(d);
+        }
+    }
+    roots
+}
+
+/// The roots the folder walker may walk when a platform feed is also scanning: SAF logical
+/// ids and `root:` ids are the feed's, never real folders (WP6.4).
+fn real_walker_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .filter(|p| {
+            let s = p.to_string_lossy();
+            !is_saf_path(&s) && !is_root_id(&s)
+        })
+        .cloned()
+        .collect()
+}
 
 impl Coordinator {
     pub(crate) async fn handle_scan_msg(&mut self, msg: Option<ScanMsg>) {
@@ -126,7 +183,7 @@ impl Coordinator {
         if full_work && self.library.pending_cover_resync {
             self.library.pending_cover_resync = false;
             let roots = library_roots(&self.settings.library_folders, &self.albums);
-            if !roots.is_empty() {
+            if !roots.is_empty() || self.library.external_feed.is_some() {
                 self.library.pending_full_rescan = false;
                 self.library
                     .pending_watch_paths
@@ -141,7 +198,7 @@ impl Coordinator {
             self.library
                 .pending_watch_paths
                 .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
-            if !roots.is_empty() {
+            if !roots.is_empty() || self.library.external_feed.is_some() {
                 self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::Safe);
                 return;
             }
@@ -195,7 +252,9 @@ impl Coordinator {
         prune: PrunePolicy,
     ) {
         let is_startup = kind == ScanKind::Startup;
-        if (!is_startup && paths.is_empty()) || self.is_scan_or_rg_busy() {
+        if (!is_startup && paths.is_empty() && self.library.external_feed.is_none())
+            || self.is_scan_or_rg_busy()
+        {
             return;
         }
         let threads = self.render_tier.scan_threads;
@@ -231,6 +290,9 @@ impl Coordinator {
         self.library.scan_rx = Some(rx);
         let collections_snapshot = is_startup.then(|| self.collections.clone());
         let live_playlist_covers = Arc::clone(&self.playlists.live_covers);
+        // WP6.4: the Android feed snapshot rides along; scans fold it in as a second source.
+        let external_feed = self.library.external_feed.clone();
+        let uri_opener = self.library.uri_opener.clone();
 
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now();
@@ -245,8 +307,28 @@ impl Coordinator {
                     });
                 }
             };
-            let result = if is_startup && paths.is_empty() {
+            let result = if is_startup && paths.is_empty() && external_feed.is_none() {
                 Ok(ScanResult::default())
+            } else if let Some(mut feed) = external_feed {
+                if let Some(opener) = uri_opener {
+                    feed.set_opener(opener);
+                }
+                let walker_paths = real_walker_paths(&paths);
+                let walker =
+                    azurose_core::scanner::DirectoryWalker::new(walker_paths);
+                let options = ScanOptions {
+                    prune,
+                    max_threads: Some(threads),
+                    force: false,
+                    resync_covers,
+                };
+                Scanner::scan_sources(
+                    &[&walker, &feed],
+                    options,
+                    Some(&cancel_worker),
+                    Some(&mut cb),
+                )
+                .map_err(|e| e.to_string())
             } else {
                 Scanner::scan(
                     &paths,

@@ -182,8 +182,27 @@ impl Coordinator {
             .map(|g| g.clone())
             .unwrap_or_default();
         let tx = self.tags.done_tx.clone();
+        // WP6.4: with a platform feed (Android), SAF/MediaStore writes go through the
+        // opener's descriptors; desktop keeps the plain path batch below untouched.
+        let feed = self.library.external_feed.clone();
         tokio::task::spawn_blocking(move || {
-            let (written, errs) = TagWriter::write_batch(&paths, &edit);
+            let (written, errs): (usize, Vec<(PathBuf, String)>) = if feed.is_some() {
+                let mut ok = 0usize;
+                let mut list = Vec::new();
+                for p in &paths {
+                    match crate::handlers::library::external::write_tag_for_id(
+                        feed.as_ref(),
+                        p,
+                        &edit,
+                    ) {
+                        Ok(()) => ok += 1,
+                        Err(e) => list.push((p.clone(), e)),
+                    }
+                }
+                (ok, list)
+            } else {
+                TagWriter::write_batch(&paths, &edit)
+            };
             let err_paths: HashSet<PathBuf> = errs.iter().map(|(p, _)| p.clone()).collect();
             let ok_paths: Vec<PathBuf> = paths
                 .into_iter()
@@ -200,17 +219,28 @@ impl Coordinator {
                 if changes_cover && !affected_targets.is_empty() {
                     let _ = LibraryStore::clear_covers(&affected_targets, &extra_pinned);
                 }
-                let _ = Scanner::scan(
-                    &ok_paths,
-                    ScanOptions {
-                        prune: PrunePolicy::Never,
-                        max_threads: None,
-                        force: true,
-                        resync_covers: false,
-                    },
-                    None,
-                    None,
-                );
+                let options = ScanOptions {
+                    prune: PrunePolicy::Never,
+                    max_threads: None,
+                    force: true,
+                    resync_covers: false,
+                };
+                match &feed {
+                    Some(feed) => {
+                        let walker = azurose_core::scanner::DirectoryWalker::new(
+                            ok_paths.clone(),
+                        );
+                        let _ = Scanner::scan_sources(
+                            &[&walker, feed],
+                            options,
+                            None,
+                            None,
+                        );
+                    }
+                    None => {
+                        let _ = Scanner::scan(&ok_paths, options, None, None);
+                    }
+                }
             }
             let _ = tx.send(TagBatchResult {
                 first_path,

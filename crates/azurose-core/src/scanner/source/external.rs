@@ -37,6 +37,14 @@ pub fn is_root_id(id: &str) -> bool {
 /// `ContentResolver.openFileDescriptor(..).detachFd()`; Rust takes ownership and closes it.
 pub trait UriOpener: Send + Sync {
     fn open(&self, uri: &str) -> Option<fs::File>;
+
+    /// Opens the same document read-write for the tag/ReplayGain fd backend (Android
+    /// `openFileDescriptor(uri, "rw")`). `uri` is a SAF `content://` URI, or a MediaStore
+    /// file path the platform side resolves itself. The default (no platform opener) is
+    /// `None`, so writes fall back to the path backend.
+    fn open_rw(&self, _uri: &str) -> Option<fs::File> {
+        None
+    }
 }
 
 /// A document found by walking a SAF tree on the Kotlin side.
@@ -164,6 +172,31 @@ impl ExternalFeed {
         self.saf_index
             .get(&self.key(id))
             .and_then(|&idx| self.saf_files.get(idx))
+    }
+
+    /// The `content://` URI backing a SAF logical id (`/saf/<document id>`), if the feed
+    /// listed it. The engine's tag/ReplayGain fd writes route through this.
+    pub fn saf_uri(&self, id: &str) -> Option<String> {
+        self.saf_document(id).map(|doc| doc.uri.clone())
+    }
+
+    /// Whether an opener is attached (SAF documents can be opened for metadata/tags).
+    pub fn has_opener(&self) -> bool {
+        self.opener.is_some()
+    }
+
+    /// Opens `id` read-write through the opener: SAF documents by their `content://` URI,
+    /// real paths by passing the path to the opener (the Android side resolves a MediaStore
+    /// path to its row URI). `None` when no opener is attached or it refuses.
+    pub fn open_rw(&self, id: &str) -> Option<fs::File> {
+        let opener = self.opener.as_ref()?;
+        if let Some(doc) = self.saf_document(id) {
+            return opener.open_rw(&doc.uri);
+        }
+        if is_saf_path(id) || is_root_id(id) {
+            return None;
+        }
+        opener.open_rw(id)
     }
 }
 

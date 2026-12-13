@@ -19,6 +19,8 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import dev.okarin.azurose.data.library.ContentResolverOpener
+import dev.okarin.azurose.data.library.LibraryFeedRefresher
 import dev.okarin.azurose.platform.R
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -32,6 +34,7 @@ import uniffi.azurose_bridge.albumsPage
 import uniffi.azurose_bridge.engineEvents
 import uniffi.azurose_bridge.engineInit
 import uniffi.azurose_bridge.engineInstanceId
+import uniffi.azurose_bridge.engineRegisterUriOpener
 import uniffi.azurose_bridge.enginePlayAlbum
 import uniffi.azurose_bridge.enginePlayTracks
 import uniffi.azurose_bridge.engineSend
@@ -99,12 +102,21 @@ class AzuroseMediaService : MediaLibraryService() {
         // here is a no-op reuse of the one instance (log line proves the shared id).
         io.submit {
             try {
+                // WP6.4: register the SAF/MediaStore opener BEFORE engine_init, so the
+                // winning init adopts it (or it replaces the running engine's opener).
+                runCatching { engineRegisterUriOpener(ContentResolverOpener(contentResolver)) }
+                    .onFailure { Log.w(TAG, "engineRegisterUriOpener failed: ${it.message}") }
                 val info = engineInit(filesDir.absolutePath, backend)
                 Log.i(TAG, "engineInit: appDir=${info.appDir} backend=${info.backend} reused=${info.reused} id=${engineInstanceId()}")
                 runCatching { backend.applySettings(loadSettings()) }
                     .onFailure { Log.w(TAG, "loadSettings failed: ${it.message}") }
                 runCatching { engineEvents(backend) }
                     .onFailure { Log.w(TAG, "engineEvents failed: ${it.message}") }
+                // WP6.4: push the library feed (no rescan triggered here: a service-only
+                // start must not rescan under a live UI; the engine folds the feed into
+                // its next scan, and the plugin's ensureEngine rescans after pushing).
+                runCatching { LibraryFeedRefresher.refreshIfNeeded(this@AzuroseMediaService) }
+                    .onFailure { Log.w(TAG, "library feed push failed: ${it.message}") }
             } catch (e: Exception) {
                 Log.e(TAG, "engineInit failed; session commands will fail until Dart init", e)
             }

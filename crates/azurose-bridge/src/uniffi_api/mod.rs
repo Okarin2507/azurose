@@ -17,6 +17,9 @@
 //!   (`#[cfg(target_os = "android")]`, following the gated `azurose-usb` dependency).
 //! * [`dsd`] — the DSD -> PCM decimator; [`replaygain`] — the streaming R128 analyzer for
 //!   the Android `MediaCodec` PCM path (ADR 0003 R1).
+//! * [`library_feed`] — the Android library source (WP6.4): the `UriOpener` foreign trait
+//!   and the pushed MediaStore/SAF snapshot (`engine_set_library_feed`), plus
+//!   `engine_apply_replay_gain` for platform-measured loudness.
 //!
 //! The `WP6.2` uniffi backlog in `docs/android/ffi-classification.md` names every item above
 //! except the queue-edit twins (immediate neighbours of `send` that `MediaSession` custom
@@ -33,6 +36,7 @@ pub mod backend_types;
 pub mod dsd;
 pub mod engine;
 pub mod events;
+pub mod library_feed;
 pub mod library_types;
 pub mod replaygain;
 pub mod types;

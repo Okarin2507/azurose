@@ -127,6 +127,7 @@ pub(crate) async fn build(
 
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
     let startup_undo_window = startup.undo_window;
+    let startup_uri_opener = startup.uri_opener.clone();
     let mut backend = std::mem::replace(
         &mut startup.backend,
         Box::new(crate::backend::SilentBackend::new()),
@@ -242,7 +243,7 @@ pub(crate) async fn build(
         last_system_dark: std::sync::Mutex::new(None),
         last_tray_available: std::sync::Mutex::new(None),
         started_at: Instant::now(),
-        library: crate::handlers::library::LibraryState::new(),
+        library: crate::handlers::library::LibraryState::new().with_uri_opener(startup_uri_opener),
         playlists: crate::handlers::collections::PlaylistState::new(),
         listens: crate::handlers::listens::ListenState::start(),
         lyrics: crate::handlers::lyrics::LyricsState::new(),
