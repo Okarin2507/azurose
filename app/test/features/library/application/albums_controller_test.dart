@@ -235,4 +235,204 @@ void main() {
     );
     expect(after.albums.first.name, startsWith('Fresh'));
   });
+
+  test('two generation bumps during a deep reload leave one fetch chain and the depth', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(libraryGeneration: 1),
+      albums: _albums(400),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+    // Keep the provider awake while the page gates block, as the grid does by watching it.
+    final subscription = container.listen(
+      albumsProvider,
+      (AsyncValue<AlbumsState>? previous, AsyncValue<AlbumsState> next) {},
+    );
+    addTearDown(subscription.close);
+
+    await _waitFor(
+      () => container.read(libraryGenerationProvider) == 1,
+      'the attach snapshot',
+    );
+    await container.read(albumsProvider.future);
+    for (int i = 0; i < 3; i++) {
+      await container.read(albumsProvider.notifier).loadMore();
+    }
+    expect(container.read(albumsProvider).value!.albums, hasLength(400));
+
+    int offsetCalls(int offset) => bridge.calls
+        .where(
+          (BridgeCall call) =>
+              call.name == 'albumsPage' &&
+              (call.argument! as Map<String, int>)['offset'] == offset,
+        )
+        .length;
+
+    final int initial200 = offsetCalls(200);
+    final int initial300 = offsetCalls(300);
+    bridge.albumPageGate = Completer<void>();
+    bridge.loadMoreGate = Completer<void>();
+
+    // Generation 2 starts the deep reload and blocks on its second page.
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 2, albumCount: 400));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 2,
+          albumCount: 400,
+          trackCount: 400,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await _waitFor(() => offsetCalls(0) >= 2, 'the generation-2 build');
+    bridge.albumPageGate!.complete();
+    await _waitFor(() => offsetCalls(100) >= 1, 'the generation-2 deep page');
+
+    // Two more bumps while that page is in flight: each starts its own build, but neither the
+    // generation-2 nor the generation-3 chain may keep fetching after it is superseded.
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 3, albumCount: 400));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 3,
+        libraryMeta: LibraryMeta(
+          generation: 3,
+          albumCount: 400,
+          trackCount: 400,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await _waitFor(() => offsetCalls(100) >= 2, 'the generation-3 deep page');
+
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 4, albumCount: 400));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 4,
+        libraryMeta: LibraryMeta(
+          generation: 4,
+          albumCount: 400,
+          trackCount: 400,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await _waitFor(() => offsetCalls(100) >= 3, 'the generation-4 deep page');
+
+    bridge.loadMoreGate!.complete();
+    await _waitFor(
+      () =>
+          container.read(albumsProvider).value?.generation == 4 &&
+          !container.read(albumsProvider).isLoading,
+      'the generation-4 reload',
+    );
+
+    final AlbumsState reloaded = container.read(albumsProvider).value!;
+    expect(reloaded.albums, hasLength(400));
+    expect(
+      offsetCalls(200),
+      initial200 + 1,
+      reason: 'only the newest build continues past the superseded page',
+    );
+    expect(
+      offsetCalls(300),
+      initial300 + 1,
+      reason: 'a superseded chain must not fetch the rest of the list',
+    );
+
+    // The reload still restores the full depth: no outdated build saved a partial row count.
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 5, albumCount: 400));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 5,
+        libraryMeta: LibraryMeta(
+          generation: 5,
+          albumCount: 400,
+          trackCount: 400,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await _waitFor(
+      () =>
+          container.read(albumsProvider).value?.generation == 5 &&
+          !container.read(albumsProvider).isLoading,
+      'the generation-5 reload',
+    );
+    expect(container.read(albumsProvider).value!.albums, hasLength(400));
+    expect(offsetCalls(200), initial200 + 2);
+    expect(offsetCalls(300), initial300 + 2);
+  });
+
+  test('a late failed page does not overwrite a fresh reload', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(libraryGeneration: 1),
+      albums: _albums(150),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+
+    await _waitFor(
+      () => container.read(libraryGenerationProvider) == 1,
+      'the attach snapshot',
+    );
+    await container.read(albumsProvider.future);
+
+    bridge.loadMoreGate = Completer<void>();
+    final Future<void> latePage = container
+        .read(albumsProvider.notifier)
+        .loadMore();
+    await _waitFor(
+      () => bridge.calls.any(
+        (BridgeCall call) =>
+            call.name == 'albumsPage' &&
+            (call.argument as Map<String, int>)['offset'] == 100,
+      ),
+      'the late page request',
+    );
+
+    // The user retried: 50 fresh rows replace the list while the old page is still in flight.
+    bridge.albums = _albums(50, prefix: 'Fresh');
+    await container.read(albumsProvider.notifier).refresh();
+    expect(container.read(albumsProvider).value!.albums, hasLength(50));
+
+    bridge.albumsPageError = StateError('the late page failed');
+    bridge.loadMoreGate!.complete();
+    await latePage;
+
+    final AsyncValue<AlbumsState> after = container.read(albumsProvider);
+    expect(after.hasError, isFalse, reason: 'the fresh reload must survive');
+    expect(after.value!.albums, hasLength(50));
+    expect(after.value!.albums.first.name, startsWith('Fresh'));
+  });
+
+  test('a failed page with no reload still surfaces as an error', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(libraryGeneration: 1),
+      albums: _albums(150),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+
+    await _waitFor(
+      () => container.read(libraryGenerationProvider) == 1,
+      'the attach snapshot',
+    );
+    await container.read(albumsProvider.future);
+
+    bridge.albumsPageError = StateError('the page failed');
+    await container.read(albumsProvider.notifier).loadMore();
+
+    expect(container.read(albumsProvider).hasError, isTrue);
+  });
 }

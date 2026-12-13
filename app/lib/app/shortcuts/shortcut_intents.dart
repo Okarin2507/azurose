@@ -4,7 +4,7 @@
 /// `?` sheet can enumerate them from the action catalogue (`core/actions/`).
 ///
 /// Transport intents carry [tier1]: the plain iced key is tier 1 and only fires while focus is on
-/// the shell; the Ctrl chord is tier 2 and always works (UX_SPEC §9.1).
+/// the shell; the Ctrl chord is tier 2 and works everywhere except in a text field (UX_SPEC §9.1).
 library;
 
 import 'package:flutter/widgets.dart';

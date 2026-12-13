@@ -77,6 +77,51 @@ void main() {
     expect(tester.widget<Slider>(slider).value, 0);
   });
 
+  testWidgets('the seek bar keeps focus across a track change', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
+    final Finder slider = find.byType(Slider);
+    // Stand in for a user who tabbed to the slider: focus the node it exposes.
+    final Finder sliderFocus = find.descendant(
+      of: slider,
+      matching: find.byType(FocusableActionDetector),
+    );
+    final FocusNode focus = tester
+        .widget<FocusableActionDetector>(sliderFocus)
+        .focusNode!;
+    focus.requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        currentChanged: true,
+        current: Track(
+          key: '/music/two.flac',
+          title: 'Two',
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 240,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      FocusManager.instance.primaryFocus,
+      same(focus),
+      reason: 'the same slider keeps the keyboard focus after a track change',
+    );
+    expect(focus.hasFocus, isTrue);
+  });
+
   testWidgets('a zero duration disables the slider and clamps its labels', (
     WidgetTester tester,
   ) async {

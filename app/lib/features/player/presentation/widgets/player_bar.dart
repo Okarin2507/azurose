@@ -10,6 +10,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,9 +160,9 @@ class _DesktopPlayerBar extends ConsumerWidget {
             const SizedBox(width: 16),
             Expanded(
               flex: 5,
-              child: _SeekBar(
-                key: ValueKey<String>(track?.key ?? ''),
+              child: SeekBar(
                 controller: controller,
+                trackKey: track?.key ?? '',
                 durationS: duration,
                 semanticLabel: l10n.playerSeek,
               ),
@@ -202,88 +203,6 @@ class _TrackTitle extends StatelessWidget {
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
       ],
-    );
-  }
-}
-
-/// The seek slider and its elapsed / remaining labels, driven by the position notifier so ticks
-/// never rebuild the bar (§7.3 rule 4).
-///
-/// While the user drags, ticks are ignored and the thumb follows the pointer: the engine emits a
-/// tick up to four times a second, and letting it overwrite the drag made the thumb jump back
-/// (I7). `onChangeEnd` seeks once and hands the value back to the notifier.
-class _SeekBar extends ConsumerStatefulWidget {
-  const _SeekBar({
-    required this.controller,
-    required this.durationS,
-    required this.semanticLabel,
-    super.key,
-  });
-
-  final PlayerController controller;
-  final double durationS;
-  final String semanticLabel;
-
-  @override
-  ConsumerState<_SeekBar> createState() => _SeekBarState();
-}
-
-class _SeekBarState extends ConsumerState<_SeekBar> {
-  /// The value under the pointer while a drag is in progress; null otherwise.
-  double? _dragValue;
-
-  @override
-  void didUpdateWidget(covariant _SeekBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // A new track is a new widget key and resets the state; a duration change on the same state
-    // must drop the old drag too, or the thumb would point past the new end.
-    if (oldWidget.durationS != widget.durationS) {
-      _dragValue = null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
-    final TextTheme text = Theme.of(context).textTheme;
-    final double duration = widget.durationS;
-    final double max = duration > 0 ? duration : 1;
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double value, Widget? _) {
-        final double shown = clampDouble(_dragValue ?? value, 0, max);
-        return Row(
-          children: <Widget>[
-            Text(formatDuration(shown), style: text.labelSmall),
-            Expanded(
-              child: Slider(
-                value: shown,
-                max: max,
-                semanticFormatterCallback: (double v) =>
-                    '${widget.semanticLabel} ${formatDuration(v)}',
-                onChangeStart: duration <= 0
-                    ? null
-                    : (double v) =>
-                          setState(() => _dragValue = clampDouble(v, 0, max)),
-                onChanged: duration <= 0
-                    ? null
-                    : (double v) =>
-                          setState(() => _dragValue = clampDouble(v, 0, max)),
-                onChangeEnd: duration <= 0
-                    ? null
-                    : (double v) {
-                        setState(() => _dragValue = null);
-                        widget.controller.seek(clampDouble(v, 0, duration));
-                      },
-              ),
-            ),
-            Text(
-              '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
-              style: text.labelSmall,
-            ),
-          ],
-        );
-      },
     );
   }
 }

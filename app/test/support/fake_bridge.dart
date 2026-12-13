@@ -42,6 +42,15 @@ final class FakeBridge implements Bridge {
   /// When set, only a `loadMore` (offset > 0) waits for it.
   Completer<void>? loadMoreGate;
 
+  /// When set, `tracksPage` at offset > 0 waits for it (a late `loadMore` of the track list).
+  Completer<void>? trackPageGate;
+
+  /// Thrown by the next `albumsPage` call once its gate completes (a late failed page).
+  Object? albumsPageError;
+
+  /// Thrown by the next `tracksPage` call once its gate completes (a late failed page).
+  Object? tracksPageError;
+
   StreamController<ProjectionEvent>? _events;
 
   /// Every command call, in order.
@@ -116,6 +125,10 @@ final class FakeBridge implements Bridge {
     } else {
       await loadMoreGate?.future;
     }
+    final Object? error = albumsPageError;
+    if (error != null) {
+      throw error;
+    }
     final int start = math.min(offset, albums.length);
     final int end = math.min(offset + limit, albums.length);
     return AlbumPage(
@@ -139,6 +152,13 @@ final class FakeBridge implements Bridge {
         'limit': limit,
       }),
     );
+    if (offset > 0) {
+      await trackPageGate?.future;
+    }
+    final Object? error = tracksPageError;
+    if (error != null) {
+      throw error;
+    }
     final List<TrackRow> tracks = albumTracks[albumKey] ?? const <TrackRow>[];
     final int start = math.min(offset, tracks.length);
     final int end = math.min(offset + limit, tracks.length);

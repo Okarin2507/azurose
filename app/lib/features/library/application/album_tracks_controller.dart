@@ -52,6 +52,9 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
 
   @override
   Future<AlbumTracksState> build() async {
+    // `ref` always returns the newest Ref: after a rebuild the old build would see a mounted ref
+    // and keep fetching. Capture this build's ref so it can notice that it was superseded.
+    final Ref buildRef = ref;
     final Bridge bridge = ref.read(bridgeProvider);
     final int generation = ref.watch(libraryGenerationProvider);
     if (generation == 0) {
@@ -64,13 +67,22 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
       );
     }
 
-    TrackPage page = await bridge.tracksPage(
+    final TrackPage page = await bridge.tracksPage(
       albumKey: albumKey,
       offset: 0,
       limit: pageSize,
     );
     final List<TrackRow> tracks = <TrackRow>[...page.items];
     int total = page.total;
+    if (!buildRef.mounted) {
+      // A newer generation replaced this build while page one was in flight. The old future is
+      // discarded; return its rows without saving a row count the newer build must own.
+      return AlbumTracksState(
+        tracks: tracks,
+        total: total,
+        generation: page.generation,
+      );
+    }
     while (tracks.isNotEmpty &&
         tracks.length < _loadedRows &&
         tracks.length < total) {
@@ -79,8 +91,14 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
         offset: tracks.length,
         limit: pageSize,
       );
-      if (!ref.mounted) {
-        break;
+      if (!buildRef.mounted) {
+        // A generation bump superseded this deep reload. Stop the chain before it fetches another
+        // page or overwrites [_loadedRows] with this partial count; the newest build owns both.
+        return AlbumTracksState(
+          tracks: tracks,
+          total: total,
+          generation: page.generation,
+        );
       }
       tracks.addAll(next.items);
       total = next.total;
@@ -130,7 +148,9 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
       _loadedRows = next.tracks.length;
       state = AsyncValue<AlbumTracksState>.data(next);
     } on Object catch (error, stackTrace) {
-      if (ref.mounted) {
+      // A page that fails after a reload (or retry) must not replace the fresh list with an
+      // error: surface the failure only while this exact state is still current and settled.
+      if (ref.mounted && identical(state.value, current) && !state.isLoading) {
         state = AsyncValue<AlbumTracksState>.error(error, stackTrace);
       }
     } finally {

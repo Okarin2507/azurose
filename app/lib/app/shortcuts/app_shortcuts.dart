@@ -35,7 +35,8 @@ class AppShortcuts extends ConsumerWidget {
   /// One activator per UX_SPEC §9.2 row. `SingleActivator` matches the focused-keyboard state.
   static const Map<ShortcutActivator, Intent>
   bindings = <ShortcutActivator, Intent>{
-    // Transport, tier 1 (plain, only on the shell) and tier 2 (chord, always).
+    // Transport, tier 1 (plain, only on the shell) and tier 2 (chord, everywhere except in a
+    // text field).
     SingleActivator(LogicalKeyboardKey.space): TogglePlayPauseIntent(
       tier1: true,
     ),

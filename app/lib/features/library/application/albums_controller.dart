@@ -49,6 +49,9 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
   /// Called on first read and whenever [libraryGenerationProvider] changes.
   @override
   Future<AlbumsState> build() async {
+    // `ref` always returns the newest Ref: after a rebuild the old build would see a mounted ref
+    // and keep fetching. Capture this build's ref so it can notice that it was superseded.
+    final Ref buildRef = ref;
     final Bridge bridge = ref.read(bridgeProvider);
     final int generation = ref.watch(libraryGenerationProvider);
     if (generation == 0) {
@@ -62,9 +65,18 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       );
     }
 
-    AlbumPage page = await bridge.albumsPage(offset: 0, limit: pageSize);
+    final AlbumPage page = await bridge.albumsPage(offset: 0, limit: pageSize);
     final List<AlbumSummary> albums = <AlbumSummary>[...page.items];
     int total = page.total;
+    if (!buildRef.mounted) {
+      // A newer generation replaced this build while page one was in flight. The old future is
+      // discarded; return its rows without saving a row count the newer build must own.
+      return AlbumsState(
+        albums: albums,
+        total: total,
+        generation: page.generation,
+      );
+    }
     // Reload the rows that were on screen before the reload, in bridge-sized pages. A rescan of a
     // long scrolled grid must not throw the user back to the top.
     while (albums.isNotEmpty &&
@@ -74,8 +86,14 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
         offset: albums.length,
         limit: pageSize,
       );
-      if (!ref.mounted) {
-        break;
+      if (!buildRef.mounted) {
+        // A generation bump superseded this deep reload. Stop the chain before it fetches another
+        // page or overwrites [_loadedRows] with this partial count; the newest build owns both.
+        return AlbumsState(
+          albums: albums,
+          total: total,
+          generation: page.generation,
+        );
       }
       albums.addAll(next.items);
       total = next.total;
@@ -129,7 +147,9 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       _loadedRows = next.albums.length;
       state = AsyncValue<AlbumsState>.data(next);
     } on Object catch (error, stackTrace) {
-      if (ref.mounted) {
+      // A page that fails after a reload (or retry) must not replace the fresh list with an
+      // error: surface the failure only while this exact state is still current and settled.
+      if (ref.mounted && identical(state.value, current) && !state.isLoading) {
         state = AsyncValue<AlbumsState>.error(error, stackTrace);
       }
     } finally {
