@@ -24,6 +24,43 @@ void main() {
       );
     });
 
+    test('keeps Tonal Spot as the default and accepts an O-14 variant', () {
+      final ThemeData byDefault = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      );
+      final ThemeData tonalSpot = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.tonalSpot,
+      );
+      final ThemeData vibrant = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.vibrant,
+      );
+      final ThemeData expressive = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.expressive,
+      );
+
+      expect(byDefault.colorScheme.primary, tonalSpot.colorScheme.primary);
+      expect(
+        vibrant.colorScheme.primary,
+        ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.light,
+          dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+        ).primary,
+      );
+      // The variants re-map the seed's chroma; the O-14 evidence exists to show the difference.
+      expect(
+        expressive.colorScheme.primary,
+        isNot(tonalSpot.colorScheme.primary),
+      );
+    });
+
     test('builds the dark Tonal Spot scheme from the same seed', () {
       final ThemeData theme = buildTheme(
         seed: seed,
@@ -84,6 +121,22 @@ void main() {
         expect(text.displayLarge?.fontFamily, text.bodyMedium?.fontFamily);
       },
     );
+
+    test('uses the packaged family without a theme-level fallback list', () {
+      final ThemeData theme = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      );
+
+      expect(
+        theme.textTheme.bodyMedium?.fontFamily,
+        AzuroseTypography.assetFamily,
+      );
+      // Non-Latin scripts are a fontconfig policy (app/linux/azurose-fonts.conf), not a
+      // family list in every TextStyle: a list maps its fonts into PSS even for Latin-only
+      // libraries.
+      expect(theme.textTheme.bodyMedium?.fontFamilyFallback, isNull);
+    });
 
     test('opts every button with a variant into the Expressive style', () {
       final ThemeData theme = buildTheme(

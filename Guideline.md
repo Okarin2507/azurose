@@ -10,8 +10,10 @@
 > `azurose-bridge` is the Flutter (frb v2) host. The iced app moved to `legacy/desktop-iced/` and the
 > Compose app to `legacy/android/`; both are frozen, out of the Cargo workspace and built only from
 > their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
-> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and the Linux packages applies to such a
-> checkout. The Flutter app replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> `cargo build -p azurose-app`, the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux
+> packages applies to such a checkout. The Flutter app replaces iced across P4–P5
+> (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in `app/lib/app/shot/` and
+> `tools/shot/`.
 
 ---
 
@@ -82,7 +84,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Flutter theme layer (`azurose_ui`, P4–P7)** | `packages/azurose_ui/lib/{theme,adaptive,icons}/` (theme, adaptive scaffold, Material Symbols constants), `packages/azurose_ui/README.md`, bundled font subsets with `tool/subset_roboto.sh` and `tool/subset_symbols.sh` |
 | **Flutter app (`app/`, P4–P7)** | `app/lib/main.dart` (bootstrap), `app/lib/app/` (router, shell, shortcuts, lifecycle, clean exit), `app/lib/core/{bridge,state,actions,platform,l10n,util}/`, `app/lib/features/<feature>/{application,presentation}/`, `app/lib/src/rust/` (generated; never edit), `app/linux/runner/` (`azurose_preinit` before GTK), `app/rust_builder/` (Cargokit) |
 | **Frozen 1.0 apps (iced desktop, Compose Android)** | `legacy/desktop-iced/src/`, `legacy/android/` — reference only; not built from `dev` |
-| **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
+| **Screenshot harness & packaging** | `app/lib/app/shot/` (Flutter `AZUROSE_SHOT`, WP4.5), `tools/shot/` (headless runner + launch matrix), `app/test/goldens/` (widget goldens), `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
 
 ---
 
@@ -145,9 +147,10 @@ Every checker has a `--self-test`; run it when you change the checker or its fix
 a measurement or a manual run at `~/.azurose`: use `AZUROSE_APPDIR` or a scratch directory.
 
 The iced app (`azurose-app`) is frozen under tag `legacy-desktop-1.0.0` in `legacy/desktop-iced/`
-and its `AZUROSE_SHOT` screenshot harness only applies to a checkout of that tag; do not build
-`cargo build -p azurose-app` from `dev`. The same holds for the frozen Compose app in
-`legacy/android/` (tag `legacy-android-1.0.1`).
+and its `AZUROSE_SHOT`/`devshot.rs` screenshot harness only applies to a checkout of that tag; do
+not build `cargo build -p azurose-app` from `dev`. The same holds for the frozen Compose app in
+`legacy/android/` (tag `legacy-android-1.0.1`). The Flutter app's screenshot mode and goldens are
+documented in `docs/DEVELOPMENT.md` §6 and `tools/shot/README.md`.
 
 ### Building Distribution Packages
 

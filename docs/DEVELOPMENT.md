@@ -90,7 +90,8 @@ cd app
 flutter pub get                  # resolves azurose_ui (path) and the rust_builder plugin
 flutter gen-l10n                 # lib/core/l10n/app_en.arb -> lib/core/l10n/gen (committed)
 flutter analyze                  # zero warnings, generated code excluded
-flutter test                     # projection store, router, shell at compact and expanded
+flutter test                     # unit, widget and golden tests (goldens: Linux only)
+flutter test --tags golden       # the WP4.5 goldens alone (see §6.2)
 flutter build linux --release    # Cargo builds the bridge; bundle in build/linux/x64/release/bundle/
 
 # Run against a scratch library, never ~/.azurose:
@@ -107,10 +108,12 @@ AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
   first-frame background. `AZUROSE_APPDIR` isolates both the app dir and the single-instance lock.
 - **Locales.** The runner pins `LC_NUMERIC=C` in `main.cc` and again after `gtk_init` (in `my_application.cc`):
   libmpv refuses to start under a decimal-comma locale, and GTK resets the locale during startup.
-- **Headless smoke test.** Under Xvfb on a Wayland session, force X11 and hide the real compositor:
-  `unset WAYLAND_DISPLAY; export GDK_BACKEND=x11`. Otherwise GTK opens the window on the real desktop session and the
-  Xvfb screenshot stays black. `xvfb-run` + `xdotool` + ImageMagick `import` are enough to start the app, click an
-  album card and capture the player bar.
+- **Headless smoke test.** Never launch the app on the owner's desktop display: use
+  `tools/shot/run-headless.sh` (§6.1). Under Xvfb on a Wayland session, force X11 and hide the
+  real compositor: `unset WAYLAND_DISPLAY; export GDK_BACKEND=x11`. Otherwise GTK opens the
+  window on the real desktop session and the Xvfb screenshot stays black. `xvfb-run` + `xdotool`
+  + ImageMagick `import` are enough to start the app, click an album card and capture the player
+  bar; `AZUROSE_SHOT` needs none of that.
 
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
@@ -419,6 +422,11 @@ workflow still had them:
 | `package-all.sh` | builds once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
 | `install-from-ci.sh` | downloads and installs the CI artifact for the current commit via `gh`. |
 
+The Flutter bundle (P4+) contains `data/fontconfig/azurose-fonts.conf`; `main.cc` resolves it
+from `/proc/self/exe` and sets `FONTCONFIG_FILE` unless the user already did. WP5.10's packaging
+must keep the bundle's `data/` tree unchanged. The scripts above still package the frozen iced
+binary.
+
 ### Icons
 
 Installed icons live in `packaging/linux/icons/hicolor/` and are committed. After changing
@@ -442,23 +450,121 @@ The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap
 | Variable | Effect |
 |---|---|
 | `AZUROSE_APPDIR=<dir>` | data folder (also a separate single instance) |
-| `AZUROSE_PERF_LOG=<file>` | `first_frame <epoch_ns>` log for `tools/perf/linux-measure.sh` cold-start runs; the Flutter app does not write it yet, `--first-window` covers it |
-| `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | force the color scheme (screenshot harness) |
-| `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` | screenshot harness (§6) |
-| `AZUROSE_PERF_LOG=<file>` | Flutter app: append one `first_frame <epoch_ns>` line when the album grid is first painted (`tools/perf/linux-measure.sh --cmd` reads it for the cold start) |
+| `AZUROSE_PERF_LOG=<file>` | Flutter app: append one `first_frame <epoch_ns>` line when the album grid is first painted (`tools/perf/linux-measure.sh` reads it for the cold start) |
+| `AZUROSE_SHOT=<dir>`, `AZUROSE_SHOT_STEPS=…` | Flutter screenshot mode (§6.1); requires `AZUROSE_APPDIR` and refuses `~/.azurose`; the iced app used the same names (§6.4) |
+| `AZUROSE_SILENT_BACKEND=1` | Flutter app: use the engine's `SilentBackend` + `NullPlatform` (no audio device, MPRIS or tray). Scripted/headless runs set it by default |
+| `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | iced 1.0 only: force the color scheme (legacy screenshot harness) |
 | `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |
 | `AZUROSE_MPV_LOG=<file>` | mpv's verbose log (caution: contains signed `googlevideo.com` URLs during YTM playback — do not share publicly) |
 | `AZUROSE_SCROLL_LOG=<file>` | one line per scroll-glide frame: `ms offset target` |
 | `AZUROSE_MOTION_LOG=<file>` | motion frame log |
 | `AZUROSE_DISCORD_CLIENT_ID` | override the Discord application id |
 | `WGPU_BACKEND`, `WGPU_POWER_PREF`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` | GPU selection; non-empty values override the GPU policy |
-| `ICED_PRESENT_MODE` | override the present mode (default AutoVsync) |
+| `ICED_PRESENT_MODE` | iced 1.0 only: override the present mode (default AutoVsync) |
 | `RUST_LOG` | tracing filter (default `info`) |
 | `--no-single-instance` (flag) | skip the single-instance check |
 
 ---
 
-## 6. `AZUROSE_SHOT` screenshot harness (`devshot.rs`)
+## 6. Screenshot and golden harness
+
+### 6.1 Flutter app: `AZUROSE_SHOT` (WP4.5)
+
+The Flutter app captures its own window, replacing the iced `devshot.rs`. With
+`AZUROSE_SHOT=<dir>` and `AZUROSE_SHOT_STEPS=step[@ms],…` it waits for the first library
+snapshot, walks the steps, lets each settle (1 500 ms, or `@ms`), saves
+`<dir>/<n>-<step>.png` from the root `RepaintBoundary` (`toImage`, no screen grab), and then
+shuts down exactly like the window close button: `Engine::Shutdown` →
+`ShutdownComplete` → session/listen files written → GTK app quits. An unknown step exits
+non-zero before the bridge starts.
+
+| Step | Action |
+|---|---|
+| `lib` | Library destination |
+| `detail` | open the first album |
+| `back` | back (Library when there is nothing to pop) |
+| `play` | play the first album |
+| `toggle` | play / pause (needs `--audio`; the silent backend has no pause event and logs a no-op warning) |
+| `next` | next track |
+| `search` | Search destination |
+| `light` / `dark` | force the colour scheme |
+
+Window size is not a step: the Linux runner sizes the window once and has no resize channel.
+It opens maximized, falling back to the monitor work area when no window manager honours the
+hint ([`tools/shot/README.md`](../tools/shot/README.md) has the four launch-matrix cases).
+
+**Run it headless, never on the owner's display.** Shot mode requires a scratch
+`AZUROSE_APPDIR` and refuses one that resolves to `~/.azurose` (the app checks this before the
+bridge starts; `run-headless.sh` checks again). `tools/shot/run-headless.sh` renders into a
+private 1920×1080 display with gamescope's headless backend (real GPU), or `xvfb-run` with
+llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY` and runs the child in
+a private session: a D-Bus daemon with **no service activation** (no portals, gvfs or at-spi), a
+private `XDG_RUNTIME_DIR` (0700, removed by the trap) and `AZUROSE_SILENT_BACKEND=1` by default
+(no speaker output). The trap terminates the child's whole process group on EXIT/INT/TERM, so a
+killed run leaves no gamescope, Xvfb, bus or temp directory behind. Pass `--audio` for a
+deliberate real-audio test: it keeps the private bus/runtime but exports `PIPEWIRE_REMOTE` and
+`PULSE_SERVER` pointing at the owner's real sockets, so audio deliberately goes to their server:
+
+```bash
+python3 tools/perf/gen_library.py --out /tmp/az-shot --albums 12 --tracks 3
+AZUROSE_APPDIR=/tmp/az-shot AZUROSE_SHOT=/tmp/az-shot/shots \
+AZUROSE_SHOT_STEPS="lib,detail,play" \
+  tools/shot/run-headless.sh -- app/build/linux/x64/release/bundle/azurose
+
+# A deliberate real-audio run (still on the private bus):
+AZUROSE_APPDIR=/tmp/az-shot tools/shot/run-headless.sh --audio -- app/build/.../azurose
+```
+
+The mode is free when `AZUROSE_SHOT` is unset: `main.dart` reads the environment once and the
+shot host (the only extra `RepaintBoundary` and listener) is never built. Do not use `grim` or
+`ffmpeg -f x11grab` against the owner's desktop; the in-app capture needs no screen grab.
+
+The CI `perf` job also runs `lib,detail,play` on the release bundle under Xvfb, asserts the
+PNGs and `native-session.json` exist, and uploads the shots as `azurose-linux-shots` (7 days).
+`tools/perf/linux-measure.sh --headless` uses the same display split and measures the app, not
+the compositor; its cold start is the app's `first_frame` line (see §2 "Performance harness").
+
+### 6.2 Golden tests (WP4.5)
+
+Widget goldens run on Linux only (`@TestOn('linux')`), are tagged `golden`, and are committed
+under `app/test/goldens/` and `packages/azurose_ui/test/goldens/`. They load the real Roboto
+and Material Symbols subsets at device pixel ratio 1.0 with fake bridge data, so text and icons
+are real and results do not depend on the machine. Non-Latin scripts use the system fonts
+through fontconfig; the app ships [`app/linux/azurose-fonts.conf`](../app/linux/azurose-fonts.conf)
+(installed to `data/fontconfig/`), which includes the system config and rejects non-scalable
+(bitmap PCF) fonts, so fontconfig falls through to the installed outline Noto fonts for Thai,
+Arabic, Devanagari, Ethiopic and Tibetan. `main.cc` sets `FONTCONFIG_FILE` to it before GTK or
+Flutter initialise, unless the user already set that variable. The theme deliberately has no
+family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
+800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
+is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
+and a typical cover colour, built in the test only.
+
+```bash
+(cd app && flutter test --tags golden)
+
+# After an intended UI change, regenerate and review the PNGs:
+(cd app && flutter test --update-goldens --tags golden)
+(cd packages/azurose_ui && flutter test --update-goldens --tags golden)
+```
+
+`flutter test` runs every test including the goldens. macOS/Windows developers can add
+`--exclude-tags golden` while iterating; CI renders the committed images on Linux.
+
+### 6.3 Launch matrix (runner window sizing)
+
+The runner opens maximized and, with no window manager, uses the monitor work area so the
+window still fills the screen. Re-run the four headless cases after touching
+`app/linux/runner/`: bare Xvfb (no WM), Xvfb + openbox, `weston --backend=headless`, and
+gamescope headless. `tools/shot/launch-matrix.sh --bundle <bundle>` runs all four in a fresh
+`<out>/run-<timestamp>-<pid>` directory (it never deletes its output root), picks free X
+displays, and fails a case on the wrong geometry or a missing maximize state. The commands and
+checks live in [`tools/shot/README.md`](../tools/shot/README.md).
+
+### 6.4 Legacy iced `AZUROSE_SHOT` (`devshot.rs`, frozen)
+
+This applies only to a checkout of tag `legacy-desktop-1.0.0`. The file is frozen with the rest
+of `legacy/`; do not edit it.
 
 With `AZUROSE_SHOT=<dir>` and `AZUROSE_SHOT_STEPS=step,step@ms,…` the app walks through the
 steps a few seconds after the window opens, saves the window's own picture as
@@ -485,7 +591,7 @@ AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=out AZUROSE_THEME=material-dark \
 | Input simulation | `wheel`, `wheelup`, `flick`, `hold`, `dragpress`, `dragdown`, `dragdrop`, `hovercard`, `hoverplay`, `hoverback`, `hoverlogo`, `unhover` |
 | Window & theme | `narrow` (900×700, the minimum), `wide` (1440×880), `light`, `dark` |
 
-### Headless / remote machine
+#### Legacy headless / remote machine (iced)
 
 - Run under Xvfb: `xvfb-run -a -s "-screen 0 1440x900x24"` and set **`WGPU_BACKEND=gl`**:
   Vulkan on a real iGPU usually can't present without DRI3, and there is no CPU renderer.

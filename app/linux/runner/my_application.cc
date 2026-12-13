@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include <clocale>
 
@@ -13,6 +16,36 @@ struct _MyApplication {
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// WP4.5: whether a window manager/compositor is there to honour gtk_window_maximize. A bare X
+// session (no WM) ignores the hint, so main() must also size the window to the monitor itself.
+static gboolean session_has_window_manager() {
+  GdkScreen* screen = gdk_screen_get_default();
+  if (screen == nullptr) {
+    return FALSE;
+  }
+#ifdef GDK_WINDOWING_X11
+  if (GDK_IS_X11_SCREEN(screen)) {
+    const gchar* name = gdk_x11_screen_get_window_manager_name(screen);
+    return name != nullptr && g_strcmp0(name, "unknown") != 0;
+  }
+#endif
+  // Wayland always has a compositor; win32 likewise gives the window a manager.
+  return TRUE;
+}
+
+// The monitor the window should fill on first launch (primary, else the first monitor).
+static GdkMonitor* launch_monitor() {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return nullptr;
+  }
+  GdkMonitor* monitor = gdk_display_get_primary_monitor(display);
+  if (monitor == nullptr && gdk_display_get_n_monitors(display) > 0) {
+    monitor = gdk_display_get_monitor(display, 0);
+  }
+  return monitor;
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -31,7 +64,24 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  // WP4.5: desktop windows are normally maximized on a 1920x1080 monitor. The small default
+  // stays as the restore size when a window manager honours the maximize hint; without one,
+  // the window is given the monitor's work area below so it still fills the screen.
   gtk_window_set_default_size(window, 1280, 720);
+  // UX_SPEC UX-D3: the window may shrink into Compact, but not below 480x560 dp.
+  gtk_widget_set_size_request(GTK_WIDGET(window), 480, 560);
+
+  GdkMonitor* monitor = launch_monitor();
+  if (monitor != nullptr) {
+    GdkRectangle workarea;
+    gdk_monitor_get_workarea(monitor, &workarea);
+    if (workarea.width > 0 && workarea.height > 0 &&
+        !session_has_window_manager()) {
+      gtk_window_set_default_size(window, workarea.width, workarea.height);
+      gtk_window_move(window, workarea.x, workarea.y);
+    }
+  }
+  gtk_window_maximize(window);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and

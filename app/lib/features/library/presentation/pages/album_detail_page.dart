@@ -65,10 +65,13 @@ class AlbumDetailPage extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
-          IconButton.filled(
-            icon: const Icon(AzuroseIcons.playArrow),
-            tooltip: l10n.playerPlay,
+          // UX_SPEC §4.3: Play is a FilledButton. An IconButton.filled in AppBar.actions takes
+          // the bar's action foreground (onSurfaceVariant) instead of onPrimary, which made the
+          // glyph nearly invisible on the dark scheme; the real button keeps its own tokens.
+          FilledButton.icon(
             onPressed: hasTracks ? () => _play(ref) : null,
+            icon: const Icon(AzuroseIcons.playArrow),
+            label: Text(l10n.playerPlay),
           ),
           const SizedBox(width: 8),
         ],

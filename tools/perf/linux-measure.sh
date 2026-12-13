@@ -63,6 +63,11 @@
 set -euo pipefail
 
 PROG=${0##*/}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Private D-Bus (no service activation), private XDG_RUNTIME_DIR and the silent backend for
+# --headless runs. See tools/shot/headless-env.sh.
+# shellcheck source=../shot/headless-env.sh
+source "$SCRIPT_DIR/../shot/headless-env.sh"
 HOME_DIR=${HOME:-}
 LABEL=sample
 DURATION=60
@@ -81,6 +86,10 @@ FIRST_WINDOW=""
 SUMMARY_FILE=""
 APPDIR=${AZUROSE_APPDIR:-}
 PERF_LOG_FILE=${AZUROSE_PERF_LOG:-}
+HEADLESS=0
+HEADLESS_BACKEND=auto
+XVFB_PID=""
+XVFB_DISPLAY=""
 
 usage() {
   cat <<'EOF'
@@ -88,6 +97,7 @@ Usage: linux-measure.sh (--pid PID | --cmd 'command ...')
                            [--label NAME] [--duration SECS (default 60)]
                            [--out FILE.csv] [--drop-caches]
                            [--first-window NAME] [--summary FILE]
+                           [--headless [--headless-backend auto|gamescope|xvfb]]
                            [--keep-running] [--help]
 
 Samples PSS/RSS/Anonymous memory, CPU % of one core, and thread count
@@ -114,6 +124,20 @@ method, the AZUROSE_PERF_LOG cold-start format and --first-window).
                      visible X11 window whose name matches NAME (the
                      Flutter runner shows its window in the first-frame
                      callback). Needs xdotool and DISPLAY; 30 s timeout.
+  --headless         With --cmd, run the app on a private 1920x1080
+                     headless display: gamescope's headless backend when
+                     installed (real GPU, no window on the owner's
+                     desktop), otherwise a local Xvfb with llvmpipe.
+                     Samples the app process, not the wrapper, and sets
+                     AZUROSE_PERF_LOG automatically when unset, so cold
+                     start comes from the app's first_frame line.
+                     The session is private (no D-Bus service activation,
+                     private XDG_RUNTIME_DIR) and uses the silent backend;
+                     set HEADLESS_AUDIO=1 for real audio (the host
+                     PipeWire/Pulse sockets are exported). --first-window
+                     is ignored (no display is exported).
+  --headless-backend auto|gamescope|xvfb
+                     Pick the headless backend (default: auto).
   --summary FILE     Write the machine-readable key=value summary that
                      tools/perf/check_budgets.py reads.
   --keep-running     With --cmd, leave the launched app running when
@@ -187,6 +211,91 @@ terminate_launched() {
   wait "$pid" 2>/dev/null || true
   LAUNCHED_OUTCOME="terminated"
   printf '%s: terminated launched process %s\n' "$PROG" "$pid" >&2
+}
+
+# --- headless helpers (--headless) ---------------------------------------
+# The app is a grandchild under gamescope (gamescope -> gamescopereaper -> app), so find the
+# reaper first and sample its child; sampling gamescope would measure the compositor instead.
+cleanup_headless() {
+  if [[ -n $XVFB_PID ]] && kill -0 "$XVFB_PID" 2>/dev/null; then
+    kill "$XVFB_PID" 2>/dev/null || true
+    wait "$XVFB_PID" 2>/dev/null || true
+  fi
+  headless_env_cleanup
+}
+trap cleanup_headless EXIT
+
+headless_child_pid() {
+  cat "/proc/$1/task/"*/children 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | head -n 1
+}
+
+find_gamescope_reaper() {
+  local pid=$1 depth=$2 kid comm
+  (( depth > 3 )) && return 1
+  comm=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+  if [[ $comm == gamescopereaper* ]]; then
+    printf '%s\n' "$pid"
+    return 0
+  fi
+  while IFS= read -r kid; do
+    [[ -n $kid ]] || continue
+    if find_gamescope_reaper "$kid" $((depth + 1)); then
+      return 0
+    fi
+  done < <(cat "/proc/$pid/task/"*/children 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$')
+  return 1
+}
+
+headless_app_pid() {
+  local reaper
+  if reaper=$(find_gamescope_reaper "$1" 0); then
+    headless_child_pid "$reaper"
+  else
+    return 1
+  fi
+}
+
+wait_for_headless_app() {
+  local parent=$1 deadline=$(( $(date +%s) + 15 )) pid
+  while (( $(date +%s) < deadline )); do
+    if pid=$(headless_app_pid "$parent"); then
+      printf '%s\n' "$pid"
+      return 0
+    fi
+    if ! is_alive "$parent"; then
+      return 1
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+# Start a private Xvfb; sets the XVFB_PID/XVFB_DISPLAY globals for the launch and exit trap.
+# (Do not call it in $(...): a subshell would own the pid and the trap could not clean it up.)
+start_xvfb() {
+  local n="" candidate deadline
+  for candidate in $(seq 90 120); do
+    if [[ ! -e /tmp/.X${candidate}-lock && ! -e /tmp/.X11-unix/X${candidate} ]]; then
+      n=$candidate
+      break
+    fi
+  done
+  [[ -n $n ]] || return 1
+  Xvfb ":$n" -screen 0 1920x1080x24 -nolisten tcp > "${OUT_FILE}.xvfb.log" 2>&1 &
+  XVFB_PID=$!
+  deadline=$(( $(date +%s) + 10 ))
+  while (( $(date +%s) < deadline )); do
+    if [[ -e /tmp/.X11-unix/X$n ]] && kill -0 "$XVFB_PID" 2>/dev/null; then
+      XVFB_DISPLAY=$n
+      return 0
+    fi
+    if ! is_alive "$XVFB_PID"; then
+      XVFB_PID=""
+      return 1
+    fi
+    sleep 0.05
+  done
+  return 1
 }
 
 # column_stat COLUMN SKIP_FIRST PERCENTILE
@@ -264,6 +373,15 @@ while (( $# > 0 )); do
       FIRST_WINDOW=$2
       shift 2
       ;;
+    --headless)
+      HEADLESS=1
+      shift
+      ;;
+    --headless-backend)
+      (( $# >= 2 )) || die "--headless-backend requires a value"
+      HEADLESS_BACKEND=$2
+      shift 2
+      ;;
     --summary)
       (( $# >= 2 )) || die "--summary requires a value"
       SUMMARY_FILE=$2
@@ -307,6 +425,22 @@ DURATION=$((10#$DURATION))
 if (( KEEP_RUNNING == 1 )) && [[ -n $PID ]]; then
   warn "--keep-running ignored in --pid mode (nothing was launched by this script)"
   KEEP_RUNNING=0
+fi
+
+if (( HEADLESS == 1 )) && [[ -z $CMD_STRING ]]; then
+  die "--headless only works with --cmd (there is no exec timestamp in --pid mode)"
+fi
+if (( HEADLESS == 1 )) && (( KEEP_RUNNING == 1 )); then
+  die "--headless does not support --keep-running (the private session is cleaned up)"
+fi
+if (( HEADLESS == 0 )) && [[ $HEADLESS_BACKEND != auto ]]; then
+  die "--headless-backend needs --headless"
+fi
+[[ $HEADLESS_BACKEND =~ ^(auto|gamescope|xvfb)$ ]] \
+  || die "--headless-backend must be auto, gamescope or xvfb"
+if (( HEADLESS == 1 )) && [[ -n $FIRST_WINDOW ]]; then
+  warn "--headless ignores --first-window (the nested display is not exported); cold start uses the app's AZUROSE_PERF_LOG line"
+  FIRST_WINDOW=""
 fi
 
 if [[ -n $FIRST_WINDOW ]]; then
@@ -389,6 +523,12 @@ fi
 if [[ -n $CMD_STRING ]]; then
   APP_LOG_FILE="${OUT_FILE}.app.log"
 fi
+if (( HEADLESS == 1 )) && [[ -z $PERF_LOG_FILE ]]; then
+  # The nested X server is not exported, so xdotool cannot see the window. The app's own
+  # first_frame line is the cold-start source in headless mode (it is already implemented).
+  PERF_LOG_FILE="${OUT_FILE}.first-frame.log"
+  export AZUROSE_PERF_LOG="$PERF_LOG_FILE"
+fi
 
 EXEC_NS=""
 PERF_LOG_OFFSET=0
@@ -410,10 +550,58 @@ if [[ -n $CMD_STRING ]]; then
   if ! : > "$APP_LOG_FILE" 2>/dev/null; then
     die "cannot write app log file: $APP_LOG_FILE"
   fi
-  EXEC_NS=$(date +%s%N)
-  bash -c "$CMD_STRING" > "$APP_LOG_FILE" 2>&1 &
-  LAUNCHED_PID=$!
-  PID=$LAUNCHED_PID
+  if (( HEADLESS == 1 )); then
+    headless_env_start || die "could not start the private headless session"
+    if [[ $HEADLESS_BACKEND == auto ]]; then
+      if command -v gamescope >/dev/null 2>&1; then
+        HEADLESS_BACKEND=gamescope
+      else
+        HEADLESS_BACKEND=xvfb
+      fi
+    fi
+    if [[ $HEADLESS_BACKEND == gamescope ]]; then
+      command -v gamescope >/dev/null 2>&1 \
+        || die "--headless-backend gamescope: gamescope not found"
+      # Record the app's own exec time just before exec, so cold start does not include
+      # gamescope/Xwayland startup. Fall back to the wrapper timestamp if the file is missing.
+      APP_START_NS_FILE="${OUT_FILE}.app-start-ns"
+      rm -f "$APP_START_NS_FILE"
+      EXEC_NS=$(date +%s%N)
+      GC_APP_START_FILE=$APP_START_NS_FILE \
+        env -u WAYLAND_DISPLAY -u DISPLAY GDK_BACKEND=x11 \
+        gamescope --backend headless -W 1920 -H 1080 -- bash -c \
+        "$HEADLESS_AUDIO_SNIPPET; date +%s%N > \"\$GC_APP_START_FILE\"; exec $CMD_STRING" \
+        > "$APP_LOG_FILE" 2>&1 &
+      LAUNCHED_PID=$!
+      if ! PID=$(wait_for_headless_app "$LAUNCHED_PID"); then
+        die "headless: the app did not appear under gamescope (see $APP_LOG_FILE)"
+      fi
+      if [[ -s $APP_START_NS_FILE ]]; then
+        APP_START_NS=$(cat "$APP_START_NS_FILE" 2>/dev/null || true)
+        if [[ $APP_START_NS =~ ^[0-9]+$ ]]; then
+          EXEC_NS=$APP_START_NS
+        fi
+      fi
+      printf '%s: headless gamescope pid %s, app pid %s (1920x1080, GPU)\n' \
+        "$PROG" "$LAUNCHED_PID" "$PID" >&2
+    else
+      command -v Xvfb >/dev/null 2>&1 \
+        || die "--headless-backend xvfb: Xvfb not found"
+      start_xvfb || die "could not start Xvfb on a free display"
+      EXEC_NS=$(date +%s%N)
+      DISPLAY=":$XVFB_DISPLAY" GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+        bash -c "exec $CMD_STRING" > "$APP_LOG_FILE" 2>&1 &
+      LAUNCHED_PID=$!
+      PID=$LAUNCHED_PID
+      printf '%s: headless Xvfb :%s, app pid %s (1920x1080, llvmpipe)\n' \
+        "$PROG" "$XVFB_DISPLAY" "$PID" >&2
+    fi
+  else
+    EXEC_NS=$(date +%s%N)
+    bash -c "$CMD_STRING" > "$APP_LOG_FILE" 2>&1 &
+    LAUNCHED_PID=$!
+    PID=$LAUNCHED_PID
+  fi
   printf '%s: launched pid %s: %s\n' "$PROG" "$PID" "$CMD_STRING" >&2
   printf '%s: app stdout/stderr -> %s\n' "$PROG" "$APP_LOG_FILE" >&2
 elif (( DROP_CACHES == 1 )); then

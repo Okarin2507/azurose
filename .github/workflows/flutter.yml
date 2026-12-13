@@ -195,7 +195,8 @@ jobs:
           (cd packages/azurose_ui && flutter analyze)
 
       - name: Test (widget, unit and golden tests)
-        # `flutter test` is deliberately generic: WP4.5's goldens run here once they land.
+        # WP4.5 goldens are tagged `golden` and tagged @TestOn('linux'); the whole suite runs here,
+        # which is the Linux reference rendering. Regenerate with --update-goldens --tags golden.
         run: |
           (cd app && flutter test)
           (cd packages/azurose_ui && flutter test)
@@ -327,6 +328,47 @@ jobs:
             echo "::error::the app failed to bootstrap; see the azurose-linux-perf artifact"
             exit 1
           fi
+
+      # WP4.5: the in-app AZUROSE_SHOT harness on the release bundle, under the same Xvfb setup.
+      # A fresh seed keeps the measurement's session/lock files out of this run.
+      - name: Generate the screenshot app dir
+        run: |
+          python3 tools/perf/gen_library.py --out "$RUNNER_TEMP/azurose-shot" \
+            --albums 12 --tracks 3
+
+      - name: Screenshot smoke (AZUROSE_SHOT)
+        run: |
+          unset WAYLAND_DISPLAY
+          export GDK_BACKEND=x11
+          export LC_NUMERIC=C
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export AZUROSE_APPDIR="$RUNNER_TEMP/azurose-shot"
+          export AZUROSE_SHOT="$RUNNER_TEMP/azurose-shot/shots"
+          export AZUROSE_SHOT_STEPS="lib,detail,play"
+          # No audio device on the runner; the silent backend keeps play deterministic and
+          # avoids the null platform's missing session services.
+          export AZUROSE_SILENT_BACKEND=1
+          timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            "$PWD/app/build/linux/x64/release/bundle/azurose"
+          for shot in 1-lib.png 2-detail.png 3-play.png; do
+            test -s "$AZUROSE_SHOT/$shot" || {
+              echo "::error::AZUROSE_SHOT did not write $shot"
+              exit 1
+            }
+          done
+          test -f "$AZUROSE_APPDIR/native-session.json" || {
+            echo "::error::the clean shutdown did not write native-session.json"
+            exit 1
+          }
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: azurose-linux-shots
+          path: ${{ runner.temp }}/azurose-shot/shots/
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Check the §7 budgets
         run: |
