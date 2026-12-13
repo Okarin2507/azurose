@@ -2,8 +2,9 @@
 //!
 //! A command is fire-and-forget: its result arrives as an event. Commands that need
 //! `PlayableTrack` values resolve library ids through the engine's published feed
-//! ([`Engine::tracks_by_keys`], [`Engine::album_tracks`]) — the bridge never re-reads
-//! `library.json`.
+//! ([`Engine::tracks_by_keys`], [`Engine::album_tracks`], [`Engine::scope_tracks`]) — the bridge
+//! never re-reads `library.json`. Scope playback takes an artist key, playlist id or smart-playlist
+//! id and builds the list in Rust (GAP-B1).
 //!
 //! `start` is an index into the track-key list the caller sent. Ids that no longer exist are
 //! skipped, and the index is remapped to the resolved track's position; a start id that is gone is

@@ -507,60 +507,7 @@ fn bridge_end_to_end() {
     assert_eq!(restored.total, 4);
 
     // GAP-B1: key-based artist playback resolves the source and tracks in Rust.
-    block_on(player::play_scope(
-        TrackScopeDto {
-            kind: TrackScopeKind::Artist,
-            key: Some(azurose_core::library_view::artist_key("Miles")),
-            id: None,
-        },
-        LibrarySort::NameAsc,
-        TrackFilter::all(),
-        None,
-        None,
-    ))
-    .expect("play artist scope");
-    let current = wait_for(&mut stream, |kind| {
-        matches!(
-            kind,
-            EngineEventKind::Transport(
-                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
-            )
-        )
-    });
-    let EngineEventKind::Transport(
-        azurose_engine::protocol::event::transport::Event::CurrentChanged { track },
-    ) = current
-    else {
-        unreachable!()
-    };
-    assert_eq!(track.expect("current").key, "/m/two/01.flac");
-    let artist_playing = block_on(engine::snapshot()).expect("snapshot");
-    assert_eq!(
-        artist_playing.queue.source.descriptor.kind,
-        azurose_engine::protocol::types::SourceKind::Artist
-    );
-    assert_eq!(artist_playing.queue.source.descriptor.title.as_deref(), Some("Miles"));
-    // The same key-based path feeds Play next and Add to queue.
-    block_on(player::insert_play_next_scope(
-        TrackScopeDto {
-            kind: TrackScopeKind::Artist,
-            key: Some(azurose_core::library_view::artist_key("Miles")),
-            id: None,
-        },
-        LibrarySort::NameAsc,
-        TrackFilter::all(),
-    ))
-    .expect("artist play next");
-    block_on(player::add_scope_to_queue(
-        TrackScopeDto {
-            kind: TrackScopeKind::Artist,
-            key: Some(azurose_core::library_view::artist_key("Miles")),
-            id: None,
-        },
-        LibrarySort::NameAsc,
-        TrackFilter::all(),
-    ))
-    .expect("artist add to queue");
+    super::end_to_end_scopes::play_artist_scope(&running, &mut stream);
 
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {

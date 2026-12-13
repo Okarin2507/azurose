@@ -1,9 +1,10 @@
-//! Paged library queries and search.
+//! Paged library queries, filters, search and the album ReplayGain command.
 //!
-//! Every function is async and runs its work on the engine's blocking pool, so the Dart UI thread
-//! never blocks. Lists are paged (`offset`/`limit`, capped by the engine and again by the bridge
-//! at [`MAX_PAGE_ROWS`]) and covers cross as file paths; no image bytes or whole-library payloads
-//! ever travel over the bridge (§3.1, §8).
+//! Every query runs its work on the engine's blocking pool, so the Dart UI thread never blocks.
+//! Lists are paged (`offset`/`limit`, capped by the engine and again by the bridge at
+//! [`MAX_PAGE_ROWS`]) and covers cross as file paths; no image bytes or whole-library payloads
+//! ever travel over the bridge (§3.1, §8). Album, artist and track pages carry the UX-D10 text and
+//! chip filters (GAP-Q1); `scan_replay_gain_album` is the only command here (GAP-E7).
 //!
 //! [`AlbumSummary::key`] is opaque: send it back unchanged to [`tracks_page`] or
 //! [`play_album`](crate::api::player::play_album), and never rebuild it from the album name

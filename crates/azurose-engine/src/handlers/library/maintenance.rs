@@ -8,7 +8,7 @@ use std::sync::Arc;
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{LibraryStore, ScanResult, with_album_track_order};
 
-use super::{ScanJob, ScanKind, scan_summary};
+use super::{ScanJob, ScanKind};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
@@ -146,7 +146,7 @@ impl Coordinator {
                 if r.changed() {
                     self.notice(
                         NoticeKind::Success,
-                        format!("Library synced · {}", scan_summary(r)),
+                        format!("Library synced · {}", super::scan::scan_summary(r)),
                     );
                 }
                 if r.missing_tracks > 0 {
@@ -163,7 +163,7 @@ impl Coordinator {
                 if r.changed() {
                     self.notice(
                         NoticeKind::Success,
-                        format!("Scan complete · {}", scan_summary(r)),
+                        format!("Scan complete · {}", super::scan::scan_summary(r)),
                     );
                 } else if r.missing_tracks == 0 && !r.cancelled {
                     self.notice(NoticeKind::Info, "Scan complete · no changes");
@@ -179,7 +179,7 @@ impl Coordinator {
                 if r.changed() {
                     self.notice(
                         NoticeKind::Success,
-                        format!("Library updated · {}", scan_summary(r)),
+                        format!("Library updated · {}", super::scan::scan_summary(r)),
                     );
                 }
             }
