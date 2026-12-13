@@ -2,7 +2,7 @@
 
 Status: written for WP6.1 (move Android Rust) on the P6 branch. It classifies the frozen Android
 `azurose-ffi` surface against the target frb + uniffi split in `docs/FLUTTER_MIGRATION_PLAN.md` §3.1/§8.
-The source is `legacy/android/rust/azurose-ffi` at the `legacy-android-1.0.1` tree; Kotlin callers are
+The source is `legacy/android/rust/azurose-ffi` in the frozen Compose 1.0.1 subtree; Kotlin callers are
 searched in `legacy/android/android/app/src/main/kotlin` only (the generated `uniffi/azurose_ffi` binding is not a caller).
 
 ## Counts
