@@ -68,7 +68,9 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
     }
 
     final TrackPage page = await bridge.tracksPage(
-      albumKey: albumKey,
+      scope: TrackScope.album(albumKey),
+      // One album's rows share an `added_at`; the stable sort keeps the stored disc/track order.
+      sort: LibrarySort.addedDesc,
       offset: 0,
       limit: pageSize,
     );
@@ -87,7 +89,8 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
         tracks.length < _loadedRows &&
         tracks.length < total) {
       final TrackPage next = await bridge.tracksPage(
-        albumKey: albumKey,
+        scope: TrackScope.album(albumKey),
+        sort: LibrarySort.addedDesc,
         offset: tracks.length,
         limit: pageSize,
       );
@@ -128,7 +131,8 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
       final TrackPage page = await ref
           .read(bridgeProvider)
           .tracksPage(
-            albumKey: albumKey,
+            scope: TrackScope.album(albumKey),
+            sort: LibrarySort.addedDesc,
             offset: current.tracks.length,
             limit: pageSize,
           );

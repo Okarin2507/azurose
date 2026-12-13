@@ -68,6 +68,8 @@ pub(crate) struct ReplayGainState {
     /// them before writing each batch so a file that started playing is deferred.
     pub(crate) active_playback: Arc<Mutex<HashSet<PathBuf>>>,
     pub(crate) pending_full: bool,
+    /// One album's tracks queued by `ScanReplayGainAlbum` while a scan or tag write is running.
+    pub(crate) pending_manual_paths: Vec<PathBuf>,
     pub(crate) pending_paths: Vec<PathBuf>,
     pub(crate) deferred_paths: Vec<PathBuf>,
     pub(crate) missing_warned: bool,
@@ -81,6 +83,7 @@ impl ReplayGainState {
             active_paths: HashSet::new(),
             active_playback: Arc::new(Mutex::new(HashSet::new())),
             pending_full: false,
+            pending_manual_paths: Vec::new(),
             pending_paths: Vec::new(),
             deferred_paths: Vec::new(),
             missing_warned: false,
@@ -120,6 +123,7 @@ impl Coordinator {
 
     pub(crate) fn cancel_replay_gain(&mut self) {
         self.replaygain.pending_full = false;
+        self.replaygain.pending_manual_paths.clear();
         self.replaygain.pending_paths.clear();
         if let Some(cancel) = &self.replaygain.cancel {
             cancel.store(true, Ordering::Release);
@@ -178,6 +182,50 @@ impl Coordinator {
             return;
         }
         self.start_replay_gain(ReplayGainKind::Manual, None);
+    }
+
+    /// Album-scoped ReplayGain scan (GAP-E7): one album's files through the same planner, worker,
+    /// progress events and notices as the library-wide scan. It writes tags exactly like the
+    /// existing scan (ADR 0003 R3/R4); the scope only narrows the target set.
+    pub(crate) fn scan_replay_gain_album(&mut self, album_key: &str) {
+        let Some(album) = self
+            .albums
+            .iter()
+            .find(|album| crate::protocol::query::album_key(&album.name, &album.artist) == album_key)
+        else {
+            self.notice(NoticeKind::Error, "ReplayGain · album not found");
+            return;
+        };
+        if album.tracks.is_empty() {
+            self.notice(NoticeKind::Info, "ReplayGain · album is empty");
+            return;
+        }
+        if !replay_gain_available() {
+            self.notice(
+                NoticeKind::Error,
+                "ReplayGain failed · no ReplayGain scanner is compiled in",
+            );
+            return;
+        }
+        if self.replaygain.cancel.is_some() {
+            self.notice(NoticeKind::Info, "ReplayGain in progress");
+            return;
+        }
+        let targets: HashSet<PathBuf> = album
+            .tracks
+            .iter()
+            .map(|track| PathBuf::from(&track.file_path))
+            .collect();
+        if self.library.scan_cancel.is_some() || self.tags.in_flight {
+            for path in targets {
+                if !self.replaygain.pending_manual_paths.contains(&path) {
+                    self.replaygain.pending_manual_paths.push(path);
+                }
+            }
+            self.notice(NoticeKind::Info, "Scan in progress · ReplayGain queued");
+            return;
+        }
+        self.start_replay_gain(ReplayGainKind::Manual, Some(targets));
     }
 
     pub(crate) fn queue_auto_replay_gain(&mut self, paths: Vec<PathBuf>) {

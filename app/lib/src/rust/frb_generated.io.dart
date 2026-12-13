@@ -68,10 +68,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccentDto dco_decode_accent_dto(dynamic raw);
 
   @protected
+  AlbumFilter dco_decode_album_filter(dynamic raw);
+
+  @protected
   AlbumPage dco_decode_album_page(dynamic raw);
 
   @protected
   AlbumSummary dco_decode_album_summary(dynamic raw);
+
+  @protected
+  ArtistFilter dco_decode_artist_filter(dynamic raw);
 
   @protected
   ArtistPage dco_decode_artist_page(dynamic raw);
@@ -111,6 +117,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccentDto dco_decode_box_autoadd_accent_dto(dynamic raw);
+
+  @protected
+  AlbumFilter dco_decode_box_autoadd_album_filter(dynamic raw);
+
+  @protected
+  ArtistFilter dco_decode_box_autoadd_artist_filter(dynamic raw);
 
   @protected
   AudioEvent dco_decode_box_autoadd_audio_event(dynamic raw);
@@ -247,6 +259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TagsEvent dco_decode_box_autoadd_tags_event(dynamic raw);
+
+  @protected
+  TrackFilter dco_decode_box_autoadd_track_filter(dynamic raw);
 
   @protected
   TrackRef dco_decode_box_autoadd_track_ref(dynamic raw);
@@ -862,6 +877,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TagsEventKind dco_decode_tags_event_kind(dynamic raw);
 
   @protected
+  TrackFilter dco_decode_track_filter(dynamic raw);
+
+  @protected
   TrackPage dco_decode_track_page(dynamic raw);
 
   @protected
@@ -962,10 +980,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccentDto sse_decode_accent_dto(SseDeserializer deserializer);
 
   @protected
+  AlbumFilter sse_decode_album_filter(SseDeserializer deserializer);
+
+  @protected
   AlbumPage sse_decode_album_page(SseDeserializer deserializer);
 
   @protected
   AlbumSummary sse_decode_album_summary(SseDeserializer deserializer);
+
+  @protected
+  ArtistFilter sse_decode_artist_filter(SseDeserializer deserializer);
 
   @protected
   ArtistPage sse_decode_artist_page(SseDeserializer deserializer);
@@ -1005,6 +1029,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccentDto sse_decode_box_autoadd_accent_dto(SseDeserializer deserializer);
+
+  @protected
+  AlbumFilter sse_decode_box_autoadd_album_filter(SseDeserializer deserializer);
+
+  @protected
+  ArtistFilter sse_decode_box_autoadd_artist_filter(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AudioEvent sse_decode_box_autoadd_audio_event(SseDeserializer deserializer);
@@ -1197,6 +1229,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TagsEvent sse_decode_box_autoadd_tags_event(SseDeserializer deserializer);
+
+  @protected
+  TrackFilter sse_decode_box_autoadd_track_filter(SseDeserializer deserializer);
 
   @protected
   TrackRef sse_decode_box_autoadd_track_ref(SseDeserializer deserializer);
@@ -1966,6 +2001,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TagsEventKind sse_decode_tags_event_kind(SseDeserializer deserializer);
 
   @protected
+  TrackFilter sse_decode_track_filter(SseDeserializer deserializer);
+
+  @protected
   TrackPage sse_decode_track_page(SseDeserializer deserializer);
 
   @protected
@@ -2075,10 +2113,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_accent_dto(AccentDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_album_filter(AlbumFilter self, SseSerializer serializer);
+
+  @protected
   void sse_encode_album_page(AlbumPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_album_summary(AlbumSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_artist_filter(ArtistFilter self, SseSerializer serializer);
 
   @protected
   void sse_encode_artist_page(ArtistPage self, SseSerializer serializer);
@@ -2134,6 +2178,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_accent_dto(
     AccentDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_album_filter(
+    AlbumFilter self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_artist_filter(
+    ArtistFilter self,
     SseSerializer serializer,
   );
 
@@ -2386,6 +2442,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_tags_event(
     TagsEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_track_filter(
+    TrackFilter self,
     SseSerializer serializer,
   );
 
@@ -3372,6 +3434,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tags_event_kind(TagsEventKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_track_filter(TrackFilter self, SseSerializer serializer);
 
   @protected
   void sse_encode_track_page(TrackPage self, SseSerializer serializer);

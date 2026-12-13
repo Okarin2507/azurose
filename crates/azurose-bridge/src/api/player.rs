@@ -21,6 +21,7 @@ use azurose_engine::Engine;
 use crate::api::engine::{
     engine, send_or_closed, BridgeError, PlaybackTickMode, QueueScope, SourceDescriptor, SourceKind,
 };
+use crate::api::library::{LibrarySort, TrackFilter, TrackScopeDto};
 
 pub use azurose_engine::protocol::query::QueueSection;
 
@@ -131,6 +132,75 @@ pub async fn play_album(
             start,
             shuffle,
         }),
+    )
+}
+/// Starts playback of a key-based scope (artist, playlist, smart playlist, liked list, album or
+/// the whole library), building the track list in Rust (GAP-B1).
+///
+/// `sort` and `filter` are the Tracks-page order/filter; playlist, liked and smart-playlist scopes
+/// keep their stored order and ignore them. A `start` index addresses the resolved list and is
+/// rejected when it is past its end.
+pub async fn play_scope(
+    scope: TrackScopeDto,
+    sort: LibrarySort,
+    filter: TrackFilter,
+    start: Option<u32>,
+    shuffle: Option<bool>,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    if let Some(index) = start
+        && index as usize >= resolved.tracks.len()
+    {
+        return Err(BridgeError::invalid(
+            "the start index is past the end of the scope",
+        ));
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::PlaySource {
+            source: resolved.source,
+            tracks: resolved.tracks,
+            start,
+            shuffle,
+        }),
+    )
+}
+
+/// Inserts a key-based scope at the front of the user "Play next" section (GAP-B1).
+pub async fn insert_play_next_scope(
+    scope: TrackScopeDto,
+    sort: LibrarySort,
+    filter: TrackFilter,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertPlayNext(resolved.tracks)),
+    )
+}
+
+/// Appends a key-based scope to the end of the user "Play next" section (GAP-B1).
+pub async fn add_scope_to_queue(
+    scope: TrackScopeDto,
+    sort: LibrarySort,
+    filter: TrackFilter,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertIntoQueue(resolved.tracks)),
     )
 }
 /// Inserts one album, in stored order, at the front of the user "Play next" section.

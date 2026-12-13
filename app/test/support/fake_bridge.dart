@@ -23,10 +23,23 @@ final class FakeBridge implements Bridge {
   FakeBridge({
     required this.currentSnapshot,
     List<AlbumSummary>? albums,
+    List<ArtistSummary>? artists,
+    List<TrackRow>? libraryTracks,
     Map<String, List<TrackRow>>? albumTracks,
+    Map<String, List<TrackRow>>? artistTracks,
+    Map<int, List<TrackRow>>? playlistTracks,
+    Map<int, List<TrackRow>>? smartPlaylistTracks,
+    List<TrackRow>? likedTracks,
     this.startsStopped = false,
   }) : albums = albums ?? <AlbumSummary>[],
-       albumTracks = albumTracks ?? <String, List<TrackRow>>{};
+       artists = artists ?? <ArtistSummary>[],
+       libraryTracks = libraryTracks ?? <TrackRow>[],
+       albumTracks = albumTracks ?? <String, List<TrackRow>>{},
+       artistTracks = artistTracks ?? <String, List<TrackRow>>{},
+       playlistTracks = playlistTracks ?? <int, List<TrackRow>>{},
+       smartPlaylistTracks =
+           smartPlaylistTracks ?? <int, List<TrackRow>>{},
+       likedTracks = likedTracks ?? <TrackRow>[];
 
   /// When true, [events] yields the terminal `engineStopped` item before any snapshot and ends:
   /// the engine shut down before Dart attached.
@@ -38,8 +51,26 @@ final class FakeBridge implements Bridge {
   /// The rows `albumsPage` serves; a test may replace the list between reloads.
   List<AlbumSummary> albums;
 
+  /// The rows `artistsPage` serves; a test may replace the list between reloads.
+  List<ArtistSummary> artists;
+
+  /// The rows `tracksPage(TrackScope.all())` serves.
+  List<TrackRow> libraryTracks;
+
   /// The rows `tracksPage` serves, keyed by the opaque album key.
   final Map<String, List<TrackRow>> albumTracks;
+
+  /// The rows `tracksPage(TrackScope.artist(key))` serves.
+  final Map<String, List<TrackRow>> artistTracks;
+
+  /// The rows `tracksPage(TrackScope.playlist(id))` serves.
+  final Map<int, List<TrackRow>> playlistTracks;
+
+  /// The rows `tracksPage(TrackScope.smartPlaylist(id))` serves.
+  final Map<int, List<TrackRow>> smartPlaylistTracks;
+
+  /// The rows `tracksPage(TrackScope.liked())` serves.
+  final List<TrackRow> likedTracks;
 
   /// When set, `albumsPage` waits for it (a controlled reload or a late `loadMore`).
   Completer<void>? albumPageGate;
@@ -128,13 +159,31 @@ final class FakeBridge implements Bridge {
   /// Replaces the state the next subscription (or resync) starts from.
   void setSnapshot(AppSnapshot snapshot) => currentSnapshot = snapshot;
 
+  List<TrackRow> tracksForScope(TrackScope scope) => switch (scope.kind) {
+    TrackScopeKind.all => libraryTracks,
+    TrackScopeKind.album => albumTracks[scope.key] ?? const <TrackRow>[],
+    TrackScopeKind.artist => artistTracks[scope.key] ?? const <TrackRow>[],
+    TrackScopeKind.playlist =>
+      playlistTracks[scope.id] ?? const <TrackRow>[],
+    TrackScopeKind.liked => likedTracks,
+    TrackScopeKind.smartPlaylist =>
+      smartPlaylistTracks[scope.id] ?? const <TrackRow>[],
+  };
+
   @override
   Future<AlbumPage> albumsPage({
+    LibrarySort sort = LibrarySort.addedDesc,
+    AlbumFilter filter = const AlbumFilter(),
     required int offset,
     required int limit,
   }) async {
     calls.add(
-      BridgeCall('albumsPage', <String, int>{'offset': offset, 'limit': limit}),
+      BridgeCall('albumsPage', <String, Object>{
+        'sort': sort,
+        'filter': filter,
+        'offset': offset,
+        'limit': limit,
+      }),
     );
     if (offset == 0) {
       await albumPageGate?.future;
@@ -156,14 +205,43 @@ final class FakeBridge implements Bridge {
   }
 
   @override
+  Future<ArtistPage> artistsPage({
+    LibrarySort sort = LibrarySort.nameAsc,
+    ArtistFilter filter = const ArtistFilter(),
+    required int offset,
+    required int limit,
+  }) async {
+    calls.add(
+      BridgeCall('artistsPage', <String, Object>{
+        'sort': sort,
+        'filter': filter,
+        'offset': offset,
+        'limit': limit,
+      }),
+    );
+    final int start = math.min(offset, artists.length);
+    final int end = math.min(offset + limit, artists.length);
+    return ArtistPage(
+      items: artists.sublist(start, end),
+      offset: offset,
+      total: artists.length,
+      generation: currentSnapshot.libraryMeta.generation,
+    );
+  }
+
+  @override
   Future<TrackPage> tracksPage({
-    required String albumKey,
+    required TrackScope scope,
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
     required int offset,
     required int limit,
   }) async {
     calls.add(
       BridgeCall('tracksPage', <String, Object>{
-        'albumKey': albumKey,
+        'scope': scope,
+        'sort': sort,
+        'filter': filter,
         'offset': offset,
         'limit': limit,
       }),
@@ -175,7 +253,7 @@ final class FakeBridge implements Bridge {
     if (error != null) {
       throw error;
     }
-    final List<TrackRow> tracks = albumTracks[albumKey] ?? const <TrackRow>[];
+    final List<TrackRow> tracks = tracksForScope(scope);
     final int start = math.min(offset, tracks.length);
     final int end = math.min(offset + limit, tracks.length);
     return TrackPage(
@@ -187,15 +265,75 @@ final class FakeBridge implements Bridge {
   }
 
   @override
-  Future<void> playAlbum(String albumKey, {int? start}) async {
+  Future<void> playAlbum(String albumKey, {int? start, bool? shuffle}) async {
     calls.add(
       BridgeCall(
         'playAlbum',
-        start == null
+        start == null && shuffle == null
             ? albumKey
-            : <String, Object>{'key': albumKey, 'start': start},
+            : shuffle == null
+            ? <String, Object>{'key': albumKey, 'start': start!}
+            : <String, Object?>{
+                'key': albumKey,
+                'start': start,
+                'shuffle': shuffle,
+              },
       ),
     );
+  }
+
+  @override
+  Future<void> playScope(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+    int? start,
+    bool? shuffle,
+  }) async {
+    calls.add(
+      BridgeCall('playScope', <String, Object?>{
+        'scope': scope,
+        'sort': sort,
+        'filter': filter,
+        'start': start,
+        'shuffle': shuffle,
+      }),
+    );
+  }
+
+  @override
+  Future<void> playNextScope(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+  }) async {
+    calls.add(
+      BridgeCall('playNextScope', <String, Object>{
+        'scope': scope,
+        'sort': sort,
+        'filter': filter,
+      }),
+    );
+  }
+
+  @override
+  Future<void> addScopeToQueue(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+  }) async {
+    calls.add(
+      BridgeCall('addScopeToQueue', <String, Object>{
+        'scope': scope,
+        'sort': sort,
+        'filter': filter,
+      }),
+    );
+  }
+
+  @override
+  Future<void> scanReplayGainAlbum(String albumKey) async {
+    calls.add(BridgeCall('scanReplayGainAlbum', albumKey));
   }
 
   @override

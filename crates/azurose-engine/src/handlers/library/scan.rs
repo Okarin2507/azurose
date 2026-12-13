@@ -171,8 +171,19 @@ impl Coordinator {
         }
         if self.replaygain.pending_full {
             self.replaygain.pending_full = false;
+            self.replaygain.pending_manual_paths.clear();
             self.replaygain.pending_paths.clear();
             self.start_replay_gain(crate::handlers::replaygain::ReplayGainKind::Manual, None);
+            return;
+        }
+        if !self.replaygain.pending_manual_paths.is_empty() {
+            let batch: HashSet<PathBuf> = std::mem::take(&mut self.replaygain.pending_manual_paths)
+                .into_iter()
+                .collect();
+            self.start_replay_gain(
+                crate::handlers::replaygain::ReplayGainKind::Manual,
+                Some(batch),
+            );
             return;
         }
         if !self.replaygain.pending_paths.is_empty() {

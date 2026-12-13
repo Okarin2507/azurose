@@ -17,8 +17,9 @@ use super::cache::{CacheState, LibraryFeed};
 use super::pages;
 use super::requests::QueryRequest;
 use crate::protocol::query::{
-    AlbumFilter, AlbumSummary, ArtistSummary, CollectionsSnapshot, Page, QueryError, QueueItem,
-    QueueSection, SearchResults, StatsSnapshot, TrackPlayStat, TrackScope, TrackSummary,
+    AlbumFilter, AlbumSummary, ArtistFilter, ArtistSummary, CollectionsSnapshot, Page, QueryError,
+    QueueItem, QueueSection, ResolvedScope, SearchResults, StatsSnapshot, TrackFilter,
+    TrackPlayStat, TrackScope, TrackSummary,
 };
 use crate::runtime::Engine;
 
@@ -38,6 +39,7 @@ impl Engine {
                 &dataset,
                 &order,
                 &filter,
+                feed,
                 offset,
                 limit,
                 state.library_generation(),
@@ -50,13 +52,21 @@ impl Engine {
     pub async fn artists_page(
         &self,
         sort: LibrarySort,
+        filter: ArtistFilter,
         offset: u32,
         limit: u32,
     ) -> Result<Page<ArtistSummary>, QueryError> {
         self.query_library(move |state, feed| {
             let dataset = state.dataset(feed);
             let order = state.artist_order(feed, sort);
-            pages::artists_page(&dataset, &order, offset, limit, state.library_generation())
+            pages::artists_page(
+                &dataset,
+                &order,
+                &filter,
+                offset,
+                limit,
+                state.library_generation(),
+            )
         })
         .await
     }
@@ -69,11 +79,27 @@ impl Engine {
         &self,
         scope: TrackScope,
         sort: LibrarySort,
+        filter: TrackFilter,
         offset: u32,
         limit: u32,
     ) -> Result<Page<TrackSummary>, QueryError> {
         self.query_library(move |state, feed| {
-            pages::tracks_page(state, feed, &scope, sort, offset, limit)
+            pages::tracks_page(state, feed, &scope, sort, &filter, offset, limit)
+        })
+        .await
+    }
+
+    /// Every track of a `scope`, ordered and filtered like [`Engine::tracks_page`], with its
+    /// playback source descriptor, for key-based playback and queue commands (GAP-B1). Only the
+    /// resolved `PlayableTrack`s leave the engine; no track list is sent in from a host.
+    pub async fn scope_tracks(
+        &self,
+        scope: TrackScope,
+        sort: LibrarySort,
+        filter: TrackFilter,
+    ) -> Result<ResolvedScope, QueryError> {
+        self.query_library(move |state, feed| {
+            pages::scope_tracks(state, feed, &scope, sort, &filter)
         })
         .await
     }

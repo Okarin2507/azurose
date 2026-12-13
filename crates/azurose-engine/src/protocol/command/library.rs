@@ -15,6 +15,9 @@ pub enum Command {
     ResyncCovers,
     /// Scan the current library in process and write ReplayGain 2.0 tags.
     ScanReplayGain,
+    /// Scan one album in process and write ReplayGain 2.0 tags (GAP-E7). The key is the opaque
+    /// [`AlbumSummary::key`](crate::protocol::query::AlbumSummary::key) (`name + U+001F + artist`).
+    ScanReplayGainAlbum(String),
     CancelReplayGain,
     /// User confirmed `MissingTracks`: scan `roots` and drop missing tracks.
     PruneMissing {

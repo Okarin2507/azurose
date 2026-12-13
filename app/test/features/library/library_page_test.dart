@@ -154,7 +154,7 @@ void main() {
           .where((BridgeCall call) => call.name == 'albumsPage')
           .map(
             (BridgeCall call) =>
-                (call.argument! as Map<String, int>)['offset']!,
+                (call.argument! as Map<String, Object>)['offset']! as int,
           )
           .toList(growable: false);
       expect(offsets, containsAllInOrder(<int>[0, 100, 200, 300]));

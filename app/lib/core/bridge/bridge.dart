@@ -6,6 +6,10 @@
 /// DTOs here, and tests implement the same interface with a fake.
 library;
 
+import 'package:azurose/core/bridge/library_models.dart';
+
+export 'package:azurose/core/bridge/library_models.dart';
+
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
   /// The real desktop backend (`libmpv`, Direct ALSA, the PipeWire bridge).
@@ -47,45 +51,6 @@ final class Track {
   final String artist;
   final String album;
   final double durationS;
-}
-
-/// One row of a track list (album detail, and later the Tracks tab and playlists).
-final class TrackRow {
-  const TrackRow({
-    required this.key,
-    required this.title,
-    required this.artist,
-    required this.album,
-    required this.durationS,
-    required this.trackNumber,
-    required this.discNumber,
-  });
-
-  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
-  final String key;
-  final String title;
-  final String artist;
-  final String album;
-  final double durationS;
-  final int trackNumber;
-  final int discNumber;
-}
-
-/// One page of a track list.
-final class TrackPage {
-  const TrackPage({
-    required this.items,
-    required this.offset,
-    required this.total,
-    required this.generation,
-  });
-
-  final List<TrackRow> items;
-  final int offset;
-
-  /// Rows in the whole list before `offset`/`limit`.
-  final int total;
-  final int generation;
 }
 
 /// Repeat mode of the playback source.
@@ -373,47 +338,6 @@ final class ProjectionEvent {
   final bool engineStopped;
 }
 
-/// One album row of the paged grid.
-final class AlbumSummary {
-  const AlbumSummary({
-    required this.key,
-    required this.name,
-    required this.artist,
-    required this.year,
-    required this.trackCount,
-    required this.durationS,
-    this.coverThumbPath,
-  });
-
-  /// Opaque: send it back unchanged; never rebuild it from the album name.
-  final String key;
-  final String name;
-  final String artist;
-  final int year;
-  final int trackCount;
-  final double durationS;
-
-  /// A file path into the Rust cover cache; the UI loads it with `Image.file`.
-  final String? coverThumbPath;
-}
-
-/// One page of the album grid.
-final class AlbumPage {
-  const AlbumPage({
-    required this.items,
-    required this.offset,
-    required this.total,
-    required this.generation,
-  });
-
-  final List<AlbumSummary> items;
-  final int offset;
-
-  /// Rows in the whole list before `offset`/`limit`.
-  final int total;
-  final int generation;
-}
-
 /// The colour-scheme preference stored in the settings.
 enum ColorSchemePreference { system, dark, light }
 
@@ -456,18 +380,60 @@ abstract interface class Bridge {
   /// `seq > snapshot.seq`; a lagging subscriber gets a resync item carrying a fresh snapshot.
   Stream<ProjectionEvent> events();
 
-  /// One page of the album grid, in the stored (added-descending) order.
-  Future<AlbumPage> albumsPage({required int offset, required int limit});
+  /// One page of the album grid, in `sort`, with the tab's text/chip filter.
+  Future<AlbumPage> albumsPage({
+    LibrarySort sort = LibrarySort.addedDesc,
+    AlbumFilter filter = const AlbumFilter(),
+    required int offset,
+    required int limit,
+  });
 
-  /// One page of an album's tracks, in the album's own (disc and track) order.
+  /// One page of the artist grid, in `sort`, with the tab's text filter.
+  Future<ArtistPage> artistsPage({
+    LibrarySort sort = LibrarySort.nameAsc,
+    ArtistFilter filter = const ArtistFilter(),
+    required int offset,
+    required int limit,
+  });
+
+  /// One page of a track list. Album detail uses `TrackScope.album(key)` with the default sort;
+  /// the Tracks tab uses `TrackScope.all()` with its current sort and filter.
   Future<TrackPage> tracksPage({
-    required String albumKey,
+    required TrackScope scope,
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
     required int offset,
     required int limit,
   });
 
   /// Plays one album by its opaque key, in stored order, optionally starting at `start`.
-  Future<void> playAlbum(String albumKey, {int? start});
+  Future<void> playAlbum(String albumKey, {int? start, bool? shuffle});
+
+  /// Plays a key-based scope (artist, playlist, smart playlist, liked list, album, library).
+  Future<void> playScope(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+    int? start,
+    bool? shuffle,
+  });
+
+  /// Inserts a key-based scope at the front of the "Play next" section.
+  Future<void> playNextScope(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+  });
+
+  /// Appends a key-based scope to the end of the "Play next" section.
+  Future<void> addScopeToQueue(
+    TrackScope scope, {
+    LibrarySort sort = LibrarySort.nameAsc,
+    TrackFilter filter = const TrackFilter(),
+  });
+
+  /// Scans one album for ReplayGain and writes its tags (same events as the library-wide scan).
+  Future<void> scanReplayGainAlbum(String albumKey);
 
   /// Play / pause, previous, next.
   Future<void> togglePlayPause();

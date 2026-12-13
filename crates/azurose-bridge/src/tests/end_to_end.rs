@@ -11,7 +11,9 @@ use super::{
 };
 use crate::api::engine::{self, BridgeBackend, BridgeErrorCode};
 use crate::api::event::{BridgeEvent, BridgeEventKind};
-use crate::api::library::{self, TrackScopeDto, TrackScopeKind};
+use crate::api::library::{
+    self, AlbumFilter, ArtistFilter, TrackFilter, TrackScopeDto, TrackScopeKind,
+};
 use crate::api::player::{self, EngineCommand, QueueSectionDto};
 use crate::api::{peq, playlists, settings, stats, theme};
 
@@ -71,7 +73,7 @@ fn bridge_end_to_end() {
 
     // A paged query: the grid page and the album's track list.
     let albums =
-        block_on(library::albums_page(LibrarySort::AddedDesc, None, 0, 10)).expect("albums page");
+        block_on(library::albums_page(LibrarySort::AddedDesc, AlbumFilter::all(), 0, 10)).expect("albums page");
     assert_eq!(albums.total, 3);
     assert_eq!(albums.items.len(), 3);
     let album = albums
@@ -90,6 +92,7 @@ fn bridge_end_to_end() {
             id: None,
         },
         LibrarySort::NameAsc,
+        TrackFilter::all(),
         0,
         10,
     ))
@@ -105,6 +108,7 @@ fn bridge_end_to_end() {
             id: None,
         },
         LibrarySort::NameAsc,
+        TrackFilter::all(),
         0,
         10_000,
     ))
@@ -114,6 +118,50 @@ fn bridge_end_to_end() {
         capped.items.len(),
         usize::try_from(engine::MAX_PAGE_ROWS).expect("cap fits usize")
     );
+
+    // GAP-Q1: text and chip filters reach the engine through the bridge.
+    let filtered_albums = block_on(library::albums_page(
+        LibrarySort::NameAsc,
+        AlbumFilter {
+            text: Some("album one".to_owned()),
+            ..AlbumFilter::all()
+        },
+        0,
+        10,
+    ))
+    .expect("filtered albums page");
+    assert_eq!(filtered_albums.total, 1);
+    assert_eq!(filtered_albums.items[0].name, "Album One");
+    let filtered_artists = block_on(library::artists_page(
+        LibrarySort::NameAsc,
+        ArtistFilter {
+            text: Some("mil".to_owned()),
+        },
+        0,
+        10,
+    ))
+    .expect("filtered artists page");
+    assert_eq!(filtered_artists.total, 1);
+    assert_eq!(filtered_artists.items[0].name, "Miles");
+    let filtered_tracks = block_on(library::tracks_page(
+        TrackScopeDto {
+            kind: TrackScopeKind::All,
+            key: None,
+            id: None,
+        },
+        LibrarySort::NameAsc,
+        TrackFilter {
+            text: Some("so what".to_owned()),
+            ..TrackFilter::all()
+        },
+        0,
+        10,
+    ))
+    .expect("filtered tracks page");
+    assert_eq!(filtered_tracks.total, 1);
+    assert_eq!(filtered_tracks.items[0].title, "So What");
+    assert_eq!(filtered_tracks.items[0].year, 1959);
+    assert_eq!(filtered_tracks.items[0].added_at, 2);
 
     let hits = block_on(library::search("Zebra".to_owned())).expect("search");
     assert_eq!(hits.tracks.len(), 1);
@@ -457,6 +505,62 @@ fn bridge_end_to_end() {
     let restored =
         block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10)).expect("restored page");
     assert_eq!(restored.total, 4);
+
+    // GAP-B1: key-based artist playback resolves the source and tracks in Rust.
+    block_on(player::play_scope(
+        TrackScopeDto {
+            kind: TrackScopeKind::Artist,
+            key: Some(azurose_core::library_view::artist_key("Miles")),
+            id: None,
+        },
+        LibrarySort::NameAsc,
+        TrackFilter::all(),
+        None,
+        None,
+    ))
+    .expect("play artist scope");
+    let current = wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+            )
+        )
+    });
+    let EngineEventKind::Transport(
+        azurose_engine::protocol::event::transport::Event::CurrentChanged { track },
+    ) = current
+    else {
+        unreachable!()
+    };
+    assert_eq!(track.expect("current").key, "/m/two/01.flac");
+    let artist_playing = block_on(engine::snapshot()).expect("snapshot");
+    assert_eq!(
+        artist_playing.queue.source.descriptor.kind,
+        azurose_engine::protocol::types::SourceKind::Artist
+    );
+    assert_eq!(artist_playing.queue.source.descriptor.title.as_deref(), Some("Miles"));
+    // The same key-based path feeds Play next and Add to queue.
+    block_on(player::insert_play_next_scope(
+        TrackScopeDto {
+            kind: TrackScopeKind::Artist,
+            key: Some(azurose_core::library_view::artist_key("Miles")),
+            id: None,
+        },
+        LibrarySort::NameAsc,
+        TrackFilter::all(),
+    ))
+    .expect("artist play next");
+    block_on(player::add_scope_to_queue(
+        TrackScopeDto {
+            kind: TrackScopeKind::Artist,
+            key: Some(azurose_core::library_view::artist_key("Miles")),
+            id: None,
+        },
+        LibrarySort::NameAsc,
+        TrackFilter::all(),
+    ))
+    .expect("artist add to queue");
 
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {

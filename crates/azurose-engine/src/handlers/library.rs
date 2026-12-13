@@ -231,6 +231,7 @@ impl Coordinator {
             LibraryCommand::Rescan => self.rescan_library(),
             LibraryCommand::ResyncCovers => self.resync_covers(),
             LibraryCommand::ScanReplayGain => self.scan_replay_gain_library(),
+            LibraryCommand::ScanReplayGainAlbum(key) => self.scan_replay_gain_album(&key),
             LibraryCommand::CancelReplayGain => self.cancel_replay_gain(),
             LibraryCommand::PruneMissing { roots } => {
                 if !roots.is_empty() {

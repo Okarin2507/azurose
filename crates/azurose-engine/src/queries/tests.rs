@@ -10,7 +10,9 @@ use azurose_core::{
 
 use super::cache::{CacheState, LibraryFeed};
 use super::pages;
-use crate::protocol::query::{AlbumFilter, MAX_PAGE_LIMIT, TrackScope, album_key};
+use crate::protocol::query::{
+    AlbumFilter, ArtistFilter, MAX_PAGE_LIMIT, TrackFilter, TrackScope, album_key,
+};
 
 fn track(album: &str, idx: usize, title: &str, artist: &str) -> Track {
     Track {
@@ -92,7 +94,7 @@ fn albums_page_boundaries() {
     let page = |state: &mut CacheState, offset, limit| {
         let dataset = state.dataset(&feed);
         let order = state.album_order(&feed, LibrarySort::AddedDesc);
-        pages::albums_page(&dataset, &order, &AlbumFilter::all(), offset, limit, 1)
+        pages::albums_page(&dataset, &order, &AlbumFilter::all(), &feed, offset, limit, 1)
     };
 
     let first = page(&mut state, 0, 2);
@@ -143,7 +145,7 @@ fn album_sorts_are_stable_and_year_zero_sorts_last() {
     let keys = |state: &mut CacheState, sort| {
         let dataset = state.dataset(&feed);
         let order = state.album_order(&feed, sort);
-        pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 100, 1)
+        pages::albums_page(&dataset, &order, &AlbumFilter::all(), &feed, 0, 100, 1)
             .items
             .into_iter()
             .map(|a| a.name)
@@ -168,7 +170,7 @@ fn album_filter_selects_one_artist_and_unknown_is_empty() {
     let page = |state: &mut CacheState, filter: AlbumFilter| {
         let dataset = state.dataset(&feed);
         let order = state.album_order(&feed, LibrarySort::NameAsc);
-        pages::albums_page(&dataset, &order, &filter, 0, 100, 1)
+        pages::albums_page(&dataset, &order, &filter, &feed, 0, 100, 1)
     };
     let ado = page(&mut state, AlbumFilter::artist(artist_key("ado")));
     assert_eq!(ado.total, 2);
@@ -196,13 +198,13 @@ fn artists_page_pages_grouped_artists() {
     let feed = feed(albums);
     let dataset = state.dataset(&feed);
     let order = state.artist_order(&feed, LibrarySort::NameAsc);
-    let first = pages::artists_page(&dataset, &order, 0, 1, 1);
+    let first = pages::artists_page(&dataset, &order, &ArtistFilter::all(), 0, 1, 1);
     assert_eq!(first.total, 2);
     assert_eq!(first.items[0].name, "Ado");
     assert_eq!(first.items[0].album_count, 2);
     assert_eq!(first.items[0].track_count, 2);
     assert_eq!(first.items[0].key, artist_key("ado"));
-    let second = pages::artists_page(&dataset, &order, 1, 1, 1);
+    let second = pages::artists_page(&dataset, &order, &ArtistFilter::all(), 1, 1, 1);
     assert_eq!(second.items[0].name, "Miles");
 }
 
@@ -234,6 +236,7 @@ fn tracks_page_scopes_and_sorts() {
         &feed,
         &TrackScope::All,
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -251,6 +254,7 @@ fn tracks_page_scopes_and_sorts() {
         &feed,
         &TrackScope::Album(album_key("One", "Ado")),
         LibrarySort::NameDesc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -268,6 +272,7 @@ fn tracks_page_scopes_and_sorts() {
         &feed,
         &TrackScope::Artist(artist_key("ado")),
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -280,6 +285,7 @@ fn tracks_page_scopes_and_sorts() {
         &feed,
         &TrackScope::Playlist(7),
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -297,6 +303,7 @@ fn tracks_page_scopes_and_sorts() {
         &feed,
         &TrackScope::Liked,
         LibrarySort::AddedDesc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -310,7 +317,7 @@ fn tracks_page_scopes_and_sorts() {
         TrackScope::Playlist(99),
         TrackScope::SmartPlaylist(99),
     ] {
-        let page = pages::tracks_page(&mut state, &feed, &scope, LibrarySort::NameAsc, 0, 10);
+        let page = pages::tracks_page(&mut state, &feed, &scope, LibrarySort::NameAsc, &TrackFilter::all(), 0, 10);
         assert!(page.items.is_empty(), "{scope:?}");
         assert_eq!(page.total, 0, "{scope:?}");
     }
@@ -363,6 +370,7 @@ fn smart_playlist_scope_keeps_its_saved_sort_and_limit() {
         &TrackScope::SmartPlaylist(11),
         // Ignored: the saved sort and limit define the list.
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         10,
     );
@@ -381,6 +389,7 @@ fn tracks_page_boundaries() {
             &feed,
             &TrackScope::All,
             LibrarySort::NameAsc,
+            &TrackFilter::all(),
             offset,
             limit,
         )
@@ -452,7 +461,7 @@ fn stats_sorts_recompute_when_the_stats_generation_changes() {
     let order = |state: &mut CacheState, feed: &LibraryFeed| {
         let dataset = state.dataset(feed);
         let order = state.album_order(feed, LibrarySort::PlaysDesc);
-        pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 10, 1)
+        pages::albums_page(&dataset, &order, &AlbumFilter::all(), feed, 0, 10, 1)
             .items
             .into_iter()
             .map(|a| a.name)
@@ -477,7 +486,7 @@ fn cache_is_invalidated_by_a_library_generation_change() {
         let dataset = state.dataset(feed);
         let order = state.album_order(feed, LibrarySort::NameAsc);
         let generation = state.library_generation();
-        pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 10, generation)
+        pages::albums_page(&dataset, &order, &AlbumFilter::all(), feed, 0, 10, generation)
             .items
             .into_iter()
             .map(|a| a.name)
@@ -500,3 +509,4 @@ fn cache_is_invalidated_by_a_library_generation_change() {
 
 mod cache_keys;
 mod perf;
+mod wp516b;

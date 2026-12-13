@@ -7,7 +7,8 @@ use azurose_core::library_view::fold;
 
 use super::{album, cache, feed};
 use crate::protocol::query::{
-    AlbumFilter, LibrarySort, MAX_ALBUM_HITS, MAX_ARTIST_HITS, MAX_TRACK_HITS, TrackScope,
+    AlbumFilter, LibrarySort, MAX_ALBUM_HITS, MAX_ARTIST_HITS, MAX_TRACK_HITS, TrackFilter,
+    TrackScope,
 };
 use crate::queries::pages;
 
@@ -48,19 +49,25 @@ fn search_caps_and_truncated_flags_on_a_25k_track_library() {
     let albums_hit = pages::search(&dataset, &feed, "album");
     assert_eq!(albums_hit.albums.len(), MAX_ALBUM_HITS as usize);
     assert!(albums_hit.truncated.albums);
-    assert!(!albums_hit.truncated.tracks);
+    // Track search covers the album name too (UX-D17), so every track matches "album".
+    assert!(albums_hit.truncated.tracks);
 
     let artists_hit = pages::search(&dataset, &feed, "artist");
     assert_eq!(artists_hit.artists.len(), MAX_ARTIST_HITS as usize);
     assert!(artists_hit.truncated.artists);
+    // Track search covers the track artist, which is "Artist N" for every row.
+    assert!(artists_hit.truncated.tracks);
 
-    // Below the cap is not truncated.
-    let small = pages::search(&dataset, &feed, "Song 0-");
-    assert_eq!(small.tracks.len(), 10);
-    assert!(!small.truncated.tracks);
+    // A unique album name also finds its tracks through the album field. Below the cap is not
+    // truncated. Word-AND means a term like "0-" alone would also match "10-": substring
+    // matching, not an exact phrase.
+    let one_album = pages::search(&dataset, &feed, "Album 0001");
+    assert_eq!(one_album.albums.len(), 1);
+    assert_eq!(one_album.tracks.len(), 10);
+    assert!(!one_album.truncated.tracks);
 
     // Case folding and the empty query.
-    assert_eq!(pages::search(&dataset, &feed, "SONG 0-1").tracks.len(), 1);
+    assert_eq!(pages::search(&dataset, &feed, "ALBUM 0001").albums.len(), 1);
     let empty = pages::search(&dataset, &feed, "   ");
     assert!(empty.albums.is_empty() && empty.tracks.is_empty() && empty.artists.is_empty());
     assert!(!empty.truncated.tracks);
@@ -94,6 +101,7 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
         &feed,
         &TrackScope::All,
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         500,
         100,
     );
@@ -107,6 +115,7 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
         &feed,
         &TrackScope::All,
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         20_000,
         100,
     );
@@ -117,18 +126,41 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
     let albums_page = {
         let dataset = state.dataset(&feed);
         let order = state.album_order(&feed, LibrarySort::PlaysDesc);
-        pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 100, 1)
+        pages::albums_page(&dataset, &order, &AlbumFilter::all(), &feed, 0, 100, 1)
     };
     let albums_ms = started.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(albums_page.total, 2_500);
 
-    let started = Instant::now();
-    let search = {
+    let index_build_ms = {
         let dataset = state.dataset(&feed);
-        pages::search(&dataset, &feed, "song 1")
+        let started = Instant::now();
+        let index = dataset.search_index();
+        let _ = pages::search(&dataset, &feed, "song 1");
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        let bytes = index.heap_bytes();
+        eprintln!(
+            "25k-track folded search index: {bytes} bytes heap; built in {elapsed:.1} ms"
+        );
+        assert!(
+            bytes < 8 * 1024 * 1024,
+            "the folded search index uses {bytes} bytes"
+        );
+        elapsed
     };
-    let search_ms = started.elapsed().as_secs_f64() * 1000.0;
-    assert!(!search.tracks.is_empty());
+    let dataset = state.dataset(&feed);
+    let search_ms = |query: &str| {
+        let started = Instant::now();
+        let hits = pages::search(&dataset, &feed, query);
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(!hits.tracks.is_empty() || !hits.albums.is_empty(), "{query}");
+        elapsed
+    };
+    // Warm keystroke queries: the index exists, so this is the 50 ms budget path (GAP-C1).
+    let warm_queries = [
+        ("song 1", search_ms("song 1")),
+        ("album 0001", search_ms("album 0001")),
+        ("tieng viet", search_ms("artist 2")),
+    ];
 
     let build = if cfg!(debug_assertions) {
         "debug"
@@ -137,12 +169,20 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
     };
     eprintln!(
         "25k tracks ({build} build): cold track page {cold_ms:.1} ms, warm {hot_ms:.1} ms, \
-         album page {albums_ms:.1} ms, first search {search_ms:.1} ms"
+         album page {albums_ms:.1} ms, index build {index_build_ms:.1} ms, warm searches {:?}",
+        warm_queries
+            .iter()
+            .map(|(query, ms)| (*query, format!("{ms:.2} ms")))
+            .collect::<Vec<_>>()
     );
     // Generous debug bounds: the 50 ms release budget is far below these. Measured above; the
     // warm path is one page slice plus 100 DTOs.
     assert!(cold_ms < 3_000.0, "cold track page took {cold_ms:.1} ms");
     assert!(hot_ms < 300.0, "warm track page took {hot_ms:.1} ms");
     assert!(albums_ms < 3_000.0, "album page took {albums_ms:.1} ms");
-    assert!(search_ms < 3_000.0, "search took {search_ms:.1} ms");
+    assert!(index_build_ms < 5_000.0, "index build took {index_build_ms:.1} ms");
+    let budget = if cfg!(debug_assertions) { 3_000.0 } else { 50.0 };
+    for (query, ms) in warm_queries {
+        assert!(ms < budget, "search {query:?} took {ms:.2} ms");
+    }
 }

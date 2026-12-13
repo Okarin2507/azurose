@@ -13,26 +13,28 @@ import 'player.dart';
 // These functions are ignored because they are not marked as `pub`: `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// One page of the album grid, optionally restricted to one artist key, in `sort`.
+/// One page of the album grid, in `sort`, with the tab's text/chip filter (GAP-Q1).
 Future<AlbumPage> albumsPage({
   required LibrarySort sort,
-  String? artistKey,
+  required AlbumFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryAlbumsPage(
   sort: sort,
-  artistKey: artistKey,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
 
-/// One page of the artist grid.
+/// One page of the artist grid, with the tab's text filter.
 Future<ArtistPage> artistsPage({
   required LibrarySort sort,
+  required ArtistFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryArtistsPage(
   sort: sort,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
@@ -41,11 +43,13 @@ Future<ArtistPage> artistsPage({
 Future<TrackPage> tracksPage({
   required TrackScopeDto scope,
   required LibrarySort sort,
+  required TrackFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryTracksPage(
   scope: scope,
   sort: sort,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
@@ -53,6 +57,14 @@ Future<TrackPage> tracksPage({
 /// Capped album/artist/track hits plus matching playlists.
 Future<SearchResults> search({required String query}) =>
     RustLib.instance.api.crateApiLibrarySearch(query: query);
+
+/// Scans one album's files for ReplayGain and writes the tags (GAP-E7).
+///
+/// Album-scoped ReplayGain uses the same in-process pipeline, progress events
+/// (`Library::ScanProgress { phase: "replaygain" }`) and completion (`ScanFinished`) as the
+/// library-wide scan; only the target album is measured and written.
+Future<void> scanReplayGainAlbum({required String albumKey}) =>
+    RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
 
 /// One page of a queue section (at most 500 rows; `total` still counts the whole section).
 Future<QueuePage> queuePage({
@@ -64,6 +76,62 @@ Future<QueuePage> queuePage({
   offset: offset,
   limit: limit,
 );
+
+class AlbumFilter {
+  /// The artist-detail scope: a case-folded artist key.
+  final String? artist;
+
+  /// As-you-type text over the album name and album artist.
+  final String? text;
+
+  /// The album contains a favorite track.
+  final bool favorites;
+
+  /// The album contains a lossless track above 16 bit or 48 kHz.
+  final bool hiRes;
+
+  /// The album contains a lossless track.
+  final bool lossless;
+
+  /// The album contains a DSD track.
+  final bool dsd;
+
+  /// The album was added within the last 30 days.
+  final bool recentlyAdded;
+
+  const AlbumFilter({
+    this.artist,
+    this.text,
+    required this.favorites,
+    required this.hiRes,
+    required this.lossless,
+    required this.dsd,
+    required this.recentlyAdded,
+  });
+
+  @override
+  int get hashCode =>
+      artist.hashCode ^
+      text.hashCode ^
+      favorites.hashCode ^
+      hiRes.hashCode ^
+      lossless.hashCode ^
+      dsd.hashCode ^
+      recentlyAdded.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumFilter &&
+          runtimeType == other.runtimeType &&
+          artist == other.artist &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+}
 
 /// One page of the album grid.
 class AlbumPage {
@@ -152,6 +220,23 @@ class AlbumSummary {
           coverThumb == other.coverThumb &&
           coverFull == other.coverFull &&
           quality == other.quality;
+}
+
+class ArtistFilter {
+  /// As-you-type text over the artist name.
+  final String? text;
+
+  const ArtistFilter({this.text});
+
+  @override
+  int get hashCode => text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistFilter &&
+          runtimeType == other.runtimeType &&
+          text == other.text;
 }
 
 /// One page of the artist grid.
@@ -379,6 +464,56 @@ class SearchTruncation {
           tracks == other.tracks;
 }
 
+class TrackFilter {
+  /// As-you-type text over title, artist and album.
+  final String? text;
+
+  /// The track is a favorite.
+  final bool favorites;
+
+  /// A lossless file above 16 bit or 48 kHz.
+  final bool hiRes;
+
+  /// A lossless file (FLAC, ALAC, WAV/PCM, AIFF, WV, APE).
+  final bool lossless;
+
+  /// A DSD file.
+  final bool dsd;
+
+  /// The album was added within the last 30 days.
+  final bool recentlyAdded;
+
+  const TrackFilter({
+    this.text,
+    required this.favorites,
+    required this.hiRes,
+    required this.lossless,
+    required this.dsd,
+    required this.recentlyAdded,
+  });
+
+  @override
+  int get hashCode =>
+      text.hashCode ^
+      favorites.hashCode ^
+      hiRes.hashCode ^
+      lossless.hashCode ^
+      dsd.hashCode ^
+      recentlyAdded.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackFilter &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+}
+
 /// One page of a track list.
 class TrackPage {
   final List<TrackSummary> items;
@@ -450,6 +585,12 @@ class TrackSummary {
   final int sampleRate;
   final int bitsPerSample;
   final int channels;
+
+  /// The album's year (`0` when unknown).
+  final int year;
+
+  /// The album's added time in Unix milliseconds.
+  final int addedAt;
   final String? coverThumb;
 
   const TrackSummary({
@@ -465,6 +606,8 @@ class TrackSummary {
     required this.sampleRate,
     required this.bitsPerSample,
     required this.channels,
+    required this.year,
+    required this.addedAt,
     this.coverThumb,
   });
 
@@ -482,6 +625,8 @@ class TrackSummary {
       sampleRate.hashCode ^
       bitsPerSample.hashCode ^
       channels.hashCode ^
+      year.hashCode ^
+      addedAt.hashCode ^
       coverThumb.hashCode;
 
   @override
@@ -501,5 +646,7 @@ class TrackSummary {
           sampleRate == other.sampleRate &&
           bitsPerSample == other.bitsPerSample &&
           channels == other.channels &&
+          year == other.year &&
+          addedAt == other.addedAt &&
           coverThumb == other.coverThumb;
 }

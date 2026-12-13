@@ -11,14 +11,17 @@
 
 use flutter_rust_bridge::frb;
 
-use azurose_engine::protocol::query::{AlbumFilter, TrackScope};
+use azurose_engine::protocol::Command;
+use azurose_engine::protocol::command::library;
+use azurose_engine::protocol::query::TrackScope;
 
 use crate::api::engine::{BridgeError, MAX_PAGE_ROWS, TrackRef};
 use crate::api::player::{QueueRefDto, QueueSectionDto};
 
 pub use azurose_core::library_view::LibrarySort;
 pub use azurose_engine::protocol::query::{
-    AlbumSummary, ArtistSummary, PlaylistHit, SearchResults, SearchTruncation, TrackSummary,
+    AlbumFilter, AlbumSummary, ArtistFilter, ArtistSummary, PlaylistHit, SearchResults,
+    SearchTruncation, TrackFilter, TrackSummary,
 };
 
 /// One page of the album grid.
@@ -89,7 +92,7 @@ pub struct TrackScopeDto {
 }
 
 impl TrackScopeDto {
-    fn to_engine(&self) -> Result<TrackScope, BridgeError> {
+    pub(crate) fn to_engine(&self) -> Result<TrackScope, BridgeError> {
         Ok(match self.kind {
             TrackScopeKind::All => TrackScope::All,
             TrackScopeKind::Liked => TrackScope::Liked,
@@ -115,17 +118,13 @@ impl TrackScopeDto {
     }
 }
 
-/// One page of the album grid, optionally restricted to one artist key, in `sort`.
+/// One page of the album grid, in `sort`, with the tab's text/chip filter (GAP-Q1).
 pub async fn albums_page(
     sort: LibrarySort,
-    artist_key: Option<String>,
+    filter: AlbumFilter,
     offset: u32,
     limit: u32,
 ) -> Result<AlbumPage, BridgeError> {
-    let filter = match artist_key {
-        Some(key) => AlbumFilter::artist(key),
-        None => AlbumFilter::all(),
-    };
     let page = crate::api::engine::engine()?
         .albums_page(sort, filter, offset, limit.min(MAX_PAGE_ROWS))
         .await?;
@@ -137,14 +136,15 @@ pub async fn albums_page(
     })
 }
 
-/// One page of the artist grid.
+/// One page of the artist grid, with the tab's text filter.
 pub async fn artists_page(
     sort: LibrarySort,
+    filter: ArtistFilter,
     offset: u32,
     limit: u32,
 ) -> Result<ArtistPage, BridgeError> {
     let page = crate::api::engine::engine()?
-        .artists_page(sort, offset, limit.min(MAX_PAGE_ROWS))
+        .artists_page(sort, filter, offset, limit.min(MAX_PAGE_ROWS))
         .await?;
     Ok(ArtistPage {
         items: page.items,
@@ -158,11 +158,18 @@ pub async fn artists_page(
 pub async fn tracks_page(
     scope: TrackScopeDto,
     sort: LibrarySort,
+    filter: TrackFilter,
     offset: u32,
     limit: u32,
 ) -> Result<TrackPage, BridgeError> {
     let page = crate::api::engine::engine()?
-        .tracks_page(scope.to_engine()?, sort, offset, limit.min(MAX_PAGE_ROWS))
+        .tracks_page(
+            scope.to_engine()?,
+            sort,
+            filter,
+            offset,
+            limit.min(MAX_PAGE_ROWS),
+        )
         .await?;
     Ok(TrackPage {
         items: page.items,
@@ -175,6 +182,18 @@ pub async fn tracks_page(
 /// Capped album/artist/track hits plus matching playlists.
 pub async fn search(query: String) -> Result<SearchResults, BridgeError> {
     Ok(crate::api::engine::engine()?.search(query).await?)
+}
+
+/// Scans one album's files for ReplayGain and writes the tags (GAP-E7).
+///
+/// Album-scoped ReplayGain uses the same in-process pipeline, progress events
+/// (`Library::ScanProgress { phase: "replaygain" }`) and completion (`ScanFinished`) as the
+/// library-wide scan; only the target album is measured and written.
+pub fn scan_replay_gain_album(album_key: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanReplayGainAlbum(album_key)),
+    )
 }
 
 /// One page of a queue section (at most 500 rows; `total` still counts the whole section).
@@ -260,7 +279,51 @@ pub struct _TrackSummary {
     pub sample_rate: i32,
     pub bits_per_sample: i32,
     pub channels: i32,
+    /// The album's year (`0` when unknown).
+    pub year: i32,
+    /// The album's added time in Unix milliseconds.
+    pub added_at: i64,
     pub cover_thumb: Option<String>,
+}
+
+#[frb(mirror(AlbumFilter))]
+pub struct _AlbumFilter {
+    /// The artist-detail scope: a case-folded artist key.
+    pub artist: Option<String>,
+    /// As-you-type text over the album name and album artist.
+    pub text: Option<String>,
+    /// The album contains a favorite track.
+    pub favorites: bool,
+    /// The album contains a lossless track above 16 bit or 48 kHz.
+    pub hi_res: bool,
+    /// The album contains a lossless track.
+    pub lossless: bool,
+    /// The album contains a DSD track.
+    pub dsd: bool,
+    /// The album was added within the last 30 days.
+    pub recently_added: bool,
+}
+
+#[frb(mirror(ArtistFilter))]
+pub struct _ArtistFilter {
+    /// As-you-type text over the artist name.
+    pub text: Option<String>,
+}
+
+#[frb(mirror(TrackFilter))]
+pub struct _TrackFilter {
+    /// As-you-type text over title, artist and album.
+    pub text: Option<String>,
+    /// The track is a favorite.
+    pub favorites: bool,
+    /// A lossless file above 16 bit or 48 kHz.
+    pub hi_res: bool,
+    /// A lossless file (FLAC, ALAC, WAV/PCM, AIFF, WV, APE).
+    pub lossless: bool,
+    /// A DSD file.
+    pub dsd: bool,
+    /// The album was added within the last 30 days.
+    pub recently_added: bool,
 }
 
 #[frb(mirror(PlaylistHit))]
