@@ -57,42 +57,46 @@ class _SeekBarState extends ConsumerState<SeekBar> {
     final TextTheme text = Theme.of(context).textTheme;
     final double duration = widget.durationS;
     final double max = duration > 0 ? duration : 1;
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double value, Widget? _) {
-        final double shown = clampDouble(_dragValue ?? value, 0, max);
-        return Row(
-          children: <Widget>[
-            Text(formatDuration(shown), style: text.labelSmall),
-            Expanded(
-              child: Slider(
-                value: shown,
-                max: max,
-                semanticFormatterCallback: (double v) =>
-                    '${widget.semanticLabel} ${formatDuration(v)}',
-                onChangeStart: duration <= 0
-                    ? null
-                    : (double v) =>
-                          setState(() => _dragValue = clampDouble(v, 0, max)),
-                onChanged: duration <= 0
-                    ? null
-                    : (double v) =>
-                          setState(() => _dragValue = clampDouble(v, 0, max)),
-                onChangeEnd: duration <= 0
-                    ? null
-                    : (double v) {
-                        setState(() => _dragValue = null);
-                        widget.controller.seek(clampDouble(v, 0, duration));
-                      },
+    // §7.3 rule 4 (review WP5.1 Nit 6): the boundary keeps each tick's
+    // repaint inside the seek row instead of dirtying the player bar.
+    return RepaintBoundary(
+      child: ValueListenableBuilder<double>(
+        valueListenable: position,
+        builder: (BuildContext context, double value, Widget? _) {
+          final double shown = clampDouble(_dragValue ?? value, 0, max);
+          return Row(
+            children: <Widget>[
+              Text(formatDuration(shown), style: text.labelSmall),
+              Expanded(
+                child: Slider(
+                  value: shown,
+                  max: max,
+                  semanticFormatterCallback: (double v) =>
+                      '${widget.semanticLabel} ${formatDuration(v)}',
+                  onChangeStart: duration <= 0
+                      ? null
+                      : (double v) =>
+                            setState(() => _dragValue = clampDouble(v, 0, max)),
+                  onChanged: duration <= 0
+                      ? null
+                      : (double v) =>
+                            setState(() => _dragValue = clampDouble(v, 0, max)),
+                  onChangeEnd: duration <= 0
+                      ? null
+                      : (double v) {
+                          setState(() => _dragValue = null);
+                          widget.controller.seek(clampDouble(v, 0, duration));
+                        },
+                ),
               ),
-            ),
-            Text(
-              '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
-              style: text.labelSmall,
-            ),
-          ],
-        );
-      },
+              Text(
+                '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
+                style: text.labelSmall,
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

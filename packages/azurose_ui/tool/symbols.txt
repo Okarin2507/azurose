@@ -51,3 +51,9 @@ arrow_back e5c4
 chevron_right e5cc
 check e668
 close e5cd
+# Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
+menu e5d2
+minimize e931
+maximize e930
+filter_none e3e0
+speaker e32d

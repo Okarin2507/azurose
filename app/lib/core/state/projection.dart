@@ -266,6 +266,17 @@ final class ProjectionController extends Notifier<ProjectionState> {
         statsGeneration: event.statsChanged
             ? snapshot.statsGeneration + 1
             : null,
+        platform: snapshot.platform.copyWith(
+          devices: event.devices,
+          directStatus: event.directStatus,
+          streamInfo: event.streamInfo,
+          clearStreamInfo: event.streamInfoChanged && event.streamInfo == null,
+          systemDark: event.systemDark,
+          trayAvailable: event.trayAvailable,
+          accent: event.accent,
+          power: event.power,
+          discordStatus: event.discordStatus,
+        ),
       ),
       notice: event.notice ?? state.notice,
       undo: undo,
@@ -291,7 +302,15 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.undo != null ||
       event.undoExpiredToken != null ||
       event.quitRequested ||
-      event.engineStopped;
+      event.engineStopped ||
+      event.devices != null ||
+      event.directStatus != null ||
+      event.streamInfoChanged ||
+      event.accent != null ||
+      event.systemDark != null ||
+      event.trayAvailable != null ||
+      event.power != null ||
+      event.discordStatus != null;
 
   void _onStreamError(Object error) {
     if (_disposed || state.engineStopped) {

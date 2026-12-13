@@ -16,7 +16,8 @@ import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+// Hide the animation RepeatMode enum; the bridge model's is meant here.
+import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -177,6 +178,18 @@ final Map<String, List<TrackRow>> goldenAlbumTracks = <String, List<TrackRow>>{
   goldenAlbums.first.key: goldenTracks,
 };
 
+/// The golden queue: a 6-track source at its first track, next available.
+const QueueState goldenQueue = QueueState(
+  revision: 1,
+  playNextLen: 0,
+  sourceLen: 6,
+  playNextPos: 0,
+  shuffle: false,
+  repeat: RepeatMode.off,
+  canNext: true,
+  canPrevious: false,
+);
+
 /// A playing snapshot: the player bar shows a real track at 17 % progress.
 AppSnapshot goldenPlayingSnapshot() => testSnapshot(
   current: const Track(
@@ -191,6 +204,7 @@ AppSnapshot goldenPlayingSnapshot() => testSnapshot(
   durationS: 232,
   libraryGeneration: 1,
   albumCount: goldenAlbums.length,
+  queue: goldenQueue,
 );
 
 /// The same track, paused.
@@ -207,6 +221,7 @@ AppSnapshot goldenPausedSnapshot() => testSnapshot(
   durationS: 232,
   libraryGeneration: 1,
   albumCount: goldenAlbums.length,
+  queue: goldenQueue,
 );
 
 /// A loaded, non-empty library without a current track.

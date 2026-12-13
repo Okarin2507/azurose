@@ -1,12 +1,73 @@
-/// The player bar's seek slider: a position tick must never move a thumb the user is dragging.
+/// The player bar: the seek slider's drag discipline (a position tick must
+/// never move a thumb the user is dragging), the WP5.1 transport and output
+/// chip, the cover lookup and the compact mini player.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../support/fake_bridge.dart';
 import '../../support/pump_app.dart';
+
+/// A queue where next and previous are both available.
+const QueueState _queue = QueueState(
+  revision: 1,
+  playNextLen: 0,
+  sourceLen: 3,
+  playNextPos: 0,
+  shuffle: false,
+  repeat: RepeatMode.off,
+  canNext: true,
+  canPrevious: true,
+);
+
+/// A Direct status with the given verdict, path and verdict text.
+DirectStatus _directStatus({
+  required BitPerfect kind,
+  required String status,
+  String format = 'S32_LE',
+  int rate = 96000,
+}) => DirectStatus(
+  audioDevice: 'hw:1',
+  bitPerfectStatus: status,
+  bitPerfectKind: kind,
+  directActive: kind != BitPerfect.inactive,
+  directVolumeHint: '',
+  audioPath: AudioPath(
+    output: AudioFormat(format: format, rate: rate, channels: 2),
+  ),
+);
+
+Future<FakeBridge> _pumpBar(
+  WidgetTester tester, {
+  Size size = const Size(1440, 900),
+  DirectStatus? directStatus,
+  BitPerfect audioKind = BitPerfect.inactive,
+}) => pumpApp(
+  tester,
+  size: size,
+  snapshot: testSnapshot(
+    current: testTrack,
+    playing: true,
+    durationS: 240,
+    queue: _queue,
+    audio: AudioState(
+      volume: 0.8,
+      muted: false,
+      isDirect: directStatus?.directActive ?? false,
+      bitPerfectKind: audioKind,
+    ),
+    platform: PlatformState(directStatus: directStatus),
+  ),
+);
+
+List<BridgeCall> _calls(FakeBridge bridge, String name) =>
+    bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
 void main() {
   testWidgets('a position past the duration is clamped to the slider end', (
@@ -199,5 +260,250 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(tester.widget<Slider>(slider).value, closeTo(100, 0.001));
+  });
+
+  group('output chip (UX-D6)', () {
+    testWidgets('Perfect reads Bit-perfect with the source bits and rate', (
+      WidgetTester tester,
+    ) async {
+      await _pumpBar(
+        tester,
+        directStatus: _directStatus(
+          kind: BitPerfect.perfect,
+          status: 'Bit-perfect · 96 kHz · 24-bit · S32_LE',
+        ),
+        audioKind: BitPerfect.perfect,
+      );
+
+      expect(find.byType(OutputChip), findsOneWidget);
+      expect(find.text('Bit-perfect · 24/96'), findsOneWidget);
+    });
+
+    testWidgets('a lossy direct stream reads Direct, never Bit-perfect', (
+      WidgetTester tester,
+    ) async {
+      await _pumpBar(
+        tester,
+        directStatus: _directStatus(
+          kind: BitPerfect.direct,
+          status: 'Direct · 44.1 kHz · decoded straight to the card (S16_LE)',
+          format: 'S16_LE',
+          rate: 44100,
+        ),
+        audioKind: BitPerfect.direct,
+      );
+
+      expect(find.text('Direct · 16/44.1'), findsOneWidget);
+      expect(find.textContaining('Bit-perfect'), findsNothing);
+    });
+
+    testWidgets('an altered path reads Not bit-perfect', (
+      WidgetTester tester,
+    ) async {
+      await _pumpBar(
+        tester,
+        directStatus: _directStatus(
+          kind: BitPerfect.notPerfect,
+          status: 'Not bit-perfect · EQ is applied',
+        ),
+        audioKind: BitPerfect.notPerfect,
+      );
+      expect(find.text('Not bit-perfect'), findsOneWidget);
+    });
+
+    testWidgets('the inactive path reads Shared output', (
+      WidgetTester tester,
+    ) async {
+      await _pumpBar(tester, audioKind: BitPerfect.inactive);
+      expect(find.text('Shared output'), findsOneWidget);
+    });
+
+    test('chipNumbers derives bits and rate with fallbacks', () {
+      // No path at all: plain label territory.
+      expect(chipNumbers(null, null), isNull);
+      // Format-name fallback when the verdict text spells no bit depth.
+      final DirectStatus status = _directStatus(
+        kind: BitPerfect.direct,
+        status: 'Direct',
+        format: 's16',
+        rate: 44100,
+      );
+      expect(chipNumbers(status, null), (bits: 16, rate: '44.1'));
+      // Stream info supplies the rate when the path reports none.
+      const StreamInfo stream = StreamInfo(
+        key: 'ytm:x',
+        codec: 'opus',
+        bitrateKbps: 128,
+        sampleRate: 48000,
+      );
+      expect(chipNumbers(status, stream), (bits: 16, rate: '44.1'));
+      expect(formatKhz(352800), '352.8');
+      expect(formatKhz(96000), '96');
+    });
+  });
+
+  group('transport (WP5.1)', () {
+    testWidgets('shuffle, repeat, mute and volume reach the bridge', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pumpBar(tester);
+
+      await tester.tap(find.byIcon(AzuroseIcons.shuffle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(AzuroseIcons.repeat));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(AzuroseIcons.volumeUp));
+      await tester.pumpAndSettle();
+
+      expect(_calls(bridge, 'toggleShuffle'), hasLength(1));
+      expect(_calls(bridge, 'cycleRepeat'), hasLength(1));
+      expect(_calls(bridge, 'toggleMute'), hasLength(1));
+
+      // Two sliders in the bar: seek first, volume second (at 1440 wide).
+      final Finder sliders = find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byType(Slider),
+      );
+      expect(sliders, findsNWidgets(2));
+      tester.widget<Slider>(sliders.at(1)).onChanged!(0.5);
+      await tester.pumpAndSettle();
+      expect(_calls(bridge, 'setVolume').single.argument, 0.5);
+    });
+
+    testWidgets('previous and next disable at the queue ends', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pumpBar(tester);
+      IconButton buttonFor(IconData icon) => tester.widget<IconButton>(
+        find.ancestor(
+          of: find.descendant(
+            of: find.byType(PlayerBar),
+            matching: find.byIcon(icon),
+          ),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(buttonFor(AzuroseIcons.skipNext).onPressed, isNotNull);
+      expect(buttonFor(AzuroseIcons.skipPrevious).onPressed, isNotNull);
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          queue: QueueState(
+            revision: 2,
+            playNextLen: 0,
+            sourceLen: 1,
+            playNextPos: 0,
+            shuffle: false,
+            repeat: RepeatMode.off,
+            canNext: false,
+            canPrevious: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(buttonFor(AzuroseIcons.skipNext).onPressed, isNull);
+      expect(buttonFor(AzuroseIcons.skipPrevious).onPressed, isNull);
+    });
+
+    testWidgets('medium width condenses transport into the overflow', (
+      WidgetTester tester,
+    ) async {
+      await _pumpBar(tester, size: const Size(800, 900));
+
+      // No shuffle/repeat/volume slider at medium; the seek slider remains.
+      expect(find.byIcon(AzuroseIcons.shuffle), findsNothing);
+      expect(find.byIcon(AzuroseIcons.repeat), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(PlayerBar),
+          matching: find.byType(Slider),
+        ),
+        findsOneWidget,
+      );
+      // The overflow menu carries them instead.
+      await tester.tap(find.byIcon(AzuroseIcons.moreVert));
+      await tester.pumpAndSettle();
+      expect(find.text('Shuffle'), findsOneWidget);
+      expect(find.text('Repeat'), findsOneWidget);
+    });
+  });
+
+  group('cover lookup (WP5.1)', () {
+    testWidgets('the player cover comes from the bridge by track key', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pumpBar(tester);
+      bridge.coverPaths[testTrack.key] = '/covers/one.png';
+      // A library generation change (a rescan replaced the cover) clears the
+      // cache and re-looks-up the current track.
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          libraryMeta: LibraryMeta(
+            generation: 2,
+            albumCount: 1,
+            trackCount: 1,
+            restoredFromBackup: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_calls(bridge, 'trackCoverPath'), isNotEmpty);
+      final CoverImage cover = tester.widget<CoverImage>(
+        find.descendant(
+          of: find.byType(PlayerBar),
+          matching: find.byType(CoverImage),
+        ),
+      );
+      expect(cover.path, '/covers/one.png');
+    });
+
+    testWidgets('a stale cover result never flashes for the next track', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pumpBar(tester);
+      bridge.coverPaths[testTrack.key] = '/covers/one.png';
+      bridge.coverPaths['/music/two.flac'] = '/covers/two.png';
+
+      const Track two = Track(
+        key: '/music/two.flac',
+        title: 'Two',
+        artist: 'Artist',
+        album: 'Album',
+        durationS: 240,
+      );
+      bridge.emit(
+        const ProjectionEvent(seq: 2, currentChanged: true, current: two),
+      );
+      await tester.pumpAndSettle();
+
+      final CoverImage cover = tester.widget<CoverImage>(
+        find.descendant(
+          of: find.byType(PlayerBar),
+          matching: find.byType(CoverImage),
+        ),
+      );
+      expect(cover.path, '/covers/two.png');
+    });
+  });
+
+  testWidgets('the mini player appends bit-perfect to the artist line', (
+    WidgetTester tester,
+  ) async {
+    await _pumpBar(
+      tester,
+      size: const Size(400, 800),
+      directStatus: _directStatus(
+        kind: BitPerfect.perfect,
+        status: 'Bit-perfect · 96 kHz · 24-bit · S32_LE',
+      ),
+      audioKind: BitPerfect.perfect,
+    );
+
+    expect(find.text('Artist · Bit-perfect'), findsOneWidget);
+    expect(find.text('One'), findsOneWidget);
   });
 }

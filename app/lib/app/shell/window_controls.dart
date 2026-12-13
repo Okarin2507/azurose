@@ -1,0 +1,103 @@
+/// The borderless window's controls channel (O-06, WP5.1).
+///
+/// The Linux GTK runner owns the window and exposes its chrome operations on
+/// the `azurose/window` method channel: minimise, toggle-maximise, drag-move
+/// and the maximised query, plus native `windowStateChanged` pushes so the
+/// title bar's maximise/restore glyph stays true when the window manager (or
+/// a keyboard shortcut) changes the state. No `window_manager` package: the
+/// runner's GTK calls are the implementation (plan O-06).
+///
+/// Every call fails soft: on a platform without the channel (tests, Windows
+/// before P8) the invoke raises `MissingPluginException` and the control
+/// becomes a no-op instead of an error surface. Closing is deliberately not
+/// here: the title bar's close button goes through `SystemNavigator.pop`,
+/// which is the embedder's cancelable exit request the shutdown observer
+/// already handles (session flush before exit).
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Talks to the runner's window channel and tracks the maximised state.
+final class WindowControls {
+  WindowControls({this._channel = const MethodChannel('azurose/window')});
+
+  final MethodChannel _channel;
+
+  /// Whether the window is maximised; the title bar swaps its glyph on this.
+  final ValueNotifier<bool> maximized = ValueNotifier<bool>(false);
+
+  bool _listening = false;
+
+  /// Installs the native-event handler once and queries the current state.
+  void ensureListener() {
+    if (_listening) {
+      return;
+    }
+    _listening = true;
+    _channel.setMethodCallHandler(_onNativeCall);
+    unawaited(refreshMaximized());
+  }
+
+  Future<void> _onNativeCall(MethodCall call) async {
+    if (call.method != 'windowStateChanged') {
+      return;
+    }
+    final Object? arguments = call.arguments;
+    if (arguments is Map<dynamic, dynamic>) {
+      maximized.value = arguments['maximized'] == true;
+    }
+  }
+
+  /// Asks the runner for the current maximised state.
+  Future<void> refreshMaximized() async {
+    try {
+      final bool? value = await _channel.invokeMethod<bool>('isMaximized');
+      if (value != null) {
+        maximized.value = value;
+      }
+    } on MissingPluginException {
+      // No runner channel (tests, other platforms): keep the last state.
+    } on PlatformException catch (error) {
+      debugPrint('WindowControls.isMaximized failed: $error');
+    }
+  }
+
+  /// Minimises the window.
+  Future<void> minimize() => _invoke('minimize');
+
+  /// Maximises, or restores when already maximised.
+  Future<void> toggleMaximized() => _invoke('toggleMaximized');
+
+  /// Starts a title-bar drag move at the given global position.
+  Future<void> startMove(double x, double y) => _invoke(
+    'startMove',
+    <String, int>{'x': x.round(), 'y': y.round(), 'button': 1},
+  );
+
+  Future<void> _invoke(String method, [Object? arguments]) async {
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } on MissingPluginException {
+      // No runner channel: the button is inert on this platform.
+    } on PlatformException catch (error) {
+      debugPrint('WindowControls.$method failed: $error');
+    }
+  }
+
+  void dispose() {
+    _channel.setMethodCallHandler(null);
+    maximized.dispose();
+  }
+}
+
+/// The window controls for the running app.
+final Provider<WindowControls> windowControlsProvider =
+    Provider<WindowControls>((Ref ref) {
+      final WindowControls controls = WindowControls();
+      ref.onDispose(controls.dispose);
+      return controls;
+    }, name: 'windowControls');

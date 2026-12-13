@@ -63,6 +63,15 @@ final class ProjectionEvent {
     this.undoExpiredToken,
     this.quitRequested = false,
     this.engineStopped = false,
+    this.devices,
+    this.directStatus,
+    this.streamInfo,
+    this.streamInfoChanged = false,
+    this.accent,
+    this.systemDark,
+    this.trayAvailable,
+    this.power,
+    this.discordStatus,
   });
 
   /// An attach stream's first item.
@@ -127,4 +136,30 @@ final class ProjectionEvent {
   /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
   /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.
   final bool engineStopped;
+
+  /// `Audio::DevicesUpdated`: the new output device list.
+  final List<DeviceOption>? devices;
+
+  /// `Audio::DirectStatus`: the output chip data of the current audio path.
+  final DirectStatus? directStatus;
+
+  /// `Audio::StreamInfoUpdated`: the new stream info; [streamInfoChanged]
+  /// distinguishes "cleared" (null value) from "not a stream event".
+  final StreamInfo? streamInfo;
+  final bool streamInfoChanged;
+
+  /// `Transport::AccentPaletteChanged`: the cover accent for [AccentState.trackId].
+  final AccentState? accent;
+
+  /// `Platform::SystemColorScheme`: the desktop prefers dark.
+  final bool? systemDark;
+
+  /// `Platform::TrayAvailable`.
+  final bool? trayAvailable;
+
+  /// `Platform::PowerTierChanged`.
+  final PowerTier? power;
+
+  /// `Platform::DiscordRpcStatus`.
+  final DiscordRpcStatus? discordStatus;
 }

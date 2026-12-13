@@ -1,41 +1,90 @@
-/// The persistent player bar (UX_SPEC §2.4).
+/// The persistent player bar and the compact mini player (UX_SPEC §2.4).
 ///
-/// One widget for every width: the shell stacks it under the page content, and the bar itself
-/// picks the compact mini layout (< 600 dp) or the desktop bar. It is dumb: it reads the
-/// projection store, calls [PlayerController], and never touches the bridge (§3.8 Dart rule 2).
-/// The cover + title/artist block is the shared [NowPlayingSurface], so the bar, the mini player
-/// and the full player cannot drift apart.
+/// One widget for every width: the shell stacks it under the page content,
+/// and the bar itself picks the compact mini layout (< 600 dp) or the desktop
+/// bar with the §4.1 collapse rules (medium condenses into the overflow menu;
+/// below 1100 dp the volume slider drops). It is dumb: it reads the
+/// projection store and the cover lookup, calls [PlayerController], and never
+/// touches the bridge (§3.8 Dart rule 2). The cover + title/artist block is
+/// the shared [NowPlayingSurface]; position ticks rebuild only the seek bar
+/// and the mini progress line (§7.3 rule 4).
+///
+/// WP5.1 adds the current track's cover (looked up in the bridge by
+/// `currentCoverProvider`), the output / bit-perfect chip, shuffle / repeat /
+/// volume transport and the queue / lyrics toggles. The shell owns what those
+/// toggles do: open the supporting pane on wide windows, the full-player tabs
+/// elsewhere (§2.2). Like and add-to-playlist wait for WP5.4's catalogue
+/// wiring (the bridge has no favourites toggle yet).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
 import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The player bar, or the compact mini player.
 class PlayerBar extends ConsumerWidget {
-  const PlayerBar({super.key});
+  const PlayerBar({
+    this.onCoverTap,
+    this.onQueuePressed,
+    this.onLyricsPressed,
+    this.queueActive = false,
+    this.lyricsActive = false,
+    super.key,
+  });
 
   /// UX_SPEC §2.4: 88 dp on desktop, 64 dp for the compact mini player.
   static const double barHeight = 88;
   static const double miniHeight = 64;
 
+  /// D-25: the owner's 1920×1080 window is the primary layout, but the seek
+  /// and transport row must not stretch across all of it (WP4.5 finding). The
+  /// inner row caps at this width and centers; the bar surface still spans
+  /// the window.
+  static const double maxContentWidth = 1440;
+
+  /// Opens the full player (shell supplies the navigation).
+  final VoidCallback? onCoverTap;
+
+  /// Queue toggle (`Q`): shell opens the pane or the full player.
+  final VoidCallback? onQueuePressed;
+
+  /// Lyrics toggle (`L`): shell opens the pane or the full player.
+  final VoidCallback? onLyricsPressed;
+
+  /// Whether the supporting pane shows "Up next" (toggle selected state).
+  final bool queueActive;
+
+  /// Whether the supporting pane shows "Lyrics" (toggle selected state).
+  final bool lyricsActive;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final PlaybackState? playback = ref.watch(
-      projectionProvider.select((ProjectionState s) => s.snapshot?.playback),
+    final selected = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => (
+          s.snapshot?.playback,
+          s.snapshot?.audio,
+          s.snapshot?.platform ?? const PlatformState.empty(),
+        ),
+      ),
     );
+    final PlaybackState? playback = selected.$1;
+    final AudioState? audio = selected.$2;
+    final PlatformState platform = selected.$3;
     final Track? track = playback?.current;
-    // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop bar has nothing to
-    // show either, and an empty 88 dp strip would only push the page up.
+    // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop
+    // bar has nothing to show either, and an empty 88 dp strip would only
+    // push the page up.
     if (playback == null || track == null) {
       return const SizedBox.shrink();
     }
+    final String? coverPath = ref.watch(currentCoverProvider);
 
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainer,
@@ -44,115 +93,28 @@ class PlayerBar extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             if (constraints.maxWidth < 600) {
-              return _MiniPlayer(playback: playback);
+              return MiniPlayer(
+                playback: playback,
+                audio: audio,
+                platform: platform,
+                coverPath: coverPath,
+                onCoverTap: onCoverTap,
+              );
             }
-            return _DesktopPlayerBar(playback: playback);
+            return DesktopPlayerBar(
+              playback: playback,
+              audio: audio,
+              platform: platform,
+              coverPath: coverPath,
+              onCoverTap: onCoverTap,
+              onQueuePressed: onQueuePressed,
+              onLyricsPressed: onLyricsPressed,
+              queueActive: queueActive,
+              lyricsActive: lyricsActive,
+            );
           },
         ),
       ),
     );
   }
-}
-
-class _MiniPlayer extends ConsumerWidget {
-  const _MiniPlayer({required this.playback});
-
-  final PlaybackState playback;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final PlayerController controller = ref.read(playerControllerProvider);
-    final bool playing = playback.playing;
-    final Track? track = playback.current;
-    return SizedBox(
-      height: PlayerBar.miniHeight,
-      child: NowPlayingSurface(
-        layout: NowPlayingLayout.mini,
-        title: track?.title ?? l10n.playerNothingPlaying,
-        artist: track?.artist,
-        position: ref.watch(playbackPositionProvider),
-        durationS: playback.durationS,
-        trailing: <Widget>[
-          IconButton(
-            icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow),
-            tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
-            onPressed: () => _run(controller.togglePlayPause()),
-          ),
-          IconButton(
-            icon: const Icon(AzuroseIcons.skipNext),
-            tooltip: l10n.playerNextTooltip,
-            onPressed: () => _run(controller.next()),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-    );
-  }
-}
-
-class _DesktopPlayerBar extends ConsumerWidget {
-  const _DesktopPlayerBar({required this.playback});
-
-  final PlaybackState playback;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final PlayerController controller = ref.read(playerControllerProvider);
-    final bool playing = playback.playing;
-    final Track? track = playback.current;
-
-    return SizedBox(
-      height: PlayerBar.barHeight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              flex: 3,
-              // TODO(P5.1): the playback Track carries no cover path yet; the
-              // bridge snapshot gains one with the shell's cover work.
-              child: NowPlayingSurface(
-                title: track?.title ?? l10n.playerNothingPlaying,
-                artist: track?.artist,
-              ),
-            ),
-            IconButton(
-              icon: const Icon(AzuroseIcons.skipPrevious),
-              tooltip: l10n.playerPreviousTooltip,
-              onPressed: () => _run(controller.previous()),
-            ),
-            IconButton.filled(
-              icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow),
-              tooltip: playing
-                  ? l10n.playerPauseTooltip
-                  : l10n.playerPlayTooltip,
-              onPressed: () => _run(controller.togglePlayPause()),
-            ),
-            IconButton(
-              icon: const Icon(AzuroseIcons.skipNext),
-              tooltip: l10n.playerNextTooltip,
-              onPressed: () => _run(controller.next()),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              flex: 5,
-              child: SeekBar(
-                controller: controller,
-                trackKey: track?.key ?? '',
-                durationS: playback.durationS,
-                semanticLabel: l10n.playerSeek,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-void _run(Future<void> action) {
-  // The controller already catches and logs bridge failures.
-  action.ignore();
 }

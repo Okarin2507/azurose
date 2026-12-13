@@ -10,7 +10,8 @@ import 'package:azurose/features/search/search.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+// Hide the animation RepeatMode enum; the bridge model's is meant here.
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../support/fake_bridge.dart';
 import '../support/pump_app.dart';
@@ -126,8 +127,8 @@ void main() {
     expect(find.byType(SearchPage), findsOneWidget);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'search',
-      reason: 'the destination focuses its field',
+      'title-search',
+      reason: 'wide desktop: the title-bar field owns search focus (§2.5)',
     );
   });
 
@@ -137,7 +138,21 @@ void main() {
       final FakeBridge bridge = await pumpApp(
         tester,
         size: const Size(1000, 800),
-        snapshot: testSnapshot(current: testTrack, durationS: 240),
+        snapshot: testSnapshot(
+          current: testTrack,
+          durationS: 240,
+          // The Next button is disabled at the end of the queue (WP5.1).
+          queue: const QueueState(
+            revision: 1,
+            playNextLen: 0,
+            sourceLen: 2,
+            playNextPos: 0,
+            shuffle: false,
+            repeat: RepeatMode.off,
+            canNext: true,
+            canPrevious: false,
+          ),
+        ),
       );
       final Finder nextButton = find.ancestor(
         of: find.byIcon(AzuroseIcons.skipNext),
@@ -253,8 +268,8 @@ void main() {
     expect(_calls(bridge, 'togglePlayPause'), isEmpty);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'search',
-      reason: 'the field keeps the focus',
+      'title-search',
+      reason: 'the title-bar field keeps the focus (§2.5, review I4)',
     );
 
     // Tier-2 transport stops at a text field (UX_SPEC §9.1 rule 2): Ctrl+←/→ move by word there.
@@ -274,8 +289,11 @@ void main() {
     );
     expect(_calls(bridge, 'seek'), isEmpty);
 
-    // Ctrl+F is tier 2 and still works from inside the field.
+    // Ctrl+F is tier 2 and still works from inside the field. At wide
+    // desktop width it re-focuses the title-bar field directly (review
+    // WP5.1 I4): the Search page's compact-field counter does not move.
     await _press(tester, LogicalKeyboardKey.keyF, control: true);
-    expect(containerOf(tester).read(searchFocusProvider), requests + 1);
+    expect(containerOf(tester).read(searchFocusProvider), requests);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'title-search');
   });
 }

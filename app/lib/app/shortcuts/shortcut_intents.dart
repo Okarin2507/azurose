@@ -7,6 +7,7 @@
 /// the shell; the Ctrl chord is tier 2 and works everywhere except in a text field (UX_SPEC §9.1).
 library;
 
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:flutter/widgets.dart';
 
 /// Space / Ctrl+Space (`Transport::TogglePlayPause`).
@@ -68,4 +69,17 @@ class GoToDestinationIntent extends Intent {
 /// Alt+←: the one back rule (UX_SPEC §2.3, steps 2–4).
 class BackIntent extends Intent {
   const BackIntent();
+}
+
+/// Q / L (tier 1): toggle the supporting pane on [tab] (UX_SPEC §2.4, §9.2).
+class TogglePaneIntent extends Intent {
+  const TogglePaneIntent(this.tab);
+
+  final SupportingPaneTab tab;
+}
+
+/// Esc (tier 1): close the top-most transient layer — the supporting pane,
+/// then the full-player route — and never switch destination (§2.3).
+class CloseTopLayerIntent extends Intent {
+  const CloseTopLayerIntent();
 }

@@ -3,6 +3,13 @@
 /// No generated `src/rust` type appears here (§3.8 Dart rule 1); `frb_bridge.dart` maps the DTOs.
 library;
 
+import 'package:azurose/core/bridge/bridge_platform.dart';
+
+// The platform types and the projection-event item live in sibling files
+// (file-size rule, §3.8 Dart rule 3); they are part of this library's public
+// surface, re-exported so `bridge.dart` consumers see one vocabulary.
+export 'package:azurose/core/bridge/bridge_platform.dart';
+
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
   /// The real desktop backend (`libmpv`, Direct ALSA, the PipeWire bridge).
@@ -138,9 +145,6 @@ final class QueueState {
   final bool canPrevious;
 }
 
-/// Whether the device receives the signal unchanged (UX_SPEC §2.4, output chip).
-enum BitPerfect { unknown, perfect, direct, notPerfect, inactive }
-
 /// The audio state, as far as the player bar needs it.
 final class AudioState {
   const AudioState({
@@ -193,6 +197,7 @@ final class AppSnapshot {
     required this.settingsGeneration,
     required this.collectionsGeneration,
     required this.statsGeneration,
+    this.platform = const PlatformState.empty(),
   });
 
   final int seq;
@@ -204,6 +209,9 @@ final class AppSnapshot {
   final int collectionsGeneration;
   final int statsGeneration;
 
+  /// The last platform/audio values (devices, Direct status, accent, …).
+  final PlatformState platform;
+
   AppSnapshot copyWith({
     int? seq,
     PlaybackState? playback,
@@ -213,6 +221,7 @@ final class AppSnapshot {
     int? settingsGeneration,
     int? collectionsGeneration,
     int? statsGeneration,
+    PlatformState? platform,
   }) => AppSnapshot(
     seq: seq ?? this.seq,
     playback: playback ?? this.playback,
@@ -222,6 +231,7 @@ final class AppSnapshot {
     settingsGeneration: settingsGeneration ?? this.settingsGeneration,
     collectionsGeneration: collectionsGeneration ?? this.collectionsGeneration,
     statsGeneration: statsGeneration ?? this.statsGeneration,
+    platform: platform ?? this.platform,
   );
 }
 
@@ -253,7 +263,7 @@ final class AudioPatch {
 /// The colour-scheme preference stored in the settings.
 enum ColorSchemePreference { system, dark, light }
 
-/// The theme inputs read once at bootstrap.
+/// The theme inputs read once at bootstrap, and the live theme's start state.
 final class ThemeSetup {
   const ThemeSetup({
     required this.seed,
@@ -265,6 +275,48 @@ final class ThemeSetup {
   final int seed;
   final bool accentFromCover;
   final ColorSchemePreference colorScheme;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ThemeSetup &&
+          seed == other.seed &&
+          accentFromCover == other.accentFromCover &&
+          colorScheme == other.colorScheme;
+
+  @override
+  int get hashCode => Object.hash(seed, accentFromCover, colorScheme);
+}
+
+/// The live colour preferences, re-read when settings are saved.
+final class ColorPreferences {
+  const ColorPreferences({
+    required this.accentFromCover,
+    required this.colorScheme,
+  });
+
+  final bool accentFromCover;
+  final ColorSchemePreference colorScheme;
+}
+
+/// The shell's slice of the settings: the two switches the shell itself reads.
+///
+/// The full settings model belongs to the settings feature (WP5.5); the shell
+/// only needs whether the desktop title bar's window buttons show and whether
+/// the large rail starts extended (`SidebarVisible`, UX-D2).
+final class ShellSettings {
+  const ShellSettings({
+    required this.showTitlebar,
+    required this.sidebarVisible,
+  });
+
+  /// `ShowTitlebar`: when off, only the title bar's window buttons hide; the
+  /// drag region and the search field stay (UX_SPEC §4.1, coordinator
+  /// confirmation in the WP5.1 review).
+  final bool showTitlebar;
+
+  /// `SidebarVisible`: the Large rail's extended state (UX-D2).
+  final bool sidebarVisible;
 }
 
 /// How often the engine emits position ticks (plan §3.2, tick throttling).

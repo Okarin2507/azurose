@@ -10,20 +10,25 @@
 /// `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a text field, where
 /// they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
 ///
-/// Single letters (`Q`, `L`, `F`, `?`) and the supporting pane are P5; navigation, search, back and
-/// the transport are here.
+/// `Q` / `L` toggle the supporting pane (WP5.1); `F` (full player), `Ctrl+M`
+/// (mini-player window) and `?` (shortcuts sheet) arrive with WP5.3/WP5.8/WP5.9.
 library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart' show InkResponse;
+import 'package:material_ui/material_ui.dart'
+    show InkResponse, Scaffold, ScaffoldState;
 
 /// Installs the P4 shortcut map. It must sit below `WidgetsApp` (the app's `MaterialApp.builder`
 /// does that) so its bindings are nearer to the focus than `WidgetsApp.defaultShortcuts`.
@@ -84,6 +89,15 @@ class AppShortcuts extends ConsumerWidget {
         GoToDestinationIntent(4),
     // Back (UX_SPEC §2.3).
     SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): BackIntent(),
+    // Supporting pane (UX_SPEC §2.4, §9.2): tier 1, shell focus only.
+    SingleActivator(LogicalKeyboardKey.keyQ): TogglePaneIntent(
+      SupportingPaneTab.upNext,
+    ),
+    SingleActivator(LogicalKeyboardKey.keyL): TogglePaneIntent(
+      SupportingPaneTab.lyrics,
+    ),
+    // Esc closes one transient layer, never a destination (§2.3).
+    SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
   };
 
   @override
@@ -93,7 +107,43 @@ class AppShortcuts extends ConsumerWidget {
 
     void focusSearch() {
       router.go('/search');
-      ref.read(searchFocusProvider.notifier).request();
+      // §2.5 (review WP5.1 I4): medium/wide desktop has exactly one search
+      // field — the title bar's. Compact/touch uses the Search page's field
+      // (the counter the page listens to).
+      final bool titleField =
+          MediaQuery.sizeOf(context).width >= 600 &&
+          ref.read(capabilitiesProvider).isDesktop;
+      if (titleField) {
+        // Two frames out: the navigation mounts the new route (and its
+        // focus scope, which autofocuses on mount) this frame; focusing
+        // immediately — or even one post-frame — loses to the scope. The
+        // nested callback lands after the scope's own focus move. The node
+        // is captured now (not via ref inside the callback, which may run
+        // after this widget unmounted) and re-checked for attachment.
+        final FocusNode titleNode = ref.read(titleSearchFocusProvider);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted &&
+                (titleNode.context?.mounted ?? false) &&
+                titleNode.enclosingScope != null) {
+              titleNode.requestFocus();
+            }
+          });
+        });
+      } else {
+        ref.read(searchFocusProvider.notifier).request();
+      }
+    }
+
+    Object? togglePane(SupportingPaneTab tab) {
+      // Wide windows toggle the pane; medium/compact open the full player,
+      // whose tabs hold the same Up next / Lyrics (§2.2, WP5.3's layer).
+      if (MediaQuery.sizeOf(context).width >= 840) {
+        ref.read(supportingPaneProvider.notifier).toggle(tab);
+      } else {
+        router.go(PlayerRoutes.fullPlayer);
+      }
+      return null;
     }
 
     return Shortcuts(
@@ -141,13 +191,70 @@ class AppShortcuts extends ConsumerWidget {
           ),
           BackIntent: _GuardedAction<BackIntent>(
             onInvoke: (BackIntent intent) {
-              // UX_SPEC §2.3: close the top layer first (P5), then pop a detail route,
-              // then go to Library, then nothing on desktop.
-              if (router.canPop()) {
+              // UX_SPEC §2.3: close the top layer first, then pop a detail
+              // route, then go to Library, then nothing on desktop.
+              if (ref.read(supportingPaneProvider).isOpen) {
+                ref.read(supportingPaneProvider.notifier).close();
+              } else if (router.canPop()) {
                 router.pop();
               } else if (router.routerDelegate.currentConfiguration.uri.path !=
                   '/library') {
                 router.go('/library');
+              }
+              return null;
+            },
+          ),
+          TogglePaneIntent: _GuardedAction<TogglePaneIntent>(
+            enabled: (TogglePaneIntent intent) => _shellFocus(),
+            onInvoke: (TogglePaneIntent intent) => togglePane(intent.tab),
+          ),
+          CloseTopLayerIntent: _GuardedAction<CloseTopLayerIntent>(
+            // Review WP5.1 R2 I1: yield Esc to any open PopupRoute (Dialog,
+            // AlertDialog, ModalBottomSheet, PopupMenu) or Scaffold Drawer so
+            // WidgetsApp's default Escape -> DismissIntent closes them first.
+            enabled: (CloseTopLayerIntent intent) {
+              if (!_notInTextField()) {
+                return false;
+              }
+              final BuildContext? focusCtx =
+                  FocusManager.instance.primaryFocus?.context;
+              if (focusCtx != null) {
+                if (ModalRoute.of(focusCtx) is PopupRoute) {
+                  return false;
+                }
+                final ScaffoldState? scaffold = Scaffold.maybeOf(focusCtx);
+                if (scaffold != null &&
+                    (scaffold.isDrawerOpen || scaffold.isEndDrawerOpen)) {
+                  return false;
+                }
+              }
+              return ref.read(supportingPaneProvider).isOpen ||
+                  router
+                          .routerDelegate
+                          .currentConfiguration
+                          .matches
+                          .lastOrNull
+                          ?.matchedLocation ==
+                      PlayerRoutes.fullPlayer;
+            },
+            onInvoke: (CloseTopLayerIntent intent) {
+              // §2.3: Esc closes one transient layer and never switches
+              // destination — except the full-player route, which it exits
+              // to Library when there is nothing to pop.
+              if (ref.read(supportingPaneProvider).isOpen) {
+                ref.read(supportingPaneProvider.notifier).close();
+              } else if (router
+                      .routerDelegate
+                      .currentConfiguration
+                      .matches
+                      .lastOrNull
+                      ?.matchedLocation ==
+                  PlayerRoutes.fullPlayer) {
+                if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go('/library');
+                }
               }
               return null;
             },

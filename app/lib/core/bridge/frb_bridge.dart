@@ -27,6 +27,7 @@ import 'package:azurose/src/rust/api/theme.dart' as rust_theme;
 import 'package:azurose/src/rust/frb_generated.dart';
 
 part 'frb_dto.dart';
+part 'frb_platform_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
 final class FrbBridge
@@ -63,27 +64,45 @@ final class FrbBridge
   Future<ThemeSetup> themeSetup() async {
     // I4: the stored preferences come straight from `native-settings.json`, so the first frame
     // does not wait for the coordinator (library load + audio setup). The app reads this once at
-    // bootstrap. `Settings::Saved` and the current track's cover do not re-theme the running app
-    // yet; TODO(P5): the appearance slice re-reads `color_preferences()` and `cover_seed(...)` on
-    // `Settings::Saved` and `Transport::CurrentChanged`, then rebuilds the theme.
+    // bootstrap; after that the live theme re-reads `colorPreferences()` on `Settings::Saved`
+    // and takes the seed from the engine's `AccentPaletteChanged` events (WP5.1).
     final rust_theme.ColorPreferences prefs = await rust_theme
         .startupColorPreferences();
-    // TODO(P5): the seed is the default accent until the app knows the loaded track's cover path,
-    // and no event refreshes it yet. P5's appearance slice re-reads `cover_seed(Some(path))` on
-    // `Transport::CurrentChanged` and rebuilds the theme.
+    // The seed is the default accent at bootstrap: no track is known to the
+    // first frame yet. The snapshot's accent replaces it before playback
+    // colours the shell.
     final rust_theme.CoverSeed seed = await rust_theme.coverSeed(
       accentFromCover: prefs.accentFromCover,
     );
     return ThemeSetup(
       seed: seed.seed,
       accentFromCover: prefs.accentFromCover,
-      colorScheme: switch (prefs.colorScheme) {
-        rust_settings.ColorSchemePref.system => ColorSchemePreference.system,
-        rust_settings.ColorSchemePref.dark => ColorSchemePreference.dark,
-        rust_settings.ColorSchemePref.light => ColorSchemePreference.light,
-      },
+      colorScheme: _colorSchemePreference(prefs.colorScheme),
     );
   }
+
+  @override
+  Future<ColorPreferences> colorPreferences() async {
+    final rust_theme.ColorPreferences prefs = await rust_theme
+        .colorPreferences();
+    return ColorPreferences(
+      accentFromCover: prefs.accentFromCover,
+      colorScheme: _colorSchemePreference(prefs.colorScheme),
+    );
+  }
+
+  @override
+  Future<ShellSettings> shellSettings() async {
+    final rust_settings.SettingsDto dto = await rust_settings.settings();
+    return ShellSettings(
+      showTitlebar: dto.showTitlebar,
+      sidebarVisible: dto.sidebarVisible,
+    );
+  }
+
+  @override
+  Future<String?> trackCoverPath(String trackKey) =>
+      rust_theme.trackCoverPath(trackKey: trackKey);
 
   @override
   Stream<ProjectionEvent> events() => rust.events().map(_eventFromDto);
@@ -238,6 +257,14 @@ final class FrbBridge
   @override
   Future<void> shutdown() => rust.shutdown();
 }
+
+ColorSchemePreference _colorSchemePreference(
+  rust_settings.ColorSchemePref pref,
+) => switch (pref) {
+  rust_settings.ColorSchemePref.system => ColorSchemePreference.system,
+  rust_settings.ColorSchemePref.dark => ColorSchemePreference.dark,
+  rust_settings.ColorSchemePref.light => ColorSchemePreference.light,
+};
 
 rust_player.QueueSectionDto _queueSection(QueueSection section) =>
     switch (section) {

@@ -1,0 +1,203 @@
+/// The live theme (WP5.1, D-13): the seed follows the playing cover's accent
+/// and the colour-scheme preference follows the saved setting, without a
+/// restart.
+///
+/// The composition root bootstraps from the stored preferences (first frame,
+/// no engine wait); this controller then derives the effective theme from the
+/// projection snapshot: the engine's last `AccentPaletteChanged` palette
+/// (already extracted in Rust) supplies the seed per `scheme_seed` (D-13),
+/// `Settings::Saved` re-reads the live colour preferences through the bridge,
+/// and the snapshot's `systemDark` drives the System preference. Track
+/// changes re-seed only when the new accent arrives; a stale palette for the
+/// previous track falls back to the default accent instead of lingering.
+///
+/// The controller is a family over the bootstrap [ThemeSetup] so the shot
+/// harness can force light/dark by rebuilding the app with a new setup
+/// (WP4.5), exactly as before WP5.1.
+library;
+
+import 'dart:async';
+
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// The default accent (`CoverPalette::DEFAULT` in Rust, §3.6 colour): the
+/// seed when accent-from-cover is off or the cover has no vivid hue.
+const int defaultAccentSeed = 0xFF6B35;
+
+/// The effective theme the app builds its schemes from.
+final class AppThemeState {
+  const AppThemeState({
+    required this.seed,
+    required this.accentFromCover,
+    required this.colorScheme,
+    this.systemDark,
+  });
+
+  /// The effective theme for a bootstrap [ThemeSetup] before any snapshot.
+  factory AppThemeState.fromSetup(ThemeSetup setup) => AppThemeState(
+    seed: setup.seed,
+    accentFromCover: setup.accentFromCover,
+    colorScheme: setup.colorScheme,
+  );
+
+  /// `0xRRGGBB` seed for `ColorScheme.fromSeed` (Tonal Spot, D-13).
+  final int seed;
+  final bool accentFromCover;
+  final ColorSchemePreference colorScheme;
+
+  /// The desktop's reported colour-scheme preference (`true` = dark), or
+  /// null before the platform reports one. Only read for the System
+  /// preference.
+  final bool? systemDark;
+
+  AppThemeState copyWith({
+    int? seed,
+    bool? accentFromCover,
+    ColorSchemePreference? colorScheme,
+    bool? systemDark,
+  }) => AppThemeState(
+    seed: seed ?? this.seed,
+    accentFromCover: accentFromCover ?? this.accentFromCover,
+    colorScheme: colorScheme ?? this.colorScheme,
+    systemDark: systemDark ?? this.systemDark,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppThemeState &&
+          seed == other.seed &&
+          accentFromCover == other.accentFromCover &&
+          colorScheme == other.colorScheme &&
+          systemDark == other.systemDark;
+
+  @override
+  int get hashCode =>
+      Object.hash(seed, accentFromCover, colorScheme, systemDark);
+}
+
+/// The seed Rust's `scheme_seed` derives for [accent], or null to keep the
+/// current seed (no accent reported yet).
+///
+/// Mirrors the Rust rule exactly: the palette accent wins only when
+/// accent-from-cover is on and the palette is vivid; a palette that belongs
+/// to a different track than [currentTrackKey] is stale and dropped.
+int? seedForAccent({
+  required AccentState? accent,
+  required String? currentTrackKey,
+  required bool accentFromCover,
+}) {
+  // Nothing reported yet: keep the bootstrap seed (in production it already
+  // is the default accent; the engine's first accent replaces it live).
+  if (accent == null) {
+    return null;
+  }
+  if (!accentFromCover) {
+    return defaultAccentSeed;
+  }
+  if (accent.trackId != null && accent.trackId != currentTrackKey) {
+    return defaultAccentSeed;
+  }
+  final CoverPalette? palette = accent.palette;
+  if (palette == null || !palette.vivid) {
+    return defaultAccentSeed;
+  }
+  return palette.accent;
+}
+
+/// Derives the live theme from the projection store and the saved settings.
+final class AppThemeController extends Notifier<AppThemeState> {
+  AppThemeController(this._initial);
+
+  /// The bootstrap setup this family entry starts from.
+  final ThemeSetup _initial;
+
+  bool _disposed = false;
+
+  /// The settings generation last re-read; null until the first snapshot
+  /// seeds it (review WP5.1 I7: the seed path must not refresh, or a
+  /// bootstrap-forced theme would be overwritten by the file's values).
+  int? _handledSettingsGeneration;
+
+  @override
+  AppThemeState build() {
+    ref.onDispose(() => _disposed = true);
+    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    // A snapshot may already exist when this provider is first read; sync
+    // after the build returns (state does not exist yet inside build, so a
+    // fireImmediately listener would throw).
+    scheduleMicrotask(() {
+      if (!_disposed) {
+        _onProjection(null, ref.read(projectionProvider));
+      }
+    });
+    return AppThemeState.fromSetup(_initial);
+  }
+
+  void _onProjection(ProjectionState? previous, ProjectionState next) {
+    final AppSnapshot? snapshot = next.snapshot;
+    if (snapshot == null) {
+      return;
+    }
+    final int? seed = seedForAccent(
+      accent: snapshot.platform.accent,
+      currentTrackKey: snapshot.playback.current?.key,
+      accentFromCover: state.accentFromCover,
+    );
+    final AppThemeState updated = state.copyWith(
+      seed: seed ?? state.seed,
+      systemDark: snapshot.platform.systemDark ?? state.systemDark,
+    );
+    final int? handled = _handledSettingsGeneration;
+    if (handled == null) {
+      // First snapshot: seed only. A redundant colorPreferences() re-read
+      // here would overwrite a bootstrap-forced setup (the shot harness's
+      // light/dark steps) with the settings file's values (review I7).
+      _handledSettingsGeneration = snapshot.settingsGeneration;
+    } else if (snapshot.settingsGeneration != handled) {
+      _handledSettingsGeneration = snapshot.settingsGeneration;
+      unawaited(_refreshPreferences());
+    }
+    if (updated != state) {
+      state = updated;
+    }
+  }
+
+  /// Re-reads the live colour preferences after `Settings::Saved`.
+  Future<void> _refreshPreferences() async {
+    try {
+      final ColorPreferences prefs = await ref
+          .read(bridgeProvider)
+          .colorPreferences();
+      if (_disposed) {
+        return;
+      }
+      final AppSnapshot? snapshot = ref.read(snapshotProvider);
+      final int? seed = seedForAccent(
+        accent: snapshot?.platform.accent,
+        currentTrackKey: snapshot?.playback.current?.key,
+        accentFromCover: prefs.accentFromCover,
+      );
+      state = state.copyWith(
+        seed: seed ?? state.seed,
+        accentFromCover: prefs.accentFromCover,
+        colorScheme: prefs.colorScheme,
+        systemDark: snapshot?.platform.systemDark ?? state.systemDark,
+      );
+    } on Object catch (error) {
+      // A failed re-read keeps the previous theme; the next save retries.
+      debugPrint('AppThemeController: colour preferences failed: $error');
+    }
+  }
+}
+
+/// The live theme, keyed by the bootstrap setup (see the file doc).
+final appThemeProvider =
+    NotifierProvider.family<AppThemeController, AppThemeState, ThemeSetup>(
+      AppThemeController.new,
+      name: 'appTheme',
+    );

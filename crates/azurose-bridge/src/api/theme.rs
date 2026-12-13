@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use azurose_core::{AppSettings, CoverPalette, extract_cover_palette, scheme_seed};
 
-use crate::api::engine::BridgeError;
+use crate::api::engine::{BridgeError, engine};
 use crate::api::settings::ColorSchemePref;
 
 /// The palette a cover contributes, plus the seed a scheme is generated from.
@@ -48,6 +48,27 @@ pub fn cover_seed(cover_path: Option<String>, accent_from_cover: bool) -> CoverS
     }
 }
 
+/// The cover thumbnail path for one track key.
+///
+/// The playback `TrackRef` carries no cover path, so the player bar and the
+/// mini player look the current track's cover up here: the engine resolves the
+/// key through the published library feed (`tracks_by_keys`) and the track's
+/// album cover paths come back. The thumbnail is preferred (the UI decodes it
+/// at display size, §7.3); the full path is the fallback. An unknown key — a
+/// stream, a track the library no longer has — yields `None`, never an error,
+/// so the UI falls back to the letter tile. This is a query, not a command: it
+/// sends nothing to the coordinator.
+pub async fn track_cover_path(track_key: String) -> Result<Option<String>, BridgeError> {
+    let tracks = engine()?.tracks_by_keys(&[track_key]).await?;
+    let Some(track) = tracks.first() else {
+        return Ok(None);
+    };
+    let (thumb, full) = track.cover_paths();
+    Ok(thumb
+        .or(full)
+        .map(|path| path.to_string_lossy().into_owned()))
+}
+
 /// The theme preferences stored in the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorPreferences {
@@ -74,9 +95,9 @@ pub async fn color_preferences() -> Result<ColorPreferences, BridgeError> {
 /// [`AppSettings::load`], which returns the defaults for a missing or damaged file and never
 /// fails, so the caller always gets a usable colour scheme.
 ///
-/// The Flutter app reads this once at bootstrap; it does not re-theme a running app yet.
-/// TODO(P5): the appearance slice re-reads [`color_preferences`] and [`cover_seed`] on
-/// `Settings::Saved` and `Transport::CurrentChanged`.
+/// The Flutter app reads this once at bootstrap for the first frame; after
+/// that it re-reads [`color_preferences`] on `Settings::Saved` and takes the
+/// live seed from the engine's `AccentPaletteChanged` events (WP5.1).
 pub async fn startup_color_preferences() -> ColorPreferences {
     startup_color_preferences_from(&AppSettings::load())
 }

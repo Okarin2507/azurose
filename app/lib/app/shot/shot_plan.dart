@@ -5,9 +5,11 @@
 /// milliseconds instead. Parsing is pure so the vocabulary and its errors are unit tested; the
 /// running app only reads the environment once, in `main.dart`.
 ///
-/// The vocabulary is what P4's UI can actually do through the router and controllers:
+/// The vocabulary is what the UI can actually do through the router and controllers:
 /// `lib` (Library), `detail` (open the first album), `back`, `play` (play the first album),
-/// `toggle` (play/pause), `next`, `search`, `light` and `dark` (force the colour scheme).
+/// `toggle` (play/pause), `next`, `search`, `light` and `dark` (force the colour scheme),
+/// plus the WP5.1 shell states `pane` (supporting pane on Up next), `pane-lyrics`
+/// (Lyrics tab) and `player` (full-player route).
 /// Window-size steps are not offered: the Linux runner has no resize channel yet (WP4.3 only
 /// sizes the GTK window once), so the goldens cover the size classes instead.
 library;
@@ -74,6 +76,9 @@ const Set<String> shotStepNames = <String>{
   'search',
   'light',
   'dark',
+  'pane',
+  'pane-lyrics',
+  'player',
 };
 
 /// Parses `AZUROSE_SHOT_STEPS` (`step,step@ms,…`).
