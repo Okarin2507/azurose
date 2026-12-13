@@ -10,10 +10,11 @@ impl Coordinator {
     /// The queue changed. Lists are fetched with the paged query (WP3.5); this carries scalars.
     ///
     /// This is the single announcement every queue change goes through. A queue undo slot stays
-    /// valid only while the current track does: any track change (natural end, gapless/crossfade
-    /// advance, Next/Previous/Jump, a play, open-file, radio) withdraws it here. Automatic changes
-    /// that leave the current track alone (radio append, repeat toggle) keep the slot; explicit
-    /// edits that do not change the track drop it through `drop_queue_undo`.
+    /// valid only while the current queue entry (the row, not the track id) does: any entry move
+    /// (natural end, gapless/crossfade advance, Next/Previous/Jump, a play, open-file, radio)
+    /// withdraws it here, even onto a duplicate of the same id. Changes that leave the current
+    /// entry alone (repeat-one replay, retry, radio append, repeat toggle) keep the slot; explicit
+    /// edits that do not move the entry drop it through `drop_queue_undo`.
     pub(crate) fn emit_queue(&mut self) {
         self.withdraw_queue_undo_if_current_changed();
         self.queue_revision += 1;

@@ -270,8 +270,10 @@ flowchart LR
     item moved into the source joins the source context at the drop position (before the
     user-section gap it becomes history, at or after it, upcoming). Moving the current row keeps
     it current and playing; the playing source row dragged into "Play next" re-anchors the user
-    section where that row was, so the source track that followed it plays after the section and
-    Previous returns to the one before it.
+    section where that row was, so the source track that followed it plays after the section.
+    Dropped at the top of "Play next", Previous returns to the source track before it; dropped
+    below waiting user items, those items count as played (above the playing row) and Previous
+    goes to the last of them.
   - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
     remove, clear or move replaced, or a deleted custom or smart playlist (data and list index;
     for a custom playlist also its cover path), for 8 s (`UNDO_WINDOW`; the snackbar is 6 s). Both

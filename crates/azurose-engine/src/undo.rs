@@ -54,8 +54,9 @@ pub(crate) struct UndoSlot {
     /// The queue revision (queue edits) or collections generation (playlist delete) after the
     /// edit that created the slot. Any later edit of the same list changes it.
     pub(crate) generation: u64,
-    /// The current track key immediately after the edit (queue slots). The slot is only valid
-    /// while the current track is still this one; any track change withdraws it.
+    /// The current track key immediately after the edit (queue slots). A cheap first check; the
+    /// slot is valid only while the current queue entry (row) is unchanged, which `entry_gen`
+    /// decides.
     pub(crate) current_key: Option<String>,
     /// The coordinator's `entry_gen` after the edit. A duplicate id started at another entry is
     /// still an entry change, so the key alone is not enough; retries/resumes do not bump it.

@@ -207,8 +207,8 @@ impl Coordinator {
     }
 
     /// Drops a queue undo slot without touching audio. Called by explicit user edits that change
-    /// the queue but not the current track (insert, new source, shuffle toggle), and by
-    /// `emit_queue` when the current track moved.
+    /// the queue but not the current entry (insert, new source, shuffle toggle), and by
+    /// `emit_queue` when the current entry (row) moved.
     pub(crate) fn drop_queue_undo(&mut self) {
         let Some(slot) = self.undo.as_ref() else {
             return;
