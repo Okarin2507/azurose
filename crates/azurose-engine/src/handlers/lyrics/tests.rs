@@ -3,7 +3,7 @@
 
 use azurose_core::LyricsLoader;
 
-use super::apply_fetched_lyrics;
+use super::{apply_fetched_lyrics, is_sidecar_target_path};
 use crate::protocol::types::LyricsSaveTarget;
 use crate::test_util;
 
@@ -59,6 +59,57 @@ fn cache_target_writes_the_app_private_lyrics_cache() {
         LyricsLoader::cache_path(track_id).starts_with(dir.path().join("lyrics_cache")),
         "cache lives under lyrics_cache/"
     );
+}
+
+#[test]
+fn sidecar_target_rejects_non_local_and_missing_paths_without_writing() {
+    let (_guard, dir) = test_util::app_dir("lyrics-sidecar-guard");
+    let text = "[00:01.00]hello";
+
+    // Non-local track ids masquerading as paths: never written beside, no dirs created.
+    for raw in [
+        "content://media/42.flac",
+        "root:music/song.flac",
+        "/saf/primary:Music/song.flac",
+    ] {
+        let path = std::path::PathBuf::from(raw);
+        assert!(!is_sidecar_target_path(&path), "{raw} rejected");
+        assert!(
+            apply_fetched_lyrics(raw, text, LyricsSaveTarget::Sidecar, Some(&path)).is_err(),
+            "{raw} rejected"
+        );
+        assert!(!path.exists(), "{raw} created nothing");
+    }
+    assert!(
+        !std::path::Path::new("content:/media").exists(),
+        "no stray content: directory"
+    );
+
+    // Relative paths are rejected before any write (and create nothing relative to cwd).
+    let relative = std::path::PathBuf::from("azurose-wp516c-sidecar-rel/song.flac");
+    assert!(!is_sidecar_target_path(&relative));
+    assert!(
+        apply_fetched_lyrics("rel", text, LyricsSaveTarget::Sidecar, Some(&relative)).is_err()
+    );
+    assert!(
+        !relative.exists() && !std::path::Path::new("azurose-wp516c-sidecar-rel").exists(),
+        "relative sidecar created nothing"
+    );
+
+    // A missing absolute file is rejected; its would-be sidecar stays absent.
+    let missing = dir.path().join("music").join("gone.flac");
+    assert!(!is_sidecar_target_path(&missing));
+    assert!(
+        apply_fetched_lyrics("gone", text, LyricsSaveTarget::Sidecar, Some(&missing)).is_err()
+    );
+    assert!(!missing.exists());
+    assert!(!LyricsLoader::lrc_path(&missing).exists());
+
+    // Control: an existing local file is accepted (the guard is not a blanket refusal).
+    std::fs::create_dir_all(dir.path().join("music")).expect("music dir");
+    let real = dir.path().join("music").join("real.flac");
+    std::fs::write(&real, b"fake audio").expect("audio placeholder");
+    assert!(is_sidecar_target_path(&real));
 }
 
 #[test]

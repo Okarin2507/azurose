@@ -273,9 +273,16 @@ flowchart LR
     are commands: `Lyrics::ApplyLyrics { track_id, text, target }` writes the sidecar `.lrc`
     beside the file (`LyricsSaveTarget::Sidecar`, desktop) or the app-private `lyrics_cache/`
     entry (`Cache`, mobile — the host picks, the engine never guesses) and re-emits
-    `Lyrics::Updated` when the track is playing; `Library::SetAlbumCoverFromUrls { album_key,
+    `Lyrics::Updated` when the track is playing. The sidecar target accepts only an existing
+    local audio file — SAF (`/saf/…`), `root:…`, `content:` URIs, relative paths and missing
+    files are rejected without writing — and the lyrics load path checks the cache first
+    (`LyricsLoader::load_cached`, the Android `lyrics()` precedence), so a cache-applied entry
+    survives `ReloadCurrent`, replays and restarts ahead of sidecar/tag lyrics.
+    `Library::SetAlbumCoverFromUrls { album_key,
     urls }` downloads the picker's chosen cover (`download_first`) and stores it through core's
-    `LibraryStore::set_album_cover` (decode + sanity inside core), then reloads the library.
+    `LibraryStore::set_album_cover_for(name, artist, …)` (decode + sanity inside core; resolved
+    by `(name, artist)` via `resolve_library_key`, so two same-title albums never overwrite
+    each other), then reloads the library.
     `preview_playlist_link_import(url)` validates the URL first, fetches the public Spotify /
     YouTube Music playlist and matches it against the published feed's albums, returning a
     structured `RemotePlaylistPreview` (source, name, matched/unmatched items);

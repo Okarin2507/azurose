@@ -286,6 +286,82 @@ fn create_from_link_import_creates_the_playlist_and_rejects_empty_matches() {
 }
 
 #[test]
+fn cached_lyrics_survive_reload_current_without_a_sidecar() {
+    let _guard = harness::lock_app_dir();
+    let dir = harness::TempDir::new("wp516c-cached-reload");
+    let (track_path, track_id, _other_id) = seed(dir.path());
+    assert!(
+        !track_path.with_extension("lrc").exists(),
+        "no sidecar: only the cache can serve these lyrics"
+    );
+    let (engine, _handle) = harness::start(&dir, harness::base_settings());
+
+    let playable = azurose_core::PlayableTrack::Local(azurose_core::Track {
+        id: track_id.clone(),
+        title: "Song One".to_owned(),
+        artist: "Artist A".to_owned(),
+        album: "Album A".to_owned(),
+        duration: 60.0,
+        file_path: track_path.to_string_lossy().into_owned(),
+        ..azurose_core::Track::default()
+    });
+
+    let mut stream = engine.subscribe();
+    harness::play(&engine, vec![playable]);
+    assert!(engine.send(Command::Lyrics(lyrics_command::Command::ApplyLyrics {
+        track_id: track_id.clone(),
+        text: "[00:01.00]cached line".to_owned(),
+        target: LyricsSaveTarget::Cache,
+    })));
+
+    // Drain until the save notice (the Applied handler emits Updated just before it).
+    harness::block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let event = stream.recv().await.expect("event stream");
+                if let EventKind::Engine(
+                    azurose_engine::protocol::event::engine::Event::Notice { text, .. },
+                ) = &event.kind
+                    && text.contains("Lyrics saved")
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("save notice within 10 s")
+    });
+
+    // ReloadCurrent must re-read the cache, not fall back to sidecar/tag (which finds nothing).
+    assert!(engine.send(Command::Lyrics(lyrics_command::Command::ReloadCurrent)));
+    let reloaded = harness::block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let event = stream.recv().await.expect("event stream");
+                if let EventKind::Lyrics(azurose_engine::protocol::event::lyrics::Event::Updated {
+                    lyrics: Some(doc),
+                    ..
+                }) = &event.kind
+                {
+                    return doc.clone();
+                }
+            }
+        })
+        .await
+        .expect("reloaded lyrics within 10 s")
+    });
+    assert_eq!(reloaded.source, "CACHE");
+    assert_eq!(reloaded.lines.len(), 1);
+    assert_eq!(reloaded.lines[0].text, "cached line");
+    assert!(
+        !track_path.with_extension("lrc").exists(),
+        "still no sidecar: the cache served the reload"
+    );
+
+    harness::shutdown(&engine);
+}
+
+#[test]
 fn set_album_cover_guards_reject_unknown_album_and_empty_urls_without_network() {
     let _guard = harness::lock_app_dir();
     let dir = harness::TempDir::new("wp516c-cover-guards");

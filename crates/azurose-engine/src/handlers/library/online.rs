@@ -13,7 +13,7 @@ use azurose_core::artist_images::{
     save_artist_image, save_custom_artist_image,
 };
 use azurose_core::covers::ImageLimits;
-use azurose_core::{LibraryStore, library_view};
+use azurose_core::{Album, LibraryStore, library_view};
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
@@ -68,12 +68,28 @@ fn picture_info(key: &str) -> Option<ArtistPictureInfo> {
 }
 
 /// Stores downloaded cover bytes on one album via core (decode + sanity inside
-/// `LibraryStore::set_album_cover`). `Ok(None)` means the album is no longer in `library.json`.
+/// `LibraryStore::set_album_cover_for`, resolved by `(name, artist)` so a same-title album by
+/// another artist is never overwritten). `Ok(None)` means the album is no longer in
+/// `library.json`.
 pub(crate) fn set_album_cover_from_bytes(
     album_name: &str,
+    artist: &str,
     bytes: &[u8],
 ) -> Result<Option<PathBuf>, String> {
-    LibraryStore::set_album_cover(album_name, bytes).map_err(|e| e.to_string())
+    LibraryStore::set_album_cover_for(album_name, artist, bytes).map_err(|e| e.to_string())
+}
+
+/// Resolves the opaque album key (`name + U+001F + artist`) to the album's `(name, artist)` —
+/// both halves, because two albums can share a title and core stores covers by name alone only
+/// when the artist is unknown.
+pub(crate) fn resolve_album_name_artist(
+    albums: &[Album],
+    album_key: &str,
+) -> Option<(String, String)> {
+    albums
+        .iter()
+        .find(|album| crate::protocol::query::album_key(&album.name, &album.artist) == album_key)
+        .map(|album| (album.name.clone(), album.artist.clone()))
 }
 
 /// Sets the customized artist picture from a local image file (GAP-B3 change): sanity-checked by
@@ -193,16 +209,10 @@ impl Coordinator {
 
     /// Downloads the picker's chosen cover and stores it on the album (GAP-B2).
     pub(crate) fn start_set_album_cover(&mut self, album_key: String, urls: Vec<String>) {
-        // The opaque summary key resolves against the live albums (qualified path: the
-        // parameter shadows the helper's name). Core stores covers by album name.
-        let album_name = self
-            .albums
-            .iter()
-            .find(|album| {
-                crate::protocol::query::album_key(&album.name, &album.artist) == album_key
-            })
-            .map(|album| album.name.clone());
-        let Some(album_name) = album_name else {
+        // Resolve BOTH halves of the opaque key: core must not guess by title alone, or a
+        // same-title album by another artist gets overwritten.
+        let resolved = resolve_album_name_artist(&self.albums, &album_key);
+        let Some((album_name, artist)) = resolved else {
             self.notice(
                 NoticeKind::Error,
                 "Cover not set · album not found".to_owned(),
@@ -222,7 +232,7 @@ impl Coordinator {
             let result = azurose_online::artwork_lookup::shared_resolver()
                 .download_first(&urls, &cancel)
                 .map_err(|err| err.to_string())
-                .and_then(|bytes| set_album_cover_from_bytes(&album_name, &bytes));
+                .and_then(|bytes| set_album_cover_from_bytes(&album_name, &artist, &bytes));
             let _ = tx.send(OnlineMsg::AlbumCoverSet {
                 album_name,
                 result,

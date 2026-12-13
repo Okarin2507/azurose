@@ -165,7 +165,10 @@ impl Coordinator {
             PlayableTrack::Local(local) => {
                 let path = PathBuf::from(&local.file_path);
                 tokio::task::spawn_blocking(move || {
-                    let doc = LyricsLoader::load(&path);
+                    // A picker-applied cache entry (GAP-B2 `Cache` target) wins over the
+                    // sidecar/tag load below — the same precedence Android's `lyrics()` uses —
+                    // so ReloadCurrent, a replay and a restart all keep showing it.
+                    let doc = LyricsLoader::load_cached(&id).or_else(|| LyricsLoader::load(&path));
                     let _ = tx.send(LyricsMsg::Loaded { track_id: id, doc });
                 });
             }
@@ -183,6 +186,12 @@ impl Coordinator {
                     let providers = OnlineLyricProviders::from_settings(&self.settings);
                     let auth = self.ytm_lyrics_auth();
                     tokio::task::spawn_blocking(move || {
+                        // A cache-applied entry wins over the network lookups below (see the
+                        // local branch): picker-saved lyrics for a stream survive reloads.
+                        if let Some(doc) = LyricsLoader::load_cached(&id) {
+                            let _ = tx.send(LyricsMsg::Loaded { track_id: id, doc });
+                            return;
+                        }
                         let (mut doc, plain) =
                             crate::handlers::ytm::fetch_ytm_timed_lyrics(&video_id, &auth, &cancel);
                         if doc.is_none()
@@ -348,9 +357,23 @@ impl Coordinator {
     }
 }
 
+/// Whether `path` may receive a sidecar `.lrc`: a real, existing local audio file. SAF
+/// documents (`/saf/…`), iOS bookmark ids (`root:…`), `content:` URIs, relative paths and
+/// missing files are rejected — `write_lrc` would otherwise create stray directories beside a
+/// path that is not a file on this host.
+pub(crate) fn is_sidecar_target_path(path: &std::path::Path) -> bool {
+    let raw = path.to_string_lossy();
+    !azurose_core::is_saf_path(&raw)
+        && !raw.starts_with("root:")
+        && !raw.starts_with("content:")
+        && path.is_absolute()
+        && path.is_file()
+}
+
 /// Saves one chosen online candidate (GAP-B2): beside the file for `Sidecar`, into the
 /// app-private `lyrics_cache/` for `Cache`. Blocking; returns the parsed doc the UI shows.
-/// `audio_path` is required only for the sidecar target.
+/// `audio_path` is required only for the sidecar target, and must pass
+/// [`is_sidecar_target_path`].
 pub(crate) fn apply_fetched_lyrics(
     track_id: &str,
     text: &str,
@@ -364,6 +387,11 @@ pub(crate) fn apply_fetched_lyrics(
     match target {
         LyricsSaveTarget::Sidecar => {
             let path = audio_path.ok_or_else(|| "no audio file for the sidecar target".to_owned())?;
+            if !is_sidecar_target_path(path) {
+                return Err(
+                    "the sidecar target needs an existing local audio file".to_owned(),
+                );
+            }
             LyricsLoader::write_lrc(path, trimmed).map_err(|e| e.to_string())?;
             Ok(LyricsLoader::parse(trimmed, "LRC"))
         }
