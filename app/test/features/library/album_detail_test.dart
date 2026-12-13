@@ -5,6 +5,8 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/widgets/selection_bar.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,8 +48,8 @@ void main() {
     expect(find.byType(AlbumDetailPage), findsOneWidget);
     expect(
       find.text('Album'),
-      findsOneWidget,
-      reason: 'the app bar names the album',
+      findsWidgets,
+      reason: 'the app bar and the header name the album',
     );
     expect(find.text('One'), findsWidgets);
     expect(find.text('Two'), findsOneWidget);
@@ -70,12 +72,7 @@ void main() {
   ) async {
     final FakeBridge bridge = await _pumpAlbumPage(tester);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AppBar),
-        matching: find.byType(FilledButton),
-      ),
-    );
+    await tester.tap(find.text('Play').first);
     await tester.pumpAndSettle();
 
     final List<BridgeCall> plays = bridge.calls
@@ -151,5 +148,101 @@ void main() {
         )
         .toList(growable: false);
     expect(offsets, <int>[0, 500]);
+  });
+
+  testWidgets(
+    'rows stay in a capped content column at 1920 px (P4 carry-over)',
+    (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        size: const Size(1920, 1080),
+        albumTracks: <String, List<TrackRow>>{
+          testAlbum.key: <TrackRow>[testTrackRow, _secondTrack],
+        },
+      );
+      containerOf(tester)
+          .read(routerProvider)
+          .go(LibraryRoutes.album(testAlbum.key));
+      await tester.pumpAndSettle();
+
+      final double listWidth = tester.getSize(find.byType(ListView)).width;
+      expect(
+        listWidth,
+        lessThanOrEqualTo(960),
+        reason: 'album rows must not span the full 1920 px window',
+      );
+    },
+  );
+
+  testWidgets('multi-disc albums show Disc headings', (
+    WidgetTester tester,
+  ) async {
+    const TrackRow discTwo = TrackRow(
+      key: '/music/three.flac',
+      title: 'Three',
+      artist: 'Artist',
+      album: 'Album',
+      durationS: 100,
+      trackNumber: 1,
+      discNumber: 2,
+    );
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      albumTracks: <String, List<TrackRow>>{
+        testAlbum.key: <TrackRow>[testTrackRow, _secondTrack, discTwo],
+      },
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.album(testAlbum.key));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Disc 1'), findsOneWidget);
+    expect(find.text('Disc 2'), findsOneWidget);
+    expect(find.text('Three'), findsOneWidget);
+  });
+
+  testWidgets('the album menu scans ReplayGain for this album (GAP-E7)', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpAlbumPage(tester);
+
+    await tester.tap(find.byIcon(AzuroseIcons.moreVert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan ReplayGain'));
+    await tester.pumpAndSettle();
+
+    final List<BridgeCall> scans = bridge.calls
+        .where((BridgeCall call) => call.name == 'scanReplayGainAlbum')
+        .toList(growable: false);
+    expect(scans, hasLength(1));
+    expect(scans.single.argument, testAlbum.key);
+  });
+
+  testWidgets('long-press selects an album track; the bar plays it', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpAlbumPage(tester);
+
+    await tester.longPress(find.text('Two'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SelectionBar),
+        matching: find.widgetWithText(FilledButton, 'Play'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final List<BridgeCall> plays = bridge.calls
+        .where((BridgeCall call) => call.name == 'playTracks')
+        .toList(growable: false);
+    expect(plays, hasLength(1));
+    final Map<String, Object?> argument =
+        plays.single.argument! as Map<String, Object?>;
+    expect(argument['keys'], <String>['/music/two.flac']);
   });
 }

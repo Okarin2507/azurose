@@ -16,6 +16,8 @@ final class AlbumsState {
     required this.albums,
     required this.total,
     required this.generation,
+    this.sort = LibrarySort.addedDesc,
+    this.filter = const AlbumFilter(),
   });
 
   final List<AlbumSummary> albums;
@@ -26,12 +28,24 @@ final class AlbumsState {
   /// The library generation the pages were computed from.
   final int generation;
 
+  /// The sort the pages were computed in (the toolbar's current selection).
+  final LibrarySort sort;
+
+  /// The text/chip filter the pages were computed with.
+  final AlbumFilter filter;
+
   bool get hasMore => albums.length < total;
+
+  /// Whether the toolbar narrows the grid, so an empty page is "no matches"
+  /// rather than an empty library.
+  bool get hasActiveQuery => filter.hasActiveQuery;
 
   AlbumsState appended(AlbumPage page) => AlbumsState(
     albums: <AlbumSummary>[...albums, ...page.items],
     total: page.total,
     generation: page.generation,
+    sort: sort,
+    filter: filter,
   );
 }
 
@@ -46,6 +60,30 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
 
   bool _loadingMore = false;
 
+  /// The toolbar's current sort and filter; kept on the notifier so a library
+  /// generation reload re-queries with the same query (UX_SPEC §4.2).
+  LibrarySort _sort = LibrarySort.addedDesc;
+  AlbumFilter _filter = const AlbumFilter();
+
+  /// The sort the loaded pages use.
+  LibrarySort get sort => _sort;
+
+  /// The filter the loaded pages use.
+  AlbumFilter get filter => _filter;
+
+  /// Applies a new toolbar query and reloads from page one.
+  void setQuery({LibrarySort? sort, AlbumFilter? filter}) {
+    final LibrarySort nextSort = sort ?? _sort;
+    final AlbumFilter nextFilter = filter ?? _filter;
+    if (nextSort == _sort && nextFilter == _filter) {
+      return;
+    }
+    _sort = nextSort;
+    _filter = nextFilter;
+    _loadedRows = 0;
+    ref.invalidateSelf();
+  }
+
   /// Called on first read and whenever [libraryGenerationProvider] changes.
   @override
   Future<AlbumsState> build() async {
@@ -53,19 +91,28 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
     // and keep fetching. Capture this build's ref so it can notice that it was superseded.
     final Ref buildRef = ref;
     final Bridge bridge = ref.read(bridgeProvider);
+    final LibrarySort sort = _sort;
+    final AlbumFilter filter = _filter;
     final int generation = ref.watch(libraryGenerationProvider);
     if (generation == 0) {
       // The first snapshot may arrive before the engine finished reading `library.json`;
       // generation 0 is an empty feed, not an empty library (I10). Do not query the empty feed:
       // the grid shows its blank state until the `Library::Changed` event rebuilds this provider.
-      return const AlbumsState(
-        albums: <AlbumSummary>[],
+      return AlbumsState(
+        albums: const <AlbumSummary>[],
         total: 0,
         generation: 0,
+        sort: sort,
+        filter: filter,
       );
     }
 
-    final AlbumPage page = await bridge.albumsPage(offset: 0, limit: pageSize);
+    final AlbumPage page = await bridge.albumsPage(
+      sort: sort,
+      filter: filter,
+      offset: 0,
+      limit: pageSize,
+    );
     final List<AlbumSummary> albums = <AlbumSummary>[...page.items];
     int total = page.total;
     if (!buildRef.mounted) {
@@ -75,6 +122,8 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
         albums: albums,
         total: total,
         generation: page.generation,
+        sort: sort,
+        filter: filter,
       );
     }
     // Reload the rows that were on screen before the reload, in bridge-sized pages. A rescan of a
@@ -83,6 +132,8 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
         albums.length < _loadedRows &&
         albums.length < total) {
       final AlbumPage next = await bridge.albumsPage(
+        sort: sort,
+        filter: filter,
         offset: albums.length,
         limit: pageSize,
       );
@@ -93,6 +144,8 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
           albums: albums,
           total: total,
           generation: page.generation,
+          sort: sort,
+          filter: filter,
         );
       }
       albums.addAll(next.items);
@@ -107,6 +160,8 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       albums: albums,
       total: total,
       generation: page.generation,
+      sort: sort,
+      filter: filter,
     );
   }
 
@@ -125,7 +180,12 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
     try {
       final AlbumPage page = await ref
           .read(bridgeProvider)
-          .albumsPage(offset: current.albums.length, limit: pageSize);
+          .albumsPage(
+            sort: current.sort,
+            filter: current.filter,
+            offset: current.albums.length,
+            limit: pageSize,
+          );
       if (!ref.mounted) {
         return;
       }

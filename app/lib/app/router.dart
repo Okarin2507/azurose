@@ -30,8 +30,15 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: LibraryRoutes.library,
             builder: (BuildContext context, GoRouterState state) =>
-                const LibraryPage(),
+                LibraryPage(initialTab: state.uri.queryParameters['tab']),
             routes: <RouteBase>[
+              GoRoute(
+                path: 'artists/:key',
+                builder: (BuildContext context, GoRouterState state) =>
+                    ArtistDetailPage(
+                      artistKey: state.pathParameters['key'] ?? '',
+                    ),
+              ),
               GoRoute(
                 path: 'albums/:key',
                 // go_router already ran `Uri.decodeComponent` on the matched segment; decoding

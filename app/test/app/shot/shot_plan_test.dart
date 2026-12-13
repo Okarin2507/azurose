@@ -109,6 +109,17 @@ void main() {
     ]);
   });
 
+  test('parses the WP5.2 library steps', () {
+    final List<ShotStep> steps = parseShotSteps(
+      'lib-artists,lib-tracks,artist',
+    );
+    expect(steps.map((ShotStep step) => step.name), <String>[
+      'lib-artists',
+      'lib-tracks',
+      'artist',
+    ]);
+  });
+
   test('keeps repeated steps (a toggle pair captures both states)', () {
     expect(
       parseShotSteps('toggle,toggle').map((ShotStep step) => step.name),

@@ -1,28 +1,13 @@
 # Library
 
-**Purpose.** Albums, artists and tracks (UX_SPEC §2.1 destination 1, §4.2 S2). P4 ships the
-paged album grid and the album route; Artists and Tracks are P5.
+**Purpose.** Albums · Artists · Tracks tabs with filter, chips, sort and grid/list (UX_SPEC §4.2 S2), album and artist detail (S3/S4), desktop multi-select with its contextual bar, and the empty/no-matches/scan states (§8). Play all always sends a key-based `TrackScope`; Dart never loads every track key for it.
 
-**Routes.** `/library` (Albums tab), `/library/albums/:key` (opaque, percent-encoded key).
+**Routes.** `/library` (`?tab=artists|tracks`), `/library/albums/:key`, `/library/artists/:key` (opaque, percent-encoded keys).
 
-**Commands sent.** `playAlbum(key[, start][, shuffle])` → engine `Transport::PlaySource { source: Album }`
-(the card, the album page's rows and play-all), `insertPlayNextAlbum` / `addAlbumToQueue` from the
-Album catalogue, and `insertPlayNext(keys)` / `addToQueue(keys)` from the Track catalogue; the paged reads are
-`albums_page(addedDesc, offset, limit)` and `tracks_page(Album(key), addedDesc, offset, limit)`.
-The shared `AlbumCard` and `TrackRow` (from `azurose_ui`) send nothing themselves: the grid/rows
-give them callbacks, and the menu entries come from `core/actions`.
+**Commands sent.** `playScope`/`playNextScope`/`addScopeToQueue` (toolbar, selection, artist), `playAlbum` (cards/rows), `scanReplayGainAlbum` (album menu, GAP-E7), `rescanLibrary`/`cancelScan`, artist-picture change/reset/refresh (GAP-B3; Change waits for the WP5.6 picker). Paged reads: `albums_page`/`artists_page`/`tracks_page` with the tab's sort and `AlbumFilter`/`ArtistFilter`/`TrackFilter`.
 
-**Events read.** `Transport::QueueChanged` / `CurrentChanged` (through the projection store, to
-mark what plays); `Library::Changed` bumps the generation.
+**Events read.** `Library::Changed` (generation reloads), `ScanProgress`/`ScanFinished` (banner, via the projection store), `ArtistPictureChanged` (live header picture), playback current key (playing row only).
 
-**Selectors.** `projectionProvider` (snapshot + events), `libraryGenerationProvider` (reload on a
-rescan), `albumsProvider` (pages), `albumTracksProvider(key)` (one album's rows),
-`libraryPlaybackProvider` (the play controller), `projectionProvider.select((s) => s.playback.current?.key)`
-(the playing row's equalizer), `catalogueCommandsProvider` (menu commands and confirmations).
+**Selectors.** `albumsProvider`, `artistsProvider`, `tracksProvider` (per-tab query in state), `albumTracksProvider(key)`, `artistAlbumsProvider(key)`, `artistMostPlayedProvider(key)`/`artistTracksProvider(key)`, `artistPictureProvider(key)`, `libraryPlaybackProvider`, `artistPictureCommandsProvider`, `catalogueCommandsProvider` (menus), `libraryGenerationProvider`.
 
-**Structure.** `application/` holds the album pager, the album track list and the play controller;
-`presentation/pages` the two pages; `presentation/sections` the grid; `presentation/layouts` the tab frame. The card and row widgets are
-the shared `azurose_ui` composites, and every menu is built from `core/actions`. Every user string is in `core/l10n/app_en.arb`.
-
-**P5 TODO.** Artists list-detail, Tracks tab, filter/sort/view controls, the full album detail
-(artwork header and selection bar); the album/row menus are already the §7.1 catalogue.
+**Structure.** `application/` holds the paged query notifiers, selection logic and playback/picture commands; `presentation/pages` the three pages, `presentation/layouts` the tab frame with the scan banner, `presentation/sections` tab toolbars/bodies and detail blocks, `presentation/widgets` toolbar, selection bar, banner and entry rows. Shared composites come from `azurose_ui`; every menu from `core/actions`; every string from `app_en.arb`.

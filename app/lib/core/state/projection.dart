@@ -14,88 +14,20 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Loading / ready / stopped / failed, as far as the shell cares.
-enum ProjectionStatus { loading, ready, stopped, failed }
-
-/// The projection store's state.
-final class ProjectionState {
-  const ProjectionState.loading()
-    : status = ProjectionStatus.loading,
-      snapshot = null,
-      error = null,
-      notice = null,
-      outputDeviceLost = null,
-      undo = null,
-      undoExpiredToken = null,
-      quitRequested = false,
-      engineStopped = false;
-
-  const ProjectionState.ready(
-    AppSnapshot this.snapshot, {
-    this.notice,
-    this.outputDeviceLost,
-    this.undo,
-    this.undoExpiredToken,
-    this.quitRequested = false,
-    this.engineStopped = false,
-  }) : status = ProjectionStatus.ready,
-       error = null;
-
-  /// The engine stopped before a snapshot arrived (an early SIGTERM before Dart attached).
-  ///
-  /// There is no state to show; the app's shutdown observer sees [engineStopped] and exits. This
-  /// is deliberately not [failed]: nothing broke and retrying cannot revive the engine.
-  const ProjectionState.stopped()
-    : status = ProjectionStatus.stopped,
-      snapshot = null,
-      error = null,
-      notice = null,
-      outputDeviceLost = null,
-      undo = null,
-      undoExpiredToken = null,
-      quitRequested = false,
-      engineStopped = true;
-
-  const ProjectionState.failed(String this.error)
-    : status = ProjectionStatus.failed,
-      snapshot = null,
-      notice = null,
-      outputDeviceLost = null,
-      undo = null,
-      undoExpiredToken = null,
-      quitRequested = false,
-      engineStopped = false;
-
-  final ProjectionStatus status;
-  final AppSnapshot? snapshot;
-  final String? error;
-
-  /// The last engine notice (errors, scan results, …); P5 renders them.
-  final Notice? notice;
-
-  /// The last output device lost mid-playback (GAP-E9); §8.1 renders it until the user
-  /// picks another output (a `DirectStatus`/snapshot does not clear it by itself).
-  final OutputDeviceLost? outputDeviceLost;
-
-  /// The live undo slot, if any; cleared by `UndoExpired`.
-  final UndoAvailable? undo;
-
-  /// The last token the engine expired, for the snackbar coordinator.
-  final int? undoExpiredToken;
-
-  /// The engine asked the host to close (`WindowCommand(Quit)`).
-  final bool quitRequested;
-
-  /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
-  final bool engineStopped;
-}
+export 'package:azurose/core/state/projection_state.dart';
 
 /// Applies the first snapshot item, then folds every event in sequence order.
 final class ProjectionController extends Notifier<ProjectionState> {
   StreamSubscription<ProjectionEvent>? _subscription;
+
+  /// Clears [ProjectionState.scanFinishedCancelled] five seconds after a scan
+  /// finishes, so the banner's finished line expires even while Library is
+  /// unmounted (the store outlives every page).
+  Timer? _scanFinishTimer;
   int _appliedSeq = 0;
   bool _resyncing = false;
   bool _disposed = false;
@@ -104,6 +36,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
   ProjectionState build() {
     ref.onDispose(() {
       _disposed = true;
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
       unawaited(_subscription?.cancel());
       _subscription = null;
     });
@@ -131,6 +65,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
     if (_disposed) {
       return;
     }
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = null;
     state = const ProjectionState.loading();
     _resyncing = false;
     unawaited(_resubscribe());
@@ -167,6 +103,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = ProjectionState.ready(
       snapshot,
       undo: state.undo,
+      // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
+      scanFinishedCancelled: state.scanFinishedCancelled,
+      artistPictureChanged: state.artistPictureChanged,
       quitRequested: state.quitRequested,
       engineStopped: state.engineStopped,
     );
@@ -207,6 +146,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
     final AppSnapshot snapshot = state.snapshot!;
     _appliedSeq = event.seq;
+    if (event.scanProgress != null) {
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
+    } else if (event.scanFinishedCancelled != null) {
+      _scheduleScanFinishClear();
+    }
 
     final PlaybackState playback = snapshot.playback.copyWith(
       current: event.current,
@@ -291,6 +236,14 @@ final class ProjectionController extends Notifier<ProjectionState> {
       outputDeviceLost: _nextOutputDeviceLost(event),
       undo: undo,
       undoExpiredToken: undoExpiredToken,
+      scanProgress:
+          event.scanProgress ??
+          (event.scanFinishedCancelled != null ? null : state.scanProgress),
+      scanFinishedCancelled: event.scanProgress != null
+          ? null
+          : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
+      artistPictureChanged:
+          event.artistPictureChanged ?? state.artistPictureChanged,
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
@@ -319,6 +272,34 @@ final class ProjectionController extends Notifier<ProjectionState> {
     return prev;
   }
 
+  /// Expires the finished-scan line after five seconds (UX_SPEC §8.4), even
+  /// if Library is unmounted meanwhile: the store owns the deadline, so
+  /// returning to Library never resurrects an expired banner.
+  void _scheduleScanFinishClear() {
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = Timer(const Duration(seconds: 5), () {
+      _scanFinishTimer = null;
+      if (_disposed || state.status != ProjectionStatus.ready) {
+        return;
+      }
+      final ProjectionState current = state;
+      if (current.scanFinishedCancelled == null) {
+        return;
+      }
+      state = ProjectionState.ready(
+        current.snapshot!,
+        notice: current.notice,
+        outputDeviceLost: current.outputDeviceLost,
+        undo: current.undo,
+        undoExpiredToken: current.undoExpiredToken,
+        scanProgress: current.scanProgress,
+        artistPictureChanged: current.artistPictureChanged,
+        quitRequested: current.quitRequested,
+        engineStopped: current.engineStopped,
+      );
+    });
+  }
+
   /// Whether an event updates anything the shell observes through a provider.
   bool _changesState(ProjectionEvent event) =>
       event.currentChanged ||
@@ -328,6 +309,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.queue != null ||
       event.audio != null ||
       event.libraryMeta != null ||
+      event.scanProgress != null ||
+      event.scanFinishedCancelled != null ||
+      event.artistPictureChanged != null ||
       event.settingsChanged ||
       event.collectionsChanged ||
       event.statsChanged ||

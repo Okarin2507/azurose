@@ -365,4 +365,196 @@ class AppLocalizationsEn extends AppLocalizations {
   String playerArtistDirect(String artist) {
     return '$artist · Direct';
   }
+
+  @override
+  String get libraryFilterAlbumsHint => 'Filter albums';
+
+  @override
+  String get libraryFilterArtistsHint => 'Filter artists';
+
+  @override
+  String get libraryFilterTracksHint => 'Filter tracks';
+
+  @override
+  String get libraryClearFilter => 'Clear filter';
+
+  @override
+  String get libraryClearFilters => 'Clear filters';
+
+  @override
+  String get libraryNoAlbumsMatch => 'No albums match these filters';
+
+  @override
+  String get libraryNoArtistsMatch => 'No artists match these filters';
+
+  @override
+  String get libraryNoTracksMatch => 'No tracks match these filters';
+
+  @override
+  String get libraryRescan => 'Rescan library';
+
+  @override
+  String get libraryCancelScan => 'Cancel scan';
+
+  @override
+  String scanScanning(String phase, int scanned, int total) {
+    return 'Scanning $phase · $scanned of $total';
+  }
+
+  @override
+  String scanUpToDate(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '1 track',
+    );
+    return 'Library up to date · $_temp0';
+  }
+
+  @override
+  String get scanCancelled => 'Scan cancelled';
+
+  @override
+  String get libraryFilterFavorites => 'Favorites';
+
+  @override
+  String get libraryFilterHiRes => 'Hi-res';
+
+  @override
+  String get libraryFilterLossless => 'Lossless';
+
+  @override
+  String get libraryFilterDsd => 'DSD';
+
+  @override
+  String get libraryFilterRecentlyAdded => 'Recently added';
+
+  @override
+  String get librarySortDateAdded => 'Date added';
+
+  @override
+  String get librarySortName => 'Name';
+
+  @override
+  String get librarySortArtist => 'Artist';
+
+  @override
+  String get librarySortYear => 'Year';
+
+  @override
+  String get librarySortLastPlayed => 'Last played';
+
+  @override
+  String get librarySortPlayCount => 'Play count';
+
+  @override
+  String get librarySortAscending => 'Sort ascending';
+
+  @override
+  String get librarySortDescending => 'Sort descending';
+
+  @override
+  String get libraryViewGrid => 'Grid';
+
+  @override
+  String get libraryViewList => 'List';
+
+  @override
+  String get libraryNothingToPlay => 'Nothing to play';
+
+  @override
+  String libraryPlayAlbumsShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Play the $count albums shown',
+      one: 'Play the 1 album shown',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String libraryShuffleAlbumsShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Shuffle the $count albums shown',
+      one: 'Shuffle the 1 album shown',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String libraryPlayTracksShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Play the $count tracks shown',
+      one: 'Play the 1 track shown',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String libraryShuffleTracksShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Shuffle the $count tracks shown',
+      one: 'Shuffle the 1 track shown',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String librarySelectedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selected',
+      one: '1 selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get libraryClearSelection => 'Clear selection';
+
+  @override
+  String albumDisc(int number) {
+    return 'Disc $number';
+  }
+
+  @override
+  String artistAlbumCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count albums',
+      one: '1 album',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get artistMostPlayed => 'Most played';
+
+  @override
+  String get artistShowAll => 'Show all';
+
+  @override
+  String get artistShowLess => 'Show less';
+
+  @override
+  String get artistNotFound => 'This artist is not in your library any more';
+
+  @override
+  String get artistNoAlbums => 'No albums';
+
+  @override
+  String get actionRefreshPicture => 'Refresh picture';
+
+  @override
+  String get actionScanReplayGain => 'Scan ReplayGain';
 }

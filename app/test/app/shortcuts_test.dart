@@ -184,32 +184,35 @@ void main() {
     },
   );
 
-  testWidgets('a focused card keeps Space and the tier-1 transport keys', (
-    WidgetTester tester,
-  ) async {
-    final FakeBridge bridge = await pumpApp(
-      tester,
-      size: const Size(1000, 800),
-      albums: <AlbumSummary>[testAlbum],
-      albumTracks: <String, List<TrackRow>>{
-        testAlbum.key: <TrackRow>[testTrackRow],
-      },
-    );
-    final Finder card = find.byType(AlbumCard);
-    await _focusAt(tester, _gestureIn(card));
+  testWidgets(
+    'a focused card keeps Space (selection) and tier-1 transport keys',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        albums: <AlbumSummary>[testAlbum],
+        albumTracks: <String, List<TrackRow>>{
+          testAlbum.key: <TrackRow>[testTrackRow],
+        },
+      );
+      final Finder card = find.byType(AlbumCard);
+      await _focusAt(tester, _gestureIn(card));
 
-    await _press(tester, LogicalKeyboardKey.arrowRight, shift: true);
-    await _press(tester, LogicalKeyboardKey.arrowRight);
-    expect(_calls(bridge, 'next'), isEmpty);
-    expect(_calls(bridge, 'seek'), isEmpty);
+      await _press(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(_calls(bridge, 'next'), isEmpty);
+      expect(_calls(bridge, 'seek'), isEmpty);
 
-    // Plain → may move focus through the default traversal; put it back on the card before
-    // checking that Space activates the card, not the global transport.
-    await _focusAt(tester, _gestureIn(card));
-    await _press(tester, LogicalKeyboardKey.space);
-    expect(_calls(bridge, 'togglePlayPause'), isEmpty);
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
-  });
+      // Plain → may move focus through the default traversal; put it back on the card before
+      // checking that Space toggles selection on the focused card (UX_SPEC §9.3), not the
+      // global transport. WP5.2 wires card Space to selection; Alt+Enter opens (next test).
+      await _focusAt(tester, _gestureIn(card));
+      await _press(tester, LogicalKeyboardKey.space);
+      expect(_calls(bridge, 'togglePlayPause'), isEmpty);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.byType(AlbumDetailPage), findsNothing);
+    },
+  );
 
   testWidgets('Enter plays a focused album card and Alt+Enter opens it', (
     WidgetTester tester,

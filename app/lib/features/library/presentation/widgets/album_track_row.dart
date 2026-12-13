@@ -1,0 +1,108 @@
+/// One track row of the album detail list (UX_SPEC §4.3 S3): number, title,
+/// the artist only when it differs from the album artist, quality when the
+/// album mixes formats, duration, and the Track catalogue menu.
+library;
+
+import 'dart:async';
+
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/track_actions.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/track_row.dart' as ui;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A track row inside one album, playing from its album index.
+class AlbumTrackRow extends ConsumerWidget {
+  const AlbumTrackRow({
+    required this.track,
+    required this.index,
+    required this.albumKey,
+    required this.albumArtist,
+    required this.mixedQuality,
+    required this.isPlaying,
+    required this.isSelected,
+    required this.onTap,
+    required this.onToggleSelected,
+    this.menuController,
+    super.key,
+  });
+
+  final TrackRow track;
+
+  /// Shown index in the album (the play start and selection index).
+  final int index;
+  final String albumKey;
+  final String albumArtist;
+  final bool mixedQuality;
+  final bool isPlaying;
+  final bool isSelected;
+
+  /// Modifier-aware tap handled by the page (play, or select with Ctrl/Shift).
+  final VoidCallback onTap;
+  final VoidCallback onToggleSelected;
+  final ActionMenuController? menuController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final String subtitle = <String>[
+      if (track.artist != albumArtist) track.artist,
+      if (mixedQuality && track.quality.isNotEmpty) track.quality,
+    ].join(' · ');
+    final String? artistKey = libraryArtistKey(track.artist);
+    void play() => ref
+        .read(libraryPlaybackProvider)
+        .playAlbum(albumKey, start: index)
+        .ignore();
+    return ui.TrackRow(
+      title: track.title,
+      subtitle: subtitle.isEmpty ? null : subtitle,
+      number: track.trackNumber > 0 ? track.trackNumber : null,
+      durationLabel: formatDuration(track.durationS),
+      isPlaying: isPlaying,
+      isSelected: isSelected,
+      playingSemanticLabel: l10n.trackPlaying,
+      onTap: onTap,
+      onPlay: play,
+      onToggleSelected: onToggleSelected,
+      onPlayNext: () => unawaited(
+        commands.playNext(<String>[
+          track.key,
+        ], confirmation: l10n.snackPlaysNext(1)),
+      ),
+      onAddToQueue: () => unawaited(
+        commands.addToQueue(<String>[
+          track.key,
+        ], confirmation: l10n.snackAddedToQueue(1)),
+      ),
+      menuController: menuController,
+      menu: ActionMenuButton(
+        controller: menuController,
+        tooltip: l10n.actionMoreOptions,
+        sections: TrackActions.menu(
+          commands,
+          l10n,
+          TrackTarget(
+            trackKey: track.key,
+            title: track.title,
+            albumKey: albumKey,
+            albumStart: index,
+            onGoToArtist: artistKey == null
+                ? null
+                : () => context.go(LibraryRoutes.artist(artistKey)),
+          ),
+        ),
+      ),
+    );
+  }
+}

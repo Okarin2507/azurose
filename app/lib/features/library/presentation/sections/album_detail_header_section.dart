@@ -1,0 +1,103 @@
+/// Album detail's header block (UX_SPEC §4.3): the cached album summary when
+/// the grid supplied one, track-derived facts otherwise, Play/Shuffle, and
+/// the Album catalogue menu (`AlbumActions`) in the overflow.
+library;
+
+import 'dart:async';
+
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/album_actions.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/library/application/album_tracks_controller.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/sections/album_header_section.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The header of one album's detail page.
+class AlbumDetailHeaderSection extends ConsumerStatefulWidget {
+  const AlbumDetailHeaderSection({
+    required this.state,
+    required this.albumKey,
+    this.summary,
+    super.key,
+  });
+
+  final AlbumTracksState state;
+  final String albumKey;
+
+  /// The grid's cached summary for this album, when known.
+  final AlbumSummary? summary;
+
+  @override
+  ConsumerState<AlbumDetailHeaderSection> createState() =>
+      _AlbumDetailHeaderSectionState();
+}
+
+class _AlbumDetailHeaderSectionState
+    extends ConsumerState<AlbumDetailHeaderSection> {
+  final ActionMenuController _menuController = ActionMenuController();
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final AlbumTracksState state = widget.state;
+    final AlbumSummary? summary = widget.summary;
+    final TrackRow first = state.tracks.first;
+    final String title = summary?.name ?? first.album;
+    final String artist = summary?.artist ?? first.artist;
+    final int year = summary?.year ?? first.year;
+    final String? quality =
+        summary?.quality ?? (first.quality.isNotEmpty ? first.quality : null);
+    final bool allLoaded = state.tracks.length >= state.total;
+    final double totalDuration = state.tracks.fold<double>(
+      0,
+      (double sum, TrackRow track) => sum + track.durationS,
+    );
+    final String metaSuffix = <String>[
+      if (year > 0) '$year',
+      l10n.albumTrackCount(state.total),
+      if (allLoaded && totalDuration > 0) formatDuration(totalDuration),
+    ].join(' · ');
+    final String? artistKey = libraryArtistKey(artist);
+    void play({bool shuffle = false}) => ref
+        .read(libraryPlaybackProvider)
+        .playAlbum(widget.albumKey, shuffle: shuffle)
+        .ignore();
+    return AlbumHeaderSection(
+      coverPath: summary?.coverFullPath ?? first.coverThumbPath,
+      title: title,
+      artist: artist,
+      metaSuffix: metaSuffix.isEmpty ? '' : '· $metaSuffix',
+      quality: quality,
+      playEnabled: state.tracks.isNotEmpty,
+      onArtistTap: artistKey == null
+          ? null
+          : () => context.go(LibraryRoutes.artist(artistKey)),
+      onPlay: () => play(),
+      onShuffle: () => play(shuffle: true),
+      menu: ActionMenuButton(
+        controller: _menuController,
+        tooltip: l10n.actionMoreOptions,
+        sections: AlbumActions.menu(
+          ref.read(catalogueCommandsProvider),
+          l10n,
+          AlbumTarget(
+            albumKey: widget.albumKey,
+            trackCount: state.total,
+            onGoToArtist: artistKey == null
+                ? null
+                : () => context.go(LibraryRoutes.artist(artistKey)),
+          ),
+        ),
+      ),
+    );
+  }
+}
