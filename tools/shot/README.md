@@ -22,7 +22,13 @@ The wrapper uses `gamescope --backend headless -W 1920 -H 1080` when installed (
 falls back to `xvfb-run` + llvmpipe on CI runners. It clears `WAYLAND_DISPLAY` and `DISPLAY`, so
 nothing can appear on the caller's session, refuses an `AZUROSE_APPDIR` at or above
 `~/.azurose`, and forwards `AZUROSE_APPDIR`, `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` and
-`AZUROSE_PERF_LOG`. It returns the app's exit code (gamescope itself always exits 0).
+`AZUROSE_PERF_LOG`. It runs the child under `dbus-run-session` (private session bus: no MPRIS
+player, tray item or portal on the owner's bus) with `AZUROSE_SILENT_BACKEND=1` (the engine's
+silent backend + null platform: no speaker output). `--audio` is the explicit real-audio opt-in;
+the private bus stays. It returns the app's exit code (gamescope itself always exits 0, so the
+wrapper records the child's status and treats a missing status file as failure). The private
+bus may start `xdg-desktop-portal-gtk` stubs without a display; their `Gtk-WARNING`s are not the
+app's and do not fail anything.
 
 ## `AZUROSE_SHOT` steps (WP4.5)
 
@@ -37,16 +43,19 @@ nothing can appear on the caller's session, refuses an `AZUROSE_APPDIR` at or ab
 | `detail` | open the first album |
 | `back` | back (Library if there is nothing to pop) |
 | `play` | play the first album |
-| `toggle` | play / pause |
+| `toggle` | play / pause; use `--audio` (the silent backend has no pause event). A silent run logs the no-op and keeps the current state |
 | `next` | next track |
 | `search` | Search destination |
 | `light` / `dark` | force the colour scheme |
 
-The run waits up to 20 s for the first library snapshot, settles after each step, captures, then
-sends the normal engine shutdown: `AppShutdownObserver` waits for `ShutdownComplete` (session and
-listen files written) and quits the GTK app. An unknown step exits non-zero before the bridge
-starts. Window-size steps do not exist: the Linux runner sizes the window once at startup and
-exposes no resize channel; the widget goldens cover the size classes instead.
+The run waits up to 20 s for the first library snapshot (a timeout fails the run), settles after
+each step, verifies the step had its promised effect (play/toggle/next and the routes), captures,
+then sends the normal engine shutdown: `AppShutdownObserver` waits for `ShutdownComplete`
+(session and listen files written) and quits the GTK app. A failed step still stops the engine
+and saves the session, then exits non-zero. An unknown step exits non-zero before the bridge
+starts. Shot mode requires `AZUROSE_APPDIR` and refuses `~/.azurose`. Window-size steps do not
+exist: the Linux runner sizes the window once at startup and exposes no resize channel; the
+widget goldens cover the size classes instead.
 
 ## Golden tests
 
@@ -62,8 +71,19 @@ on the machine's fonts, display, clock or library.
 ```
 
 Review the regenerated PNGs before committing. The O-14 scheme evidence (Tonal Spot, vibrant,
-expressive × light/dark) lives in `app/test/goldens/scheme_variants/`; it is built in the test
-only through `buildTheme(variant: …)`, never on the app's path.
+expressive × light/dark) lives in `app/test/goldens/scheme_variants/`, from the real fallback
+accent (`#FF6B35`) and a typical blue cover accent; it is built in the test only through
+`buildTheme(variant: …)`, never on the app's path.
+
+`tools/perf/gen_library.py --multilingual` makes the deterministic script-coverage seed
+(Vietnamese, Thai, Japanese, Korean, Chinese, Arabic, Hebrew and one very long Latin title):
+
+```bash
+python3 tools/perf/gen_library.py --out /tmp/az-i18n --albums 9 --tracks 3 --multilingual
+AZUROSE_APPDIR=/tmp/az-i18n AZUROSE_SHOT=/tmp/az-i18n/shots \
+AZUROSE_SHOT_STEPS="lib,detail,play" tools/shot/run-headless.sh -- \
+  app/build/linux/x64/release/bundle/azurose
+```
 
 ## Performance runs through the same wrapper
 
@@ -93,6 +113,11 @@ BUNDLE=$PWD/app/build/linux/x64/release/bundle/azurose
 SEED=/tmp/az-matrix; rm -rf "$SEED" /tmp/az-matrix-shots
 python3 tools/perf/gen_library.py --out "$SEED" --albums 12 --tracks 3
 ```
+
+The script writes a fresh `<out>/run-<timestamp>-<pid>` directory and never deletes the output
+root; it refuses `$HOME`, `~/.azurose`, `/` and their parents. It picks a free X display instead
+of a fixed number, verifies its own Xvfb owns the socket, and fails a case unless the width is
+1920, the height is within the case's range and (for openbox) both maximize flags are set.
 
 1. **No WM (bare Xvfb).**
    ```bash
@@ -137,8 +162,8 @@ Each case must exit 0 and leave `/tmp/az-matrix/native-session.json` behind. Exp
 (c) 1920×1012 with weston's desktop-shell chrome, (d) 1920×1080. Delete the scratch directories
 afterwards.
 
-`tools/shot/launch-matrix.sh` runs all four checks and prints geometry, exit code, session and
-warnings:
+`tools/shot/launch-matrix.sh` runs all four checks, asserts geometry/maximize state and prints
+exit code, session and warnings:
 
 ```bash
 tools/shot/launch-matrix.sh --bundle "$BUNDLE" --seed /tmp/az-matrix \

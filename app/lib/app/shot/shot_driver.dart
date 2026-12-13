@@ -1,0 +1,150 @@
+/// Applies and verifies the `AZUROSE_SHOT` steps (WP4.5).
+///
+/// The driver uses exactly what a user would: the go_router instance, the library's first-album
+/// provider and the player controller. It never calls the bridge to fake UI state. After each
+/// step the host calls [verify], so a controller that swallowed a failed command (play, toggle,
+/// next) or a navigation that did not happen fails the run instead of producing a misleading
+/// PNG.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shot/shot_plan.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/library/application/albums_controller.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/search/search.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+/// Drives one shot-plan step through the running app.
+final class ShotDriver {
+  ShotDriver(this._ref);
+
+  final WidgetRef _ref;
+
+  /// How long a step waits for the album list before failing.
+  static const Duration albumTimeout = Duration(seconds: 20);
+
+  GoRouter get _router => _ref.read(routerProvider);
+
+  /// Applies [step]; [setTheme] lets `light`/`dark` rebuild the host's theme.
+  Future<void> apply(
+    ShotStep step,
+    ThemeSetup base,
+    void Function(ThemeSetup) setTheme,
+  ) async {
+    switch (step.name) {
+      case 'lib':
+        _router.go(LibraryRoutes.library);
+      case 'detail':
+        _router.go(LibraryRoutes.album(await _firstAlbumKey()));
+      case 'back':
+        if (_router.canPop()) {
+          _router.pop();
+        } else {
+          _router.go(LibraryRoutes.library);
+        }
+      case 'play':
+        await _ref
+            .read(libraryPlaybackProvider)
+            .playAlbum(await _firstAlbumKey());
+      case 'toggle':
+        await _ref.read(playerControllerProvider).togglePlayPause();
+      case 'next':
+        await _ref.read(playerControllerProvider).next();
+      case 'search':
+        _router.go(SearchRoutes.search);
+      case 'light':
+        setTheme(_withScheme(base, ColorSchemePreference.light));
+      case 'dark':
+        setTheme(_withScheme(base, ColorSchemePreference.dark));
+      default:
+        throw StateError('unknown shot step "${step.name}"');
+    }
+  }
+
+  /// Fails when [step] did not have the effect the vocabulary promises.
+  void verify(ShotStep step, PlaybackState? before) {
+    final PlaybackState? now = _ref.read(projectionProvider).snapshot?.playback;
+    switch (step.name) {
+      case 'play':
+        if (now?.current == null || now?.playing != true) {
+          throw StateError(
+            'play did not start a track (the engine rejected the command)',
+          );
+        }
+      case 'toggle':
+        final bool? was = before?.playing;
+        final bool? isNow = now?.playing;
+        if (was == null || isNow == null) {
+          throw StateError('toggle needs a loaded track');
+        }
+        if (was == isNow) {
+          if (Platform.environment['AZUROSE_SILENT_BACKEND'] == '1') {
+            // SilentBackend has no pause event; the engine keeps `playing` unchanged. The
+            // screenshot is still honest for that backend, but a real run must change state.
+            stderr.writeln(
+              'Azurose shot: toggle is a no-op under AZUROSE_SILENT_BACKEND; '
+              'use run-headless.sh --audio for a real toggle capture',
+            );
+            break;
+          }
+          throw StateError('toggle did not change the playing state');
+        }
+      case 'next':
+        final String? was = before?.current?.key;
+        final String? isNow = now?.current?.key;
+        if (was == null || isNow == null || was == isNow) {
+          throw StateError('next did not change the current track');
+        }
+      case 'lib':
+        _expectPath(LibraryRoutes.library);
+      case 'detail':
+        if (!_currentPath.startsWith('${LibraryRoutes.library}/albums/')) {
+          throw StateError('detail did not open an album route');
+        }
+      case 'search':
+        _expectPath(SearchRoutes.search);
+      case 'back':
+      case 'light':
+      case 'dark':
+        break;
+      default:
+        throw StateError('unknown shot step "${step.name}"');
+    }
+  }
+
+  String get _currentPath =>
+      _router.routerDelegate.currentConfiguration.uri.path;
+
+  void _expectPath(String expected) {
+    if (_currentPath != expected) {
+      throw StateError('expected route "$expected", found "$_currentPath"');
+    }
+  }
+
+  Future<String> _firstAlbumKey() async {
+    final AlbumsState state = await _ref
+        .read(albumsProvider.future)
+        .timeout(albumTimeout);
+    if (state.albums.isEmpty) {
+      throw StateError(
+        'step needs an album, but the seeded library is empty (AZUROSE_APPDIR)',
+      );
+    }
+    return state.albums.first.key;
+  }
+
+  ThemeSetup _withScheme(ThemeSetup base, ColorSchemePreference scheme) =>
+      ThemeSetup(
+        seed: base.seed,
+        accentFromCover: base.accentFromCover,
+        colorScheme: scheme,
+      );
+}

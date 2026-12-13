@@ -27,6 +27,7 @@ Future<void> main(List<String> args) async {
   final Bridge bridge = FrbBridge();
   try {
     await bridge.init(
+      silentBackend: _readSilentBackend(),
       openUris: args
           .where((String arg) => arg.isNotEmpty && !arg.startsWith('-'))
           .toList(growable: false),
@@ -44,6 +45,12 @@ Future<void> main(List<String> args) async {
       ),
     );
   } on Object catch (error, stackTrace) {
+    if (shotPlan != null) {
+      // A shot run must fail visibly: StartupFailureApp would stay up forever and no PNG would
+      // be written, so the harness would hang until the CI timeout.
+      stderr.writeln('Azurose shot: bootstrap failed: $error\n$stackTrace');
+      exit(1);
+    }
     // Never die without a window: show the failure screen instead. Engine-side panics have
     // already been written to native-error.log by the bridge's panic hook.
     debugPrint('Azurose bootstrap failed: $error\n$stackTrace');
@@ -53,12 +60,56 @@ Future<void> main(List<String> args) async {
 
 /// Reads `AZUROSE_SHOT` / `AZUROSE_SHOT_STEPS` once; null when the mode is off.
 ShotPlan? _readShotPlan() {
+  final ShotPlan? plan;
   try {
-    return ShotPlan.fromEnvironment(Platform.environment);
+    plan = ShotPlan.fromEnvironment(Platform.environment);
   } on FormatException catch (error) {
     stderr.writeln(
       'Azurose: invalid ${ShotPlan.stepsVariable}: ${error.message}',
     );
     exit(2);
   }
+  if (plan != null) {
+    _requireShotAppDir();
+  }
+  return plan;
 }
+
+/// Shot mode never touches the owner's real library (house rule 5).
+void _requireShotAppDir() {
+  final String? raw = Platform.environment['AZUROSE_APPDIR'];
+  if (raw == null || raw.trim().isEmpty) {
+    stderr.writeln(
+      'Azurose: AZUROSE_SHOT needs AZUROSE_APPDIR set to a scratch directory.',
+    );
+    exit(2);
+  }
+  final String home = Platform.environment['HOME'] ?? '';
+  if (home.isEmpty) {
+    return;
+  }
+  final String appDir = _resolved(raw);
+  final String realDir = _resolved('$home/.azurose');
+  if (appDir == realDir ||
+      appDir.startsWith('$realDir/') ||
+      realDir.startsWith('$appDir/')) {
+    stderr.writeln(
+      'Azurose: AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory.',
+    );
+    exit(2);
+  }
+}
+
+String _resolved(String path) {
+  final Directory directory = Directory(path);
+  try {
+    return directory.resolveSymbolicLinksSync();
+  } on FileSystemException {
+    return Uri.file(directory.absolute.path).normalizePath().toFilePath();
+  }
+}
+
+/// `AZUROSE_SILENT_BACKEND=1` runs the engine's no-audio backend and the null platform, which is
+/// what scripted/headless captures use (no MPRIS, tray or speaker output on the owner's session).
+bool _readSilentBackend() =>
+    Platform.environment['AZUROSE_SILENT_BACKEND'] == '1';

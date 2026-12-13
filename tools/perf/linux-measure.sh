@@ -84,6 +84,7 @@ PERF_LOG_FILE=${AZUROSE_PERF_LOG:-}
 HEADLESS=0
 HEADLESS_BACKEND=auto
 XVFB_PID=""
+XVFB_DISPLAY=""
 
 usage() {
   cat <<'EOF'
@@ -259,7 +260,8 @@ wait_for_headless_app() {
   return 1
 }
 
-# Start a private Xvfb and print its display number; sets XVFB_PID for the exit trap.
+# Start a private Xvfb; sets the XVFB_PID/XVFB_DISPLAY globals for the launch and exit trap.
+# (Do not call it in $(...): a subshell would own the pid and the trap could not clean it up.)
 start_xvfb() {
   local n="" candidate deadline
   for candidate in $(seq 90 120); do
@@ -273,11 +275,12 @@ start_xvfb() {
   XVFB_PID=$!
   deadline=$(( $(date +%s) + 10 ))
   while (( $(date +%s) < deadline )); do
-    if [[ -e /tmp/.X11-unix/X$n ]]; then
-      printf '%s\n' "$n"
+    if [[ -e /tmp/.X11-unix/X$n ]] && kill -0 "$XVFB_PID" 2>/dev/null; then
+      XVFB_DISPLAY=$n
       return 0
     fi
     if ! is_alive "$XVFB_PID"; then
+      XVFB_PID=""
       return 1
     fi
     sleep 0.05
@@ -570,15 +573,14 @@ if [[ -n $CMD_STRING ]]; then
     else
       command -v Xvfb >/dev/null 2>&1 \
         || die "--headless-backend xvfb: Xvfb not found"
-      DISPLAY_NUMBER=$(start_xvfb) \
-        || die "could not start Xvfb on a free display"
+      start_xvfb || die "could not start Xvfb on a free display"
       EXEC_NS=$(date +%s%N)
-      DISPLAY=":$DISPLAY_NUMBER" GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+      DISPLAY=":$XVFB_DISPLAY" GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
         bash -c "exec $CMD_STRING" > "$APP_LOG_FILE" 2>&1 &
       LAUNCHED_PID=$!
       PID=$LAUNCHED_PID
       printf '%s: headless Xvfb :%s, app pid %s (1920x1080, llvmpipe)\n' \
-        "$PROG" "$DISPLAY_NUMBER" "$PID" >&2
+        "$PROG" "$XVFB_DISPLAY" "$PID" >&2
     fi
   else
     EXEC_NS=$(date +%s%N)

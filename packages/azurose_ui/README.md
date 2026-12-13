@@ -23,10 +23,10 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 
 | API | Purpose |
 |---|---|
-| `buildTheme(seed: Color, brightness: Brightness)` | The `ThemeData` the app runs with. |
-| `buildColorScheme(seed: Color, brightness: Brightness)` | `ColorScheme.fromSeed` with `DynamicSchemeVariant.tonalSpot`, the variant Azurose 1.0 uses. |
+| `buildTheme(seed: Color, brightness: Brightness, {variant})` | The `ThemeData` the app runs with; `variant` defaults to Tonal Spot and exists for the O-14 evidence goldens. |
+| `buildColorScheme(seed: Color, brightness: Brightness, {variant})` | `ColorScheme.fromSeed` with `DynamicSchemeVariant.tonalSpot` by default, the variant Azurose 1.0 uses. |
 | `AzuroseMotion` (`AzuroseMotionScheme`) | The official `Springs` tokens as a `ThemeExtension`; `AzuroseMotion.of(context)`, sets `standard` / `expressive`. |
-| `AzuroseTypography` | The bundled Roboto family name, package and weights. |
+| `AzuroseTypography` | The bundled Roboto family name, asset-qualified family, package, weights and system fallback families. |
 | `MaterialShapes` (re-exported) | The official shape catalogue, for the custom widgets §3.6 allows. Nothing is shaped yet. |
 
 `buildTheme` sets:
@@ -34,7 +34,8 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 - the Expressive `StyleVariant` on every component that has one in 1.13.0: `iconButtonTheme`,
   `filledButtonTheme`, `elevatedButtonTheme`, `outlinedButtonTheme`;
 - the Tonal Spot scheme from the seed (Rust `scheme_seed()`);
-- the Material 3 type scale with the bundled Roboto;
+- the Material 3 type scale with the bundled Roboto and `fontFamilyFallback` set to outline Noto
+  families for Thai, Arabic, Hebrew and CJK (see [Fonts](#fonts));
 - `AzuroseMotion.expressive` in `extensions`.
 
 It leaves component shapes, motion and state layers on the library defaults, so they follow the official tokens.
@@ -92,6 +93,15 @@ Total 171,592 bytes (~168 KiB). Only the two Roboto weights the M3 type scale us
   `hdmx`/`LTSH` device-metric tables dropped. The full fonts were 515,100 and 511,592 bytes; the subsets save
   863,272 bytes (84 %) because Flutter renders outlines at any DPI and never needs hinting.
 - **Material Symbols Rounded:** only the glyphs in [`tool/symbols.txt`](tool/symbols.txt).
+
+The bundled Roboto is a Latin/Vietnamese subset. `AzuroseTypography.fallbackFamilies` names
+system outline families (`Noto Sans Thai`, `Noto Sans CJK …`, `Noto Sans Arabic`, `Noto Sans
+Hebrew`, …) before fontconfig's own order: fontconfig can list bitmap PCF fonts first for a
+script (Thai resolves to `Misc Fixed` by charset on CachyOS), and Skia paints those as blank
+glyphs. Missing families are skipped and unmatched scripts still reach the system fallback.
+The theme uses `ThemeData(fontFamily: AzuroseTypography.assetFamily)` rather than
+`fontFamily` + `package`, because `ThemeData.package` would also prefix the fallback family
+names (`packages/azurose_ui/Noto Sans Thai`), which no system font has.
 
 Both scripts need **fonttools 4.69.1 exactly** (`python3 -c 'import fontTools; print(fontTools.version)'`;
 `pip install --user fonttools==4.69.1`) and `curl`. A different fontTools version changes the binary output, so

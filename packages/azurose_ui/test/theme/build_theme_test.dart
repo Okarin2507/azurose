@@ -122,6 +122,23 @@ void main() {
       },
     );
 
+    test('names system outline families for non-Latin scripts', () {
+      final ThemeData theme = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      );
+
+      expect(
+        theme.textTheme.bodyMedium?.fontFamily,
+        AzuroseTypography.assetFamily,
+      );
+      expect(
+        theme.textTheme.bodyMedium?.fontFamilyFallback,
+        AzuroseTypography.fallbackFamilies,
+      );
+      expect(AzuroseTypography.fallbackFamilies, contains('Noto Sans Thai'));
+    });
+
     test('opts every button with a variant into the Expressive style', () {
       final ThemeData theme = buildTheme(
         seed: seed,

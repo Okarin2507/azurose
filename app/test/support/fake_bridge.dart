@@ -45,6 +45,9 @@ final class FakeBridge implements Bridge {
   /// When set, `tracksPage` at offset > 0 waits for it (a late `loadMore` of the track list).
   Completer<void>? trackPageGate;
 
+  /// When true, [shutdown] emits `ShutdownComplete`, as the real engine does.
+  bool emitShutdownComplete = false;
+
   /// Thrown by the next `albumsPage` call once its gate completes (a late failed page).
   Object? albumsPageError;
 
@@ -215,6 +218,9 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> shutdown() async {
     calls.add(const BridgeCall('shutdown'));
+    if (emitShutdownComplete) {
+      emit(ProjectionEvent(seq: currentSnapshot.seq + 1, engineStopped: true));
+    }
   }
 
   /// Closes the event stream; call it from `addTearDown`.

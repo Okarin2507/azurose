@@ -63,6 +63,14 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
 - `--drop-caches` (with `--cmd`) tries to drop page caches first
   (`sudo -n tee /proc/sys/vm/drop_caches`); if that fails it continues and labels the result
   "warm start".
+- `--headless` starts a private Xvfb (or gamescope) and cleans it up with an EXIT trap; after a
+  run `pgrep -a Xvfb` and `pgrep -a gamescope` must be empty. On the owner's desktop, wrap the
+  script in `dbus-run-session --` and set `AZUROSE_SILENT_BACKEND=1` when the measurement should
+  not register MPRIS/tray or open an audio stream (the GPU idle/CPU budgets are unchanged by the
+  silent backend; a playing-PSS measurement needs real audio and a real `--audio` session).
+- `gen_library.py --multilingual` generates the synthetic Vietnamese/Thai/Japanese/Korean/
+  Chinese/Arabic/Hebrew plus long-Latin seed used by the `AZUROSE_SHOT` font check; the stable
+  Spike names remain the perf default.
 
 ## Budgets: `check_budgets.py`
 

@@ -446,7 +446,8 @@ The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap
 |---|---|
 | `AZUROSE_APPDIR=<dir>` | data folder (also a separate single instance) |
 | `AZUROSE_PERF_LOG=<file>` | Flutter app: append one `first_frame <epoch_ns>` line when the album grid is first painted (`tools/perf/linux-measure.sh` reads it for the cold start) |
-| `AZUROSE_SHOT=<dir>`, `AZUROSE_SHOT_STEPS=…` | Flutter screenshot mode (§6.1); the iced app used the same names (§6.4) |
+| `AZUROSE_SHOT=<dir>`, `AZUROSE_SHOT_STEPS=…` | Flutter screenshot mode (§6.1); requires `AZUROSE_APPDIR` and refuses `~/.azurose`; the iced app used the same names (§6.4) |
+| `AZUROSE_SILENT_BACKEND=1` | Flutter app: use the engine's `SilentBackend` + `NullPlatform` (no audio device, MPRIS or tray). Scripted/headless runs set it by default |
 | `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | iced 1.0 only: force the color scheme (legacy screenshot harness) |
 | `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |
 | `AZUROSE_MPV_LOG=<file>` | mpv's verbose log (caution: contains signed `googlevideo.com` URLs during YTM playback — do not share publicly) |
@@ -478,7 +479,7 @@ non-zero before the bridge starts.
 | `detail` | open the first album |
 | `back` | back (Library when there is nothing to pop) |
 | `play` | play the first album |
-| `toggle` | play / pause |
+| `toggle` | play / pause (needs `--audio`; the silent backend has no pause event and logs a no-op warning) |
 | `next` | next track |
 | `search` | Search destination |
 | `light` / `dark` | force the colour scheme |
@@ -487,16 +488,24 @@ Window size is not a step: the Linux runner sizes the window once and has no res
 It opens maximized, falling back to the monitor work area when no window manager honours the
 hint ([`tools/shot/README.md`](../tools/shot/README.md) has the four launch-matrix cases).
 
-**Run it headless, never on the owner's display.** `tools/shot/run-headless.sh` renders into a
+**Run it headless, never on the owner's display.** Shot mode requires a scratch
+`AZUROSE_APPDIR` and refuses one that resolves to `~/.azurose` (the app checks this before the
+bridge starts; `run-headless.sh` checks again). `tools/shot/run-headless.sh` renders into a
 private 1920×1080 display with gamescope's headless backend (real GPU), or `xvfb-run` with
-llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY`, refuses
-`~/.azurose`, forwards the `AZUROSE_*` variables and returns the app's exit code:
+llvmpipe when gamescope is missing. It clears `WAYLAND_DISPLAY`/`DISPLAY`, runs the child under
+`dbus-run-session` (a private session bus, so no MPRIS/tray/portal item touches the owner's
+session), uses `AZUROSE_SILENT_BACKEND=1` by default (no speaker output), forwards the
+`AZUROSE_*` variables and returns the app's exit code. Pass `--audio` for a deliberate real-audio
+test:
 
 ```bash
 python3 tools/perf/gen_library.py --out /tmp/az-shot --albums 12 --tracks 3
 AZUROSE_APPDIR=/tmp/az-shot AZUROSE_SHOT=/tmp/az-shot/shots \
 AZUROSE_SHOT_STEPS="lib,detail,play" \
   tools/shot/run-headless.sh -- app/build/linux/x64/release/bundle/azurose
+
+# A deliberate real-audio run (still on the private bus):
+AZUROSE_APPDIR=/tmp/az-shot tools/shot/run-headless.sh --audio -- app/build/.../azurose
 ```
 
 The mode is free when `AZUROSE_SHOT` is unset: `main.dart` reads the environment once and the
@@ -513,9 +522,12 @@ the compositor; its cold start is the app's `first_frame` line (see §2 "Perform
 Widget goldens run on Linux only (`@TestOn('linux')`), are tagged `golden`, and are committed
 under `app/test/goldens/` and `packages/azurose_ui/test/goldens/`. They load the real Roboto
 and Material Symbols subsets at device pixel ratio 1.0 with fake bridge data, so text and icons
-are real and results do not depend on the machine. Sizes: compact 400×800, medium 800×900,
-large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/` is the
-O-14 evidence (Tonal Spot, vibrant, expressive × light/dark), built in the test only.
+are real and results do not depend on the machine. The theme also names system outline families
+(`AzuroseTypography.fallbackFamilies`) so Thai, Arabic, Hebrew and CJK do not resolve to the
+fontconfig bitmap fonts that render blank on some systems. Sizes: compact 400×800, medium
+800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
+is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
+and a typical cover colour, built in the test only.
 
 ```bash
 (cd app && flutter test --tags golden)
@@ -533,9 +545,10 @@ O-14 evidence (Tonal Spot, vibrant, expressive × light/dark), built in the test
 The runner opens maximized and, with no window manager, uses the monitor work area so the
 window still fills the screen. Re-run the four headless cases after touching
 `app/linux/runner/`: bare Xvfb (no WM), Xvfb + openbox, `weston --backend=headless`, and
-gamescope headless. `tools/shot/launch-matrix.sh --bundle <bundle>` runs all four and prints
-the geometry, exit code and session result; the commands and checks live in
-[`tools/shot/README.md`](../tools/shot/README.md).
+gamescope headless. `tools/shot/launch-matrix.sh --bundle <bundle>` runs all four in a fresh
+`<out>/run-<timestamp>-<pid>` directory (it never deletes its output root), picks free X
+displays, and fails a case on the wrong geometry or a missing maximize state. The commands and
+checks live in [`tools/shot/README.md`](../tools/shot/README.md).
 
 ### 6.4 Legacy iced `AZUROSE_SHOT` (`devshot.rs`, frozen)
 

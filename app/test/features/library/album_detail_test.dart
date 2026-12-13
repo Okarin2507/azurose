@@ -71,12 +71,10 @@ void main() {
     final FakeBridge bridge = await _pumpAlbumPage(tester);
 
     await tester.tap(
-      find
-          .descendant(
-            of: find.byType(AppBar),
-            matching: find.byType(IconButton),
-          )
-          .last,
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(FilledButton),
+      ),
     );
     await tester.pumpAndSettle();
 

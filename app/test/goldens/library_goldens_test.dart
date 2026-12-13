@@ -65,7 +65,7 @@ void main() {
     final GoldenApp app = await pumpGoldenApp(
       tester,
       size: desktopSize,
-      snapshot: testSnapshot(),
+      snapshot: testSnapshot(libraryGeneration: 0),
     );
 
     await app.expectGolden(tester, 'library/album_grid_loading.png');
@@ -85,6 +85,23 @@ void main() {
     await tester.pumpAndSettle();
 
     await app.expectGolden(tester, 'library/album_detail.png');
+  });
+
+  testWidgets('album detail, dark, 1920x1080', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: desktopSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      albumTracks: goldenAlbumTracks,
+      theme: testThemeDark,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.album(goldenAlbums.first.key));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/album_detail_dark.png');
   });
 
   testWidgets('album detail, compact', (WidgetTester tester) async {

@@ -1,46 +1,48 @@
-/// Player-bar goldens (WP4.5): the desktop bar playing and paused at 1920×1080, and the compact
-/// mini player.
+/// Player-bar goldens (WP4.5): the desktop bar playing and paused, shown on the album detail
+/// page at 1440×900 so they are a distinct state from the shell goldens. The compact mini player
+/// is covered by `shell/shell_compact.png`.
 @TestOn('linux')
 @Tags(<String>['golden'])
 library;
 
+import 'package:azurose/app/router.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/golden_harness.dart';
+import '../support/pump_app.dart';
+
+Future<GoldenApp> _pumpBar(WidgetTester tester, {required bool playing}) async {
+  final GoldenApp app = await pumpGoldenApp(
+    tester,
+    size: largeSize,
+    snapshot: playing ? goldenPlayingSnapshot() : goldenPausedSnapshot(),
+    albums: goldenAlbums,
+    albumTracks: goldenAlbumTracks,
+  );
+  containerOf(tester)
+      .read(routerProvider)
+      .go(LibraryRoutes.album(goldenAlbums.first.key));
+  await tester.pumpAndSettle();
+  return app;
+}
 
 void main() {
   setUpAll(loadGoldenFonts);
 
-  testWidgets('player bar playing, 1920x1080', (WidgetTester tester) async {
-    final GoldenApp app = await pumpGoldenApp(
-      tester,
-      size: desktopSize,
-      snapshot: goldenPlayingSnapshot(),
-      albums: goldenAlbums,
-    );
+  testWidgets('player bar playing, album detail 1440x900', (
+    WidgetTester tester,
+  ) async {
+    final GoldenApp app = await _pumpBar(tester, playing: true);
 
     await app.expectGolden(tester, 'player/player_bar_playing.png');
   });
 
-  testWidgets('player bar paused, 1920x1080', (WidgetTester tester) async {
-    final GoldenApp app = await pumpGoldenApp(
-      tester,
-      size: desktopSize,
-      snapshot: goldenPausedSnapshot(),
-      albums: goldenAlbums,
-    );
+  testWidgets('player bar paused, album detail 1440x900', (
+    WidgetTester tester,
+  ) async {
+    final GoldenApp app = await _pumpBar(tester, playing: false);
 
     await app.expectGolden(tester, 'player/player_bar_paused.png');
-  });
-
-  testWidgets('mini player, compact playing', (WidgetTester tester) async {
-    final GoldenApp app = await pumpGoldenApp(
-      tester,
-      size: compactSize,
-      snapshot: goldenPlayingSnapshot(),
-      albums: goldenAlbums,
-    );
-
-    await app.expectGolden(tester, 'player/player_bar_compact_playing.png');
   });
 }

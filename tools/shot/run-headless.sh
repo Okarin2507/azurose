@@ -15,8 +15,14 @@
 # refuses ~/.azurose (house rule 5) and never inherits the caller's WAYLAND_DISPLAY or DISPLAY,
 # so nothing can appear on the owner's desktop.
 #
+# Defaults: the engine's silent backend (no audio device, no MPRIS/tray) and a private D-Bus
+# session, so nothing registers on the owner's session bus or plays on their speakers. Pass
+# `--audio` for a deliberate real-audio test (the private bus still keeps platform services off
+# the owner's session).
+#
 # Usage:
-#   tools/shot/run-headless.sh [--gamescope | --xvfb] [--width N --height N] -- <command...>
+#   tools/shot/run-headless.sh [--gamescope | --xvfb] [--width N --height N] [--audio]
+#                              -- <command...>
 #
 # Examples:
 #   AZUROSE_APPDIR=/tmp/az-shot AZUROSE_SHOT=/tmp/az-shot/shots \
@@ -29,6 +35,7 @@ PROG=${0##*/}
 BACKEND=auto
 WIDTH=1920
 HEIGHT=1080
+AUDIO=0
 
 usage() {
   sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
@@ -63,6 +70,10 @@ while (( $# > 0 )); do
       (( $# >= 2 )) || die "--height requires a value"
       HEIGHT=$2
       shift 2
+      ;;
+    --audio)
+      AUDIO=1
+      shift
       ;;
     --)
       shift
@@ -110,10 +121,28 @@ for variable in AZUROSE_APPDIR AZUROSE_SHOT AZUROSE_SHOT_STEPS AZUROSE_PERF_LOG;
   fi
 done
 
+# Scripted runs default to the engine's SilentBackend + NullPlatform: no speaker output, no
+# MPRIS player and no tray item. `--audio` is the explicit real-audio opt-in.
+if (( AUDIO == 0 )); then
+  export AZUROSE_SILENT_BACKEND=1
+else
+  unset AZUROSE_SILENT_BACKEND
+fi
+
+# A private session bus keeps MPRIS, the tray and portals away from the owner's session even if
+# the silent backend is overridden.
+command -v dbus-run-session >/dev/null 2>&1 \
+  || die "dbus-run-session not found; install dbus (the private session bus is required)"
+
 # Nothing may fall back to the owner's session display.
 unset WAYLAND_DISPLAY
 unset DISPLAY
 export GDK_BACKEND=x11
+# Headless has no accessibility bus and no desktop portal; these keep GTK from activating them
+# on the private session bus (their stub processes otherwise log GTK warnings).
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export GTK_USE_PORTAL=0
 
 if [[ $BACKEND == auto ]]; then
   if command -v gamescope >/dev/null 2>&1; then
@@ -131,20 +160,29 @@ if [[ $BACKEND == gamescope ]]; then
   gamescope_status=0
   set +e
   GC_STATUS_FILE=$STATUS_FILE \
+    dbus-run-session -- \
     gamescope --backend headless -W "$WIDTH" -H "$HEIGHT" -- \
     env GDK_BACKEND=x11 bash -c \
     '"$@"; status=$?; printf "%s" "$status" > "$GC_STATUS_FILE"' _ "$@"
   gamescope_status=$?
   set -e
-  status=$gamescope_status
+  status=""
   if [[ -s $STATUS_FILE ]]; then
-    status=$(cat "$STATUS_FILE")
+    status=$(cat "$STATUS_FILE" 2>/dev/null || true)
   fi
   rm -f "$STATUS_FILE"
+  if [[ ! $status =~ ^[0-9]+$ ]]; then
+    if (( gamescope_status != 0 )); then
+      status=$gamescope_status
+    else
+      printf '%s: error: gamescope exited 0 without running the command (no child status)\n' "$PROG" >&2
+      status=1
+    fi
+  fi
   exit "$status"
 fi
 
 command -v xvfb-run >/dev/null 2>&1 \
   || die "xvfb-run not found; install xvfb or use --gamescope"
-exec xvfb-run -a -s "-screen 0 ${WIDTH}x${HEIGHT}x24" \
+exec dbus-run-session -- xvfb-run -a -s "-screen 0 ${WIDTH}x${HEIGHT}x24" \
   env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 "$@"
