@@ -178,7 +178,8 @@ AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
 ### Structure checks (WP4.10)
 
 `tools/lint/` enforces §3.8 in CI (job `structure` in `.github/workflows/flutter.yml`). Each
-check runs its own fixture self-test first, then the real tree; run both locally:
+check runs its own fixture self-test first, then the real tree; run both locally (the crate check
+also needs `jq`):
 
 ```bash
 export PATH="$HOME/develop/flutter/bin:$PATH"
@@ -188,10 +189,11 @@ tools/lint/check_feature_readmes.sh --self-test && tools/lint/check_feature_read
 ```
 
 - `check_dart_imports.dart`: Dart rule 1 import direction, rule 3 file size (warn over 300 lines,
-  fail over 500), rule 4 mechanical naming, rule 6 package imports.
-- `check_crate_deps.sh`: the crate dependency graph via `cargo metadata --no-deps` and jq, plus
-  **new** Rust files over 600 lines (`rust_size_allowlist.txt` records the existing ones). Needs
-  `jq`.
+  fail over 500), rule 4 mechanical naming, the §3.8 tree (file placement), rule 6 package
+  imports.
+- `check_crate_deps.sh`: the crate dependency graph via `cargo metadata --locked --no-deps` and
+  jq, plus **new** Rust files over 600 lines (`rust_size_allowlist.txt` records the existing
+  ones). Needs `jq`.
 - `check_feature_readmes.sh`: every feature has a ≤30-line README with the required headings;
   copy `tools/lint/feature_readme_template.md`.
 - `dart_allowlist.txt` records the two pre-existing P4 findings (the album card's cross-feature
@@ -222,9 +224,12 @@ python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
   Flutter's first-frame callback. `AZUROSE_PERF_LOG` (an app-written `first_frame <epoch_ns>`
   line) is the app-log alternative and takes precedence when set.
 - PSS has no budget yet: D-21 relaxed §7.2 and the owner sets the new number in P4 after this
-  measurement. The check reports PSS and fails only on metrics with a number (idle CPU, cold
-  start), with the 10 % tolerance from the JSON. CI has no audio device, so playing CPU stays a
-  manual measurement.
+  measurement. The check reports PSS and fails only on metrics with an enforced number (idle CPU),
+  with the 10 % tolerance from the JSON. CI has no audio device, so playing CPU stays a manual
+  measurement. Cold start is reported against the §7 number but not enforced in CI
+  (`ci_enforced: false`): that budget assumes the owner's GPU session, while the runner uses Xvfb
+  and llvmpipe (about 2.9 s for the same build locally). A CI-specific threshold is an owner
+  decision.
 - `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
 
 ### `azurose-cli` (headless engine harness)
