@@ -1059,14 +1059,14 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
   - Widget golden tests (Linux CI only, for determinism).
   - An in-app `AZUROSE_SHOT=<dir>` plus `AZUROSE_SHOT_STEPS=…` mode that captures through `RenderRepaintBoundary.toImage`,
     replacing `devshot.rs`.
-- [ ] **WP4.6 Perf harness in CI.** A Linux job runs the app under Xvfb with a seed `AZUROSE_APPDIR`, records PSS and
+- [x] **WP4.6 Perf harness in CI.** A Linux job runs the app under Xvfb with a seed `AZUROSE_APPDIR`, records PSS and
   startup with `tools/perf/linux-measure.sh`, and posts the result to the job summary. It fails when the result exceeds
   budget + 10 %.
   - Budgets live in one file, `tools/perf/budgets.json`. Cold start under Xvfb/llvmpipe is compared but **not gated**
     (`ci_enforced: false`): the §7.2 number is for the owner's GPU session. A separate CI ceiling, taken from real
     runner runs, needs owner approval. **Owner (2026-12-13, D-23): CI timing is relaxed; no CI cold-start ceiling.**
     PSS uses the D-23 budget below.
-- [ ] **WP4.7 Linux CI build.** `flutter.yml`: `flutter analyze`, `flutter test`, golden tests, and `flutter build linux --release`.
+- [x] **WP4.7 Linux CI build.** `flutter.yml`: `flutter analyze`, `flutter test`, golden tests, and `flutter build linux --release`.
 - [x] **WP4.8 UX audit** (analysis only; it can start in parallel with WP4.1). Deliverable: `docs/UX_AUDIT.md`.
   - Build iced 1.0.0 from the tag `legacy-desktop-1.0.0` in a separate worktree, with a seeded `AZUROSE_APPDIR`.
     Capture every screen via `AZUROSE_SHOT`.
@@ -1090,7 +1090,7 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
   - which §3.7 proposals are accepted
   
   **Gate G2:** the owner approves it.
-- [ ] **WP4.10 Structure enforcement.**
+- [x] **WP4.10 Structure enforcement.**
   - `tools/lint/check_dart_imports.dart`, `tools/lint/check_crate_deps.sh` and the feature-README check (§3.8).
   - Wire all three into CI.
 
@@ -1471,6 +1471,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-21 | **G1: Go** without the optimization round. The owner accepts the Linux memory miss (Flutter idle PSS 2.34× iced, best tried 1.72×) and optimizes performance later; §7.2 Linux memory budgets are relaxed until the owner sets new ones. EQ / volume latency is measured in P4; the Android Flutter-vs-Compose comparison in P5. The iced app moved to `legacy/desktop-iced/` and the spike was deleted (2026-12-12) | Owner |
 | D-22 | **Core merge base per module (O-01)** as in `docs/adr/0001-core-merge-base.md`, with: PEQ unified on the desktop shape and behaviour, Android 1.0.1 PEQ data dropped without failing the load (C1); one source-owned prune model with the desktop `PrunePolicy` on every platform (C2). ReplayGain per `docs/adr/0003-replaygain-in-process-r128.md`: Symphonia decode behind a feature (R1), clip prevention everywhere (R2), `REPLAYGAIN_*` plus Opus `R128_*` (R3), comparison within 0.1 LU / 0.1 dB / 0.001 peak (2026-12-12); **tags written into the files on every platform, Android included (R4, 2026-12-12)** | Owner |
 | D-23 | **P4 owner decisions (2026-12-13):** (1) **G2 passed**: `docs/UX_SPEC.md` is approved as written, including every UX-D decision, UX-D3 (minimum window 480×560) and the recommended options for T4c and T6; (2) **Q-D3**: artist names like `A & B` keep splitting into two artists (today's core behaviour; no user exception list scheduled); (3) **Linux PSS budget**: optimise as far as practical, hard ceiling < 3 × the iced baseline (< 270 / 327 / 441 MB idle / playing FLAC / fullscreen); (4) **CI timing is relaxed**: cold start under Xvfb stays report-only with no CI ceiling | Owner |
+| D-24 | **Autonomous-run owner decisions (2026-12-13):** (1) the coordinator runs P4→P10 continuously; it merges WP→phase and phase→`dev` and pushes them, never `main`, tags or releases; the owner tags `v2.0.0` at P7; (2) the P5 two-week daily-use exit is tracked separately: P5 merges into `dev` marked "awaiting dogfood", P6/P8+ continue, P7 waits for the owner's sign-off; (3) real-data checks run on a **copy** of `~/.azurose` in a scratch `AZUROSE_APPDIR`, music read-only, no tag writes; (4) Android device work uses wireless ADB and a side-by-side `.dev` applicationId debug build; the 1.0.1 → 2.0.0 upgrade test runs on an emulator; (5) Windows (P8) is tested in the owner's WinBoat Windows container plus `windows-latest` CI; (6) iOS (P9) is CI-build only (no iPhone); (7) **O-10**: Android's pure-Rust `ytm/`; **O-12**: Flutter's light `on_*_container` (tone 30); **O-06 / O-08 / O-14**: the coordinator decides from measurements (Tonal Spot unless goldens show a reason; goldens of both kept); (8) **WP10.4 music video is required**; WP10.3 iOS YTM stays default-off; (9) release notes in English only; (10) the 2.0.0 UI ships English **and Vietnamese** (ARB) | Owner |
 
 ### 5.2 Open (Decide in the Named Phase, Then Move to 5.1)
 
@@ -1479,7 +1480,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | Whichever passes WP1.3 with fewer dependencies; P1 showed GTK runner calls + custom chrome work |
 | O-08 | Linux renderer (Impeller vs Skia/GL) | P4 (deferred by the owner, 2026-12-12) | Decide from measurements on the real app (P1 spike: Skia −16 MB idle) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
-| O-10 | YTM implementation base | P10 | Android's pure-Rust `ytm/` |
+| O-10 | YTM implementation base | P10 | **Decided (D-24): Android's pure-Rust `ytm/`**; WP10.1 still records the comparison |
 | O-14 | Colour scheme variant: keep Tonal Spot (1.0 continuity) or move to `vibrant` / `expressive` | P5 (owner review of goldens) | Keep Tonal Spot; compare goldens of both before deciding |
 
 ### 5.3 Resolved Open Questions (Owner, 2026-12-11)
@@ -1777,6 +1778,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-13 | WP4.1 merged (ticked): `crates/azurose-bridge` (frb 2.13.0, generated Dart in `app/lib/src/rust/`, freshness check `tools/ci/check_frb_codegen.sh` in CI). `events()` uses `Engine::attach()`: the first stream item is the snapshot, then only `seq > snapshot.seq`; a resync is its own item with a fresh snapshot; a newer `events()` call retires the old stream. Events are flat per-domain DTOs (`api/event/*.rs`), parameterised commands are typed functions (no `freezed`/`build_runner`, §3.8). Coordinator-authorised **additive** engine API (owner to review): `Engine::tracks_by_keys`/`album_tracks` (in-memory feed instead of re-reading `library.json`, 34–45 ms per play at 20k tracks), `Engine::settings()` actor query (bridge holds no settings cache), `apply_updated_settings` keeps `extra`, and `Snapshot` gains devices, `DirectStatus`, `StreamInfo`, system dark flag, tray, accent and power tier (late attach is complete). Bridge pages capped at 500 rows, cover-path lists at 256 (else `covers_all`). Reviews (Claude Sonnet 5.5 high): first pass 1 blocker + 6 important + 7 nits, re-review 2 important + 3 nits, all fixed; WP4.1 finished on HwLaptop after the machine move. Known flaky test carried: `azurose-engine` `attach::a_lagging_subscriber_gets_a_resync_signal_and_attach_recovers` (rare `ShutdownComplete` timeout). |
 | 2026-12-13 | **G2 passed** (owner): UX spec approved as written; Q-D3 keep splitting; Linux PSS ceiling < 3 × iced (D-23); CI cold start relaxed (no ceiling). `UX_SPEC.md` status and §13/§14 updated; it is now coordinator-owned. |
 | 2026-12-13 | WP4.2 + WP4.3 merged (ticked): Flutter Linux app (projection store on the snapshot-first `events()` stream with seq filtering, gap re-subscribe and in-place resync; go_router shell on `AdaptiveScaffold` with the full-width `bottomBar` player slot; album grid → album page, ▶ plays; two-tier shortcuts per UX_SPEC §9.1; clean exit on SIGTERM and window close after `ShutdownComplete`; `AZUROSE_PERF_LOG` first-frame hook) and the Linux runner pre-init (single instance with forwarded absolute paths, memory limits, GPU env, stored Dark/Light or probe, `LC_NUMERIC=C` before and after GTK). New bridge fn `startup_color_preferences()` (themeSetup 491 → 7 ms). Reviews (Claude Sonnet 5.5 high): 1 blocker + 8 important + 7 nits, then 1 blocker + 4 important + 5 nits, then 6 nits; all fixed (app 66 tests, azurose_ui 25). Deferred to P5: accent from cover and live re-theming, forwarded-file consumer + Raise, Alt+Enter grid traversal, snapshot platform fields in the app model, engine "persist before releasing audio", early-SIGTERM latch (< ~0.5 s). Work moved between machines twice (WIP commits kept in history). |
+| 2026-12-13 | WP4.7 + WP4.10 + WP4.6 merged (ticked): `flutter.yml` (`changes`, `structure`, `frb-codegen`, `flutter`, `linux-build`, `perf`); `tools/lint/` (Dart import/naming/size, crate deps via `cargo metadata`, feature READMEs; stale allowlist entries fail); `tools/perf/` (Xvfb measurement, `budgets.json`, `check_budgets.py`). Review (Claude Sonnet 5.5 high): 3 important + 5 nits fixed. At the merge the coordinator fixed both pre-existing Dart findings instead of allowlisting them (renamed `library_playback.dart` and `search_focus.dart` to `*_controller.dart`; the album-card import was already gone), so `dart_allowlist.txt` is empty, and set the D-23 PSS ceilings in `budgets.json` (idle report-only in CI because llvmpipe inflates PSS; playing/fullscreen by hand). Owner's autonomous-run answers recorded as D-24. |
 
 ---
 
