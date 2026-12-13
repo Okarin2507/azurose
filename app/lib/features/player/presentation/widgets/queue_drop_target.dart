@@ -105,9 +105,6 @@ QueueRef? resolveQueueDropTarget(
     return (QueueSection.playNext, pane.playNextStart);
   }
   if (after?.kind == QueueEntryKind.sourceHeader) {
-    if (before?.kind == QueueEntryKind.playNextHeader) {
-      return (QueueSection.playNext, pane.playNextStart);
-    }
     return (QueueSection.source, pane.sourceStart);
   }
   if (before?.kind == QueueEntryKind.sourceHeader) {

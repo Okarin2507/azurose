@@ -507,6 +507,97 @@ void main() {
     expect(find.text('Save queue as playlist…'), findsNothing);
   });
 
+  testWidgets('an untitled source event clears the previous source title', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    expect(find.text('Next from Afterglow · 2 of 4'), findsOneWidget);
+
+    // The engine now always carries a source summary; an untitled one
+    // (e.g. an opened audio file) is authoritative, not inherited.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        queue: QueueState(
+          revision: 2,
+          playNextLen: 2,
+          sourceLen: 4,
+          playNextPos: 0,
+          shuffle: false,
+          repeat: RepeatMode.off,
+          canNext: true,
+          canPrevious: true,
+          sourceKnown: true,
+          upcomingSourceStart: 2,
+          currentRef: QueueRef(section: QueueSection.source, index: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Next from Afterglow · 2 of 4'), findsNothing);
+    expect(find.text('Next up'), findsOneWidget);
+  });
+
+  testWidgets('heading count follows upcomingSourceStart after k == 0 drag', (
+    WidgetTester tester,
+  ) async {
+    // Playing source track 0 was dragged into Play next: boundary 0, both
+    // remaining source rows list as upcoming, heading reads played = 0.
+    await _pumpUpNext(
+      tester,
+      snapshot: testSnapshot(
+        seq: 1,
+        current: _playNextTracks[0],
+        playing: true,
+        durationS: 180,
+        queue: const QueueState(
+          revision: 1,
+          playNextLen: 1,
+          sourceLen: 2,
+          playNextPos: 1,
+          shuffle: false,
+          repeat: RepeatMode.off,
+          canNext: true,
+          canPrevious: false,
+          sourceTitle: 'Afterglow',
+          sourceCursor: 0,
+          upcomingSourceStart: 0,
+          currentRef: QueueRef(section: QueueSection.playNext, index: 0),
+        ),
+      ),
+      playNext: <Track>[_playNextTracks[0]],
+      source: _sourceTracks.sublist(2),
+    );
+    expect(find.text('Next from Afterglow · 0 of 2'), findsOneWidget);
+    expect(find.text('Source Three'), findsOneWidget);
+    expect(find.text('Source Four'), findsOneWidget);
+  });
+
+  testWidgets('Delete with a row-menu item focused does not remove', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey<QueueRef>(
+            QueueRef(section: QueueSection.playNext, index: 0),
+          ),
+        ),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play now'), findsOneWidget);
+    // Move focus onto a menu item, then press Delete: the key belongs to
+    // the menu, not the row behind it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'removeFromQueue'), isEmpty);
+  });
+
   testWidgets('saveAsPlaylist reports failure instead of throwing', (
     WidgetTester tester,
   ) async {

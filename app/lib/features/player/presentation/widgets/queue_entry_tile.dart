@@ -130,14 +130,16 @@ class QueueEntryTile extends StatelessWidget {
                 children: <Widget>[
                   if (entry.ref != null) _dragHandle(flatIndex, l10n),
                   Expanded(
-                    child: Focus(
-                      onKeyEvent: (FocusNode node, KeyEvent event) =>
-                          entry.ref == null
-                          ? KeyEventResult.ignored
-                          : _scopedRowKey(event, entry.ref!),
-                      child: QueueNowPlayingRow(
-                        track: current!,
-                        currentRef: entry.ref,
+                    child: Builder(
+                      builder: (BuildContext rowContext) => Focus(
+                        onKeyEvent: (FocusNode node, KeyEvent event) =>
+                            entry.ref == null
+                            ? KeyEventResult.ignored
+                            : _scopedRowKey(rowContext, event, entry.ref!),
+                        child: QueueNowPlayingRow(
+                          track: current!,
+                          currentRef: entry.ref,
+                        ),
                       ),
                     ),
                   ),
@@ -167,9 +169,11 @@ class QueueEntryTile extends StatelessWidget {
             ? l10n.queueNextUpHeading
             : l10n.queueNextFromHeading(
                 queue.sourceTitle!,
-                // 1-based played count: the cursor is 0-based, and it must
-                // never fall back to a PlayNext current index (WP5.4 review).
-                ((queue.sourceCursor ?? -1) + 1).clamp(0, queue.sourceLen),
+                // Played count = where the upcoming listing starts. The
+                // cursor alone lies once the playing source row is dragged
+                // into Play next (boundary re-anchors to 0 while both
+                // remaining source rows list as upcoming, round 2).
+                queue.upcomingSourceStart.clamp(0, queue.sourceLen),
                 queue.sourceLen,
               );
         return KeyedSubtree(
@@ -185,25 +189,27 @@ class QueueEntryTile extends StatelessWidget {
             (isSource ? queue.sourceLen : queue.playNextLen) - 1;
         return KeyedSubtree(
           key: ValueKey<QueueRef>(itemRef),
-          child: Focus(
-            onKeyEvent: (FocusNode node, KeyEvent event) =>
-                _scopedRowKey(event, itemRef),
-            child: Row(
-              children: <Widget>[
-                _dragHandle(flatIndex, l10n),
-                Expanded(
-                  child: QueueRowTile(
-                    item: item,
-                    number: isSource ? itemRef.index + 1 : null,
-                    isSelected: isSelected,
-                    canMoveUp: itemRef.index > start,
-                    canMoveDown: itemRef.index < lastIndex,
-                    onTap: () => onTapRow(itemRef),
-                    onToggleSelected: () => onToggleRow(itemRef),
-                    onRemove: () => onRemoveRow(itemRef, item.track.title),
+          child: Builder(
+            builder: (BuildContext rowContext) => Focus(
+              onKeyEvent: (FocusNode node, KeyEvent event) =>
+                  _scopedRowKey(rowContext, event, itemRef),
+              child: Row(
+                children: <Widget>[
+                  _dragHandle(flatIndex, l10n),
+                  Expanded(
+                    child: QueueRowTile(
+                      item: item,
+                      number: isSource ? itemRef.index + 1 : null,
+                      isSelected: isSelected,
+                      canMoveUp: itemRef.index > start,
+                      canMoveDown: itemRef.index < lastIndex,
+                      onTap: () => onTapRow(itemRef),
+                      onToggleSelected: () => onToggleRow(itemRef),
+                      onRemove: () => onRemoveRow(itemRef, item.track.title),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -220,21 +226,37 @@ class QueueEntryTile extends StatelessWidget {
     }
   }
 
-  /// Row keys (Delete, Alt+↑/↓) only apply while the row itself owns
-  /// focus: when a trailing button or the ⋮ menu is focused, keys belong
-  /// to that control and must not bubble into row editing (WP5.4 review).
-  KeyEventResult _scopedRowKey(KeyEvent event, QueueRef rowRef) {
-    bool trailingOwnsFocus = false;
+  /// Row keys (Delete, Alt+↑/↓) apply only while the row itself has
+  /// primary focus. Walking up from the primary focus, the first decisive
+  /// widget wins: this row's `ListTile` means the keys are the row's;
+  /// an `IconButton` (trailing actions) or `MenuItemButton` (open row
+  /// menu — in the overlay, with no IconButton ancestor) means the keys
+  /// belong to that control (WP5.4 review rounds 1–2).
+  KeyEventResult _scopedRowKey(
+    BuildContext rowContext,
+    KeyEvent event,
+    QueueRef rowRef,
+  ) {
+    bool sawRow = false;
+    Widget? firstDecisive;
     FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
       Element element,
     ) {
-      if (element.widget is IconButton) {
-        trailingOwnsFocus = true;
-        return false;
+      if (identical(element, rowContext)) {
+        sawRow = true;
       }
-      return true;
+      final Widget widget = element.widget;
+      if (firstDecisive == null &&
+          (widget is ListTile ||
+              widget is IconButton ||
+              widget is MenuItemButton)) {
+        firstDecisive = widget;
+      }
+      return firstDecisive == null || !sawRow;
     });
-    return trailingOwnsFocus ? KeyEventResult.ignored : onRowKey(event, rowRef);
+    return sawRow && firstDecisive is ListTile
+        ? onRowKey(event, rowRef)
+        : KeyEventResult.ignored;
   }
 
   Widget _header(BuildContext context, String title, {Widget? trailing}) {

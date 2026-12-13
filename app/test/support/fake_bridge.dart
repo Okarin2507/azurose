@@ -606,12 +606,7 @@ final class FakeBridge implements Bridge {
             playNextQueueTracks.length,
           );
         }
-        final int sourceStart =
-            (queue.sourceCursor ??
-                (queue.currentRef?.section == QueueSection.source
-                    ? queue.currentRef!.index
-                    : -1)) +
-            1;
+        final int sourceStart = queue.upcomingSourceStart;
         if (sourceStart < sourceQueueTracks.length) {
           sourceQueueTracks.removeRange(
             math.max(0, sourceStart),

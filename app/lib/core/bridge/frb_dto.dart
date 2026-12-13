@@ -51,6 +51,7 @@ QueueState _queueFromDto(rust_snapshot.QueueStateDto dto) => QueueState(
   canNext: dto.canNext,
   canPrevious: dto.canPrevious,
   sourceTitle: dto.source.descriptor.title,
+  sourceKnown: true,
   sourceCursor: dto.source.cursor,
   upcomingSourceStart: dto.upcomingSourceStart,
   currentRef: dto.current == null ? null : _queueRefFromDto(dto.current!),
@@ -295,6 +296,7 @@ QueueState _queueFromEvent(rust_transport.QueueChangedDto dto) {
     canNext: dto.canNext,
     canPrevious: dto.canPrevious,
     sourceTitle: dto.source?.descriptor.title,
+    sourceKnown: dto.source != null,
     sourceCursor:
         dto.sourceCursor ??
         dto.source?.cursor ??

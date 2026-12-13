@@ -187,6 +187,7 @@ final class QueueState {
     this.sourceTitle,
     this.sourceCursor,
     this.upcomingSourceStart = 0,
+    this.sourceKnown = false,
     this.currentRef,
   });
 
@@ -201,8 +202,14 @@ final class QueueState {
 
   /// The playback source's display title ("Next from …", O-15), from the
   /// snapshot's or a `QueueChanged` event's source summary (WP5.4 review);
-  /// the projection store preserves it across events that omit one.
+  /// the projection store preserves it across events that omit a summary.
   final String? sourceTitle;
+
+  /// Whether [sourceTitle]/[sourceCursor] came from a source summary on
+  /// this state (snapshot always; events when they carry one). When true a
+  /// null title is authoritative — an untitled source replaces the old
+  /// one instead of inheriting its title (WP5.4 review round 2).
+  final bool sourceKnown;
 
   /// The source cursor: the current row's index inside the source section
   /// while a source track plays (the snapshot's value; derived from
@@ -219,8 +226,10 @@ final class QueueState {
 
   QueueState copyWith({
     String? sourceTitle,
+    bool clearSourceTitle = false,
     int? sourceCursor,
     int? upcomingSourceStart,
+    bool? sourceKnown,
     QueueRef? currentRef,
     bool clearCurrentRef = false,
   }) => QueueState(
@@ -232,9 +241,10 @@ final class QueueState {
     repeat: repeat,
     canNext: canNext,
     canPrevious: canPrevious,
-    sourceTitle: sourceTitle ?? this.sourceTitle,
+    sourceTitle: clearSourceTitle ? null : (sourceTitle ?? this.sourceTitle),
     sourceCursor: sourceCursor ?? this.sourceCursor,
     upcomingSourceStart: upcomingSourceStart ?? this.upcomingSourceStart,
+    sourceKnown: sourceKnown ?? this.sourceKnown,
     currentRef: clearCurrentRef ? null : (currentRef ?? this.currentRef),
   );
 }
@@ -282,6 +292,7 @@ final class ZipArchiveSummary {
   /// offers no Merge/Replace choice for it (UX-D14).
   final bool isSinglePlaylistExport;
 }
+
 /// The audio state, as far as the player bar needs it.
 final class AudioState {
   const AudioState({

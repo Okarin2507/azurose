@@ -66,6 +66,9 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     super.initState();
     widget.positionListenable.addListener(_onPosition);
     _activeIndex = activeLyricLine(widget.doc, widget.positionListenable.value);
+    // Opened mid-song (e.g. paused at 120 s): land on the active line
+    // instead of line 0 (WP5.4 review round 2).
+    _queueScroll();
   }
 
   @override

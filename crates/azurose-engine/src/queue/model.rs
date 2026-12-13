@@ -153,12 +153,16 @@ impl PlaybackQueue {
     /// source (the source track after the last played sourced track), not
     /// `cursor + 1` — the two diverge when the playing source row itself
     /// was dragged into "Play next" (re-anchored boundary) or when
-    /// `user_boundary == 0`. Otherwise it is `cursor + 1` (the current
-    /// source row is `cursor`, by invariant). Clamped to the source length.
+    /// `user_boundary == 0`. While a source track plays it is `cursor + 1`
+    /// (the current source row is `cursor`, by invariant). With nothing
+    /// playing it is 0: `following()` restarts at `Source(0)` in that
+    /// state, so the pane must list from the top (WP5.4 review round 2).
+    /// Clamped to the source length.
     pub(crate) fn upcoming_source_start(&self) -> usize {
         let start = match self.current {
             Some(Current::PlayNext(_)) => self.source.user_boundary,
-            _ => self.source.cursor + 1,
+            Some(Current::Source(_)) => self.source.cursor + 1,
+            None => 0,
         };
         start.min(self.source.order.len())
     }

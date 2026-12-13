@@ -2,6 +2,7 @@
 
 use super::base::*;
 use crate::protocol::types::QueueRef;
+use crate::queue::model::Current;
 use crate::queue::MoveResult;
 use crate::queue::PlaybackQueue;
 
@@ -107,4 +108,24 @@ fn upcoming_source_start_follows_the_boundary_when_current_moves_to_user() {
     );
     assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
     assert_eq!(q.upcoming_source_start(), 1);
+}
+
+#[test]
+fn upcoming_source_start_is_zero_when_nothing_is_playing() {
+    // Removing the playing last source track leaves nothing current;
+    // following() restarts at Source(0), so upcoming starts at 0 — the
+    // clamped cursor (1) would hide t1, the track Next plays.
+    let mut q = queue_of(3, 2); // t3 playing
+    assert!(q.remove(QueueRef::Source(2)));
+    assert_eq!(q.current_ref(), None);
+    assert_eq!(q.following(), Some(Current::Source(0)));
+    assert_eq!(q.upcoming_source_start(), 0);
+    assert_eq!(ids(&q), vec!["t1", "t2"]);
+
+    // Removing a playing middle track advances within the source, so the
+    // cursor + 1 rule still applies.
+    let mut q = queue_of(3, 1); // t2 playing
+    assert!(q.remove(QueueRef::Source(1)));
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(1)));
+    assert_eq!(q.upcoming_source_start(), 2);
 }

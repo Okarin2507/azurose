@@ -232,6 +232,41 @@ void main() {
     );
   });
 
+  testWidgets('opened mid-song lands on the active line, not line 0', (
+    WidgetTester tester,
+  ) async {
+    final LyricsDoc longDoc = LyricsDoc(
+      lines: <LyricLine>[
+        for (int i = 0; i < 40; i++)
+          LyricLine(seconds: i * 10.0, text: 'Line $i'),
+      ],
+      isSynced: true,
+      source: 'LRC',
+    );
+    final (_, ProviderContainer container) = await _pumpLyrics(
+      tester,
+      doc: longDoc,
+      snapshot: testSnapshot(
+        seq: 1,
+        current: testTrack,
+        playing: false,
+        positionS: 305,
+        durationS: 400,
+      ),
+    );
+    expect(container.read(playbackPositionProvider).value, 305);
+    // Line 30 (300 s) is built and highlighted: the view scrolled there
+    // on open instead of sitting at the top.
+    expect(find.text('Line 30'), findsOneWidget);
+    final ColorScheme scheme = Theme.of(tester.element(find.text('Line 30')))
+        .colorScheme;
+    expect(_lineColor(tester, 'Line 30'), scheme.primary);
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(position.pixels, greaterThan(100));
+  });
+
   testWidgets('nothing playing shows the nothing-playing state', (
     WidgetTester tester,
   ) async {

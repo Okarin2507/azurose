@@ -251,7 +251,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ),
       ),
       notice: event.notice ?? state.notice,
-lyrics: lyrics,
+      lyrics: lyrics,
       outputDeviceLost: _nextOutputDeviceLost(event),
       undo: undo,
       undoExpiredToken: undoExpiredToken,
@@ -372,14 +372,21 @@ lyrics: lyrics,
   /// Merges a `QueueChanged` event's queue with the snapshot's.
   ///
   /// The event is authoritative for counts, the current ref and the
-  /// upcoming source start (WP5.4 review); its source summary refreshes
-  /// the title/cursor, with the snapshot's preserved when an event omits
-  /// one. A null current ref (playback stopped) clears the highlight.
+  /// upcoming source start (WP5.4 review). Its source summary, when
+  /// present (`sourceKnown`), replaces the title/cursor wholesale —
+  /// including a null title (an untitled source must not inherit the
+  /// previous source's name, round 2); summaries the event omits preserve
+  /// the snapshot's. A null current ref clears the highlight.
   QueueState _mergeQueue(QueueState eventQueue, QueueState previous) =>
       eventQueue.copyWith(
-        sourceTitle: eventQueue.sourceTitle ?? previous.sourceTitle,
+        sourceTitle:
+            eventQueue.sourceTitle ??
+            (eventQueue.sourceKnown ? null : previous.sourceTitle),
+        clearSourceTitle:
+            eventQueue.sourceKnown && eventQueue.sourceTitle == null,
         sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
         upcomingSourceStart: eventQueue.upcomingSourceStart,
+        sourceKnown: eventQueue.sourceKnown || previous.sourceKnown,
         currentRef: eventQueue.currentRef,
         clearCurrentRef: eventQueue.currentRef == null,
       );
