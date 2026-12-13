@@ -16,9 +16,9 @@
 //!   orders, so those are recomputed for the new stats generation while any generation change
 //!   still invalidates everything. Smart-playlist results are memoised per feed state and local
 //!   day, so paging through one list evaluates its rules once.
-//! * **Queue pages, recap, collections and stats reads** are answered inside the coordinator
-//!   actor, like the snapshot: they are small (a page of queue items, a cached recap, an `Arc`
-//!   clone) and must match `seq` exactly.
+//! * **Queue pages, recap, collections, stats and settings reads** are answered inside the
+//!   coordinator actor, like the snapshot: they are small (a page of queue items, a cached recap,
+//!   an `Arc` clone, a settings clone) and must match `seq` exactly.
 //!
 //! # The feed
 //!

@@ -11,7 +11,7 @@
 //! [`snapshot`] stays for ad-hoc reads.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use azurose_core::CoverPaths;
@@ -152,8 +152,6 @@ static BACKEND: OnceLock<BridgeBackend> = OnceLock::new();
 /// race at startup, and both must report the winner's engine and backend.
 static INIT_LOCK: Mutex<()> = Mutex::new(());
 
-/// Monotonic id of the active event forwarder. A second `events` call retires the first.
-static EVENTS_SUBSCRIBER: AtomicU64 = AtomicU64::new(0);
 /// Set when `shutdown` was accepted. The coordinator emits `ShutdownComplete` just before it
 /// exits, so the watch that `Engine::is_closed` reads flips a moment later; a call between the two
 /// must still see a stopped engine.
@@ -311,7 +309,7 @@ pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
         ));
         return;
     };
-    let id = EVENTS_SUBSCRIBER.fetch_add(1, Ordering::SeqCst) + 1;
+    let subscription = crate::api::stream::Subscription::new();
     // Take the subscription before returning: `attach` subscribes before its first await, and
     // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
     // runtime, so no frb worker thread blocks.
@@ -333,9 +331,8 @@ pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
                 return;
             }
         };
-        let current = move || EVENTS_SUBSCRIBER.load(Ordering::SeqCst) == id;
         if let Err(err) =
-            crate::api::stream::forward(task_engine, attached, current, |event| {
+            crate::api::stream::forward(task_engine, attached, subscription, |event| {
                 emitter.add(event).is_ok()
             })
             .await

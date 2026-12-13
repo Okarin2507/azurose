@@ -14,7 +14,7 @@ use azurose_core::listens::recap::{self, RecapPeriod};
 use azurose_core::listens::{Listen, ListenSource, ListenStore};
 use azurose_core::{AppSettings, PlayableTrack, Track};
 use azurose_engine::protocol::Command;
-use azurose_engine::protocol::command::{collections, history, transport};
+use azurose_engine::protocol::command::{collections, history, settings, transport};
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::query::{AlbumFilter, LibrarySort, QueueSection, TrackScope};
 use azurose_engine::protocol::types::QueueRef;
@@ -643,5 +643,62 @@ fn track_and_album_lookups_are_ordered_and_skip_unknown_keys() {
         block_on(engine.album_tracks("Nope\u{1f}Nobody"))
             .expect("unknown album")
             .is_empty()
+    );
+}
+
+#[test]
+fn the_settings_query_returns_the_live_values_and_unknown_keys() {
+    let (_guard, dir) = app_dir("settings-query");
+    let mut seeded = AppSettings {
+        sidebar_visible: false,
+        accent_from_cover: true,
+        ..AppSettings::default()
+    };
+    seeded.extra.insert(
+        "FutureKey".to_owned(),
+        serde_json::json!({"nested": [1, 2, 3]}),
+    );
+    seeded.save();
+
+    let (backend, _handle) = MockBackend::new();
+    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend));
+
+    // The query reads the coordinator's authoritative copy, not `native-settings.json`.
+    let live = block_on(engine.settings()).expect("settings query");
+    assert!(!live.sidebar_visible);
+    assert!(live.accent_from_cover);
+    assert_eq!(
+        live.extra.get("FutureKey"),
+        Some(&serde_json::json!({"nested": [1, 2, 3]})),
+        "unknown keys from a newer build survive the query"
+    );
+
+    // A save is visible to the query as soon as the actor applied it, before the asynchronous
+    // file write lands. The save carries no `extra`; the coordinator keeps the stored key.
+    let saved_event = wait_after(
+        &engine,
+        || {
+            assert!(engine.send(Command::Settings(settings::Command::Update(Box::new(
+                AppSettings {
+                    sidebar_visible: true,
+                    accent_from_cover: false,
+                    ..AppSettings::default()
+                }
+            )))));
+        },
+        |kind| matches!(kind, EventKind::Settings(_)),
+    );
+    assert!(matches!(
+        saved_event,
+        EventKind::Settings(azurose_engine::protocol::event::settings::Event::Saved(_))
+    ));
+
+    let saved = block_on(engine.settings()).expect("settings query after save");
+    assert!(saved.sidebar_visible);
+    assert!(!saved.accent_from_cover);
+    assert_eq!(
+        saved.extra.get("FutureKey"),
+        Some(&serde_json::json!({"nested": [1, 2, 3]})),
+        "a save from this build keeps a newer build's unknown key"
     );
 }

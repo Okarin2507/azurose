@@ -8,20 +8,17 @@ import 'engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_to`, `current_settings`, `from_settings`, `remember`
+// These functions are ignored because they are not marked as `pub`: `apply_to`, `current_settings`, `from_settings`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
-/// The settings the engine announced, as the settings screens read them.
+/// The engine's live settings, as the settings screens read them.
 ///
-/// The values come from the last `Settings::Saved` event when the bridge has seen one, else from
-/// `native-settings.json` (defaults when the file is missing). The event is authoritative: the
-/// engine writes the file asynchronously, so the disk copy can be one revision behind.
+/// The values come from the coordinator itself, not from a bridge-side cache or a re-read of
+/// `native-settings.json`: a save is visible as soon as the actor applied it, even when no event
+/// stream is attached, and the copy is never one revision behind an announced `Settings::Saved`.
 ///
-/// The disk fallback is honest but limited: before the first `Settings::Saved`, this process has
-/// no other source, and a save made in another process is picked up only after the engine
-/// announces its settings. **Volume is not authoritative here** — read the snapshot's
-/// `audio.volume` and fold `Audio.VolumeChanged`; hardware/system volume changes update those long
-/// before a settings save.
+/// **Volume is not authoritative here** — read the snapshot's `audio.volume` and fold
+/// `Audio.VolumeChanged`; hardware/system volume changes update those long before a settings save.
 Future<SettingsDto> settings() =>
     RustLib.instance.api.crateApiSettingsSettings();
 

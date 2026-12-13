@@ -92,8 +92,8 @@ pub struct Engine {
     /// Attach snapshot requests, answered by the actor loop. Kept apart from `Command` so the
     /// public protocol stays plain data (no reply channels to serialize in P4).
     pub(crate) snapshots: mpsc::UnboundedSender<oneshot::Sender<Snapshot>>,
-    /// Queries the actor must answer itself (queue pages, recaps, collections, stats). Library
-    /// pages read [`Engine::feed`] instead and never reach the actor.
+    /// Queries the actor must answer itself (queue pages, recaps, collections, stats, settings).
+    /// Library pages read [`Engine::feed`] instead and never reach the actor.
     pub(crate) queries: mpsc::UnboundedSender<QueryRequest>,
     /// The published library feed library pages are computed from (see `crate::queries`).
     pub(crate) feed: Arc<FeedCell>,

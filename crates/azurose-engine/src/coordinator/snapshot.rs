@@ -96,3 +96,71 @@ impl Coordinator {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use azurose_core::AppSettings;
+
+    use crate::backend::SilentBackend;
+    use crate::emit::Emitter;
+    use crate::protocol::event;
+    use crate::protocol::event::EventKind;
+    use crate::protocol::snapshot::AccentSnapshot;
+    use crate::protocol::types::StreamInfo;
+    use crate::queries::FeedCell;
+    use crate::runtime::EngineOptions;
+    use crate::test_util;
+
+    #[test]
+    fn the_snapshot_keeps_the_last_accent_and_stream_info() {
+        let (_guard, _dir) = test_util::app_dir("snapshot-sporadic");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        runtime.block_on(async {
+            let (emitter, _events) = Emitter::channel();
+            let mut startup = EngineOptions::new(Box::new(SilentBackend::new())).with_settings(
+                AppSettings {
+                    enable_tray: false,
+                    enable_discord_rpc: false,
+                    watch_folders: false,
+                    scan_on_startup: false,
+                    ..AppSettings::default()
+                },
+            );
+            let coord = super::super::bootstrap::build(&mut startup, emitter, FeedCell::new())
+                .await;
+
+            // Both payloads are sporadic: they may never fire again, so a late attach must see
+            // them in the snapshot instead of waiting for the next occurrence.
+            let initial = coord.snapshot();
+            assert_eq!(initial.accent, None);
+            assert_eq!(initial.stream_info, None);
+
+            let stream_info = StreamInfo {
+                key: "ytm:one".to_owned(),
+                codec: "opus".to_owned(),
+                bitrate_kbps: 128,
+                sample_rate: 48_000,
+            };
+            let accent = AccentSnapshot {
+                palette: Some(azurose_core::CoverPalette::DEFAULT),
+                track_id: Some("ytm:one".to_owned()),
+            };
+            coord.emit(EventKind::Audio(event::audio::Event::StreamInfoUpdated(
+                stream_info.clone(),
+            )));
+            coord.emit(EventKind::Transport(
+                event::transport::Event::AccentPaletteChanged {
+                    palette: accent.palette,
+                    track_id: accent.track_id.clone(),
+                },
+            ));
+
+            let snapshot = coord.snapshot();
+            assert_eq!(snapshot.stream_info, Some(stream_info));
+            assert_eq!(snapshot.accent, Some(accent));
+        });
+    }
+}

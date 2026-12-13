@@ -1,14 +1,15 @@
 //! Query requests answered inside the coordinator actor.
 //!
-//! Queue pages, recaps, collections and stats reads are small and must match `seq` exactly, so
-//! they are answered by the same task that emits every event — like the snapshot. Library pages
-//! never come through here: they read the published [`LibraryFeed`](super::LibraryFeed) instead.
+//! Queue pages, recaps, collections, stats and settings reads are small and must match `seq`
+//! exactly, so they are answered by the same task that emits every event — like the snapshot.
+//! Library pages never come through here: they read the published
+//! [`LibraryFeed`](super::LibraryFeed) instead.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use azurose_core::listens::RecapSummary;
-use azurose_core::{CollectionsData, PlayStats};
+use azurose_core::{AppSettings, CollectionsData, PlayStats};
 use tokio::sync::oneshot;
 
 use super::pages::window;
@@ -37,6 +38,11 @@ pub(crate) enum QueryRequest {
     /// The play stats plus the generation the snapshot reports.
     Stats {
         reply: oneshot::Sender<(u64, Arc<PlayStats>)>,
+    },
+    /// The coordinator's authoritative settings, including keys and PEQ profiles this build does
+    /// not know about.
+    Settings {
+        reply: oneshot::Sender<AppSettings>,
     },
 }
 
@@ -67,6 +73,9 @@ impl Coordinator {
                     self.stats_generation.load(Ordering::Relaxed),
                     Arc::clone(&self.stats),
                 ));
+            }
+            QueryRequest::Settings { reply } => {
+                let _ = reply.send(self.settings.clone());
             }
         }
     }

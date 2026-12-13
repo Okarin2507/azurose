@@ -24,13 +24,10 @@ impl From<settings_events::Event> for SettingsEvent {
     fn from(event: settings_events::Event) -> Self {
         use settings_events::Event as E;
         match event {
-            E::Saved(settings) => {
-                crate::api::settings::remember(&settings);
-                Self {
-                    kind: SettingsEventKind::Saved,
-                    settings: Some(SettingsDto::from_settings(&settings)),
-                }
-            }
+            E::Saved(settings) => Self {
+                kind: SettingsEventKind::Saved,
+                settings: Some(SettingsDto::from_settings(&settings)),
+            },
         }
     }
 }

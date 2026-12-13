@@ -12,6 +12,11 @@
 //! Saving goes through `Command::Settings::Update`, so the `Settings::Saved` event (with the saved
 //! values) reaches every listener.
 //!
+//! Reads go through the engine's [`Engine::settings`](azurose_engine::Engine::settings) query: the
+//! coordinator answers with its authoritative in-memory settings, so a read is never stuck at the
+//! last event this process happened to see (after a detach, a lag, or a save while no event
+//! stream is attached). The query also carries the PEQ profiles and `extra` keys this DTO omits.
+//!
 //! Some fields are engine-owned and keep their live value on save, whatever the DTO carries:
 //! `volume`, `audio_device`, `library_folders`, `eq_enabled`, `replay_gain`, `crossfade_seconds`,
 //! the PEQ profiles, the recap markers and unknown keys. Change them with their own commands
@@ -19,9 +24,7 @@
 //!
 //! **Volume is not settings state.** The live volume is the snapshot's `audio.volume` and every
 //! `Audio.VolumeChanged` event, because the engine also echoes hardware/system volume changes.
-//! [`settings`] reports the last saved value (or the file), which can lag the live volume.
-
-use std::sync::Mutex;
+//! [`settings`] reports the last saved value the engine holds, which can lag the live volume.
 
 use azurose_core::AppSettings;
 use azurose_engine::protocol::Command;
@@ -222,41 +225,23 @@ impl SettingsDto {
     }
 }
 
-/// The last settings the engine announced. The engine writes the file asynchronously and emits
-/// `Settings::Saved` before that write lands, so reading the file right after a save could be one
-/// revision stale; the event is authoritative.
-static CACHE: Mutex<Option<AppSettings>> = Mutex::new(None);
-
-/// The settings the engine announced, as the settings screens read them.
+/// The engine's live settings, as the settings screens read them.
 ///
-/// The values come from the last `Settings::Saved` event when the bridge has seen one, else from
-/// `native-settings.json` (defaults when the file is missing). The event is authoritative: the
-/// engine writes the file asynchronously, so the disk copy can be one revision behind.
+/// The values come from the coordinator itself, not from a bridge-side cache or a re-read of
+/// `native-settings.json`: a save is visible as soon as the actor applied it, even when no event
+/// stream is attached, and the copy is never one revision behind an announced `Settings::Saved`.
 ///
-/// The disk fallback is honest but limited: before the first `Settings::Saved`, this process has
-/// no other source, and a save made in another process is picked up only after the engine
-/// announces its settings. **Volume is not authoritative here** — read the snapshot's
-/// `audio.volume` and fold `Audio.VolumeChanged`; hardware/system volume changes update those long
-/// before a settings save.
-pub fn settings() -> Result<SettingsDto, BridgeError> {
-    let _ = engine()?;
-    Ok(SettingsDto::from_settings(&current_settings()))
+/// **Volume is not authoritative here** — read the snapshot's `audio.volume` and fold
+/// `Audio.VolumeChanged`; hardware/system volume changes update those long before a settings save.
+pub async fn settings() -> Result<SettingsDto, BridgeError> {
+    let settings = current_settings().await?;
+    Ok(SettingsDto::from_settings(&settings))
 }
 
 /// The engine's live settings for the bridge's own reads (colour preferences, PEQ state).
-pub(crate) fn current_settings() -> AppSettings {
-    let cached = CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    cached.unwrap_or_else(AppSettings::load)
-}
-
-/// Records the settings a `Settings::Saved` event carried.
-pub(crate) fn remember(settings: &AppSettings) {
-    *CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(settings.clone());
+pub(crate) async fn current_settings() -> Result<AppSettings, BridgeError> {
+    let engine = engine()?;
+    Ok(engine.settings().await?)
 }
 
 /// Saves `settings` through the engine.
