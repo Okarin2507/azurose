@@ -9,6 +9,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
@@ -87,6 +88,30 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('Nothing playing'), findsOneWidget);
+  });
+
+  testWidgets('the player bar spans the window below the rail and bar', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1000, 800));
+    final Rect bar = tester.getRect(find.byType(PlayerBar));
+    final Rect rail = tester.getRect(find.byType(NavigationRail));
+    expect(bar.left, 0);
+    expect(bar.width, 1000, reason: 'the bar spans the whole window');
+    expect(bar.bottom, 800);
+    expect(rail.bottom, bar.top, reason: 'the bar sits below the rail');
+    expect(rail.left, 0);
+
+    await pumpApp(tester, size: const Size(500, 800));
+    final Rect mini = tester.getRect(find.byType(PlayerBar));
+    final Rect navigation = tester.getRect(find.byType(NavigationBar));
+    expect(mini.left, 0);
+    expect(mini.width, 500);
+    expect(
+      mini.bottom,
+      navigation.top,
+      reason: 'the compact NavigationBar stays under the mini player',
+    );
   });
 
   testWidgets('choosing Search navigates to its destination', (

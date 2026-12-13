@@ -16,25 +16,23 @@ final class BridgeCall {
   String toString() => 'BridgeCall($name, $argument)';
 }
 
-/// A fake bridge: it hands out prepared snapshots and lets the test push events.
+/// A fake bridge: it hands out the current snapshot as each stream's first item and lets the test
+/// push events afterwards.
 final class FakeBridge implements Bridge {
   FakeBridge({required this.currentSnapshot, List<AlbumSummary>? albums})
     : _albums = albums ?? const <AlbumSummary>[];
 
-  /// The state the next `snapshot()` call returns.
+  /// The state the next `events()` subscription starts with.
   AppSnapshot currentSnapshot;
   final List<AlbumSummary> _albums;
   final StreamController<ProjectionEvent> _events =
       StreamController<ProjectionEvent>.broadcast();
 
-  /// Every call, in order.
+  /// Every command call, in order.
   final List<BridgeCall> calls = <BridgeCall>[];
 
-  /// How many snapshots were taken (`gap → resync` must increase it).
-  int snapshotCalls = 0;
-
-  /// Set to gate snapshots: the store then waits until [releaseSnapshot].
-  Completer<AppSnapshot>? _gate;
+  /// How many times the attach stream was subscribed (a gap re-subscribes).
+  int eventsCalls = 0;
 
   @override
   Future<BridgeInfo> init({
@@ -61,37 +59,23 @@ final class FakeBridge implements Bridge {
   }
 
   @override
-  Future<AppSnapshot> snapshot() {
-    calls.add(const BridgeCall('snapshot'));
-    snapshotCalls++;
-    final Completer<AppSnapshot>? gate = _gate;
-    if (gate != null) {
-      return gate.future;
-    }
-    return Future<AppSnapshot>.value(currentSnapshot);
+  Stream<ProjectionEvent> events() async* {
+    eventsCalls++;
+    yield ProjectionEvent.snapshot(currentSnapshot);
+    yield* _events.stream;
   }
-
-  /// Withholds snapshots until [releaseSnapshot] is called.
-  void holdSnapshots() {
-    _gate = Completer<AppSnapshot>();
-  }
-
-  /// Completes a held snapshot after changing the state it returns.
-  void releaseSnapshot(AppSnapshot snapshot) {
-    currentSnapshot = snapshot;
-    final Completer<AppSnapshot>? gate = _gate;
-    _gate = null;
-    gate?.complete(snapshot);
-  }
-
-  /// Replaces the snapshot the next `snapshot()` call returns.
-  void setSnapshot(AppSnapshot snapshot) => currentSnapshot = snapshot;
-
-  @override
-  Stream<ProjectionEvent> events() => _events.stream;
 
   /// Pushes one event to every subscriber.
   void emit(ProjectionEvent event) => _events.add(event);
+
+  /// Pushes a resync item carrying [snapshot], as the bridge does after a lag.
+  void emitResync(AppSnapshot snapshot, {required int skipped}) {
+    currentSnapshot = snapshot;
+    emit(ProjectionEvent.resync(snapshot, skipped: skipped));
+  }
+
+  /// Replaces the state the next subscription (or resync) starts from.
+  void setSnapshot(AppSnapshot snapshot) => currentSnapshot = snapshot;
 
   @override
   Future<AlbumPage> albumsPage({

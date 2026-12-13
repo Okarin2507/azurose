@@ -144,7 +144,7 @@ final class LibraryMeta {
   final bool restoredFromBackup;
 }
 
-/// The attach state: everything a fresh UI needs, with `seq` (plan §3.2, step 2).
+/// The attach state: everything a fresh UI needs, with `seq` (plan §3.2).
 final class AppSnapshot {
   const AppSnapshot({
     required this.seq,
@@ -219,15 +219,32 @@ final class Notice {
 /// Severity of a [Notice].
 enum NoticeLevel { info, success, warn, error }
 
-/// One flattened engine event, folded into the snapshot by the projection store.
+/// What one [ProjectionEvent] item is.
 ///
-/// Every field is optional: an event carries only the domain it belongs to. `seq` is the
-/// engine's sequence number, and `resyncRequired` is set when the bridge's event buffer dropped
-/// events and the store must take a fresh snapshot.
+/// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
+enum ProjectionEventKind {
+  /// One sequenced engine event; the payload fields of [ProjectionEvent] are set.
+  event,
+
+  /// The stream's first item: apply [ProjectionEvent.snapshot] before folding any event.
+  snapshot,
+
+  /// The subscriber lagged; the bridge already re-attached and the item carries the fresh
+  /// snapshot. Apply it and continue with the events that follow.
+  resync,
+}
+
+/// One item of the attach stream, in the app's own vocabulary.
+///
+/// For [ProjectionEventKind.event] every payload field is optional: an event carries only the
+/// domain it belongs to. `seq` is the engine's sequence number. A snapshot or resync item carries
+/// the full state in [snapshot] and its `seq`; the payload fields are then unused.
 final class ProjectionEvent {
   const ProjectionEvent({
+    this.kind = ProjectionEventKind.event,
     required this.seq,
-    this.resyncRequired = false,
+    this.snapshot,
+    this.resyncSkipped,
     this.current,
     this.currentChanged = false,
     this.playing,
@@ -243,8 +260,31 @@ final class ProjectionEvent {
     this.notice,
   });
 
+  /// An attach stream's first item.
+  ProjectionEvent.snapshot(AppSnapshot snapshot)
+    : this(
+        kind: ProjectionEventKind.snapshot,
+        seq: snapshot.seq,
+        snapshot: snapshot,
+      );
+
+  /// The re-attach marker; [snapshot] is the fresh state and [skipped] the dropped event count.
+  ProjectionEvent.resync(AppSnapshot snapshot, {required int skipped})
+    : this(
+        kind: ProjectionEventKind.resync,
+        seq: snapshot.seq,
+        snapshot: snapshot,
+        resyncSkipped: skipped,
+      );
+
+  final ProjectionEventKind kind;
   final int seq;
-  final bool resyncRequired;
+
+  /// The full state on a snapshot or resync item.
+  final AppSnapshot? snapshot;
+
+  /// Resync: how many events the bridge's buffer dropped before the re-attach.
+  final int? resyncSkipped;
 
   /// Set when the current track changed; [current] is then null for "stopped".
   final bool currentChanged;
@@ -341,10 +381,8 @@ abstract interface class Bridge {
   /// The colour preferences and the initial scheme seed.
   Future<ThemeSetup> themeSetup();
 
-  /// Attaches: the events stream is subscribed first, then this snapshot is applied.
-  Future<AppSnapshot> snapshot();
-
-  /// Every engine event, flattened and sequenced. Subscribe before [snapshot].
+  /// The attach stream: one snapshot item first, then sequenced events already filtered to
+  /// `seq > snapshot.seq`; a lagging subscriber gets a resync item carrying a fresh snapshot.
   Stream<ProjectionEvent> events();
 
   /// One page of the album grid, in the stored (added-descending) order.
