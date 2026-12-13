@@ -8,6 +8,7 @@ import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
@@ -62,6 +63,7 @@ AppSnapshot _snapshot() => testSnapshot(
     canPrevious: true,
     sourceTitle: 'Afterglow',
     sourceCursor: 1,
+    upcomingSourceStart: 2,
     currentRef: QueueRef(section: QueueSection.source, index: 1),
   ),
 );
@@ -144,7 +146,7 @@ void main() {
       expect(find.text('Now playing'), findsOneWidget);
       expect(find.text('Source Two'), findsOneWidget);
       expect(find.text('Play next · 2'), findsOneWidget);
-      expect(find.text('Next from Afterglow · 1 of 4'), findsOneWidget);
+      expect(find.text('Next from Afterglow · 2 of 4'), findsOneWidget);
       expect(find.text('User One'), findsOneWidget);
       expect(find.text('User Two'), findsOneWidget);
       expect(find.text('Source Three'), findsOneWidget);
@@ -256,7 +258,9 @@ void main() {
       'fromSection': 'playNext',
       'fromIndex': 0,
       'toSection': 'source',
-      'toIndex': 2,
+      // Dropping onto Source Three's centre lands in the gap after it:
+      // cross-section insertion indices are not decremented.
+      'toIndex': 3,
     });
   });
 
@@ -439,5 +443,81 @@ void main() {
       'section': 'playNext',
       'index': 0,
     });
+  });
+
+  testWidgets('no Play next header when the section has nothing upcoming', (
+    WidgetTester tester,
+  ) async {
+    // The only upcoming user track is the one playing (last in section).
+    final Track playing = _playNextTracks[1];
+    await _pumpUpNext(
+      tester,
+      snapshot: testSnapshot(
+        seq: 1,
+        current: playing,
+        playing: true,
+        durationS: 180,
+        queue: const QueueState(
+          revision: 1,
+          playNextLen: 2,
+          sourceLen: 2,
+          playNextPos: 2,
+          shuffle: false,
+          repeat: RepeatMode.off,
+          canNext: true,
+          canPrevious: true,
+          sourceTitle: 'Afterglow',
+          sourceCursor: 0,
+          upcomingSourceStart: 0,
+          currentRef: QueueRef(section: QueueSection.playNext, index: 1),
+        ),
+      ),
+    );
+    expect(find.text('User Two'), findsOneWidget); // Now playing row.
+    expect(find.textContaining('Play next ·'), findsNothing);
+    expect(find.text('Source Three'), findsOneWidget);
+  });
+
+  testWidgets('Save is not offered on an all-played queue', (
+    WidgetTester tester,
+  ) async {
+    await _pumpUpNext(
+      tester,
+      snapshot: testSnapshot(
+        seq: 1,
+        queue: const QueueState(
+          revision: 1,
+          playNextLen: 0,
+          sourceLen: 2,
+          playNextPos: 0,
+          shuffle: false,
+          repeat: RepeatMode.off,
+          canNext: false,
+          canPrevious: false,
+          sourceTitle: 'Afterglow',
+          sourceCursor: 1,
+          upcomingSourceStart: 2,
+        ),
+      ),
+      playNext: const <Track>[],
+      source: _sourceTracks.sublist(0, 2),
+    );
+    await tester.tap(find.byTooltip('Queue options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save queue as playlist…'), findsNothing);
+  });
+
+  testWidgets('saveAsPlaylist reports failure instead of throwing', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, ProviderContainer container) = await _pumpUpNext(
+      tester,
+    );
+    bridge.queuePageError = StateError('engine closed');
+    final bool saved = await container
+        .read(queuePaneProvider.notifier)
+        .saveAsPlaylist('Mix', 'Saved “Mix”');
+    expect(saved, isFalse);
+    expect(bridge.createdPlaylists, isEmpty);
   });
 }

@@ -167,10 +167,18 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _appliedSeq = snapshot.seq;
     _resyncing = false;
     _setPosition(snapshot.playback.positionS);
+    // A resync's snapshot carries no lyrics: keep the announced doc only
+    // when it belongs to the snapshot's current track, else it would show
+    // for the wrong track until the engine reloads (WP5.4 review).
+    final LyricsUpdated? lyrics =
+        state.lyrics?.trackId != null &&
+            state.lyrics!.trackId == snapshot.playback.current?.key
+        ? state.lyrics
+        : null;
     state = ProjectionState.ready(
       snapshot,
       notice: state.notice,
-      lyrics: state.lyrics,
+      lyrics: lyrics,
       undo: state.undo,
       quitRequested: state.quitRequested,
       engineStopped: state.engineStopped,
@@ -355,14 +363,15 @@ final class ProjectionController extends Notifier<ProjectionState> {
 
   /// Merges a `QueueChanged` event's queue with the snapshot's.
   ///
-  /// The event carries counts, the current ref and (for source rows) the
-  /// cursor, but no source title — the snapshot's title is preserved until a
-  /// fresh snapshot replaces it. The current ref is authoritative on events,
-  /// so a null there (playback stopped) clears the highlight.
+  /// The event is authoritative for counts, the current ref and the
+  /// upcoming source start (WP5.4 review); its source summary refreshes
+  /// the title/cursor, with the snapshot's preserved when an event omits
+  /// one. A null current ref (playback stopped) clears the highlight.
   QueueState _mergeQueue(QueueState eventQueue, QueueState previous) =>
       eventQueue.copyWith(
         sourceTitle: eventQueue.sourceTitle ?? previous.sourceTitle,
         sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
+        upcomingSourceStart: eventQueue.upcomingSourceStart,
         currentRef: eventQueue.currentRef,
         clearCurrentRef: eventQueue.currentRef == null,
       );

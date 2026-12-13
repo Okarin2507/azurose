@@ -9,13 +9,6 @@ library;
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The dialog's default playlist name for [date]: `Queue · 2026-12-14`.
-String defaultQueuePlaylistName(DateTime date) {
-  final String month = date.month.toString().padLeft(2, '0');
-  final String day = date.day.toString().padLeft(2, '0');
-  return 'Queue · ${date.year}-$month-$day';
-}
-
 /// Asks for the new playlist's name; null means cancelled.
 Future<String?> showSaveQueueDialog(
   BuildContext context, {

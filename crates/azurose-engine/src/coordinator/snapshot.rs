@@ -12,7 +12,6 @@ use azurose_core::LibraryStore;
 use super::Coordinator;
 use crate::protocol::snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, PowerTierSnapshot, QueueSnapshot, Snapshot,
-    SourceSummary,
 };
 use crate::protocol::types::TrackRef;
 
@@ -40,11 +39,8 @@ impl Coordinator {
                 revision: self.queue_revision,
                 play_next_len: self.queue.play_next_len() as u32,
                 play_next_pos: self.queue.play_next_pos() as u32,
-                source: SourceSummary {
-                    descriptor: self.queue.source_descriptor().clone(),
-                    len: self.queue.source_len() as u32,
-                    cursor: self.queue.source_cursor() as u32,
-                },
+                source: self.queue.source_summary(),
+                upcoming_source_start: self.queue.upcoming_source_start() as u32,
                 shuffle: self.queue.shuffle(),
                 repeat: self.queue.repeat(),
                 current: self.queue.current_ref(),

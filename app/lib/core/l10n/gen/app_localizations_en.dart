@@ -179,6 +179,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queueLoadError => 'Can\'t load the queue';
 
   @override
+  String queueSaveDefaultName(String date) {
+    return 'Queue · $date';
+  }
+
+  @override
   String queueFooterTracks(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -188,6 +193,20 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String queueFooterSummary(int count, String duration) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '1 track',
+    );
+    return '$_temp0 · $duration';
+  }
+
+  @override
+  String get lyricsLoadError => 'Can\'t read the lyrics file';
 
   @override
   String get queueShowMore => 'Show more';

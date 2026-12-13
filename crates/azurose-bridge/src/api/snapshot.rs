@@ -109,6 +109,8 @@ pub struct QueueStateDto {
     pub play_next_len: u32,
     pub play_next_pos: u32,
     pub source: SourceSummary,
+    /// First upcoming source index (see engine `QueueSnapshot`).
+    pub upcoming_source_start: u32,
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub current: Option<QueueRefDto>,
@@ -123,6 +125,7 @@ impl QueueStateDto {
             play_next_len: state.play_next_len,
             play_next_pos: state.play_next_pos,
             source: state.source,
+            upcoming_source_start: state.upcoming_source_start,
             shuffle: state.shuffle,
             repeat: state.repeat,
             current: state.current.map(QueueRefDto::from_engine),

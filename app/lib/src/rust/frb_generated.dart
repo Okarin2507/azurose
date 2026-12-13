@@ -3560,6 +3560,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SourceSummary dco_decode_box_autoadd_source_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_source_summary(raw);
+  }
+
+  @protected
   StreamInfo dco_decode_box_autoadd_stream_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_stream_info(raw);
@@ -4775,6 +4781,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SourceSummary? dco_decode_opt_box_autoadd_source_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_source_summary(raw);
+  }
+
+  @protected
   StreamInfo? dco_decode_opt_box_autoadd_stream_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_stream_info(raw);
@@ -5062,18 +5074,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   QueueChangedDto dco_decode_queue_changed_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return QueueChangedDto(
       revision: dco_decode_CastedPrimitive_u_64(arr[0]),
       playNextLen: dco_decode_u_32(arr[1]),
       sourceLen: dco_decode_u_32(arr[2]),
       playNextPos: dco_decode_u_32(arr[3]),
-      current: dco_decode_opt_box_autoadd_queue_ref_dto(arr[4]),
-      shuffle: dco_decode_bool(arr[5]),
-      repeat: dco_decode_repeat_mode(arr[6]),
-      canNext: dco_decode_bool(arr[7]),
-      canPrevious: dco_decode_bool(arr[8]),
+      upcomingSourceStart: dco_decode_u_32(arr[4]),
+      sourceCursor: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      source: dco_decode_opt_box_autoadd_source_summary(arr[6]),
+      current: dco_decode_opt_box_autoadd_queue_ref_dto(arr[7]),
+      shuffle: dco_decode_bool(arr[8]),
+      repeat: dco_decode_repeat_mode(arr[9]),
+      canNext: dco_decode_bool(arr[10]),
+      canPrevious: dco_decode_bool(arr[11]),
     );
   }
 
@@ -5131,18 +5146,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   QueueStateDto dco_decode_queue_state_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return QueueStateDto(
       revision: dco_decode_CastedPrimitive_u_64(arr[0]),
       playNextLen: dco_decode_u_32(arr[1]),
       playNextPos: dco_decode_u_32(arr[2]),
       source: dco_decode_source_summary(arr[3]),
-      shuffle: dco_decode_bool(arr[4]),
-      repeat: dco_decode_repeat_mode(arr[5]),
-      current: dco_decode_opt_box_autoadd_queue_ref_dto(arr[6]),
-      canNext: dco_decode_bool(arr[7]),
-      canPrevious: dco_decode_bool(arr[8]),
+      upcomingSourceStart: dco_decode_u_32(arr[4]),
+      shuffle: dco_decode_bool(arr[5]),
+      repeat: dco_decode_repeat_mode(arr[6]),
+      current: dco_decode_opt_box_autoadd_queue_ref_dto(arr[7]),
+      canNext: dco_decode_bool(arr[8]),
+      canPrevious: dco_decode_bool(arr[9]),
     );
   }
 
@@ -6545,6 +6561,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_source_descriptor(deserializer));
+  }
+
+  @protected
+  SourceSummary sse_decode_box_autoadd_source_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_source_summary(deserializer));
   }
 
   @protected
@@ -8359,6 +8383,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SourceSummary? sse_decode_opt_box_autoadd_source_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_source_summary(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   StreamInfo? sse_decode_opt_box_autoadd_stream_info(
     SseDeserializer deserializer,
   ) {
@@ -8761,6 +8798,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_playNextLen = sse_decode_u_32(deserializer);
     var var_sourceLen = sse_decode_u_32(deserializer);
     var var_playNextPos = sse_decode_u_32(deserializer);
+    var var_upcomingSourceStart = sse_decode_u_32(deserializer);
+    var var_sourceCursor = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_source = sse_decode_opt_box_autoadd_source_summary(deserializer);
     var var_current = sse_decode_opt_box_autoadd_queue_ref_dto(deserializer);
     var var_shuffle = sse_decode_bool(deserializer);
     var var_repeat = sse_decode_repeat_mode(deserializer);
@@ -8771,6 +8811,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playNextLen: var_playNextLen,
       sourceLen: var_sourceLen,
       playNextPos: var_playNextPos,
+      upcomingSourceStart: var_upcomingSourceStart,
+      sourceCursor: var_sourceCursor,
+      source: var_source,
       current: var_current,
       shuffle: var_shuffle,
       repeat: var_repeat,
@@ -8831,6 +8874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_playNextLen = sse_decode_u_32(deserializer);
     var var_playNextPos = sse_decode_u_32(deserializer);
     var var_source = sse_decode_source_summary(deserializer);
+    var var_upcomingSourceStart = sse_decode_u_32(deserializer);
     var var_shuffle = sse_decode_bool(deserializer);
     var var_repeat = sse_decode_repeat_mode(deserializer);
     var var_current = sse_decode_opt_box_autoadd_queue_ref_dto(deserializer);
@@ -8841,6 +8885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playNextLen: var_playNextLen,
       playNextPos: var_playNextPos,
       source: var_source,
+      upcomingSourceStart: var_upcomingSourceStart,
       shuffle: var_shuffle,
       repeat: var_repeat,
       current: var_current,
@@ -10378,6 +10423,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_source_descriptor(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_source_summary(
+    SourceSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_source_summary(self, serializer);
   }
 
   @protected
@@ -12036,6 +12090,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_source_summary(
+    SourceSummary? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_source_summary(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_stream_info(
     StreamInfo? self,
     SseSerializer serializer,
@@ -12406,6 +12473,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.playNextLen, serializer);
     sse_encode_u_32(self.sourceLen, serializer);
     sse_encode_u_32(self.playNextPos, serializer);
+    sse_encode_u_32(self.upcomingSourceStart, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.sourceCursor, serializer);
+    sse_encode_opt_box_autoadd_source_summary(self.source, serializer);
     sse_encode_opt_box_autoadd_queue_ref_dto(self.current, serializer);
     sse_encode_bool(self.shuffle, serializer);
     sse_encode_repeat_mode(self.repeat, serializer);
@@ -12461,6 +12531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.playNextLen, serializer);
     sse_encode_u_32(self.playNextPos, serializer);
     sse_encode_source_summary(self.source, serializer);
+    sse_encode_u_32(self.upcomingSourceStart, serializer);
     sse_encode_bool(self.shuffle, serializer);
     sse_encode_repeat_mode(self.repeat, serializer);
     sse_encode_opt_box_autoadd_queue_ref_dto(self.current, serializer);

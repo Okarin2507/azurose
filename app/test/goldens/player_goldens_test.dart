@@ -61,6 +61,7 @@ AppSnapshot _paneSnapshot() => testSnapshot(
     canPrevious: false,
     sourceTitle: 'Afterglow',
     sourceCursor: 0,
+    upcomingSourceStart: 1,
     currentRef: QueueRef(section: QueueSection.source, index: 0),
   ),
 );

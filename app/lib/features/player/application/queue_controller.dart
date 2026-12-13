@@ -16,19 +16,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Where upcoming rows start (absolute indices). Played rows never show:
-/// before `playNextPos` in "Play next", up to the source cursor in the
-/// source; the current ref, when known, is authoritative.
+/// before `playNextPos` in "Play next" (the playing user row is last
+/// played); in the source, the engine's `upcomingSourceStart` — deriving
+/// it from the cursor alone miscounts once the playing source row is
+/// dragged into "Play next" (WP5.4 review finding 2).
 ({int playNextStart, int sourceStart}) queueVisibleStarts(QueueState queue) {
   final QueueRef? current = queue.currentRef;
   final int playNextStart = current?.section == QueueSection.playNext
       ? current!.index + 1
       : queue.playNextPos;
-  final int sourceStart = current?.section == QueueSection.source
-      ? current!.index + 1
-      : (queue.sourceCursor ?? -1) + 1;
   return (
     playNextStart: playNextStart.clamp(0, queue.playNextLen),
-    sourceStart: sourceStart.clamp(0, queue.sourceLen),
+    sourceStart: queue.upcomingSourceStart.clamp(0, queue.sourceLen),
   );
 }
 
@@ -273,11 +272,11 @@ final class QueueController extends AsyncNotifier<QueuePaneState> {
   /// Saves the queue as a playlist named [name] and shows [confirmation]
   /// (already localised by the caller) on success.
   Future<bool> saveAsPlaylist(String name, String confirmation) async {
-    final List<String> ids = await collectSaveTrackIds();
-    if (ids.isEmpty) {
-      return false;
-    }
     try {
+      final List<String> ids = await collectSaveTrackIds();
+      if (ids.isEmpty) {
+        return false;
+      }
       await ref
           .read(bridgeProvider)
           .createPlaylistWithTracks(name: name, trackIds: ids);

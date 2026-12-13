@@ -44,7 +44,10 @@ List<QueueFlatEntry> buildQueueFlatEntries(
       QueueFlatEntry(QueueEntryKind.nowPlaying, ref: queue.currentRef),
     );
   }
-  if (queue.playNextLen > 0) {
+  // The Play next block exists only while it holds upcoming items: with
+  // none upcoming (all played, or the only user track is playing) a
+  // "Play next · 0" header would be noise (WP5.4 review).
+  if (pane.playNextTotal > 0) {
     entries.add(const QueueFlatEntry(QueueEntryKind.playNextHeader));
     for (final QueueItem item in pane.playNextItems) {
       entries.add(QueueFlatEntry(QueueEntryKind.row, item: item));
@@ -73,51 +76,6 @@ List<QueueFlatEntry> buildQueueFlatEntries(
     }
   }
   return entries;
-}
-
-/// Maps a drop position to its engine target ref.
-///
-/// Rows resolve to their own ref (the engine's `to` is the final index,
-/// exactly the adjusted index `onReorderItem` passes). Headers resolve to
-/// the section's first upcoming row — its end when none is upcoming, which
-/// the engine accepts as append. The Now playing block means "first
-/// upcoming in the playing track's section", so a pending row can never be
-/// dropped into the played region.
-QueueRef? resolveQueueDropTarget(
-  QueueFlatEntry target,
-  QueueState queue,
-  QueuePaneState pane,
-) {
-  switch (target.kind) {
-    case QueueEntryKind.row:
-      return target.item!.ref;
-    case QueueEntryKind.playNextHeader:
-      return QueueRef(
-        section: QueueSection.playNext,
-        index: pane.playNextStart,
-      );
-    case QueueEntryKind.sourceHeader:
-      return QueueRef(section: QueueSection.source, index: pane.sourceStart);
-    case QueueEntryKind.nowPlaying:
-      final QueueRef? current = target.ref;
-      if (current == null) {
-        return null;
-      }
-      return QueueRef(
-        section: current.section,
-        index: current.section == QueueSection.playNext
-            ? pane.playNextStart
-            : pane.sourceStart,
-      );
-    case QueueEntryKind.showMore:
-      final bool isSource = target.section == QueueSection.source;
-      final int start = isSource ? pane.sourceStart : pane.playNextStart;
-      final int length = isSource ? queue.sourceLen : queue.playNextLen;
-      return QueueRef(
-        section: target.section!,
-        index: length > start ? length - 1 : start,
-      );
-  }
 }
 
 /// Renders one flat pane entry.
@@ -176,7 +134,7 @@ class QueueEntryTile extends StatelessWidget {
                       onKeyEvent: (FocusNode node, KeyEvent event) =>
                           entry.ref == null
                           ? KeyEventResult.ignored
-                          : onRowKey(event, entry.ref!),
+                          : _scopedRowKey(event, entry.ref!),
                       child: QueueNowPlayingRow(
                         track: current!,
                         currentRef: entry.ref,
@@ -209,7 +167,9 @@ class QueueEntryTile extends StatelessWidget {
             ? l10n.queueNextUpHeading
             : l10n.queueNextFromHeading(
                 queue.sourceTitle!,
-                queue.sourceCursor ?? queue.currentRef?.index ?? 0,
+                // 1-based played count: the cursor is 0-based, and it must
+                // never fall back to a PlayNext current index (WP5.4 review).
+                ((queue.sourceCursor ?? -1) + 1).clamp(0, queue.sourceLen),
                 queue.sourceLen,
               );
         return KeyedSubtree(
@@ -227,7 +187,7 @@ class QueueEntryTile extends StatelessWidget {
           key: ValueKey<QueueRef>(itemRef),
           child: Focus(
             onKeyEvent: (FocusNode node, KeyEvent event) =>
-                onRowKey(event, itemRef),
+                _scopedRowKey(event, itemRef),
             child: Row(
               children: <Widget>[
                 _dragHandle(flatIndex, l10n),
@@ -258,6 +218,23 @@ class QueueEntryTile extends StatelessWidget {
           ),
         );
     }
+  }
+
+  /// Row keys (Delete, Alt+↑/↓) only apply while the row itself owns
+  /// focus: when a trailing button or the ⋮ menu is focused, keys belong
+  /// to that control and must not bubble into row editing (WP5.4 review).
+  KeyEventResult _scopedRowKey(KeyEvent event, QueueRef rowRef) {
+    bool trailingOwnsFocus = false;
+    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+      Element element,
+    ) {
+      if (element.widget is IconButton) {
+        trailingOwnsFocus = true;
+        return false;
+      }
+      return true;
+    });
+    return trailingOwnsFocus ? KeyEventResult.ignored : onRowKey(event, rowRef);
   }
 
   Widget _header(BuildContext context, String title, {Widget? trailing}) {

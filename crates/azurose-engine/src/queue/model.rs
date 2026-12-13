@@ -128,6 +128,7 @@ impl PlaybackQueue {
     }
 
     /// Where the playback source came from.
+    #[cfg_attr(not(test), allow(dead_code))] // read by the queue tests
     pub(crate) fn source_descriptor(&self) -> &SourceDescriptor {
         &self.source.descriptor
     }
@@ -135,6 +136,31 @@ impl PlaybackQueue {
     /// Index in the source play order of the last sourced track played.
     pub(crate) fn source_cursor(&self) -> usize {
         self.source.cursor
+    }
+
+    /// The playback source as the snapshot/event protocol announces it.
+    pub(crate) fn source_summary(&self) -> crate::protocol::snapshot::SourceSummary {
+        crate::protocol::snapshot::SourceSummary {
+            descriptor: self.source.descriptor.clone(),
+            len: self.source.order.len() as u32,
+            cursor: self.source.cursor as u32,
+        }
+    }
+
+    /// First upcoming source index: where "Next from …" listing starts.
+    ///
+    /// While a user track plays this is the user section's boundary in the
+    /// source (the source track after the last played sourced track), not
+    /// `cursor + 1` — the two diverge when the playing source row itself
+    /// was dragged into "Play next" (re-anchored boundary) or when
+    /// `user_boundary == 0`. Otherwise it is `cursor + 1` (the current
+    /// source row is `cursor`, by invariant). Clamped to the source length.
+    pub(crate) fn upcoming_source_start(&self) -> usize {
+        let start = match self.current {
+            Some(Current::PlayNext(_)) => self.source.user_boundary,
+            _ => self.source.cursor + 1,
+        };
+        start.min(self.source.order.len())
     }
 
     pub(crate) fn shuffle(&self) -> bool {

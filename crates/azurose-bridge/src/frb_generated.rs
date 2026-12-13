@@ -5551,6 +5551,19 @@ impl SseDecode for Option<crate::api::snapshot::SnapshotDto> {
     }
 }
 
+impl SseDecode for Option<crate::api::engine::SourceSummary> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::engine::SourceSummary>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::event::audio::StreamInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6010,6 +6023,9 @@ impl SseDecode for crate::api::event::transport::QueueChangedDto {
         let mut var_playNextLen = <u32>::sse_decode(deserializer);
         let mut var_sourceLen = <u32>::sse_decode(deserializer);
         let mut var_playNextPos = <u32>::sse_decode(deserializer);
+        let mut var_upcomingSourceStart = <u32>::sse_decode(deserializer);
+        let mut var_sourceCursor = <Option<u32>>::sse_decode(deserializer);
+        let mut var_source = <Option<crate::api::engine::SourceSummary>>::sse_decode(deserializer);
         let mut var_current = <Option<crate::api::player::QueueRefDto>>::sse_decode(deserializer);
         let mut var_shuffle = <bool>::sse_decode(deserializer);
         let mut var_repeat = <crate::api::engine::RepeatMode>::sse_decode(deserializer);
@@ -6020,6 +6036,9 @@ impl SseDecode for crate::api::event::transport::QueueChangedDto {
             play_next_len: var_playNextLen,
             source_len: var_sourceLen,
             play_next_pos: var_playNextPos,
+            upcoming_source_start: var_upcomingSourceStart,
+            source_cursor: var_sourceCursor,
+            source: var_source,
             current: var_current,
             shuffle: var_shuffle,
             repeat: var_repeat,
@@ -6102,6 +6121,7 @@ impl SseDecode for crate::api::snapshot::QueueStateDto {
         let mut var_playNextLen = <u32>::sse_decode(deserializer);
         let mut var_playNextPos = <u32>::sse_decode(deserializer);
         let mut var_source = <crate::api::engine::SourceSummary>::sse_decode(deserializer);
+        let mut var_upcomingSourceStart = <u32>::sse_decode(deserializer);
         let mut var_shuffle = <bool>::sse_decode(deserializer);
         let mut var_repeat = <crate::api::engine::RepeatMode>::sse_decode(deserializer);
         let mut var_current = <Option<crate::api::player::QueueRefDto>>::sse_decode(deserializer);
@@ -6112,6 +6132,7 @@ impl SseDecode for crate::api::snapshot::QueueStateDto {
             play_next_len: var_playNextLen,
             play_next_pos: var_playNextPos,
             source: var_source,
+            upcoming_source_start: var_upcomingSourceStart,
             shuffle: var_shuffle,
             repeat: var_repeat,
             current: var_current,
@@ -9426,6 +9447,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::event::transport::QueueChange
             self.play_next_len.into_into_dart().into_dart(),
             self.source_len.into_into_dart().into_dart(),
             self.play_next_pos.into_into_dart().into_dart(),
+            self.upcoming_source_start.into_into_dart().into_dart(),
+            self.source_cursor.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
             self.current.into_into_dart().into_dart(),
             self.shuffle.into_into_dart().into_dart(),
             self.repeat.into_into_dart().into_dart(),
@@ -9563,6 +9587,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::snapshot::QueueStateDto {
             self.play_next_len.into_into_dart().into_dart(),
             self.play_next_pos.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
+            self.upcoming_source_start.into_into_dart().into_dart(),
             self.shuffle.into_into_dart().into_dart(),
             self.repeat.into_into_dart().into_dart(),
             self.current.into_into_dart().into_dart(),
@@ -12627,6 +12652,16 @@ impl SseEncode for Option<crate::api::snapshot::SnapshotDto> {
     }
 }
 
+impl SseEncode for Option<crate::api::engine::SourceSummary> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::engine::SourceSummary>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::event::audio::StreamInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -12999,6 +13034,9 @@ impl SseEncode for crate::api::event::transport::QueueChangedDto {
         <u32>::sse_encode(self.play_next_len, serializer);
         <u32>::sse_encode(self.source_len, serializer);
         <u32>::sse_encode(self.play_next_pos, serializer);
+        <u32>::sse_encode(self.upcoming_source_start, serializer);
+        <Option<u32>>::sse_encode(self.source_cursor, serializer);
+        <Option<crate::api::engine::SourceSummary>>::sse_encode(self.source, serializer);
         <Option<crate::api::player::QueueRefDto>>::sse_encode(self.current, serializer);
         <bool>::sse_encode(self.shuffle, serializer);
         <crate::api::engine::RepeatMode>::sse_encode(self.repeat, serializer);
@@ -13074,6 +13112,7 @@ impl SseEncode for crate::api::snapshot::QueueStateDto {
         <u32>::sse_encode(self.play_next_len, serializer);
         <u32>::sse_encode(self.play_next_pos, serializer);
         <crate::api::engine::SourceSummary>::sse_encode(self.source, serializer);
+        <u32>::sse_encode(self.upcoming_source_start, serializer);
         <bool>::sse_encode(self.shuffle, serializer);
         <crate::api::engine::RepeatMode>::sse_encode(self.repeat, serializer);
         <Option<crate::api::player::QueueRefDto>>::sse_encode(self.current, serializer);

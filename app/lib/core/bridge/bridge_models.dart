@@ -186,6 +186,7 @@ final class QueueState {
     required this.canPrevious,
     this.sourceTitle,
     this.sourceCursor,
+    this.upcomingSourceStart = 0,
     this.currentRef,
   });
 
@@ -199,8 +200,8 @@ final class QueueState {
   final bool canPrevious;
 
   /// The playback source's display title ("Next from …", O-15), from the
-  /// snapshot's source summary. `QueueChanged` events carry no title, so the
-  /// projection store preserves this across them (WP5.4).
+  /// snapshot's or a `QueueChanged` event's source summary (WP5.4 review);
+  /// the projection store preserves it across events that omit one.
   final String? sourceTitle;
 
   /// The source cursor: the current row's index inside the source section
@@ -208,12 +209,18 @@ final class QueueState {
   /// [currentRef] on queue-change events for source rows).
   final int? sourceCursor;
 
+  /// First upcoming source index (the engine's boundary/cursor rule, WP5.4
+  /// review): where the source listing starts. Authoritative from both the
+  /// snapshot and `QueueChanged` events.
+  final int upcomingSourceStart;
+
   /// Where the current track sits in the queue, or null when nothing plays.
   final QueueRef? currentRef;
 
   QueueState copyWith({
     String? sourceTitle,
     int? sourceCursor,
+    int? upcomingSourceStart,
     QueueRef? currentRef,
     bool clearCurrentRef = false,
   }) => QueueState(
@@ -227,6 +234,7 @@ final class QueueState {
     canPrevious: canPrevious,
     sourceTitle: sourceTitle ?? this.sourceTitle,
     sourceCursor: sourceCursor ?? this.sourceCursor,
+    upcomingSourceStart: upcomingSourceStart ?? this.upcomingSourceStart,
     currentRef: clearCurrentRef ? null : (currentRef ?? this.currentRef),
   );
 }

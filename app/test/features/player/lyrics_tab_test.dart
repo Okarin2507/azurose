@@ -11,6 +11,9 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
+
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -42,6 +45,7 @@ Future<(FakeBridge, ProviderContainer)> _pumpLyrics(
   WidgetTester tester, {
   LyricsDoc? doc,
   bool autoEmit = true,
+  bool reloadFails = false,
   AppSnapshot? snapshot,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -60,6 +64,7 @@ Future<(FakeBridge, ProviderContainer)> _pumpLyrics(
   );
   bridge.currentLyricsDoc = doc;
   bridge.autoEmitLyricsOnReload = autoEmit;
+  bridge.reloadLyricsFails = reloadFails;
   addTearDown(bridge.dispose);
   final ProviderContainer container = ProviderContainer(
     overrides: [bridgeProvider.overrideWithValue(bridge)],
@@ -232,5 +237,78 @@ void main() {
   ) async {
     await _pumpLyrics(tester, snapshot: testSnapshot(seq: 1));
     expect(find.text('Nothing playing'), findsOneWidget);
+  });
+
+  testWidgets('a failed reload leaves the loading state for the error state', (
+    WidgetTester tester,
+  ) async {
+    await _pumpLyrics(tester, reloadFails: true);
+    expect(find.text("Can't read the lyrics file"), findsOneWidget);
+    expect(find.text('Reload'), findsOneWidget);
+  });
+
+  testWidgets('a search finishing after a track change applies nothing', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, ProviderContainer container) = await _pumpLyrics(
+      tester,
+    );
+    expect(find.text('No lyrics for this track'), findsOneWidget);
+
+    // Slow provider search; the user skips mid-search.
+    final Completer<List<OnlineLyricCandidate>> gate =
+        Completer<List<OnlineLyricCandidate>>();
+    bridge.lyricsSearchGate = gate;
+    bridge.autoEmitLyricsOnReload = false;
+    await tester.tap(find.text('Search online'));
+    await tester.pump();
+    const Track nextTrack = Track(
+      key: '/music/two.flac',
+      title: 'Two',
+      artist: 'Artist',
+      album: 'Album',
+      durationS: 240,
+    );
+    bridge.emit(
+      const ProjectionEvent(seq: 3, currentChanged: true, current: nextTrack),
+    );
+    await tester.pump();
+
+    gate.complete(const <OnlineLyricCandidate>[
+      OnlineLyricCandidate(
+        id: '1',
+        title: 'One',
+        artist: 'Artist',
+        album: 'Album',
+        source: 'LRCLIB',
+        text: '[00:01.00]Stale line',
+        synced: true,
+        best: true,
+      ),
+    ]);
+    // The new track is still loading (no auto-emit), so pump frames only:
+    // pumpAndSettle would spin on the indeterminate progress bar.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // Nothing applied to the old track, no snackbar on the new one.
+    expect(
+      bridge.calls.where((BridgeCall call) => call.name == 'applyLyrics'),
+      isEmpty,
+    );
+    expect(container.read(actionSnackBarProvider).current.value, isNull);
+
+    // The new track's empty state re-enables Search online for it.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 4,
+        lyricsChanged: true,
+        lyrics: LyricsUpdated(trackId: '/music/two.flac', doc: null),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final FilledButton button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Search online'),
+    );
+    expect(button.onPressed, isNotNull);
   });
 }

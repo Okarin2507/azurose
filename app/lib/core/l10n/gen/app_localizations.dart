@@ -397,11 +397,29 @@ abstract class AppLocalizations {
   /// **'Can\'t load the queue'**
   String get queueLoadError;
 
+  /// Default name prefilled in the save-queue dialog: the date formatted for the locale (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Queue · {date}'**
+  String queueSaveDefaultName(String date);
+
   /// Upcoming-track count in the Up next pane footer (UX_SPEC §4.6).
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 track} other{{count} tracks}}'**
   String queueFooterTracks(int count);
+
+  /// Up next footer when every upcoming track is loaded: count plus total duration (UX_SPEC §4.6).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 track} other{{count} tracks}} · {duration}'**
+  String queueFooterSummary(int count, String duration);
+
+  /// Error state of the Lyrics tab when loading the lyrics failed (UX_SPEC §8.1 S10).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t read the lyrics file'**
+  String get lyricsLoadError;
 
   /// Button loading the next page of a long queue section (UX_SPEC §4.6).
   ///

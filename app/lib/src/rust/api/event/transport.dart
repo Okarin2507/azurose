@@ -115,6 +115,15 @@ class QueueChangedDto {
   final int playNextLen;
   final int sourceLen;
   final int playNextPos;
+
+  /// First upcoming source index (see engine `QueueSnapshot`).
+  final int upcomingSourceStart;
+
+  /// The source cursor, when the engine reported one separately.
+  final int? sourceCursor;
+
+  /// The full source summary (descriptor/len/cursor), when present.
+  final SourceSummary? source;
   final QueueRefDto? current;
   final bool shuffle;
   final RepeatMode repeat;
@@ -126,6 +135,9 @@ class QueueChangedDto {
     required this.playNextLen,
     required this.sourceLen,
     required this.playNextPos,
+    required this.upcomingSourceStart,
+    this.sourceCursor,
+    this.source,
     this.current,
     required this.shuffle,
     required this.repeat,
@@ -139,6 +151,9 @@ class QueueChangedDto {
       playNextLen.hashCode ^
       sourceLen.hashCode ^
       playNextPos.hashCode ^
+      upcomingSourceStart.hashCode ^
+      sourceCursor.hashCode ^
+      source.hashCode ^
       current.hashCode ^
       shuffle.hashCode ^
       repeat.hashCode ^
@@ -154,6 +169,9 @@ class QueueChangedDto {
           playNextLen == other.playNextLen &&
           sourceLen == other.sourceLen &&
           playNextPos == other.playNextPos &&
+          upcomingSourceStart == other.upcomingSourceStart &&
+          sourceCursor == other.sourceCursor &&
+          source == other.source &&
           current == other.current &&
           shuffle == other.shuffle &&
           repeat == other.repeat &&

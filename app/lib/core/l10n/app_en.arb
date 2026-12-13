@@ -231,6 +231,15 @@
   "@queueLoadError": {
     "description": "Error state of the Up next pane (UX_SPEC §8.1 S9)."
   },
+  "queueSaveDefaultName": "Queue · {date}",
+  "@queueSaveDefaultName": {
+    "description": "Default name prefilled in the save-queue dialog: the date formatted for the locale (UX_SPEC §4.6).",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "queueFooterTracks": "{count, plural, =1{1 track} other{{count} tracks}}",
   "@queueFooterTracks": {
     "description": "Upcoming-track count in the Up next pane footer (UX_SPEC §4.6).",
@@ -239,6 +248,22 @@
         "type": "int"
       }
     }
+  },
+  "queueFooterSummary": "{count, plural, =1{1 track} other{{count} tracks}} · {duration}",
+  "@queueFooterSummary": {
+    "description": "Up next footer when every upcoming track is loaded: count plus total duration (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsLoadError": "Can't read the lyrics file",
+  "@lyricsLoadError": {
+    "description": "Error state of the Lyrics tab when loading the lyrics failed (UX_SPEC §8.1 S10)."
   },
   "queueShowMore": "Show more",
   "@queueShowMore": {

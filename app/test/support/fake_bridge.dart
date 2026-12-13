@@ -121,6 +121,16 @@ final class FakeBridge implements Bridge {
   /// (default). A loading-state test turns it off.
   bool autoEmitLyricsOnReload = true;
 
+  /// When true, `reloadLyrics` throws (WP5.4 review: load-failure state).
+  bool reloadLyricsFails = false;
+
+  /// When set, `searchOnlineLyrics` waits for this completer (a slow
+  /// provider search; the stale-track race test completes it late).
+  Completer<List<OnlineLyricCandidate>>? lyricsSearchGate;
+
+  /// When set, `queuePage` throws it (the save-read failure test).
+  Object? queuePageError;
+
   /// Sequence counter for bridge-originated events; manual `emit` calls in
   /// tests advance it too, so seq stays consecutive either way.
   late int _autoSeq = currentSnapshot.seq;
@@ -504,6 +514,10 @@ final class FakeBridge implements Bridge {
         'limit': limit,
       }),
     );
+    final Object? error = queuePageError;
+    if (error != null) {
+      throw error;
+    }
     final List<Track> rows = _queueList(section);
     final int start = math.min(offset, rows.length);
     final int end = math.min(offset + limit, rows.length);
@@ -717,6 +731,10 @@ final class FakeBridge implements Bridge {
     double? durationS,
   }) async {
     calls.add(BridgeCall('searchOnlineLyrics', title));
+    final Completer<List<OnlineLyricCandidate>>? gate = lyricsSearchGate;
+    if (gate != null) {
+      return gate.future;
+    }
     return onlineLyricsCandidates;
   }
 
@@ -732,6 +750,12 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> reloadLyrics() async {
     calls.add(const BridgeCall('reloadLyrics'));
+    if (reloadLyricsFails) {
+      throw FakeBridgeError(
+        FakeBridgeErrorCode.invalidArgument,
+        'the lyrics file could not be read',
+      );
+    }
     if (autoEmitLyricsOnReload) {
       emit(
         ProjectionEvent(

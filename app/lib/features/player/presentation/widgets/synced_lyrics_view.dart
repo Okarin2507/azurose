@@ -114,22 +114,53 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     _scrollQueued = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _scrollQueued = false;
-      if (!mounted || _activeIndex < 0) {
-        return;
-      }
-      final BuildContext? lineContext = _keyFor(_activeIndex).currentContext;
-      if (lineContext != null) {
-        final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
-        Scrollable.ensureVisible(
-          lineContext,
-          alignment: 0.35,
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 250),
-          curve: Curves.easeOutCubic,
-        );
+      if (mounted && _activeIndex >= 0) {
+        _scrollToActive(refine: true);
       }
     });
+  }
+
+  /// Scrolls the active line into view. An off-screen line has no context
+  /// yet (the lazy list builds only near the viewport): jump near an
+  /// estimated offset first, then refine with `ensureVisible` next frame.
+  void _scrollToActive({required bool refine}) {
+    final BuildContext? lineContext = _keyFor(_activeIndex).currentContext;
+    if (lineContext != null) {
+      final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+      Scrollable.ensureVisible(
+        lineContext,
+        alignment: 0.35,
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    if (!refine || !_scrollController.hasClients) {
+      return;
+    }
+    final double estimate = _activeIndex * _estimatedLineExtent();
+    _scrollController.jumpTo(
+      estimate.clamp(0, _scrollController.position.maxScrollExtent),
+    );
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _activeIndex >= 0) {
+        _scrollToActive(refine: false);
+      }
+    });
+  }
+
+  /// Height of any built line, or a typical line height before one builds.
+  double _estimatedLineExtent() {
+    for (final GlobalKey key in _lineKeys.values) {
+      final RenderBox? box =
+          key.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        return box.size.height;
+      }
+    }
+    return 52;
   }
 
   @override
@@ -150,7 +181,9 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
         return Semantics(
           selected: active,
           child: InkWell(
-            onTap: line.canSeek ? () => widget.onSeekLine(line) : null,
+            onTap: doc.isSynced && line.canSeek
+                ? () => widget.onSeekLine(line)
+                : null,
             child: Padding(
               key: _keyFor(index),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),

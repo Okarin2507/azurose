@@ -22,6 +22,10 @@ enum LyricsSearchOutcome {
 
   /// The search failed (providers unreachable, engine closed, …).
   unreachable,
+
+  /// The current track changed while searching; nothing was applied and
+  /// the caller must not surface the outcome on the new track.
+  staleTrack,
 }
 
 /// Reload and online-search commands for the current track's lyrics.
@@ -34,21 +38,26 @@ final class LyricsController {
   /// Asks the engine to (re)load the current track's lyrics when the store
   /// holds none for [currentKey] yet. Called by the Lyrics tab when it shows
   /// and when the track changes under it; deduped per key.
-  Future<void> ensureLyrics(String? currentKey) async {
+  ///
+  /// Returns false only when the reload command itself failed, so the tab
+  /// can leave its loading state instead of spinning forever (WP5.4 review).
+  Future<bool> ensureLyrics(String? currentKey) async {
     if (currentKey == null || _requestedKey == currentKey) {
-      return;
+      return true;
     }
     final LyricsUpdated? lyrics = _ref.read(lyricsProvider);
     if (lyrics?.trackId == currentKey && lyrics?.doc != null) {
       _requestedKey = currentKey;
-      return;
+      return true;
     }
     _requestedKey = currentKey;
     try {
       await _ref.read(bridgeProvider).reloadLyrics();
+      return true;
     } on Object catch (error) {
       debugPrint('LyricsController.ensureLyrics failed: $error');
       _requestedKey = null;
+      return false;
     }
   }
 
@@ -59,11 +68,16 @@ final class LyricsController {
   /// candidate (save sidecar `.lrc` beside the file — the desktop pane; the
   /// lyric picker dialog is WP5.6's). The applied doc arrives as
   /// `Lyrics::Updated`, so the pane does not patch its own state.
+  ///
+  /// The track key is captured before the search: if playback moved to
+  /// another track while the providers answered, the attempt aborts as
+  /// [LyricsSearchOutcome.staleTrack] without applying (WP5.4 review).
   Future<LyricsSearchOutcome> searchOnlineAndApplyBest() async {
     final Track? current = _ref.read(snapshotProvider)?.playback.current;
     if (current == null) {
       return LyricsSearchOutcome.noneFound;
     }
+    final String targetKey = current.key;
     final List<OnlineLyricCandidate> candidates;
     try {
       candidates = await _ref
@@ -77,6 +91,9 @@ final class LyricsController {
     } on Object catch (error) {
       debugPrint('LyricsController.searchOnlineLyrics failed: $error');
       return LyricsSearchOutcome.unreachable;
+    }
+    if (_ref.read(snapshotProvider)?.playback.current?.key != targetKey) {
+      return LyricsSearchOutcome.staleTrack;
     }
     OnlineLyricCandidate? best;
     for (final OnlineLyricCandidate candidate in candidates) {

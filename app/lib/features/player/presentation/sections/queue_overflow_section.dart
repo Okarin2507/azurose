@@ -21,6 +21,7 @@ class QueueOverflowSection extends ConsumerWidget {
   const QueueOverflowSection({
     required this.queue,
     required this.pane,
+    required this.canSave,
     required this.onSave,
     required this.onGoToCurrent,
     super.key,
@@ -28,6 +29,9 @@ class QueueOverflowSection extends ConsumerWidget {
 
   final QueueState? queue;
   final QueuePaneState? pane;
+
+  /// Whether there is anything to save (a playing or upcoming track).
+  final bool canSave;
   final VoidCallback onSave;
   final VoidCallback onGoToCurrent;
 
@@ -37,10 +41,9 @@ class QueueOverflowSection extends ConsumerWidget {
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final bool currentInPlayNext =
         queue?.currentRef?.section == QueueSection.playNext;
-    final bool canSave =
-        pane != null &&
-        queue != null &&
-        (queue!.playNextLen > 0 || queue!.sourceLen > 0);
+    // "Clear play next" only while the user section holds upcoming items.
+    final bool canClearPlayNext =
+        !currentInPlayNext && (pane?.playNextTotal ?? 0) > 0;
     final List<UiMenuAction> actions = <UiMenuAction>[
       if (canSave)
         UiMenuAction(
@@ -49,7 +52,7 @@ class QueueOverflowSection extends ConsumerWidget {
           icon: AzuroseIcons.playlistPlay,
           onSelected: onSave,
         ),
-      if (!currentInPlayNext && (queue?.playNextLen ?? 0) > 0)
+      if (canClearPlayNext)
         UiMenuAction(
           id: 'queue.clearPlayNext',
           label: l10n.queueClearPlayNext,

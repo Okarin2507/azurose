@@ -52,6 +52,7 @@ QueueState _queueFromDto(rust_snapshot.QueueStateDto dto) => QueueState(
   canPrevious: dto.canPrevious,
   sourceTitle: dto.source.descriptor.title,
   sourceCursor: dto.source.cursor,
+  upcomingSourceStart: dto.upcomingSourceStart,
   currentRef: dto.current == null ? null : _queueRefFromDto(dto.current!),
 );
 
@@ -253,11 +254,12 @@ QueueState _queueFromEvent(rust_transport.QueueChangedDto dto) {
     },
     canNext: dto.canNext,
     canPrevious: dto.canPrevious,
-    // The event carries no source title (the snapshot does); the projection
-    // store preserves the title across events.
-    sourceCursor: current?.section == QueueSection.source
-        ? current!.index
-        : null,
+    sourceTitle: dto.source?.descriptor.title,
+    sourceCursor:
+        dto.sourceCursor ??
+        dto.source?.cursor ??
+        (current?.section == QueueSection.source ? current!.index : null),
+    upcomingSourceStart: dto.upcomingSourceStart,
     currentRef: current,
   );
 }
