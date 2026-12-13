@@ -12,6 +12,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A track search hit.
@@ -61,32 +62,35 @@ class SearchTrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return ui.TrackRow(
-      title: track.title,
-      subtitle: subtitle,
-      coverPath: track.coverThumbPath,
-      coverLetter: track.album,
-      durationLabel: durationLabel,
-      isSelected: isSelected,
-      isPlaying: isPlaying,
-      playingSemanticLabel: playingLabel,
-      focusNode: focusNode,
-      menuController: menuController,
-      onTap: onTap,
-      onPlay: onPlay,
-      onPlayNext: onPlayNext,
-      onAddToQueue: onQueue,
-      menu: ActionMenuButton(
-        controller: menuController,
-        tooltip: l10n.actionMoreOptions,
-        sections: TrackActions.menu(
-          ref.read(catalogueCommandsProvider),
-          l10n,
-          TrackTarget(
-            trackKey: track.key,
-            title: track.title,
-            onPlay: onPlay,
-            onGoToArtist: onGoToArtist,
+    return Material(
+      type: MaterialType.transparency,
+      child: ui.TrackRow(
+        title: track.title,
+        subtitle: subtitle,
+        coverPath: track.coverThumbPath,
+        coverLetter: track.album,
+        durationLabel: durationLabel,
+        isSelected: isSelected,
+        isPlaying: isPlaying,
+        playingSemanticLabel: playingLabel,
+        focusNode: focusNode,
+        menuController: menuController,
+        onTap: onTap,
+        onPlay: onPlay,
+        onPlayNext: onPlayNext,
+        onAddToQueue: onQueue,
+        menu: ActionMenuButton(
+          controller: menuController,
+          tooltip: l10n.actionMoreOptions,
+          sections: TrackActions.menu(
+            ref.read(catalogueCommandsProvider),
+            l10n,
+            TrackTarget(
+              trackKey: track.key,
+              title: track.title,
+              onPlay: onPlay,
+              onGoToArtist: onGoToArtist,
+            ),
           ),
         ),
       ),

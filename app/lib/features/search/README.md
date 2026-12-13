@@ -11,8 +11,8 @@ catalogue dispatch for activations: `playTracks` (search source, from the tapped
 `playAlbum`, `playScope` (artist/playlist), `insertPlayNext`/`addToQueue` and their album/scope
 variants. Recent searches persist via `uiState`/`setUiState` (`ui.search.recents`, GAP-U1).
 
-**Events read.** `Library::Changed` (the cached answer re-runs), playback current key (the
-playing row glyph only).
+**Events read.** `Library::Changed` and collections changes (the cached answer re-runs, so
+stale playlist hits drop out), playback current key (the playing row glyph only).
 
 **Selectors.** `searchControllerProvider` (query, debounced results, type filter, expanded
 groups, recents), `searchFocusProvider` / `searchResultsFocusProvider` (the focus counters the

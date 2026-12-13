@@ -172,7 +172,10 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   }
 
   void _openHit(SearchHitRef hit) {
-    _search.recordRecent(ref.read(searchControllerProvider).query);
+    // Record the query the hit belongs to, not newer pending text typed
+    // since the results arrived (round-1 nit).
+    final SearchState current = ref.read(searchControllerProvider);
+    _search.recordRecent(current.resultsQuery ?? current.query);
     switch (hit.kind) {
       case SearchHitKind.album:
         context.go(LibraryRoutes.album(hit.album!.key));
@@ -313,11 +316,15 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   }
 
   /// Track single-click (§7.1, round-1 important): on Compact a tap plays
-  /// the result list from the track (§4.5); on Expanded a tap selects the
-  /// row and a fast second tap plays it, like the library Tracks tab.
+  /// the result list from the track (§4.5), and Medium on touch behaves
+  /// like Compact (§2.5, round-2 important); on Expanded (and Medium on
+  /// desktop) a tap selects the row and a fast second tap plays it, like
+  /// the library Tracks tab.
   void _onTrackTap(SearchHitRef hit, int flatIndex) {
-    final bool compact = MediaQuery.sizeOf(context).width < 600;
-    if (compact) {
+    final bool tapPlays =
+        MediaQuery.sizeOf(context).width < 600 ||
+        !ref.read(capabilitiesProvider).isDesktop;
+    if (tapPlays) {
       _activate(hit, SearchActivation.play);
       return;
     }
@@ -344,7 +351,8 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
     onActivate: _activate,
     onOpen: _openHit,
     onGoToArtist: (String artistKey) {
-      _search.recordRecent(state.query);
+      final SearchState current = ref.read(searchControllerProvider);
+      _search.recordRecent(current.resultsQuery ?? current.query);
       context.go(LibraryRoutes.artist(artistKey));
     },
     onTrackTap: _onTrackTap,

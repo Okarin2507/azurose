@@ -5,7 +5,11 @@
 /// the recent searches.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/router.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
@@ -22,7 +26,7 @@ import '../../support/pump_app.dart';
 const Size _compact = Size(400, 800);
 const Size _wide = Size(1000, 800);
 
-TrackRow _track(String title) => TrackRow(
+TrackRow _track(String title, {String artistKey = 'aster'}) => TrackRow(
   key: '/music/$title.flac',
   title: title,
   artist: 'Aster',
@@ -33,7 +37,7 @@ TrackRow _track(String title) => TrackRow(
   codec: 'FLAC',
   bitsPerSample: 16,
   sampleRate: 44100,
-  artistKey: 'aster',
+  artistKey: artistKey,
 );
 
 const AlbumSummary _album = AlbumSummary(
@@ -66,12 +70,13 @@ Future<FakeBridge> _pumpSearch(
   required Size size,
   List<TrackRow>? tracks,
   List<AlbumSummary>? albums,
+  List<ArtistSummary>? artists,
 }) async {
   final FakeBridge bridge = await pumpApp(
     tester,
     size: size,
     albums: albums ?? const <AlbumSummary>[_album],
-    artists: const <ArtistSummary>[_artist],
+    artists: artists ?? const <ArtistSummary>[_artist],
     libraryTracks:
         tracks ?? <TrackRow>[_track('Aster One'), _track('Aster Two')],
     searchPlaylists: const <PlaylistHit>[_playlist],
@@ -487,7 +492,13 @@ void main() {
     await _press(tester, LogicalKeyboardKey.arrowDown);
     await _press(tester, LogicalKeyboardKey.arrowDown);
 
-    await tester.tap(find.text('Albums'));
+    // Change the chip by invoking its callback directly, without moving
+    // focus: only the filter-change reset can bring the highlight back
+    // (round-2 nit: a tap moved focus and could mask a missing reset).
+    final ChoiceChip chip = tester
+        .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+        .firstWhere((ChoiceChip c) => (c.label as Text).data == 'Albums');
+    chip.onSelected!(true);
     await tester.pumpAndSettle();
 
     final List<SearchAlbumTile> tiles = tester
@@ -560,6 +571,185 @@ void main() {
     await _pumpSearch(tester, size: _wide);
     await _type(tester, 'aster');
     expect(find.textContaining('FLAC 16/44.1'), findsWidgets);
+  });
+
+  testWidgets('Enter during a held search never activates the stale hit', (
+    WidgetTester tester,
+  ) async {
+    // Round-2 important: the generation + resultsQuery re-checks in
+    // activateTopHit. Removing either guard must fail this test.
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    bridge.searchGate = Completer<void>();
+
+    await tester.enterText(find.byType(SearchBar).first, 'aster two');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(
+      _calls(bridge, 'search').map((BridgeCall c) => c.argument),
+      contains('aster two'),
+      reason: 'Enter started the immediate search, now held at the gate',
+    );
+
+    // Typing again supersedes the in-flight query.
+    containerOf(tester)
+        .read(searchControllerProvider.notifier)
+        .setQuery('aster three');
+    bridge.searchGate!.complete();
+    bridge.searchGate = null;
+    await tester.pumpAndSettle();
+
+    expect(
+      _calls(bridge, 'playTracks'),
+      isEmpty,
+      reason: 'the superseded generation must not activate',
+    );
+    expect(_calls(bridge, 'addToQueue'), isEmpty);
+  });
+
+  testWidgets('Enter during a held search is cancelled by Esc too', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    bridge.searchGate = Completer<void>();
+
+    await tester.enterText(find.byType(SearchBar).first, 'aster two');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    bridge.searchGate!.complete();
+    bridge.searchGate = null;
+    await tester.pumpAndSettle();
+
+    expect(
+      _calls(bridge, 'playTracks'),
+      isEmpty,
+      reason: 'Esc superseded the query the held search belonged to',
+    );
+  });
+
+  testWidgets('wide: clicking the title field resets the highlight', (
+    WidgetTester tester,
+  ) async {
+    await _pumpSearch(tester, size: _wide);
+    await _type(tester, 'aster');
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      contains('Aster Two'),
+    );
+
+    await tester.tap(find.byType(SearchBar).first);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'title-search');
+
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      contains('Aster One'),
+      reason: 'the click reset the highlight to the top hit',
+    );
+  });
+
+  testWidgets('wide: IME composing owns Enter in the title field too', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _wide);
+    await _type(tester, 'aster');
+
+    final TextEditingController titleField = tester
+        .widget<EditableText>(find.byType(EditableText).first)
+        .controller;
+    titleField.value = const TextEditingValue(
+      text: 'aster',
+      selection: TextSelection.collapsed(offset: 5),
+      composing: TextRange(start: 0, end: 5),
+    );
+    await _press(tester, LogicalKeyboardKey.enter);
+    expect(_calls(bridge, 'playTracks'), isEmpty);
+
+    titleField.value = const TextEditingValue(
+      text: 'aster',
+      selection: TextSelection.collapsed(offset: 5),
+    );
+    await _press(tester, LogicalKeyboardKey.enter);
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+  });
+
+  testWidgets('explicit row Enter still acts while the search is failed', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _compact);
+    await _type(tester, 'aster');
+    bridge.searchError = StateError('boom');
+    await _type(tester, 'aster two');
+    expect(find.text('Search failed'), findsOneWidget);
+    expect(find.text('Aster One'), findsOneWidget);
+
+    // Round-2 coordinator decision: only the field's Enter is guarded;
+    // a deliberate row action on the visible rows runs normally.
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await _press(tester, LogicalKeyboardKey.enter);
+    expect(_calls(bridge, 'playTracks'), hasLength(1));
+  });
+
+  testWidgets('Go to artist uses the engine artist key from the DTO', (
+    WidgetTester tester,
+  ) async {
+    await _pumpSearch(
+      tester,
+      size: _wide,
+      tracks: <TrackRow>[_track('Aster One', artistKey: 'aster-xyz')],
+      albums: const <AlbumSummary>[],
+      artists: const <ArtistSummary>[],
+    );
+    await _type(tester, 'aster');
+
+    await tester.tap(find.byType(ActionMenuButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Go to artist'), findsOneWidget);
+    await tester.tap(find.text('Go to artist'));
+    await tester.pumpAndSettle();
+
+    expect(
+      containerOf(tester)
+          .read(routerProvider)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .path,
+      '/library/artists/aster-xyz',
+      reason: 'the DTO key, not a Dart-recomputed lowercase of the name',
+    );
+  });
+
+  testWidgets('Medium on touch behaves like Compact: tap plays', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(800, 390),
+      capabilities: const PlatformCapabilities(HostOs.android),
+      albums: const <AlbumSummary>[_album],
+      artists: const <ArtistSummary>[_artist],
+      libraryTracks: <TrackRow>[_track('Aster One'), _track('Aster Two')],
+      searchPlaylists: const <PlaylistHit>[_playlist],
+    );
+    containerOf(tester).read(routerProvider).go(SearchRoutes.search);
+    await tester.pumpAndSettle();
+    await _type(tester, 'aster');
+
+    await tester.tap(find.text('Aster Two'));
+    await tester.pumpAndSettle();
+
+    expect(
+      _calls(bridge, 'playTracks'),
+      hasLength(1),
+      reason: 'non-desktop Medium taps play like Compact (UX_SPEC §2.5)',
+    );
   });
 
   testWidgets('tapping a track plays the result list from it (compact)', (

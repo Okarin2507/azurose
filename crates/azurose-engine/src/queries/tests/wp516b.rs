@@ -299,6 +299,8 @@ fn track_and_album_summaries_carry_the_engine_artist_key() {
         ("Singer featuring Guest", None),
         ("Singer (feat. Guest)", None),
         ("A & B", None),
+        // Separators only: the index files the credit as unknown artist.
+        ("  / ; ", Some("unknown artist")),
     ];
     for (artist, expected) in cases {
         let album = album("Keys", artist, 2024, 1, vec![
@@ -317,4 +319,53 @@ fn track_and_album_summaries_carry_the_engine_artist_key() {
             "album artist {artist:?}",
         );
     }
+}
+
+#[test]
+fn summaries_drop_artist_keys_with_no_artist_page() {
+    // The artist index is grouped from album artists only (round 2): a
+    // track artist who is not an album artist anywhere gets no key, on
+    // search hits and on track pages alike, or "Go to artist" would open
+    // the not-found state.
+    let albums = vec![album(
+        "Compilation",
+        "Various Artists",
+        2024,
+        1,
+        vec![
+            track("Compilation", 0, "Song", "Ado", "FLAC", 16, 44_100),
+            track("Compilation", 1, "Other", "Various Artists", "FLAC", 16, 44_100),
+        ],
+    )];
+    let (mut state, feed) = state_and_feed(albums, CollectionsData::default());
+    let dataset = state.dataset(&feed);
+
+    let found = pages::search(&dataset, &feed, "ado");
+    assert_eq!(found.tracks.len(), 1);
+    assert_eq!(found.tracks[0].artist, "Ado");
+    assert_eq!(found.tracks[0].artist_key, None);
+
+    let found = pages::search(&dataset, &feed, "various");
+    assert_eq!(found.albums.len(), 1);
+    assert_eq!(found.albums[0].artist_key.as_deref(), Some("various artists"));
+    let own = found
+        .tracks
+        .iter()
+        .find(|track| track.title == "Other")
+        .expect("the Various Artists track");
+    assert_eq!(own.artist_key.as_deref(), Some("various artists"));
+
+    let page = pages::tracks_page(
+        &mut state,
+        &feed,
+        &TrackScope::All,
+        LibrarySort::NameAsc,
+        &TrackFilter::all(),
+        0,
+        100,
+    );
+    let ado = page.items.iter().find(|track| track.title == "Song").unwrap();
+    assert_eq!(ado.artist_key, None);
+    let other = page.items.iter().find(|track| track.title == "Other").unwrap();
+    assert_eq!(other.artist_key.as_deref(), Some("various artists"));
 }

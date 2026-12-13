@@ -172,7 +172,7 @@ pub fn artist_key(name: &str) -> String {
 pub fn single_artist_key(artist: &str) -> Option<String> {
     match crate::split_artists(artist).as_slice() {
         [only] => Some(artist_key(only)),
-        [] => Some(artist_key(artist)),
+        [] => Some(artist_key("")),
         _ => None,
     }
 }

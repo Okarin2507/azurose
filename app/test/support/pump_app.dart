@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,6 +74,7 @@ Future<FakeBridge> pumpApp(
   Map<String, String> uiState = const <String, String>{},
   bool hangEvents = false,
   Completer<Map<String, String>>? uiStateGate,
+  PlatformCapabilities? capabilities,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -98,6 +100,8 @@ Future<FakeBridge> pumpApp(
       overrides: [
         bridgeProvider.overrideWithValue(bridge),
         bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+        if (capabilities != null)
+          capabilitiesProvider.overrideWithValue(capabilities),
       ],
       child: AzuroseApp(themeSetup: theme),
     ),

@@ -80,45 +80,48 @@ class SearchPlaylistTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     focusNode.onKeyEvent = _onKeyEvent;
-    return GestureDetector(
-      onSecondaryTapDown: (TapDownDetails details) =>
-          menuController.open(position: details.globalPosition),
-      child: ListTile(
-        focusNode: focusNode,
-        leading: SizedBox(
-          width: 40,
-          height: 40,
-          child: CoverImage(
-            path: playlist.coverPath,
-            letter: playlist.name,
-            semanticLabel: playlist.name,
-            placeholderIcon: AzuroseIcons.queueMusic,
-          ),
-        ),
-        title: Text(
-          playlist.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
-        selected: isSelected,
-        trailing: ActionMenuButton(
-          controller: menuController,
-          tooltip: l10n.actionMoreOptions,
-          sections: PlaylistActions.menu(
-            ref.read(catalogueCommandsProvider),
-            l10n,
-            PlaylistTarget(
-              name: playlist.name,
-              kind: playlist.smart ? PlaylistKind.smart : PlaylistKind.custom,
-              playlistId: playlist.id,
-              onOpen: onOpen,
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        onSecondaryTapDown: (TapDownDetails details) =>
+            menuController.open(position: details.globalPosition),
+        child: ListTile(
+          focusNode: focusNode,
+          leading: SizedBox(
+            width: 40,
+            height: 40,
+            child: CoverImage(
+              path: playlist.coverPath,
+              letter: playlist.name,
+              semanticLabel: playlist.name,
+              placeholderIcon: AzuroseIcons.queueMusic,
             ),
           ),
+          title: Text(
+            playlist.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: subtitle == null
+              ? null
+              : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
+          selected: isSelected,
+          trailing: ActionMenuButton(
+            controller: menuController,
+            tooltip: l10n.actionMoreOptions,
+            sections: PlaylistActions.menu(
+              ref.read(catalogueCommandsProvider),
+              l10n,
+              PlaylistTarget(
+                name: playlist.name,
+                kind: playlist.smart ? PlaylistKind.smart : PlaylistKind.custom,
+                playlistId: playlist.id,
+                onOpen: onOpen,
+              ),
+            ),
+          ),
+          onTap: onOpen,
         ),
-        onTap: onOpen,
       ),
     );
   }

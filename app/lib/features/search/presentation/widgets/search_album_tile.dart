@@ -12,6 +12,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// An album search hit.
@@ -48,29 +49,32 @@ class SearchAlbumTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return ui.TrackRow(
-      title: album.name,
-      subtitle: subtitle,
-      coverPath: album.coverThumbPath,
-      coverLetter: album.name,
-      isSelected: isSelected,
-      focusNode: focusNode,
-      menuController: menuController,
-      onTap: onOpen,
-      onPlay: onPlay,
-      onPlayNext: onPlayNext,
-      onAddToQueue: onQueue,
-      menu: ActionMenuButton(
-        controller: menuController,
-        tooltip: l10n.actionMoreOptions,
-        sections: AlbumActions.menu(
-          ref.read(catalogueCommandsProvider),
-          l10n,
-          AlbumTarget(
-            albumKey: album.key,
-            trackCount: album.trackCount,
-            onOpen: onOpen,
-            onGoToArtist: onGoToArtist,
+    return Material(
+      type: MaterialType.transparency,
+      child: ui.TrackRow(
+        title: album.name,
+        subtitle: subtitle,
+        coverPath: album.coverThumbPath,
+        coverLetter: album.name,
+        isSelected: isSelected,
+        focusNode: focusNode,
+        menuController: menuController,
+        onTap: onOpen,
+        onPlay: onPlay,
+        onPlayNext: onPlayNext,
+        onAddToQueue: onQueue,
+        menu: ActionMenuButton(
+          controller: menuController,
+          tooltip: l10n.actionMoreOptions,
+          sections: AlbumActions.menu(
+            ref.read(catalogueCommandsProvider),
+            l10n,
+            AlbumTarget(
+              albumKey: album.key,
+              trackCount: album.trackCount,
+              onOpen: onOpen,
+              onGoToArtist: onGoToArtist,
+            ),
           ),
         ),
       ),

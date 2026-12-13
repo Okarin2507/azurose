@@ -66,18 +66,18 @@ final class SearchActivationController {
 
   /// Plays, queues or plays-next one hit (§7.1) and records the query the
   /// hit belongs to as a recent search. A track plays the returned track
-  /// list from that track (§4.5 compact / §7.1 entry). No-op while the
-  /// search is failed (round-1 blocker: the error banner's stale hits must
-  /// not act).
+  /// list from that track (§4.5 compact / §7.1 entry).
+  ///
+  /// Explicit row actions run even while the search is failed (round-2
+  /// coordinator decision): the visible rows are the user's deliberate
+  /// target, and their menus already work. Only the field's Enter
+  /// ([activateTopHit]) is guarded while failed.
   Future<bool> activate(
     SearchHitRef hit,
     SearchActivation mode, {
     required SearchConfirmations confirmations,
   }) async {
     final SearchState state = _ref.read(searchControllerProvider);
-    if (state.failed) {
-      return false;
-    }
     final CatalogueCommands commands = _commands;
     _ref
         .read(searchControllerProvider.notifier)

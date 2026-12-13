@@ -80,40 +80,51 @@ class SearchArtistTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     focusNode.onKeyEvent = _onKeyEvent;
-    return GestureDetector(
-      onSecondaryTapDown: (TapDownDetails details) =>
-          menuController.open(position: details.globalPosition),
-      child: ListTile(
-        focusNode: focusNode,
-        leading: ClipOval(
-          child: SizedBox(
-            width: 40,
-            height: 40,
-            child: CoverImage(
-              letter: artist.name,
-              semanticLabel: artist.name,
-              placeholderIcon: AzuroseIcons.person,
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        onSecondaryTapDown: (TapDownDetails details) =>
+            menuController.open(position: details.globalPosition),
+        child: ListTile(
+          focusNode: focusNode,
+          leading: ClipOval(
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: CoverImage(
+                letter: artist.name,
+                semanticLabel: artist.name,
+                placeholderIcon: AzuroseIcons.person,
+              ),
             ),
           ),
-        ),
-        title: Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        selected: isSelected,
-        trailing: ActionMenuButton(
-          controller: menuController,
-          tooltip: l10n.actionMoreOptions,
-          sections: ArtistActions.menu(
-            ref.read(catalogueCommandsProvider),
-            l10n,
-            ArtistTarget(
-              name: artist.name,
-              artistKey: artist.key,
-              trackCount: artist.trackCount,
-              onOpen: onOpen,
+          title: Text(
+            artist.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          selected: isSelected,
+          trailing: ActionMenuButton(
+            controller: menuController,
+            tooltip: l10n.actionMoreOptions,
+            sections: ArtistActions.menu(
+              ref.read(catalogueCommandsProvider),
+              l10n,
+              ArtistTarget(
+                name: artist.name,
+                artistKey: artist.key,
+                trackCount: artist.trackCount,
+                onOpen: onOpen,
+              ),
             ),
           ),
+          onTap: onOpen,
         ),
-        onTap: onOpen,
       ),
     );
   }
