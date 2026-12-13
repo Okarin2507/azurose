@@ -139,7 +139,7 @@ class _AlbumCardState extends State<AlbumCard> {
         widget.onOpen!();
         return KeyEventResult.handled;
       }
-      if (!control && !shift) {
+      if (!alt && !control && !shift) {
         final VoidCallback? play = widget.onPlay ?? widget.onOpen;
         if (play != null) {
           play();

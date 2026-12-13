@@ -1134,7 +1134,7 @@ from `docs/UX_SPEC.md`.
 - iced `features/` and `overlays/` are the **behaviour reference** only.
 - The WPs can run in parallel once **WP5.0** has landed.
 
-- [ ] **WP5.0 Shared composite widgets first.** Single owner. Build only what the official Material library has no component
+- [x] **WP5.0 Shared composite widgets first.** Single owner. Build only what the official Material library has no component
   for, from official components and tokens (§3.6):
   - cover image (path plus `cacheWidth`)
   - album card, on `Card`
@@ -1838,6 +1838,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 
 ---
 | 2026-12-13 | **WP5.16a merged** into `phase/p5` (`fba27fe`): `ClearQueue(Upcoming)`, single-slot undo journal (`Command::Undo{token}`, `UndoAvailable` / `UndoExpired`; remove / clear / move in queue, delete custom or smart playlist; 8 s), cross-section queue moves, key-based album queue calls in the bridge, session persisted before the audio release, early-SIGTERM latch, `EngineStopped` terminal bridge item. Rule refined by the coordinator: an Undo is valid only while the current queue **entry** (row) is unchanged; repeat-one replay, retries, resume and session-restored Play keep it, and the queue itself decides entry moves. The playing source row dragged into "Play next" re-anchors the user section (played user items above it stay played; coordinator chose this over dropping them). Reviews (Claude Sonnet 5.5 high, 5 rounds): 2 blockers + 4 important, then 1 blocker + 4 important, then 1 blocker + 2 important, then 1 blocker + 4 important, then 2 doc nits (fixed by the coordinator). **First D-26 escalation:** round 5 was implemented by Claude Opus 5.5 medium after four DeepSeek rounds kept missing current-entry paths. 880 Rust tests (976 with all features), 117 Flutter tests on the merged tree. |
+| 2026-12-14 | **WP5.0 merged** into `phase/p5` (ticked): shared composite widgets in `packages/azurose_ui` (`CoverImage` with `cacheWidth`, `AlbumCard`, `TrackRow`, `NowPlayingSurface`, `ActionMenuButton` on official `material_ui` components) and the `app/lib/core/actions/` catalogue (`TrackActions`, `AlbumActions`, `ArtistActions`, `PlaylistActions`, `QueueActions`, `SelectionActions`, `ActionSnackBarService`/`Host`, `UndoCoordinator` binding `UndoAvailable`/`UndoExpired` tokens); library/player/shell adopted the composites; goldens added and updated. Reviews: round 1 (Claude Sonnet 5.5 high) fixed in `40b85e8`, merged WP5.16a + Undo wiring (`fc571dd`); round 2 (Gemini 4 Hydrogen high) 1 blocker (Undo snackbar shown before `UndoAvailable` token) + 3 important (`_paused` latch split, `DismissDirection.none`, empty menu guard) + 4 nits, fixed in `d1e8361`; round 3 (Gemini 4 Hydrogen high) 0 blockers, 0 important, 1 nit (`!alt` guard on `AlbumCard` `Enter` fallback, fixed by coordinator at merge). |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
