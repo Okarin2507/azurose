@@ -1,20 +1,30 @@
 /// The album grid: the P4 piece of Library → Albums (UX_SPEC §4.2 S2a).
 ///
 /// It appends pages as the grid scrolls, shows the spec's empty and error states, and leaves the
-/// Artists and Tracks tabs to P5.
+/// Artists and Tracks tabs to P5. A library generation bump reloads the pages in place: the grid
+/// keeps the previous rows (and its scroll offset) while the first page is in flight, so a rescan
+/// never blanks the screen or throws the user back to the top (I5). The first full grid also
+/// writes the `AZUROSE_PERF_LOG` cold-start line, when the perf harness asked for it.
 library;
 
+import 'dart:async';
+
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/perf_log.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
+import 'package:azurose/features/library/application/library_playback.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/album_card.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The paged album grid.
-class AlbumGridSection extends ConsumerWidget {
+class AlbumGridSection extends ConsumerStatefulWidget {
   const AlbumGridSection({super.key});
 
   /// The card's minimum width; the grid derives its column count from it.
@@ -24,11 +34,28 @@ class AlbumGridSection extends ConsumerWidget {
   static const double _loadMoreThreshold = 600;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AlbumGridSection> createState() => _AlbumGridSectionState();
+}
+
+class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
+  /// Owns the grid's scroll position for the life of the page, across a reload and a resize.
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
     return albums.when(
+      // I5: a generation bump keeps showing the loaded rows while page one reloads; without this
+      // every rescan flashed the empty `loading` branch and reset the scroll position.
+      skipLoadingOnReload: true,
       // UX_SPEC §8.1 S2: nothing while the first page arrives; no skeleton, no spinner.
       loading: () => const SizedBox.expand(),
       error: (Object error, StackTrace stack) => StateMessage(
@@ -47,24 +74,39 @@ class AlbumGridSection extends ConsumerWidget {
             onAction: () => context.go('/settings'),
           );
         }
+        // The album grid is the first useful frame; the perf harness times startup to it.
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => markFirstUsefulFrame(),
+        );
         return NotificationListener<ScrollNotification>(
           onNotification: (ScrollNotification notification) {
-            if (notification.metrics.extentAfter < _loadMoreThreshold) {
+            if (notification.metrics.extentAfter <
+                AlbumGridSection._loadMoreThreshold) {
               ref.read(albumsProvider.notifier).loadMore().ignore();
             }
             return false;
           },
           child: GridView.builder(
+            controller: _scrollController,
             padding: const EdgeInsets.all(16),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: _minCardWidth * 1.5,
+              maxCrossAxisExtent: AlbumGridSection._minCardWidth * 1.5,
               mainAxisSpacing: 16,
               crossAxisSpacing: 16,
               childAspectRatio: 0.72,
             ),
             itemCount: state.albums.length,
-            itemBuilder: (BuildContext context, int index) =>
-                AlbumCard(album: state.albums[index]),
+            itemBuilder: (BuildContext context, int index) {
+              final AlbumSummary album = state.albums[index];
+              return AlbumCard(
+                album: album,
+                onOpen: () => context.go(LibraryRoutes.album(album.key)),
+                onPlay: () => ref
+                    .read(libraryPlaybackProvider)
+                    .playAlbum(album.key)
+                    .ignore(),
+              );
+            },
           ),
         );
       },

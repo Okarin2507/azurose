@@ -217,8 +217,12 @@ mod preinit_tests {
     use std::thread;
     use std::time::Duration;
 
+    use azurose_core::settings::ColorSchemePref;
+
     use super::TempDir;
-    use crate::preinit::{Claim, collect_launch_args, dark_from};
+    use crate::preinit::{
+        Claim, absolute_forward_args, collect_launch_args, dark_from, first_frame_dark,
+    };
 
     #[test]
     fn launch_args_skip_the_binary_empties_and_nulls() {
@@ -265,5 +269,64 @@ mod preinit_tests {
         assert!(!dark_from(None));
         assert!(!dark_from(Some(false)));
         assert!(dark_from(Some(true)));
+    }
+
+    #[test]
+    fn a_stored_dark_or_light_choice_wins_over_the_portal() {
+        assert!(first_frame_dark(ColorSchemePref::Dark, Some(false)));
+        assert!(first_frame_dark(ColorSchemePref::Dark, None));
+        assert!(!first_frame_dark(ColorSchemePref::Light, Some(true)));
+        assert!(!first_frame_dark(ColorSchemePref::Light, None));
+        // `System` is the only preference that asks the portal.
+        assert!(first_frame_dark(ColorSchemePref::System, Some(true)));
+        assert!(!first_frame_dark(ColorSchemePref::System, None));
+    }
+
+    #[test]
+    fn forwarded_relative_paths_are_absolute_but_flags_and_uris_are_kept() {
+        let cwd = std::env::current_dir().expect("current directory");
+        let resolved = absolute_forward_args(&[
+            "music/rel.flac".to_owned(),
+            "../sibling.flac".to_owned(),
+            "/already/absolute.flac".to_owned(),
+            "file:///music/uri.flac".to_owned(),
+            "--flag".to_owned(),
+        ]);
+        assert_eq!(
+            resolved[0],
+            cwd.join("music/rel.flac").to_string_lossy()
+        );
+        assert_eq!(
+            resolved[1],
+            cwd.join("../sibling.flac").to_string_lossy()
+        );
+        assert_eq!(resolved[2], "/already/absolute.flac");
+        assert_eq!(resolved[3], "file:///music/uri.flac");
+        assert_eq!(resolved[4], "--flag");
+    }
+}
+
+/// WP4.2 I4: the first frame reads the stored colour preferences without starting the engine.
+mod theme_tests {
+    use azurose_core::AppSettings;
+    use azurose_core::settings::ColorSchemePref;
+
+    use crate::api::theme::startup_color_preferences_from;
+
+    #[test]
+    fn startup_colour_preferences_are_the_stored_values() {
+        let settings = AppSettings {
+            accent_from_cover: true,
+            color_scheme: ColorSchemePref::Dark,
+            ..AppSettings::default()
+        };
+
+        let preferences = startup_color_preferences_from(&settings);
+        assert!(preferences.accent_from_cover);
+        assert_eq!(preferences.color_scheme, ColorSchemePref::Dark);
+
+        let defaults = startup_color_preferences_from(&AppSettings::default());
+        assert!(defaults.accent_from_cover, "the shipped default accents from covers");
+        assert_eq!(defaults.color_scheme, ColorSchemePref::System);
     }
 }

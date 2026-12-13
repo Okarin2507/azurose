@@ -29,9 +29,17 @@ class SeekIntent extends Intent {
   final double deltaS;
 }
 
-/// Ctrl+F or `/`: navigate to Search and focus its field (UX_SPEC §2.5).
+/// Ctrl+F: navigate to Search and focus its field, from anywhere (UX_SPEC §2.5, §9.1).
+///
+/// The plain `/` has its own [SlashSearchIntent] because it is tier 1 and must not fire while a
+/// text field has focus.
 class FocusSearchIntent extends Intent {
   const FocusSearchIntent();
+}
+
+/// The tier-1 `/` only: ignored while a text field has focus (UX_SPEC §9.1 rule 3).
+class SlashSearchIntent extends Intent {
+  const SlashSearchIntent();
 }
 
 /// Ctrl+1 … Ctrl+5: go to a top-level destination (UX_SPEC §9.2).

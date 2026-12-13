@@ -49,6 +49,45 @@ final class Track {
   final double durationS;
 }
 
+/// One row of a track list (album detail, and later the Tracks tab and playlists).
+final class TrackRow {
+  const TrackRow({
+    required this.key,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationS,
+    required this.trackNumber,
+    required this.discNumber,
+  });
+
+  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
+  final String key;
+  final String title;
+  final String artist;
+  final String album;
+  final double durationS;
+  final int trackNumber;
+  final int discNumber;
+}
+
+/// One page of a track list.
+final class TrackPage {
+  const TrackPage({
+    required this.items,
+    required this.offset,
+    required this.total,
+    required this.generation,
+  });
+
+  final List<TrackRow> items;
+  final int offset;
+
+  /// Rows in the whole list before `offset`/`limit`.
+  final int total;
+  final int generation;
+}
+
 /// Repeat mode of the playback source.
 enum RepeatMode { off, all, one }
 
@@ -118,13 +157,22 @@ final class AudioState {
     required this.volume,
     required this.muted,
     this.outputLabel,
+    this.bitPerfectStatus,
     required this.isDirect,
     required this.bitPerfectKind,
   });
 
   final double volume;
   final bool muted;
+
+  /// The output device's display name, from the snapshot and `Audio::DirectStatusUpdated`.
   final String? outputLabel;
+
+  /// The bit-perfect verdict text of the current stream, when the engine reported one.
+  ///
+  /// Separate from [outputLabel]: the device name and the verdict are two different things, and a
+  /// verdict event must not overwrite the device with its sentence. P5 renders it in the chip.
+  final String? bitPerfectStatus;
   final bool isDirect;
   final BitPerfect bitPerfectKind;
 }
@@ -194,6 +242,7 @@ final class AudioPatch {
     this.muted,
     this.outputChanged = false,
     this.outputLabel,
+    this.bitPerfectStatus,
     this.isDirect,
     this.bitPerfectKind,
   });
@@ -204,6 +253,9 @@ final class AudioPatch {
   /// The event carried a new output/stream selection; [outputLabel] may be null.
   final bool outputChanged;
   final String? outputLabel;
+
+  /// The verdict text that belongs with [outputLabel] (never stored in its place).
+  final String? bitPerfectStatus;
   final bool? isDirect;
   final BitPerfect? bitPerfectKind;
 }
@@ -258,6 +310,8 @@ final class ProjectionEvent {
     this.collectionsChanged = false,
     this.statsChanged = false,
     this.notice,
+    this.quitRequested = false,
+    this.engineStopped = false,
   });
 
   /// An attach stream's first item.
@@ -303,6 +357,16 @@ final class ProjectionEvent {
   final bool collectionsChanged;
   final bool statsChanged;
   final Notice? notice;
+
+  /// `WindowCommand(Quit)`: the engine (or the tray / media session) asks the host to close.
+  ///
+  /// The engine may already be shutting down: send `Engine::Shutdown` if it has not been sent,
+  /// then wait for [engineStopped] before ending the process.
+  final bool quitRequested;
+
+  /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
+  /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.
+  final bool engineStopped;
 }
 
 /// One album row of the paged grid.
@@ -378,7 +442,10 @@ abstract interface class Bridge {
     List<String> openUris = const [],
   });
 
-  /// The colour preferences and the initial scheme seed.
+  /// The colour preferences and the initial scheme seed, read before the first frame.
+  ///
+  /// Must not wait for the engine bootstrap (I4): the stored preferences come straight from the
+  /// settings file. Changes after startup arrive as events and `settings()`.
   Future<ThemeSetup> themeSetup();
 
   /// The attach stream: one snapshot item first, then sequenced events already filtered to
@@ -388,8 +455,15 @@ abstract interface class Bridge {
   /// One page of the album grid, in the stored (added-descending) order.
   Future<AlbumPage> albumsPage({required int offset, required int limit});
 
-  /// Plays one album by its opaque key, in stored order.
-  Future<void> playAlbum(String albumKey);
+  /// One page of an album's tracks, in the album's own (disc and track) order.
+  Future<TrackPage> tracksPage({
+    required String albumKey,
+    required int offset,
+    required int limit,
+  });
+
+  /// Plays one album by its opaque key, in stored order, optionally starting at `start`.
+  Future<void> playAlbum(String albumKey, {int? start});
 
   /// Play / pause, previous, next.
   Future<void> togglePlayPause();

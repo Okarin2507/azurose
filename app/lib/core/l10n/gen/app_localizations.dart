@@ -318,6 +318,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart the app. Details are in native-error.log in the app data folder.'**
   String get startupFailedHint;
+
+  /// Empty state of the album detail track list (UX_SPEC §8.1 S3).
+  ///
+  /// In en, this message translates to:
+  /// **'This album has no tracks'**
+  String get albumEmpty;
+
+  /// Title of the error state when the engine event stream ends unexpectedly.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost the connection to the player engine'**
+  String get engineDisconnected;
+
+  /// Body of the engine disconnect state (UX_SPEC §8 rules: one sentence plus a retry).
+  ///
+  /// In en, this message translates to:
+  /// **'Try again. If it keeps happening, restart Azurose; details are in native-error.log.'**
+  String get engineDisconnectedHint;
 }
 
 class _AppLocalizationsDelegate

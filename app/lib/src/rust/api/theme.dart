@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'settings.dart';
 
-// These functions are ignored because they are not marked as `pub`: `pack`, `unpack`
+// These functions are ignored because they are not marked as `pub`: `pack`, `startup_color_preferences_from`, `unpack`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// The palette for a cover path.
@@ -28,8 +28,21 @@ Future<CoverSeed> coverSeed({
 );
 
 /// Reads the colour preferences from the engine's live settings.
+///
+/// For changes after startup: the first frame must not wait for the coordinator, so it uses
+/// [`startup_color_preferences`] instead.
 Future<ColorPreferences> colorPreferences() =>
     RustLib.instance.api.crateApiThemeColorPreferences();
+
+/// The colour preferences for the **first frame**, read straight from `native-settings.json`.
+///
+/// No engine call, no library, no audio backend: the coordinator only answers after the library
+/// and audio setup, and the window must paint the stored scheme before that (I4). The read is
+/// [`AppSettings::load`], which returns the defaults for a missing or damaged file and never
+/// fails, so the caller always gets a usable colour scheme. Later changes arrive as
+/// `Settings::Saved` events and [`color_preferences`].
+Future<ColorPreferences> startupColorPreferences() =>
+    RustLib.instance.api.crateApiThemeStartupColorPreferences();
 
 /// The Material 3 roles `material_scheme` computes, for WP4.4's Rust/Dart cross-check.
 ///

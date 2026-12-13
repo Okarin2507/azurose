@@ -26,16 +26,24 @@ final class ProjectionState {
     : status = ProjectionStatus.loading,
       snapshot = null,
       error = null,
-      notice = null;
+      notice = null,
+      quitRequested = false,
+      engineStopped = false;
 
-  const ProjectionState.ready(AppSnapshot this.snapshot, {this.notice})
-    : status = ProjectionStatus.ready,
-      error = null;
+  const ProjectionState.ready(
+    AppSnapshot this.snapshot, {
+    this.notice,
+    this.quitRequested = false,
+    this.engineStopped = false,
+  }) : status = ProjectionStatus.ready,
+       error = null;
 
   const ProjectionState.failed(String this.error)
     : status = ProjectionStatus.failed,
       snapshot = null,
-      notice = null;
+      notice = null,
+      quitRequested = false,
+      engineStopped = false;
 
   final ProjectionStatus status;
   final AppSnapshot? snapshot;
@@ -43,6 +51,12 @@ final class ProjectionState {
 
   /// The last engine notice (errors, scan results, …); P5 renders them.
   final Notice? notice;
+
+  /// The engine asked the host to close (`WindowCommand(Quit)`).
+  final bool quitRequested;
+
+  /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
+  final bool engineStopped;
 }
 
 /// Applies the first snapshot item, then folds every event in sequence order.
@@ -67,7 +81,25 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _subscription = ref
         .read(bridgeProvider)
         .events()
-        .listen(_onItem, onError: _onStreamError);
+        .listen(
+          _onItem,
+          onError: _onStreamError,
+          onDone: _onStreamDone,
+          cancelOnError: false,
+        );
+  }
+
+  /// Re-subscribes after [ProjectionStatus.failed] (the error state's "Try again").
+  ///
+  /// Every subscription starts with a snapshot item, so the store is ready again as soon as it
+  /// arrives; the old subscription is cancelled first.
+  void reconnect() {
+    if (_disposed) {
+      return;
+    }
+    state = const ProjectionState.loading();
+    _resyncing = false;
+    unawaited(_resubscribe());
   }
 
   void _onItem(ProjectionEvent item) {
@@ -91,7 +123,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _appliedSeq = snapshot.seq;
     _resyncing = false;
     _setPosition(snapshot.playback.positionS);
-    state = ProjectionState.ready(snapshot);
+    state = ProjectionState.ready(
+      snapshot,
+      quitRequested: state.quitRequested,
+      engineStopped: state.engineStopped,
+    );
   }
 
   /// Re-subscribes after a gap: the new stream starts with a fresh snapshot item.
@@ -142,6 +178,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
       _setPosition(event.positionS!);
     }
 
+    final bool quitRequested = state.quitRequested || event.quitRequested;
+    final bool engineStopped = state.engineStopped || event.engineStopped;
+
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
     // no provider rebuild runs four times a second (§7.3 rule 4).
     if (!_changesState(event)) {
@@ -157,6 +196,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
         outputLabel: patch.outputChanged
             ? patch.outputLabel
             : audio.outputLabel,
+        bitPerfectStatus: patch.outputChanged
+            ? patch.bitPerfectStatus
+            : audio.bitPerfectStatus,
         isDirect: patch.isDirect ?? audio.isDirect,
         bitPerfectKind: patch.bitPerfectKind ?? audio.bitPerfectKind,
       );
@@ -180,6 +222,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
             : null,
       ),
       notice: event.notice ?? state.notice,
+      quitRequested: quitRequested,
+      engineStopped: engineStopped,
     );
   }
 
@@ -195,14 +239,26 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.settingsChanged ||
       event.collectionsChanged ||
       event.statsChanged ||
-      event.notice != null;
+      event.notice != null ||
+      event.quitRequested ||
+      event.engineStopped;
 
   void _onStreamError(Object error) {
-    if (_disposed) {
+    if (_disposed || state.engineStopped) {
       return;
     }
     _resyncing = false;
     state = ProjectionState.failed(error.toString());
+  }
+
+  /// The bridge's stream ended without `ShutdownComplete` (the engine crashed or the FFI stream
+  /// broke). A clean shutdown sets [ProjectionState.engineStopped] first, so it is not an error.
+  void _onStreamDone() {
+    if (_disposed || state.engineStopped) {
+      return;
+    }
+    _resyncing = false;
+    state = const ProjectionState.failed('the engine event stream ended');
   }
 
   void _setPosition(double seconds) {

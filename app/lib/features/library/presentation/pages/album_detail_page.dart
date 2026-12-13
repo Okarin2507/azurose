@@ -1,22 +1,44 @@
-/// Album detail (S3, UX_SPEC §3.1): P4 has the route and the back rule; P5 builds the track list.
+/// Album detail (S3, UX_SPEC §3.1, §7.1 Album).
+///
+/// P4 owns the route, the back rule, a minimal track list and album playback; P5 adds the artwork
+/// header, the selection bar and the album menu. The page is dumb (§3.8 Dart rule 2): it reads
+/// the track notifier, calls Library's play controller and nothing below it.
 library;
 
+import 'dart:async';
+
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/placeholder_body.dart';
+import 'package:azurose/core/util/format.dart';
+import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose/features/library/application/album_tracks_controller.dart';
+import 'package:azurose/features/library/application/library_playback.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The album detail route, keyed by the album's percent-encoded opaque key.
-class AlbumDetailPage extends StatelessWidget {
+class AlbumDetailPage extends ConsumerWidget {
   const AlbumDetailPage({required this.albumKey, super.key});
 
   /// The opaque `AlbumSummary.key`, already decoded by the router.
   final String albumKey;
 
+  void _play(WidgetRef ref, {int? start}) {
+    ref
+        .read(libraryPlaybackProvider)
+        .playAlbum(albumKey, start: start)
+        .ignore();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final AsyncValue<AlbumTracksState> tracks = ref.watch(
+      albumTracksProvider(albumKey),
+    );
+    final bool hasTracks = tracks.value?.tracks.isNotEmpty ?? false;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -27,8 +49,85 @@ class AlbumDetailPage extends StatelessWidget {
               context.canPop() ? context.pop() : context.go('/library'),
         ),
         title: Text(l10n.libraryAlbumsTab),
+        actions: <Widget>[
+          IconButton.filled(
+            icon: const Icon(AzuroseIcons.playArrow),
+            tooltip: l10n.playerPlay,
+            onPressed: hasTracks ? () => _play(ref) : null,
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      body: const PlaceholderBody(),
+      body: tracks.when(
+        // A library generation bump keeps the list while the new page loads.
+        skipLoadingOnReload: true,
+        loading: () => const SizedBox.expand(),
+        error: (Object error, StackTrace stack) => StateMessage(
+          icon: AzuroseIcons.close,
+          title: l10n.libraryLoadError,
+          secondaryLabel: l10n.libraryRetry,
+          onSecondary: () => ref
+              .read(albumTracksProvider(albumKey).notifier)
+              .refresh()
+              .ignore(),
+        ),
+        data: (AlbumTracksState state) {
+          if (state.tracks.isEmpty) {
+            return StateMessage(
+              icon: AzuroseIcons.album,
+              title: l10n.albumEmpty,
+            );
+          }
+          return ListView.builder(
+            itemCount: state.tracks.length,
+            itemBuilder: (BuildContext context, int index) {
+              final TrackRow track = state.tracks[index];
+              return ListTile(
+                onTap: () => _play(ref, start: index),
+                leading: SizedBox(
+                  width: 32,
+                  child: Center(
+                    child: track.trackNumber > 0
+                        ? Text(
+                            '${track.trackNumber}',
+                            textAlign: TextAlign.end,
+                            style: Theme.of(context).textTheme.labelMedium,
+                          )
+                        : const Icon(AzuroseIcons.musicNote, size: 20),
+                  ),
+                ),
+                title: Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: track.artist == track.album
+                    ? null
+                    : Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      formatDuration(track.durationS),
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.playArrow),
+                      tooltip: l10n.playerPlay,
+                      onPressed: () => _play(ref, start: index),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

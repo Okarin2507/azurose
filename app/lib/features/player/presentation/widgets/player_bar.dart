@@ -29,6 +29,11 @@ class PlayerBar extends ConsumerWidget {
       projectionProvider.select((ProjectionState s) => s.snapshot?.playback),
     );
     final Track? track = playback?.current;
+    // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop bar has nothing to
+    // show either, and an empty 88 dp strip would only push the page up.
+    if (track == null) {
+      return const SizedBox.shrink();
+    }
 
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainer,
@@ -202,7 +207,11 @@ class _TrackTitle extends StatelessWidget {
 
 /// The seek slider and its elapsed / remaining labels, driven by the position notifier so ticks
 /// never rebuild the bar (§7.3 rule 4).
-class _SeekBar extends ConsumerWidget {
+///
+/// While the user drags, ticks are ignored and the thumb follows the pointer: the engine emits a
+/// tick up to four times a second, and letting it overwrite the drag made the thumb jump back
+/// (I7). `onChangeEnd` seeks once and hands the value back to the notifier.
+class _SeekBar extends ConsumerStatefulWidget {
   const _SeekBar({
     required this.controller,
     required this.durationS,
@@ -214,31 +223,47 @@ class _SeekBar extends ConsumerWidget {
   final String semanticLabel;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends ConsumerState<_SeekBar> {
+  /// The value under the pointer while a drag is in progress; null otherwise.
+  double? _dragValue;
+
+  @override
+  Widget build(BuildContext context) {
     final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
     final TextTheme text = Theme.of(context).textTheme;
+    final double max = widget.durationS > 0 ? widget.durationS : 1;
     return ValueListenableBuilder<double>(
       valueListenable: position,
       builder: (BuildContext context, double value, Widget? _) {
-        final double max = durationS > 0 ? durationS : 1;
-        final double clamped = clampDouble(value, 0, max);
+        final double shown = _dragValue ?? clampDouble(value, 0, max);
         return Row(
           children: <Widget>[
-            Text(formatDuration(value), style: text.labelSmall),
+            Text(formatDuration(shown), style: text.labelSmall),
             Expanded(
               child: Slider(
-                value: clamped,
+                value: shown,
                 max: max,
                 semanticFormatterCallback: (double v) =>
-                    '$semanticLabel ${formatDuration(v)}',
-                onChanged: durationS <= 0
+                    '${widget.semanticLabel} ${formatDuration(v)}',
+                onChangeStart: widget.durationS <= 0
                     ? null
-                    : (double v) => position.value = v,
-                onChangeEnd: durationS <= 0 ? null : controller.seek,
+                    : (double v) => setState(() => _dragValue = v),
+                onChanged: widget.durationS <= 0
+                    ? null
+                    : (double v) => setState(() => _dragValue = v),
+                onChangeEnd: widget.durationS <= 0
+                    ? null
+                    : (double v) {
+                        setState(() => _dragValue = null);
+                        widget.controller.seek(v);
+                      },
               ),
             ),
             Text(
-              '-${formatDuration((durationS - clamped).clamp(0, durationS))}',
+              '-${formatDuration((widget.durationS - shown).clamp(0, widget.durationS))}',
               style: text.labelSmall,
             ),
           ],

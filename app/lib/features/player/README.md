@@ -1,7 +1,8 @@
 # Player
 
 **Purpose.** The now-playing layer (UX_SPEC §2.4): the persistent player bar / compact mini
-player, and the full player route. Queue and lyrics are P5.
+player, and the full player route. Both player surfaces hide when nothing is loaded (§4.1). Queue
+and lyrics are P5.
 
 **Routes.** `/player` (compact full player). The bar itself is hosted by the shell on every
 destination, not a route.

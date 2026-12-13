@@ -71,6 +71,12 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       if (!ref.mounted) {
         return;
       }
+      // I6: a reload (a generation bump, or the error state's retry) replaced the list while this
+      // page was in flight. Appending it would overwrite the fresh state with stale rows, so drop
+      // the late page; the reloaded provider owns the list now.
+      if (!identical(state.value, current)) {
+        return;
+      }
       if (page.generation != current.generation) {
         // The library changed while this page was in flight; start over from page one.
         ref.invalidateSelf();

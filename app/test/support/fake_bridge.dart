@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:azurose/core/bridge/bridge.dart';
 
@@ -19,14 +20,29 @@ final class BridgeCall {
 /// A fake bridge: it hands out the current snapshot as each stream's first item and lets the test
 /// push events afterwards.
 final class FakeBridge implements Bridge {
-  FakeBridge({required this.currentSnapshot, List<AlbumSummary>? albums})
-    : _albums = albums ?? const <AlbumSummary>[];
+  FakeBridge({
+    required this.currentSnapshot,
+    List<AlbumSummary>? albums,
+    Map<String, List<TrackRow>>? albumTracks,
+  }) : albums = albums ?? <AlbumSummary>[],
+       albumTracks = albumTracks ?? <String, List<TrackRow>>{};
 
   /// The state the next `events()` subscription starts with.
   AppSnapshot currentSnapshot;
-  final List<AlbumSummary> _albums;
-  final StreamController<ProjectionEvent> _events =
-      StreamController<ProjectionEvent>.broadcast();
+
+  /// The rows `albumsPage` serves; a test may replace the list between reloads.
+  List<AlbumSummary> albums;
+
+  /// The rows `tracksPage` serves, keyed by the opaque album key.
+  final Map<String, List<TrackRow>> albumTracks;
+
+  /// When set, `albumsPage` waits for it (a controlled reload or a late `loadMore`).
+  Completer<void>? albumPageGate;
+
+  /// When set, only a `loadMore` (offset > 0) waits for it.
+  Completer<void>? loadMoreGate;
+
+  StreamController<ProjectionEvent>? _events;
 
   /// Every command call, in order.
   final List<BridgeCall> calls = <BridgeCall>[];
@@ -61,17 +77,27 @@ final class FakeBridge implements Bridge {
   @override
   Stream<ProjectionEvent> events() async* {
     eventsCalls++;
+    final StreamController<ProjectionEvent> controller =
+        StreamController<ProjectionEvent>.broadcast();
+    _events = controller;
     yield ProjectionEvent.snapshot(currentSnapshot);
-    yield* _events.stream;
+    yield* controller.stream;
   }
 
-  /// Pushes one event to every subscriber.
-  void emit(ProjectionEvent event) => _events.add(event);
+  /// Pushes one event to every subscriber of the latest attach stream.
+  void emit(ProjectionEvent event) => _events?.add(event);
 
   /// Pushes a resync item carrying [snapshot], as the bridge does after a lag.
   void emitResync(AppSnapshot snapshot, {required int skipped}) {
     currentSnapshot = snapshot;
     emit(ProjectionEvent.resync(snapshot, skipped: skipped));
+  }
+
+  /// Ends the current attach stream without a snapshot, as a crashed engine would.
+  Future<void> endEvents() async {
+    final StreamController<ProjectionEvent>? controller = _events;
+    _events = null;
+    await controller?.close();
   }
 
   /// Replaces the state the next subscription (or resync) starts from.
@@ -85,17 +111,55 @@ final class FakeBridge implements Bridge {
     calls.add(
       BridgeCall('albumsPage', <String, int>{'offset': offset, 'limit': limit}),
     );
+    if (offset == 0) {
+      await albumPageGate?.future;
+    } else {
+      await loadMoreGate?.future;
+    }
+    final int start = math.min(offset, albums.length);
+    final int end = math.min(offset + limit, albums.length);
     return AlbumPage(
-      items: _albums,
+      items: albums.sublist(start, end),
       offset: offset,
-      total: _albums.length,
+      total: albums.length,
       generation: currentSnapshot.libraryMeta.generation,
     );
   }
 
   @override
-  Future<void> playAlbum(String albumKey) async {
-    calls.add(BridgeCall('playAlbum', albumKey));
+  Future<TrackPage> tracksPage({
+    required String albumKey,
+    required int offset,
+    required int limit,
+  }) async {
+    calls.add(
+      BridgeCall('tracksPage', <String, Object>{
+        'albumKey': albumKey,
+        'offset': offset,
+        'limit': limit,
+      }),
+    );
+    final List<TrackRow> tracks = albumTracks[albumKey] ?? const <TrackRow>[];
+    final int start = math.min(offset, tracks.length);
+    final int end = math.min(offset + limit, tracks.length);
+    return TrackPage(
+      items: tracks.sublist(start, end),
+      offset: offset,
+      total: tracks.length,
+      generation: currentSnapshot.libraryMeta.generation,
+    );
+  }
+
+  @override
+  Future<void> playAlbum(String albumKey, {int? start}) async {
+    calls.add(
+      BridgeCall(
+        'playAlbum',
+        start == null
+            ? albumKey
+            : <String, Object>{'key': albumKey, 'start': start},
+      ),
+    );
   }
 
   @override
@@ -134,7 +198,7 @@ final class FakeBridge implements Bridge {
   }
 
   /// Closes the event stream; call it from `addTearDown`.
-  Future<void> dispose() => _events.close();
+  Future<void> dispose() => endEvents();
 }
 
 /// A snapshot with neutral values; override what a test cares about.

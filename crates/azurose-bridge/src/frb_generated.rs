@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 961451355;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 589525471;
 
 // Section: executor
 
@@ -1818,6 +1818,42 @@ fn wire__crate__api__engine__snapshot_impl(
                 transform_result_sse::<_, crate::api::engine::BridgeError>(
                     (move || async move {
                         let output_ok = crate::api::engine::snapshot().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__theme__startup_color_preferences_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "startup_color_preferences",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok =
+                            Ok::<_, ()>(crate::api::theme::startup_color_preferences().await)?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5884,36 +5920,42 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         50 => wire__crate__api__engine__shutdown_impl(port, ptr, rust_vec_len, data_len),
         51 => wire__crate__api__engine__snapshot_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__stats__stats_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__event__tags__tags_event_default_impl(
+        52 => wire__crate__api__theme__startup_color_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__event__tags__tags_event_kind_default_impl(
+        53 => wire__crate__api__stats__stats_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__event__tags__tags_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__event__transport__transport_event_default_impl(
+        55 => wire__crate__api__event__tags__tags_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__event__transport__transport_event_kind_default_impl(
+        56 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__event__transport__transport_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => {
+        58 => wire__crate__api__event__transport__transport_event_kind_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        59 => {
             wire__crate__api__event__ytm__ytm_event_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
+        60 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,

@@ -13,6 +13,7 @@ import 'package:azurose/src/rust/api/event/collections.dart'
     as rust_collections;
 import 'package:azurose/src/rust/api/event/engine.dart' as rust_engine_event;
 import 'package:azurose/src/rust/api/event/library.dart' as rust_library_event;
+import 'package:azurose/src/rust/api/event/platform.dart' as rust_platform;
 import 'package:azurose/src/rust/api/event/settings.dart'
     as rust_settings_event;
 import 'package:azurose/src/rust/api/event/transport.dart' as rust_transport;
@@ -54,8 +55,14 @@ final class FrbBridge implements Bridge {
 
   @override
   Future<ThemeSetup> themeSetup() async {
+    // I4: the stored preferences come straight from `native-settings.json`, so the first frame
+    // does not wait for the coordinator (library load + audio setup). Later changes arrive as
+    // `Settings::Saved` and `settings()`.
     final rust_theme.ColorPreferences prefs = await rust_theme
-        .colorPreferences();
+        .startupColorPreferences();
+    // TODO(P5): the seed is the default accent until the app knows the loaded track's cover path,
+    // and no event refreshes it yet. P5's appearance slice re-reads `cover_seed(Some(path))` on
+    // `Transport::CurrentChanged` and rebuilds the theme.
     final rust_theme.CoverSeed seed = await rust_theme.coverSeed(
       accentFromCover: prefs.accentFromCover,
     );
@@ -104,8 +111,45 @@ final class FrbBridge implements Bridge {
   }
 
   @override
-  Future<void> playAlbum(String albumKey) =>
-      rust_player.playAlbum(albumKey: albumKey);
+  Future<TrackPage> tracksPage({
+    required String albumKey,
+    required int offset,
+    required int limit,
+  }) async {
+    final rust_library.TrackPage page = await rust_library.tracksPage(
+      scope: rust_library.TrackScopeDto(
+        kind: rust_library.TrackScopeKind.album,
+        key: albumKey,
+      ),
+      // One album's rows share an `added_at`; the stable sort therefore keeps the engine's disc
+      // and track order.
+      sort: rust_library.LibrarySort.addedDesc,
+      offset: offset,
+      limit: limit,
+    );
+    return TrackPage(
+      items: page.items
+          .map(
+            (rust_library.TrackSummary t) => TrackRow(
+              key: t.key,
+              title: t.title,
+              artist: t.artist,
+              album: t.album,
+              durationS: t.durationS,
+              trackNumber: t.trackNumber,
+              discNumber: t.discNumber,
+            ),
+          )
+          .toList(growable: false),
+      offset: page.offset,
+      total: page.total,
+      generation: page.generation,
+    );
+  }
+
+  @override
+  Future<void> playAlbum(String albumKey, {int? start}) =>
+      rust_player.playAlbum(albumKey: albumKey, start: start);
 
   @override
   Future<void> togglePlayPause() =>
@@ -241,6 +285,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   final rust_collections.CollectionsEvent? collections = dto.collections;
   final rust_settings_event.SettingsEvent? settings = dto.settings;
   final rust_engine_event.EngineEventDto? engine = dto.engine;
+  final rust_platform.PlatformEvent? platform = dto.platform;
 
   return ProjectionEvent(
     seq: dto.seq,
@@ -269,6 +314,14 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
         collections?.kind == rust_collections.CollectionsEventKind.likedChanged,
     statsChanged:
         collections?.kind == rust_collections.CollectionsEventKind.statsUpdated,
+    // B1: the engine's signal handlers emit `WindowCommand(Quit)` and then
+    // `ShutdownComplete`. Both must reach the app: the first drives the shutdown, the second is
+    // the point where session/listen/settings files are written and the process may exit.
+    quitRequested:
+        platform?.kind == rust_platform.PlatformEventKind.windowCommand &&
+        platform?.window == rust_platform.WindowAction.quit,
+    engineStopped:
+        engine?.kind == rust_engine_event.EngineEventKind.shutdownComplete,
     notice: engine?.notice == null
         ? null
         : Notice(
@@ -308,9 +361,9 @@ AudioPatch? _audioPatchFromEvent(rust_audio.AudioEvent event) {
       }
       return AudioPatch(
         outputChanged: true,
-        outputLabel: status.bitPerfectStatus.isEmpty
-            ? status.audioDevice
-            : status.bitPerfectStatus,
+        // The device keeps its own name; the verdict is a separate field (never a label swap).
+        outputLabel: status.audioDevice,
+        bitPerfectStatus: status.bitPerfectStatus,
         isDirect: status.directActive,
         bitPerfectKind: _bitPerfect(status.bitPerfectKind),
       );

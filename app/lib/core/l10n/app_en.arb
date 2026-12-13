@@ -162,5 +162,17 @@
   "startupFailedHint": "Restart the app. Details are in native-error.log in the app data folder.",
   "@startupFailedHint": {
     "description": "Second line of the startup failure screen."
+  },
+  "albumEmpty": "This album has no tracks",
+  "@albumEmpty": {
+    "description": "Empty state of the album detail track list (UX_SPEC §8.1 S3)."
+  },
+  "engineDisconnected": "Lost the connection to the player engine",
+  "@engineDisconnected": {
+    "description": "Title of the error state when the engine event stream ends unexpectedly."
+  },
+  "engineDisconnectedHint": "Try again. If it keeps happening, restart Azurose; details are in native-error.log.",
+  "@engineDisconnectedHint": {
+    "description": "Body of the engine disconnect state (UX_SPEC §8 rules: one sentence plus a retry)."
   }
 }

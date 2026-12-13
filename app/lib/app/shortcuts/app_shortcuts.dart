@@ -1,9 +1,12 @@
 /// The global keyboard map (UX_SPEC §9.2) and the actions behind it.
 ///
 /// Tier 1 is the plain iced key; tier 2 is the chord that also works while a list has focus.
-/// Transport keys are ignored while a text field has focus, so typing never starts or skips
-/// playback (UX_SPEC §9.1 rule 1). Single letters (`Q`, `L`, `F`, `?`) and the supporting pane
-/// are P5; navigation, search, back and the transport are here.
+/// Transport keys and the tier-1 `/` are disabled while a text field has focus, so typing never
+/// starts or skips playback and never opens Search (UX_SPEC §9.1 rule 1). The actions carry that
+/// gate through `Action.isEnabled`: a disabled action makes `Shortcuts` ignore the key, which then
+/// falls through to `DefaultTextEditingShortcuts` and the focused field, exactly as rule 1 says.
+/// Single letters (`Q`, `L`, `F`, `?`) and the supporting pane are P5; navigation, search, back and
+/// the transport are here.
 library;
 
 import 'package:azurose/app/router.dart';
@@ -16,7 +19,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Installs the P4 shortcut map above [child].
+/// Installs the P4 shortcut map. It must sit below `WidgetsApp` (the app's `MaterialApp.builder`
+/// does that) so its bindings are nearer to the focus than `WidgetsApp.defaultShortcuts`.
 class AppShortcuts extends ConsumerWidget {
   const AppShortcuts({required this.child, super.key});
 
@@ -45,8 +49,8 @@ class AppShortcuts extends ConsumerWidget {
     ),
     SingleActivator(LogicalKeyboardKey.arrowLeft, control: true, shift: true):
         SeekIntent(-PlayerController.seekStepS),
-    // Search (UX_SPEC §2.5): the plain key is tier 1, the chord works everywhere.
-    SingleActivator(LogicalKeyboardKey.slash): FocusSearchIntent(),
+    // Search (UX_SPEC §2.5): `/` is tier 1 and never fires in a text field; Ctrl+F always works.
+    SingleActivator(LogicalKeyboardKey.slash): SlashSearchIntent(),
     SingleActivator(LogicalKeyboardKey.keyF, control: true):
         FocusSearchIntent(),
     // Destinations (UX_SPEC §9.2); Ctrl+, also opens Settings.
@@ -71,56 +75,48 @@ class AppShortcuts extends ConsumerWidget {
     final PlayerController player = ref.read(playerControllerProvider);
     final GoRouter router = ref.watch(routerProvider);
 
+    void focusSearch() {
+      router.go('/search');
+      ref.read(searchFocusProvider.notifier).request();
+    }
+
     return Shortcuts(
       shortcuts: bindings,
       child: Actions(
         actions: <Type, Action<Intent>>{
-          TogglePlayPauseIntent: CallbackAction<TogglePlayPauseIntent>(
-            onInvoke: (TogglePlayPauseIntent intent) {
-              if (!_textFieldHasFocus()) {
-                player.togglePlayPause().ignore();
-              }
-              return null;
-            },
+          // Transport works from the shell; a text field keeps its own keys.
+          TogglePlayPauseIntent: _GuardedAction<TogglePlayPauseIntent>(
+            enabled: _notInTextField,
+            onInvoke: (TogglePlayPauseIntent intent) =>
+                player.togglePlayPause().ignore(),
           ),
-          NextTrackIntent: CallbackAction<NextTrackIntent>(
-            onInvoke: (NextTrackIntent intent) {
-              if (!_textFieldHasFocus()) {
-                player.next().ignore();
-              }
-              return null;
-            },
+          NextTrackIntent: _GuardedAction<NextTrackIntent>(
+            enabled: _notInTextField,
+            onInvoke: (NextTrackIntent intent) => player.next().ignore(),
           ),
-          PreviousTrackIntent: CallbackAction<PreviousTrackIntent>(
-            onInvoke: (PreviousTrackIntent intent) {
-              if (!_textFieldHasFocus()) {
-                player.previous().ignore();
-              }
-              return null;
-            },
+          PreviousTrackIntent: _GuardedAction<PreviousTrackIntent>(
+            enabled: _notInTextField,
+            onInvoke: (PreviousTrackIntent intent) =>
+                player.previous().ignore(),
           ),
-          SeekIntent: CallbackAction<SeekIntent>(
-            onInvoke: (SeekIntent intent) {
-              if (!_textFieldHasFocus()) {
-                player.seekBy(intent.deltaS).ignore();
-              }
-              return null;
-            },
+          SeekIntent: _GuardedAction<SeekIntent>(
+            enabled: _notInTextField,
+            onInvoke: (SeekIntent intent) =>
+                player.seekBy(intent.deltaS).ignore(),
           ),
-          FocusSearchIntent: CallbackAction<FocusSearchIntent>(
-            onInvoke: (FocusSearchIntent intent) {
-              router.go('/search');
-              ref.read(searchFocusProvider.notifier).request();
-              return null;
-            },
+          // Ctrl+F always works; `/` is tier 1 and must not be eaten while typing (I3).
+          FocusSearchIntent: _GuardedAction<FocusSearchIntent>(
+            onInvoke: (FocusSearchIntent intent) => focusSearch(),
           ),
-          GoToDestinationIntent: CallbackAction<GoToDestinationIntent>(
-            onInvoke: (GoToDestinationIntent intent) {
-              router.go(destinationPaths[intent.index]);
-              return null;
-            },
+          SlashSearchIntent: _GuardedAction<SlashSearchIntent>(
+            enabled: _notInTextField,
+            onInvoke: (SlashSearchIntent intent) => focusSearch(),
           ),
-          BackIntent: CallbackAction<BackIntent>(
+          GoToDestinationIntent: _GuardedAction<GoToDestinationIntent>(
+            onInvoke: (GoToDestinationIntent intent) =>
+                router.go(destinationPaths[intent.index]),
+          ),
+          BackIntent: _GuardedAction<BackIntent>(
             onInvoke: (BackIntent intent) {
               // UX_SPEC §2.3: close the top layer first (P5), then pop a detail route,
               // then go to Library, then nothing on desktop.
@@ -140,12 +136,34 @@ class AppShortcuts extends ConsumerWidget {
   }
 }
 
-/// UX_SPEC §9.1 rule 1: a text field consumes printable keys and arrows, so transport shortcuts
+/// A `CallbackAction` that can be disabled, so `Shortcuts` falls through to the focused widget.
+///
+/// `CallbackAction` always reports itself enabled; overriding `isEnabled` is the documented way to
+/// let a key reach `DefaultTextEditingShortcuts` and the text field beneath (UX_SPEC §9.1 rule 1).
+final class _GuardedAction<I extends Intent> extends Action<I> {
+  _GuardedAction({required this.onInvoke, this.enabled});
+
+  final Object? Function(I intent) onInvoke;
+  final bool Function()? enabled;
+
+  @override
+  bool isEnabled(I intent) => enabled?.call() ?? true;
+
+  @override
+  Object? invoke(I intent) => onInvoke(intent);
+}
+
+/// UX_SPEC §9.1 rule 1: a text field consumes printable keys and arrows, so the shell's shortcuts
 /// must not fire while one has focus.
+bool _notInTextField() => !_textFieldHasFocus();
+
 bool _textFieldHasFocus() {
   final BuildContext? context = FocusManager.instance.primaryFocus?.context;
   if (context == null) {
     return false;
+  }
+  if (context.widget is EditableText) {
+    return true;
   }
   bool inTextField = false;
   context.visitAncestorElements((Element element) {
