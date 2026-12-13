@@ -1,4 +1,4 @@
-//! PEQ curve points and the profiles the equalizer screen draws.
+//! PEQ curve points, the profiles the equalizer screen draws, and its edit commands.
 //!
 //! The Flutter graph is a `CustomPainter` over precomputed points: the response of a whole
 //! profile is summed in Rust (overlapping bands interact), so Dart only maps points to pixels.
@@ -8,9 +8,11 @@
 //! authoritative, so a save from the UI never drops a newer build's band data.
 
 use azurose_core::{PeqBand, PeqProfile};
+use azurose_engine::protocol::Command;
+use azurose_engine::protocol::command::audio;
 use flutter_rust_bridge::frb;
 
-use crate::api::engine::BridgeError;
+use crate::api::engine::{engine, send_or_closed, BridgeError};
 
 pub use azurose_core::PeqFilterType;
 
@@ -181,6 +183,68 @@ pub fn builtin_presets() -> Vec<PeqProfileDto> {
 /// A flat (0 dB, one disabled-ish band) profile, the editor's starting point.
 pub fn flat_profile() -> PeqProfileDto {
     PeqProfileDto::from_profile(&PeqProfile::flat())
+}
+
+/// Turns parametric EQ processing on or off (`Audio::SetEqEnabled`).
+///
+/// The settings DTO cannot carry this change: the engine keeps `eq_enabled` authoritative over a
+/// settings save, so the equalizer screen sends the dedicated command.
+pub fn set_eq_enabled(enabled: bool) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::SetEqEnabled(enabled)),
+    )
+}
+
+/// Makes `profile` the live profile without enabling EQ and without a `Settings::Saved` event.
+///
+/// This is the editor's per-edit path (band, preamp and profile selection): the engine applies
+/// the DSP chain live when EQ is already on, and the settings screens re-read the authoritative
+/// settings through their own reads, so no event is needed per keystroke.
+pub fn apply_peq_profile(profile: PeqProfileDto) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::ApplyPeqProfile {
+            profile: profile.to_profile(),
+            enable_if_off: false,
+            emit_settings: false,
+        }),
+    )
+}
+
+/// Saves `profile` under its name and makes it the live profile (`Audio::SavePeqProfile`).
+pub fn save_peq_profile(profile: PeqProfileDto) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::SavePeqProfile(profile.to_profile())),
+    )
+}
+
+/// Deletes the saved profile called `name`, case-insensitively (`Audio::DeletePeqProfile`).
+pub fn delete_peq_profile(name: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::DeletePeqProfile(name)),
+    )
+}
+
+/// Imports an Equalizer APO / AutoEQ profile file and makes it live (`Audio::ImportPeqFile`).
+pub fn import_peq_file(path: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::ImportPeqFile(path.into())),
+    )
+}
+
+/// Writes `profile` as an Equalizer APO text file (`Audio::ExportPeqFile`).
+pub fn export_peq_file(profile: PeqProfileDto, dest: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Audio(audio::Command::ExportPeqFile {
+            profile: profile.to_profile(),
+            dest: dest.into(),
+        }),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

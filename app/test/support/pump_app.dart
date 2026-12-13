@@ -4,6 +4,7 @@ library;
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,7 @@ Future<FakeBridge> pumpApp(
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
+  PlatformCapabilities? capabilities,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -77,7 +79,11 @@ Future<FakeBridge> pumpApp(
   addTearDown(bridge.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        if (capabilities != null)
+          capabilitiesProvider.overrideWithValue(capabilities),
+      ],
       child: AzuroseApp(themeSetup: theme),
     ),
   );

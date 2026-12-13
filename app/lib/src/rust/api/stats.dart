@@ -22,6 +22,21 @@ Future<StatsPage> stats({required int offset, required int limit}) =>
 Future<RecapSummaryDto?> recap({required int request}) =>
     RustLib.instance.api.crateApiStatsRecap(request: request);
 
+/// Merges listening history from provider export files (`History::ImportListens`):
+/// the settings screen's and the Stats menu's import action.
+Future<void> importListens({required List<String> paths}) =>
+    RustLib.instance.api.crateApiStatsImportListens(paths: paths);
+
+/// Writes the whole listening history to `dest` as JSON Lines or CSV
+/// (`History::ExportListens`).
+Future<void> exportListens({required String dest, required bool csv}) =>
+    RustLib.instance.api.crateApiStatsExportListens(dest: dest, csv: csv);
+
+/// Deletes the whole listening history (`History::ClearListens` with no source filter).
+///
+/// Irreversible: the settings screen confirms with the listen count first (UX_SPEC §8.3).
+Future<void> clearListens() => RustLib.instance.api.crateApiStatsClearListens();
+
 class Bucket {
   final int startMs;
   final int ms;

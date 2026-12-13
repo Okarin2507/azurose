@@ -127,10 +127,28 @@ final class FakeBridge implements Bridge {
   );
 
   /// The shell settings [shellSettings] returns.
-  ShellSettings settings = const ShellSettings(
+  ShellSettings shellSettingsValue = const ShellSettings(
     showTitlebar: true,
     sidebarVisible: true,
   );
+
+  /// The persisted settings [settings] (bridge) reads and [saveSettings] replaces.
+  AppSettings appSettings = AppSettings.defaults();
+
+  /// When set, [saveSettings] throws it (after recording the call) without storing.
+  Object? saveSettingsError;
+
+  /// The saved PEQ profiles [peqProfiles] serves; `savePeqProfile` upserts here.
+  List<PeqProfile> savedPeqProfiles = <PeqProfile>[];
+
+  /// The live PEQ profile [currentPeqProfile] returns.
+  PeqProfile peqCurrent = fakeFlatProfile;
+
+  /// The built-in presets [builtinPeqPresets] serves.
+  List<PeqProfile> peqPresets = const <PeqProfile>[
+    fakeFlatProfile,
+    fakePresetProfile,
+  ];
 
   /// Cover paths by track key, served by [trackCoverPath].
   final Map<String, String?> coverPaths = <String, String?>{};
@@ -182,7 +200,7 @@ final class FakeBridge implements Bridge {
   @override
   Future<ShellSettings> shellSettings() async {
     calls.add(const BridgeCall('shellSettings'));
-    return settings;
+    return shellSettingsValue;
   }
 
   @override
@@ -949,8 +967,345 @@ final class FakeBridge implements Bridge {
         .toList(growable: false);
   }
 
+  @override
+  Future<AppSettings> settings() async {
+    calls.add(const BridgeCall('settings'));
+    return appSettings;
+  }
+
+  @override
+  Future<void> saveSettings(AppSettings settings) async {
+    calls.add(BridgeCall('saveSettings', settings));
+    final Object? error = saveSettingsError;
+    if (error != null) {
+      throw error;
+    }
+    appSettings = settings;
+    // The shell reads its two switches through shellSettings(); keep them in step.
+    shellSettingsValue = ShellSettings(
+      showTitlebar: settings.showTitlebar,
+      sidebarVisible: settings.sidebarVisible,
+    );
+  }
+
+  @override
+  Future<void> setReplayGain(ReplayGainMode mode) async {
+    calls.add(BridgeCall('setReplayGain', mode));
+    appSettings = appSettings.copyWith(replayGain: mode);
+  }
+
+  @override
+  Future<void> setCrossfadeSeconds(int seconds) async {
+    calls.add(BridgeCall('setCrossfadeSeconds', seconds));
+    appSettings = appSettings.copyWith(crossfadeSeconds: seconds);
+  }
+
+  @override
+  Future<void> setEqEnabled(bool enabled) async {
+    calls.add(BridgeCall('setEqEnabled', enabled));
+    appSettings = appSettings.copyWith(eqEnabled: enabled);
+  }
+
+  @override
+  Future<void> selectOutput(String device) async {
+    calls.add(BridgeCall('selectOutput', device));
+    appSettings = appSettings.copyWith(audioDevice: device);
+  }
+
+  @override
+  Future<void> refreshDevices() async {
+    calls.add(const BridgeCall('refreshDevices'));
+  }
+
+  @override
+  Future<PeqProfile> currentPeqProfile() async {
+    calls.add(const BridgeCall('currentPeqProfile'));
+    return peqCurrent;
+  }
+
+  @override
+  Future<List<PeqProfile>> peqProfiles() async {
+    calls.add(const BridgeCall('peqProfiles'));
+    return List<PeqProfile>.from(savedPeqProfiles);
+  }
+
+  @override
+  Future<List<PeqProfile>> builtinPeqPresets() async {
+    calls.add(const BridgeCall('builtinPeqPresets'));
+    return List<PeqProfile>.from(peqPresets);
+  }
+
+  @override
+  Future<PeqProfile> flatPeqProfile() async {
+    calls.add(const BridgeCall('flatProfile'));
+    return fakeFlatProfile;
+  }
+
+  @override
+  Future<List<PeqCurvePoint>> peqResponseCurve(
+    PeqProfile profile, {
+    int points = 160,
+    double minHz = 20,
+    double maxHz = 20000,
+  }) async {
+    calls.add(BridgeCall('peqResponseCurve', profile));
+    return fakePeqCurve(profile, points: points, minHz: minHz, maxHz: maxHz);
+  }
+
+  @override
+  Future<void> applyPeqProfile(PeqProfile profile) async {
+    calls.add(BridgeCall('applyPeqProfile', profile));
+    peqCurrent = profile;
+  }
+
+  @override
+  Future<void> savePeqProfile(PeqProfile profile) async {
+    calls.add(BridgeCall('savePeqProfile', profile));
+    final int existing = savedPeqProfiles.indexWhere(
+      (PeqProfile saved) =>
+          saved.name.toLowerCase() == profile.name.toLowerCase(),
+    );
+    if (existing >= 0) {
+      savedPeqProfiles[existing] = profile;
+    } else {
+      savedPeqProfiles = <PeqProfile>[...savedPeqProfiles, profile];
+    }
+    peqCurrent = profile;
+  }
+
+  @override
+  Future<void> deletePeqProfile(String name) async {
+    calls.add(BridgeCall('deletePeqProfile', name));
+    savedPeqProfiles = savedPeqProfiles
+        .where(
+          (PeqProfile saved) => saved.name.toLowerCase() != name.toLowerCase(),
+        )
+        .toList(growable: false);
+    if (peqCurrent.name.toLowerCase() == name.toLowerCase()) {
+      peqCurrent = peqCurrent.copyWith(name: 'CUSTOM');
+    }
+  }
+
+  @override
+  Future<void> importPeqFile(String path) async {
+    calls.add(BridgeCall('importPeqFile', path));
+    peqCurrent = fakeImportedProfile;
+    final int existing = savedPeqProfiles.indexWhere(
+      (PeqProfile saved) =>
+          saved.name.toLowerCase() == fakeImportedProfile.name.toLowerCase(),
+    );
+    if (existing >= 0) {
+      savedPeqProfiles[existing] = fakeImportedProfile;
+    } else {
+      savedPeqProfiles = <PeqProfile>[...savedPeqProfiles, fakeImportedProfile];
+    }
+  }
+
+  @override
+  Future<void> exportPeqFile(PeqProfile profile, String dest) async {
+    calls.add(
+      BridgeCall('exportPeqFile', <String, Object>{
+        'profile': profile.name,
+        'dest': dest,
+      }),
+    );
+  }
+
+  @override
+  Future<void> scanReplayGain() async {
+    calls.add(const BridgeCall('scanReplayGain'));
+  }
+
+  @override
+  Future<void> cancelReplayGain() async {
+    calls.add(const BridgeCall('cancelReplayGain'));
+  }
+
+  @override
+  Future<void> resyncCovers() async {
+    calls.add(const BridgeCall('resyncCovers'));
+  }
+
+  @override
+  Future<void> scanFolders(List<String> paths) async {
+    calls.add(BridgeCall('scanFolders', paths));
+    appSettings = appSettings.copyWith(
+      libraryFolders: <String>{
+        ...appSettings.libraryFolders,
+        ...paths,
+      }.toList(growable: false),
+    );
+  }
+
+  @override
+  Future<void> scanFiles(List<String> paths) async {
+    calls.add(BridgeCall('scanFiles', paths));
+  }
+
+  @override
+  Future<void> removeLibraryFolder(String path) async {
+    calls.add(BridgeCall('removeLibraryFolder', path));
+    appSettings = appSettings.copyWith(
+      libraryFolders: appSettings.libraryFolders
+          .where((String folder) => folder != path)
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  Future<void> exportBackupZip(String dest) async {
+    calls.add(BridgeCall('exportBackupZip', dest));
+  }
+
+  @override
+  Future<void> importBackupZip(String path, {required bool replace}) async {
+    calls.add(
+      BridgeCall('importBackupZip', <String, Object>{
+        'path': path,
+        'replace': replace,
+      }),
+    );
+  }
+
+  @override
+  Future<void> importPlaylistM3u(String path) async {
+    calls.add(BridgeCall('importPlaylistM3u', path));
+  }
+
+  @override
+  Future<void> importListens(List<String> paths) async {
+    calls.add(BridgeCall('importListens', paths));
+  }
+
+  @override
+  Future<void> exportListens(String dest, {required bool csv}) async {
+    calls.add(
+      BridgeCall('exportListens', <String, Object>{'dest': dest, 'csv': csv}),
+    );
+  }
+
+  @override
+  Future<void> clearListens() async {
+    calls.add(const BridgeCall('clearListens'));
+    listensTotalValue = 0;
+  }
+
+  /// The count [listensTotal] serves.
+  int listensTotalValue = 0;
+
+  @override
+  Future<int> listensTotal() async {
+    calls.add(const BridgeCall('listensTotal'));
+    return listensTotalValue;
+  }
+
   /// Closes the event stream; call it from `addTearDown`.
   Future<void> dispose() => endEvents();
+}
+
+/// The canned flat profile the fake serves (0 dB, five zero-gain bands).
+const PeqProfile fakeFlatProfile = PeqProfile(
+  name: 'FLAT',
+  preamp: 0,
+  autoPreamp: true,
+  effectivePreamp: 0,
+  bands: <PeqBand>[
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.lsq,
+      freq: 105,
+      gain: 0,
+      q: 0.71,
+    ),
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.pk,
+      freq: 1000,
+      gain: 0,
+      q: 1.41,
+    ),
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.hsq,
+      freq: 10000,
+      gain: 0,
+      q: 0.71,
+    ),
+  ],
+);
+
+/// The canned non-flat preset the fake serves, with a visible bump at 1 kHz.
+const PeqProfile fakePresetProfile = PeqProfile(
+  name: 'HARMAN',
+  preamp: -5.5,
+  autoPreamp: true,
+  effectivePreamp: -5.5,
+  bands: <PeqBand>[
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.lsq,
+      freq: 105,
+      gain: 5.5,
+      q: 0.71,
+    ),
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.pk,
+      freq: 1000,
+      gain: 3,
+      q: 1.41,
+    ),
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.hsq,
+      freq: 10000,
+      gain: -1,
+      q: 0.71,
+    ),
+  ],
+);
+
+/// The profile [FakeBridge.importPeqFile] pretends an APO file contained.
+const PeqProfile fakeImportedProfile = PeqProfile(
+  name: 'Imported',
+  preamp: -3,
+  autoPreamp: false,
+  effectivePreamp: -3,
+  bands: <PeqBand>[
+    PeqBand(
+      enabled: true,
+      filterType: PeqFilterType.pk,
+      freq: 250,
+      gain: 4,
+      q: 1.2,
+    ),
+  ],
+);
+
+/// A deterministic stand-in for the Rust response curve: log-spaced points, each enabled
+/// peaking/shelf band a Gaussian bump in log-frequency, plus the effective preamp.
+List<PeqCurvePoint> fakePeqCurve(
+  PeqProfile profile, {
+  int points = 160,
+  double minHz = 20,
+  double maxHz = 20000,
+}) {
+  final double lo = math.log(minHz);
+  final double hi = math.log(maxHz);
+  return List<PeqCurvePoint>.generate(points, (int i) {
+    final double t = points <= 1 ? 0 : i / (points - 1);
+    final double freq = math.exp(lo + (hi - lo) * t);
+    double db = profile.effectivePreamp;
+    for (final PeqBand band in profile.bands) {
+      if (!band.enabled || !band.filterType.usesGain) {
+        continue;
+      }
+      final double sigma = math.log(2) / (2 * band.q);
+      final double d = math.log(freq) - math.log(band.freq);
+      db += band.gain * math.exp(-(d * d) / (2 * sigma * sigma));
+    }
+    return PeqCurvePoint(freqHz: freq, db: db);
+  }, growable: false);
 }
 
 /// A snapshot with neutral values; override what a test cares about.

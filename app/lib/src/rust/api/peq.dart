@@ -55,6 +55,40 @@ Future<List<PeqProfileDto>> builtinPresets() =>
 Future<PeqProfileDto> flatProfile() =>
     RustLib.instance.api.crateApiPeqFlatProfile();
 
+/// Turns parametric EQ processing on or off (`Audio::SetEqEnabled`).
+///
+/// The settings DTO cannot carry this change: the engine keeps `eq_enabled` authoritative over a
+/// settings save, so the equalizer screen sends the dedicated command.
+Future<void> setEqEnabled({required bool enabled}) =>
+    RustLib.instance.api.crateApiPeqSetEqEnabled(enabled: enabled);
+
+/// Makes `profile` the live profile without enabling EQ and without a `Settings::Saved` event.
+///
+/// This is the editor's per-edit path (band, preamp and profile selection): the engine applies
+/// the DSP chain live when EQ is already on, and the settings screens re-read the authoritative
+/// settings through their own reads, so no event is needed per keystroke.
+Future<void> applyPeqProfile({required PeqProfileDto profile}) =>
+    RustLib.instance.api.crateApiPeqApplyPeqProfile(profile: profile);
+
+/// Saves `profile` under its name and makes it the live profile (`Audio::SavePeqProfile`).
+Future<void> savePeqProfile({required PeqProfileDto profile}) =>
+    RustLib.instance.api.crateApiPeqSavePeqProfile(profile: profile);
+
+/// Deletes the saved profile called `name`, case-insensitively (`Audio::DeletePeqProfile`).
+Future<void> deletePeqProfile({required String name}) =>
+    RustLib.instance.api.crateApiPeqDeletePeqProfile(name: name);
+
+/// Imports an Equalizer APO / AutoEQ profile file and makes it live (`Audio::ImportPeqFile`).
+Future<void> importPeqFile({required String path}) =>
+    RustLib.instance.api.crateApiPeqImportPeqFile(path: path);
+
+/// Writes `profile` as an Equalizer APO text file (`Audio::ExportPeqFile`).
+Future<void> exportPeqFile({
+  required PeqProfileDto profile,
+  required String dest,
+}) =>
+    RustLib.instance.api.crateApiPeqExportPeqFile(profile: profile, dest: dest);
+
 /// One band of a profile, as the editor shows it.
 class PeqBandDto {
   final bool enabled;

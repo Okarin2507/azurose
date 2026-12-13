@@ -215,6 +215,60 @@ pub fn scan_replay_gain_album(album_key: String) -> Result<(), BridgeError> {
     )
 }
 
+/// Scans the whole library for ReplayGain and writes the tags (`Library::ScanReplayGain`):
+/// the settings screen's "Scan ReplayGain now" action.
+pub fn scan_replay_gain() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanReplayGain),
+    )
+}
+
+/// Stops a running ReplayGain scan (`Library::CancelReplayGain`).
+pub fn cancel_replay_gain() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::CancelReplayGain),
+    )
+}
+
+/// Drops every cached album cover and extracts them again (`Library::ResyncCovers`).
+pub fn resync_covers() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ResyncCovers),
+    )
+}
+
+/// Adds library folders and scans them (`Library::ScanFolders`, the settings screen's
+/// "Add folders" action). `library_folders` is engine-owned, so a settings save cannot do this.
+pub fn scan_folders(paths: Vec<String>) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanFolders(
+            paths.into_iter().map(std::path::PathBuf::from).collect(),
+        )),
+    )
+}
+
+/// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
+pub fn scan_files(paths: Vec<String>) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanFiles(
+            paths.into_iter().map(std::path::PathBuf::from).collect(),
+        )),
+    )
+}
+
+/// Removes one library folder (`Library::RemoveFolder`).
+pub fn remove_folder(path: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::RemoveFolder(path)),
+    )
+}
+
 /// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
 /// Candidates keep provider order; an empty list means every provider answered, none matched.
 pub async fn search_online_album_covers(

@@ -66,6 +66,32 @@ Future<SearchResults> search({required String query}) =>
 Future<void> scanReplayGainAlbum({required String albumKey}) =>
     RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
 
+/// Scans the whole library for ReplayGain and writes the tags (`Library::ScanReplayGain`):
+/// the settings screen's "Scan ReplayGain now" action.
+Future<void> scanReplayGain() =>
+    RustLib.instance.api.crateApiLibraryScanReplayGain();
+
+/// Stops a running ReplayGain scan (`Library::CancelReplayGain`).
+Future<void> cancelReplayGain() =>
+    RustLib.instance.api.crateApiLibraryCancelReplayGain();
+
+/// Drops every cached album cover and extracts them again (`Library::ResyncCovers`).
+Future<void> resyncCovers() =>
+    RustLib.instance.api.crateApiLibraryResyncCovers();
+
+/// Adds library folders and scans them (`Library::ScanFolders`, the settings screen's
+/// "Add folders" action). `library_folders` is engine-owned, so a settings save cannot do this.
+Future<void> scanFolders({required List<String> paths}) =>
+    RustLib.instance.api.crateApiLibraryScanFolders(paths: paths);
+
+/// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
+Future<void> scanFiles({required List<String> paths}) =>
+    RustLib.instance.api.crateApiLibraryScanFiles(paths: paths);
+
+/// Removes one library folder (`Library::RemoveFolder`).
+Future<void> removeFolder({required String path}) =>
+    RustLib.instance.api.crateApiLibraryRemoveFolder(path: path);
+
 /// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
 /// Candidates keep provider order; an empty list means every provider answered, none matched.
 Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({

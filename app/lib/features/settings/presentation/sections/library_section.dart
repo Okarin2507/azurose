@@ -1,0 +1,131 @@
+/// Settings → Library (UX_SPEC §6.2 group 4): library folders with remove per row, folder
+/// watching, scan on startup and rescan.
+library;
+
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/settings/application/settings_controller.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The Library group section.
+class LibrarySection extends ConsumerWidget {
+  const LibrarySection({required this.settings, this.onlyRowIds, super.key});
+
+  final AppSettings settings;
+
+  /// When set, only these catalogue row ids render (search results; null = whole group).
+  final Set<String>? onlyRowIds;
+
+  bool _show(String id) => onlyRowIds == null || onlyRowIds!.contains(id);
+
+  Future<void> _addPaths(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool folders,
+  }) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String title = folders
+        ? l10n.settingsAddFolders
+        : l10n.settingsAddFiles;
+    final String? path = await SettingsTextEntryDialog.show(
+      context,
+      title: title,
+      label: l10n.settingsFilePath,
+      confirmLabel: title,
+    );
+    if (path == null || !context.mounted) {
+      return;
+    }
+    final SettingsController actions = ref.read(
+      settingsControllerProvider.notifier,
+    );
+    await runSettingsSave(
+      context,
+      () => folders
+          ? actions.addFolders(<String>[path])
+          : actions.addFiles(<String>[path]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final SettingsController actions = ref.read(
+      settingsControllerProvider.notifier,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (_show('libraryFolders')) ...<Widget>[
+          ListTile(
+            title: Text(l10n.settingsLibraryFolders),
+            subtitle: Text(l10n.settingsLibraryFoldersDescription),
+          ),
+          for (final String folder in settings.libraryFolders)
+            ListTile(
+              title: Text(folder),
+              trailing: IconButton(
+                icon: const Icon(AzuroseIcons.close),
+                tooltip: l10n.settingsRemoveFolder,
+                onPressed: () => runSettingsSave(
+                  context,
+                  () => actions.removeFolder(folder),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.tonal(
+                  onPressed: () => _addPaths(context, ref, folders: true),
+                  child: Text(l10n.settingsAddFolders),
+                ),
+                FilledButton.tonal(
+                  onPressed: () => _addPaths(context, ref, folders: false),
+                  child: Text(l10n.settingsAddFiles),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_show('watchFolders'))
+          SettingsSwitchRow(
+            title: l10n.settingsWatchFolders,
+            description: l10n.settingsWatchFoldersDescription,
+            value: settings.watchFolders,
+            onChanged: (bool value) => runSettingsSave(
+              context,
+              () => actions.save(settings.copyWith(watchFolders: value)),
+            ),
+          ),
+        if (_show('scanOnStartup'))
+          SettingsSwitchRow(
+            title: l10n.settingsScanOnStartup,
+            description: l10n.settingsScanOnStartupDescription,
+            value: settings.scanOnStartup,
+            onChanged: (bool value) => runSettingsSave(
+              context,
+              () => actions.save(settings.copyWith(scanOnStartup: value)),
+            ),
+          ),
+        if (_show('rescanLibrary'))
+          SettingsActionRow(
+            title: l10n.settingsRescanLibrary,
+            description: l10n.settingsRescanLibraryDescription,
+            actionLabel: l10n.settingsRescanLibrary,
+            onPressed: () => runSettingsSave(context, actions.rescanLibrary),
+          ),
+      ],
+    );
+  }
+}

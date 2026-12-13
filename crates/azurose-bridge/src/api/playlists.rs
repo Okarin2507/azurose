@@ -137,6 +137,42 @@ pub fn delete_smart_playlist(id: i64) -> Result<(), BridgeError> {
     )
 }
 
+/// Writes a full backup ZIP (playlists, favorites, stats, settings and listens) to `dest`
+/// (`Playlists::ExportCollectionsZip`, the settings screen's backup action).
+pub fn export_collections_zip(dest: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::ExportCollectionsZip {
+            dest: dest.into(),
+        }),
+    )
+}
+
+/// Imports a backup ZIP (`Playlists::ImportCollectionsZip`).
+///
+/// `replace` false merges what is missing; true replaces every collection and the UI must
+/// confirm first (UX_SPEC §6.2 group 9). Until the ZIP kind is inspectable from Dart
+/// (GAP-B5), the settings screen merges every ZIP and never offers replace.
+pub fn import_collections_zip(path: String, replace: bool) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::ImportCollectionsZip {
+            path: path.into(),
+            replace,
+        }),
+    )
+}
+
+/// Imports one M3U/M3U8 playlist file (`Playlists::ImportPlaylistM3u`).
+pub fn import_playlist_m3u(path: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::ImportPlaylistM3u {
+            path: path.into(),
+        }),
+    )
+}
+
 // ---------------------------------------------------------------------------------------------
 // Mirrored engine / core types
 // ---------------------------------------------------------------------------------------------
