@@ -376,3 +376,41 @@ fn blank_artists_group_under_unknown() {
     assert_eq!(artists[0].name, "Unknown Artist");
     assert_eq!(artist_key("  "), "unknown artist");
 }
+
+#[test]
+fn fold_removes_latin_diacritics_and_compatibility_forms() {
+    assert_eq!(fold("Beyoncé"), "beyonce");
+    assert_eq!(fold("Tiếng Việt"), "tieng viet");
+    assert_eq!(fold("Đường"), "duong");
+    assert_eq!(fold("Straße"), "strasse");
+    assert_eq!(fold("Smørrebrød"), "smorrebrod");
+    assert_eq!(fold("ＢＥＹＯＮＣＥ"), "beyonce");
+    assert_eq!(fold("ＦＵＬＬ　ＷＩＤＴＨ"), "full width");
+    assert_eq!(fold("İstanbul"), "istanbul");
+    // NFKC folds half-width katakana to full-width kana.
+    assert_eq!(fold("ｶﾞｯｺｳ"), "ガッコウ");
+}
+
+#[test]
+fn fold_keeps_non_latin_marks_significant() {
+    // Japanese dakuten distinguish words: a plain kana search must not match the voiced one.
+    assert_eq!(fold("がっこう"), "がっこう");
+    assert_ne!(fold("がっこう"), fold("かっこう"));
+    // Thai vowels and tone marks are part of the word, not decorative diacritics.
+    assert_eq!(fold("เพลง"), "เพลง");
+    assert_ne!(fold("เพลง"), fold("พลง"));
+    // Arabic vowel marks (harakat) are preserved too.
+    assert_ne!(fold("كَتَبَ"), fold("كتب"));
+}
+
+#[test]
+fn word_and_matching_requires_every_term_in_some_field() {
+    let terms = folded_terms("  Beyonce   LEMONADE ");
+    assert_eq!(terms, vec!["beyonce", "lemonade"]);
+    let fields = ["lemonade", "beyonce"];
+    assert!(matches_terms(&terms, &fields));
+    assert!(!matches_terms(&terms, &["lemonade", "someone else"]));
+    // Every term may match a different field, and an empty query matches everything.
+    assert!(matches_terms(&folded_terms("beyonce"), &["lemonade", "beyonce"]));
+    assert!(matches_terms(&[], &["anything"]));
+}
