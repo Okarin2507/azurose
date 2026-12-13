@@ -1,0 +1,23 @@
+# §3.8 Dart rule 6: flutter_lints plus strict casts/inference/raw types, const
+# constructors and package imports. CI allows zero warnings. Generated code (frb and
+# gen-l10n) is excluded: it is produced, never edited.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - lib/src/rust/**
+    - lib/core/l10n/gen/**
+    # Cargokit's build tool is its own package with its own dev dependencies; it is built
+    # by pub, not by the app's analyzer.
+    - rust_builder/**
+    - build/**
+    - linux/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    - always_use_package_imports
+    - prefer_const_constructors

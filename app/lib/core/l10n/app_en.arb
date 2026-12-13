@@ -1,0 +1,178 @@
+{
+  "@@locale": "en",
+  "appTitle": "Azurose",
+  "@appTitle": {
+    "description": "The application name, used by the window title and the app bar."
+  },
+  "navLibrary": "Library",
+  "@navLibrary": {
+    "description": "Destination 1: albums, artists and tracks (UX_SPEC §2.1)."
+  },
+  "navPlaylists": "Playlists",
+  "@navPlaylists": {
+    "description": "Destination 2: favorites, custom and smart playlists (UX_SPEC §2.1)."
+  },
+  "navSearch": "Search",
+  "@navSearch": {
+    "description": "Destination 3: global search (UX_SPEC §2.1)."
+  },
+  "navStats": "Stats",
+  "@navStats": {
+    "description": "Destination 4: listening statistics (UX_SPEC §2.1)."
+  },
+  "navSettings": "Settings",
+  "@navSettings": {
+    "description": "Destination 5: grouped settings (UX_SPEC §2.1)."
+  },
+  "libraryAlbumsTab": "Albums",
+  "@libraryAlbumsTab": {
+    "description": "Library tab for the album grid."
+  },
+  "libraryArtistsTab": "Artists",
+  "@libraryArtistsTab": {
+    "description": "Library tab for the artist list."
+  },
+  "libraryTracksTab": "Tracks",
+  "@libraryTracksTab": {
+    "description": "Library tab for the track list."
+  },
+  "libraryEmpty": "Library is empty",
+  "@libraryEmpty": {
+    "description": "Empty state of the album grid (UX_SPEC §8.1 S2: \"Library is empty\")."
+  },
+  "libraryAddMusic": "Add music",
+  "@libraryAddMusic": {
+    "description": "Call to action of the empty library state (UX_SPEC §8.1 S2)."
+  },
+  "libraryLoadError": "Can't read your library",
+  "@libraryLoadError": {
+    "description": "Error state of the album grid when the bridge query fails (UX_SPEC §8.1 S2)."
+  },
+  "libraryRetry": "Try again",
+  "@libraryRetry": {
+    "description": "Retry action of the library error state (UX_SPEC §8.1 S2)."
+  },
+  "albumTrackCount": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}}",
+  "@albumTrackCount": {
+    "description": "Track count shown under an album name.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playerNothingPlaying": "Nothing playing",
+  "@playerNothingPlaying": {
+    "description": "Title of the player bar when no track is loaded."
+  },
+  "playerPlay": "Play",
+  "@playerPlay": {
+    "description": "Play button label and tooltip."
+  },
+  "playerPause": "Pause",
+  "@playerPause": {
+    "description": "Pause button label and tooltip."
+  },
+  "playerPlayTooltip": "Play (Space)",
+  "@playerPlayTooltip": {
+    "description": "Play button tooltip on desktop, including its shortcut (UX_SPEC §9.2)."
+  },
+  "playerPauseTooltip": "Pause (Space)",
+  "@playerPauseTooltip": {
+    "description": "Pause button tooltip on desktop, including its shortcut (UX_SPEC §9.2)."
+  },
+  "playerPrevious": "Previous",
+  "@playerPrevious": {
+    "description": "Previous-track button label."
+  },
+  "playerPreviousTooltip": "Previous (Ctrl+←)",
+  "@playerPreviousTooltip": {
+    "description": "Previous-track tooltip. Ctrl+← is tier 2 and works from lists."
+  },
+  "playerNext": "Next",
+  "@playerNext": {
+    "description": "Next-track button label."
+  },
+  "playerNextTooltip": "Next (Ctrl+→)",
+  "@playerNextTooltip": {
+    "description": "Next-track tooltip. Ctrl+→ is tier 2 and works from lists."
+  },
+  "playerSeek": "Seek",
+  "@playerSeek": {
+    "description": "Accessibility label of the seek slider."
+  },
+  "placeholderTitle": "Coming soon",
+  "@placeholderTitle": {
+    "description": "Heading of a destination placeholder in P4; P5 builds the real screen."
+  },
+  "placeholderBody": "This screen arrives with the P5 work packages.",
+  "@placeholderBody": {
+    "description": "Body of a destination placeholder in P4."
+  },
+  "backTo": "Back to {parent}",
+  "@backTo": {
+    "description": "Back button label on a detail page (UX_SPEC §2.3: one template).",
+    "placeholders": {
+      "parent": {
+        "type": "String",
+        "example": "Library"
+      }
+    }
+  },
+  "searchHint": "Search your library",
+  "@searchHint": {
+    "description": "Hint text of the search field (UX_SPEC §2.5)."
+  },
+  "playerShuffle": "Shuffle",
+  "@playerShuffle": {
+    "description": "Shuffle toggle label (UX_SPEC §7.1)."
+  },
+  "playerRepeat": "Repeat",
+  "@playerRepeat": {
+    "description": "Repeat toggle label (UX_SPEC §7.1)."
+  },
+  "playerVolume": "Volume",
+  "@playerVolume": {
+    "description": "Volume slider label (UX_SPEC §7.1)."
+  },
+  "playerMute": "Mute",
+  "@playerMute": {
+    "description": "Mute toggle label (UX_SPEC §7.1)."
+  },
+  "playerFull": "Full player",
+  "@playerFull": {
+    "description": "Full-player toggle label (UX_SPEC §2.4)."
+  },
+  "paneUpNext": "Up next",
+  "@paneUpNext": {
+    "description": "Supporting-pane tab name (UX_SPEC §2.4)."
+  },
+  "paneLyrics": "Lyrics",
+  "@paneLyrics": {
+    "description": "Supporting-pane tab name (UX_SPEC §2.4)."
+  },
+  "shortcutsSheet": "Keyboard shortcuts",
+  "@shortcutsSheet": {
+    "description": "Title of the ? shortcuts sheet (UX_SPEC §9)."
+  },
+  "startupFailed": "Azurose could not start",
+  "@startupFailed": {
+    "description": "Shown when the Rust engine or the bridge fails during bootstrap."
+  },
+  "startupFailedHint": "Restart the app. Details are in native-error.log in the app data folder.",
+  "@startupFailedHint": {
+    "description": "Second line of the startup failure screen."
+  },
+  "albumEmpty": "This album has no tracks",
+  "@albumEmpty": {
+    "description": "Empty state of the album detail track list (UX_SPEC §8.1 S3)."
+  },
+  "engineDisconnected": "Lost the connection to the player engine",
+  "@engineDisconnected": {
+    "description": "Title of the error state when the engine event stream ends unexpectedly."
+  },
+  "engineDisconnectedHint": "Try again. If it keeps happening, restart Azurose; details are in native-error.log.",
+  "@engineDisconnectedHint": {
+    "description": "Body of the engine disconnect state (UX_SPEC §8 rules: one sentence plus a retry)."
+  }
+}

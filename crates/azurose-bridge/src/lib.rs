@@ -25,6 +25,9 @@
 //! * [`api::settings`] — the typed settings snapshot and save (unknown keys and PEQ data are
 //!   preserved by the engine).
 //!
+//! [`preinit`] (Linux) is the runner's pre-GTK half of the same crate: the single-instance check,
+//! allocator and graphics policy, and the first-frame light/dark probe (WP4.3).
+//!
 //! One file per §3.8 feature slice: `api/<feature>.rs`. WP4.1 creates the empty stubs
 //! (`audio`, `search`, `tags`, `ytm`) so every P5 work package owns exactly one file. The event
 //! projection splits per domain under `api/event/` for the same reason.
@@ -52,6 +55,11 @@
 //! fails CI when they are stale; never edit either by hand.
 
 pub mod api;
+
+/// The Linux runner's pre-GTK startup (WP4.3): single instance, allocator, graphics policy and
+/// the first-frame colour scheme. Linux only; the C ABI is called from `app/linux/runner`.
+#[cfg(target_os = "linux")]
+pub mod preinit;
 
 #[cfg(test)]
 mod tests;

@@ -62,6 +62,7 @@ flowchart TB
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
+| **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
 
 ### Cargo Feature Flags
 
@@ -365,6 +366,14 @@ repeats it for Flutter (same backend and platform on Linux, silent/null for test
 3. **Engine start:** `engine_init_with` starts the `azurose-rt` runtime, the coordinator, the settings/library/session load, and the host's backend and platform. The CLI then sends `Command`s (`PlaySource`, transport, queue edits) and drains `Event`s through `subscribe` + `attach`.
 4. **Cold open:** paths from the command line become album-like sources in command-line order (`--start`, `--shuffle`, `--repeat` apply to the first one); a kept app dir loads its own `native-settings.json` and only the flags given override it.
 
+**Flutter app start (P4).** The Linux runner does its pre-GTK work before Flutter exists, and the Dart side then attaches to the engine the same way the CLI does:
+
+1. **Locale.** `main.cc` pins `LC_NUMERIC` to `C`; libmpv refuses to create a client under a decimal-comma locale (`mpv_create` returns null and the engine reports "the audio engine could not be started"). GTK resets the locale in `gtk_init`, so `my_application_activate` pins it again before the engine starts.
+2. **`azurose_preinit(argc, argv)`** (`crates/azurose-bridge/src/preinit.rs`), before `gtk_init`: the single-instance check claims the per-app-dir lock (a secondary launch resolves its relative paths against its own cwd, forwards them over the Unix socket and exits; the guard lives for the process), `limit_malloc_arenas()`, the hybrid-GPU/display environment from `native-settings.json`, and the first-frame colour scheme. When the stored `ColorScheme` setting is `Dark` or `Light` it wins and no portal round-trip runs; only `System` asks the XDG portal with the 250 ms timeout. The result drives the initial window background, so the first frame is light or dark without a flash.
+3. **Dart bootstrap.** `main(List<String> args)` passes the launch paths/URIs as cold-open URIs, calls `Bridge.init`, reads the theme inputs (`cover_seed` and the colour preferences) and `runApp`s. The colour preferences come from `startup_color_preferences()`, which reads `native-settings.json` through `azurose-core` without the engine: the first frame therefore does not wait for the coordinator's library load and audio setup. The app reads the theme inputs once at bootstrap; live re-theming on `Settings::Saved` and track changes is P5 (`color_preferences()` and `cover_seed()` already exist for it).
+4. **Attach.** The projection store calls `events()` once: the stream's first item is the snapshot, followed by events already filtered to `seq > snapshot.seq`; a lagging subscriber gets one `resync` item that carries the fresh snapshot. The store applies the snapshot, folds events in `seq` order, ignores items at or below the applied `seq`, and re-subscribes on a gap (every subscription starts with a snapshot; there is no separate startup `snapshot()` call). App focus/lifecycle map to `setTickMode` (`Active`/`Unfocused`/`Paused`). A stream that ends without a shutdown shows one state surface with a retry that re-subscribes.
+5. **Shutdown.** A window close arrives as the embedder's cancelable `System.requestAppExit`; the app sends `Command::Engine(Shutdown)` and keeps the window up until `Engine::ShutdownComplete`, then lets the embedder quit (`app/lib/app/shutdown.dart`). SIGTERM/SIGINT take the engine's own path: it emits `Platform::WindowCommand(Quit)` and, after flushing the session/listens/settings, `Engine::ShutdownComplete`; the app exits on the latter. An app-initiated exit first waits for the frame triggered by `ShutdownComplete` to finish rasterising plus a short settle delay, because tearing the GTK view down mid-raster crashed in libgallium. Exiting on the quit request alone would drop the flush and keep the single-instance lock until the process was force-killed.
+
 ### Legacy Boundaries (frozen iced app)
 
 The iced 1.0 app keeps its own coordinator and its `ControllerCommand` / `ControllerEvent` pair under
@@ -423,8 +432,20 @@ crates/
 │   ├── api/tags.rs · audio.rs · ytm.rs · search.rs  # feature slices (mostly stubs)
 │   ├── api/event.rs             #   BridgeEvent projection entry
 │   ├── api/event/<domain>.rs    #   one projection file per protocol domain
+│   ├── preinit.rs               #   C ABI called by the Linux runner before gtk_init (WP4.3)
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
+
+app/                             # Flutter Linux app (P4–P5)
+├── lib/main.dart                #   bootstrap: Bridge.init, theme inputs, runApp
+├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart
+├── lib/core/                    #   bridge/ (the only src/rust importer) · state/ (projection store) ·
+│                                #   actions/ · platform/ · l10n/ · util/
+├── lib/features/<feature>/      #   library · player · playlists · search · stats · settings
+│                                #   (barrel + README, application/, presentation/{pages,sections,widgets,layouts})
+├── lib/src/rust/                #   frb-generated Dart, committed, never edited
+├── linux/runner/                #   main.cc → azurose_preinit before gtk_init · my_application.cc
+└── rust_builder/                #   vendored Cargokit → crates/azurose-bridge (profile release-ffi)
 
 packages/
 └── azurose_ui/                  # Flutter theme layer (P4–P7); no Rust, no app code

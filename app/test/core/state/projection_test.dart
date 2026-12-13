@@ -1,0 +1,290 @@
+/// The projection store (O-05): the stream's snapshot item first, then events in `seq` order, and
+/// a resync item that replaces the state. The fake bridge makes every window deterministic:
+/// nothing here waits on a timer or the FFI.
+library;
+
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/fake_bridge.dart';
+
+const Track _track = Track(
+  key: '/music/one.flac',
+  title: 'One',
+  artist: 'Artist',
+  album: 'Album',
+  durationS: 180,
+);
+
+/// Waits for [condition] using microtask turns only: the store has no timers.
+Future<void> _waitFor(bool Function() condition, String what) async {
+  for (int i = 0; i < 200; i++) {
+    if (condition()) {
+      return;
+    }
+    await Future<void>.delayed(Duration.zero);
+  }
+  fail('timed out waiting for $what');
+}
+
+Future<void> _settle(ProviderContainer container) => _waitFor(
+  () => container.read(projectionProvider).status != ProjectionStatus.loading,
+  'the projection store to attach',
+);
+
+ProviderContainer _container(FakeBridge bridge) {
+  final ProviderContainer container = ProviderContainer(
+    overrides: [bridgeProvider.overrideWithValue(bridge)],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+void main() {
+  test(
+    'applies the stream snapshot first, then folds the events in order',
+    () async {
+      final FakeBridge bridge = FakeBridge(
+        currentSnapshot: testSnapshot(seq: 1),
+      );
+      addTearDown(bridge.dispose);
+      final ProviderContainer container = _container(bridge);
+
+      expect(
+        container.read(projectionProvider).status,
+        ProjectionStatus.loading,
+      );
+      await _settle(container);
+      expect(container.read(projectionProvider).snapshot!.seq, 1);
+      // The store subscribes once and never asks for a second, out-of-band snapshot.
+      expect(bridge.eventsCalls, 1);
+      expect(bridge.calls, isEmpty);
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          currentChanged: true,
+          current: _track,
+          playing: true,
+          durationS: 180,
+        ),
+      );
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 3,
+          queue: QueueState(
+            revision: 1,
+            playNextLen: 1,
+            sourceLen: 1,
+            playNextPos: 0,
+            shuffle: false,
+            repeat: RepeatMode.all,
+            canNext: true,
+            canPrevious: false,
+          ),
+        ),
+      );
+
+      await _waitFor(
+        () => container.read(projectionProvider).snapshot?.seq == 3,
+        'the folded events',
+      );
+
+      final AppSnapshot snapshot = container.read(projectionProvider).snapshot!;
+      expect(snapshot.seq, 3);
+      expect(snapshot.playback.current?.title, 'One');
+      expect(snapshot.playback.playing, isTrue);
+      expect(snapshot.queue.revision, 1);
+      expect(snapshot.queue.repeat, RepeatMode.all);
+    },
+  );
+
+  test('drops items the snapshot already covers', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 5));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+
+    // Both predate the snapshot, which already carries seq 5.
+    bridge.emit(const ProjectionEvent(seq: 4, playing: true));
+    bridge.emit(const ProjectionEvent(seq: 5, playing: true));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 6,
+        queue: QueueState(
+          revision: 2,
+          playNextLen: 0,
+          sourceLen: 1,
+          playNextPos: 0,
+          shuffle: false,
+          repeat: RepeatMode.off,
+          canNext: false,
+          canPrevious: false,
+        ),
+      ),
+    );
+
+    await _waitFor(
+      () => container.read(projectionProvider).snapshot?.seq == 6,
+      'the event after the stale pair',
+    );
+
+    final AppSnapshot snapshot = container.read(projectionProvider).snapshot!;
+    expect(snapshot.playback.playing, isFalse);
+    expect(snapshot.queue.revision, 2);
+    expect(bridge.eventsCalls, 1);
+  });
+
+  test('a sequence gap re-subscribes and takes the new snapshot', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+    expect(bridge.eventsCalls, 1);
+
+    bridge.setSnapshot(testSnapshot(seq: 10, playing: true));
+    bridge.emit(const ProjectionEvent(seq: 9)); // expected 2
+    await _waitFor(() => bridge.eventsCalls == 2, 'the re-subscribe');
+    await _waitFor(
+      () => container.read(projectionProvider).snapshot?.seq == 10,
+      'the fresh snapshot item',
+    );
+
+    expect(
+      container.read(projectionProvider).snapshot!.playback.playing,
+      isTrue,
+    );
+
+    // The new snapshot's seq is the floor for the events that follow.
+    bridge.emit(const ProjectionEvent(seq: 11, playing: false));
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).snapshot?.playback.playing ==
+          false,
+      'the event after the re-subscribe',
+    );
+    expect(bridge.eventsCalls, 2);
+  });
+
+  test('a resync item replaces the state from its snapshot', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(seq: 1, libraryGeneration: 1),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+
+    bridge.emitResync(
+      testSnapshot(
+        seq: 5,
+        playing: true,
+        durationS: 180,
+        libraryGeneration: 9,
+        albumCount: 3,
+      ),
+      skipped: 4,
+    );
+    await _waitFor(
+      () => container.read(projectionProvider).snapshot?.seq == 5,
+      'the resync snapshot',
+    );
+
+    final AppSnapshot snapshot = container.read(projectionProvider).snapshot!;
+    expect(snapshot.playback.playing, isTrue);
+    expect(snapshot.playback.durationS, 180);
+    expect(snapshot.libraryMeta.generation, 9);
+    expect(snapshot.libraryMeta.albumCount, 3);
+    expect(container.read(libraryGenerationProvider), 9);
+    // A resync replaces the state in place; it does not restart the stream.
+    expect(bridge.eventsCalls, 1);
+
+    bridge.emit(const ProjectionEvent(seq: 6, playing: false));
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).snapshot?.playback.playing ==
+          false,
+      'the event after the resync',
+    );
+  });
+
+  test('a position tick updates the notifier, not the snapshot', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(seq: 1, positionS: 3),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+    expect(container.read(playbackPositionProvider).value, 3);
+
+    bridge.emit(const ProjectionEvent(seq: 2, positionS: 42));
+    await _waitFor(
+      () => container.read(playbackPositionProvider).value == 42,
+      'the position tick',
+    );
+    // The snapshot itself is untouched: no provider rebuilt for a tick.
+    expect(container.read(projectionProvider).snapshot!.playback.positionS, 3);
+
+    // The applied sequence still advanced, so the next event is not mistaken for a gap.
+    bridge.emit(const ProjectionEvent(seq: 3, playing: true));
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).snapshot?.playback.playing ??
+          false,
+      'the playback event',
+    );
+    expect(bridge.eventsCalls, 1);
+  });
+
+  test('a stream end is a failure, and reconnect re-subscribes', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+
+    await bridge.endEvents();
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).status == ProjectionStatus.failed,
+      'the failed state',
+    );
+
+    container.read(projectionProvider.notifier).reconnect();
+    await _waitFor(() => bridge.eventsCalls == 2, 'the new subscription');
+    await _waitFor(
+      () => container.read(projectionProvider).status == ProjectionStatus.ready,
+      'the fresh snapshot',
+    );
+  });
+
+  test('library and settings events update their generation', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 7,
+          albumCount: 3,
+          trackCount: 30,
+          restoredFromBackup: false,
+        ),
+        settingsChanged: true,
+      ),
+    );
+    await _waitFor(
+      () => container.read(libraryGenerationProvider) == 7,
+      'the library event',
+    );
+
+    final AppSnapshot snapshot = container.read(projectionProvider).snapshot!;
+    expect(snapshot.libraryMeta.generation, 7);
+    expect(snapshot.settingsGeneration, 1);
+    expect(container.read(libraryGenerationProvider), 7);
+  });
+}

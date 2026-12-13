@@ -37,10 +37,12 @@ class AdaptiveDestination {
 ///
 /// The body keeps one position in the tree and one [GlobalKey] for the life of
 /// the state, so a stateful screen survives a resize that swaps the navigation
-/// component. The widget is otherwise dumb: it owns no business logic, it only
-/// picks the component and forwards [selectedIndex] and
-/// [onDestinationSelected] (§3.8 Dart rule 2). Player bars, supporting panes
-/// and app bars belong to the app shell, not here.
+/// component. An optional [bottomBar] spans the whole window below the body and
+/// the rail, and above the compact [NavigationBar]; the app shell puts the
+/// player bar there (UX_SPEC §2.4). The widget is otherwise dumb: it owns no
+/// business logic, it only picks the component and forwards [selectedIndex] and
+/// [onDestinationSelected] (§3.8 Dart rule 2). Supporting panes and app bars
+/// belong to the app shell, not here.
 class AdaptiveScaffold extends StatefulWidget {
   /// Creates an adaptive navigation scaffold.
   const AdaptiveScaffold({
@@ -48,6 +50,7 @@ class AdaptiveScaffold extends StatefulWidget {
     required this.selectedIndex,
     required this.onDestinationSelected,
     required this.body,
+    this.bottomBar,
     super.key,
   });
 
@@ -62,6 +65,10 @@ class AdaptiveScaffold extends StatefulWidget {
 
   /// The screen for [selectedIndex].
   final Widget body;
+
+  /// An optional full-width strip below the body and the rail, above the
+  /// compact [NavigationBar] (the app puts its player bar here).
+  final Widget? bottomBar;
 
   @override
   State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
@@ -92,12 +99,20 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     };
 
     return Scaffold(
-      body: Row(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          ?rail,
           Expanded(
-            child: KeyedSubtree(key: _bodyKey, child: widget.body),
+            child: Row(
+              children: <Widget>[
+                ?rail,
+                Expanded(
+                  child: KeyedSubtree(key: _bodyKey, child: widget.body),
+                ),
+              ],
+            ),
           ),
+          ?widget.bottomBar,
         ],
       ),
       bottomNavigationBar: sizeClass.navigation == AdaptiveNavigation.bar

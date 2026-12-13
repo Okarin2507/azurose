@@ -14,12 +14,21 @@ const List<AdaptiveDestination> _destinations = <AdaptiveDestination>[
   AdaptiveDestination(icon: Icon(AzuroseIcons.settings), label: 'Settings'),
 ];
 
+const Key _bodyKey = Key('screen-body');
+const Key _bottomKey = Key('bottom-slot');
+
 class _Harness extends StatelessWidget {
-  const _Harness({required this.onSelected, this.selectedIndex = 0, this.body});
+  const _Harness({
+    required this.onSelected,
+    this.selectedIndex = 0,
+    this.body,
+    this.bottomBar,
+  });
 
   final ValueChanged<int> onSelected;
   final int selectedIndex;
   final Widget? body;
+  final Widget? bottomBar;
 
   @override
   Widget build(BuildContext context) {
@@ -32,9 +41,11 @@ class _Harness extends StatelessWidget {
         body:
             body ??
             const ColoredBox(
+              key: _bodyKey,
               color: Color(0xFF000000),
               child: Center(child: Text('Screen body')),
             ),
+        bottomBar: bottomBar,
       ),
     );
   }
@@ -75,6 +86,7 @@ void main() {
     ValueChanged<int>? onSelected,
     int selectedIndex = 0,
     Widget? body,
+    Widget? bottomBar,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -84,6 +96,7 @@ void main() {
         onSelected: onSelected ?? (int _) {},
         selectedIndex: selectedIndex,
         body: body,
+        bottomBar: bottomBar,
       ),
     );
     await tester.pumpAndSettle();
@@ -155,6 +168,48 @@ void main() {
     expect(find.byType(NavigationDrawer), findsNothing);
   });
 
+  testWidgets('the bottom slot spans the window at every size class', (
+    WidgetTester tester,
+  ) async {
+    const Widget slot = SizedBox(
+      key: _bottomKey,
+      height: 88,
+      child: Center(child: Text('Player bar')),
+    );
+
+    for (final double width in <double>[500, 700, 900, 1300, 1920]) {
+      await pumpAtWidth(tester, width, bottomBar: slot);
+
+      final Rect slotRect = tester.getRect(find.byKey(_bottomKey));
+      final Rect bodyRect = tester.getRect(find.byKey(_bodyKey));
+      expect(slotRect.left, 0, reason: 'slot starts at the window edge');
+      expect(slotRect.width, width, reason: 'slot spans the whole window');
+      expect(slotRect.height, 88);
+      expect(bodyRect.bottom, slotRect.top, reason: 'body sits above the slot');
+      expect(bodyRect.bottom, lessThanOrEqualTo(slotRect.top));
+
+      if (width < 600) {
+        final Rect barRect = tester.getRect(find.byType(NavigationBar));
+        expect(find.byType(NavigationRail), findsNothing);
+        expect(
+          slotRect.bottom,
+          barRect.top,
+          reason: 'the compact NavigationBar stays under the slot',
+        );
+      } else {
+        final Rect railRect = tester.getRect(find.byType(NavigationRail));
+        expect(find.byType(NavigationBar), findsNothing);
+        expect(
+          railRect.bottom,
+          slotRect.top,
+          reason: 'the rail ends above the slot at $width dp',
+        );
+        expect(railRect.top, bodyRect.top);
+        expect(slotRect.bottom, 900);
+      }
+    }
+  });
+
   testWidgets('bar taps and rail taps reach onDestinationSelected', (
     WidgetTester tester,
   ) async {
@@ -184,13 +239,18 @@ void main() {
   testWidgets('a stateful body survives resizing through every size class', (
     WidgetTester tester,
   ) async {
-    await pumpAtWidth(tester, 500, body: const _CounterBody());
+    await pumpAtWidth(
+      tester,
+      500,
+      body: const _CounterBody(),
+      bottomBar: const SizedBox(key: _bottomKey, height: 88),
+    );
 
     await tester.tap(find.text('increment'));
     await tester.pumpAndSettle();
     expect(find.text('count: 1'), findsOneWidget);
 
-    for (final double width in <double>[700, 900, 1300]) {
+    for (final double width in <double>[700, 900, 1300, 1920]) {
       tester.view.physicalSize = Size(width, 900);
       await tester.pumpAndSettle();
       expect(
@@ -199,6 +259,8 @@ void main() {
         reason: 'the body state was lost when resizing to $width dp',
       );
       expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byKey(_bottomKey), findsOneWidget);
+      expect(tester.getRect(find.byKey(_bottomKey)).width, width);
     }
 
     await tester.tap(find.text('increment'));

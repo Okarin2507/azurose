@@ -1,0 +1,94 @@
+/// The composition root: `MaterialApp.router`, the theme, the shortcut map and the lifecycle
+/// observer. Bootstrapping lives in `main.dart`; this file only composes (§3.8 `app/`).
+library;
+
+import 'package:azurose/app/lifecycle.dart';
+import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shutdown.dart';
+import 'package:azurose/app/shortcuts/app_shortcuts.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/build_theme.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The running app.
+class AzuroseApp extends ConsumerWidget {
+  const AzuroseApp({required this.themeSetup, super.key});
+
+  /// The seed and the colour-scheme preference read at bootstrap.
+  final ThemeSetup themeSetup;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // §3.6: the scheme is seeded from Rust `scheme_seed` (0xRRGGBB) and Tonal Spot.
+    final Color seed = Color(0xFF000000 | themeSetup.seed);
+    final ThemeData light = buildTheme(
+      seed: seed,
+      brightness: Brightness.light,
+    );
+    final ThemeData dark = buildTheme(seed: seed, brightness: Brightness.dark);
+    return AppShutdownObserver(
+      child: AppLifecycleObserver(
+        child: MaterialApp.router(
+          onGenerateTitle: (BuildContext context) =>
+              AppLocalizations.of(context).appTitle,
+          theme: light,
+          darkTheme: dark,
+          themeMode: switch (themeSetup.colorScheme) {
+            ColorSchemePreference.system => ThemeMode.system,
+            ColorSchemePreference.dark => ThemeMode.dark,
+            ColorSchemePreference.light => ThemeMode.light,
+          },
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: ref.watch(routerProvider),
+          debugShowCheckedModeBanner: false,
+          // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
+          // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport
+          // bindings never fire. The builder wraps the Navigator, so every route is covered.
+          // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
+          // keeps its editing keys because our tier-1 actions disable themselves when an
+          // interactive widget has focus, so the key falls through to the field.
+          builder: (BuildContext context, Widget? child) =>
+              AppShortcuts(child: child ?? const SizedBox.shrink()),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the engine or the bridge fails before the first frame.
+class StartupFailureApp extends StatelessWidget {
+  const StartupFailureApp({required this.details, super.key});
+
+  /// The error text; also written to `native-error.log` by the bridge's panic hook.
+  final String details;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: ThemeData(),
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Builder(
+          builder: (BuildContext context) {
+            final AppLocalizations l10n = AppLocalizations.of(context);
+            return StateMessage(
+              icon: AzuroseIcons.close,
+              title: l10n.startupFailed,
+              body: kDebugMode
+                  ? '${l10n.startupFailedHint}\n$details'
+                  : l10n.startupFailedHint,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
