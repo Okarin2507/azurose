@@ -161,7 +161,9 @@ flowchart LR
   playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
   source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
   id/label, direct, bit-perfect kind and coded reasons), library meta (generation, album/track counts,
-  restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
+  configured library-folder count — zero means no library source exists, which the Flutter UI uses
+  with the track count for first-run detection so upgraded installs are never mistaken for a first
+  run — restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
   `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
   with every `Collections::StatsUpdated`), `tick_mode`, and the last platform/audio state the
   actor announced: `devices` (the last `DevicesUpdated` list), `direct_status` (the output chip,

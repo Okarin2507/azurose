@@ -212,11 +212,13 @@ fn payload(kind: &EventKind) -> Value {
                 generation,
                 album_count,
                 track_count,
+                library_folder_count,
                 restored_from_backup,
             } => json!({
                 "generation": generation,
                 "album_count": album_count,
                 "track_count": track_count,
+                "library_folder_count": library_folder_count,
                 "restored_from_backup": restored_from_backup,
             }),
             library::Event::ScanProgress {
