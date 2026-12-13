@@ -10,7 +10,7 @@
 //! # Stream shape
 //!
 //! [`events`](crate::api::engine::events) starts each stream with `kind == Snapshot` (the full
-//! state, see [`SnapshotDto`](crate::api::engine::SnapshotDto)) and follows with `kind == Event`
+//! state, see [`SnapshotDto`](crate::api::snapshot::SnapshotDto)) and follows with `kind == Event`
 //! items whose `seq` is greater than the snapshot's. A lagging subscriber gets one
 //! `kind == Resync` item that already carries the fresh snapshot. **Dart switches on
 //! [`BridgeEvent::kind`] first**, then reads that item's payload; `seq == 0` never means
@@ -26,7 +26,7 @@
 
 use azurose_engine::protocol::event::{Event as EngineEvent, EventKind};
 
-use crate::api::engine::SnapshotDto;
+use crate::api::snapshot::SnapshotDto;
 
 pub mod audio;
 pub mod collections;

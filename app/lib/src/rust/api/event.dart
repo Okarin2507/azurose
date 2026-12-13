@@ -21,6 +21,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'player.dart';
 import 'settings.dart';
+import 'snapshot.dart';
 import 'stats.dart';
 
 // These functions are ignored because they are not marked as `pub`: `base`, `resync`, `snapshot`

@@ -13,6 +13,7 @@ pub mod player;
 pub mod playlists;
 pub mod search;
 pub mod settings;
+pub mod snapshot;
 pub mod stats;
 pub(crate) mod stream;
 pub mod tags;

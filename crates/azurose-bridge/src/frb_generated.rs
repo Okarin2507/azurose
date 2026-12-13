@@ -2488,7 +2488,7 @@ impl SseDecode for crate::api::event::audio::AudioPath {
     }
 }
 
-impl SseDecode for crate::api::engine::AudioStateDto {
+impl SseDecode for crate::api::snapshot::AudioStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_volume = <f64>::sse_decode(deserializer);
@@ -2497,7 +2497,7 @@ impl SseDecode for crate::api::engine::AudioStateDto {
         let mut var_outputLabel = <Option<String>>::sse_decode(deserializer);
         let mut var_isDirect = <bool>::sse_decode(deserializer);
         let mut var_bitPerfectKind = <crate::api::engine::BitPerfectKind>::sse_decode(deserializer);
-        return crate::api::engine::AudioStateDto {
+        return crate::api::snapshot::AudioStateDto {
             volume: var_volume,
             muted: var_muted,
             output_id: var_outputId,
@@ -2617,7 +2617,8 @@ impl SseDecode for crate::api::event::BridgeEvent {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_kind = <crate::api::event::BridgeEventKind>::sse_decode(deserializer);
         let mut var_seq = <u64>::sse_decode(deserializer);
-        let mut var_snapshot = <Option<crate::api::engine::SnapshotDto>>::sse_decode(deserializer);
+        let mut var_snapshot =
+            <Option<crate::api::snapshot::SnapshotDto>>::sse_decode(deserializer);
         let mut var_resyncSkipped = <Option<u64>>::sse_decode(deserializer);
         let mut var_transport =
             <Option<crate::api::event::transport::TransportEvent>>::sse_decode(deserializer);
@@ -3071,14 +3072,14 @@ impl SseDecode for crate::api::event::library::LibraryEventKind {
     }
 }
 
-impl SseDecode for crate::api::engine::LibraryMetaDto {
+impl SseDecode for crate::api::snapshot::LibraryMetaDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_generation = <u64>::sse_decode(deserializer);
         let mut var_albumCount = <u32>::sse_decode(deserializer);
         let mut var_trackCount = <u32>::sse_decode(deserializer);
         let mut var_restoredFromBackup = <bool>::sse_decode(deserializer);
-        return crate::api::engine::LibraryMetaDto {
+        return crate::api::snapshot::LibraryMetaDto {
             generation: var_generation,
             album_count: var_albumCount,
             track_count: var_trackCount,
@@ -4221,11 +4222,13 @@ impl SseDecode for Option<crate::api::event::settings::SettingsEvent> {
     }
 }
 
-impl SseDecode for Option<crate::api::engine::SnapshotDto> {
+impl SseDecode for Option<crate::api::snapshot::SnapshotDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::engine::SnapshotDto>::sse_decode(deserializer));
+            return Some(<crate::api::snapshot::SnapshotDto>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -4565,7 +4568,7 @@ impl SseDecode for crate::api::event::transport::PlaybackChangedDto {
     }
 }
 
-impl SseDecode for crate::api::engine::PlaybackStateDto {
+impl SseDecode for crate::api::snapshot::PlaybackStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_current = <Option<crate::api::engine::TrackRef>>::sse_decode(deserializer);
@@ -4574,7 +4577,7 @@ impl SseDecode for crate::api::engine::PlaybackStateDto {
         let mut var_positionS = <f64>::sse_decode(deserializer);
         let mut var_durationS = <f64>::sse_decode(deserializer);
         let mut var_buffering = <bool>::sse_decode(deserializer);
-        return crate::api::engine::PlaybackStateDto {
+        return crate::api::snapshot::PlaybackStateDto {
             current: var_current,
             origin: var_origin,
             playing: var_playing,
@@ -4762,7 +4765,7 @@ impl SseDecode for crate::api::player::QueueSectionDto {
     }
 }
 
-impl SseDecode for crate::api::engine::QueueStateDto {
+impl SseDecode for crate::api::snapshot::QueueStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_revision = <u64>::sse_decode(deserializer);
@@ -4774,7 +4777,7 @@ impl SseDecode for crate::api::engine::QueueStateDto {
         let mut var_current = <Option<crate::api::player::QueueRefDto>>::sse_decode(deserializer);
         let mut var_canNext = <bool>::sse_decode(deserializer);
         let mut var_canPrevious = <bool>::sse_decode(deserializer);
-        return crate::api::engine::QueueStateDto {
+        return crate::api::snapshot::QueueStateDto {
             revision: var_revision,
             play_next_len: var_playNextLen,
             play_next_pos: var_playNextPos,
@@ -5235,14 +5238,14 @@ impl SseDecode for crate::api::playlists::SmartRuleDto {
     }
 }
 
-impl SseDecode for crate::api::engine::SnapshotDto {
+impl SseDecode for crate::api::snapshot::SnapshotDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_seq = <u64>::sse_decode(deserializer);
-        let mut var_playback = <crate::api::engine::PlaybackStateDto>::sse_decode(deserializer);
-        let mut var_queue = <crate::api::engine::QueueStateDto>::sse_decode(deserializer);
-        let mut var_audio = <crate::api::engine::AudioStateDto>::sse_decode(deserializer);
-        let mut var_libraryMeta = <crate::api::engine::LibraryMetaDto>::sse_decode(deserializer);
+        let mut var_playback = <crate::api::snapshot::PlaybackStateDto>::sse_decode(deserializer);
+        let mut var_queue = <crate::api::snapshot::QueueStateDto>::sse_decode(deserializer);
+        let mut var_audio = <crate::api::snapshot::AudioStateDto>::sse_decode(deserializer);
+        let mut var_libraryMeta = <crate::api::snapshot::LibraryMetaDto>::sse_decode(deserializer);
         let mut var_settingsGeneration = <u64>::sse_decode(deserializer);
         let mut var_collectionsGeneration = <u64>::sse_decode(deserializer);
         let mut var_statsGeneration = <u64>::sse_decode(deserializer);
@@ -5259,7 +5262,7 @@ impl SseDecode for crate::api::engine::SnapshotDto {
             <Option<crate::api::event::transport::AccentDto>>::sse_decode(deserializer);
         let mut var_power =
             <Option<crate::api::event::platform::PowerTierDto>>::sse_decode(deserializer);
-        return crate::api::engine::SnapshotDto {
+        return crate::api::snapshot::SnapshotDto {
             seq: var_seq,
             playback: var_playback,
             queue: var_queue,
@@ -6129,7 +6132,7 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::event::audio::Audi
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::engine::AudioStateDto {
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::AudioStateDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.volume.into_into_dart().into_dart(),
@@ -6143,13 +6146,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::AudioStateDto {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::engine::AudioStateDto
+    for crate::api::snapshot::AudioStateDto
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::AudioStateDto>
-    for crate::api::engine::AudioStateDto
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::AudioStateDto>
+    for crate::api::snapshot::AudioStateDto
 {
-    fn into_into_dart(self) -> crate::api::engine::AudioStateDto {
+    fn into_into_dart(self) -> crate::api::snapshot::AudioStateDto {
         self
     }
 }
@@ -6915,7 +6918,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::event::library::LibraryEventK
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::engine::LibraryMetaDto {
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::LibraryMetaDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.generation.into_into_dart().into_dart(),
@@ -6927,13 +6930,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::LibraryMetaDto {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::engine::LibraryMetaDto
+    for crate::api::snapshot::LibraryMetaDto
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::LibraryMetaDto>
-    for crate::api::engine::LibraryMetaDto
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::LibraryMetaDto>
+    for crate::api::snapshot::LibraryMetaDto
 {
-    fn into_into_dart(self) -> crate::api::engine::LibraryMetaDto {
+    fn into_into_dart(self) -> crate::api::snapshot::LibraryMetaDto {
         self
     }
 }
@@ -7521,7 +7524,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::event::transport::PlaybackCha
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::engine::PlaybackStateDto {
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::PlaybackStateDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.current.into_into_dart().into_dart(),
@@ -7535,13 +7538,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::PlaybackStateDto {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::engine::PlaybackStateDto
+    for crate::api::snapshot::PlaybackStateDto
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::PlaybackStateDto>
-    for crate::api::engine::PlaybackStateDto
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::PlaybackStateDto>
+    for crate::api::snapshot::PlaybackStateDto
 {
-    fn into_into_dart(self) -> crate::api::engine::PlaybackStateDto {
+    fn into_into_dart(self) -> crate::api::snapshot::PlaybackStateDto {
         self
     }
 }
@@ -7816,7 +7819,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::player::QueueSectionDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::engine::QueueStateDto {
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::QueueStateDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.revision.into_into_dart().into_dart(),
@@ -7833,13 +7836,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::QueueStateDto {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::engine::QueueStateDto
+    for crate::api::snapshot::QueueStateDto
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::QueueStateDto>
-    for crate::api::engine::QueueStateDto
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::QueueStateDto>
+    for crate::api::snapshot::QueueStateDto
 {
-    fn into_into_dart(self) -> crate::api::engine::QueueStateDto {
+    fn into_into_dart(self) -> crate::api::snapshot::QueueStateDto {
         self
     }
 }
@@ -8349,7 +8352,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::playlists::SmartRuleDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::engine::SnapshotDto {
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::SnapshotDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.seq.into_into_dart().into_dart(),
@@ -8373,13 +8376,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::SnapshotDto {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::engine::SnapshotDto
+    for crate::api::snapshot::SnapshotDto
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::SnapshotDto>
-    for crate::api::engine::SnapshotDto
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::SnapshotDto>
+    for crate::api::snapshot::SnapshotDto
 {
-    fn into_into_dart(self) -> crate::api::engine::SnapshotDto {
+    fn into_into_dart(self) -> crate::api::snapshot::SnapshotDto {
         self
     }
 }
@@ -9105,7 +9108,7 @@ impl SseEncode for crate::api::event::audio::AudioPath {
     }
 }
 
-impl SseEncode for crate::api::engine::AudioStateDto {
+impl SseEncode for crate::api::snapshot::AudioStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <f64>::sse_encode(self.volume, serializer);
@@ -9229,7 +9232,7 @@ impl SseEncode for crate::api::event::BridgeEvent {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::event::BridgeEventKind>::sse_encode(self.kind, serializer);
         <u64>::sse_encode(self.seq, serializer);
-        <Option<crate::api::engine::SnapshotDto>>::sse_encode(self.snapshot, serializer);
+        <Option<crate::api::snapshot::SnapshotDto>>::sse_encode(self.snapshot, serializer);
         <Option<u64>>::sse_encode(self.resync_skipped, serializer);
         <Option<crate::api::event::transport::TransportEvent>>::sse_encode(
             self.transport,
@@ -9638,7 +9641,7 @@ impl SseEncode for crate::api::event::library::LibraryEventKind {
     }
 }
 
-impl SseEncode for crate::api::engine::LibraryMetaDto {
+impl SseEncode for crate::api::snapshot::LibraryMetaDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.generation, serializer);
@@ -10543,12 +10546,12 @@ impl SseEncode for Option<crate::api::event::settings::SettingsEvent> {
     }
 }
 
-impl SseEncode for Option<crate::api::engine::SnapshotDto> {
+impl SseEncode for Option<crate::api::snapshot::SnapshotDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::api::engine::SnapshotDto>::sse_encode(value, serializer);
+            <crate::api::snapshot::SnapshotDto>::sse_encode(value, serializer);
         }
     }
 }
@@ -10824,7 +10827,7 @@ impl SseEncode for crate::api::event::transport::PlaybackChangedDto {
     }
 }
 
-impl SseEncode for crate::api::engine::PlaybackStateDto {
+impl SseEncode for crate::api::snapshot::PlaybackStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<crate::api::engine::TrackRef>>::sse_encode(self.current, serializer);
@@ -10982,7 +10985,7 @@ impl SseEncode for crate::api::player::QueueSectionDto {
     }
 }
 
-impl SseEncode for crate::api::engine::QueueStateDto {
+impl SseEncode for crate::api::snapshot::QueueStateDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.revision, serializer);
@@ -11291,14 +11294,14 @@ impl SseEncode for crate::api::playlists::SmartRuleDto {
     }
 }
 
-impl SseEncode for crate::api::engine::SnapshotDto {
+impl SseEncode for crate::api::snapshot::SnapshotDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.seq, serializer);
-        <crate::api::engine::PlaybackStateDto>::sse_encode(self.playback, serializer);
-        <crate::api::engine::QueueStateDto>::sse_encode(self.queue, serializer);
-        <crate::api::engine::AudioStateDto>::sse_encode(self.audio, serializer);
-        <crate::api::engine::LibraryMetaDto>::sse_encode(self.library_meta, serializer);
+        <crate::api::snapshot::PlaybackStateDto>::sse_encode(self.playback, serializer);
+        <crate::api::snapshot::QueueStateDto>::sse_encode(self.queue, serializer);
+        <crate::api::snapshot::AudioStateDto>::sse_encode(self.audio, serializer);
+        <crate::api::snapshot::LibraryMetaDto>::sse_encode(self.library_meta, serializer);
         <u64>::sse_encode(self.settings_generation, serializer);
         <u64>::sse_encode(self.collections_generation, serializer);
         <u64>::sse_encode(self.stats_generation, serializer);

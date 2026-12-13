@@ -21,6 +21,7 @@ import 'api/peq.dart';
 import 'api/player.dart';
 import 'api/playlists.dart';
 import 'api/settings.dart';
+import 'api/snapshot.dart';
 import 'api/stats.dart';
 import 'api/theme.dart';
 
