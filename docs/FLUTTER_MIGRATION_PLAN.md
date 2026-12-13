@@ -1286,7 +1286,7 @@ existing install in place.
     **service/backend-facing** → uniffi in `azurose-bridge` (37, incl. `R128BatchScanner` MediaCodec PCM path and
     `MediaLibraryService` twins); **delete** (86); plus 2 foreign traits (`ScanProgressListener`, `UriOpener`). See
     `docs/android/ffi-classification.md`.
-- [ ] **WP6.2 `packages/azurose_platform/android`.**
+- [x] **WP6.2 `packages/azurose_platform/android`.**
   - Port `AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`,
     `usb/`, `dsd/` and `dsp/`.
   - Implement `MobilePlaybackBackend` as the foreign trait.
@@ -1294,7 +1294,8 @@ existing install in place.
   - The service calls `engine_init` itself when started without the UI.
 - [ ] **WP6.3 Engine-side mobile behaviour.**
   - Port what `PlaybackCoordinator`, `CrossfadeFsm` and `WindowReconciler` do into the engine and backend contract,
-    using `BackendDriven` crossfade with the ExoPlayer media-item window.
+    using `BackendDriven` crossfade with the ExoPlayer media-item window (and decide the engine direct-id model for
+    Android `usb-direct` vs `alsa/hw:` carried from WP6.2).
   - Then delete them.
 - [ ] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
 - [ ] **WP6.5 Mobile UI.** Compact layouts come from `docs/UX_SPEC.md`, which adapts the desktop-first design. They reuse
@@ -1843,6 +1844,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 ---
 | 2026-12-13 | **WP5.16a merged** into `phase/p5` (`fba27fe`): `ClearQueue(Upcoming)`, single-slot undo journal (`Command::Undo{token}`, `UndoAvailable` / `UndoExpired`; remove / clear / move in queue, delete custom or smart playlist; 8 s), cross-section queue moves, key-based album queue calls in the bridge, session persisted before the audio release, early-SIGTERM latch, `EngineStopped` terminal bridge item. Rule refined by the coordinator: an Undo is valid only while the current queue **entry** (row) is unchanged; repeat-one replay, retries, resume and session-restored Play keep it, and the queue itself decides entry moves. The playing source row dragged into "Play next" re-anchors the user section (played user items above it stay played; coordinator chose this over dropping them). Reviews (Claude Sonnet 5.5 high, 5 rounds): 2 blockers + 4 important, then 1 blocker + 4 important, then 1 blocker + 2 important, then 1 blocker + 4 important, then 2 doc nits (fixed by the coordinator). **First D-26 escalation:** round 5 was implemented by Claude Opus 5.5 medium after four DeepSeek rounds kept missing current-entry paths. 880 Rust tests (976 with all features), 117 Flutter tests on the merged tree. |
 | 2026-12-14 | **P6 started early** (owner-approved deviation: `phase/p6` branched from `phase/p5` at `db2e657` while P5 is still in progress; Android SDK/NDK 27.3+28.2 already installed). **WP6.1 merged** into `phase/p6` (ticked): moved `legacy/android/rust/azurose-usb` → `crates/azurose-usb` (pure renames, `git log --follow` preserved, Android check/clippy in `rust.yml`, leaf-crate enforcement in `tools/lint/check_crate_deps.sh`, in-tree legacy path dep kept compiling); classified all 83 `#[uniffi::export]` declarations (217 callables: 94 frb, 37 uniffi incl. `R128BatchScanner` MediaCodec PCM path per ADR 0003 R1 and `MediaLibraryService` twins, 86 delete) + 2 foreign traits in `docs/android/ffi-classification.md`. Coordinator decision: P10 reads Android's pure-Rust `ytm/` (`legacy/android/rust/azurose-core/src/ytm`) from tag `legacy-android-1.0.1` so WP7.3 can delete `legacy/` cleanly. Reviews: round 1 (Claude Sonnet 5.5 high) 0 blockers + 4 important + 8 nits, fixed in `fe06851`; round 2 (Gemini 4 Hydrogen high) no findings. |
+| 2026-12-14 | **WP6.2 merged** into `phase/p6` (ticked): single `libazurose_bridge.so` carrying both `frb` and `uniffi` (0 duplicate symbols on `arm64-v8a` & `x86_64`, `azurose-usb` gated to `target_os = "android"`, shared engine singleton verified by `tests/uniffi_engine_identity.rs`, `MobilePlaybackBackend` foreign trait, MediaLibraryService twins, USB/DSD/`R128BatchScanner` wrappers); `packages/azurose_platform/android` with Media3 `AzuroseMediaService`, `AzuroseMobileBackend`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`, `usb/`, `dsd/`, `dsp/`. Reviews (Gemini 4 Hydrogen high): round 1 1 blocker (sync foreign-trait/sink `catch_unwind`) + 4 important (album browse order, main-thread offload + `block_on_engine` re-entrancy, load/stop/shutdown/pause/seek races, `isMuted` persistence) + 3 nits, fixed in `116cb48`; round 2 0 blockers, 1 important (`togglePause` vs in-flight `load`) + 2 nits (`COMMAND_SEEK_TO_NEXT_MEDIA_ITEM` removal, full `MockBackend` panic coverage), all fixed by coordinator at merge. Carried to WP6.3: engine direct-id model for Android `usb-direct`, gapless/window/crossfade. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 

@@ -84,6 +84,7 @@ class AzurosePlayer(
                 .addIf(Player.COMMAND_SEEK_TO_NEXT, s.canNext)
                 .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, s.canNext)
                 .removeIf(Player.COMMAND_SEEK_TO_NEXT, !s.canNext)
+                .removeIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, !s.canNext)
                 .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, s.canPrevious)
                 .removeIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, !s.canPrevious)
         }

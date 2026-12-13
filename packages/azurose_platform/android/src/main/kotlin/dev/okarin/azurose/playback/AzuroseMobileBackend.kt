@@ -127,6 +127,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     private var pendingPausedOverride: Boolean? = null
 
+    /** Autoplay requested by the latest `load`, and the `loadSeq` already applied on `main`. */
+    @Volatile
+    private var inFlightAutoplay: Boolean = false
+
+    private var appliedLoadSeq: Int = 0
+
     @Volatile
     private var currentBits: Int = 0
 
@@ -355,6 +361,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // recorded after this point belong to this load (see applyLoad).
         pendingSeekMs = null
         pendingPausedOverride = null
+        inFlightAutoplay = autoplay
         val seq = loadSeq.incrementAndGet()
         currentBits = item.bitsPerSample
         currentIsStream = item.source is MediaSourceU.Stream || item.source is MediaSourceU.StreamWithVideo
@@ -365,6 +372,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val detail = runCatching { trackById(item.key) }.getOrNull()
             main.post {
                 if (seq != loadSeq.get()) return@post // superseded by a newer load
+                appliedLoadSeq = seq
                 applyLoad(item, detail, startPositionMs, autoplay)
             }
         }
@@ -411,9 +419,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun togglePause() {
+        val seq = loadSeq.get()
         main.post {
-            handle.exo.playWhenReady = !handle.exo.playWhenReady
-            pendingPausedOverride = !handle.exo.playWhenReady
+            if (seq != loadSeq.get()) return@post // superseded by a newer load or stop
+            if (appliedLoadSeq != seq) {
+                // Enrichment is still in flight: toggle against the in-flight load's autoplay
+                // rather than the previous track/idle `exo.playWhenReady`.
+                val currentlyPaused = pendingPausedOverride ?: !inFlightAutoplay
+                pendingPausedOverride = !currentlyPaused
+            } else {
+                handle.exo.playWhenReady = !handle.exo.playWhenReady
+                pendingPausedOverride = !handle.exo.playWhenReady
+            }
         }
     }
 
