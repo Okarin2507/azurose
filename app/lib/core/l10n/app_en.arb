@@ -714,5 +714,57 @@
   "actionScanReplayGain": "Scan ReplayGain",
   "@actionScanReplayGain": {
     "description": "Album action: scan this album for ReplayGain (GAP-E7)."
+  },
+  "onboardingTitle": "Add your music",
+  "@onboardingTitle": {
+    "description": "First-run onboarding title (UX_SPEC §4.10 S16)."
+  },
+  "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
+  "@onboardingBody": {
+    "description": "First-run onboarding body sentence (UX_SPEC §4.10 S16)."
+  },
+  "onboardingChooseFolders": "Choose folders",
+  "@onboardingChooseFolders": {
+    "description": "First-run primary action: open the folder picker (UX_SPEC §4.10 S16)."
+  },
+  "onboardingSkip": "Skip for now",
+  "@onboardingSkip": {
+    "description": "First-run secondary action: leave onboarding and show the empty library (UX_SPEC §4.10 S16)."
+  },
+  "onboardingPickFailedBody": "Azurose couldn't open the folder picker. Try again.",
+  "@onboardingPickFailedBody": {
+    "description": "Onboarding body shown when the folder picker itself fails (UX_SPEC §8.1 S16 error column is the Android permission case; the desktop picker failure reuses the same screen)."
+  },
+  "libraryEmptyScanning": "Scanning",
+  "@libraryEmptyScanning": {
+    "description": "Empty-library title while the first scan runs (UX_SPEC §4.10: the Albums empty state shows \"Scanning\" instead of \"Add music\")."
+  },
+  "libraryEmptyScanningBody": "Your music appears here as the scan finds it.",
+  "@libraryEmptyScanningBody": {
+    "description": "Body of the scanning empty state (UX_SPEC §4.10, §8.1 S2 partial)."
+  },
+  "libraryLoadErrorBody": "Try again. If it keeps happening, restart Azurose.",
+  "@libraryLoadErrorBody": {
+    "description": "Second sentence of the library read-failure error state (UX_SPEC §8.1 S2, §8.2 rule 2)."
+  },
+  "commonCopyDetails": "Copy details",
+  "@commonCopyDetails": {
+    "description": "Copies the technical detail behind an error state to the clipboard (UX_SPEC §8.2 rule 2)."
+  },
+  "commonDismiss": "Dismiss",
+  "@commonDismiss": {
+    "description": "Dismisses a one-time dialog without taking its main action (UX_SPEC §8.4)."
+  },
+  "restoredTitle": "Library restored from a backup",
+  "@restoredTitle": {
+    "description": "Title of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredBody": "Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.",
+  "@restoredBody": {
+    "description": "Body of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredRescan": "Rescan",
+  "@restoredRescan": {
+    "description": "Dialog action that rescans after a restore (UX_SPEC §8.4)."
   }
 }

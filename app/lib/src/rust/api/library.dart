@@ -66,6 +66,23 @@ Future<SearchResults> search({required String query}) =>
 Future<void> scanReplayGainAlbum({required String albumKey}) =>
     RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
 
+/// Adds `folders` to the configured library folders and starts a scan of all
+/// of them (`Library::ScanFolders`, onboarding / "Add music").
+///
+/// An empty list is a no-op in the engine; the UI treats an empty picker
+/// result as "cancelled" and does not call this at all.
+Future<void> scanFolders({required List<String> folders}) =>
+    RustLib.instance.api.crateApiLibraryScanFolders(folders: folders);
+
+/// Opens the native music-folder picker and returns the chosen folder paths.
+///
+/// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
+/// (the same one the iced settings screen used); cancelling returns an empty
+/// list. Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// return an empty list, which the UI reads as "cancelled".
+Future<List<String>> pickMusicFolders() =>
+    RustLib.instance.api.crateApiLibraryPickMusicFolders();
+
 /// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
 /// Candidates keep provider order; an empty list means every provider answered, none matched.
 Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({

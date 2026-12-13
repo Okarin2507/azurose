@@ -378,4 +378,72 @@ void main() {
       expect(find.byType(SupportingPane), findsNothing);
     });
   });
+
+  group('restored from backup (UX_SPEC §8.4)', () {
+    testWidgets('shows the one-time dialog and Rescan rescans', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(restoredFromBackup: true),
+      );
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Library restored from a backup'), findsOneWidget);
+      expect(
+        find.textContaining('Your library file was damaged'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Rescan'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall call) => call.name == 'rescanLibrary'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('Dismiss closes it and it does not come back this session', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(restoredFromBackup: true),
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.tap(find.text('Dismiss'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall call) => call.name == 'rescanLibrary'),
+        isEmpty,
+      );
+
+      // A later rebuild (another snapshot) must not re-show it.
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          libraryMeta: LibraryMeta(
+            generation: 2,
+            albumCount: 0,
+            trackCount: 0,
+            restoredFromBackup: true,
+            folderCount: 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('no dialog without a restore', (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1000, 800));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
 }

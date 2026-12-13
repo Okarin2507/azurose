@@ -214,6 +214,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text("Can't read your library"), findsOneWidget);
+    // §8.2 rule 2: the second sentence says what to do, and the technical
+    // detail sits behind Copy details instead of in the message.
+    expect(
+      find.text('Try again. If it keeps happening, restart Azurose.'),
+      findsOneWidget,
+    );
+    expect(find.text('Copy details'), findsOneWidget);
+    await tester.tap(find.text('Copy details'));
+    await tester.pumpAndSettle();
 
     // Retry (with the failure cleared) must reload the expanded provider,
     // not the collapsed top-five one still on screen behind the error.

@@ -19,6 +19,7 @@ import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
+import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -228,9 +229,11 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
       error: (Object error, StackTrace stack) => StateMessage(
         icon: AzuroseIcons.close,
         title: l10n.libraryLoadError,
-        secondaryLabel: l10n.libraryRetry,
-        onSecondary: () =>
-            ref.read(artistsProvider.notifier).refresh().ignore(),
+        body: l10n.libraryLoadErrorBody,
+        actionLabel: l10n.libraryRetry,
+        onAction: () => ref.read(artistsProvider.notifier).refresh().ignore(),
+        detail: error.toString(),
+        copyDetailLabel: l10n.commonCopyDetails,
       ),
       data: (ArtistsState state) {
         if (state.artists.isEmpty) {
@@ -259,11 +262,13 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
               ],
             );
           }
-          return StateMessage(
-            icon: AzuroseIcons.folderOpen,
-            title: l10n.libraryEmpty,
-            actionLabel: l10n.libraryAddMusic,
-            onAction: () => context.go('/settings'),
+          return LibraryEmptyState(
+            onAddMusic: () => ref
+                .read(libraryPlaybackProvider)
+                .pickAndScanMusicFolders()
+                .ignore(),
+            onRescan: () =>
+                ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
           );
         }
         final ArtistSummary? selectedSummary = _selectedSummary(state);

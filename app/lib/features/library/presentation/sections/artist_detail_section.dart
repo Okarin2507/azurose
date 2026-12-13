@@ -119,8 +119,11 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
       return StateMessage(
         icon: AzuroseIcons.close,
         title: l10n.libraryLoadError,
-        secondaryLabel: l10n.libraryRetry,
-        onSecondary: () {
+        body: l10n.libraryLoadErrorBody,
+        actionLabel: l10n.libraryRetry,
+        detail: (albums.error ?? tracks.error)?.toString(),
+        copyDetailLabel: l10n.commonCopyDetails,
+        onAction: () {
           ref.read(artistAlbumsProvider(artistKey).notifier).refresh().ignore();
           // Refresh the track list actually showing: the expanded provider
           // while _showAll, the top-five provider otherwise.

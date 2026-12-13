@@ -966,6 +966,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan ReplayGain'**
   String get actionScanReplayGain;
+
+  /// First-run onboarding title (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Add your music'**
+  String get onboardingTitle;
+
+  /// First-run onboarding body sentence (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose reads the folders you choose and keeps them up to date.'**
+  String get onboardingBody;
+
+  /// First-run primary action: open the folder picker (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Choose folders'**
+  String get onboardingChooseFolders;
+
+  /// First-run secondary action: leave onboarding and show the empty library (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Skip for now'**
+  String get onboardingSkip;
+
+  /// Onboarding body shown when the folder picker itself fails (UX_SPEC §8.1 S16 error column is the Android permission case; the desktop picker failure reuses the same screen).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose couldn\'t open the folder picker. Try again.'**
+  String get onboardingPickFailedBody;
+
+  /// Empty-library title while the first scan runs (UX_SPEC §4.10: the Albums empty state shows "Scanning" instead of "Add music").
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning'**
+  String get libraryEmptyScanning;
+
+  /// Body of the scanning empty state (UX_SPEC §4.10, §8.1 S2 partial).
+  ///
+  /// In en, this message translates to:
+  /// **'Your music appears here as the scan finds it.'**
+  String get libraryEmptyScanningBody;
+
+  /// Second sentence of the library read-failure error state (UX_SPEC §8.1 S2, §8.2 rule 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Try again. If it keeps happening, restart Azurose.'**
+  String get libraryLoadErrorBody;
+
+  /// Copies the technical detail behind an error state to the clipboard (UX_SPEC §8.2 rule 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Copy details'**
+  String get commonCopyDetails;
+
+  /// Dismisses a one-time dialog without taking its main action (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get commonDismiss;
+
+  /// Title of the restored-from-backup dialog (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Library restored from a backup'**
+  String get restoredTitle;
+
+  /// Body of the restored-from-backup dialog (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.'**
+  String get restoredBody;
+
+  /// Dialog action that rescans after a restore (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan'**
+  String get restoredRescan;
 }
 
 class _AppLocalizationsDelegate

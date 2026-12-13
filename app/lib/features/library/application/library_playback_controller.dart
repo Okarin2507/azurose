@@ -63,6 +63,28 @@ final class LibraryPlaybackController {
   /// Cancels the running scan (the scan banner's action, UX_SPEC §8.4).
   Future<void> cancelScan() => _guard(() => _bridge.cancelScan(), 'cancelScan');
 
+  /// "Add music": opens the folder picker and, when folders were chosen,
+  /// sends them as `Library::ScanFolders` (WP5.13; onboarding does the same
+  /// through its own controller so Library never imports onboarding).
+  ///
+  /// Returns whether a scan was started; cancelling the picker or a picker
+  /// failure returns false and leaves the empty state untouched.
+  Future<bool> pickAndScanMusicFolders() async {
+    try {
+      final List<String> folders = await _bridge.pickMusicFolders();
+      if (folders.isEmpty) {
+        return false;
+      }
+      await _bridge.scanFolders(folders);
+      return true;
+    } on Object catch (error) {
+      debugPrint(
+        'LibraryPlaybackController.pickAndScanMusicFolders failed: $error',
+      );
+      return false;
+    }
+  }
+
   Future<void> _guard(Future<void> Function() action, String name) async {
     try {
       await action();

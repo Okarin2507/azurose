@@ -733,6 +733,28 @@ final class FakeBridge implements Bridge {
     calls.add(const BridgeCall('cancelScan'));
   }
 
+  /// The folders [pickMusicFolders] returns; empty simulates cancelling the
+  /// portal dialog, exactly like the real picker.
+  List<String> pickedFolders = const <String>[];
+
+  /// When set, [pickMusicFolders] throws it (the onboarding failure state).
+  Object? pickFoldersError;
+
+  @override
+  Future<List<String>> pickMusicFolders() async {
+    calls.add(const BridgeCall('pickMusicFolders'));
+    final Object? error = pickFoldersError;
+    if (error != null) {
+      throw error;
+    }
+    return pickedFolders;
+  }
+
+  @override
+  Future<void> scanFolders(List<String> folders) async {
+    calls.add(BridgeCall('scanFolders', folders));
+  }
+
   @override
   Future<void> seek(double seconds) async {
     calls.add(BridgeCall('seek', seconds));
@@ -1022,6 +1044,10 @@ final class FakeBridge implements Bridge {
 }
 
 /// A snapshot with neutral values; override what a test cares about.
+///
+/// [libraryFolderCount] defaults to 1 (an upgraded install with folders), so
+/// the onboarding gate stays out of tests that are not about first run; the
+/// WP5.13 tests pass 0 explicitly for the fresh-install state.
 AppSnapshot testSnapshot({
   int seq = 1,
   Track? current,
@@ -1030,6 +1056,9 @@ AppSnapshot testSnapshot({
   double durationS = 0,
   int libraryGeneration = 1,
   int albumCount = 0,
+  int libraryFolderCount = 1,
+  int libraryTrackCount = 0,
+  bool restoredFromBackup = false,
   QueueState? queue,
   AudioState? audio,
   PlatformState platform = const PlatformState.empty(),
@@ -1065,8 +1094,9 @@ AppSnapshot testSnapshot({
   libraryMeta: LibraryMeta(
     generation: libraryGeneration,
     albumCount: albumCount,
-    trackCount: 0,
-    restoredFromBackup: false,
+    trackCount: libraryTrackCount,
+    restoredFromBackup: restoredFromBackup,
+    folderCount: libraryFolderCount,
   ),
   settingsGeneration: 0,
   collectionsGeneration: 0,

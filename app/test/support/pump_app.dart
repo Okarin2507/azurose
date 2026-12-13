@@ -67,6 +67,7 @@ Future<FakeBridge> pumpApp(
   Set<String> likedTrackKeys = const <String>{},
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
+  Map<String, String> uiState = const <String, String>{},
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -82,6 +83,7 @@ Future<FakeBridge> pumpApp(
     likedTrackKeys: likedTrackKeys,
     startsStopped: startsStopped,
   );
+  bridge.uiStateStore.addAll(uiState);
   addTearDown(bridge.dispose);
   await tester.pumpWidget(
     ProviderScope(

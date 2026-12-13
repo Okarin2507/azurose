@@ -557,4 +557,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionScanReplayGain => 'Scan ReplayGain';
+
+  @override
+  String get onboardingTitle => 'Add your music';
+
+  @override
+  String get onboardingBody =>
+      'Azurose reads the folders you choose and keeps them up to date.';
+
+  @override
+  String get onboardingChooseFolders => 'Choose folders';
+
+  @override
+  String get onboardingSkip => 'Skip for now';
+
+  @override
+  String get onboardingPickFailedBody =>
+      'Azurose couldn\'t open the folder picker. Try again.';
+
+  @override
+  String get libraryEmptyScanning => 'Scanning';
+
+  @override
+  String get libraryEmptyScanningBody =>
+      'Your music appears here as the scan finds it.';
+
+  @override
+  String get libraryLoadErrorBody =>
+      'Try again. If it keeps happening, restart Azurose.';
+
+  @override
+  String get commonCopyDetails => 'Copy details';
+
+  @override
+  String get commonDismiss => 'Dismiss';
+
+  @override
+  String get restoredTitle => 'Library restored from a backup';
+
+  @override
+  String get restoredBody =>
+      'Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.';
+
+  @override
+  String get restoredRescan => 'Rescan';
 }
