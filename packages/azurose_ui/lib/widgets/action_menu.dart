@@ -20,6 +20,7 @@ class UiMenuAction {
     this.id,
     this.icon,
     this.shortcut,
+    this.shortcutActivator,
     this.enabled = true,
     this.danger = false,
   });
@@ -33,6 +34,10 @@ class UiMenuAction {
 
   /// The shortcut hint ("Ctrl+Enter"); separate from the label (UX_SPEC §10.2).
   final String? shortcut;
+
+  /// The same shortcut as an activator, so `MenuItemButton` owns its keyboard
+  /// handling and display rather than a hand-built trailing label.
+  final MenuSerializableShortcut? shortcutActivator;
   final bool enabled;
   final bool danger;
 }
@@ -48,6 +53,25 @@ class UiMenuSection {
   final bool danger;
 }
 
+/// An external handle for opening an [ActionMenuButton] from a card's or row's
+/// right-click, `Menu`/`Shift+F10` or long-press handler.
+class ActionMenuController {
+  _ActionMenuButtonState? _state;
+
+  bool get isAttached => _state != null;
+
+  /// Opens the menu, optionally at a global pointer position.
+  void open({Offset? position}) => _state?._open(position);
+
+  void _attach(_ActionMenuButtonState state) => _state = state;
+
+  void _detach(_ActionMenuButtonState state) {
+    if (identical(_state, state)) {
+      _state = null;
+    }
+  }
+}
+
 /// An overflow button that opens the catalogue's sections.
 class ActionMenuButton extends StatefulWidget {
   const ActionMenuButton({
@@ -55,6 +79,7 @@ class ActionMenuButton extends StatefulWidget {
     required this.sections,
     this.icon = AzuroseIcons.moreVert,
     this.compact,
+    this.controller,
     super.key,
   });
 
@@ -66,12 +91,55 @@ class ActionMenuButton extends StatefulWidget {
   /// Force the compact container; by default the window width decides.
   final bool? compact;
 
+  /// Lets the owning card/row open this menu from another gesture.
+  final ActionMenuController? controller;
+
   @override
   State<ActionMenuButton> createState() => _ActionMenuButtonState();
 }
 
 class _ActionMenuButtonState extends State<ActionMenuButton> {
   final MenuController _controller = MenuController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller?._attach(this);
+  }
+
+  @override
+  void didUpdateWidget(covariant ActionMenuButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?._detach(this);
+      widget.controller?._attach(this);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller?._detach(this);
+    super.dispose();
+  }
+
+  void _open(Offset? globalPosition) {
+    if (!mounted) {
+      return;
+    }
+    if (_isCompact(context)) {
+      _showSheet(context);
+      return;
+    }
+    final RenderBox? box = context.findRenderObject() as RenderBox?;
+    Offset? position;
+    if (globalPosition != null && box != null && box.hasSize) {
+      position = box.globalToLocal(globalPosition);
+    }
+    if (_controller.isOpen) {
+      _controller.close();
+    }
+    _controller.open(position: position);
+  }
 
   bool _isCompact(BuildContext context) =>
       widget.compact ??
@@ -104,7 +172,6 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
 
   List<Widget> _menuChildren(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextTheme text = Theme.of(context).textTheme;
     final List<Widget> children = <Widget>[];
     for (int i = 0; i < widget.sections.length; i++) {
       final UiMenuSection section = widget.sections[i];
@@ -119,11 +186,12 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
         children.add(
           MenuItemButton(
             leadingIcon: action.icon == null ? null : Icon(action.icon),
-            trailingIcon: action.shortcut == null
-                ? null
-                : Text(action.shortcut!, style: text.labelSmall),
+            shortcut: action.shortcutActivator,
             style: danger
-                ? MenuItemButton.styleFrom(foregroundColor: scheme.error)
+                ? MenuItemButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    iconColor: scheme.error,
+                  )
                 : null,
             onPressed: action.enabled ? action.onSelected : null,
             child: Text(action.label),

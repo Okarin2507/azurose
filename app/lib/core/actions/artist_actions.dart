@@ -4,15 +4,12 @@
 /// the catalogue but hidden, as the spec's fallback says.
 library;
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_action.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/catalogue_menu.dart';
-import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -33,12 +30,14 @@ abstract final class ArtistActions {
       icon: AzuroseIcons.playArrow,
       group: CatalogueGroup.play,
       shortcut: 'Enter',
+      gap: 'GAP-B1',
     ),
     CatalogueAction(
       id: 'artist.shuffle',
       labelKey: 'playerShuffle',
       icon: AzuroseIcons.shuffle,
       group: CatalogueGroup.play,
+      gap: 'GAP-B1',
     ),
     CatalogueAction(
       id: 'artist.playNext',
@@ -46,6 +45,7 @@ abstract final class ArtistActions {
       icon: AzuroseIcons.skipNext,
       group: CatalogueGroup.play,
       shortcut: 'Ctrl+Enter',
+      gap: 'GAP-B1',
     ),
     CatalogueAction(
       id: 'artist.addToQueue',
@@ -53,6 +53,7 @@ abstract final class ArtistActions {
       icon: AzuroseIcons.queueMusic,
       group: CatalogueGroup.play,
       shortcut: 'Shift+Enter',
+      gap: 'GAP-B1',
     ),
     // TODO(GAP-B3): no engine command for artist pictures yet.
     CatalogueAction(
@@ -71,50 +72,17 @@ abstract final class ArtistActions {
     ),
   ];
 
-  /// The menu for [target].
+  /// The menu for [target]. Play-all entries wait for key-based engine calls
+  /// (GAP-B1); only the UI-only Open entry is visible today.
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
     ArtistTarget target,
-  ) {
-    final bool hasTracks = target.trackKeys.isNotEmpty;
-    return catalogueSections(
-      definitions: definitions,
-      l10n: l10n,
-      callbacks: <String, VoidCallback>{
-        if (target.onOpen != null) 'artist.open': target.onOpen!,
-        if (hasTracks)
-          'artist.play': () => unawaited(
-            commands.playTracks(
-              trackKeys: target.trackKeys,
-              kind: PlaySourceKind.artist,
-              title: target.name,
-            ),
-          ),
-        if (hasTracks)
-          'artist.shuffle': () => unawaited(
-            commands.playTracks(
-              trackKeys: target.trackKeys,
-              kind: PlaySourceKind.artist,
-              title: target.name,
-              shuffle: true,
-            ),
-          ),
-        if (hasTracks)
-          'artist.playNext': () => unawaited(
-            commands.playNext(
-              target.trackKeys,
-              confirmation: l10n.snackPlaysNext(target.trackKeys.length),
-            ),
-          ),
-        if (hasTracks)
-          'artist.addToQueue': () => unawaited(
-            commands.addToQueue(
-              target.trackKeys,
-              confirmation: l10n.snackAddedToQueue(target.trackKeys.length),
-            ),
-          ),
-      },
-    );
-  }
+  ) => catalogueSections(
+    definitions: definitions,
+    l10n: l10n,
+    callbacks: <String, VoidCallback>{
+      if (target.onOpen != null) 'artist.open': target.onOpen!,
+    },
+  );
 }

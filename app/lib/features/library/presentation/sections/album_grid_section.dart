@@ -116,9 +116,13 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                   .read(libraryPlaybackProvider)
                   .playAlbum(album.key)
                   .ignore();
+              final ActionMenuController menuController =
+                  ActionMenuController();
               return AlbumCard(
                 title: album.name,
-                subtitle: l10n.albumCardSubtitle(album.artist, album.year),
+                subtitle: album.year > 0
+                    ? l10n.albumCardSubtitle(album.artist, album.year)
+                    : album.artist,
                 quality: album.quality,
                 coverPath: album.coverThumbPath,
                 letter: album.name,
@@ -126,7 +130,9 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                 playTooltip: l10n.playerPlay,
                 onOpen: open,
                 onPlay: play,
+                menuController: menuController,
                 menu: ActionMenuButton(
+                  controller: menuController,
                   tooltip: l10n.actionMoreOptions,
                   sections: AlbumActions.menu(
                     ref.read(catalogueCommandsProvider),

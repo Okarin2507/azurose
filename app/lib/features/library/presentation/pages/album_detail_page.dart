@@ -136,6 +136,8 @@ class AlbumDetailPage extends ConsumerWidget {
                   albumKey: albumKey,
                   albumStart: index,
                 );
+                final ActionMenuController menuController =
+                    ActionMenuController();
                 return ui.TrackRow(
                   title: track.title,
                   subtitle: track.artist,
@@ -155,7 +157,9 @@ class AlbumDetailPage extends ConsumerWidget {
                       track.key,
                     ], confirmation: l10n.snackAddedToQueue(1)),
                   ),
+                  menuController: menuController,
                   menu: ActionMenuButton(
+                    controller: menuController,
                     tooltip: l10n.actionMoreOptions,
                     sections: TrackActions.menu(commands, l10n, target),
                   ),

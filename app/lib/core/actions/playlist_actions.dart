@@ -8,13 +8,10 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import 'dart:async';
-
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_action.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/catalogue_menu.dart';
-import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -34,12 +31,14 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.playArrow,
     group: CatalogueGroup.play,
     shortcut: 'Enter',
+    gap: 'GAP-B1',
   );
   static const CatalogueAction shuffle = CatalogueAction(
     id: 'playlist.shuffle',
     labelKey: 'playerShuffle',
     icon: AzuroseIcons.shuffle,
     group: CatalogueGroup.play,
+    gap: 'GAP-B1',
   );
   static const CatalogueAction playNext = CatalogueAction(
     id: 'playlist.playNext',
@@ -47,6 +46,7 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.skipNext,
     group: CatalogueGroup.play,
     shortcut: 'Ctrl+Enter',
+    gap: 'GAP-B1',
   );
   static const CatalogueAction addToQueue = CatalogueAction(
     id: 'playlist.addToQueue',
@@ -54,6 +54,7 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.queueMusic,
     group: CatalogueGroup.play,
     shortcut: 'Shift+Enter',
+    gap: 'GAP-B1',
   );
   static const CatalogueAction rename = CatalogueAction(
     id: 'playlist.rename',
@@ -111,6 +112,22 @@ abstract final class PlaylistActions {
   );
 
   static const List<CatalogueAction> definitions = <CatalogueAction>[
+    // TODO(GAP-B1): list-level creation entries; the bridge create calls are
+    // not exposed yet.
+    CatalogueAction(
+      id: 'playlist.new',
+      labelKey: 'actionNewPlaylist',
+      icon: AzuroseIcons.add,
+      group: CatalogueGroup.library,
+      gap: 'bridge Collections::CreatePlaylist',
+    ),
+    CatalogueAction(
+      id: 'playlist.newSmart',
+      labelKey: 'actionNewSmartPlaylist',
+      icon: AzuroseIcons.add,
+      group: CatalogueGroup.library,
+      gap: 'bridge Collections::SaveSmartPlaylist',
+    ),
     play,
     shuffle,
     playNext,
@@ -125,62 +142,19 @@ abstract final class PlaylistActions {
     delete,
   ];
 
-  /// The menu for [target].
+  /// The menu for [target]. Play-all entries wait for key-based engine calls
+  /// (GAP-B1); Open and the smart-editor route stay visible.
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
     PlaylistTarget target,
-  ) {
-    final bool hasTracks = target.trackKeys.isNotEmpty;
-    final PlaySourceKind kind = switch (target.kind) {
-      PlaylistKind.custom => PlaySourceKind.playlist,
-      PlaylistKind.liked => PlaySourceKind.liked,
-      PlaylistKind.smart => PlaySourceKind.smartPlaylist,
-    };
-    final String? key = target.kind == PlaylistKind.liked
-        ? null
-        : target.playlistId?.toString();
-    return catalogueSections(
-      definitions: definitions,
-      l10n: l10n,
-      callbacks: <String, VoidCallback>{
-        if (target.onOpen != null) open.id: target.onOpen!,
-        if (hasTracks)
-          play.id: () => unawaited(
-            commands.playTracks(
-              trackKeys: target.trackKeys,
-              kind: kind,
-              title: target.name,
-              key: key,
-            ),
-          ),
-        if (hasTracks)
-          shuffle.id: () => unawaited(
-            commands.playTracks(
-              trackKeys: target.trackKeys,
-              kind: kind,
-              title: target.name,
-              key: key,
-              shuffle: true,
-            ),
-          ),
-        if (hasTracks)
-          playNext.id: () => unawaited(
-            commands.playNext(
-              target.trackKeys,
-              confirmation: l10n.snackPlaysNext(target.trackKeys.length),
-            ),
-          ),
-        if (hasTracks)
-          addToQueue.id: () => unawaited(
-            commands.addToQueue(
-              target.trackKeys,
-              confirmation: l10n.snackAddedToQueue(target.trackKeys.length),
-            ),
-          ),
-        if (target.kind == PlaylistKind.smart && target.onEditRules != null)
-          editRules.id: target.onEditRules!,
-      },
-    );
-  }
+  ) => catalogueSections(
+    definitions: definitions,
+    l10n: l10n,
+    callbacks: <String, VoidCallback>{
+      if (target.onOpen != null) 'playlist.open': target.onOpen!,
+      if (target.kind == PlaylistKind.smart && target.onEditRules != null)
+        'playlist.editRules': target.onEditRules!,
+    },
+  );
 }

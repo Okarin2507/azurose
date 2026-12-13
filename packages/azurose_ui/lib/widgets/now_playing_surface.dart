@@ -28,6 +28,7 @@ class NowPlayingSurface extends StatelessWidget {
     this.position,
     this.durationS = 0,
     this.coverExtent,
+    this.trailing = const <Widget>[],
     super.key,
   });
 
@@ -53,6 +54,10 @@ class NowPlayingSurface extends StatelessWidget {
   /// Overrides the cover edge length; the defaults are 48 (bar), 40 (mini)
   /// and 240 dp (full).
   final double? coverExtent;
+
+  /// Mini layout only: controls that sit at the end of the row while the
+  /// progress line above them still spans the whole surface.
+  final List<Widget> trailing;
 
   double get _defaultCover => switch (layout) {
     NowPlayingLayout.bar => 48,
@@ -124,11 +129,20 @@ class NowPlayingSurface extends StatelessWidget {
           coverWidget,
           const SizedBox(width: 12),
           Expanded(child: titleBlock),
+          ...trailing,
         ],
       ),
       NowPlayingLayout.full => Column(
         mainAxisSize: MainAxisSize.min,
-        children: <Widget>[coverWidget, const SizedBox(height: 16), titleBlock],
+        children: <Widget>[
+          coverWidget,
+          const SizedBox(height: 16),
+          titleBlock,
+          if (position != null) ...<Widget>[
+            const SizedBox(height: 16),
+            _Progress(position: position!, durationS: durationS),
+          ],
+        ],
       ),
     };
 

@@ -1,10 +1,13 @@
 /// The host that turns [ActionSnackBarService] messages into official
 /// `SnackBar`s (WP5.0, UX_SPEC §10.4, O12).
 ///
-/// It shows one at a time, 4 s (6 s with an action), above the player bar or
-/// mini player and as a polite live region. The app shell installs it; the
-/// catalogue only enqueues messages.
+/// One at a time, 4 s without an action and 6 s with one, above the player bar
+/// or mini player, paused while hovered or focused, and held while an error is
+/// showing in an unfocused window. material_ui 1.13 persists an Undo bar by
+/// default; this host owns the timer and dismisses it.
 library;
+
+import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,21 +31,49 @@ class ActionSnackBarHost extends ConsumerStatefulWidget {
   ConsumerState<ActionSnackBarHost> createState() => _ActionSnackBarHostState();
 }
 
-class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost> {
+class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
+    with WidgetsBindingObserver {
   ActionSnackBarService? _service;
   SnackMessage? _showing;
+  Timer? _timer;
+  bool _paused = false;
+  AppLifecycleState _lifecycle = AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _service = ref.read(actionSnackBarProvider);
     _service!.current.addListener(_onMessage);
+    // A message queued before this host mounted still appears (remount case).
+    _onMessage();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
     _service?.current.removeListener(_onMessage);
+    // Always advance the queue: an unmount must not strand the next message.
+    final SnackMessage? showing = _showing;
+    _showing = null;
+    if (showing != null) {
+      _service?.completed(showing);
+    }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycle = state;
+    final SnackMessage? showing = _showing;
+    if (showing != null &&
+        showing.isError &&
+        state != AppLifecycleState.resumed) {
+      _timer?.cancel();
+      return;
+    }
+    _restartTimer();
   }
 
   void _onMessage() {
@@ -51,49 +82,103 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost> {
       return;
     }
     final SnackMessage? message = service.current.value;
-    if (message == null || identical(message, _showing)) {
+    if (message == null) {
+      if (_showing != null) {
+        setState(() => _showing = null);
+      }
+      _timer?.cancel();
       return;
     }
-    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
-      context,
-    );
-    if (messenger == null) {
-      // No scaffold yet (the first frame): drop it rather than leak a listener.
-      service.completed(message);
+    if (identical(message, _showing)) {
       return;
     }
-    _showing = message;
-    messenger.hideCurrentSnackBar();
-    final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> controller =
-        messenger.showSnackBar(
-          SnackBar(
-            content: Semantics(
-              liveRegion: true,
-              container: true,
-              child: Text(message.text),
-            ),
-            action: message.actionLabel == null
-                ? null
-                : SnackBarAction(
-                    label: message.actionLabel!,
-                    onPressed: message.onAction ?? () {},
-                  ),
-            duration: Duration(seconds: message.actionLabel == null ? 4 : 6),
-            behavior: SnackBarBehavior.floating,
-            margin: EdgeInsets.fromLTRB(16, 0, 16, widget.bottomInset),
-          ),
-        );
-    controller.closed.then((SnackBarClosedReason reason) {
-      if (!mounted) {
-        return;
-      }
-      if (identical(_showing, message)) {
-        _showing = null;
-      }
-      service.completed(message);
-    });
+    setState(() => _showing = message);
+    _restartTimer();
+  }
+
+  Duration _durationFor(SnackMessage message) =>
+      Duration(seconds: message.actionLabel == null ? 4 : 6);
+
+  void _restartTimer() {
+    _timer?.cancel();
+    final SnackMessage? message = _showing;
+    if (message == null ||
+        _paused ||
+        (message.isError && _lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    _timer = Timer(_durationFor(message), _dismiss);
+  }
+
+  void _pause() {
+    _paused = true;
+    _timer?.cancel();
+  }
+
+  void _resume() {
+    _paused = false;
+    _restartTimer();
+  }
+
+  void _dismiss() {
+    _timer?.cancel();
+    final SnackMessage? message = _showing;
+    if (message == null) {
+      return;
+    }
+    setState(() => _showing = null);
+    _service?.completed(message);
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    final SnackMessage? message = _showing;
+    return Stack(
+      children: <Widget>[
+        widget.child,
+        if (message != null)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: widget.bottomInset,
+            child: SafeArea(
+              top: false,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: MouseRegion(
+                    onEnter: (_) => _pause(),
+                    onExit: (_) => _resume(),
+                    child: Focus(
+                      onFocusChange: (bool focused) =>
+                          focused ? _pause() : _resume(),
+                      child: SnackBar(
+                        // material_ui 1.13 persists an action bar by default;
+                        // the host timer is the only thing that dismisses it.
+                        persist: true,
+                        duration: _durationFor(message),
+                        animation: const AlwaysStoppedAnimation<double>(1),
+                        behavior: SnackBarBehavior.floating,
+                        margin: EdgeInsets.zero,
+                        content: Text(message.text),
+                        action: message.actionLabel == null
+                            ? null
+                            : SnackBarAction(
+                                label: message.actionLabel!,
+                                onPressed: () {
+                                  message.onAction?.call();
+                                  _dismiss();
+                                },
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

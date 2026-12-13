@@ -7,6 +7,7 @@
 library;
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ class AlbumCard extends StatefulWidget {
     this.subtitle,
     this.quality,
     this.coverPath,
+    this.coverOverride,
     this.letter,
     this.playTooltip,
     this.coverSemanticLabel,
@@ -25,6 +27,7 @@ class AlbumCard extends StatefulWidget {
     this.onPlay,
     this.onSecondaryTap,
     this.menu,
+    this.menuController,
     this.selected = false,
     this.selectionMode = false,
     this.onSelectionChanged,
@@ -43,6 +46,10 @@ class AlbumCard extends StatefulWidget {
 
   /// The cover thumb path, or null for a letter tile.
   final String? coverPath;
+
+  /// A test/preview override for the cover widget; production uses
+  /// [coverPath]/[CoverImage].
+  final Widget? coverOverride;
 
   /// The fallback letter (the album name's first letter).
   final String? letter;
@@ -65,6 +72,10 @@ class AlbumCard extends StatefulWidget {
   /// An optional catalogue menu button, drawn over the cover.
   final Widget? menu;
 
+  /// The controller the menu button uses, so the card can open it from
+  /// right-click, `Menu`/`Shift+F10` or long-press.
+  final ActionMenuController? menuController;
+
   final bool selected;
   final bool selectionMode;
   final ValueChanged<bool>? onSelectionChanged;
@@ -77,10 +88,97 @@ class AlbumCard extends StatefulWidget {
 }
 
 class _AlbumCardState extends State<AlbumCard> {
+  late FocusNode _focusNode;
+  bool _ownsFocusNode = false;
   bool _hovered = false;
   bool _focused = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _attach(widget.focusNode);
+  }
+
+  @override
+  void didUpdateWidget(covariant AlbumCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      _detach();
+      _attach(widget.focusNode);
+    }
+  }
+
+  void _attach(FocusNode? node) {
+    _ownsFocusNode = node == null;
+    _focusNode = node ?? FocusNode(debugLabel: 'AlbumCard');
+    _focusNode.addListener(_onFocusChanged);
+    _focusNode.onKeyEvent = _onKeyEvent;
+  }
+
+  void _detach() {
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.onKeyEvent = null;
+    if (_ownsFocusNode) {
+      _focusNode.dispose();
+    }
+  }
+
+  /// Only the card itself, never a focused child button, owns these keys.
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final bool alt = keyboard.isAltPressed;
+    final bool control = keyboard.isControlPressed;
+    final bool shift = keyboard.isShiftPressed;
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (alt && widget.onOpen != null) {
+        widget.onOpen!();
+        return KeyEventResult.handled;
+      }
+      if (!control && !shift) {
+        final VoidCallback? play = widget.onPlay ?? widget.onOpen;
+        if (play != null) {
+          play();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+    if (key == LogicalKeyboardKey.space && widget.onSelectionChanged != null) {
+      _toggleSelection();
+      return KeyEventResult.handled;
+    }
+    if ((key == LogicalKeyboardKey.contextMenu ||
+            (key == LogicalKeyboardKey.f10 && shift)) &&
+        widget.menuController != null) {
+      _openMenu();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _onFocusChanged() {
+    if (mounted) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
   bool get _showActions => _hovered || _focused || widget.selected;
+
+  void _toggleSelection() {
+    widget.onSelectionChanged?.call(!widget.selected);
+  }
+
+  void _openMenu() => widget.menuController?.open();
 
   @override
   Widget build(BuildContext context) {
@@ -90,9 +188,14 @@ class _AlbumCardState extends State<AlbumCard> {
     final Widget card = Card.filled(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        focusNode: widget.focusNode,
+        focusNode: _focusNode,
         onTap: widget.onOpen,
         onSecondaryTap: widget.onSecondaryTap,
+        onSecondaryTapDown: (TapDownDetails details) =>
+            widget.menuController?.open(position: details.globalPosition),
+        onLongPress: widget.onSelectionChanged != null
+            ? _toggleSelection
+            : (widget.menuController == null ? null : _openMenu),
         onHover: (bool value) => setState(() => _hovered = value),
         onFocusChange: (bool value) => setState(() => _focused = value),
         child: Column(
@@ -102,11 +205,12 @@ class _AlbumCardState extends State<AlbumCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  CoverImage(
-                    path: widget.coverPath,
-                    letter: widget.letter ?? widget.title,
-                    semanticLabel: widget.coverSemanticLabel,
-                  ),
+                  widget.coverOverride ??
+                      CoverImage(
+                        path: widget.coverPath,
+                        letter: widget.letter ?? widget.title,
+                        semanticLabel: widget.coverSemanticLabel,
+                      ),
                   if (widget.onPlay != null)
                     Positioned(
                       right: 8,
@@ -143,8 +247,7 @@ class _AlbumCardState extends State<AlbumCard> {
                         value: widget.selected,
                         onChanged: widget.onSelectionChanged == null
                             ? null
-                            : (bool? _) =>
-                                  widget.onSelectionChanged!(!widget.selected),
+                            : (bool? _) => _toggleSelection(),
                       ),
                     ),
                 ],
@@ -187,26 +290,11 @@ class _AlbumCardState extends State<AlbumCard> {
         ),
       ),
     );
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        // UX_SPEC §9.3: Enter plays, Alt+Enter opens the detail page.
-        const SingleActivator(LogicalKeyboardKey.enter):
-            widget.onPlay ?? widget.onOpen ?? () {},
-        const SingleActivator(LogicalKeyboardKey.numpadEnter):
-            widget.onPlay ?? widget.onOpen ?? () {},
-        const SingleActivator(LogicalKeyboardKey.enter, alt: true):
-            widget.onOpen ?? () {},
-        const SingleActivator(LogicalKeyboardKey.numpadEnter, alt: true):
-            widget.onOpen ?? () {},
-        if (widget.onSelectionChanged != null)
-          const SingleActivator(LogicalKeyboardKey.space): () =>
-              widget.onSelectionChanged!(!widget.selected),
-      },
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: card,
-      ),
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: card,
     );
   }
 }

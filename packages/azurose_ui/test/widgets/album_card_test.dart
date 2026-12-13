@@ -5,6 +5,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:azurose_ui/azurose_ui.dart';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,14 @@ Widget _host(Widget child) => MaterialApp(
     body: Center(child: SizedBox(width: 240, height: 320, child: child)),
   ),
 );
+
+List<UiMenuSection> _menuSections() => <UiMenuSection>[
+  UiMenuSection(
+    actions: <UiMenuAction>[
+      UiMenuAction(label: 'Menu action', onSelected: () {}),
+    ],
+  ),
+];
 
 void main() {
   testWidgets('shows the album, artist line and the quality data label', (
@@ -97,6 +106,135 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     expect(opened, 1);
+  });
+
+  testWidgets('Enter on the focused menu button opens it, not the album', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    final FocusNode cardFocus = FocusNode();
+    addTearDown(cardFocus.dispose);
+    int played = 0;
+    int selected = 0;
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          letter: 'Afterglow',
+          focusNode: cardFocus,
+          onPlay: () => played++,
+          onSelectionChanged: (bool value) => selected++,
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+    // Focus the card first: its menu is visible on focus and only then is the
+    // button focusable (the hidden state deliberately excludes focus).
+    cardFocus.requestFocus();
+    await tester.pump();
+    final FocusNode menuFocus = Focus.of(
+      tester.element(find.byIcon(AzuroseIcons.moreVert)),
+    );
+    menuFocus.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+    expect(played, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    cardFocus.requestFocus();
+    await tester.pump();
+    menuFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(selected, 0);
+  });
+
+  testWidgets('right-click and the Menu key open the card menu', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          letter: 'Afterglow',
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tapAt(
+      tester.getCenter(find.byType(AlbumCard)),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+  });
+
+  testWidgets('the Menu key opens the card menu when the card has focus', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    final FocusNode cardFocus = FocusNode();
+    addTearDown(cardFocus.dispose);
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          focusNode: cardFocus,
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+    cardFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+  });
+
+  testWidgets('long-press opens the menu when selection is not active', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.longPress(find.byType(AlbumCard));
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
   });
 
   testWidgets('selection shows the official checkbox and toggles', (

@@ -85,6 +85,29 @@ void main() {
     },
   );
 
+  testWidgets('an album with no year omits the year separator', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 1),
+      albums: <AlbumSummary>[
+        const AlbumSummary(
+          key: 'Unknown\u001FArtist',
+          name: 'Unknown Year',
+          artist: 'Artist',
+          year: 0,
+          trackCount: 1,
+          durationS: 60,
+        ),
+      ],
+    );
+
+    expect(find.text('Artist'), findsOneWidget);
+    expect(find.textContaining('· 0'), findsNothing);
+  });
+
   testWidgets('an empty library after the load shows the empty state', (
     WidgetTester tester,
   ) async {

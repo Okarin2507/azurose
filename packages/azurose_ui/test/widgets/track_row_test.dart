@@ -1,7 +1,10 @@
 /// TrackRow: content, playing and selected states, keyboard actions (WP5.0).
 library;
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:azurose_ui/azurose_ui.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +22,7 @@ TrackRow _row({
   VoidCallback? onAddToQueue,
   VoidCallback? onToggleSelected,
   Widget? menu,
+  ActionMenuController? menuController,
 }) => TrackRow(
   title: 'First Light',
   subtitle: 'The Lanterns',
@@ -33,7 +37,16 @@ TrackRow _row({
   onAddToQueue: onAddToQueue,
   onToggleSelected: onToggleSelected,
   menu: menu,
+  menuController: menuController,
 );
+
+List<UiMenuSection> _menuSections() => <UiMenuSection>[
+  UiMenuSection(
+    actions: <UiMenuAction>[
+      UiMenuAction(label: 'Menu action', onSelected: () {}),
+    ],
+  ),
+];
 
 void main() {
   testWidgets('shows number, title, artist, duration and the menu', (
@@ -58,6 +71,10 @@ void main() {
       find.byIcon(AzuroseIcons.equalizer),
     );
     expect(equalizer.semanticLabel, 'Playing');
+    expect(
+      equalizer.color,
+      Theme.of(tester.element(find.byType(TrackRow))).colorScheme.primary,
+    );
     final ListTile tile = tester.widget<ListTile>(find.byType(ListTile));
     expect(tile.selected, isFalse);
   });
@@ -105,6 +122,91 @@ void main() {
     expect(queued, 1);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     expect(selected, 1);
+  });
+
+  testWidgets('Enter on the focused row menu opens it, not the row', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    int played = 0;
+    int selected = 0;
+    await tester.pumpWidget(
+      _host(
+        _row(
+          onPlay: () => played++,
+          onToggleSelected: () => selected++,
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+    final FocusNode menuFocus = Focus.of(
+      tester.element(find.byIcon(AzuroseIcons.moreVert)),
+    );
+    menuFocus.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+    expect(played, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    menuFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(selected, 0);
+  });
+
+  testWidgets('right-click opens the row menu', (WidgetTester tester) async {
+    final ActionMenuController menuController = ActionMenuController();
+    await tester.pumpWidget(
+      _host(
+        _row(
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tapAt(
+      tester.getCenter(find.byType(ListTile)),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+  });
+
+  testWidgets('long-press opens the menu when selection is not active', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    await tester.pumpWidget(
+      _host(
+        _row(
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+    await tester.longPress(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
   });
 
   testWidgets('a tap and a long-press reach the row callbacks', (

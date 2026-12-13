@@ -61,6 +61,30 @@ abstract final class QueueActions {
     icon: AzuroseIcons.person,
     group: CatalogueGroup.navigate,
   );
+  static const CatalogueAction favorite = CatalogueAction(
+    id: 'queue.favorite',
+    labelKey: 'actionAddToFavorites',
+    icon: AzuroseIcons.favorite,
+    group: CatalogueGroup.library,
+    shortcut: 'Ctrl+L',
+    gap: 'bridge Collections::ToggleLikeTracks',
+  );
+  static const CatalogueAction addToPlaylist = CatalogueAction(
+    id: 'queue.addToPlaylist',
+    labelKey: 'actionAddToPlaylist',
+    icon: AzuroseIcons.playlistPlay,
+    group: CatalogueGroup.library,
+    shortcut: 'Ctrl+P',
+    gap: 'bridge Collections::AddTracksToPlaylist',
+  );
+  static const CatalogueAction editTags = CatalogueAction(
+    id: 'queue.editTags',
+    labelKey: 'actionEditTags',
+    icon: AzuroseIcons.tune,
+    group: CatalogueGroup.library,
+    shortcut: 'Ctrl+E',
+    gap: 'bridge Tags::Save',
+  );
 
   static const List<CatalogueAction> definitions = <CatalogueAction>[
     playNow,
@@ -69,6 +93,9 @@ abstract final class QueueActions {
     moveDown,
     goToAlbum,
     goToArtist,
+    favorite,
+    addToPlaylist,
+    editTags,
   ];
 
   /// The menu for a queue row.

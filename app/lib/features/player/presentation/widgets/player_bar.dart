@@ -67,17 +67,13 @@ class _MiniPlayer extends ConsumerWidget {
     final Track? track = playback.current;
     return SizedBox(
       height: PlayerBar.miniHeight,
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: NowPlayingSurface(
-              layout: NowPlayingLayout.mini,
-              title: track?.title ?? l10n.playerNothingPlaying,
-              artist: track?.artist,
-              position: ref.watch(playbackPositionProvider),
-              durationS: playback.durationS,
-            ),
-          ),
+      child: NowPlayingSurface(
+        layout: NowPlayingLayout.mini,
+        title: track?.title ?? l10n.playerNothingPlaying,
+        artist: track?.artist,
+        position: ref.watch(playbackPositionProvider),
+        durationS: playback.durationS,
+        trailing: <Widget>[
           IconButton(
             icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow),
             tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,

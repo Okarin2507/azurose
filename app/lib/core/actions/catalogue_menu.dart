@@ -5,7 +5,8 @@
 /// omitted, so an empty divider never appears.
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'package:azurose/core/actions/catalogue_action.dart';
 import 'package:azurose/core/actions/catalogue_labels.dart';
@@ -37,6 +38,7 @@ List<UiMenuSection> catalogueSections({
             label: catalogueLabel(l10n, definition.labelKey),
             icon: definition.icon,
             shortcut: definition.shortcut,
+            shortcutActivator: _shortcutActivator(definition.shortcut),
             danger: definition.group == CatalogueGroup.danger,
             onSelected: callback,
           ),
@@ -61,3 +63,43 @@ List<String> visibleCatalogueIds({
     if (definition.gap == null && callbacks.contains(definition.id))
       definition.id,
 ];
+
+/// Parses the catalogue's display shortcut ("Ctrl+Enter", "Alt+↑") into the
+/// activator `MenuItemButton` uses for its own keyboard handling and label.
+MenuSerializableShortcut? _shortcutActivator(String? shortcut) {
+  if (shortcut == null) {
+    return null;
+  }
+  bool control = false;
+  bool shift = false;
+  bool alt = false;
+  String keyName = shortcut;
+  for (final String part in shortcut.split('+')) {
+    switch (part) {
+      case 'Ctrl':
+        control = true;
+      case 'Shift':
+        shift = true;
+      case 'Alt':
+        alt = true;
+      default:
+        keyName = part;
+    }
+  }
+  final LogicalKeyboardKey? key = switch (keyName) {
+    'Enter' => LogicalKeyboardKey.enter,
+    'Space' => LogicalKeyboardKey.space,
+    'Delete' => LogicalKeyboardKey.delete,
+    'F2' => LogicalKeyboardKey.f2,
+    '↑' => LogicalKeyboardKey.arrowUp,
+    '↓' => LogicalKeyboardKey.arrowDown,
+    'L' => LogicalKeyboardKey.keyL,
+    'P' => LogicalKeyboardKey.keyP,
+    'E' => LogicalKeyboardKey.keyE,
+    _ => null,
+  };
+  if (key == null) {
+    return null;
+  }
+  return SingleActivator(key, control: control, shift: shift, alt: alt);
+}

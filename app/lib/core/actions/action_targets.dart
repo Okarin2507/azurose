@@ -68,16 +68,9 @@ final class AlbumTarget {
 
 /// One artist row or detail header.
 final class ArtistTarget {
-  const ArtistTarget({
-    required this.name,
-    required this.trackKeys,
-    this.onOpen,
-  });
+  const ArtistTarget({required this.name, this.onOpen});
 
   final String name;
-
-  /// The artist's tracks, from the feature's query; empty hides Play.
-  final List<String> trackKeys;
   final VoidCallback? onOpen;
 }
 
@@ -88,7 +81,6 @@ enum PlaylistKind { custom, liked, smart }
 final class PlaylistTarget {
   const PlaylistTarget({
     required this.name,
-    required this.trackKeys,
     required this.kind,
     this.playlistId,
     this.onOpen,
@@ -96,7 +88,6 @@ final class PlaylistTarget {
   });
 
   final String name;
-  final List<String> trackKeys;
   final PlaylistKind kind;
 
   /// The custom or smart playlist id; null for Favorites.
@@ -122,4 +113,12 @@ final class QueueTarget {
   final int index;
   final VoidCallback? onGoToAlbum;
   final VoidCallback? onGoToArtist;
+}
+
+/// A multi-selection of tracks (UX_SPEC §7.1 "Selection"). Mixed selections
+/// are not allowed; albums use their own selection path.
+final class SelectionTarget {
+  const SelectionTarget({required this.trackKeys});
+
+  final List<String> trackKeys;
 }

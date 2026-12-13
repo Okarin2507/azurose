@@ -4,11 +4,11 @@
 /// queue. The app passes every label and the catalogue's menu widget, so the
 /// package stays free of the app's localisations, bridge models and commands.
 /// Selection is `ListTile.selected`; the playing state uses the equaliser
-/// glyph and the `primary` role (UX_SPEC §4.2).
+/// glyph in the `primary` role (UX_SPEC §4.2).
 library;
 
-import 'package:azurose_ui/icons/azurose_icons.dart';
-import 'package:azurose_ui/widgets/cover_image.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/track_row_leading.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +32,7 @@ class TrackRow extends StatefulWidget {
     this.onAddToQueue,
     this.onToggleFavorite,
     this.menu,
+    this.menuController,
     this.actions = const <Widget>[],
     this.focusNode,
     super.key,
@@ -80,6 +81,9 @@ class TrackRow extends StatefulWidget {
   /// reachable (UX_SPEC §9: every action is in the menu).
   final Widget? menu;
 
+  /// Opens the menu from right-click, `Menu`/`Shift+F10` or long-press.
+  final ActionMenuController? menuController;
+
   /// Row buttons such as the heart and the add-to-playlist button. They appear
   /// on hover, on focus and on the playing row (UX_SPEC §4.2).
   final List<Widget> actions;
@@ -114,15 +118,63 @@ class _TrackRowState extends State<TrackRow> {
 
   void _attach(FocusNode? node) {
     _ownsFocusNode = node == null;
-    _focusNode = node ?? FocusNode();
+    _focusNode = node ?? FocusNode(debugLabel: 'TrackRow');
     _focusNode.addListener(_onFocusChange);
+    _focusNode.onKeyEvent = _onKeyEvent;
   }
 
   void _detach() {
     _focusNode.removeListener(_onFocusChange);
+    _focusNode.onKeyEvent = null;
     if (_ownsFocusNode) {
       _focusNode.dispose();
     }
+  }
+
+  /// Only the row itself, never the focused ⋮ or a row action, owns these keys.
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final bool control = keyboard.isControlPressed;
+    final bool shift = keyboard.isShiftPressed;
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (control && widget.onPlayNext != null) {
+        widget.onPlayNext!();
+        return KeyEventResult.handled;
+      }
+      if (shift && widget.onAddToQueue != null) {
+        widget.onAddToQueue!();
+        return KeyEventResult.handled;
+      }
+      if (!control && !shift) {
+        final VoidCallback? play = widget.onPlay ?? widget.onTap;
+        if (play != null) {
+          play();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+    if (key == LogicalKeyboardKey.space && widget.onToggleSelected != null) {
+      widget.onToggleSelected!();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyL &&
+        control &&
+        widget.onToggleFavorite != null) {
+      widget.onToggleFavorite!();
+      return KeyEventResult.handled;
+    }
+    if ((key == LogicalKeyboardKey.contextMenu ||
+            (key == LogicalKeyboardKey.f10 && shift)) &&
+        widget.menuController != null) {
+      _openMenu();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _onFocusChange() {
@@ -140,6 +192,15 @@ class _TrackRowState extends State<TrackRow> {
   bool get _showActions =>
       _hovered || _focused || widget.isPlaying || widget.isSelected;
 
+  void _openMenu() => widget.menuController?.open();
+
+  VoidCallback? get _longPress {
+    if (widget.onToggleSelected != null) {
+      return widget.onToggleSelected;
+    }
+    return widget.menuController == null ? null : _openMenu;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -154,17 +215,18 @@ class _TrackRowState extends State<TrackRow> {
       focusNode: _focusNode,
       selected: widget.isSelected,
       onTap: widget.onTap,
-      onLongPress: widget.onToggleSelected,
+      onLongPress: _longPress,
       leading: SizedBox(
         width: 40,
         height: 40,
-        child: _Leading(
+        child: TrackRowLeading(
           number: widget.number,
           coverPath: widget.coverPath,
           coverLetter: widget.coverLetter,
           coverSemanticLabel: widget.coverSemanticLabel,
           playingSemanticLabel: widget.playingSemanticLabel,
           isPlaying: widget.isPlaying,
+          playingColor: scheme.primary,
         ),
       ),
       title: Text(
@@ -186,72 +248,15 @@ class _TrackRowState extends State<TrackRow> {
           ? null
           : Row(mainAxisSize: MainAxisSize.min, children: trailing),
     );
-    final Map<ShortcutActivator, VoidCallback> bindings =
-        <ShortcutActivator, VoidCallback>{
-          if (widget.onPlay != null)
-            const SingleActivator(LogicalKeyboardKey.enter): widget.onPlay!,
-          if (widget.onPlay != null)
-            const SingleActivator(LogicalKeyboardKey.numpadEnter):
-                widget.onPlay!,
-          if (widget.onToggleSelected != null)
-            const SingleActivator(LogicalKeyboardKey.space):
-                widget.onToggleSelected!,
-          if (widget.onPlayNext != null)
-            const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                widget.onPlayNext!,
-          if (widget.onAddToQueue != null)
-            const SingleActivator(LogicalKeyboardKey.enter, shift: true):
-                widget.onAddToQueue!,
-          if (widget.onToggleFavorite != null)
-            const SingleActivator(LogicalKeyboardKey.keyL, control: true):
-                widget.onToggleFavorite!,
-        };
+
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: CallbackShortcuts(bindings: bindings, child: tile),
+      child: GestureDetector(
+        onSecondaryTapDown: (TapDownDetails details) =>
+            widget.menuController?.open(position: details.globalPosition),
+        child: tile,
+      ),
     );
-  }
-}
-
-class _Leading extends StatelessWidget {
-  const _Leading({
-    required this.number,
-    required this.coverPath,
-    required this.coverLetter,
-    required this.coverSemanticLabel,
-    required this.playingSemanticLabel,
-    required this.isPlaying,
-  });
-
-  final int? number;
-  final String? coverPath;
-  final String? coverLetter;
-  final String? coverSemanticLabel;
-  final String? playingSemanticLabel;
-  final bool isPlaying;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isPlaying) {
-      return Icon(AzuroseIcons.equalizer, semanticLabel: playingSemanticLabel);
-    }
-    if (coverPath != null) {
-      return CoverImage(
-        path: coverPath,
-        letter: coverLetter,
-        semanticLabel: coverSemanticLabel,
-      );
-    }
-    if (number != null) {
-      return Center(
-        child: Text(
-          '${number!}',
-          textAlign: TextAlign.end,
-          style: Theme.of(context).textTheme.labelMedium,
-        ),
-      );
-    }
-    return const Icon(AzuroseIcons.musicNote);
   }
 }

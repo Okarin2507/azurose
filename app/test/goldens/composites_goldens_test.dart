@@ -8,8 +8,17 @@
 @Tags(<String>['golden'])
 library;
 
+import 'dart:io';
+import 'dart:ui' as ui show Codec, Image, instantiateImageCodec;
+import 'dart:ui' show Locale, PointerDeviceKind;
+
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/snackbar_host.dart';
+import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart' show AlbumSummary;
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -20,6 +29,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_bridge.dart';
 import '../support/golden_harness.dart';
 
 ThemeData _theme() =>
@@ -31,57 +41,22 @@ Widget _app(Widget home) => MaterialApp(
   home: Scaffold(body: home),
 );
 
-List<UiMenuSection> _menuSections() => <UiMenuSection>[
-  UiMenuSection(
-    actions: <UiMenuAction>[
-      UiMenuAction(
-        label: 'Play',
-        icon: AzuroseIcons.playArrow,
-        onSelected: () {},
-      ),
-      UiMenuAction(
-        label: 'Play next',
-        icon: AzuroseIcons.skipNext,
-        shortcut: 'Ctrl+Enter',
-        onSelected: () {},
-      ),
-      UiMenuAction(
-        label: 'Add to queue',
-        icon: AzuroseIcons.queueMusic,
-        shortcut: 'Shift+Enter',
-        onSelected: () {},
-      ),
-    ],
-  ),
-  UiMenuSection(
-    actions: <UiMenuAction>[
-      UiMenuAction(
-        label: 'Add to favorites',
-        icon: AzuroseIcons.favorite,
-        shortcut: 'Ctrl+L',
-        enabled: false,
-        onSelected: () {},
-      ),
-      UiMenuAction(
-        label: 'Add to playlist…',
-        icon: AzuroseIcons.playlistPlay,
-        shortcut: 'Ctrl+P',
-        onSelected: () {},
-      ),
-    ],
-  ),
-  UiMenuSection(
-    danger: true,
-    actions: <UiMenuAction>[
-      UiMenuAction(
-        label: 'Remove from library…',
-        icon: AzuroseIcons.close,
-        danger: true,
-        onSelected: () {},
-      ),
-    ],
-  ),
-];
+List<UiMenuSection> _realMenuSections(ProviderContainer container) {
+  final CatalogueCommands commands = container.read(catalogueCommandsProvider);
+  final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
+  return TrackActions.menu(
+    commands,
+    l10n,
+    const TrackTarget(
+      trackKey: '/music/one.flac',
+      title: 'First Light',
+      onGoToAlbum: _noop,
+      onGoToArtist: _noop,
+    ),
+  );
+}
+
+void _noop() {}
 
 Widget _albumGrid({required int columns}) => GridView.builder(
   padding: const EdgeInsets.all(24),
@@ -106,7 +81,7 @@ Widget _albumGrid({required int columns}) => GridView.builder(
   },
 );
 
-Widget _trackList() => ListView(
+Widget _trackList(List<UiMenuSection> sections) => ListView(
   padding: const EdgeInsets.all(24),
   children: <Widget>[
     TrackRow(
@@ -114,10 +89,7 @@ Widget _trackList() => ListView(
       subtitle: goldenTracks[0].artist,
       number: goldenTracks[0].trackNumber,
       durationLabel: '3:52',
-      menu: ActionMenuButton(
-        tooltip: 'More options',
-        sections: _menuSections(),
-      ),
+      menu: ActionMenuButton(tooltip: 'More options', sections: sections),
     ),
     TrackRow(
       title: goldenTracks[1].title,
@@ -126,10 +98,7 @@ Widget _trackList() => ListView(
       durationLabel: '4:18',
       isPlaying: true,
       playingSemanticLabel: 'Playing',
-      menu: ActionMenuButton(
-        tooltip: 'More options',
-        sections: _menuSections(),
-      ),
+      menu: ActionMenuButton(tooltip: 'More options', sections: sections),
     ),
     TrackRow(
       title: goldenTracks[2].title,
@@ -137,10 +106,7 @@ Widget _trackList() => ListView(
       number: goldenTracks[2].trackNumber,
       durationLabel: '4:04',
       isSelected: true,
-      menu: ActionMenuButton(
-        tooltip: 'More options',
-        sections: _menuSections(),
-      ),
+      menu: ActionMenuButton(tooltip: 'More options', sections: sections),
     ),
   ],
 );
@@ -166,27 +132,108 @@ void main() {
     await expectGolden(tester, key, 'widgets/album_cards_compact.png');
   });
 
-  testWidgets('track rows: normal, playing, selected', (
+  testWidgets('album card hover and a real fixture cover', (
     WidgetTester tester,
   ) async {
+    expect(
+      File('test/support/fixtures/cover.png').existsSync(),
+      isTrue,
+      reason: 'fixture cover must resolve from the app directory',
+    );
+    final ui.Image cover = (await tester.runAsync(() async {
+      final bytes = await File('test/support/fixtures/cover.png').readAsBytes();
+      final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+      return (await codec.getNextFrame()).image;
+    }))!;
+    addTearDown(cover.dispose);
     final GlobalKey key = await pumpInBoundary(
       tester,
       size: desktopSize,
-      child: _app(_trackList()),
+      child: _app(
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const SizedBox(
+                width: 280,
+                height: 360,
+                child: AlbumCard(
+                  title: 'Afterglow',
+                  subtitle: 'The Lanterns · 2021',
+                  quality: 'FLAC / 24BIT / 96KHZ',
+                  letter: 'Afterglow',
+                  playTooltip: 'Play',
+                  onPlay: _noop,
+                ),
+              ),
+              const SizedBox(width: 32),
+              SizedBox(
+                width: 280,
+                height: 360,
+                child: AlbumCard(
+                  title: 'Blue Hour',
+                  subtitle: 'Mira Vale · 2019',
+                  quality: 'FLAC / 16BIT / 44.1KHZ',
+                  coverOverride: RawImage(image: cover, fit: BoxFit.cover),
+                  letter: 'Blue Hour',
+                  onOpen: _noop,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.byType(AlbumCard).first));
+    await tester.pump();
+    expect(find.byIcon(AzuroseIcons.playArrow), findsOneWidget);
+    await expectGolden(tester, key, 'widgets/album_card_states.png');
+  });
+
+  testWidgets('track rows: normal, playing, selected', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+    final GlobalKey key = await pumpInBoundary(
+      tester,
+      size: desktopSize,
+      child: _app(_trackList(_realMenuSections(container))),
     );
     await expectGolden(tester, key, 'widgets/track_rows_wide.png');
   });
 
   testWidgets('track rows at compact', (WidgetTester tester) async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
     final GlobalKey key = await pumpInBoundary(
       tester,
       size: compactSize,
-      child: _app(_trackList()),
+      child: _app(_trackList(_realMenuSections(container))),
     );
     await expectGolden(tester, key, 'widgets/track_rows_compact.png');
   });
 
   testWidgets('action menu on desktop', (WidgetTester tester) async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
     final GlobalKey key = await pumpInBoundary(
       tester,
       size: desktopSize,
@@ -194,7 +241,7 @@ void main() {
         Center(
           child: ActionMenuButton(
             tooltip: 'More options',
-            sections: _menuSections(),
+            sections: _realMenuSections(container),
           ),
         ),
       ),
@@ -207,6 +254,12 @@ void main() {
   testWidgets('action menu as a bottom sheet on compact', (
     WidgetTester tester,
   ) async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
     final GlobalKey key = await pumpInBoundary(
       tester,
       size: compactSize,
@@ -214,7 +267,7 @@ void main() {
         Center(
           child: ActionMenuButton(
             tooltip: 'More options',
-            sections: _menuSections(),
+            sections: _realMenuSections(container),
           ),
         ),
       ),

@@ -49,8 +49,12 @@ class AppShell extends ConsumerWidget {
     final int selected = destinationIndexFor(location);
     final bool hasTrack = projection.snapshot?.playback.current != null;
     final bool compact = MediaQuery.sizeOf(context).width < 600;
-    // Keep the snackbar above the 88 dp bar or 64 dp mini player (UX_SPEC §10.4).
-    final double bottomInset = hasTrack ? (compact ? 72 : 96) : 8;
+    // The host is outside AdaptiveScaffold's Scaffold, so its inset includes
+    // the compact NavigationBar (80 dp) as well as the 64 dp mini player or
+    // the 88 dp desktop bar (UX_SPEC §10.4 rule 2).
+    final double bottomInset = compact
+        ? (hasTrack ? 152 : 88)
+        : (hasTrack ? 96 : 8);
     return ActionSnackBarHost(
       bottomInset: bottomInset,
       child: AdaptiveScaffold(

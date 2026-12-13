@@ -76,6 +76,52 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('the mini progress spans the trailing controls too', (
+    WidgetTester tester,
+  ) async {
+    final ValueNotifier<double> position = ValueNotifier<double>(1);
+    addTearDown(position.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 64,
+            child: NowPlayingSurface(
+              layout: NowPlayingLayout.mini,
+              title: 'First Light',
+              position: position,
+              durationS: 10,
+              trailing: const <Widget>[SizedBox(width: 100)],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(LinearProgressIndicator)).width, 400);
+  });
+
+  testWidgets('the full layout uses the position it is given', (
+    WidgetTester tester,
+  ) async {
+    final ValueNotifier<double> position = ValueNotifier<double>(5);
+    addTearDown(position.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NowPlayingSurface(
+            layout: NowPlayingLayout.full,
+            title: 'First Light',
+            position: position,
+            durationS: 10,
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
   testWidgets('the bar layout has no progress line', (
     WidgetTester tester,
   ) async {

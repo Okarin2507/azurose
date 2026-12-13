@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose_ui/azurose_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,6 +55,50 @@ void main() {
     await tester.tap(find.text('Play'));
     await tester.pumpAndSettle();
     expect(played, 1);
+  });
+
+  testWidgets('an external controller opens the menu', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ActionMenuController controller = ActionMenuController();
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ActionMenuButton(
+              controller: controller,
+              tooltip: 'More options',
+              sections: <UiMenuSection>[
+                UiMenuSection(
+                  actions: <UiMenuAction>[
+                    UiMenuAction(
+                      label: 'Play',
+                      shortcutActivator: const SingleActivator(
+                        LogicalKeyboardKey.enter,
+                        control: true,
+                      ),
+                      onSelected: () {},
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    controller.open();
+    await tester.pumpAndSettle();
+    expect(find.text('Play'), findsOneWidget);
+    expect(
+      tester.widget<MenuItemButton>(find.byType(MenuItemButton)).shortcut,
+      isNotNull,
+    );
   });
 
   testWidgets('compact windows open the modal bottom sheet', (

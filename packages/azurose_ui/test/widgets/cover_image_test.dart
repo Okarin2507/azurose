@@ -69,8 +69,10 @@ void main() {
 
     final Image image = tester.widget<Image>(find.byType(Image));
     final ResizeImage provider = image.image as ResizeImage;
-    expect(provider.width, 200);
-    expect(provider.height, 160);
+    // One edge, rounded up to the next bucket; BoxFit.cover keeps the aspect.
+    expect(provider.width, 256);
+    expect(provider.height, isNull);
+    expect(image.fit, BoxFit.cover);
   });
 
   testWidgets('a semantic label turns the cover into one image node', (

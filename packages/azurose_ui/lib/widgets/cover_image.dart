@@ -42,8 +42,17 @@ class CoverImage extends StatelessWidget {
 
   final BoxFit fit;
 
-  /// The largest edge decoded, a guard against an accidental huge layout.
-  static const int _maxDecodedEdge = 2048;
+  /// Decode buckets for the long edge; a resize within one bucket reuses the
+  /// same image, and the bucket list caps the decoded size.
+  static const List<int> _decodeBuckets = <int>[
+    64,
+    128,
+    256,
+    384,
+    512,
+    768,
+    1024,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -54,20 +63,24 @@ class CoverImage extends StatelessWidget {
           return _Placeholder(letter: letter, icon: placeholderIcon);
         }
         final double dpr = MediaQuery.devicePixelRatioOf(context);
-        // A parent with an unbounded axis (a Row without Expanded) still decodes
-        // at a small, safe size rather than at the source resolution.
+        // One edge only: decode by the longer side and let BoxFit.cover crop
+        // the other, so the aspect ratio is preserved and a resize step within
+        // the same bucket does not re-decode.
         final double width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : 48;
-        final int cacheWidth = (width * dpr).round().clamp(1, _maxDecodedEdge);
-        final int? cacheHeight = constraints.hasBoundedHeight
-            ? (constraints.maxHeight * dpr).round().clamp(1, _maxDecodedEdge)
-            : null;
+        final double height = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : width;
+        final double target = (width > height ? width : height) * dpr;
+        final int cacheWidth = _decodeBuckets.firstWhere(
+          (int bucket) => bucket >= target,
+          orElse: () => _decodeBuckets.last,
+        );
         return Image.file(
           File(file),
           fit: fit,
           cacheWidth: cacheWidth,
-          cacheHeight: cacheHeight,
           filterQuality: FilterQuality.low,
           errorBuilder: (
             BuildContext context,

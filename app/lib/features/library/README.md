@@ -17,7 +17,7 @@ mark what plays); `Library::Changed` bumps the generation.
 
 **Selectors.** `projectionProvider` (snapshot + events), `libraryGenerationProvider` (reload on a
 rescan), `albumsProvider` (pages), `albumTracksProvider(key)` (one album's rows),
-`libraryPlaybackProvider` (the play controller), `snapshotProvider.select((s) => s.playback.current?.key)`
+`libraryPlaybackProvider` (the play controller), `projectionProvider.select((s) => s.playback.current?.key)`
 (the playing row's equalizer), `catalogueCommandsProvider` (menu commands and confirmations).
 
 **Structure.** `application/` holds the album pager, the album track list and the play controller;

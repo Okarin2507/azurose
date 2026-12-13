@@ -36,9 +36,28 @@ abstract final class AlbumActions {
   );
   static const CatalogueAction shuffle = CatalogueAction(
     id: 'album.shuffle',
-    labelKey: 'actionPlayNext',
+    labelKey: 'playerShuffle',
     icon: AzuroseIcons.shuffle,
     group: CatalogueGroup.play,
+  );
+  static const CatalogueAction playNext = CatalogueAction(
+    id: 'album.playNext',
+    labelKey: 'actionPlayNext',
+    icon: AzuroseIcons.skipNext,
+    group: CatalogueGroup.play,
+    shortcut: 'Ctrl+Enter',
+    // TODO(WP5.16a/GAP-B1): insert_play_next_album builds the album tracks in
+    // Rust; no page of keys is sent from Dart.
+    gap: 'WP5.16a',
+  );
+  static const CatalogueAction addToQueue = CatalogueAction(
+    id: 'album.addToQueue',
+    labelKey: 'actionAddToQueue',
+    icon: AzuroseIcons.queueMusic,
+    group: CatalogueGroup.play,
+    shortcut: 'Shift+Enter',
+    // TODO(WP5.16a/GAP-B1): add_album_to_queue builds the album tracks in Rust.
+    gap: 'WP5.16a',
   );
   static const CatalogueAction addAllToFavorites = CatalogueAction(
     id: 'album.addAllToFavorites',
@@ -86,6 +105,8 @@ abstract final class AlbumActions {
   static const List<CatalogueAction> definitions = <CatalogueAction>[
     play,
     shuffle,
+    playNext,
+    addToQueue,
     addAllToFavorites,
     addToPlaylist,
     goToArtist,
