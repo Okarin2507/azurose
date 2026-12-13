@@ -18,7 +18,7 @@
 
 ## 1. System Overview
 
-Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into eight crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together:
+Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into eight crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
 
 ```mermaid
 flowchart TB
@@ -51,7 +51,7 @@ flowchart TB
 
 `legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags.
 
-| Crate | Core Responsibilities | Forbidden Dependencies |
+| Crate / package | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
 | **`azurose-core`** | Pure domain models, atomic JSON stores (`.bak`), parallel metadata scanner, content-addressed cover cache, hardened ZIP64 & M3U I/O, smart playlist rules, `.lrc` lyrics, crash-safe lofty tag writer (path backend: temp copy + rename in every build; fd backend for SAF descriptors behind `fd-io`: backup, write back, restore on failure; ReplayGain tags per ADR 0003 R3, Opus `R128_*` only; DSD read-only; embedded covers capped at 20 MiB), folder watcher (feature `fs-watch`), 32-band RBJ biquad PEQ math, in-process EBU R128 analysis (`r128/`) and the decoder-agnostic ReplayGain apply pipeline (`replaygain/`: tags + `library.json` cache on every platform, ADR 0003 R4), in-process Symphonia decoding for the scan (`replaygain::decode`, feature `rg-scan`) plus the legacy `rsgain` runner (feature `rsgain`), DSD container parsing (`dsd_file/`) and DSD→PCM decimation (`dsd_pcm/`) behind the `dsd` feature, YTM contract types always (the YTM code bubble lives in `azurose-online` behind `ytm`), `library_view/` sort, fold, search and artist-grouping primitives for the engine's paged queries, listening history & recaps, Material 3 `ui_scheme`, the **audio backend contract** (`backend/`: `PlaybackBackend`, `BackendCaps`, `MediaItem`, `DspChain`, `OutputRequest`, `BackendEvent`, plus the no-audio `SilentBackend`; no platform implementation), and the **platform contract** (`platform.rs`: `PlatformServices`, `PlatformEvent`, `PlatformEventSender`, `MediaSession`, `RenderTier`, `NullPlatform`, std only). `flate2` is required in every build because backups need deflate. | `iced`, any audio implementation, D-Bus, network |
 | **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade *policy* and the active-fade state (`crossfade/`), paged queries (`queries/`), persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach with `ResyncRequired`; session v2 mapping. Audio and the output hardware are reached only through `core::backend::PlaybackBackend` (built by the host, started by the coordinator, §2); OS integration only through `core::platform::PlatformServices` (built by the host, started once by the coordinator, §2). Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any UI/app or bridge type, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-platform-linux` |
@@ -61,6 +61,7 @@ flowchart TB
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle and the last saved settings. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
+| **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
 
 ### Cargo Feature Flags
 
@@ -413,7 +414,20 @@ crates/
 │   ├── api/<feature>.rs         #   one stub per §3.8 slice, owned by a P5 WP
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
+
+packages/
+└── azurose_ui/                  # Flutter theme layer (P4–P7); no Rust, no app code
+    ├── lib/theme/               #   build_theme · color · typography · motion · shapes (MaterialShapes re-export)
+    ├── lib/adaptive/            #   window_size_class · adaptive_scaffold (UX-D2 navigation)
+    ├── lib/icons/               #   Material Symbols Rounded constants
+    ├── fonts/                   #   Roboto + Material Symbols subsets (Apache-2.0, licences beside them)
+    └── tool/                    #   subset_roboto.sh · subset_symbols.sh (pinned sources, fontTools 4.69.1)
 ```
+
+`packages/azurose_ui` depends only on Flutter and `material_ui`; the app imports it through one barrel,
+`azurose_ui.dart`, and gets every Material widget from `material_ui` directly. Fonts are committed binaries
+generated by the two `tool/subset_*.sh` scripts, which pin the upstream files by commit and SHA-256 and pin
+fontTools 4.69.1, so a regeneration is byte-identical.
 
 `legacy/desktop-iced/src/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) keep the old app layout —
 `app/`, `controller/`, `playback/`, `media/`, `theme/`, `motion/`, `ui/`, `overlays/`, `features/` — and are

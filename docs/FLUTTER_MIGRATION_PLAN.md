@@ -405,7 +405,7 @@ Re-check this list at P1 and on every upgrade (V-15).
 | Compact | < 600 dp | `NavigationBar` | Mini player above the bar; full player as a full-screen route | Single pane |
 | Medium | 600–839 dp | `NavigationRail` | Bottom player bar | Single pane, grid |
 | Expanded | 840–1199 dp | `NavigationRail` with labels | Bottom player bar | List-detail |
-| Large / Extra-large | ≥ 1200 dp | Standard `NavigationDrawer` (or rail) | Bottom player bar; queue or lyrics in a supporting pane | List-detail + supporting pane |
+| Large / Extra-large | ≥ 1200 dp | Extended `NavigationRail` (UX-D2; collapses to 80 dp while the supporting pane is open) | Bottom player bar; queue or lyrics in a supporting pane | List-detail + supporting pane |
 
 Desktop windows normally open in Expanded or Large. The desktop mini player is a separate small window that uses the
 compact components.
@@ -414,7 +414,7 @@ compact components.
 
 | iced 1.0 element | Use now (official `material_ui`) | Swap to when officially shipped |
 |---|---|---|
-| Top-bar tabs | `NavigationBar` / `NavigationRail` / `NavigationDrawer` | Expressive navigation rail / navigation bar |
+| Top-bar tabs | `NavigationBar` / `NavigationRail` (extended on Large) | Expressive navigation rail / navigation bar |
 | Play / pause | Expressive `IconButton` (filled, large), using selectable state for the toggle | — |
 | Previous / next, shuffle, repeat | Expressive `IconButton`s (selectable state for toggles) | Connected button group |
 | Secondary actions | Expressive `FilledButton.tonal`, `OutlinedButton`, `ElevatedButton`; `TextButton` | — |
@@ -1036,7 +1036,7 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
   2. `limit_malloc_arenas()`.
   3. GPU environment policy (PRIME/DRI variables for hybrid laptops).
   4. First-frame light/dark detection (≤ 250 ms).
-- [ ] **WP4.4 `packages/azurose_ui`: the M3 Expressive theme layer on official `material_ui`** (§3.6).
+- [x] **WP4.4 `packages/azurose_ui`: the M3 Expressive theme layer on official `material_ui`** (§3.6).
   - Depend on the pinned `material_ui`. `buildTheme(seed, brightness)` returns a `ThemeData` with:
     - the **Expressive style variant**
     - official `Springs` motion
@@ -1068,7 +1068,7 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
     - issues by severity, mapped to the four pain points
   - Measure step counts on iced for every task in the §3.7 metrics table. These are the baselines.
   - Inventory every settings field in both apps, and either place it in the §3.7 settings map or mark it as UI state.
-- [ ] **WP4.9 UX spec.** Deliverable: `docs/UX_SPEC.md`, built on WP4.8 and §3.7. It must contain:
+- [x] **WP4.9 UX spec.** (Drafted and reviewed; G2 owner approval pending.) Deliverable: `docs/UX_SPEC.md`, built on WP4.8 and §3.7. It must contain:
   - the final IA and navigation per size class
   - the screen inventory
   - wireframe-level layouts for Expanded and Compact (ASCII or annotated screenshots are fine)
@@ -1763,6 +1763,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-13 | WP3.5 and WP3.6 merged (ticked). WP3.5: paged library queries (`albums_page`, `artists_page`, `tracks_page`, `search`, `queue_page` capped at 500, library pages at 10 000), bounded `collections()`/`stats()`, recap cache (LRU 8). Queries run on the engine runtime (no caller Tokio context needed), are cancelled when the future is dropped, and never let a stale library feed replace newer orders; smart playlists are evaluated once per generation set. `AlbumSummary.key` is `name + U+001F + album artist` (hosts send the key back, never the name); `PlaylistHit` carries `cover_path`; `Collections::Updated`/`StatsUpdated` carry no payload (hosts re-query). WP3.6: `azurose-cli` headless harness (`play`, `devices`; silent or mpv backend; JSON/line event trace). It refuses the real app dir unless `--allow-real-app-dir`, installs its signal latch before anything else, never panics on bad numbers or a closed stdout, and only reports `--direct` success after a fresh `DirectStatus { direct_active: true }`. Reviews (Claude Sonnet 5.5 high): WP3.5 3 important + nits, WP3.6 5 important + 6 nits, all fixed. **P3 hardware exit verified** by the coordinator on the owner's USB DAC (scratch app dir, `~/.azurose` untouched): Direct ALSA bit-perfect at 96 kHz/24-bit (S32_LE) and 44.1 kHz/16-bit (S16_LE) per `/proc/asound` hw_params; gapless across three tracks; 2 s crossfade across albums (same-album/Direct correctly skip); seek and next; clean shutdown on every run. FRB DTOs for `CollectionsSnapshot`/`RecapSummary`/`PlaylistHit.cover_path`/`QueryError::Cancelled` are carried to WP4.1. |
 | 2026-12-13 | WP3.7 merged (ticked): `Guideline.md` §1/§2/§3, `Architect.md` §1–§6, `DEVELOPMENT.md` and the README tree describe the seven P3 crates; legacy rows reduced to a frozen note; every cited path checked by script (docs-only, no cross-review; coordinator-verified). **P3 closed** into `dev` by the coordinator overnight (owner asleep, autonomous mandate). All exit criteria met: no crate depends on iced, engine tests green, clippy feature matrix green in CI, `azurose-cli` gapless/crossfade/seek/Direct bit-perfect verified on the owner's DAC. Run setup for P3: implementation by OpenCode DeepSeek v4.1 flash (max); cross-review by Claude Sonnet 5.5 high because Antigravity's quota ran out (resets around 2026-12-19). P4 started on `phase/p4`; WP4.8 (UX audit) was run early from `phase/p3` and is merged into P4. |
 | 2026-12-13 | WP4.8 merged into `phase/p4` (ticked): `docs/UX_AUDIT.md` + 28 iced 1.0.0 frames from a synthetic seed (headless Xvfb, lavapipe); Compose reviewed from source only, its step counts are inferred. Docs-only, coordinator-verified (every frame checked for personal or device data by a vision pass, PNG metadata clean), no cross-review. Coordinator decisions, pending owner review at G2: `Volume` and `YtmVideoPanelHidden` are UI state; YTM settings sit in Online sources; `DiscordClientId` is file-only; Compose baselines stay inferred (no device overnight). **Open for the owner:** Q-D3 artist splitting (`A & B`): keep splitting plus a user-editable exception list is recommended; it changes core data, so nothing in P4 implements it. |
+| 2026-12-13 | WP4.4 merged (ticked): `packages/azurose_ui` on `material_ui` 1.13.0 (exact). In 1.13.0 the Expressive `StyleVariant` exists only on the icon, filled, elevated and outlined button themes, so `buildTheme` sets it there (no app-wide switch yet); `Springs` are exposed as a `ThemeExtension`; Tonal Spot `fromSeed`; Roboto and Material Symbols Rounded subsets (172 KB total) built by pinned, byte-reproducible scripts (fonttools 4.69.1, source SHA-256). `AdaptiveScaffold` keeps its body at a stable tree position across size classes; size classes use exclusive bounds (fractional widths). Hand-copied shape and state-layer tokens were removed (§3.6 rule 4). Informative cross-check: dark schemes match Rust on all 31 roles; light `on_*_container` differs (Flutter tone 30 vs Rust `material-colors` tone 10) — the owner decides at P7 (O-12) which wins; coordinator leans Flutter. Review (Claude Sonnet 5.5 high): 3 important + 6 nits fixed. WP4.9 drafted and merged: `docs/UX_SPEC.md` with decisions UX-D1…UX-D42+ made by the coordinator's delegate overnight, all **pending owner approval at G2**; review (Claude Sonnet 5.5 high) 9 important + nits fixed (Bit-perfect label only for Perfect, crossfade choices {Off,2…12}, Ctrl+Space, one back rule, ZIP kind check before Replace, dialogs/sheets instead of menus for O3/O4). §3.6 size-class table updated for UX-D2 (extended rail on Large). The spec's §15 gaps (GAP-Q1 query filters, GAP-C1 diacritic search, GAP-E3 clear without stopping, GAP-E4 undo journal, GAP-E8/E9, GAP-B1…B5 bridge) must be scheduled into P5 by the coordinator; the UX-D24 decision closes the WP2.4 graphic-EQ question (no graphic EQ in 2.0.0). |
 
 ---
 
