@@ -196,9 +196,9 @@ tools/lint/check_feature_readmes.sh --self-test && tools/lint/check_feature_read
   ones). An allowlist entry that no longer names an oversized file fails as stale. Needs `jq`.
 - `check_feature_readmes.sh`: every feature has a ≤30-line README with the required headings;
   copy `tools/lint/feature_readme_template.md`.
-- `dart_allowlist.txt` records the two pre-existing P4 findings (the album card's cross-feature
-  import and `search_focus.dart`'s name); they print on every run but do not fail CI. An entry
-  that matches no finding fails as stale. `--strict` shows them as failures.
+- `dart_allowlist.txt` is empty: both pre-existing P4 findings were fixed before the merge.
+  An allowlisted finding prints on every run but does not fail CI; an entry that matches no
+  finding fails as stale. `--strict` shows allowlisted findings as failures.
 
 See `tools/lint/README.md` for each rule, the allowlist format and how to fix a finding. Do not
 add allowlist entries for new code.

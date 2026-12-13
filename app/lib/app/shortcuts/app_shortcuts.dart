@@ -18,7 +18,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/search/application/search_focus.dart';
+import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

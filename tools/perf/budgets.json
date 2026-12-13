@@ -2,21 +2,36 @@
   "$comment": [
     "Linux performance budgets from docs/FLUTTER_MIGRATION_PLAN.md section 7.",
     "tools/perf/check_budgets.py fails a metric when the measurement exceeds budget * (1 + tolerance_pct/100), unless the metric sets ci_enforced to false.",
-    "The PSS budgets were relaxed by G1 (D-21): the owner sets new numbers in P4 after the first real-app measurement, so they are null here. The job still measures and reports PSS; it only fails on a budget that exists and is enforced.",
+    "PSS (D-23, owner 2026-12-13): optimise as far as practical, hard ceiling < 3 x the iced baseline: < 270 / 327 / 441 MB idle / playing FLAC / fullscreen. The ceiling is checked on the owner's GPU session (P4 exit). CI runs Xvfb + llvmpipe, which inflates PSS (313-364 MB measured locally for an unchanged build), so idle PSS is ci_enforced false: reported, not gated. Playing and fullscreen PSS need an audio device and a real display, so they are measured by hand.",
     "Cold start: iced's warm-start median in tools/perf/baselines.md is 139 ms, and section 7.2 allows the iced baseline + 0.5 s = 639 ms.",
-    "That cold-start budget is a product budget for the owner's GPU session. The CI runner has no GPU (Xvfb + llvmpipe), where the same build measures ~2.9 s on a fast laptop, so ci_enforced is false: the job prints the comparison but does not gate on it. A separate CI ceiling will be set from real runner runs later (owner to approve); the P4 exit's cold start is the owner's GPU-session measurement.",
+    "That cold-start budget is a product budget for the owner's GPU session. The CI runner has no GPU (Xvfb + llvmpipe), where the same build measures ~2.9 s on a fast laptop, so ci_enforced is false: the job prints the comparison but does not gate on it. CI timing is relaxed by D-23: no CI cold-start ceiling. The P4 exit's cold start is the owner's GPU-session measurement.",
     "CPU: section 7.2 allows < 1 % of one core idle and <= 2 % while playing (manual measurement; CI has no audio device)."
   ],
   "reference": "docs/FLUTTER_MIGRATION_PLAN.md §7.1-§7.2; tools/perf/baselines.md",
   "tolerance_pct": 10,
   "linux": {
     "pss_idle_mb": {
-      "budget": null,
+      "budget": 270,
       "unit": "MB",
       "summary_key": "pss_median_kb",
       "divisor": 1024,
       "label": "PSS idle (album grid)",
-      "note": "pending owner decision (D-21: §7.2 relaxed; new budget set in P4 after the first real-app measurement). Was ≤ 120 MB. P1 spike reference: 224 MiB."
+      "ci_enforced": false,
+      "note": "D-23: hard ceiling < 3 x iced idle (< 270 MB); optimise as far as practical. Checked on the owner's GPU session; CI (Xvfb + llvmpipe) inflates PSS, so it reports only."
+    },
+    "pss_playing_mb": {
+      "budget": 327,
+      "unit": "MB",
+      "summary_key": null,
+      "label": "PSS playing FLAC",
+      "note": "D-23: hard ceiling < 3 x iced playing (< 327 MB). Measured by hand on the owner's GPU session (tools/perf/linux-measure.sh --pid); CI has no audio device."
+    },
+    "pss_fullscreen_mb": {
+      "budget": 441,
+      "unit": "MB",
+      "summary_key": null,
+      "label": "PSS fullscreen player",
+      "note": "D-23: hard ceiling < 3 x iced fullscreen (< 441 MB). Measured by hand on the owner's GPU session; the fullscreen player lands in P5 (WP5.3)."
     },
     "cpu_idle_pct": {
       "budget": 1.0,
@@ -31,7 +46,7 @@
       "summary_key": "cold_start_ms",
       "label": "Cold start (exec → first frame/window)",
       "ci_enforced": false,
-      "note": "§7.2: ≤ iced baseline + 0.5 s. Iced warm-start median 139 ms (tools/perf/baselines.md) + 500 ms. Measured on the owner's GPU session; the CI runner has no GPU (Xvfb + llvmpipe), so CI reports the comparison but does not gate on it. A separate CI ceiling will be set from real runner runs later (owner to approve); the P4 exit uses the owner's GPU-session number."
+      "note": "§7.2: ≤ iced baseline + 0.5 s. Iced warm-start median 139 ms (tools/perf/baselines.md) + 500 ms. Measured on the owner's GPU session; the CI runner has no GPU (Xvfb + llvmpipe), so CI reports the comparison but does not gate on it. D-23: no CI ceiling; the P4 exit uses the owner's GPU-session number."
     },
     "cpu_playing_pct": {
       "budget": 2.0,

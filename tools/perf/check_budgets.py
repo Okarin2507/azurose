@@ -2,7 +2,7 @@
 """Compare a tools/perf/linux-measure.sh summary with the §7 Linux budgets.
 
 The budgets live in tools/perf/budgets.json (source of truth: `docs/FLUTTER_MIGRATION_PLAN.md`
-§7; the PSS numbers are an owner decision pending, so they are null and only reported).
+§7; the PSS ceilings are D-23, checked on the owner's GPU session and reported only in CI).
 
 Usage:
     tools/perf/check_budgets.py --summary idle.summary
@@ -12,7 +12,7 @@ Usage:
 Prints a Markdown table (also appended to --github-summary when given) and exits 1 when a metric
 with an enforced budget exceeds it by more than the tolerance (10 %). A metric with
 `"ci_enforced": false` is still compared and reported, but does not fail the job: cold start uses
-that for the Xvfb runner, whose software rendering is not comparable with the owner's GPU session.
+that for cold start and idle PSS on the Xvfb runner, whose software rendering is not comparable with the owner's GPU session.
 
 An empty or renamed `linux` section fails instead of passing with no metrics checked. The
 self-test covers pass, fail, missing metric, advisory (`ci_enforced: false`) and empty-metrics

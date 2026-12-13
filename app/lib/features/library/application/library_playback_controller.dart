@@ -9,8 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Sends library-initiated transport commands.
-final class LibraryPlayback {
-  LibraryPlayback(this._ref);
+final class LibraryPlaybackController {
+  LibraryPlaybackController(this._ref);
 
   final Ref _ref;
 
@@ -23,11 +23,14 @@ final class LibraryPlayback {
       await _ref.read(bridgeProvider).playAlbum(albumKey, start: start);
     } on Object catch (error) {
       // A failed command must not crash the grid; P5 surfaces it as a notice/toast.
-      debugPrint('LibraryPlayback.playAlbum failed: $error');
+      debugPrint('LibraryPlaybackController.playAlbum failed: $error');
     }
   }
 }
 
 /// The library's play controller.
-final Provider<LibraryPlayback> libraryPlaybackProvider =
-    Provider<LibraryPlayback>(LibraryPlayback.new, name: 'libraryPlayback');
+final Provider<LibraryPlaybackController> libraryPlaybackProvider =
+    Provider<LibraryPlaybackController>(
+      LibraryPlaybackController.new,
+      name: 'libraryPlayback',
+    );

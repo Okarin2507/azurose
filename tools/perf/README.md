@@ -65,7 +65,9 @@ tools/perf/check_budgets.py --self-test
 
 | Metric | Budget | Note |
 |---|---|---|
-| PSS idle | none yet | D-21 relaxed §7.2; the owner sets the new number in P4 after the first real-app measurement. Reported only. |
+| PSS idle | < 270 MB | D-23: hard ceiling < 3 × iced; optimise as far as practical. Checked on the owner's GPU session; report-only in CI |
+| PSS playing FLAC | < 327 MB | D-23; measured by hand on the owner's GPU session |
+| PSS fullscreen | < 441 MB | D-23; measured by hand on the owner's GPU session (fullscreen player lands in WP5.3) |
 | CPU idle | < 1 % of one core | §7.2, median |
 | CPU playing FLAC | ≤ 2 % of one core | §7.2, measured by hand on the owner's machine; CI has no audio device |
 | Cold start | ≤ 639 ms | §7.2: iced baseline + 0.5 s. Iced warm-start median 139 ms (`baselines.md`) + 500 ms; a product budget for the owner's GPU session |
@@ -79,10 +81,11 @@ missing-metric, advisory and empty-metrics results (the CI `structure` job runs 
 
 The cold-start budget is `ci_enforced: false`: §7.2 defines it for the owner's GPU session, while
 this job runs Xvfb with llvmpipe (about 2.9 s locally vs the 639 ms budget). The summary still
-shows the comparison; it does not gate. **This stays report-only in CI for now.** A separate CI
-ceiling will be set from real runner runs later (owner to approve), and the P4 exit's cold start
-is measured on the owner's GPU session, not here. CPU idle stays enforced, and PSS stays null
-until D-21 and becomes enforced as soon as the owner fills in its budget.
+shows the comparison; it does not gate. **It stays report-only in CI**: D-23 relaxed CI timing, so there is
+no CI cold-start ceiling, and the P4 exit's cold start is measured on the owner's GPU session, not
+here. Idle PSS is report-only for the same reason: llvmpipe inflates it (313–364 MB locally for a
+build that the GPU session measures far lower), so the D-23 ceiling is checked on the owner's GPU
+session. CPU idle stays enforced.
 
 The CI job generates a fixed 200-album / 3-track synthetic seed library with
 `gen_library.py`, measures the release bundle for 30 s under Xvfb with
