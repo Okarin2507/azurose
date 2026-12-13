@@ -57,12 +57,14 @@ Future<void> playAlbum({required String albumKey, int? start, bool? shuffle}) =>
       shuffle: shuffle,
     );
 
-/// Starts playback of a key-based scope (artist, playlist, smart playlist, liked list, album or
-/// the whole library), building the track list in Rust (GAP-B1).
+/// Starts playback of a key-based scope (artist, playlist, smart playlist, favorites, album, the
+/// whole library, the Albums tab grid or an explicit album selection), building the track list in
+/// Rust (GAP-B1).
 ///
-/// `sort` and `filter` are the Tracks-page order/filter; playlist, liked and smart-playlist scopes
-/// keep their stored order and ignore them. A `start` index addresses the resolved list and is
-/// rejected when it is past its end.
+/// `sort` is the Tracks-page order, or `None` for the natural order (album stored order, artist
+/// albums oldest first, collection order). `filter` applies to library scopes; playlists,
+/// favorites, smart playlists, `Albums` and `AlbumKeys` keep their own order. A `start` index
+/// addresses the resolved list and is rejected when it is past its end.
 Future<void> playScope({
   required TrackScopeDto scope,
   LibrarySort? sort,
