@@ -43,6 +43,11 @@ void main() {
     final FakeBridge bridge = await _pumpAlbumPage(tester);
 
     expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(
+      find.text('Album'),
+      findsOneWidget,
+      reason: 'the app bar names the album',
+    );
     expect(find.text('One'), findsWidgets);
     expect(find.text('Two'), findsOneWidget);
 

@@ -73,8 +73,11 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       }
       // I6: a reload (a generation bump, or the error state's retry) replaced the list while this
       // page was in flight. Appending it would overwrite the fresh state with stale rows, so drop
-      // the late page; the reloaded provider owns the list now.
-      if (!identical(state.value, current)) {
+      // the late page; the reloaded provider owns the list now. `isRefreshing` also covers a
+      // reload that is still running, and `hasError` a failed one whose old value is kept.
+      if (!identical(state.value, current) ||
+          state.isRefreshing ||
+          state.hasError) {
         return;
       }
       if (page.generation != current.generation) {

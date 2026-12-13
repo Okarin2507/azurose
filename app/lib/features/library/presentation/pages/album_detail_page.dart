@@ -38,7 +38,14 @@ class AlbumDetailPage extends ConsumerWidget {
     final AsyncValue<AlbumTracksState> tracks = ref.watch(
       albumTracksProvider(albumKey),
     );
-    final bool hasTracks = tracks.value?.tracks.isNotEmpty ?? false;
+    final List<TrackRow>? rows = tracks.value?.tracks;
+    final bool hasTracks = rows?.isNotEmpty ?? false;
+    // UX_SPEC §4.3 S3: the app bar names the album once its rows arrive. The page knows no album
+    // summary (the route carries only the opaque key), so the first row's album tag is the name;
+    // until then (and for an empty album) the parent's name is the honest fallback.
+    final String albumName = rows == null || rows.isEmpty
+        ? l10n.libraryAlbumsTab
+        : rows.first.album;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -48,7 +55,11 @@ class AlbumDetailPage extends ConsumerWidget {
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/library'),
         ),
-        title: Text(l10n.libraryAlbumsTab),
+        title: Text(
+          albumName.isEmpty ? l10n.libraryAlbumsTab : albumName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: <Widget>[
           IconButton.filled(
             icon: const Icon(AzuroseIcons.playArrow),
@@ -101,13 +112,11 @@ class AlbumDetailPage extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: track.artist == track.album
-                    ? null
-                    : Text(
-                        track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                subtitle: Text(
+                  track.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
