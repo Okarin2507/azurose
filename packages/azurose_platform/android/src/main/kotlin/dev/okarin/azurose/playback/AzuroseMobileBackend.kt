@@ -157,6 +157,14 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     private var cachedAudioFormatU: AudioFormatInfoU? = null
 
+    /**
+     * A fade-abort reason recorded synchronously by a user action (`onUserSeek`, reload)
+     * whose `crossfade_failed` must reach the engine even if the fade ticker or the
+     * end-of-media path ends the fade first. Consumed exactly once, on `main`.
+     */
+    @Volatile
+    private var pendingAbortReason: String? = null
+
     private var appliedLoadSeq: Int = 0
 
     @Volatile
@@ -175,6 +183,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private var currentItemKey: String? = null
     private var fileLoadedKey: String? = null
     private var currentGainDb: Double? = null
+
+    /** Written on `main`, read on wrapper threads (`beginCrossfade`'s DSD check). */
+    @Volatile
     private var currentDetail: uniffi.azurose_bridge.TrackDetailU? = null
     private var lastDspChain: DspChainU? = null
     private var lastPolledPositionMs: Long = -1L
@@ -225,9 +236,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
                     // The outgoing track ended a hair before the fade did: complete the fade
                     // now and report the completion *instead of* `ended` (the engine must not
                     // also step its queue). A spare that never got an item cannot commit:
-                    // fall back to the plain ended path.
+                    // report the fade as failed *before* `ended`, otherwise the engine still
+                    // believes a fade is active, ignores this `ended`, and stalls forever.
                     if (fadeActiveMain && commitFadeOnMain()) return
-                    if (fadeActiveMain) cancelFadeOnMain()
+                    if (fadeActiveMain) {
+                        val reason = pendingAbortReason
+                            ?: if (!fadeAborted) "outgoing track ended before spare was ready" else null
+                        if (reason != null) {
+                            abandonFadeOnMain(reason)
+                        } else {
+                            cancelFadeOnMain()
+                        }
+                    }
                     clearPendingNext()
                     emit(backendEvent("ended"))
                 }
@@ -262,6 +282,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
             } else {
                 currentGainDb = null
             }
+            // The new item's gain applies from this boundary (processor boost sync, volume
+            // attenuation posted), exactly as `commitFadeOnMain` does for a fade.
+            applyReplayGainForCurrent()
             clearPendingNext()
             currentItemKey = key
             fileLoadedKey = null
@@ -295,8 +318,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             } else if (playbackState == Player.STATE_ENDED && fadeActiveMain && spareItemSet) {
                 // The incoming track is shorter than the fade: promote what is left of it.
                 if (!commitFadeOnMain()) {
-                    cancelFadeOnMain()
-                    emit(backendEvent("crossfade_failed") { reason = "incoming track ended during fade" })
+                    abandonFadeOnMain("incoming track ended during fade")
                 }
             }
         }
@@ -311,7 +333,17 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private val fadeTicker = object : Runnable {
         override fun run() {
             if (!fadeActiveMain || fadeAborted) {
-                if (fadeActiveMain) cancelFadeOnMain()
+                // An aborted fade whose abort reason a user action recorded must still
+                // report `crossfade_failed` (the seek/reload paths post their own blocks,
+                // but this ticker may run first and must not swallow the reason).
+                if (fadeActiveMain) {
+                    val reason = pendingAbortReason
+                    if (reason != null) {
+                        abandonFadeOnMain(reason)
+                    } else {
+                        cancelFadeOnMain()
+                    }
+                }
                 return
             }
             val t = if (fadeDurationMs <= 0) {
@@ -322,8 +354,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             applyFadeGains(t)
             if (t >= 1.0) {
                 if (!commitFadeOnMain()) {
-                    cancelFadeOnMain()
-                    emit(backendEvent("crossfade_failed") { reason = "fade could not complete" })
+                    abandonFadeOnMain("fade could not complete")
                 }
             } else {
                 main.postDelayed(this, FADE_TICK_MS)
@@ -480,10 +511,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun status(): OutputStatusU = currentOutputStatus()
 
     override fun savedOutputReplacement(saved: String): String? {
-        if (saved == USB_DIRECT_ID || saved == "usb") {
-            return if (usbController.hasOpenSession() || dacPresent()) USB_DIRECT_ID else "auto"
-        }
-        return null
+        // `usb-direct` itself is never rewritten here: with no DAC attached, `selectOutput`
+        // refuses it and the engine falls back to the system output for this session
+        // (`output_override`) while preserving the saved setting for when the DAC returns.
+        // Only the legacy `"usb"` spelling migrates to the current id (or `auto`).
+        val dacAvailable = usbController.hasOpenSession() || dacPresent()
+        return savedReplacementFor(saved, dacAvailable)
     }
 
     override fun waitForCardFree(): UnitU {
@@ -495,6 +528,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // A fresh load supersedes any running fade (the engine cancels it too; this sync
         // flag also stops a commit already queued on `main`).
         fadeAborted = true
+        pendingAbortReason = null
         // A fresh load supersedes any override recorded for the previous item; overrides
         // recorded after this point belong to this load (see applyLoad).
         pendingSeekMs = null
@@ -551,10 +585,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         val effectiveAutoplay = pendingPausedOverride?.let { !it } ?: autoplay
         pendingSeekMs = null
         pendingPausedOverride = null
+        // Gain first, then the volume synchronously on `main` before prepare/play: the new
+        // item must never sound even a frame at the previous track's ReplayGain attenuation.
+        applyReplayGain(item, detail)
         exo.setMediaItems(window, 0, effectiveStartMs)
+        if (!handle.usbDirect) exo.volume = effectiveVolume()
         exo.prepare()
         exo.playWhenReady = effectiveAutoplay
-        applyReplayGain(item, detail)
         applyVolumeToCurrentPlayer()
     }
 
@@ -668,6 +705,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun stop() {
         fadeAborted = true
+        pendingAbortReason = null
         // Invalidate any in-flight load enrichment so it cannot resurrect playback
         // after the stop (review race fix).
         loadSeq.incrementAndGet()
@@ -743,6 +781,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         val durMs = durationMs.toLong()
         if (durMs <= 0) throw ForeignCallErrorU.Failed("crossfade duration must be positive")
         fadeAborted = false
+        pendingAbortReason = null
         var failure: String? = "crossfade could not start"
         val ran = onMainSync { failure = if (startFadeOnMain(next, durMs)) null else failure }
         if (!ran) throw ForeignCallErrorU.Failed("main thread unavailable for crossfade")
@@ -762,7 +801,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
         fadeAborted = true
         lastEngineVolume = restoreVol.toFloat().coerceIn(0f, 1f)
         isMuted = muted
-        main.post { cancelFadeOnMain() }
+        main.post {
+            // Engine-initiated cancel: the engine already knows, so a pending user-seek/
+            // reload abort reason is discharged here rather than emitted twice.
+            pendingAbortReason = null
+            cancelFadeOnMain()
+        }
     }
 
     /** Sets up the spare player for [next] (main thread). Returns whether the fade started. */
@@ -803,6 +847,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // Wrong output flavour (or none yet): build the spare to match the main player.
         val created = runCatching { factory.create(handlesAudioFocus = false) }.getOrNull() ?: return null
         created.exo.addListener(spareListener)
+        existing?.exo?.removeListener(spareListener)
         existing?.exo?.release()
         spareHandle = created
         return created
@@ -873,6 +918,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
         handle = incoming
         outgoing.exo.removeListener(playerListener)
         handle.exo.addListener(playerListener)
+        // Audio focus moves with the player that is heard: take it on the incoming player
+        // before letting the old one go, so abandoning the old focus request cannot pause
+        // the new primary (legacy `swapIn`).
+        incoming.exo.setAudioAttributes(PlayerFactory.MUSIC, true)
+        outgoing.exo.setAudioAttributes(PlayerFactory.MUSIC, false)
         // The outgoing player becomes the spare, silent and empty.
         outgoing.exo.playWhenReady = false
         outgoing.exo.stop()
@@ -914,6 +964,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 )
             },
         )
+        // A very short incoming track may already have played out during the fade: report
+        // its end right after the completion so the engine steps past it instead of
+        // leaving an ended player current.
+        if (handle.exo.playbackState == Player.STATE_ENDED) {
+            emit(backendEvent("ended"))
+        }
         return true
     }
 
@@ -946,6 +1002,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     /** A fade that cannot finish: cancel locally and tell the engine to fall back to gapless. */
     private fun abandonFadeOnMain(reason: String) {
         cancelFadeOnMain()
+        pendingAbortReason = null
         emit(backendEvent("crossfade_failed") { this.reason = reason })
     }
 
@@ -1024,10 +1081,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // its fade state clears and gapless re-arms (legacy `coordinator.onUserSeek()`).
         if (!fadeInProgress) return
         fadeAborted = true
+        pendingAbortReason = "seek"
         main.post {
             if (fadeActiveMain) {
-                cancelFadeOnMain()
-                emit(backendEvent("crossfade_failed") { reason = "seek" })
+                abandonFadeOnMain("seek")
+            } else {
+                pendingAbortReason = null // the ticker/ended path already reported (or engine cancelled)
             }
         }
     }
@@ -1201,15 +1260,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
         handle = newHandle
         newHandle.exo.addListener(playerListener)
         old.exo.removeListener(playerListener)
+        lastDspChain?.let { applyDsp(it) }
+        applyReplayGainForCurrent()
         if (items.isNotEmpty()) {
             newHandle.exo.setMediaItems(items, index, position.coerceAtLeast(0))
+            // Synchronous on `main` before prepare/play, so a swapped-in player never
+            // sounds at its default volume (see `applyLoad`).
+            if (!newHandle.usbDirect) newHandle.exo.volume = effectiveVolume()
             newHandle.exo.prepare()
         }
         newHandle.exo.playWhenReady = wasPlaying
         onPlayerSwapped?.invoke(newHandle.exo)
         old.exo.release()
-        lastDspChain?.let { applyDsp(it) }
-        applyReplayGainForCurrent()
         applyVolumeToCurrentPlayer()
     }
 
@@ -1293,10 +1355,16 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private fun currentOutputStatus(): OutputStatusU {
         val direct = handle.usbDirect
         val spec = if (direct) usbController.activeStreamSpec() else null
+        val sourceRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
         val (kind, text) = bitPerfectFor(
             direct = direct,
             specActive = spec != null,
             dsd = (spec?.dsdRate ?: 0u) > 0u,
+            // `bitsPerSample == 0` is a lossy/unknown source (a lossy decode is never
+            // bit-perfect), and a wire bit depth below the source depth truncates samples.
+            lossy = currentBits == 0,
+            bitDepthTruncated = spec != null && currentBits > 0 && spec.bitResolution.toInt() < currentBits,
+            dsdToPcm = spec != null && spec.dsdRate == 0u && Dsd.isDsdRate(sourceRate),
         )
         return OutputStatusU(
             directActive = direct,
@@ -1368,11 +1436,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
      */
     fun reloadCurrent() {
         fadeAborted = true
+        pendingAbortReason = "reload"
         main.post {
             if (released) return@post
             if (fadeActiveMain) {
-                cancelFadeOnMain()
-                emit(backendEvent("crossfade_failed") { reason = "reload" })
+                abandonFadeOnMain("reload")
+            } else {
+                pendingAbortReason = null
             }
             val exo = handle.exo
             if (exo.mediaItemCount == 0) return@post
@@ -1475,14 +1545,34 @@ class AzuroseMobileBackend private constructor(context: Context) :
          * locked to a spec is bit-perfect (PCM or untouched DSD); direct-but-not-streaming is
          * merely direct; shared output carries no verdict. Pure (unit-testable).
          */
+        /**
+         * Which saved device string to migrate at startup. Pure (unit-testable): only the
+         * legacy `"usb"` spelling migrates (to the current id when a DAC is available, else
+         * `auto`); `usb-direct` and everything else return `null` (no rewrite — a refused
+         * direct select falls back session-only, preserving the saved setting).
+         */
+        internal fun savedReplacementFor(saved: String, dacAvailable: Boolean): String? =
+            if (saved == "usb") {
+                if (dacAvailable) USB_DIRECT_ID else "auto"
+            } else {
+                null
+            }
+
         internal fun bitPerfectFor(
             direct: Boolean,
             specActive: Boolean,
             dsd: Boolean,
+            lossy: Boolean = false,
+            bitDepthTruncated: Boolean = false,
+            dsdToPcm: Boolean = false,
         ): Pair<BitPerfectKindU, String> = when {
             !direct -> BitPerfectKindU.UNKNOWN to ""
+            // Native/DoP DSD reaches the DAC as the DSD stream itself: untouched.
             specActive && dsd -> BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC (DSD)"
-            specActive -> BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC"
+            // PCM is perfect only when nothing was lossy-decoded, truncated to the wire
+            // bit depth, or converted from DSD along the way.
+            specActive && !lossy && !bitDepthTruncated && !dsdToPcm ->
+                BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC"
             else -> BitPerfectKindU.DIRECT to "USB DAC (direct)"
         }
 

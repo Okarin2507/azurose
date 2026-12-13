@@ -86,6 +86,54 @@ class WindowCrossfadeTest {
     }
 
     @Test
+    fun bitPerfectVerdictDemotesAlteredPcm() {
+        // Lossy decode, bit-depth truncation and DSD-to-PCM conversion all reach the DAC
+        // altered, so a live direct stream is only `Direct`, never `Perfect`.
+        // (lossy, bitDepthTruncated, dsdToPcm) — each alone demotes the verdict.
+        for ((lossy, truncated, dsdToPcm) in listOf(
+            Triple(true, false, false),
+            Triple(false, true, false),
+            Triple(false, false, true),
+        )) {
+            assertEquals(
+                "lossy=$lossy truncated=$truncated dsdToPcm=$dsdToPcm",
+                BitPerfectKindU.DIRECT,
+                AzuroseMobileBackend.bitPerfectFor(
+                    direct = true,
+                    specActive = true,
+                    dsd = false,
+                    lossy = lossy,
+                    bitDepthTruncated = truncated,
+                    dsdToPcm = dsdToPcm,
+                ).first,
+            )
+        }
+        // Native DSD stays perfect even if the PCM-side flags would demote a PCM stream.
+        assertEquals(
+            BitPerfectKindU.PERFECT,
+            AzuroseMobileBackend.bitPerfectFor(
+                direct = true,
+                specActive = true,
+                dsd = true,
+                lossy = true,
+                bitDepthTruncated = true,
+                dsdToPcm = true,
+            ).first,
+        )
+    }
+
+    @Test
+    fun savedReplacementMigratesOnlyTheLegacyUsbSpelling() {
+        // `usb-direct` is never erased: a missing DAC falls back session-only instead.
+        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("usb-direct", dacAvailable = true))
+        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("usb-direct", dacAvailable = false))
+        assertEquals("usb-direct", AzuroseMobileBackend.savedReplacementFor("usb", dacAvailable = true))
+        assertEquals("auto", AzuroseMobileBackend.savedReplacementFor("usb", dacAvailable = false))
+        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("auto", dacAvailable = false))
+        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("alsa/hw:CARD=P,DEV=0", dacAvailable = false))
+    }
+
+    @Test
     fun windowAroundSlicesPreviousCurrentNext() {
         val items = (0 until 5).toList()
         assertEquals(listOf(0, 1) to 0, windowAround(items, 0))
