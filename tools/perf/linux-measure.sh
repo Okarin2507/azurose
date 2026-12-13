@@ -570,7 +570,7 @@ if [[ -n $CMD_STRING ]]; then
       GC_APP_START_FILE=$APP_START_NS_FILE \
         env -u WAYLAND_DISPLAY -u DISPLAY GDK_BACKEND=x11 \
         gamescope --backend headless -W 1920 -H 1080 -- bash -c \
-        "date +%s%N > \"\$GC_APP_START_FILE\"; exec $CMD_STRING" \
+        "$HEADLESS_AUDIO_SNIPPET; date +%s%N > \"\$GC_APP_START_FILE\"; exec $CMD_STRING" \
         > "$APP_LOG_FILE" 2>&1 &
       LAUNCHED_PID=$!
       if ! PID=$(wait_for_headless_app "$LAUNCHED_PID"); then

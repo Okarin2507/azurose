@@ -97,8 +97,9 @@ Total 171,592 bytes (~168 KiB). Only the two Roboto weights the M3 type scale us
 The bundled Roboto is a Latin/Vietnamese subset. Non-Latin scripts use the system fonts
 through fontconfig; the theme deliberately does **not** set a family fallback list (every
 listed family is mapped into PSS even for a Latin-only library). Fontconfig can rank a bitmap
-PCF font first for a script (Thai, Arabic, Devanagari, Ethiopic and Tibetan resolve to
-`/usr/share/fonts/misc/*.pcf.gz` by charset here), and Skia paints those as blank glyphs.
+PCF font first for a script by charset (seen for Thai, Arabic, Devanagari, Ethiopic and
+Tibetan on the reference machine), and Skia paints those as blank glyphs: Thai, Devanagari
+and Ethiopic rendered blank there, Arabic and Tibetan happened to render.
 The app's bundle ships [`app/linux/azurose-fonts.conf`](../../app/linux/azurose-fonts.conf),
 installed to `data/fontconfig/azurose-fonts.conf`; `main.cc` points `FONTCONFIG_FILE` at it
 (unless the user set one) and it rejects every non-scalable font while including the system

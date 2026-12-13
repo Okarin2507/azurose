@@ -103,7 +103,8 @@ void _requireShotAppDir() {
     );
     exit(2);
   }
-  if (appDir == realDir ||
+  if (appDir == '/' ||
+      appDir == realDir ||
       appDir.startsWith('$realDir/') ||
       realDir.startsWith('$appDir/')) {
     stderr.writeln(

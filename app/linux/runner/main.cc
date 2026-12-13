@@ -87,11 +87,11 @@ static bool resolve_path(const std::string& path, std::string* out) {
       if (++hops > 40) {
         return false;
       }
-      const size_t size =
-          st.st_size > 0 ? static_cast<size_t>(st.st_size) : static_cast<size_t>(PATH_MAX);
-      std::string target(size, '\0');
+      // Never trust st_size (/proc links report 64): read into PATH_MAX + 1 and refuse a
+      // target that fills the buffer, so a truncated target can't slip past the guard.
+      std::string target(static_cast<size_t>(PATH_MAX) + 1, '\0');
       const ssize_t n = readlink(candidate.c_str(), &target[0], target.size());
-      if (n < 0) {
+      if (n < 0 || static_cast<size_t>(n) >= target.size()) {
         return false;
       }
       target.resize(static_cast<size_t>(n));

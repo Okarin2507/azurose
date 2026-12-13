@@ -95,11 +95,13 @@ EOF
   if [[ ${HEADLESS_AUDIO:-0} == 1 ]]; then
     # Deliberate real-audio run: point PipeWire and Pulse at the owner's sockets while the
     # session bus/runtime stay private. The app uses the real backend.
-    export PIPEWIRE_REMOTE="$real_runtime/pipewire-0"
-    export PULSE_SERVER="unix:$real_runtime/pulse/native"
-    unset AZUROSE_SILENT_BACKEND
+    # Exported under private names: only the app command maps them to PIPEWIRE_REMOTE /
+    # PULSE_SERVER (headless_audio_env), so gamescope itself never joins the real server.
+    export HEADLESS_PIPEWIRE_REMOTE="$real_runtime/pipewire-0"
+    export HEADLESS_PULSE_SERVER="unix:$real_runtime/pulse/native"
+    unset PIPEWIRE_REMOTE PULSE_SERVER AZUROSE_SILENT_BACKEND
   else
-    unset PIPEWIRE_REMOTE PULSE_SERVER
+    unset PIPEWIRE_REMOTE PULSE_SERVER HEADLESS_PIPEWIRE_REMOTE HEADLESS_PULSE_SERVER
     export AZUROSE_SILENT_BACKEND=1
   fi
   return 0
@@ -116,3 +118,7 @@ headless_env_cleanup() {
   fi
   HEADLESS_RUNTIME=""
 }
+
+# Shell snippet for the app command only (inside gamescope / xvfb-run): maps the private
+# audio names to the real PipeWire/Pulse variables when HEADLESS_AUDIO=1 set them.
+HEADLESS_AUDIO_SNIPPET='if [ -n "${HEADLESS_PIPEWIRE_REMOTE:-}" ]; then export PIPEWIRE_REMOTE="$HEADLESS_PIPEWIRE_REMOTE" PULSE_SERVER="$HEADLESS_PULSE_SERVER"; fi'

@@ -195,7 +195,7 @@ if [[ $BACKEND == gamescope ]]; then
   GC_STATUS_FILE=$STATUS_FILE \
     setsid -w gamescope --backend headless -W "$WIDTH" -H "$HEIGHT" -- \
     env GDK_BACKEND=x11 bash -c \
-    '"$@"; status=$?; printf "%s" "$status" > "$GC_STATUS_FILE"' _ "$@" &
+    "$HEADLESS_AUDIO_SNIPPET"'; "$@"; status=$?; printf "%s" "$status" > "$GC_STATUS_FILE"' _ "$@" &
   CHILD_PID=$!
   set +e
   wait "$CHILD_PID"
@@ -218,7 +218,7 @@ if [[ $BACKEND == gamescope ]]; then
 fi
 
 setsid -w xvfb-run -a -s "-screen 0 ${WIDTH}x${HEIGHT}x24" \
-  env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 "$@" &
+  env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 bash -c "$HEADLESS_AUDIO_SNIPPET"'; exec "$@"' _ "$@" &
 CHILD_PID=$!
 set +e
 wait "$CHILD_PID"
