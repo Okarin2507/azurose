@@ -189,7 +189,10 @@ impl Coordinator {
                         // A cache-applied entry wins over the network lookups below (see the
                         // local branch): picker-saved lyrics for a stream survive reloads.
                         if let Some(doc) = LyricsLoader::load_cached(&id) {
-                            let _ = tx.send(LyricsMsg::Loaded { track_id: id, doc });
+                            let _ = tx.send(LyricsMsg::Loaded {
+                                track_id: id,
+                                doc: Some(doc),
+                            });
                             return;
                         }
                         let (mut doc, plain) =
