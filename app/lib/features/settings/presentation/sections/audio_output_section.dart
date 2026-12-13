@@ -38,7 +38,11 @@ class _AudioOutputSectionState extends ConsumerState<AudioOutputSection> {
   @override
   void initState() {
     super.initState();
-    // Opening the group re-queries the devices (UX_SPEC §6.2 group 2).
+    // Opening the whole group re-queries the devices (UX_SPEC §6.2 group 2); a search
+    // result row mounts a filtered section and must not repeat the query per row.
+    if (widget.onlyRowIds != null) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(settingsControllerProvider.notifier).refreshDevices().ignore();

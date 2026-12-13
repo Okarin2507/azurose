@@ -60,7 +60,7 @@ pub(crate) enum QueryRequest {
 
 impl Coordinator {
     /// Answers one query; the caller awaits the reply on its own task.
-    pub(crate) fn handle_query_request(&self, request: QueryRequest) {
+    pub(crate) fn handle_query_request(&mut self, request: QueryRequest) {
         match request {
             QueryRequest::Queue {
                 section,
@@ -107,7 +107,10 @@ impl Coordinator {
                 );
             }
             QueryRequest::ListensCount { reply } => {
-                let _ = reply.send(self.listens.store.len() as u32);
+                // Parked until the history has loaded (see ListenState::answer_pending_counts);
+                // answered immediately once loaded.
+                self.listens.pending_counts.push(reply);
+                self.listens.answer_pending_counts();
             }
         }
     }

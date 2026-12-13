@@ -63,6 +63,9 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
     if (!_qFocus.hasFocus && _q.text != _plain(widget.band.q)) {
       _q.text = _plain(widget.band.q);
     }
+    // The sync above is done: this State now edits the band it was handed (possibly the
+    // next band after a removal), so blur commits must work again.
+    _suppressCommit = false;
   }
 
   @override

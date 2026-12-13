@@ -7,6 +7,9 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/settings/application/peq_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_band_editor.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_response_graph.dart';
+
+import 'dart:async' show Completer;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -155,7 +158,93 @@ void main() {
     expect(state.draft.preamp, -6.0);
   });
 
-  testWidgets('selecting a profile cancels a pending debounced apply', (
+  testWidgets('a stale in-flight apply cannot overwrite a newer selection', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+    final Completer<void> staleGate = Completer<void>();
+    final Completer<void> selectionGate = Completer<void>();
+    bridge.peqApplyGates.addAll(<Completer<void>>[staleGate, selectionGate]);
+
+    // Edit band 2's gain; the debounced apply fires and blocks on the first gate.
+    final Finder gainField = find
+        .descendant(
+          of: find.byType(PeqBandEditor).at(1),
+          matching: find.byType(TextField),
+        )
+        .at(2);
+    await tester.enterText(gainField, '6');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Select HARMAN while the FLAT apply is still in flight (second gate).
+    final Future<bool> selecting = peq.selectProfile(fakePresetProfile);
+    await tester.pump();
+    selectionGate.complete();
+    await selecting;
+    await tester.pump();
+
+    // Release the stale FLAT apply last: its result must be discarded by token.
+    staleGate.complete();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(state.draft.name, 'HARMAN');
+    expect(state.draft.bands[0].gain, 5.5);
+    double dbAt(double hz) => state.curve
+        .reduce(
+          (PeqCurvePoint a, PeqCurvePoint b) =>
+              (a.freqHz - hz).abs() < (b.freqHz - hz).abs() ? a : b,
+        )
+        .db;
+    expect(
+      dbAt(105),
+      greaterThan(dbAt(1000)),
+      reason: 'the curve is HARMAN (low-shelf peak), not the stale FLAT edit',
+    );
+  });
+
+  testWidgets('on direct output a band edit is not reverted by Saved events', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+    bridge.peqDirectActive = true;
+
+    final Finder gainField = find
+        .descendant(
+          of: find.byType(PeqBandEditor).at(1),
+          matching: find.byType(TextField),
+        )
+        .at(2);
+    await tester.enterText(gainField, '6');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // The debounced apply runs; the fake (like the engine on direct output) emits
+    // Settings::Saved without storing the profile, and the generation listener fires.
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+
+    final PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(
+      state.draft.bands[1].gain,
+      6,
+      reason: 'the draft edit must survive the Saved-driven profile refresh',
+    );
+    expect(
+      bridge.peqCurrent.bands[1].gain,
+      0,
+      reason: 'the engine really did refuse the profile on direct output',
+    );
+  });
+
+  testWidgets('saving another setting does not cancel a pending band edit', (
     WidgetTester tester,
   ) async {
     final FakeBridge bridge = await _openEqualizer(tester);
@@ -169,26 +258,57 @@ void main() {
     await tester.enterText(gainField, '6');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    // The FLAT edit is still inside its debounce window; switch profiles now.
-    await tester.tap(find.byType(DropdownMenu<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('HARMAN').last);
+
+    // Toggling the Equalizer switch saves settings (the fake emits Saved) while the
+    // band edit's debounce is still pending.
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(SwitchListTile, 'Equalizer'),
+        matching: find.byType(Switch),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(bridge.peqCurrent.name, 'HARMAN');
-    // The debounce may legitimately fire while the menu opens (before the selection),
-    // but nothing may apply the stale FLAT draft after HARMAN was applied.
-    await tester.pump(const Duration(milliseconds: 300));
-    final List<BridgeCall> applies = bridge.calls
-        .where((BridgeCall c) => c.name == 'applyPeqProfile')
-        .toList(growable: false);
-    expect(applies, isNotEmpty);
+    final PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(state.draft.bands[1].gain, 6);
     expect(
-      (applies.last.argument as PeqProfile).name,
-      'HARMAN',
-      reason: 'the stale debounced apply must not overwrite the selection',
+      bridge.peqCurrent.bands[1].gain,
+      6,
+      reason: 'the pending apply still fired after the unrelated save',
     );
+  });
+
+  testWidgets('after removing a band the next band still commits on blur', (
+    WidgetTester tester,
+  ) async {
+    await _openEqualizer(tester);
+
+    await tester.tap(find.byTooltip('Remove band').first);
+    await tester.pump();
+
+    // The reused editor State at index 0 now edits the former second band; typing
+    // and blurring (Tab) must commit, not be swallowed by the remove's suppress flag.
+    final Finder gainField = find
+        .descendant(
+          of: find.byType(PeqBandEditor).at(0),
+          matching: find.byType(TextField),
+        )
+        .at(2);
+    await tester.enterText(gainField, '7');
+    // Blur without the done action: dropping focus commits on blur (Tab would land in
+    // this band's Q field and not count as leaving the editor).
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(state.draft.bands, hasLength(2));
+    expect(state.draft.bands[0].gain, 7);
   });
 
   testWidgets('the equalizer does not overflow at 620 dp', (

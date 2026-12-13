@@ -1054,6 +1054,21 @@ final class FakeBridge implements Bridge {
       showTitlebar: settings.showTitlebar,
       sidebarVisible: settings.sidebarVisible,
     );
+    _emitSettingsChanged();
+  }
+
+  int _settingsSeq = 0;
+
+  /// Emits a `settingsChanged` event with a rising seq, as the engine's `Settings::Saved`
+  /// does after a save lands (the projection store folds it into a generation bump).
+  void _emitSettingsChanged() {
+    _settingsSeq++;
+    emit(
+      ProjectionEvent(
+        seq: currentSnapshot.seq + _settingsSeq,
+        settingsChanged: true,
+      ),
+    );
   }
 
   @override
@@ -1072,6 +1087,7 @@ final class FakeBridge implements Bridge {
   Future<void> setEqEnabled(bool enabled) async {
     calls.add(BridgeCall('setEqEnabled', enabled));
     appSettings = appSettings.copyWith(eqEnabled: enabled);
+    _emitSettingsChanged();
   }
 
   @override
@@ -1123,9 +1139,24 @@ final class FakeBridge implements Bridge {
     );
   }
 
+  /// Gates for [applyPeqProfile]: each call consumes the next gate and waits on it, so a
+  /// test can hold an apply in flight while a newer operation lands.
+  final List<Completer<void>> peqApplyGates = <Completer<void>>[];
+
+  /// When true, [applyPeqProfile] mimics direct (bit-perfect) output: it emits a
+  /// settings-changed event but does not store the profile (the engine refuses it).
+  bool peqDirectActive = false;
+
   @override
   Future<void> applyPeqProfile(PeqProfile profile) async {
     calls.add(BridgeCall('applyPeqProfile', profile));
+    if (peqApplyGates.isNotEmpty) {
+      await peqApplyGates.removeAt(0).future;
+    }
+    if (peqDirectActive) {
+      _emitSettingsChanged();
+      return;
+    }
     peqCurrent = profile;
   }
 
@@ -1142,6 +1173,7 @@ final class FakeBridge implements Bridge {
       savedPeqProfiles = <PeqProfile>[...savedPeqProfiles, profile];
     }
     peqCurrent = profile;
+    _emitSettingsChanged();
   }
 
   @override
@@ -1353,16 +1385,17 @@ const PeqProfile fakeImportedProfile = PeqProfile(
   ],
 );
 
-/// The fake's auto-preamp computation, mirroring the core rule on the strongest band gain.
+/// The fake's auto-preamp computation, mirroring the core rule: headroom under the peak
+/// of the summed (preamp-excluded) curve, rounded down to the next 0.1 dB.
 double fakeEffectivePreamp(PeqProfile profile) {
   if (!profile.autoPreamp) {
     return math.max(-24.0, math.min(12.0, profile.preamp));
   }
+  // The core probes band centers and a 400-point sweep; the fake's own curve peak over
+  // its sampled points is the same quantity at fake fidelity.
   double peak = 0;
-  for (final PeqBand band in profile.bands) {
-    if (band.enabled && band.filterType.usesGain) {
-      peak = math.max(peak, band.gain);
-    }
+  for (final PeqCurvePoint point in fakePeqCurve(profile, points: 400)) {
+    peak = math.max(peak, point.db);
   }
   if (peak <= 0.05) {
     return 0;

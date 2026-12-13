@@ -111,3 +111,53 @@ fn recap_cache_evicts_only_the_oldest_entry() {
     assert_eq!(order.back(), Some(&5));
     assert_eq!(order.iter().filter(|id| **id == 5).count(), 1);
 }
+
+#[test]
+fn listens_count_queries_are_parked_until_the_history_loads() {
+    let (msg_tx, _msg_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut state = ListenState {
+        store: Arc::new(ListenStore::new()),
+        current: None,
+        msg_rx: None,
+        msg_tx,
+        load_rx: None,
+        loaded: false,
+        pending: Vec::new(),
+        deferred: Vec::new(),
+        pending_counts: Vec::new(),
+        import_buffer: None,
+        epoch: 0,
+        last_due: None,
+        recaps: HashMap::new(),
+        recap_order: VecDeque::new(),
+    };
+
+    let (reply, mut rx) = tokio::sync::oneshot::channel();
+    state.pending_counts.push(reply);
+    state.answer_pending_counts();
+    assert!(
+        rx.try_recv().is_err(),
+        "not-yet-loaded history must not answer 0"
+    );
+    assert_eq!(state.pending_counts.len(), 1);
+
+    // The load lands with two listens (plus one finalised meanwhile, applied by
+    // handle_listens_loaded before it flushes parked counts).
+    let mut store = ListenStore::new();
+    store.push_local(Listen {
+        ts: 1,
+        title: "One".into(),
+        ..Default::default()
+    });
+    store.push_local(Listen {
+        ts: 2,
+        title: "Two".into(),
+        ..Default::default()
+    });
+    state.store = Arc::new(store);
+    state.loaded = true;
+    state.answer_pending_counts();
+
+    assert_eq!(rx.try_recv(), Ok(2));
+    assert!(state.pending_counts.is_empty());
+}
