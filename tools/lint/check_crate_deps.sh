@@ -44,7 +44,7 @@ usage() {
 Usage: tools/lint/check_crate_deps.sh [--strict] [--deps-only]
        tools/lint/check_crate_deps.sh --self-test
 
-Checks the §3.8 Rust dependency rules with `cargo metadata --no-deps` and the 600-line file-size
+Checks the §3.8 Rust dependency rules with `cargo metadata --locked --no-deps` and the 600-line file-size
 rule (existing offenders are allowlisted in tools/lint/rust_size_allowlist.txt).
 
   --strict      ignore the file-size allowlist
@@ -124,9 +124,8 @@ run_deps() {
   if [[ -n $metadata_file ]]; then
     metadata=$(<"$metadata_file")
   else
-    metadata=$(cargo metadata --format-version 1 --no-deps)
+    metadata=$(cargo metadata --format-version 1 --locked --no-deps)
   fi
-
   local rows
   if ! rows=$(jq -r "$JQ_RULES" <<<"$metadata"); then
     printf 'check_crate_deps: error: the jq rule program failed\n' >&2
@@ -161,7 +160,7 @@ run_size_scan() {
     local base=${path##*/}
     [[ $base == "frb_generated.rs" ]] && continue
     local lines
-    lines=$(wc -l <"$path")
+    lines=$(awk 'END { print NR }' "$path")
     (( lines > SOFT_LIMIT )) || continue
     SIZED_FILES=$((SIZED_FILES + 1))
     if (( STRICT == 0 )) && [[ -n ${allowed[$path]+x} ]]; then
@@ -311,15 +310,16 @@ while (( $# > 0 )); do
   esac
 done
 
+if ! command -v jq >/dev/null 2>&1; then
+  printf 'check_crate_deps: error: jq is required (ubuntu-latest has it; Arch: pacman -S jq)\n' >&2
+  exit 2
+fi
+
 if (( SELF_TEST == 1 )); then
   self_test
   exit $?
 fi
 
-if ! command -v jq >/dev/null 2>&1; then
-  printf 'check_crate_deps: error: jq is required (ubuntu-latest has it; Arch: pacman -S jq)\n' >&2
-  exit 2
-fi
 if [[ -z $METADATA_FILE ]] && ! command -v cargo >/dev/null 2>&1; then
   printf 'check_crate_deps: error: cargo is required to read the workspace metadata\n' >&2
   exit 2

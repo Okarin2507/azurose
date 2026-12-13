@@ -34,6 +34,7 @@ Checks, over `app/lib/` and `packages/azurose_ui/lib/` (generated code exempt):
 | §3.8 Dart rule 1 | `core` imports `features` or `app`; a feature imports another feature other than through `<feature>.dart`; anything outside `core/bridge` imports `app/lib/src/rust/`; `azurose_ui` imports the app |
 | §3.8 Dart rule 3 | a file over 500 lines. Over 300 is a warning, never a failure |
 | §3.8 Dart rule 4 | a file name that is not `snake_case.dart`; a `presentation/pages/` file not ending in `_page.dart`; a `presentation/sections/` file not ending in `_section.dart`; an `application/` file not ending in `_controller.dart` or `_notifier.dart` |
+| §3.8 Dart app layout | a Dart file directly in `app/lib/` other than `main.dart`; a file directly in `core/` or `src/`; a file directly in `features/`; a feature-root file other than the `<feature>.dart` barrel; a file directly in `packages/azurose_ui/lib/` other than `azurose_ui.dart` |
 | §3.8 Dart rule 6 | a relative `import` instead of a `package:` one |
 
 Generated code is `app/lib/src/rust/**`, `app/lib/core/l10n/gen/**`, `*.g.dart` and
@@ -41,7 +42,7 @@ Generated code is `app/lib/src/rust/**`, `app/lib/core/l10n/gen/**`, `*.g.dart` 
 
 ## `check_crate_deps.sh`
 
-Uses `cargo metadata --format-version 1 --no-deps` and the rule program in the script:
+Uses `cargo metadata --format-version 1 --locked --no-deps` and the rule program in the script:
 
 | Rule | What fails |
 |---|---|

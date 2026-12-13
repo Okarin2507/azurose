@@ -9,6 +9,10 @@
 ///   - Dart rule 4 (naming), where mechanical: `snake_case.dart`; `presentation/pages/*`
 ///     ends in `_page.dart`; `presentation/sections/*` ends in `_section.dart`;
 ///     `application/*` ends in `_controller.dart` or `_notifier.dart`.
+///   - The §3.8 tree (file placement): only `main.dart` directly in `app/lib/`; feature code
+///     under `features/<feature>/` with only the `<feature>.dart` barrel at its root; core code
+///     in a named subdirectory; only the generated bindings under `src/`; only the
+///     `azurose_ui.dart` barrel directly in the package.
 ///   - Dart rule 6 (package imports): no relative imports outside generated code.
 ///
 /// Usage:
@@ -76,7 +80,7 @@ void main(List<String> arguments) {
   final allowlist = _loadAllowlist(
     allowlistPath == null
         ? _join(absoluteRoot, _defaultAllowlist)
-        : Directory(allowlistPath).absolute.path,
+        : File(allowlistPath).absolute.path,
   );
   final report = _check(absoluteRoot, allowlist: allowlist, strict: strict);
   _printReport(report);
@@ -147,6 +151,7 @@ Report _check(
       _checkImports(relative, lines, add);
       _checkFileSize(relative, lines.length, add, warnings);
       _checkNaming(relative, add);
+      _checkPlacement(relative, add);
     }
   }
 
@@ -414,6 +419,73 @@ void _checkNaming(String path, void Function(Finding) add) {
   }
 }
 
+/// The §3.8 tree, as far as it is mechanical: a Dart file at a layer root is reachable from every
+/// layer and would escape the import-direction rules above, so each root only allows its barrel
+/// (or `main.dart`).
+void _checkPlacement(String path, void Function(Finding) add) {
+  final parts = path.split('/');
+
+  void flag(String detail, String message) {
+    add(
+      Finding(
+        path: path,
+        line: 1,
+        rule: 'file-placement',
+        detail: detail,
+        message: message,
+      ),
+    );
+  }
+
+  if (path == 'app/lib/main.dart') {
+    return;
+  }
+  if (path.startsWith('app/lib/') && parts.length == 3) {
+    flag(
+      'app-root:${parts[2]}',
+      'only main.dart may sit directly in app/lib/ (§3.8 Dart app layout); '
+          'move ${parts[2]} into app/, core/, features/ or src/',
+    );
+  } else if (path.startsWith('app/lib/core/') && parts.length == 4) {
+    flag(
+      'core-root:${parts[3]}',
+      'core/ code lives in bridge/, state/, actions/, platform/, l10n/ or '
+          'util/ (§3.8 Dart app layout), not directly in core/',
+    );
+  } else if (path.startsWith('app/lib/src/') && parts.length == 4) {
+    flag(
+      'src-root:${parts[3]}',
+      'app/lib/src/ only holds the generated rust/ bindings (§3.8); move '
+          '${parts[3]} elsewhere',
+    );
+  } else if (path.startsWith('app/lib/features/') && parts.length == 4) {
+    flag(
+      'features-root:${parts[3]}',
+      'app/lib/features/ holds one directory per feature (§3.8); '
+          '${parts[3]} must live in features/<feature>/',
+    );
+  } else if (path.startsWith('app/lib/features/') && parts.length == 5) {
+    final feature = parts[3];
+    final name = parts[4];
+    if (name != '$feature.dart') {
+      flag(
+        'feature-root:$name',
+        'the only Dart file directly in features/$feature/ is its barrel '
+            '$feature.dart (§3.8); move $name into application/ or presentation/',
+      );
+    }
+  } else if (path.startsWith('packages/azurose_ui/lib/') && parts.length == 4) {
+    if (parts[3] != 'azurose_ui.dart') {
+      flag(
+        'ui-root:${parts[3]}',
+        'only azurose_ui.dart may sit directly in packages/azurose_ui/lib/ '
+            '(§3.8 package layout); move ${parts[3]} into theme/, adaptive/, '
+            'widgets/ or icons/',
+      );
+    }
+  }
+}
+
 /// `app`, `core`, `feature:<name>`, `ui`, `generated` or `other`.
 String _layerOf(String path) {
   if (path == 'app/lib/main.dart' || path.startsWith('app/lib/app/')) {
@@ -552,6 +624,13 @@ int _selfTest(String toolsLintDir) {
         'section-suffix',
     'app/lib/features/library/presentation/widgets/Bad_Card.dart|naming|'
         'snake-case',
+    'app/lib/loose.dart|file-placement|app-root:loose.dart',
+    'app/lib/src/loose.dart|file-placement|src-root:loose.dart',
+    'app/lib/features/loose.dart|file-placement|features-root:loose.dart',
+    'app/lib/core/stray.dart|file-placement|core-root:stray.dart',
+    'app/lib/features/library/helpers.dart|file-placement|'
+        'feature-root:helpers.dart',
+    'packages/azurose_ui/lib/misc.dart|file-placement|ui-root:misc.dart',
     'packages/azurose_ui/lib/theme/bad.dart|import-direction|'
         'ui-app:package:azurose/core/util/format.dart',
     'packages/azurose_ui/lib/theme/bad.dart|package-import|relative:color.dart',

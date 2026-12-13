@@ -66,7 +66,7 @@ scan_features() {
       continue
     fi
 
-    lines=$(wc -l <"$readme")
+    lines=$(awk 'END { print NR }' "$readme")
     lines=${lines//[[:space:]]/}
     if (( lines > MAX_LINES )); then
       printf '%s:1: %s lines exceeds the %s-line limit (§3.8: purpose, routes, commands sent, events and selectors read)\n' \

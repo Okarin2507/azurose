@@ -405,7 +405,8 @@ azurose/
 │   └── desktop-iced/       # Frozen iced app 1.0.0 (`azurose-app`, not built; build from tag legacy-desktop-1.0.0)
 ├── packaging/linux/        # install.sh, package*.sh, PKGBUILD / PKGBUILD-bin, azurose.spec,
 │                           #   desktop entry and hicolor icons (package the iced app from the tag)
-├── tools/perf/             # Performance measurement scripts and baselines (Flutter migration, P1)
+├── tools/lint/             # §3.8 structure checks: Dart imports, crate dependencies, feature READMEs
+├── tools/perf/             # Performance measurement, budgets and baselines (P1 and P4 CI)
 ├── docs/Architect.md       # Architecture overview, diagrams and subsystem contracts
 ├── Guideline.md            # Contributor and AI-agent handbook with a quick-reference index
 ├── assets/                 # Bundled Roboto fonts and screenshots
