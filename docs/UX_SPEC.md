@@ -639,20 +639,19 @@ Tapping a track plays the result list from it (iced and Compose behaviour); the 
   (`InsertPlayNext`). This confirms the §3.7 default and answers **Q-Q1**.
 - **Rows** (`ReorderableListView`, virtualised from `queue_page(section, offset, limit ≤ 500)`): drag handle `(=)`,
   cover 40 dp, title, artist, duration; the remove `(x)` shows on hover and focus. Click jumps to the row
-  (`JumpToQueue`). **Reorder is inside a section only**: the engine refuses cross-section moves
-  (`move_in_queue` → `CrossSection`), so a drop outside the section snaps back and the ⋮ row menu offers "Play next"
-  instead. A cross-section move would need **GAP-E2**.
+  (`JumpToQueue`). **Rows can be dragged across sections** (GAP-E2, closed by WP5.16a): a source row dropped into
+  Play next becomes a user item; a user row dropped into the source joins it at the drop position. Dragging the
+  playing source row into Play next keeps it playing and re-anchors the Play next section where it was.
 - **Keyboard reorder** (Q-Q6): `Alt+↑` / `Alt+↓` moves the focused row one place (`MoveInQueue`); `Delete` removes it.
 - **Menu ⋮** (pane header): "Save queue as playlist…", "Clear play next", "Clear queue", "Go to current track".
 - **Clear** (UX-D19, answers Q-Q2): *Clear play next* sends `ClearQueue(PlayNext)`. *Clear queue* means "clear
   everything that has not played yet **and keep the current track playing**". The engine cannot express that today:
-  `ClearQueue` stops playback whenever the cleared scope contains the current track (`clear_queue` → `stop_to_idle`), and
-  `All` contains it wherever it sits, including the Play next section. That is **GAP-E3** (a scope that keeps the
-  current track). **Until it lands, the UI hides "Clear queue" whenever `ClearQueue(All)` or `ClearQueue(Source)` would
-  stop the current track, and hides "Clear play next" when the current track is in Play next**; with nothing playing both
-  stay available. The T4c target is measured after GAP-E3 (§5.1).
-- **Undo** (UX-D15): remove, clear and reorder each show an Undo snackbar (§10.4). The engine has no restore or
-  insert-at command, so the Undo of a removed *source* item, of any clear, and of a move needs **GAP-E4**.
+  `ClearQueue(Upcoming)` (GAP-E3, closed by WP5.16a) does exactly that; "Clear queue" sends it. "Clear play next" is
+  hidden when the current track is in Play next. The T4c target is measured in WP5.4 (§5.1).
+- **Undo** (UX-D15): remove, clear and reorder each show an Undo snackbar (§10.4), driven by the engine's single-slot
+  journal (GAP-E4, closed by WP5.16a): `UndoAvailable{kind, token, expires_at_ms}`, `Command::Undo{token}`, 8 s. The
+  slot is valid only while the current queue entry (row) is unchanged; any move to another row (Next, natural end,
+  jump, new source) or a later edit withdraws it with `UndoExpired`, and the snackbar's Undo disappears.
 - **Save as playlist** (UX-D20): a dialog with one name field (default "Queue · {date}") creates the playlist with
   `CreatePlaylistWithTracks { name, track_ids }`, the ids read from `queue_page` for both sections (current track
   first). It saves the whole queue, played items excluded.
@@ -1744,13 +1743,13 @@ shared enums). "Fallback" is what the UI does until the gap is closed so that no
 |---|---|---|---|
 | **GAP-Q1** | Text and chip filters on `albums_page`, `artists_page`, `tracks_page` (`AlbumFilter` has only `artist`; `tracks_page` has none); `TrackSummary` has no added-at or year | WP5.2 (filter, chips, Recently added). **Blocks P5 exit** (Appendix B UX row "filter, sort and view in every library view") | Filter field and chips ship hidden only as a stage, never at exit |
 | **GAP-C1** | Search folding: `fold` is `to_lowercase`; needs diacritic folding and word-AND matching; confirm the 50 ms target | WP5.12 | Substring search (iced behaviour) |
-| **GAP-B1** | Bridge functions that take keys or a `TrackScope` and build `PlayableTrack`s in Rust (`PlaySource`, `InsertPlayNext`, `InsertIntoQueue`), so no track list crosses FFI | WP4.1 stubs, WP5.0 | Bridge sends pages of at most 500 rows |
+| **GAP-B1** (album calls done in WP5.16a; artist / playlist / scope calls open, WP5.16b) | Bridge functions that take keys or a `TrackScope` and build `PlayableTrack`s in Rust (`PlaySource`, `InsertPlayNext`, `InsertIntoQueue`), so no track list crosses FFI | WP4.1 stubs, WP5.0 | Bridge sends pages of at most 500 rows |
 | **GAP-B2** | Single-track online lyrics fetch ("Search online"), lyric picker, online cover fetch for one album | WP5.3, WP5.6. **Blocks P5 exit** (Appendix B: Library "cover picker", Lyrics "lyric picker") | Batch fetch only, as a stage |
 | **GAP-B3** | Artist pictures: change, reset, refresh (core `artist_images` exists; no engine command) | WP5.2, WP5.5. **Blocks P5 exit** (Appendix B: Library "artist pictures") | Menu items hidden, as a stage |
 | **GAP-B4** | Spotify / YouTube Music link import (`azurose-online::playlist_import`) | WP5.6. **Blocks P5 exit**: iced 1.0.0 has this import; it is not named in Appendix B, so the coordinator confirms scope | Menu item hidden, as a stage |
-| **GAP-E2** | `MoveInQueue` across the Play next and source sections (today `CrossSection` is refused) | WP5.4 (optional) | Reorder inside a section; "Play next" from the row menu |
-| **GAP-E3** | A `ClearQueue` scope that clears everything upcoming and keeps the current track (today `ClearQueue(All)` stops playback even when the current track is in Play next) | WP5.4; blocks UX-D19 and the T4c measurement | "Clear queue" hidden whenever `ClearQueue(All/Source)` would stop the current track; "Clear play next" hidden when the current track is in Play next |
-| **GAP-E4** | A single-slot, time-boxed Undo journal for queue edits (remove, clear, move) and for playlist deletion, checked against the queue revision / collections generation | WP5.4, WP5.2 | Playlist delete confirms; queue edits have no Undo, which is worse than §5.1 promises, so close this gap before WP5.4 ships (it blocks the §5.1 T4 targets) |
+| **GAP-E2** (**closed**, WP5.16a) | `MoveInQueue` across the Play next and source sections (today `CrossSection` is refused) | WP5.4 (optional) | Reorder inside a section; "Play next" from the row menu |
+| **GAP-E3** (**closed**, WP5.16a) | A `ClearQueue` scope that clears everything upcoming and keeps the current track (today `ClearQueue(All)` stops playback even when the current track is in Play next) | WP5.4; blocks UX-D19 and the T4c measurement | "Clear queue" hidden whenever `ClearQueue(All/Source)` would stop the current track; "Clear play next" hidden when the current track is in Play next |
+| **GAP-E4** (**closed**, WP5.16a; smart playlists too) | A single-slot, time-boxed Undo journal for queue edits (remove, clear, move) and for playlist deletion, checked against the queue revision / collections generation | WP5.4, WP5.2 | Playlist delete confirms; queue edits have no Undo, which is worse than §5.1 promises, so close this gap before WP5.4 ships (it blocks the §5.1 T4 targets) |
 | **GAP-E5** | `MissingTracks` does not separate safe-missing from suspect roots (ADR 0001 C2) | WP5.6 | One wording, "Remove" |
 | **GAP-E6** | Notices with a stable code and parameters instead of English `format!` text | WP5.1 | Drop `Success`/`Info` after user actions, show `Warn`/`Error` verbatim (§10.4) |
 | **GAP-E7** | Album-scoped ReplayGain scan (Compose album ⋮ item); `ScanReplayGain` is library-wide | WP5.2 / WP6.5. Blocks **Android parity** (a Compose album ⋮ item) | Library-wide only (Settings → Playback) |

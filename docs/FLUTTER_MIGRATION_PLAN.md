@@ -1140,7 +1140,7 @@ from `docs/UX_SPEC.md`.
   - album card, on `Card`
   - track row, on `ListTile`
   - now-playing surface
-  - desktop title bar
+  - desktop title bar (moved to WP5.1 by the coordinator, 2026-12-13)
   
   Dialogs, menus, snackbars and reordering use the official widgets directly.
   
@@ -1200,8 +1200,9 @@ from `docs/UX_SPEC.md`.
 
 - [ ] **WP5.16 Engine, core and bridge gaps** (`docs/UX_SPEC.md` §15). One owner for the shared engine enums at a time
   (§0 rule 4), so it runs as ordered sub-WPs, each merged before the next one starts:
-  - **5.16a Queue** (branch `p5/wp5.16a-queue-gaps`): GAP-E3 `ClearQueue(Upcoming)`, GAP-E4 single-slot undo journal
-    (remove / clear / move in queue, delete playlist; token, 8 s, valid only while the current track is unchanged),
+  - [x] **5.16a Queue** (branch `p5/wp5.16a-queue-gaps`, merged): GAP-E3 `ClearQueue(Upcoming)`, GAP-E4 single-slot
+    undo journal (remove / clear / move in queue, delete custom or smart playlist; token, 8 s, valid only while the
+    current queue **entry** (row) is unchanged),
     GAP-E2 cross-section moves, GAP-B1 key-based queue calls; P4 deferrals: session persisted before the audio device is
     released, early-SIGTERM latch.
   - **5.16b Library queries:** GAP-Q1 (text and chip filters on the albums / artists / tracks pages, added-at and year in
@@ -1224,7 +1225,13 @@ from `docs/UX_SPEC.md`.
   O-08 (Impeller vs Skia) decided from headless GPU measurements; the full-width items WP4.5 found at 1920×1080
   (player-bar seek area too wide, so use a max-width inner row; search field in the title bar on wide windows, §2.5;
   the extended rail is the official 256 dp, against 220 dp in the spec); window size persistence (with GAP-U1).
+- WP5.1 (from WP5.0): the borderless desktop title bar; the player cover (the playback `TrackRef` has no cover path,
+  so the bridge looks it up from the current track's album, together with the cover accent).
 - WP5.2: album detail rows span the full 1920 px, so give them a max content width or a table layout.
+- WP5.16b (from WP5.0): key-based "play all" for artists and playlists (GAP-B1); until then those catalogue entries
+  stay hidden instead of loading every track key in Dart.
+- Backlog: `azurose-core` tests leave per-process app directories in `/tmp` (`azurose-unit-tests-<pid>`,
+  `azurose-contracts-<pid>`).
 - WP5.8: files forwarded from a second launch, and Raise.
 - WP5.9: Alt+Enter on cards, and keyboard traversal in grids.
 - WP5.10: packages must keep the bundle's `data/` tree (`data/fontconfig/azurose-fonts.conf`).
@@ -1523,6 +1530,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 
 | ID | Question | Phase | Recommendation |
 |---|---|---|---|
+| D-26 | **Owner rule (2026-12-13): escalate stuck fixes.** A finding or bug that is still open after 2 fix rounds by the implementation agent, or an agent that is clearly stuck (same failure repeated, a fix that adds a new blocker), goes to a stronger implementer: Claude Opus 5.5 medium, or Gemini 4 Neon medium on Antigravity when Claude is out of quota. The reviewer stays the owner's choice. Every escalation is recorded in the change log | Owner |
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | **Decided by the coordinator under D-24 (2026-12-13): GTK calls in the runner** (no extra package; WP4.3/WP4.5 already size, maximise and guard the window there; WP5.1 adds the borderless title bar the same way) |
 | O-08 | Linux renderer (Impeller vs Skia/GL) | WP5.1 (coordinator, D-24) | Decide from headless GPU measurements on the real app in WP5.1 (P1 spike: Skia −16 MB idle). P4 ships Impeller (OpenGLES): 133–148 MB idle PSS headless, 228 MB on the owner's Wayland session |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
@@ -1829,6 +1837,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-13 | **P4 closed**: `phase/p4` merged into `dev` (`4042a88`) after green Rust and Flutter CI (the goldens are deterministic on ubuntu); P4 branches deleted. **P5 started**: `phase/p5` from `dev`. Planning added WP5.16 (UX_SPEC §15 gaps as ordered sub-WPs a–d), WP5.17 (Vietnamese UI, D-24, plus CJK font preference), the P4 carry-over list and the execution order. WP5.16a started early from `bd5873e` (crates only). |
 
 ---
+| 2026-12-13 | **WP5.16a merged** into `phase/p5` (`fba27fe`): `ClearQueue(Upcoming)`, single-slot undo journal (`Command::Undo{token}`, `UndoAvailable` / `UndoExpired`; remove / clear / move in queue, delete custom or smart playlist; 8 s), cross-section queue moves, key-based album queue calls in the bridge, session persisted before the audio release, early-SIGTERM latch, `EngineStopped` terminal bridge item. Rule refined by the coordinator: an Undo is valid only while the current queue **entry** (row) is unchanged; repeat-one replay, retries, resume and session-restored Play keep it, and the queue itself decides entry moves. The playing source row dragged into "Play next" re-anchors the user section (played user items above it stay played; coordinator chose this over dropping them). Reviews (Claude Sonnet 5.5 high, 5 rounds): 2 blockers + 4 important, then 1 blocker + 4 important, then 1 blocker + 2 important, then 1 blocker + 4 important, then 2 doc nits (fixed by the coordinator). **First D-26 escalation:** round 5 was implemented by Claude Opus 5.5 medium after four DeepSeek rounds kept missing current-entry paths. 880 Rust tests (976 with all features), 117 Flutter tests on the merged tree. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
