@@ -49,8 +49,8 @@ settings setter and the parked YTM setter), so the rows below classify callables
 - **delete** — the export disappears. Its behaviour either moves into `azurose-core`/`azurose-engine` or is
   replaced by a command/event, so no FFI wrapper is needed.
 - Kotlin caller paths are relative to `legacy/android/android/app/src/main/kotlin/dev/okarin/azurose/`. `—` means
-  no caller was found by name (a name search cannot see reflection; none is used here). For names such as `new`
-  and `state` the row lists the real construction/state sites, not every name match.
+  no caller was found by name (a name search cannot see reflection; none is used here). Generic names such as
+  `new`, `state` and `parse` were checked by hand so the row lists the real construction/call sites.
 
 ## Callables by module
 
