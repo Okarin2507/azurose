@@ -17,6 +17,13 @@ const ThemeSetup testTheme = ThemeSetup(
   colorScheme: ColorSchemePreference.light,
 );
 
+/// The same seed in the dark scheme, for the golden tests.
+const ThemeSetup testThemeDark = ThemeSetup(
+  seed: 0x6750A4,
+  accentFromCover: false,
+  colorScheme: ColorSchemePreference.dark,
+);
+
 /// One 4-minute track.
 const Track testTrack = Track(
   key: '/music/one.flac',
@@ -54,6 +61,7 @@ Future<FakeBridge> pumpApp(
   AppSnapshot? snapshot,
   List<AlbumSummary> albums = const <AlbumSummary>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  ThemeSetup theme = testTheme,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -68,7 +76,7 @@ Future<FakeBridge> pumpApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [bridgeProvider.overrideWithValue(bridge)],
-      child: const AzuroseApp(themeSetup: testTheme),
+      child: AzuroseApp(themeSetup: theme),
     ),
   );
   await tester.pumpAndSettle();

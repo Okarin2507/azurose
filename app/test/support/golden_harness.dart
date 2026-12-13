@@ -1,0 +1,377 @@
+/// Shared golden harness (WP4.5).
+///
+/// Golden tests run on Linux only, at a fixed device pixel ratio of 1.0, with the real bundled
+/// fonts loaded: without them Flutter falls back to Ahem and every label is a box. Fonts, sizes
+/// and fake bridge data are all fixed, so a golden never depends on the developer's display,
+/// font configuration, clock or library.
+///
+/// Regenerate with `flutter test --update-goldens --tags golden` from `app/` (or
+/// `packages/azurose_ui/`), then review the PNGs before committing them.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:azurose/app/app.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_bridge.dart';
+import 'pump_app.dart';
+
+/// The primary desktop size: the owner runs the app maximized on 1920×1080 monitors, and the
+/// headless shot harness runs at the same size.
+const Size desktopSize = Size(1920, 1080);
+
+/// A smaller desktop, still in the large class (extended rail).
+const Size largeSize = Size(1440, 900);
+
+/// The medium class: a labelled rail, single-pane grid.
+const Size mediumSize = Size(800, 900);
+
+/// The compact class: bottom navigation and the mini player.
+const Size compactSize = Size(400, 800);
+
+/// Albums used by every golden. Names are short enough for the cards at compact width, keys use
+/// the engine's U+001F separator, and no cover path is set (covers arrive in P5, and a file path
+/// would make the golden depend on the filesystem).
+const List<AlbumSummary> goldenAlbums = <AlbumSummary>[
+  AlbumSummary(
+    key: 'Afterglow\u001FThe Lanterns',
+    name: 'Afterglow',
+    artist: 'The Lanterns',
+    year: 2021,
+    trackCount: 6,
+    durationS: 1520,
+  ),
+  AlbumSummary(
+    key: 'Blue Hour\u001FMira Vale',
+    name: 'Blue Hour',
+    artist: 'Mira Vale',
+    year: 2019,
+    trackCount: 4,
+    durationS: 1080,
+  ),
+  AlbumSummary(
+    key: 'Coastlines\u001FNorthern Drift',
+    name: 'Coastlines',
+    artist: 'Northern Drift',
+    year: 2023,
+    trackCount: 5,
+    durationS: 1310,
+  ),
+  AlbumSummary(
+    key: 'Dusk Parade\u001FThe Paper Kites',
+    name: 'Dusk Parade',
+    artist: 'The Paper Kites',
+    year: 2018,
+    trackCount: 3,
+    durationS: 840,
+  ),
+  AlbumSummary(
+    key: 'Ember\u001FSolstice',
+    name: 'Ember',
+    artist: 'Solstice',
+    year: 2022,
+    trackCount: 7,
+    durationS: 1880,
+  ),
+  AlbumSummary(
+    key: 'Fathom\u001FMarina Reef',
+    name: 'Fathom',
+    artist: 'Marina Reef',
+    year: 2020,
+    trackCount: 4,
+    durationS: 990,
+  ),
+  AlbumSummary(
+    key: 'Glasshouse\u001FAda Fern',
+    name: 'Glasshouse',
+    artist: 'Ada Fern',
+    year: 2017,
+    trackCount: 5,
+    durationS: 1200,
+  ),
+  AlbumSummary(
+    key: 'Harbour Lights\u001FThe Quays',
+    name: 'Harbour Lights',
+    artist: 'The Quays',
+    year: 2016,
+    trackCount: 4,
+    durationS: 1050,
+  ),
+];
+
+/// The first album's rows, for the detail-page golden.
+const List<TrackRow> goldenTracks = <TrackRow>[
+  TrackRow(
+    key: '/music/afterglow/01-first-light.flac',
+    title: 'First Light',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 232,
+    trackNumber: 1,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/afterglow/02-paper-moon.flac',
+    title: 'Paper Moon',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 258,
+    trackNumber: 2,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/afterglow/03-slow-tide.flac',
+    title: 'Slow Tide',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 244,
+    trackNumber: 3,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/afterglow/04-harbour-road.flac',
+    title: 'Harbour Road',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 301,
+    trackNumber: 4,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/afterglow/05-night-bus.flac',
+    title: 'Night Bus',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 268,
+    trackNumber: 5,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/afterglow/06-afterglow.flac',
+    title: 'Afterglow',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 217,
+    trackNumber: 6,
+    discNumber: 1,
+  ),
+];
+
+/// The fake track lists, keyed by album key.
+final Map<String, List<TrackRow>> goldenAlbumTracks = <String, List<TrackRow>>{
+  goldenAlbums.first.key: goldenTracks,
+};
+
+/// A playing snapshot: the player bar shows a real track at 17 % progress.
+AppSnapshot goldenPlayingSnapshot() => testSnapshot(
+  current: const Track(
+    key: '/music/afterglow/01-first-light.flac',
+    title: 'First Light',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 232,
+  ),
+  playing: true,
+  positionS: 40,
+  durationS: 232,
+  libraryGeneration: 1,
+  albumCount: goldenAlbums.length,
+);
+
+/// The same track, paused.
+AppSnapshot goldenPausedSnapshot() => testSnapshot(
+  current: const Track(
+    key: '/music/afterglow/01-first-light.flac',
+    title: 'First Light',
+    artist: 'The Lanterns',
+    album: 'Afterglow',
+    durationS: 232,
+  ),
+  playing: false,
+  positionS: 40,
+  durationS: 232,
+  libraryGeneration: 1,
+  albumCount: goldenAlbums.length,
+);
+
+/// A loaded, non-empty library without a current track.
+AppSnapshot goldenLibrarySnapshot() =>
+    testSnapshot(libraryGeneration: 1, albumCount: goldenAlbums.length);
+
+/// The result of [pumpGoldenApp]: the fake bridge and the screenshot boundary's key.
+final class GoldenApp {
+  const GoldenApp({required this.bridge, required this.boundaryKey});
+
+  final FakeBridge bridge;
+  final GlobalKey boundaryKey;
+
+  /// Settles and compares the whole app against `test/goldens/<path>`.
+  Future<void> expectGolden(WidgetTester tester, String path) async {
+    await tester.pumpAndSettle();
+    await expectLater(find.byKey(boundaryKey), matchesGoldenFile(path));
+  }
+}
+
+/// Loads the app's real fonts once per test file: Roboto (400/500) and the Material Symbols
+/// Rounded subset from `packages/azurose_ui`, plus Flutter's Material Icons font for the few
+/// built-in icons official widgets draw (the search field's magnifier).
+Future<void> loadGoldenFonts() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final Directory ui = _packageRoot('azurose_ui');
+  await _loadFamily('packages/azurose_ui/Roboto', <File>[
+    File('${ui.path}/fonts/roboto/Roboto-Regular.ttf'),
+    File('${ui.path}/fonts/roboto/Roboto-Medium.ttf'),
+  ]);
+  await _loadFamily('packages/azurose_ui/MaterialSymbolsRounded', <File>[
+    File('${ui.path}/fonts/material_symbols/MaterialSymbolsRounded.ttf'),
+  ]);
+  final File? materialIcons = _materialIconsFont();
+  if (materialIcons != null) {
+    await _loadFamily('MaterialIcons', <File>[materialIcons]);
+  }
+}
+
+Future<void> _loadFamily(String family, List<File> files) async {
+  final FontLoader loader = FontLoader(family);
+  for (final File file in files) {
+    final Uint8List bytes = await file.readAsBytes();
+    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+  }
+  await loader.load();
+}
+
+/// Pumps the real app at [size] inside a screenshot boundary, with fixed fonts and a fake bridge.
+Future<GoldenApp> pumpGoldenApp(
+  WidgetTester tester, {
+  required Size size,
+  AppSnapshot? snapshot,
+  List<AlbumSummary> albums = const <AlbumSummary>[],
+  Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  ThemeSetup theme = testTheme,
+}) async {
+  final FakeBridge bridge = FakeBridge(
+    currentSnapshot: snapshot ?? testSnapshot(),
+    albums: albums,
+    albumTracks: albumTracks,
+  );
+  addTearDown(bridge.dispose);
+  final GlobalKey boundaryKey = await pumpInBoundary(
+    tester,
+    size: size,
+    child: ProviderScope(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      child: AzuroseApp(themeSetup: theme),
+    ),
+  );
+  return GoldenApp(bridge: bridge, boundaryKey: boundaryKey);
+}
+
+/// Pumps [child] at [size] in one RepaintBoundary and settles; returns the boundary's key.
+Future<GlobalKey> pumpInBoundary(
+  WidgetTester tester, {
+  required Size size,
+  required Widget child,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  // A focused text field's blinking cursor would make goldens depend on the clock.
+  EditableText.debugDeterministicCursor = true;
+  addTearDown(() => EditableText.debugDeterministicCursor = false);
+
+  final GlobalKey boundaryKey = GlobalKey(debugLabel: 'golden');
+  await tester.pumpWidget(RepaintBoundary(key: boundaryKey, child: child));
+  await tester.pumpAndSettle();
+  return boundaryKey;
+}
+
+/// Compares the boundary [key] against `test/goldens/<path>` from a test under `test/goldens/`.
+Future<void> expectGolden(
+  WidgetTester tester,
+  GlobalKey key,
+  String path,
+) async {
+  await tester.pumpAndSettle();
+  await expectLater(find.byKey(key), matchesGoldenFile(path));
+}
+
+/// Resolves a package root from the test process's package config, with a walk-up fallback.
+Directory _packageRoot(String name) {
+  for (final String argument in Platform.executableArguments) {
+    const String prefix = '--packages=';
+    if (!argument.startsWith(prefix)) {
+      continue;
+    }
+    final File config = File(argument.substring(prefix.length));
+    if (!config.existsSync()) {
+      continue;
+    }
+    final Map<String, dynamic> document =
+        jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+    for (final dynamic entry in document['packages'] as List<dynamic>) {
+      final Map<String, dynamic> package = entry as Map<String, dynamic>;
+      if (package['name'] != name) {
+        continue;
+      }
+      final Directory root = Directory.fromUri(
+        config.absolute.uri.resolve(package['rootUri'] as String),
+      );
+      if (root.existsSync()) {
+        return root;
+      }
+    }
+  }
+  Directory directory = Directory.current.absolute;
+  while (true) {
+    for (final String candidate in <String>[
+      '${directory.path}/packages/$name',
+      '${directory.path}/$name',
+    ]) {
+      if (File('$candidate/pubspec.yaml').existsSync()) {
+        return Directory(candidate);
+      }
+    }
+    final Directory parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError(
+        'Cannot find the $name package root from ${directory.path}',
+      );
+    }
+    directory = parent;
+  }
+}
+
+/// Flutter's Material Icons font, for built-in official-widget icons in tests.
+File? _materialIconsFont() {
+  final String? flutterRoot = Platform.environment['FLUTTER_ROOT'];
+  if (flutterRoot != null) {
+    final File candidate = File(
+      '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    );
+    if (candidate.existsSync()) {
+      return candidate;
+    }
+  }
+  Directory directory = File(Platform.resolvedExecutable).parent;
+  for (int i = 0; i < 8; i++) {
+    final File candidate = File(
+      '${directory.path}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    );
+    if (candidate.existsSync()) {
+      return candidate;
+    }
+    final Directory parent = directory.parent;
+    if (parent.path == directory.path) {
+      break;
+    }
+    directory = parent;
+  }
+  return null;
+}

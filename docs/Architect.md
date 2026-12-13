@@ -11,8 +11,9 @@
 > `azurose-cli` the headless one. The iced app moved to `legacy/desktop-iced/` and the Compose app to
 > `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
 > (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`,
-> the `AZUROSE_SHOT` harness and the Linux packages applies to such a checkout. The Flutter app replaces iced across
-> P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux packages applies to such a checkout. The Flutter app
+> replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`); its screenshot mode is the in-app
+> `app/lib/app/shot/` harness, not `devshot.rs`.
 
 ---
 

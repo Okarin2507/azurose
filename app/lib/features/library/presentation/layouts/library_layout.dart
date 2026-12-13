@@ -29,6 +29,10 @@ class LibraryLayout extends StatelessWidget {
             ),
           ),
           TabBar(
+            // UX_SPEC §4.2 draws the three in-page tabs left-aligned, not stretched across a
+            // 1920 px window. Scrollable + start keeps their natural width at every size class.
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: <Widget>[
               Tab(text: l10n.libraryAlbumsTab),
               Tab(text: l10n.libraryArtistsTab),

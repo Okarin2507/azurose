@@ -5,7 +5,11 @@
 /// never reaches this function; the Rust `azurose_preinit` forwards it and exits (WP4.3).
 library;
 
+import 'dart:io';
+
 import 'package:azurose/app/app.dart';
+import 'package:azurose/app/shot/shot_host.dart';
+import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/bridge/frb_bridge.dart';
@@ -14,6 +18,9 @@ import 'package:flutter/widgets.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // WP4.5: read the shot mode once. Unset means the whole harness is absent from the tree; a typo
+  // in the step list exits before the bridge starts instead of capturing the wrong screens.
+  final ShotPlan? shotPlan = _readShotPlan();
   // §7.3 rule 3: cap the decoded-image cache; covers are thumbnails, 48 MB is the P4 budget.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
 
@@ -31,7 +38,9 @@ Future<void> main(List<String> args) async {
         // idempotent, so the whole app opts out and surfaces the error state instead.
         retry: (int retryCount, Object error) => null,
         overrides: [bridgeProvider.overrideWithValue(bridge)],
-        child: AzuroseApp(themeSetup: themeSetup),
+        child: shotPlan == null
+            ? AzuroseApp(themeSetup: themeSetup)
+            : ShotHost(plan: shotPlan, themeSetup: themeSetup),
       ),
     );
   } on Object catch (error, stackTrace) {
@@ -39,5 +48,17 @@ Future<void> main(List<String> args) async {
     // already been written to native-error.log by the bridge's panic hook.
     debugPrint('Azurose bootstrap failed: $error\n$stackTrace');
     runApp(StartupFailureApp(details: error.toString()));
+  }
+}
+
+/// Reads `AZUROSE_SHOT` / `AZUROSE_SHOT_STEPS` once; null when the mode is off.
+ShotPlan? _readShotPlan() {
+  try {
+    return ShotPlan.fromEnvironment(Platform.environment);
+  } on FormatException catch (error) {
+    stderr.writeln(
+      'Azurose: invalid ${ShotPlan.stepsVariable}: ${error.message}',
+    );
+    exit(2);
   }
 }

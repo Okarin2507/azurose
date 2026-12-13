@@ -24,6 +24,43 @@ void main() {
       );
     });
 
+    test('keeps Tonal Spot as the default and accepts an O-14 variant', () {
+      final ThemeData byDefault = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      );
+      final ThemeData tonalSpot = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.tonalSpot,
+      );
+      final ThemeData vibrant = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.vibrant,
+      );
+      final ThemeData expressive = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.expressive,
+      );
+
+      expect(byDefault.colorScheme.primary, tonalSpot.colorScheme.primary);
+      expect(
+        vibrant.colorScheme.primary,
+        ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.light,
+          dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+        ).primary,
+      );
+      // The variants re-map the seed's chroma; the O-14 evidence exists to show the difference.
+      expect(
+        expressive.colorScheme.primary,
+        isNot(tonalSpot.colorScheme.primary),
+      );
+    });
+
     test('builds the dark Tonal Spot scheme from the same seed', () {
       final ThemeData theme = buildTheme(
         seed: seed,

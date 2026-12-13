@@ -6,8 +6,9 @@ Linux measurement in CI (`.github/workflows/flutter.yml`, job `perf`) and compar
 [`budgets.json`](budgets.json).
 
 Requirements: `bash`, `awk`, `sort`, `getconf` (Linux script), `python3` + `ffmpeg` for
-`gen_library.py`, `xvfb` + `xauth` + `xdotool` for the CI-style Xvfb run (Android script: `adb`,
-and `unzip` for per-ABI APK sizes).
+`gen_library.py`, `xvfb` + `xauth` + `xdotool` for the CI-style Xvfb run, optionally `gamescope`
+for local GPU measurements on a private headless display (Android script: `adb`, and `unzip` for
+per-ABI APK sizes).
 
 ## Linux: `linux-measure.sh`
 
@@ -20,8 +21,14 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
 # Measure an already-running process (e.g. while playing / fullscreen):
 tools/perf/linux-measure.sh --pid <pid> --duration 60 --out playing.csv
 
-# Flutter app under Xvfb: startup = exec -> the visible window (Flutter shows it in its
-# first-frame callback), plus a machine-readable summary:
+# Local GPU measurement on a private 1920x1080 headless display (gamescope; no window on the
+# owner's desktop). Samples the app, not gamescope, and uses the app's first_frame line:
+AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
+  tools/perf/linux-measure.sh --headless --cmd '/path/to/bundle/azurose' \
+  --label idle --duration 60 --summary idle.summary --out idle.csv
+
+# Flutter app under Xvfb (CI path): startup = exec -> the visible window (Flutter shows it in
+# its first-frame callback), plus a machine-readable summary:
 unset WAYLAND_DISPLAY; export GDK_BACKEND=x11 LC_NUMERIC=C LIBGL_ALWAYS_SOFTWARE=1
 AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
   xvfb-run -a -s "-screen 0 1440x900x24" \
@@ -40,11 +47,15 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
   `--keep-running` leaves it running (Ctrl-C stops it either way). It refuses to run without a
   scratch `AZUROSE_APPDIR` and refuses `~/.azurose`.
 - Cold start, app-log method: with `AZUROSE_PERF_LOG=<file>` the script waits up to 30 s for a new
-  `first_frame <epoch_ns>` line and reports exec -> first-frame in ms. The Flutter app does not
-  write that line yet (WP4.5's harness will); `--first-window` covers it meanwhile.
+  `first_frame <epoch_ns>` line and reports exec -> first-frame in ms. The Flutter app writes the
+  line when the album grid is first painted (`core/util/perf_log.dart`); `--headless` sets the
+  variable automatically when it is unset. In the gamescope path the launcher records the app's
+  exec timestamp just before `exec`, so cold start is `exec(app) -> first_frame` and does not
+  include gamescope/Xwayland startup; `--headless-backend xvfb` measures the same span.
 - Cold start, X11 method: `--first-window NAME` polls `xdotool search --onlyvisible --name NAME`
   every 50 ms for up to 30 s and reports exec -> visible window. The Flutter Linux runner shows
   its window in the first-frame callback, so this is the first-frame point. Needs `DISPLAY`.
+  `--headless` ignores it: the nested display is not exported, and the app log is used instead.
 - `--summary FILE` writes the `key=value` lines that `check_budgets.py` reads: `label`, `pid`,
   `comm`, `start_kind`, `duration_s`, `samples`, `pss_median_kb`, `rss_median_kb`,
   `anon_median_kb`, `cpu_median_pct`, `cpu_p95_pct`, `threads_max`, and `cold_start_ms` with
