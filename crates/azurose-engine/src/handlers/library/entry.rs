@@ -18,15 +18,10 @@ impl Coordinator {
         if folders.is_empty() {
             return;
         }
-        if self.library.scan_cancel.is_some() {
-            self.notice_coded(
-                NoticeKind::Info,
-                "Scan in progress · try again when it is done",
-                Some(NoticeCode::ScanInProgress),
-                Vec::new(),
-            );
-            return;
-        }
+        // Persist the folders first, whatever runs next: a pick made while a
+        // scan or ReplayGain pass is running must never be dropped (WP5.13
+        // review). The scan itself then either starts now or queues behind
+        // the running work as a full rescan over the updated folder list.
         for f in &folders {
             let s = f.to_string_lossy().into_owned();
             if !self.settings.library_folders.contains(&s) {
@@ -38,6 +33,17 @@ impl Coordinator {
             Box::new(self.settings.clone()),
         )));
         self.sync_folder_watcher().await;
+
+        if self.library.scan_cancel.is_some() {
+            self.library.pending_full_rescan = true;
+            self.notice_coded(
+                NoticeKind::Info,
+                "Scan in progress · rescan queued",
+                Some(NoticeCode::ScanInProgress),
+                Vec::new(),
+            );
+            return;
+        }
 
         if self.replaygain.cancel.is_some() {
             self.library.pending_full_rescan = true;

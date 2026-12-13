@@ -3849,6 +3849,7 @@ impl SseDecode for crate::api::engine::BridgeErrorCode {
             6 => crate::api::engine::BridgeErrorCode::InvalidArgument,
             7 => crate::api::engine::BridgeErrorCode::OnlineFailed,
             8 => crate::api::engine::BridgeErrorCode::Internal,
+            9 => crate::api::engine::BridgeErrorCode::FolderPickerUnavailable,
             _ => unreachable!("Invalid variant for BridgeErrorCode: {}", inner),
         };
     }
@@ -8313,6 +8314,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::BridgeErrorCode {
             Self::InvalidArgument => 6.into_dart(),
             Self::OnlineFailed => 7.into_dart(),
             Self::Internal => 8.into_dart(),
+            Self::FolderPickerUnavailable => 9.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -11741,6 +11743,7 @@ impl SseEncode for crate::api::engine::BridgeErrorCode {
                 crate::api::engine::BridgeErrorCode::InvalidArgument => 6,
                 crate::api::engine::BridgeErrorCode::OnlineFailed => 7,
                 crate::api::engine::BridgeErrorCode::Internal => 8,
+                crate::api::engine::BridgeErrorCode::FolderPickerUnavailable => 9,
                 _ => {
                     unimplemented!("");
                 }

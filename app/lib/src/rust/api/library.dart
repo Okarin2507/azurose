@@ -78,7 +78,10 @@ Future<void> scanFolders({required List<String> folders}) =>
 ///
 /// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
 /// (the same one the iced settings screen used); cancelling returns an empty
-/// list. Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// list. When no FileChooser portal answers, the failure is
+/// [`BridgeErrorCode::FolderPickerUnavailable`] so the UI can say the system
+/// picker is unavailable instead of offering a retry that cannot work.
+/// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
 /// return an empty list, which the UI reads as "cancelled".
 Future<List<String>> pickMusicFolders() =>
     RustLib.instance.api.crateApiLibraryPickMusicFolders();

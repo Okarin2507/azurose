@@ -235,7 +235,10 @@ pub fn scan_folders(folders: Vec<String>) -> Result<(), BridgeError> {
 ///
 /// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
 /// (the same one the iced settings screen used); cancelling returns an empty
-/// list. Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// list. When no FileChooser portal answers, the failure is
+/// [`BridgeErrorCode::FolderPickerUnavailable`] so the UI can say the system
+/// picker is unavailable instead of offering a retry that cannot work.
+/// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
 /// return an empty list, which the UI reads as "cancelled".
 pub async fn pick_music_folders() -> Result<Vec<String>, BridgeError> {
     #[cfg(target_os = "linux")]
@@ -248,7 +251,18 @@ pub async fn pick_music_folders() -> Result<Vec<String>, BridgeError> {
                     .map(|path| path.to_string_lossy().into_owned())
                     .collect()
             })
-            .map_err(|error| BridgeError::new(BridgeErrorCode::Internal, error))
+            .map_err(|error| {
+                let lowered = error.to_lowercase();
+                let code = if lowered.contains("portal")
+                    || lowered.contains("filechooser")
+                    || lowered.contains("not available")
+                {
+                    BridgeErrorCode::FolderPickerUnavailable
+                } else {
+                    BridgeErrorCode::Internal
+                };
+                BridgeError::new(code, error)
+            })
     }
     #[cfg(not(target_os = "linux"))]
     {
