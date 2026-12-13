@@ -1415,7 +1415,7 @@ definitions, so there is one list (UX-D29).
    arrows, `Home`, `End`, `PageUp`, `PageDown`, `Enter`, `Space` and `Ctrl+A`; a `Slider` consumes arrows; menus and tab
    bars consume arrows. A global shortcut fires only for a key the focused widget did not consume.
 2. **Two tiers for the keys that clash.** The plain keys of iced 1.0.0 are kept as **tier 1**; they work when focus is on
-   the shell (rail, player bar, empty page area, full player). (Coordinator decision 2026-12-13, pending G2: "shell"
+   the shell (rail, player bar, empty page area, full player). (Coordinator decision 2026-12-13, made after G2; the owner may revise it: "shell"
    means no focused interactive widget; a focused rail or player-bar button also disables tier 1, use the tier-2 chord
    there.) The same actions have **tier 2** chords that no list or field consumes, so transport works from anywhere
    except inside a text field:
