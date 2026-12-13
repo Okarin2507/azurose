@@ -11,7 +11,8 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 azurose-core = { path = "../azurose-core" }
-azurose-usb = { path = "../azurose-usb" }
+# Moved to the root workspace in WP6.1; the path keeps this frozen workspace buildable (plan §10.4).
+azurose-usb = { path = "../../../../crates/azurose-usb" }
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true

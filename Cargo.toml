@@ -9,8 +9,9 @@ members = [
     "crates/azurose-engine",
     "crates/azurose-bridge",
     "crates/azurose-cli",
+    "crates/azurose-usb",
 ]
-# The legacy Android app keeps its own Rust workspace (legacy/android/rust) until P2 merges the cores.
+# The legacy Android app keeps its own Rust workspace (legacy/android/rust) for its frozen ffi crate.
 # The frozen iced app moved to legacy/desktop-iced at G1 and is not built (source of truth: tag legacy-desktop-1.0.0).
 exclude = ["legacy"]
 
@@ -28,6 +29,7 @@ azurose-online = { path = "crates/azurose-online", default-features = false }
 azurose-platform-linux = { path = "crates/azurose-platform-linux", default-features = false }
 azurose-engine = { path = "crates/azurose-engine" }
 azurose-bridge = { path = "crates/azurose-bridge" }
+azurose-usb = { path = "crates/azurose-usb" }
 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -119,6 +121,11 @@ opt-level = "s"
 # (scanner metadata/cover extraction, lyrics, tag_writer), and no panic may cross a future FFI
 # boundary (ADR 0003, WP2.8 owner decision). `panic = "abort"` would make those guards no-ops.
 panic = "unwind"
+
+# The USB isochronous path runs in the real-time audio thread; keep it at full optimisation even
+# though the rest of the workspace favours size. Carried over from the legacy Android workspace.
+[profile.release.package.azurose-usb]
+opt-level = 3
 
 # The Flutter bridge library (`libazurose.so`, `azurose.dll`, the iOS static library) is built
 # with this profile (D-11). It inherits the release settings unchanged; the explicit `unwind` is

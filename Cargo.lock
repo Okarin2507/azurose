@@ -280,6 +280,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "azurose-usb"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "thiserror",
+]
+
+[[package]]
 name = "backtrace"
 version = "0.3.77"
 source = "registry+https://github.com/rust-lang/crates.io-index"
