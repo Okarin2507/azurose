@@ -24,9 +24,9 @@ pub use linux_platform::LinuxPlatform;
 pub use malloc_tuning::limit_malloc_arenas;
 pub use mpris::MprisService;
 pub use portal::{
-    pick_cookies_file, pick_cover_image, pick_listen_export_file, pick_listen_history_files,
-    pick_music_files, pick_music_folders, pick_peq_export_file, pick_peq_import_file,
-    pick_playlist_export_file, pick_playlist_import_file,
+    FolderPickError, pick_cookies_file, pick_cover_image, pick_listen_export_file,
+    pick_listen_history_files, pick_music_files, pick_music_folders, pick_peq_export_file,
+    pick_peq_import_file, pick_playlist_export_file, pick_playlist_import_file,
 };
 pub use power_profile::{PowerProfile, PowerProfileMonitor, RenderTier};
 pub use single_instance::{

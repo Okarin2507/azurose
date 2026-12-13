@@ -417,7 +417,10 @@ Future<GoldenApp> pumpGoldenApp(
     tester,
     size: size,
     child: ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+      ],
       child: AzuroseApp(themeSetup: theme),
     ),
   );

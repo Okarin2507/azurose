@@ -99,11 +99,13 @@ impl Tracker {
                 generation,
                 album_count,
                 track_count,
+                library_folder_count,
                 restored_from_backup,
             }) => {
                 self.snapshot.library.generation = *generation;
                 self.snapshot.library.album_count = *album_count;
                 self.snapshot.library.track_count = *track_count;
+                self.snapshot.library.library_folder_count = *library_folder_count;
                 self.snapshot.library.restored_from_backup = *restored_from_backup;
             }
             EventKind::Library(library::Event::ScanProgress { .. }) => {

@@ -19,6 +19,7 @@ import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
@@ -69,6 +70,8 @@ final class ShotDriver {
         await _ref.read(playerControllerProvider).next();
       case 'search':
         _router.go(SearchRoutes.search);
+      case 'onboarding':
+        _router.go(OnboardingRoutes.onboarding);
       case 'pane':
         _openPane(SupportingPaneTab.upNext);
       case 'pane-lyrics':
@@ -134,6 +137,8 @@ final class ShotDriver {
         }
       case 'search':
         _expectPath(SearchRoutes.search);
+      case 'onboarding':
+        _expectPath(OnboardingRoutes.onboarding);
       case 'pane':
         _expectPane(SupportingPaneTab.upNext);
       case 'pane-lyrics':

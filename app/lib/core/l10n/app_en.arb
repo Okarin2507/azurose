@@ -528,9 +528,9 @@
   "@libraryCancelScan": {
     "description": "Action of the scan banner (UX_SPEC §8.4)."
   },
-  "scanScanning": "Scanning {phase} · {scanned} of {total}",
+  "scanScanning": "{phase, select, discovering {Finding files} scanning {Reading tags} covers {Finding covers} replaygain {Measuring ReplayGain} other {Scanning files}} · {scanned} of {total}",
   "@scanScanning": {
-    "description": "Scan banner while a scan runs (UX_SPEC §8.4); phase is the engine's phase name.",
+    "description": "Scan banner while a scan runs (UX_SPEC §8.4); the phase select maps the engine's phase names (discovering/scanning/covers/replaygain) to localized words, never shown raw.",
     "placeholders": {
       "phase": {
         "type": "String"
@@ -714,5 +714,69 @@
   "actionScanReplayGain": "Scan ReplayGain",
   "@actionScanReplayGain": {
     "description": "Album action: scan this album for ReplayGain (GAP-E7)."
+  },
+  "onboardingTitle": "Add your music",
+  "@onboardingTitle": {
+    "description": "First-run onboarding title (UX_SPEC §4.10 S16)."
+  },
+  "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
+  "@onboardingBody": {
+    "description": "First-run onboarding body sentence (UX_SPEC §4.10 S16)."
+  },
+  "onboardingChooseFolders": "Choose folders",
+  "@onboardingChooseFolders": {
+    "description": "First-run primary action: open the folder picker (UX_SPEC §4.10 S16)."
+  },
+  "onboardingSkip": "Skip for now",
+  "@onboardingSkip": {
+    "description": "First-run secondary action: leave onboarding and show the empty library (UX_SPEC §4.10 S16)."
+  },
+  "onboardingPickFailedBody": "Azurose couldn't open the folder picker. Try again.",
+  "@onboardingPickFailedBody": {
+    "description": "Onboarding body shown when the folder picker itself fails (UX_SPEC §8.1 S16 error column is the Android permission case; the desktop picker failure reuses the same screen)."
+  },
+  "onboardingPickerUnavailableBody": "The system folder picker isn't available here. Skip for now — you can add music later.",
+  "@onboardingPickerUnavailableBody": {
+    "description": "Onboarding body when no system folder picker exists (no FileChooser portal): no useless retry is offered, only Skip (WP5.13 review)."
+  },
+  "libraryEmptyScanning": "Scanning",
+  "@libraryEmptyScanning": {
+    "description": "Empty-library title while the first scan runs (UX_SPEC §4.10: the Albums empty state shows \"Scanning\" instead of \"Add music\")."
+  },
+  "libraryEmptyScanningBody": "Your music appears here as the scan finds it.",
+  "@libraryEmptyScanningBody": {
+    "description": "Body of the scanning empty state (UX_SPEC §4.10, §8.1 S2 partial)."
+  },
+  "libraryLoadErrorBody": "Try again. Restart Azurose if this keeps happening.",
+  "@libraryLoadErrorBody": {
+    "description": "Second sentence of the library read-failure error state (UX_SPEC §8.1 S2, §8.2 rule 2)."
+  },
+  "commonCopyDetails": "Copy details",
+  "@commonCopyDetails": {
+    "description": "Copies the technical detail behind an error state to the clipboard (UX_SPEC §8.2 rule 2)."
+  },
+  "commonDismiss": "Dismiss",
+  "@commonDismiss": {
+    "description": "Dismisses a one-time dialog without taking its main action (UX_SPEC §8.4)."
+  },
+  "restoredTitle": "Library restored from a backup",
+  "@restoredTitle": {
+    "description": "Title of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredBody": "Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.",
+  "@restoredBody": {
+    "description": "Body of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredRescan": "Rescan",
+  "@restoredRescan": {
+    "description": "Dialog action that rescans after a restore (UX_SPEC §8.4)."
+  },
+  "libraryAddMusicFailed": "Azurose couldn't open the folder picker. Try again.",
+  "@libraryAddMusicFailed": {
+    "description": "Snackbar when the Library empty state's folder picker fails (WP5.13 review; Library has no Skip, so this is Library-specific copy)."
+  },
+  "libraryAddMusicUnavailable": "The system folder picker isn't available here.",
+  "@libraryAddMusicUnavailable": {
+    "description": "Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip)."
   }
 }

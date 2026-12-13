@@ -116,6 +116,13 @@ mixin FrbLibraryQueries implements Bridge {
   @override
   Future<void> scanReplayGainAlbum(String albumKey) =>
       rust.scanReplayGainAlbum(albumKey: albumKey);
+
+  @override
+  Future<void> scanFolders(List<String> folders) =>
+      rust.scanFolders(folders: folders);
+
+  @override
+  Future<List<String>> pickMusicFolders() => rust.pickMusicFolders();
 }
 
 rust.LibrarySort _sort(LibrarySort sort) => switch (sort) {

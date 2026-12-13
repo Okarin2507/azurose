@@ -13,6 +13,7 @@ import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
@@ -21,6 +22,7 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/track_quality.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_selection_bar_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_toolbar_section.dart';
@@ -224,9 +226,14 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
         error: (Object error, StackTrace stack) => StateMessage(
           icon: AzuroseIcons.close,
           title: l10n.libraryLoadError,
-          secondaryLabel: l10n.libraryRetry,
-          onSecondary: () =>
-              ref.read(tracksProvider.notifier).refresh().ignore(),
+          body: l10n.libraryLoadErrorBody,
+          actionLabel: l10n.libraryRetry,
+          onAction: () => ref.read(tracksProvider.notifier).refresh().ignore(),
+          detail: formatBridgeError(
+            error,
+            libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+          ),
+          copyDetailLabel: l10n.commonCopyDetails,
         ),
         data: (TracksState state) {
           if (state.tracks.isEmpty) {
@@ -253,13 +260,15 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                 ],
               );
             }
-            return StateMessage(
-              icon: AzuroseIcons.folderOpen,
-              title: l10n.libraryEmpty,
-              actionLabel: l10n.libraryAddMusic,
-              onAction: () => context.go('/settings'),
-              secondaryLabel: l10n.libraryRescan,
-              onSecondary: () =>
+            return LibraryEmptyState(
+              onAddMusic: () => ref
+                  .read(libraryPlaybackProvider)
+                  .pickAndScanMusicFolders(
+                    failureText: l10n.libraryAddMusicFailed,
+                    unavailableText: l10n.libraryAddMusicUnavailable,
+                  )
+                  .ignore(),
+              onRescan: () =>
                   ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
             );
           }

@@ -4,10 +4,10 @@
 
 **Routes.** `/library` (`?tab=artists|tracks`), `/library/albums/:key`, `/library/artists/:key` (opaque, percent-encoded keys).
 
-**Commands sent.** `playScope`/`playNextScope`/`addScopeToQueue` (toolbar, selection, artist), `playAlbum` (cards/rows), `scanReplayGainAlbum` (album menu, GAP-E7), `rescanLibrary`/`cancelScan`, artist-picture change/reset/refresh (GAP-B3; Change waits for the WP5.6 picker). Paged reads: `albums_page`/`artists_page`/`tracks_page` with the tab's sort and `AlbumFilter`/`ArtistFilter`/`TrackFilter`.
+**Commands sent.** `playScope`/`playNextScope`/`addScopeToQueue` (toolbar, selection, artist), `playAlbum` (cards/rows), `scanReplayGainAlbum` (album menu, GAP-E7), `rescanLibrary`/`cancelScan`, `pickMusicFolders` + `scanFolders` (the empty states' "Add music", WP5.13), artist-picture change/reset/refresh (GAP-B3; Change waits for the WP5.6 picker). Paged reads: `albums_page`/`artists_page`/`tracks_page` with the tab's sort and `AlbumFilter`/`ArtistFilter`/`TrackFilter`.
 
 **Events read.** `Library::Changed` (generation reloads), `ScanProgress`/`ScanFinished` (banner, via the projection store), `ArtistPictureChanged` (live header picture), playback current key (playing row only).
 
 **Selectors.** `albumsProvider`, `artistsProvider`, `tracksProvider` (per-tab query in state), `albumTracksProvider(key)`, `artistAlbumsProvider(key)`, `artistMostPlayedProvider(key)`/`artistTracksProvider(key)`, `artistPictureProvider(key)`, `libraryPlaybackProvider`, `artistPictureCommandsProvider`, `catalogueCommandsProvider` (menus), `libraryGenerationProvider`.
 
-**Structure.** `application/` holds the paged query notifiers, selection logic and playback/picture commands; `presentation/pages` the three pages, `presentation/layouts` the tab frame with the scan banner, `presentation/sections` tab toolbars/bodies and detail blocks, `presentation/widgets` toolbar, selection bar, banner and entry rows. Shared composites come from `azurose_ui`; every menu from `core/actions`; every string from `app_en.arb`.
+**Structure.** `application/` holds the paged query notifiers, selection logic and playback/picture commands; `presentation/pages` the three pages, `presentation/layouts` the tab frame, `presentation/sections` tab toolbars/bodies and detail blocks, `presentation/widgets` toolbar, selection bar, the shared empty state and entry rows. The scan banner moved to the shell in WP5.13 (§8.4 global state). Shared composites come from `azurose_ui`; every menu from `core/actions`; every string from `app_en.arb`.

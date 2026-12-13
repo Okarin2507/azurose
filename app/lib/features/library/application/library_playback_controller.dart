@@ -7,10 +7,29 @@
 /// no whole-library key list ever crosses the FFI from Dart.
 library;
 
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// How a "Add music" folder pick ended (WP5.13 review).
+enum AddMusicOutcome {
+  /// Folders were chosen and the scan was sent.
+  started,
+
+  /// The user cancelled the picker; nothing changed.
+  cancelled,
+
+  /// A pick is already in flight (the guard refused a second one).
+  busy,
+
+  /// The picker failed to open; a snackbar says so.
+  failed,
+
+  /// No system folder picker exists; a snackbar says so (no useless retry).
+  unavailable,
+}
 
 /// Sends library-initiated transport and scan commands.
 final class LibraryPlaybackController {
@@ -62,6 +81,53 @@ final class LibraryPlaybackController {
 
   /// Cancels the running scan (the scan banner's action, UX_SPEC §8.4).
   Future<void> cancelScan() => _guard(() => _bridge.cancelScan(), 'cancelScan');
+
+  bool _pickingMusicFolders = false;
+
+  /// "Add music": opens the folder picker and, when folders were chosen,
+  /// sends them as `Library::ScanFolders` (WP5.13; onboarding does the same
+  /// through its own controller so Library never imports onboarding).
+  ///
+  /// Re-entry is guarded, so two quick clicks never open two pickers. A
+  /// failure is surfaced as an error snackbar ([failureText], or
+  /// [unavailableText] when no system picker exists) rather than logged and
+  /// swallowed; cancelling the picker changes nothing. Both texts are
+  /// required so no call site can silently swallow a failure (WP5.13
+  /// re-review).
+  Future<AddMusicOutcome> pickAndScanMusicFolders({
+    required String failureText,
+    required String unavailableText,
+  }) async {
+    if (_pickingMusicFolders) {
+      return AddMusicOutcome.busy;
+    }
+    _pickingMusicFolders = true;
+    try {
+      final List<String> folders = await _bridge.pickMusicFolders();
+      if (folders.isEmpty) {
+        return AddMusicOutcome.cancelled;
+      }
+      await _bridge.scanFolders(folders);
+      return AddMusicOutcome.started;
+    } on Object catch (error) {
+      debugPrint(
+        'LibraryPlaybackController.pickAndScanMusicFolders failed: '
+        '${formatBridgeError(error)}',
+      );
+      final bool unavailable = isFolderPickerUnavailable(error);
+      _ref
+          .read(actionSnackBarProvider)
+          .show(
+            SnackMessage(
+              text: unavailable ? unavailableText : failureText,
+              isError: true,
+            ),
+          );
+      return unavailable ? AddMusicOutcome.unavailable : AddMusicOutcome.failed;
+    } finally {
+      _pickingMusicFolders = false;
+    }
+  }
 
   Future<void> _guard(Future<void> Function() action, String name) async {
     try {
