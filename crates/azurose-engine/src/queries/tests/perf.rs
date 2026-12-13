@@ -161,6 +161,24 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
         ("album 0001", search_ms("album 0001")),
         ("tieng viet", search_ms("artist 2")),
     ];
+    let filter_ms = {
+        let filter = TrackFilter {
+            text: Some("song 1".to_owned()),
+            ..TrackFilter::all()
+        };
+        let started = Instant::now();
+        let page = pages::tracks_page(
+            &mut state,
+            &feed,
+            &TrackScope::All,
+            LibrarySort::NameAsc,
+            &filter,
+            0,
+            100,
+        );
+        assert!(!page.items.is_empty());
+        started.elapsed().as_secs_f64() * 1000.0
+    };
 
     let build = if cfg!(debug_assertions) {
         "debug"
@@ -169,7 +187,8 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
     };
     eprintln!(
         "25k tracks ({build} build): cold track page {cold_ms:.1} ms, warm {hot_ms:.1} ms, \
-         album page {albums_ms:.1} ms, index build {index_build_ms:.1} ms, warm searches {:?}",
+         album page {albums_ms:.1} ms, index build {index_build_ms:.1} ms, filtered tracks \
+         {filter_ms:.2} ms, warm searches {:?}",
         warm_queries
             .iter()
             .map(|(query, ms)| (*query, format!("{ms:.2} ms")))
@@ -185,4 +204,5 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
     for (query, ms) in warm_queries {
         assert!(ms < budget, "search {query:?} took {ms:.2} ms");
     }
+    assert!(filter_ms < budget, "filtered tracks page took {filter_ms:.2} ms");
 }

@@ -509,6 +509,17 @@ fn bridge_end_to_end() {
     // GAP-B1: key-based artist playback resolves the source and tracks in Rust.
     super::end_to_end_scopes::play_artist_scope(&running, &mut stream);
 
+    // GAP-E7: the album ReplayGain command reaches the engine; an unknown key is a notice.
+    library::scan_replay_gain_album("Nope\u{1f}Nobody".to_owned()).expect("scan album");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Engine(
+                azurose_engine::protocol::event::engine::Event::Notice { text, .. }
+            ) if text.contains("album not found")
+        )
+    });
+
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {
         matches!(kind, EngineEventKind::Engine(_))
