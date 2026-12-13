@@ -26,8 +26,10 @@ nothing can appear on the caller's session, refuses an `AZUROSE_APPDIR` at or ab
 daemon started from a config with **no service directories** (nothing can activate portals,
 gvfs or at-spi) and a private `XDG_RUNTIME_DIR` (0700, removed by the trap). The default
 `AZUROSE_SILENT_BACKEND=1` selects the engine's silent backend + null platform (no speaker
-output, MPRIS or tray); `--audio` is the explicit real-audio opt-in and the private bus still
-has no services. The trap kills the child's whole process group on EXIT/INT/TERM and removes
+output, MPRIS or tray). `--audio` is the explicit real-audio opt-in: the bus/runtime stay
+private, but `PIPEWIRE_REMOTE=<real runtime>/pipewire-0` and
+`PULSE_SERVER=unix:<real runtime>/pulse/native` point at the owner's real sockets, so audio
+deliberately reaches their server. The trap kills the child's whole process group on EXIT/INT/TERM and removes
 the status file and runtime dir, so `timeout 8 tools/shot/run-headless.sh -- sleep 301` leaves
 nothing behind. It returns the app's exit code (gamescope itself always exits 0, so the wrapper
 records the child's status and treats a missing status file as failure).
@@ -45,7 +47,7 @@ records the child's status and treats a missing status file as failure).
 | `detail` | open the first album |
 | `back` | back (Library if there is nothing to pop) |
 | `play` | play the first album |
-| `toggle` | play / pause; use `--audio` (the silent backend has no pause event). A silent run logs the no-op and keeps the current state |
+| `toggle` | play / pause; use `--audio` (the silent backend has no pause event). A silent run logs the no-op and keeps the current state; `--audio` really pauses |
 | `next` | next track |
 | `search` | Search destination |
 | `light` / `dark` | force the colour scheme |
@@ -119,6 +121,10 @@ BUNDLE=$PWD/app/build/linux/x64/release/bundle/azurose
 SEED=/tmp/az-matrix; rm -rf "$SEED" /tmp/az-matrix-shots
 python3 tools/perf/gen_library.py --out "$SEED" --albums 12 --tracks 3
 ```
+
+It needs Xvfb, xdotool, xprop, openbox, weston and dbus-daemon. The known
+`atk_socket_embed` Atk-CRITICAL from bare headless X is filtered from the warning report as an
+environment artifact; weston's missing-input-seat warnings are still shown.
 
 The script writes a fresh `<out>/run-<timestamp>-<pid>` directory and never deletes the output
 root; it refuses `$HOME` itself, `~`, `/`, `~/.azurose` and their parents, but allows a subdir of

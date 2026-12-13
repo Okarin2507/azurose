@@ -422,6 +422,11 @@ workflow still had them:
 | `package-all.sh` | builds once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
 | `install-from-ci.sh` | downloads and installs the CI artifact for the current commit via `gh`. |
 
+The Flutter bundle (P4+) contains `data/fontconfig/azurose-fonts.conf`; `main.cc` resolves it
+from `/proc/self/exe` and sets `FONTCONFIG_FILE` unless the user already did. WP5.10's packaging
+must keep the bundle's `data/` tree unchanged. The scripts above still package the frozen iced
+binary.
+
 ### Icons
 
 Installed icons live in `packaging/linux/icons/hicolor/` and are committed. After changing
@@ -497,7 +502,8 @@ a private session: a D-Bus daemon with **no service activation** (no portals, gv
 private `XDG_RUNTIME_DIR` (0700, removed by the trap) and `AZUROSE_SILENT_BACKEND=1` by default
 (no speaker output). The trap terminates the child's whole process group on EXIT/INT/TERM, so a
 killed run leaves no gamescope, Xvfb, bus or temp directory behind. Pass `--audio` for a
-deliberate real-audio test (the private bus still has no services):
+deliberate real-audio test: it keeps the private bus/runtime but exports `PIPEWIRE_REMOTE` and
+`PULSE_SERVER` pointing at the owner's real sockets, so audio deliberately goes to their server:
 
 ```bash
 python3 tools/perf/gen_library.py --out /tmp/az-shot --albums 12 --tracks 3
@@ -523,11 +529,13 @@ the compositor; its cold start is the app's `first_frame` line (see §2 "Perform
 Widget goldens run on Linux only (`@TestOn('linux')`), are tagged `golden`, and are committed
 under `app/test/goldens/` and `packages/azurose_ui/test/goldens/`. They load the real Roboto
 and Material Symbols subsets at device pixel ratio 1.0 with fake bridge data, so text and icons
-are real and results do not depend on the machine. The theme also names system outline families
-(`AzuroseTypography.fallbackFamilies`) for Thai and Arabic, the scripts whose fontconfig
-charset query resolves to a bitmap PCF font here and renders blank; CJK, Hebrew and Vietnamese
-already resolve to outline fonts and are deliberately not listed (each extra family costs PSS
-even for a Latin-only library). Sizes: compact 400×800, medium
+are real and results do not depend on the machine. Non-Latin scripts use the system fonts
+through fontconfig; the app ships [`app/linux/azurose-fonts.conf`](../app/linux/azurose-fonts.conf)
+(installed to `data/fontconfig/`), which includes the system config and rejects non-scalable
+(bitmap PCF) fonts, so fontconfig falls through to the installed outline Noto fonts for Thai,
+Arabic, Devanagari, Ethiopic and Tibetan. `main.cc` sets `FONTCONFIG_FILE` to it before GTK or
+Flutter initialise, unless the user already set that variable. The theme deliberately has no
+family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
 800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
 is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
 and a typical cover colour, built in the test only.

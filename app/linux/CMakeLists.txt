@@ -97,6 +97,12 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
+# WP4.5: app-level fontconfig policy (reject bitmap fonts). main.cc points FONTCONFIG_FILE at
+# this file when the user has not set one; it lives next to the bundle's data/ directory.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/azurose-fonts.conf"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/fontconfig"
+  COMPONENT Runtime)
+
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

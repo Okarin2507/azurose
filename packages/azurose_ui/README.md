@@ -26,7 +26,7 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 | `buildTheme(seed: Color, brightness: Brightness, {variant})` | The `ThemeData` the app runs with; `variant` defaults to Tonal Spot and exists for the O-14 evidence goldens. |
 | `buildColorScheme(seed: Color, brightness: Brightness, {variant})` | `ColorScheme.fromSeed` with `DynamicSchemeVariant.tonalSpot` by default, the variant Azurose 1.0 uses. |
 | `AzuroseMotion` (`AzuroseMotionScheme`) | The official `Springs` tokens as a `ThemeExtension`; `AzuroseMotion.of(context)`, sets `standard` / `expressive`. |
-| `AzuroseTypography` | The bundled Roboto family name, asset-qualified family, package, weights and system fallback families. |
+| `AzuroseTypography` | The bundled Roboto family name, asset-qualified family, package and weights. |
 | `MaterialShapes` (re-exported) | The official shape catalogue, for the custom widgets §3.6 allows. Nothing is shaped yet. |
 
 `buildTheme` sets:
@@ -34,8 +34,8 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 - the Expressive `StyleVariant` on every component that has one in 1.13.0: `iconButtonTheme`,
   `filledButtonTheme`, `elevatedButtonTheme`, `outlinedButtonTheme`;
 - the Tonal Spot scheme from the seed (Rust `scheme_seed()`);
-- the Material 3 type scale with the bundled Roboto and `fontFamilyFallback` set to outline Noto
-  families for Thai, Arabic, Hebrew and CJK (see [Fonts](#fonts));
+- the Material 3 type scale with the bundled Roboto; non-Latin scripts reach the system fonts
+  through fontconfig, with the app's bundle rejecting bitmap fonts (see [Fonts](#fonts));
 - `AzuroseMotion.expressive` in `extensions`.
 
 It leaves component shapes, motion and state layers on the library defaults, so they follow the official tokens.
@@ -94,17 +94,15 @@ Total 171,592 bytes (~168 KiB). Only the two Roboto weights the M3 type scale us
   863,272 bytes (84 %) because Flutter renders outlines at any DPI and never needs hinting.
 - **Material Symbols Rounded:** only the glyphs in [`tool/symbols.txt`](tool/symbols.txt).
 
-The bundled Roboto is a Latin/Vietnamese subset. `AzuroseTypography.fallbackFamilies` names
-the system outline families whose fontconfig charset query returns a **bitmap PCF** font on
-this machine: `Noto Sans Thai` (Thai resolves to `7x13.pcf.gz`) and `Noto Sans Arabic`
-(Arabic to `10x20.pcf.gz`). Skia paints PCF bitmap fonts as blank glyphs, so naming the
-outline family first fixes them. CJK (wqy-zenhei), Hebrew (DejaVu Sans) and Vietnamese (the
-bundled subset) already resolve to outline fonts and are deliberately not listed; every
-extra family is mapped into PSS even for a Latin-only library. CJK therefore keeps
-fontconfig's default outline font (wqy-zenhei on this machine).
-The theme uses `ThemeData(fontFamily: AzuroseTypography.assetFamily)` rather than
-`fontFamily` + `package`, because `ThemeData.package` would also prefix the fallback family
-names (`packages/azurose_ui/Noto Sans Thai`), which no system font has.
+The bundled Roboto is a Latin/Vietnamese subset. Non-Latin scripts use the system fonts
+through fontconfig; the theme deliberately does **not** set a family fallback list (every
+listed family is mapped into PSS even for a Latin-only library). Fontconfig can rank a bitmap
+PCF font first for a script (Thai, Arabic, Devanagari, Ethiopic and Tibetan resolve to
+`/usr/share/fonts/misc/*.pcf.gz` by charset here), and Skia paints those as blank glyphs.
+The app's bundle ships [`app/linux/azurose-fonts.conf`](../../app/linux/azurose-fonts.conf),
+installed to `data/fontconfig/azurose-fonts.conf`; `main.cc` points `FONTCONFIG_FILE` at it
+(unless the user set one) and it rejects every non-scalable font while including the system
+configuration. The theme uses `ThemeData(fontFamily: AzuroseTypography.assetFamily)`.
 
 Both scripts need **fonttools 4.69.1 exactly** (`python3 -c 'import fontTools; print(fontTools.version)'`;
 `pip install --user fonttools==4.69.1`) and `curl`. A different fontTools version changes the binary output, so

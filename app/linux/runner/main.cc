@@ -1,11 +1,12 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <clocale>
+#include <deque>
 #include <string>
-#include <vector>
 
 #include "azurose_preinit.h"
 #include "my_application.h"
@@ -19,43 +20,6 @@ static bool shot_mode_requested() {
   return shot != nullptr && shot[0] != '\0';
 }
 
-static std::string lexical_normalize(const std::string& path) {
-  const bool absolute = !path.empty() && path[0] == '/';
-  std::vector<std::string> parts;
-  std::string::size_type start = 0;
-  while (start <= path.size()) {
-    const std::string::size_type slash = path.find('/', start);
-    const std::string part = path.substr(
-        start, slash == std::string::npos ? std::string::npos : slash - start);
-    if (!part.empty() && part != ".") {
-      if (part == "..") {
-        if (!parts.empty() && parts.back() != "..") {
-          parts.pop_back();
-        } else if (!absolute) {
-          parts.push_back(part);
-        }
-      } else {
-        parts.push_back(part);
-      }
-    }
-    if (slash == std::string::npos) {
-      break;
-    }
-    start = slash + 1;
-  }
-  std::string result = absolute ? "/" : "";
-  for (size_t i = 0; i < parts.size(); ++i) {
-    if (i > 0) {
-      result += '/';
-    }
-    result += parts[i];
-  }
-  if (result.empty()) {
-    result = absolute ? "/" : ".";
-  }
-  return result;
-}
-
 static std::string absolute_path(const std::string& path) {
   if (!path.empty() && path[0] == '/') {
     return path;
@@ -67,34 +31,83 @@ static std::string absolute_path(const std::string& path) {
   return std::string(cwd) + "/" + path;
 }
 
-// realpath() the longest existing prefix (nothing is created) and re-append the missing
-// components; then normalise `.`/`..` lexically. Works for an app dir that does not exist yet.
-static std::string resolve_path(const std::string& path) {
-  std::string current = absolute_path(path);
-  std::vector<std::string> missing;
-  while (!current.empty()) {
-    char resolved[PATH_MAX];
-    if (realpath(current.c_str(), resolved) != nullptr) {
-      std::string result(resolved);
-      for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
-        if (result.empty() || result.back() != '/') {
-          result += '/';
-        }
-        result += *it;
-      }
-      return lexical_normalize(result);
+static std::string parent_path(const std::string& path) {
+  if (path.empty() || path == "/") {
+    return "/";
+  }
+  const std::string::size_type slash = path.find_last_of('/');
+  if (slash == std::string::npos) {
+    return path;
+  }
+  return slash == 0 ? "/" : path.substr(0, slash);
+}
+
+static std::string join_path(const std::string& base, const std::string& part) {
+  return base == "/" ? "/" + part : base + "/" + part;
+}
+
+static std::deque<std::string> split_path(const std::string& path) {
+  std::deque<std::string> parts;
+  std::string::size_type start = 0;
+  while (start <= path.size()) {
+    const std::string::size_type slash = path.find('/', start);
+    const std::string part = path.substr(
+        start, slash == std::string::npos ? std::string::npos : slash - start);
+    if (!part.empty()) {
+      parts.push_back(part);
     }
-    const std::string::size_type slash = current.find_last_of('/');
     if (slash == std::string::npos) {
       break;
     }
-    const std::string tail = current.substr(slash + 1);
-    if (!tail.empty()) {
-      missing.push_back(tail);
-    }
-    current = (slash == 0) ? "/" : current.substr(0, slash);
+    start = slash + 1;
   }
-  return lexical_normalize(absolute_path(path));
+  return parts;
+}
+
+// `realpath -m` equivalent, component by component: follows symlinks (including dangling ones,
+// by reading their target), pops on `..` after resolving, appends missing components, and
+// stops after 40 hops. Nothing is created or written. Returns false on a symlink loop.
+static bool resolve_path(const std::string& path, std::string* out) {
+  std::deque<std::string> queue = split_path(absolute_path(path));
+  std::string current = "/";
+  int hops = 0;
+  while (!queue.empty()) {
+    const std::string part = queue.front();
+    queue.pop_front();
+    if (part == ".") {
+      continue;
+    }
+    if (part == "..") {
+      current = parent_path(current);
+      continue;
+    }
+    const std::string candidate = join_path(current, part);
+    struct stat st;
+    if (lstat(candidate.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) {
+      if (++hops > 40) {
+        return false;
+      }
+      const size_t size =
+          st.st_size > 0 ? static_cast<size_t>(st.st_size) : static_cast<size_t>(PATH_MAX);
+      std::string target(size, '\0');
+      const ssize_t n = readlink(candidate.c_str(), &target[0], target.size());
+      if (n < 0) {
+        return false;
+      }
+      target.resize(static_cast<size_t>(n));
+      if (!target.empty() && target[0] == '/') {
+        current = "/";
+      }
+      std::deque<std::string> target_parts = split_path(target);
+      for (auto it = target_parts.rbegin(); it != target_parts.rend(); ++it) {
+        queue.push_front(*it);
+      }
+      continue;
+    }
+    current = candidate;
+  }
+  *out = current;
+  return true;
 }
 
 static bool is_same_or_below(const std::string& path, const std::string& root) {
@@ -124,8 +137,15 @@ static bool shot_appdir_is_safe() {
     fprintf(stderr, "azurose: AZUROSE_SHOT requires HOME to validate AZUROSE_APPDIR\n");
     return false;
   }
-  const std::string app = resolve_path(appdir);
-  const std::string real = resolve_path(std::string(home) + "/.azurose");
+  std::string app;
+  std::string real;
+  if (!resolve_path(appdir, &app) ||
+      !resolve_path(std::string(home) + "/.azurose", &real)) {
+    fprintf(stderr,
+            "azurose: AZUROSE_APPDIR could not be resolved safely (symlink loop); "
+            "choose a scratch directory\n");
+    return false;
+  }
   if (app == "/" || app == real || is_same_or_below(app, real) ||
       is_same_or_below(real, app)) {
     fprintf(stderr,
@@ -134,6 +154,32 @@ static bool shot_appdir_is_safe() {
     return false;
   }
   return true;
+}
+
+// WP4.5: an app-level fontconfig policy drops non-scalable (bitmap PCF) fonts, which Skia
+// paints as blank for Thai, Arabic, Devanagari, Ethiopic and Tibetan. The config is installed
+// next to the bundle at data/fontconfig/azurose-fonts.conf. A user-set FONTCONFIG_FILE wins.
+// Child processes inherit it; that is harmless, the config only rejects bitmap fonts and
+// otherwise includes the system configuration.
+static void configure_fontconfig() {
+  if (getenv("FONTCONFIG_FILE") != nullptr) {
+    return;
+  }
+  char exe[PATH_MAX];
+  const ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n <= 0) {
+    return;
+  }
+  exe[n] = '\0';
+  std::string path(exe);
+  const std::string::size_type slash = path.find_last_of('/');
+  if (slash == std::string::npos) {
+    return;
+  }
+  path = path.substr(0, slash) + "/data/fontconfig/azurose-fonts.conf";
+  if (access(path.c_str(), R_OK) == 0) {
+    setenv("FONTCONFIG_FILE", path.c_str(), 1);
+  }
 }
 
 int main(int argc, char** argv) {
@@ -147,6 +193,10 @@ int main(int argc, char** argv) {
   if (!shot_appdir_is_safe()) {
     return 2;
   }
+
+  // WP4.5: set FONTCONFIG_FILE before GTK, Flutter or any other library initialises
+  // fontconfig. Must run before azurose_preinit/GTK creation.
+  configure_fontconfig();
 
   // WP4.3: single instance, allocator, hybrid-GPU policy and the colour scheme run before GTK
   // exists. A secondary launch has already forwarded its paths to the running primary.

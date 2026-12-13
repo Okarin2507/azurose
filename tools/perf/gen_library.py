@@ -10,10 +10,11 @@ Usage: gen_library.py --out /tmp/azurose-spike [--albums 1000] [--tracks 10]
        gen_library.py --out /tmp/azurose-i18n --albums 7 --tracks 3 --multilingual
 Then run the app with AZUROSE_APPDIR=/tmp/azurose-spike.
 
-`--multilingual` replaces the names with synthetic Latin, Vietnamese, Thai, Japanese, Korean and
-Chinese samples plus one very long Latin title. It is the WP4.5 font-fallback check (Thai base
-consonants, stacked Vietnamese diacritics, CJK and truncation); the performance runs stay on the
-stable Spike names.
+`--multilingual` replaces the names with synthetic Latin, Vietnamese, Thai, Japanese, Korean,
+Chinese, Arabic, Hebrew, Devanagari, Ethiopic and Tibetan samples plus one very long Latin title.
+It is the WP4.5 font-fallback check (Thai base consonants, stacked Vietnamese diacritics, CJK,
+RTL, Indic, Ethiopic, Tibetan and truncation); the performance runs stay on the stable Spike
+names.
 """
 
 import argparse
@@ -45,6 +46,9 @@ MULTILINGUAL = [
     ),
     ("أغنية الصباح", "فريق الصباح"),
     ("שיר בוקר", "להקת הבוקר"),
+    ("सुबह की किरण", "सूरज समूह"),
+    ("የጠዋት ዘፈን", "የጠዋት ቡድን"),
+    ("ཞོགས་པའི་གླུ", "ཞོགས་པའི་ཚོགས་པ"),
     (
         "Grandma's Home (เพลงประกอบภาพยนตร์ หลานม่า ) - Usha Seamkhum",
         "Usha Seamkhum",

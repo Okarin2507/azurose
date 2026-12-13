@@ -29,17 +29,22 @@ headless_env_start() {
     printf '%s: error: dbus-daemon not found (install dbus)\n' "${0##*/}" >&2
     return 1
   }
-  HEADLESS_RUNTIME=$(mktemp -d "${TMPDIR:-/tmp}/azurose-headless.XXXXXX") || return 1
+  # Fixed short base under /tmp: TMPDIR may be long or contain spaces, and the D-Bus socket
+  # path has a Unix-socket length limit. The prefix also lets the orphan check find these
+  # buses; the directory is 0700 and removed by the caller's trap.
+  HEADLESS_RUNTIME=$(mktemp -d /tmp/azurose-headless.XXXXXX) || return 1
   chmod 700 "$HEADLESS_RUNTIME" || {
     headless_env_cleanup
     return 1
   }
   local config="$HEADLESS_RUNTIME/bus.conf"
+  local listen_path
+  listen_path=$(printf '%s' "$HEADLESS_RUNTIME" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g')
   cat > "$config" <<EOF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
-  <listen>unix:dir=$HEADLESS_RUNTIME</listen>
+  <listen>unix:dir=$listen_path</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
@@ -57,8 +62,10 @@ EOF
       break
     fi
     if ! kill -0 "$HEADLESS_BUS_PID" 2>/dev/null; then
-      printf '%s: error: the private D-Bus daemon exited (see %s)\n' \
-        "${0##*/}" "$HEADLESS_RUNTIME/bus.log" >&2
+      printf '%s: error: the private D-Bus daemon exited\n' "${0##*/}" >&2
+      if [[ -f $HEADLESS_RUNTIME/bus.log ]]; then
+        sed 's/^/  /' "$HEADLESS_RUNTIME/bus.log" >&2
+      fi
       headless_env_cleanup
       return 1
     fi
@@ -66,19 +73,33 @@ EOF
   done
   if [[ ! -s $HEADLESS_RUNTIME/bus.addr ]]; then
     printf '%s: error: the private D-Bus daemon did not print an address\n' "${0##*/}" >&2
+    if [[ -f $HEADLESS_RUNTIME/bus.log ]]; then
+      sed 's/^/  /' "$HEADLESS_RUNTIME/bus.log" >&2
+    fi
     headless_env_cleanup
     return 1
   fi
   export DBUS_SESSION_BUS_ADDRESS
   DBUS_SESSION_BUS_ADDRESS=$(head -n 1 "$HEADLESS_RUNTIME/bus.addr")
+  # Keep the real runtime for the opt-in audio sockets, then switch the session to the private
+  # one. In silent mode the audio variables stay unset, so nothing can reach the host's server.
+  local real_runtime="${XDG_RUNTIME_DIR:-}"
+  if [[ -z $real_runtime || ! -d $real_runtime ]]; then
+    real_runtime="/run/user/$(id -u)"
+  fi
   export XDG_RUNTIME_DIR="$HEADLESS_RUNTIME"
   # No accessibility bus and no desktop portal on this private session.
   export NO_AT_BRIDGE=1
   export GTK_A11Y=none
   export GTK_USE_PORTAL=0
   if [[ ${HEADLESS_AUDIO:-0} == 1 ]]; then
+    # Deliberate real-audio run: point PipeWire and Pulse at the owner's sockets while the
+    # session bus/runtime stay private. The app uses the real backend.
+    export PIPEWIRE_REMOTE="$real_runtime/pipewire-0"
+    export PULSE_SERVER="unix:$real_runtime/pulse/native"
     unset AZUROSE_SILENT_BACKEND
   else
+    unset PIPEWIRE_REMOTE PULSE_SERVER
     export AZUROSE_SILENT_BACKEND=1
   fi
   return 0

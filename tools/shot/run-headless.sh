@@ -118,10 +118,11 @@ if [[ -n $APPDIR ]]; then
     APPDIR_RESOLVED=$APPDIR
     REAL_RESOLVED=${HOME:-}/.azurose
   fi
-  if [[ $APPDIR_RESOLVED == "$REAL_RESOLVED" \
+  if [[ $APPDIR_RESOLVED == "/" \
+     || $APPDIR_RESOLVED == "$REAL_RESOLVED" \
      || $APPDIR_RESOLVED == "$REAL_RESOLVED"/* \
      || $REAL_RESOLVED == "$APPDIR_RESOLVED"/* ]]; then
-    die "AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory instead"
+    die "AZUROSE_APPDIR points at / or ~/.azurose; choose a scratch directory instead"
   fi
 fi
 
@@ -154,11 +155,6 @@ else
     || die "xvfb-run not found; install xvfb or use --gamescope"
 fi
 
-if (( AUDIO == 1 )); then
-  HEADLESS_AUDIO=1
-fi
-headless_env_start || die "could not start the private session"
-
 cleanup() {
   local status=$?
   if (( FINISHED == 1 )); then
@@ -166,10 +162,13 @@ cleanup() {
   fi
   FINISHED=1
   trap - EXIT INT TERM
-  if [[ -n $CHILD_PID ]] && kill -0 "$CHILD_PID" 2>/dev/null; then
+  # Kill the whole process group even when its leader already exited: a command that
+  # backgrounds a child and exits would otherwise leave that child running.
+  if [[ -n $CHILD_PID ]]; then
     kill -TERM -- "-$CHILD_PID" 2>/dev/null || kill -TERM "$CHILD_PID" 2>/dev/null || true
     local waited=0
-    while kill -0 "$CHILD_PID" 2>/dev/null && (( waited < 50 )); do
+    while { kill -0 -- "-$CHILD_PID" 2>/dev/null || kill -0 "$CHILD_PID" 2>/dev/null; } \
+      && (( waited < 50 )); do
       sleep 0.1
       waited=$((waited + 1))
     done
@@ -180,9 +179,15 @@ cleanup() {
   headless_env_cleanup
   exit "$status"
 }
+# Install the traps before the private session exists, so a signal in between cannot leak it.
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+if (( AUDIO == 1 )); then
+  HEADLESS_AUDIO=1
+fi
+headless_env_start || die "could not start the private session"
 
 STATUS_FILE="$HEADLESS_RUNTIME/status"
 if [[ $BACKEND == gamescope ]]; then

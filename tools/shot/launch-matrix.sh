@@ -20,7 +20,7 @@
 #     [--seed DIR] [--out DIR]
 #
 # The seed dir is generated with tools/perf/gen_library.py when missing. Exit 0 only when all
-# four cases pass. Requires Xvfb, xdotool, xprop, openbox, weston and dbus-run-session.
+# four cases pass. Requires Xvfb, xdotool, xprop, openbox, weston and dbus-daemon.
 set -euo pipefail
 
 PROG=${0##*/}
@@ -73,7 +73,7 @@ done
 [[ -n $BUNDLE ]] || die "--bundle is required (try --help)"
 [[ -x $BUNDLE ]] || die "bundle is not executable: $BUNDLE"
 
-for tool in Xvfb xdotool xprop openbox weston dbus-run-session; do
+for tool in Xvfb xdotool xprop openbox weston dbus-daemon; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool"
 done
 
@@ -117,7 +117,8 @@ PIDS=()
 XVFB_PID=""
 XVFB_DISPLAY=""
 
-# The matrix is always headless: no accessibility bus or desktop portal to activate.
+# headless_env_start also sets these; keep them for the Xvfb/weston infrastructure started
+# before the app.
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export GTK_USE_PORTAL=0
@@ -242,12 +243,15 @@ record_case() {
       ok=0
     fi
   fi
-  # Only the app's own warnings: the private bus may start portal/ATK stubs that log GTK
-  # warnings of their own; those are environment noise, not this run.
+  # Only the app's own warnings. `atk_socket_embed` is a known headless artifact (Flutter's
+  # embedder asks for an accessibility socket that bare Xvfb/weston do not provide); filter it
+  # so real warnings stand out.
   local warning_pattern='^\(dev\.okarin\.azurose:.*(WARNING|CRITICAL)|Azurose shot harness failed|^\[ERROR:flutter'
-  if grep -Eq "$warning_pattern" "$log"; then
+  local warnings
+  warnings=$(grep -E "$warning_pattern" "$log" 2>/dev/null | grep -v 'atk_socket_embed' || true)
+  if [[ -n $warnings ]]; then
     echo "  WARN GTK/Flutter warnings (see $log):"
-    grep -E "$warning_pattern" "$log" | head -5 | sed 's/^/    /'
+    printf '%s\n' "$warnings" | head -5 | sed 's/^/    /'
   fi
   echo "  capture: $png ($(wc -c < "$png" 2>/dev/null || echo 0) bytes)"
   echo "  window:  $size${state:+ (${state#*# })}"

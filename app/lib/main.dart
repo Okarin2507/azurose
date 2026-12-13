@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:azurose/app/app.dart';
 import 'package:azurose/app/shot/shot_host.dart';
+import 'package:azurose/app/shot/shot_path.dart';
 import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
@@ -91,8 +92,17 @@ void _requireShotAppDir() {
     );
     exit(2);
   }
-  final String appDir = _resolved(raw);
-  final String realDir = _resolved('$home/.azurose');
+  final String appDir;
+  final String realDir;
+  try {
+    appDir = resolveShotPath(raw);
+    realDir = resolveShotPath('$home/.azurose');
+  } on Object catch (error) {
+    stderr.writeln(
+      'Azurose: AZUROSE_SHOT could not resolve AZUROSE_APPDIR safely: $error',
+    );
+    exit(2);
+  }
   if (appDir == realDir ||
       appDir.startsWith('$realDir/') ||
       realDir.startsWith('$appDir/')) {
@@ -100,15 +110,6 @@ void _requireShotAppDir() {
       'Azurose: AZUROSE_APPDIR points at ~/.azurose; choose a scratch directory.',
     );
     exit(2);
-  }
-}
-
-String _resolved(String path) {
-  final Directory directory = Directory(path);
-  try {
-    return directory.resolveSymbolicLinksSync();
-  } on FileSystemException {
-    return Uri.file(directory.absolute.path).normalizePath().toFilePath();
   }
 }
 

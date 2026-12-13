@@ -133,7 +133,8 @@ method, the AZUROSE_PERF_LOG cold-start format and --first-window).
                      start comes from the app's first_frame line.
                      The session is private (no D-Bus service activation,
                      private XDG_RUNTIME_DIR) and uses the silent backend;
-                     set HEADLESS_AUDIO=1 for real audio. --first-window
+                     set HEADLESS_AUDIO=1 for real audio (the host
+                     PipeWire/Pulse sockets are exported). --first-window
                      is ignored (no display is exported).
   --headless-backend auto|gamescope|xvfb
                      Pick the headless backend (default: auto).

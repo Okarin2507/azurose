@@ -122,7 +122,7 @@ void main() {
       },
     );
 
-    test('names system outline families for non-Latin scripts', () {
+    test('uses the packaged family without a theme-level fallback list', () {
       final ThemeData theme = buildTheme(
         seed: seed,
         brightness: Brightness.light,
@@ -132,11 +132,10 @@ void main() {
         theme.textTheme.bodyMedium?.fontFamily,
         AzuroseTypography.assetFamily,
       );
-      expect(
-        theme.textTheme.bodyMedium?.fontFamilyFallback,
-        AzuroseTypography.fallbackFamilies,
-      );
-      expect(AzuroseTypography.fallbackFamilies, contains('Noto Sans Thai'));
+      // Non-Latin scripts are a fontconfig policy (app/linux/azurose-fonts.conf), not a
+      // family list in every TextStyle: a list maps its fonts into PSS even for Latin-only
+      // libraries.
+      expect(theme.textTheme.bodyMedium?.fontFamilyFallback, isNull);
     });
 
     test('opts every button with a variant into the Expressive style', () {

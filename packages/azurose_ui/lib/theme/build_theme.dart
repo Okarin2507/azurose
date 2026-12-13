@@ -39,10 +39,8 @@ ThemeData buildTheme({
   const StyleVariant expressive = StyleVariant.material3Expressive;
   return ThemeData(
     colorScheme: colorScheme,
-    // The asset-qualified family plus an explicit system fallback list; see
-    // AzuroseTypography.assetFamily for why `package:` is not used here.
+    // The asset-qualified family; non-Latin scripts reach the system fonts through fontconfig.
     fontFamily: AzuroseTypography.assetFamily,
-    fontFamilyFallback: AzuroseTypography.fallbackFamilies,
     iconButtonTheme: const IconButtonThemeData(variant: expressive),
     filledButtonTheme: const FilledButtonThemeData(variant: expressive),
     elevatedButtonTheme: const ElevatedButtonThemeData(variant: expressive),

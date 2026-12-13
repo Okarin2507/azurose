@@ -67,8 +67,9 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
   private `XDG_RUNTIME_DIR` (removed by the trap), the silent backend by default and a private
   Xvfb/gamescope cleaned up on exit. After a run `pgrep -a Xvfb`,
   `pgrep -a gamescope` and `pgrep -x azurose` must be empty. Set `HEADLESS_AUDIO=1` before the
-  run for a real-audio measurement; the private bus still keeps MPRIS/tray off the owner's
-  session.
+  run for a real-audio measurement: it keeps the private bus/runtime but points
+  `PIPEWIRE_REMOTE`/`PULSE_SERVER` at the owner's real sockets. Without it, no audio node is
+  created.
 - `gen_library.py --multilingual` generates the synthetic Vietnamese/Thai/Japanese/Korean/
   Chinese/Arabic/Hebrew plus long-Latin seed used by the `AZUROSE_SHOT` font check; the stable
   Spike names remain the perf default.
