@@ -40,19 +40,54 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
   /// One page is 100 rows: enough for two desktop screens, small enough to stay cheap.
   static const int pageSize = 100;
 
+  /// Rows loaded before the latest reload. A generation bump reloads at least this many, so a
+  /// rescan restores the user's scroll depth instead of cutting the list back to page one (I5).
+  int _loadedRows = 0;
+
   bool _loadingMore = false;
 
   /// Called on first read and whenever [libraryGenerationProvider] changes.
   @override
   Future<AlbumsState> build() async {
-    // A rescan bumps the generation; `build` then reloads from the first page.
-    ref.watch(libraryGenerationProvider);
-    final AlbumPage page = await ref
-        .read(bridgeProvider)
-        .albumsPage(offset: 0, limit: pageSize);
+    final Bridge bridge = ref.read(bridgeProvider);
+    final int generation = ref.watch(libraryGenerationProvider);
+    if (generation == 0) {
+      // The first snapshot may arrive before the engine finished reading `library.json`;
+      // generation 0 is an empty feed, not an empty library (I10). Do not query the empty feed:
+      // the grid shows its blank state until the `Library::Changed` event rebuilds this provider.
+      return const AlbumsState(
+        albums: <AlbumSummary>[],
+        total: 0,
+        generation: 0,
+      );
+    }
+
+    AlbumPage page = await bridge.albumsPage(offset: 0, limit: pageSize);
+    final List<AlbumSummary> albums = <AlbumSummary>[...page.items];
+    int total = page.total;
+    // Reload the rows that were on screen before the reload, in bridge-sized pages. A rescan of a
+    // long scrolled grid must not throw the user back to the top.
+    while (albums.isNotEmpty &&
+        albums.length < _loadedRows &&
+        albums.length < total) {
+      final AlbumPage next = await bridge.albumsPage(
+        offset: albums.length,
+        limit: pageSize,
+      );
+      if (!ref.mounted) {
+        break;
+      }
+      albums.addAll(next.items);
+      total = next.total;
+      if (next.items.isEmpty) {
+        // A page can come back empty only when the feed is being replaced; stop rather than spin.
+        break;
+      }
+    }
+    _loadedRows = albums.length;
     return AlbumsState(
-      albums: page.items,
-      total: page.total,
+      albums: albums,
+      total: total,
       generation: page.generation,
     );
   }
@@ -60,7 +95,12 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
   /// Appends the next page. No-op while a page is in flight or when everything is loaded.
   Future<void> loadMore() async {
     final AlbumsState? current = state.value;
-    if (current == null || !current.hasMore || _loadingMore) {
+    // `isLoading` covers both a manual refresh and a dependency reload: the old value is still
+    // visible, but the list is already being replaced, so a page computed against it is stale.
+    if (current == null ||
+        !current.hasMore ||
+        _loadingMore ||
+        state.isLoading) {
       return;
     }
     _loadingMore = true;
@@ -73,19 +113,21 @@ final class AlbumsController extends AsyncNotifier<AlbumsState> {
       }
       // I6: a reload (a generation bump, or the error state's retry) replaced the list while this
       // page was in flight. Appending it would overwrite the fresh state with stale rows, so drop
-      // the late page; the reloaded provider owns the list now. `isRefreshing` also covers a
-      // reload that is still running, and `hasError` a failed one whose old value is kept.
+      // the late page; the reloaded provider owns the list now. `hasError` covers a failed reload
+      // whose old value is kept.
       if (!identical(state.value, current) ||
-          state.isRefreshing ||
+          state.isLoading ||
           state.hasError) {
         return;
       }
       if (page.generation != current.generation) {
-        // The library changed while this page was in flight; start over from page one.
+        // The library changed while this page was in flight; start over at the same depth.
         ref.invalidateSelf();
         return;
       }
-      state = AsyncValue<AlbumsState>.data(current.appended(page));
+      final AlbumsState next = current.appended(page);
+      _loadedRows = next.albums.length;
+      state = AsyncValue<AlbumsState>.data(next);
     } on Object catch (error, stackTrace) {
       if (ref.mounted) {
         state = AsyncValue<AlbumsState>.error(error, stackTrace);

@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
@@ -22,8 +23,11 @@ import 'package:material_ui/material_ui.dart';
 class AlbumDetailPage extends ConsumerWidget {
   const AlbumDetailPage({required this.albumKey, super.key});
 
-  /// The opaque `AlbumSummary.key`, already decoded by the router.
+  /// The opaque `AlbumSummary.key`, already decoded exactly once by go_router.
   final String albumKey;
+
+  /// Prefetch the next page when this many pixels of list remain below the viewport.
+  static const double _loadMoreThreshold = 600;
 
   void _play(WidgetRef ref, {int? start}) {
     ref
@@ -84,56 +88,74 @@ class AlbumDetailPage extends ConsumerWidget {
         ),
         data: (AlbumTracksState state) {
           if (state.tracks.isEmpty) {
+            final int generation = ref.watch(libraryGenerationProvider);
+            // Same "not loaded yet" rule as the grid: a page from generation 0, or an old page
+            // kept while the current generation reloads, is not an empty album.
+            if (generation == 0 || state.generation != generation) {
+              return const SizedBox.expand();
+            }
             return StateMessage(
               icon: AzuroseIcons.album,
               title: l10n.albumEmpty,
             );
           }
-          return ListView.builder(
-            itemCount: state.tracks.length,
-            itemBuilder: (BuildContext context, int index) {
-              final TrackRow track = state.tracks[index];
-              return ListTile(
-                onTap: () => _play(ref, start: index),
-                leading: SizedBox(
-                  width: 32,
-                  child: Center(
-                    child: track.trackNumber > 0
-                        ? Text(
-                            '${track.trackNumber}',
-                            textAlign: TextAlign.end,
-                            style: Theme.of(context).textTheme.labelMedium,
-                          )
-                        : const Icon(AzuroseIcons.musicNote, size: 20),
-                  ),
-                ),
-                title: Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  track.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      formatDuration(track.durationS),
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(AzuroseIcons.playArrow),
-                      tooltip: l10n.playerPlay,
-                      onPressed: () => _play(ref, start: index),
-                    ),
-                  ],
-                ),
-              );
+          return NotificationListener<ScrollNotification>(
+            onNotification: (ScrollNotification notification) {
+              if (notification.metrics.extentAfter <
+                  AlbumDetailPage._loadMoreThreshold) {
+                ref
+                    .read(albumTracksProvider(albumKey).notifier)
+                    .loadMore()
+                    .ignore();
+              }
+              return false;
             },
+            child: ListView.builder(
+              itemCount: state.tracks.length,
+              itemBuilder: (BuildContext context, int index) {
+                final TrackRow track = state.tracks[index];
+                return ListTile(
+                  onTap: () => _play(ref, start: index),
+                  leading: SizedBox(
+                    width: 32,
+                    child: Center(
+                      child: track.trackNumber > 0
+                          ? Text(
+                              '${track.trackNumber}',
+                              textAlign: TextAlign.end,
+                              style: Theme.of(context).textTheme.labelMedium,
+                            )
+                          : const Icon(AzuroseIcons.musicNote, size: 20),
+                    ),
+                  ),
+                  title: Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    track.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        formatDuration(track.durationS),
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(AzuroseIcons.playArrow),
+                        tooltip: l10n.playerPlay,
+                        onPressed: () => _play(ref, start: index),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           );
         },
       ),

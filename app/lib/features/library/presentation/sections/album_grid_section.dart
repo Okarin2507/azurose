@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/perf_log.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
@@ -18,6 +19,7 @@ import 'package:azurose/features/library/application/library_playback.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/album_card.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -66,6 +68,14 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
       ),
       data: (AlbumsState state) {
         if (state.albums.isEmpty) {
+          final int generation = ref.watch(libraryGenerationProvider);
+          // Show "Library is empty" only for data computed from the current generation. Generation
+          // 0 is the attach snapshot before the engine finished reading `library.json`; a stale
+          // page (the empty pre-load page kept by `skipLoadingOnReload` while the first real page
+          // is in flight) is still "not loaded yet" (I10).
+          if (generation == 0 || state.generation != generation) {
+            return const SizedBox.expand();
+          }
           return StateMessage(
             icon: AzuroseIcons.folderOpen,
             title: l10n.libraryEmpty,
@@ -98,13 +108,15 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
             itemCount: state.albums.length,
             itemBuilder: (BuildContext context, int index) {
               final AlbumSummary album = state.albums[index];
-              return AlbumCard(
-                album: album,
-                onOpen: () => context.go(LibraryRoutes.album(album.key)),
-                onPlay: () => ref
-                    .read(libraryPlaybackProvider)
-                    .playAlbum(album.key)
-                    .ignore(),
+              void open() => context.go(LibraryRoutes.album(album.key));
+              void play() => ref
+                  .read(libraryPlaybackProvider)
+                  .playAlbum(album.key)
+                  .ignore();
+              return _AlbumCardKeys(
+                onOpen: open,
+                onPlay: play,
+                child: AlbumCard(album: album, onOpen: open, onPlay: play),
               );
             },
           ),
@@ -112,4 +124,60 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
       },
     );
   }
+}
+
+/// The per-card keyboard map from UX_SPEC §7.1 and §9.3: `Enter` plays the album, `Alt+Enter`
+/// opens its page (I11). `Space` stays with the card's `InkWell` until P5 adds selection
+/// (`UX_SPEC §9.3`: Space toggles selection of the focused item), which needs grid traversal.
+class _AlbumCardKeys extends StatelessWidget {
+  const _AlbumCardKeys({
+    required this.child,
+    required this.onPlay,
+    required this.onOpen,
+  });
+
+  final Widget child;
+  final VoidCallback onPlay;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        _PlayAlbumIntent: CallbackAction<_PlayAlbumIntent>(
+          onInvoke: (_) {
+            onPlay();
+            return null;
+          },
+        ),
+        _OpenAlbumIntent: CallbackAction<_OpenAlbumIntent>(
+          onInvoke: (_) {
+            onOpen();
+            return null;
+          },
+        ),
+      },
+      child: Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): _PlayAlbumIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): _PlayAlbumIntent(),
+          SingleActivator(LogicalKeyboardKey.enter, alt: true):
+              _OpenAlbumIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter, alt: true):
+              _OpenAlbumIntent(),
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+/// `Enter` on a focused album card: play the album from its first track.
+class _PlayAlbumIntent extends Intent {
+  const _PlayAlbumIntent();
+}
+
+/// `Alt+Enter` on a focused album card: open its detail page.
+class _OpenAlbumIntent extends Intent {
+  const _OpenAlbumIntent();
 }

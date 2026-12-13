@@ -27,6 +27,12 @@ final class AlbumTracksState {
   final int generation;
 
   bool get hasMore => tracks.length < total;
+
+  AlbumTracksState appended(TrackPage page) => AlbumTracksState(
+    tracks: <TrackRow>[...tracks, ...page.items],
+    total: page.total,
+    generation: page.generation,
+  );
 }
 
 /// Loads one album's track list.
@@ -36,21 +42,100 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
   /// The opaque album key the route decoded.
   final String albumKey;
 
-  /// One album is one small list; the bridge caps a page at 500 rows anyway.
+  /// One page is the bridge's row cap. Longer albums page further as the list scrolls.
   static const int pageSize = 500;
+
+  /// Rows loaded before a generation reload, restored at the same depth.
+  int _loadedRows = 0;
+
+  bool _loadingMore = false;
 
   @override
   Future<AlbumTracksState> build() async {
-    // A rescan bumps the generation; `build` then reloads the list.
-    ref.watch(libraryGenerationProvider);
-    final TrackPage page = await ref
-        .read(bridgeProvider)
-        .tracksPage(albumKey: albumKey, offset: 0, limit: pageSize);
+    final Bridge bridge = ref.read(bridgeProvider);
+    final int generation = ref.watch(libraryGenerationProvider);
+    if (generation == 0) {
+      // A deep link can reach an album before the engine has read `library.json`; generation 0
+      // would make every key miss (I10). Stay empty until the `Library::Changed` rebuild.
+      return const AlbumTracksState(
+        tracks: <TrackRow>[],
+        total: 0,
+        generation: 0,
+      );
+    }
+
+    TrackPage page = await bridge.tracksPage(
+      albumKey: albumKey,
+      offset: 0,
+      limit: pageSize,
+    );
+    final List<TrackRow> tracks = <TrackRow>[...page.items];
+    int total = page.total;
+    while (tracks.isNotEmpty &&
+        tracks.length < _loadedRows &&
+        tracks.length < total) {
+      final TrackPage next = await bridge.tracksPage(
+        albumKey: albumKey,
+        offset: tracks.length,
+        limit: pageSize,
+      );
+      if (!ref.mounted) {
+        break;
+      }
+      tracks.addAll(next.items);
+      total = next.total;
+      if (next.items.isEmpty) {
+        break;
+      }
+    }
+    _loadedRows = tracks.length;
     return AlbumTracksState(
-      tracks: page.items,
-      total: page.total,
+      tracks: tracks,
+      total: total,
       generation: page.generation,
     );
+  }
+
+  /// Appends the next page; the album page calls it near the end of the list.
+  Future<void> loadMore() async {
+    final AlbumTracksState? current = state.value;
+    if (current == null ||
+        !current.hasMore ||
+        _loadingMore ||
+        state.isLoading) {
+      return;
+    }
+    _loadingMore = true;
+    try {
+      final TrackPage page = await ref
+          .read(bridgeProvider)
+          .tracksPage(
+            albumKey: albumKey,
+            offset: current.tracks.length,
+            limit: pageSize,
+          );
+      if (!ref.mounted) {
+        return;
+      }
+      if (!identical(state.value, current) ||
+          state.isLoading ||
+          state.hasError) {
+        return;
+      }
+      if (page.generation != current.generation) {
+        ref.invalidateSelf();
+        return;
+      }
+      final AlbumTracksState next = current.appended(page);
+      _loadedRows = next.tracks.length;
+      state = AsyncValue<AlbumTracksState>.data(next);
+    } on Object catch (error, stackTrace) {
+      if (ref.mounted) {
+        state = AsyncValue<AlbumTracksState>.error(error, stackTrace);
+      }
+    } finally {
+      _loadingMore = false;
+    }
   }
 
   /// Re-reads the list (the error state's "Try again").
