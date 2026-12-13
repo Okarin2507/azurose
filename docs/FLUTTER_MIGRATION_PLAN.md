@@ -61,7 +61,7 @@
 | P2 | Core unification and contract lock | Done (merged into `dev`) | 2026-12-12 | 2026-12-12 |
 | P3 | Engine extraction and crate restructure | Done (merged into `dev`) | 2026-12-12 | 2026-12-13 |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Done (merged into `dev`) | 2026-12-13 | 2026-12-13 |
-| P5 | Linux parity with the new UX | Not started | | |
+| P5 | Linux parity with the new UX | In progress (branch `phase/p5`) | 2026-12-13 | |
 | P6 | Android parity | Not started | | |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
@@ -1198,6 +1198,51 @@ from `docs/UX_SPEC.md`.
 - [ ] **WP5.15 UX acceptance.** Measure every §3.7 metric task on the Flutter app, compare it with the WP4.8 baselines,
   and record the results in `UX_SPEC.md`.
 
+- [ ] **WP5.16 Engine, core and bridge gaps** (`docs/UX_SPEC.md` §15). One owner for the shared engine enums at a time
+  (§0 rule 4), so it runs as ordered sub-WPs, each merged before the next one starts:
+  - **5.16a Queue** (branch `p5/wp5.16a-queue-gaps`): GAP-E3 `ClearQueue(Upcoming)`, GAP-E4 single-slot undo journal
+    (remove / clear / move in queue, delete playlist; token, 8 s, valid only while the current track is unchanged),
+    GAP-E2 cross-section moves, GAP-B1 key-based queue calls; P4 deferrals: session persisted before the audio device is
+    released, early-SIGTERM latch.
+  - **5.16b Library queries:** GAP-Q1 (text and chip filters on the albums / artists / tracks pages, added-at and year in
+    `TrackSummary`), GAP-C1 (diacritic folding and word-AND matching, 50 ms on 20k tracks), GAP-E7 (album-scoped
+    ReplayGain scan).
+  - **5.16c Online:** GAP-B2 (single-track lyrics fetch, lyric picker, one-album cover fetch), GAP-B3 (artist pictures:
+    change, reset, refresh), GAP-B4 (Spotify / YouTube Music link playlist import; in scope because iced 1.0.0 has it).
+  - **5.16d Coded status:** GAP-E6 (coded notices), GAP-E8 (coded not-bit-perfect reasons), GAP-E9 (output device lost),
+    GAP-B5 (`inspect_backup_zip` in the bridge), GAP-U1 (UI state under a `ui.` prefix in the settings `extra` map,
+    including window size).
+- [ ] **WP5.17 Vietnamese UI and script coverage (D-24).** `app_vi.arb` for every string. The locale follows the system;
+  Settings → General gets "Language: System / English / Tiếng Việt", stored as `ui.locale` in the settings `extra` map
+  (coordinator decision). Add a glossary to `UX_SPEC.md` §10.3, and Vietnamese goldens for three screens to catch
+  overflow. Also: a Japanese-first CJK preference in `data/fontconfig/azurose-fonts.conf` (the owner's library is mostly
+  Japanese; fontconfig currently picks a Chinese-form font) with its PSS cost measured. Runs late, as a finishing pass
+  after the feature WPs.
+
+**Carried over from P4 (owners):**
+- WP5.1: accent from the cover and live re-theming; snapshot platform fields and `bitPerfectStatus` in the app model;
+  O-08 (Impeller vs Skia) decided from headless GPU measurements; the full-width items WP4.5 found at 1920×1080
+  (player-bar seek area too wide, so use a max-width inner row; search field in the title bar on wide windows, §2.5;
+  the extended rail is the official 256 dp, against 220 dp in the spec); window size persistence (with GAP-U1).
+- WP5.2: album detail rows span the full 1920 px, so give them a max content width or a table layout.
+- WP5.8: files forwarded from a second launch, and Raise.
+- WP5.9: Alt+Enter on cards, and keyboard traversal in grids.
+- WP5.10: packages must keep the bundle's `data/` tree (`data/fontconfig/azurose-fonts.conf`).
+- Every WP that runs the app follows D-25: headless only, through `tools/shot/run-headless.sh`, never on the owner's
+  desktop.
+
+**Execution order (coordinator):**
+1. WP5.0 (`app/core` widgets and actions) in parallel with WP5.16a (crates).
+2. WP5.1 shell in parallel with WP5.16b.
+3. Feature waves of at most three parallel agents. The shared hotspots are `app/router.dart` and the ARB files; the
+   coordinator resolves them at merge.
+   - Wave A: 5.2, 5.4, 5.5 (+5.16c)
+   - Wave B: 5.3, 5.12, 5.13 (+5.16d)
+   - Wave C: 5.6, 5.7, 5.8
+   - Wave D: 5.9, 5.14, 5.17
+   - Wave E: 5.10, 5.11, 5.15
+4. P5 merges into `dev` marked "awaiting dogfood" (D-24). P6 starts once wave B is merged.
+
 **Exit:**
 - Appendix B (Linux column) is complete.
 - The §3.7 UX acceptance metrics are met (WP5.15).
@@ -1781,6 +1826,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-13 | WP4.2 + WP4.3 merged (ticked): Flutter Linux app (projection store on the snapshot-first `events()` stream with seq filtering, gap re-subscribe and in-place resync; go_router shell on `AdaptiveScaffold` with the full-width `bottomBar` player slot; album grid → album page, ▶ plays; two-tier shortcuts per UX_SPEC §9.1; clean exit on SIGTERM and window close after `ShutdownComplete`; `AZUROSE_PERF_LOG` first-frame hook) and the Linux runner pre-init (single instance with forwarded absolute paths, memory limits, GPU env, stored Dark/Light or probe, `LC_NUMERIC=C` before and after GTK). New bridge fn `startup_color_preferences()` (themeSetup 491 → 7 ms). Reviews (Claude Sonnet 5.5 high): 1 blocker + 8 important + 7 nits, then 1 blocker + 4 important + 5 nits, then 6 nits; all fixed (app 66 tests, azurose_ui 25). Deferred to P5: accent from cover and live re-theming, forwarded-file consumer + Raise, Alt+Enter grid traversal, snapshot platform fields in the app model, engine "persist before releasing audio", early-SIGTERM latch (< ~0.5 s). Work moved between machines twice (WIP commits kept in history). |
 | 2026-12-13 | WP4.7 + WP4.10 + WP4.6 merged (ticked): `flutter.yml` (`changes`, `structure`, `frb-codegen`, `flutter`, `linux-build`, `perf`); `tools/lint/` (Dart import/naming/size, crate deps via `cargo metadata`, feature READMEs; stale allowlist entries fail); `tools/perf/` (Xvfb measurement, `budgets.json`, `check_budgets.py`). Review (Claude Sonnet 5.5 high): 3 important + 5 nits fixed. At the merge the coordinator fixed both pre-existing Dart findings instead of allowlisting them (renamed `library_playback.dart` and `search_focus.dart` to `*_controller.dart`; the album-card import was already gone), so `dart_allowlist.txt` is empty, and set the D-23 PSS ceilings in `budgets.json` (idle report-only in CI because llvmpipe inflates PSS; playing/fullscreen by hand). Owner's autonomous-run answers recorded as D-24. |
 | 2026-12-13 | WP4.5 merged (ticked): Linux-only widget goldens with the real Roboto/Material Symbols subsets (1920×1080 primary + compact/medium/large; O-14 evidence under `test/goldens/scheme_variants/`), in-app `AZUROSE_SHOT` / `AZUROSE_SHOT_STEPS` harness (`app/lib/app/shot/`, `RenderRepaintBoundary.toImage`, orderly engine shutdown, non-zero exit on any failed step, refuses `~/.azurose` in the C++ runner before pre-init with a component-wise resolver), `tools/shot/` (headless wrapper, private session env, four-case launch matrix), `linux-measure.sh --headless`, CI silent smoke in `flutter.yml`. Runner: opens maximized, work-area size without a WM (D-25). Fonts: the bundle ships `data/fontconfig/azurose-fonts.conf` (system config + reject non-scalable fonts; set via `FONTCONFIG_FILE` unless the user set one) because fontconfig picked bitmap PCF fonts that Skia paints blank (Thai, Devanagari, Ethiopic); 12 scripts render. Album detail Play is a `FilledButton.icon` (the `IconButton.filled` glyph took the AppBar action colour). Reviews (Claude Sonnet 5.5 high, 4 rounds): 10 important + nits, then 1 blocker (portal processes leaking into the owner's session) + 3 important, then 3 important, then 1 important + 4 nits, all fixed (last round by the coordinator). Coordinator decisions: O-14 Tonal Spot, O-06 GTK runner calls, O-08 moved to WP5.1. **P4 exit on a copy of the owner's library (D-24):** album grid, album page, play/pause/seek/next (MPRIS) all work; idle PSS 228 MB on the Wayland GPU session (ceiling 270), 237 MB playing FLAC (ceiling 327), CPU idle ~0 % / playing 0.98 %; cold start 187–245 ms headless on the GPU (budget 639 ms); SIGTERM exits in 0.3 s with the session saved. Fullscreen PSS is measured when WP5.3 lands. |
+| 2026-12-13 | **P4 closed**: `phase/p4` merged into `dev` (`4042a88`) after green Rust and Flutter CI (the goldens are deterministic on ubuntu); P4 branches deleted. **P5 started**: `phase/p5` from `dev`. Planning added WP5.16 (UX_SPEC §15 gaps as ordered sub-WPs a–d), WP5.17 (Vietnamese UI, D-24, plus CJK font preference), the P4 carry-over list and the execution order. WP5.16a started early from `bd5873e` (crates only). |
 
 ---
 
