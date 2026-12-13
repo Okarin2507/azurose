@@ -181,7 +181,6 @@ impl Engine {
         Ok(CollectionsSnapshot { generation, data })
     }
 
-    /// The play stats as track-id-ordered rows plus the generation the snapshot reports.
     /// Test/diagnostic hook: the track a listen is currently open for, if any.
     ///
     /// Not part of the rendering protocol; it lets the engine tests prove that a stopped undo
@@ -195,6 +194,7 @@ impl Engine {
         rx.await.map_err(|_| QueryError::Closed)
     }
 
+    /// The play stats as track-id-ordered rows plus the generation the snapshot reports.
     pub async fn stats(&self) -> Result<StatsSnapshot, QueryError> {
         let (reply, rx) = oneshot::channel();
         self.queries

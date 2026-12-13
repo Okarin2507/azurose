@@ -116,7 +116,14 @@ async fn next_live_event(
             Err(TryRecvError::Empty) => {}
         }
         if *closed.borrow() {
-            return Err(EventStreamError::Closed);
+            // ShutdownComplete may have landed between the empty try_recv and the closed flag.
+            match rx.try_recv() {
+                Ok(event) => return Ok(event),
+                Err(TryRecvError::Lagged(skipped)) => {
+                    return Err(EventStreamError::ResyncRequired { skipped });
+                }
+                Err(_) => return Err(EventStreamError::Closed),
+            }
         }
         tokio::select! {
             result = rx.recv() => match result {

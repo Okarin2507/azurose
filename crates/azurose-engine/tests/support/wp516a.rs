@@ -8,12 +8,15 @@
 use std::time::Duration;
 
 use azurose_engine::Engine;
+use azurose_engine::protocol::Command;
+use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::event::engine as engine_event;
 use azurose_engine::protocol::query::QueueSection;
+use azurose_engine::protocol::types::QueueRef;
 use azurose_engine::protocol::types::UndoKind;
 
-use crate::harness::wait_for_event;
+use crate::harness::{play, track, wait_for_call, wait_for_event};
 use crate::mock::{Call, MockHandle};
 
 pub(crate) fn wait_undo_available(engine: &Engine) -> (u64, UndoKind) {
@@ -131,4 +134,32 @@ pub(crate) fn wait_undo_expired_fast(engine: &Engine, token: u64) {
         seen.is_some(),
         "UndoExpired({token}) did not arrive within 2 s (natural expiry or no withdrawal)"
     );
+}
+
+/// Plays three local tracks in one source and waits for the first load.
+pub(crate) fn play_three(engine: &Engine, handle: &MockHandle) {
+    play(
+        engine,
+        vec![
+            track("a", "Album A", 180.0),
+            track("b", "Album B", 180.0),
+            track("c", "Album C", 180.0),
+        ],
+    );
+    assert!(
+        wait_for_call(
+            handle,
+            |call| matches!(call, Call::Load { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+}
+
+/// Arms a slot by removing a row that is not the current one: the current stays `a`.
+pub(crate) fn arm_slot(engine: &Engine) -> u64 {
+    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
+        QueueRef::Source(2),
+    )));
+    wait_undo_available(engine).0
 }

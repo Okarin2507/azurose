@@ -52,16 +52,20 @@ pub(crate) async fn run(
     let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
 
     if let Some(signal) = start.signals.early {
-        // The early latch and Tokio can both have seen the same signal when it landed in the
-        // install window. Consume one Tokio notification so `run_signal_shutdown` does not take
-        // it for the second (force-exit) signal. A genuinely repeated signal stays queued.
-        let duplicate = match signal {
-            libc::SIGTERM => start.signals.sigterm.as_mut(),
-            libc::SIGINT => start.signals.sigint.as_mut(),
-            _ => None,
-        };
-        if let Some(stream) = duplicate {
-            let _ = tokio::time::timeout(Duration::ZERO, stream.recv()).await;
+        // Only a signal that landed *between* the pre-registration latch read and the Tokio
+        // install can be queued by both. A latch value that already existed before the streams
+        // is consumed once, and a later second signal must stay queued for the force-exit arm.
+        // Tokio may coalesce same-numbered standard signals, so a burst can still be seen as one;
+        // that is the documented residual limit.
+        if start.signals.early_before_streams.is_none() {
+            let duplicate = match signal {
+                libc::SIGTERM => start.signals.sigterm.as_mut(),
+                libc::SIGINT => start.signals.sigint.as_mut(),
+                _ => None,
+            };
+            if let Some(stream) = duplicate {
+                let _ = tokio::time::timeout(Duration::ZERO, stream.recv()).await;
+            }
         }
         // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
         // the session, so run the one signal-shutdown path: it emits `WindowCommand(Quit)`,

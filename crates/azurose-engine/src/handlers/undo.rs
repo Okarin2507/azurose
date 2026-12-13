@@ -226,29 +226,52 @@ impl Coordinator {
         }
     }
 
-    /// All local track ids in the current library, for a reload's removed-id diff.
-    pub(crate) fn library_track_ids(&self) -> std::collections::HashSet<String> {
-        self.albums
-            .iter()
-            .flat_map(|album| album.tracks.iter().map(|track| track.id.clone()))
-            .collect()
+    /// The local ids in the live undo snapshot, if a slot is open.
+    fn slot_ids(&self) -> Option<std::collections::HashSet<String>> {
+        match &self.undo.as_ref()?.action {
+            UndoAction::Queue { queue, .. } => Some(queue.all_track_ids()),
+            UndoAction::Playlist { data, .. } => Some(data.track_ids.iter().cloned().collect()),
+        }
     }
 
-    /// Drops a slot whose snapshot references a track this reload actually removed.
+    /// Before a reload, the slot ids that are library tracks right now. Only those can be
+    /// removed by the reload; copied ids are the slot's, not the whole library.
+    pub(crate) fn capture_undo_library_ids(&self) -> Option<std::collections::HashSet<String>> {
+        let slot_ids = self.slot_ids()?;
+        let mut found = std::collections::HashSet::new();
+        for album in self.albums.iter() {
+            for track in &album.tracks {
+                if slot_ids.contains(&track.id) {
+                    found.insert(track.id.clone());
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// Drops a slot when a reload removed one of the library tracks captured before it.
     ///
-    /// `old` is the library id set captured before the reload. Ids the slot holds that were never
-    /// library tracks (`ytm:` streams, an unplugged drive's paths) are not invalidated; additive
-    /// reloads have an empty difference and keep the slot.
+    /// Ids the slot holds that were never library tracks (`ytm:` streams, an unplugged drive's
+    /// paths) were not captured and are not invalidated; an additive reload removes none.
     pub(crate) fn drop_undo_for_library_reload(
         &mut self,
-        old: Option<std::collections::HashSet<String>>,
+        watched: Option<std::collections::HashSet<String>>,
     ) {
-        let Some(old) = old else {
+        let Some(mut missing) = watched else {
             return;
         };
-        let new = self.library_track_ids();
-        let removed: std::collections::HashSet<String> = old.difference(&new).cloned().collect();
-        self.drop_undo_for_removed_ids(&removed);
+        if missing.is_empty() {
+            return;
+        }
+        for album in self.albums.iter() {
+            for track in &album.tracks {
+                missing.remove(&track.id);
+                if missing.is_empty() {
+                    return;
+                }
+            }
+        }
+        self.drop_any_undo();
     }
 
     fn drop_any_undo(&mut self) {

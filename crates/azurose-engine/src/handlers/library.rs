@@ -265,7 +265,7 @@ impl Coordinator {
         }));
     }
     pub(crate) async fn reload_library(&mut self, reconcile_queue: bool) {
-        let old_ids = self.undo.is_some().then(|| self.library_track_ids());
+        let old_ids = self.capture_undo_library_ids();
         let albums = match tokio::task::spawn_blocking(LibraryStore::load).await {
             Ok(Ok(albums)) => Arc::<[Album]>::from(albums),
             Ok(Err(err)) => {

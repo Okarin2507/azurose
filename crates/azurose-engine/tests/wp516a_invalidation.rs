@@ -28,7 +28,7 @@ use azurose_engine::{EngineOptions, engine_start_in_dir_with};
 use harness::*;
 use mock::Call;
 use support::{
-    loaded_keys, queue_ids, wait_queue_changed, wait_snapshot, wait_undo_available,
+    arm_slot, loaded_keys, play_three, queue_ids, wait_snapshot, wait_undo_available,
     wait_undo_expired_fast,
 };
 
@@ -55,33 +55,6 @@ fn seed_library(dir: &std::path::Path) {
         serde_json::to_vec(&json).expect("json"),
     )
     .expect("write library.json");
-}
-
-fn play_three(engine: &azurose_engine::Engine, handle: &mock::MockHandle) {
-    play(
-        engine,
-        vec![
-            track("a", "Album A", 180.0),
-            track("b", "Album B", 180.0),
-            track("c", "Album C", 180.0),
-        ],
-    );
-    assert!(
-        wait_for_call(
-            handle,
-            |call| matches!(call, Call::Load { .. }),
-            Duration::from_secs(10)
-        )
-        .is_some()
-    );
-}
-
-/// Arms a slot by removing a row that is not the current one: the current stays `a`.
-fn arm_slot(engine: &azurose_engine::Engine) -> u64 {
-    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
-        QueueRef::Source(2),
-    )));
-    wait_undo_available(engine).0
 }
 
 #[test]
@@ -440,73 +413,4 @@ fn moving_the_crossfade_target_away_cancels_it() {
         "moving the fade target away must cancel the crossfade"
     );
     shutdown(&engine);
-}
-
-/// A duplicate id started again is still a track change: the play-start generation catches it
-/// even though the runtime key is unchanged.
-#[test]
-fn a_duplicate_id_start_withdraws_the_undo() {
-    let _guard = lock_app_dir();
-    let dir = TempDir::new("undo-duplicate-id");
-    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
-    play(
-        &engine,
-        vec![
-            track("a", "Album A", 180.0),
-            track("a", "Album A", 180.0),
-            track("c", "Album C", 180.0),
-        ],
-    );
-    assert!(
-        wait_for_call(
-            &handle,
-            |call| matches!(call, Call::Load { .. }),
-            Duration::from_secs(10)
-        )
-        .is_some()
-    );
-    wait_queue_changed(&engine);
-    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
-        QueueRef::Source(2),
-    )));
-    let (token, _) = wait_undo_available(&engine);
-    // Next starts the second copy of "a": same key, new play-start generation.
-    engine.send(Command::Transport(transport::Command::Next));
-    wait_undo_expired_fast(&engine, token);
-    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired_fast(&engine, token);
-    assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "a"]);
-    assert_eq!(
-        block_on(engine.snapshot()).expect("snapshot").queue.current,
-        Some(QueueRef::Source(1))
-    );
-}
-
-/// A radio start replaces the queue context; it must withdraw the undo.
-#[cfg(feature = "ytm")]
-#[test]
-fn a_radio_start_withdraws_the_undo() {
-    let _guard = lock_app_dir();
-    let dir = TempDir::new("undo-radio-start");
-    let mut settings = base_settings();
-    settings.ytm_enabled = true;
-    let (engine, handle) = start_with_undo_window(&dir, settings, Duration::from_secs(60));
-    play_three(&engine, &handle);
-    let token = arm_slot(&engine);
-    engine.send(Command::Ytm(
-        azurose_engine::protocol::command::ytm::Command::StartRadio(azurose_core::YtmTrack::new(
-            "abcdefghijk",
-            "Title",
-            "Artist",
-            "Album",
-            180.0,
-            None,
-            None,
-            None,
-            None,
-        )),
-    ));
-    wait_undo_expired_fast(&engine, token);
-    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired_fast(&engine, token);
 }

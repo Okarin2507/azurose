@@ -155,10 +155,11 @@ impl Engine {
         let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
-        // Register the Tokio streams first, then disarm/take the early latch. A signal in the
-        // window is then seen by both handlers; the coordinator consumes the duplicate Tokio
-        // notification before it treats a later one as the second (force-exit) signal. The other
-        // order would swallow a SIGTERM in the few instructions between disarm and install.
+        // Read (without consuming) the latch before Tokio's handlers exist. A signal that lands
+        // between this read and the registration is the only one Tokio and the latch can both
+        // see; the coordinator drains that duplicate. A signal already latched here is *not*
+        // drained, so a genuine second SIGTERM during startup still force-exits.
+        let early_before_streams = crate::early_signal::early_shutdown_signal();
         let mut signals = {
             let _guard = handle.enter();
             crate::coordinator::ShutdownSignals {
@@ -169,6 +170,7 @@ impl Engine {
                     tokio::signal::unix::SignalKind::interrupt(),
                 ),
                 early: None,
+                early_before_streams,
             }
         };
         signals.early = crate::early_signal::take_early_shutdown_signal();
@@ -222,7 +224,12 @@ impl Engine {
                 Err(broadcast::error::TryRecvError::Empty) => {}
             }
             if *self.closed.borrow() {
-                break None;
+                // ShutdownComplete may have landed between the empty try_recv and the closed flag.
+                match receiver.try_recv() {
+                    Ok(event) => break Some(event),
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break None,
+                }
             }
             let mut closed = self.closed.clone();
             tokio::select! {

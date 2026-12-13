@@ -169,6 +169,9 @@ pub(crate) struct ShutdownSignals {
     pub(crate) sigterm: Option<tokio::signal::unix::Signal>,
     pub(crate) sigint: Option<tokio::signal::unix::Signal>,
     pub(crate) early: Option<i32>,
+    /// The early latch value read *before* Tokio's streams existed. `None` means a signal seen in
+    /// `early` landed in the install window and may also be queued by Tokio.
+    pub(crate) early_before_streams: Option<i32>,
 }
 
 impl Coordinator {

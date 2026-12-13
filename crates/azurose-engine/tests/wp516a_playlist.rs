@@ -16,7 +16,9 @@ use azurose_engine::protocol::command::collections as collections_command;
 use azurose_engine::protocol::command::engine as engine_command;
 
 use harness::*;
-use support::{wait_collections_updated, wait_undo_available, wait_undo_expired};
+use support::{
+    wait_collections_updated, wait_undo_available, wait_undo_expired, wait_undo_expired_fast,
+};
 
 #[test]
 fn a_deleted_playlist_comes_back_byte_identically_with_its_cover() {
@@ -227,7 +229,8 @@ fn a_backup_restore_withdraws_the_playlist_undo() {
         }],
         ..CollectionsData::default()
     });
-    let (engine, _handle) = start(&dir, base_settings());
+    let (engine, _handle) =
+        start_with_undo_window(&dir, base_settings(), std::time::Duration::from_secs(60));
     wait_collections_updated(&engine);
     let backup = dir.path().join("collections.zip");
     engine.send(Command::Playlists(
@@ -251,12 +254,12 @@ fn a_backup_restore_withdraws_the_playlist_undo() {
             replace: true,
         },
     ));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(
         engine.send(Command::Engine(engine_command::Command::Undo { token })),
         "the import already applied the backup; the stale undo is refused"
     );
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     let data = block_on(engine.collections()).expect("collections").data;
     assert!(
         data.playlists.iter().any(|playlist| playlist.id == 9),
