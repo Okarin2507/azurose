@@ -56,7 +56,21 @@ impl Coordinator {
             }
             BackendEvent::Pause(p) => {
                 if p && self.crossfade.is_active() {
-                    return;
+                    if self.backend.caps().crossfade == CrossfadeMode::BackendDriven {
+                        // A backend-originated pause (media button, audio-focus loss) is not
+                        // routed through `toggle_play_pause`, which cancels the fade first:
+                        // cancel here so the engine and the backend agree the fade is over, then
+                        // let the pause itself through. The `EngineSpare` swallow below is the
+                        // desktop behaviour (a spare-stream pause report mid-fade is spurious).
+                        self.crossfade
+                            .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
+                        // Like a seek (legacy `fsm.cancel()`): the next position update may
+                        // start the fade again, and gapless is armed in the meantime.
+                        self.crossfade_attempted_track_id = None;
+                        self.sync_mpv_next_ignoring_crossfade();
+                    } else {
+                        return;
+                    }
                 }
                 let playing = !p && self.mpv_loaded_track_id.is_some();
                 if playing == self.is_playing {
@@ -80,6 +94,18 @@ impl Coordinator {
                 ));
             }
             BackendEvent::Ended => {
+                if self.crossfade.is_active()
+                    && self.backend.caps().crossfade == CrossfadeMode::BackendDriven
+                {
+                    // A `BackendDriven` backend commits the fade on its own end-of-media
+                    // listener and reports `CrossfadeCompleted` *instead of* `Ended`, so an
+                    // `Ended` that still arrives mid-fade is behind that completion on the
+                    // same event queue: never call the `EngineSpare` completion path here
+                    // (the backend has no spare to promote through it) and never step the
+                    // queue twice. The completion that follows advances the queue cleanly;
+                    // a `CrossfadeFailed` instead clears this state and re-arms gapless.
+                    return;
+                }
                 if self.crossfade.is_active() {
                     if !self.finish_crossfade_swap().await {
                         self.step_queue(true).await;

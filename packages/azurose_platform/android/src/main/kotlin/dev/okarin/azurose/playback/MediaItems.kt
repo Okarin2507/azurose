@@ -129,6 +129,20 @@ internal fun pageStartIndex(page: Int, pageSize: Int, size: Int): Int {
     return (page.toLong() * pageSize.toLong()).coerceIn(0L, size.toLong()).toInt()
 }
 
+/**
+ * The `[previous?, current, next?]` window around [start] in [items], with the start index
+ * rebased into the window. This is the timeline a controller-initiated `setMediaItems` may
+ * hand the session player (WP6.3): ExoPlayer never needs the whole list — the engine owns
+ * the queue and the backend window follows it — and a previous item keeps the session's
+ * Previous verb meaningful.
+ */
+internal fun <T> windowAround(items: List<T>, start: Int): Pair<List<T>, Int> {
+    if (items.isEmpty() || start !in items.indices) return items to 0
+    val from = if (start > 0) start - 1 else start
+    val to = minOf(items.size, start + 2)
+    return items.subList(from, to) to (start - from)
+}
+
 /** One browse page sliced from [items] (album children; the root pages in Rust instead). */
 internal fun <T> pagedSlice(items: List<T>, page: Int, pageSize: Int): List<T> {
     if (page < 0 || pageSize <= 0) return emptyList()

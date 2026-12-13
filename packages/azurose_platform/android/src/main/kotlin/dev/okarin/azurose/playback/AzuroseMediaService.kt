@@ -240,10 +240,9 @@ class AzuroseMediaService : MediaLibraryService() {
                         engineJumpToQueue(section, i.toUInt())
                     }
                     PlaybackCommands.CLEAR_QUEUE -> engineClearQueue(QueueScopeU.ALL)
-                    // No engine equivalent yet (WP6.3 owns reload semantics): say so honestly
-                    // instead of pretending success.
-                    PlaybackCommands.RELOAD_CURRENT ->
-                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+                    // The file was rewritten on disk: the backend re-prepares its window at
+                    // the same position (backend-local; the engine queue does not move).
+                    PlaybackCommands.RELOAD_CURRENT -> backend.reloadCurrent()
                     PlaybackCommands.MOVE_ITEM -> {
                         val (fromSection, fromIndex) = sectionOf(index)
                         val (toSection, toIndex) = sectionOf(to)
@@ -375,9 +374,10 @@ class AzuroseMediaService : MediaLibraryService() {
             // the engine, and a bare track id must exist in the library. Anything else
             // (a file:// URI from another app) is refused — the queue lives in Rust.
             //
-            // WP6.2 interim: resolving also starts the engine queue at the same track. The
-            // returned timeline and the backend's own load converge on the same item; the
-            // WP6.3 window reconciler replaces this overlap.
+            // Resolving also starts the engine queue at the same track. The returned timeline
+            // is only the `[previous?, current, next?]` window around it (WP6.3): the session
+            // player must not hold the caller's whole list, because the backend window (and
+            // the engine behind it) owns the queue — the two converge on the same item.
             if (io.isShutdown) {
                 return Futures.immediateFailedFuture(UnsupportedOperationException("Unsupported media item"))
             }
@@ -425,7 +425,8 @@ class AzuroseMediaService : MediaLibraryService() {
                     runCatching {
                         enginePlayTracks(keys, resolvedStart.toUInt(), null)
                     }.onFailure { Log.w(TAG, "onSetMediaItems enginePlayTracks failed: ${it.message}") }
-                    MediaSession.MediaItemsWithStartPosition(resolved, resolvedStart, startPositionMs)
+                    val (window, windowStart) = windowAround(resolved, resolvedStart)
+                    MediaSession.MediaItemsWithStartPosition(window, windowStart, startPositionMs)
                 }
             } catch (_: RejectedExecutionException) {
                 Futures.immediateFailedFuture(UnsupportedOperationException("Unsupported media item"))

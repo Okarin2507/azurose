@@ -1,6 +1,6 @@
 //! Output ids, requests and the status the backend reports back.
 
-use super::DIRECT_OUTPUT_PREFIX;
+use super::{DIRECT_OUTPUT_PREFIX, USB_DIRECT_OUTPUT_ID};
 
 /// The selected output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,8 +9,13 @@ pub enum OutputId {
     SystemDefault,
     /// A shared sink name (`pipewire/…`, `pulse/…`, an OS device id).
     Named(String),
-    /// A Direct ALSA `hw:` PCM, opened exclusively.
+    /// A Direct ALSA `hw:` PCM, opened exclusively (desktop).
     DirectAlsa(String),
+    /// A backend-declared direct device opened exclusively/bit-perfectly (Android `usb-direct`).
+    /// The engine gates crossfade and DSP on [`Self::is_direct`] for either direct variant; only
+    /// the backend that declared the id opens it (the desktop backend reports `Direct` ids it
+    /// does not own as unsupported).
+    Direct(String),
 }
 
 impl OutputId {
@@ -20,6 +25,8 @@ impl OutputId {
             Self::SystemDefault
         } else if device.starts_with(DIRECT_OUTPUT_PREFIX) {
             Self::DirectAlsa(device.to_owned())
+        } else if device == USB_DIRECT_OUTPUT_ID {
+            Self::Direct(device.to_owned())
         } else {
             Self::Named(device.to_owned())
         }
@@ -29,12 +36,12 @@ impl OutputId {
     pub fn as_setting(&self) -> &str {
         match self {
             Self::SystemDefault => "auto",
-            Self::Named(name) | Self::DirectAlsa(name) => name,
+            Self::Named(name) | Self::DirectAlsa(name) | Self::Direct(name) => name,
         }
     }
 
     pub fn is_direct(&self) -> bool {
-        matches!(self, Self::DirectAlsa(_))
+        matches!(self, Self::DirectAlsa(_) | Self::Direct(_))
     }
 }
 
