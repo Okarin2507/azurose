@@ -331,3 +331,65 @@ fn bridge_end_to_end() {
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| matches!(kind, EventKind::Engine(_)));
 }
+
+/// WP4.3: the pre-GTK startup pieces that can be tested without a display or a real app dir.
+///
+/// `run()` and the C ABI are never called from tests: they resolve `CoverPaths::app_dir()` and
+/// mutate the process environment. The helpers are exercised against a scratch directory.
+#[cfg(target_os = "linux")]
+mod preinit_tests {
+    use std::ffi::CString;
+    use std::os::raw::c_char;
+    use std::thread;
+    use std::time::Duration;
+
+    use super::TempDir;
+    use crate::preinit::{Claim, collect_launch_args, dark_from};
+
+    #[test]
+    fn launch_args_skip_the_binary_empties_and_nulls() {
+        let binary = CString::new("/usr/bin/azurose").expect("binary name");
+        let first = CString::new("/music/one.flac").expect("path");
+        let empty = CString::new("").expect("empty");
+        let pointers: Vec<*const c_char> = vec![
+            binary.as_ptr(),
+            first.as_ptr(),
+            std::ptr::null(),
+            empty.as_ptr(),
+        ];
+
+        let args = collect_launch_args(pointers.len() as i32, pointers.as_ptr());
+        assert_eq!(args, vec!["/music/one.flac".to_owned()]);
+        assert!(collect_launch_args(0, std::ptr::null()).is_empty());
+        assert!(collect_launch_args(1, std::ptr::null()).is_empty());
+    }
+
+    #[test]
+    fn a_secondary_launch_forwards_its_paths_to_the_primary() {
+        let dir = TempDir::new("preinit");
+        let Claim::Primary { guard, forwarded } = crate::preinit::claim(dir.path(), &[]) else {
+            panic!("first launch must own the instance");
+        };
+
+        let second = crate::preinit::claim(dir.path(), &["/music/two.flac".to_owned()]);
+        assert!(matches!(second, Claim::Secondary));
+
+        let mut forwarded_args = Vec::new();
+        for _ in 0..200 {
+            forwarded_args = forwarded.drain();
+            if !forwarded_args.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(forwarded_args, vec!["/music/two.flac".to_owned()]);
+        drop(guard);
+    }
+
+    #[test]
+    fn no_portal_answer_means_a_light_first_frame() {
+        assert!(!dark_from(None));
+        assert!(!dark_from(Some(false)));
+        assert!(dark_from(Some(true)));
+    }
+}
