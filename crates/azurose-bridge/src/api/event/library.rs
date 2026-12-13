@@ -56,12 +56,14 @@ impl From<library_events::Event> for LibraryEvent {
                 generation,
                 album_count,
                 track_count,
+                library_folder_count,
                 restored_from_backup,
             } => Self {
                 changed: Some(LibraryChangedDto {
                     generation,
                     album_count,
                     track_count,
+                    library_folder_count,
                     restored_from_backup,
                 }),
                 ..Self::new(LibraryEventKind::Changed)
@@ -143,6 +145,8 @@ pub struct LibraryChangedDto {
     pub generation: u64,
     pub album_count: u32,
     pub track_count: u32,
+    /// Configured library folders; zero means no library source (first run).
+    pub library_folder_count: u32,
     pub restored_from_backup: bool,
 }
 

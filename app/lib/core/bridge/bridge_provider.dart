@@ -1,7 +1,7 @@
-/// The one bridge instance the app talks to.
+/// The one bridge instance the app talks to, and the info its `init` returned.
 ///
 /// Overridden in `main.dart` with the frb implementation, and in tests with a fake. Keeping the
-/// provider here (not in `app/`) lets the `application/` layer reach the bridge without importing
+/// providers here (not in `app/`) lets the `application/` layer reach the bridge without importing
 /// the composition root.
 library;
 
@@ -15,4 +15,12 @@ final Provider<Bridge> bridgeProvider = Provider<Bridge>(
     'bridgeProvider must be overridden at bootstrap',
   ),
   name: 'bridge',
+);
+
+/// What `Bridge.init` produced (the app directory), retained at bootstrap so
+/// error details can name the library file (§8.1 S2). Null when no override
+/// was installed (most tests), so callers must tolerate its absence.
+final Provider<BridgeInfo?> bridgeInfoProvider = Provider<BridgeInfo?>(
+  (Ref ref) => null,
+  name: 'bridgeInfo',
 );

@@ -1,5 +1,6 @@
 /// The Library destination's frame: its title, the in-page Albums / Artists /
-/// Tracks tabs (UX_SPEC §2.1, §4.2), the scan banner and the tab bodies.
+/// Tracks tabs (UX_SPEC §2.1, §4.2) and the tab bodies. (The scan banner is a
+/// shell-level global state since WP5.13, §8.4.)
 ///
 /// The initial tab comes from the `?tab=` query the router passes (deep
 /// links and the shot harness use it); tapping a tab is plain UI state and
@@ -10,10 +11,9 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
-import 'package:azurose/features/library/presentation/widgets/scan_banner.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Library's header, tab bar, scan banner and tab views.
+/// Library's header, tab bar and tab views.
 class LibraryLayout extends StatefulWidget {
   const LibraryLayout({this.initialTabIndex = 0, super.key});
 
@@ -77,7 +77,7 @@ class _LibraryLayoutState extends State<LibraryLayout>
             Tab(text: l10n.libraryTracksTab),
           ],
         ),
-        const ScanBanner(),
+        // The scan banner is a shell-level global state (§8.4, WP5.13).
         Expanded(
           child: TabBarView(
             controller: _tabController,

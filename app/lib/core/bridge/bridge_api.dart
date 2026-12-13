@@ -99,6 +99,17 @@ abstract interface class LibraryBridge {
   Future<void> rescanLibrary();
   Future<void> cancelScan();
 
+  /// Adds [folders] to the configured library folders and scans all of them
+  /// (`Library::ScanFolders`): onboarding's "Choose folders" and every
+  /// "Add music" empty state send this after a successful pick.
+  Future<void> scanFolders(List<String> folders);
+
+  /// Opens the native music-folder picker (XDG portal on Linux) and returns
+  /// the chosen folder paths; an empty list means the user cancelled.
+  ///
+  /// Platforms without a picker yet return an empty list (WP5.13 is Linux).
+  Future<List<String>> pickMusicFolders();
+
   /// Deletes a custom or smart playlist; the engine announces an undo slot.
   Future<void> deletePlaylist(int id);
   Future<void> deleteSmartPlaylist(int id);

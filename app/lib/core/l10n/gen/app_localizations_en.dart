@@ -444,7 +444,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String scanScanning(String phase, int scanned, int total) {
-    return 'Scanning $phase · $scanned of $total';
+    String _temp0 = intl.Intl.selectLogic(phase, {
+      'discovering': 'Finding files',
+      'scanning': 'Reading tags',
+      'covers': 'Finding covers',
+      'replaygain': 'Measuring ReplayGain',
+      'other': 'Scanning files',
+    });
+    return '$_temp0 · $scanned of $total';
   }
 
   @override
@@ -603,4 +610,60 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionScanReplayGain => 'Scan ReplayGain';
+
+  @override
+  String get onboardingTitle => 'Add your music';
+
+  @override
+  String get onboardingBody =>
+      'Azurose reads the folders you choose and keeps them up to date.';
+
+  @override
+  String get onboardingChooseFolders => 'Choose folders';
+
+  @override
+  String get onboardingSkip => 'Skip for now';
+
+  @override
+  String get onboardingPickFailedBody =>
+      'Azurose couldn\'t open the folder picker. Try again.';
+
+  @override
+  String get onboardingPickerUnavailableBody =>
+      'The system folder picker isn\'t available here. Skip for now — you can add music later.';
+
+  @override
+  String get libraryEmptyScanning => 'Scanning';
+
+  @override
+  String get libraryEmptyScanningBody =>
+      'Your music appears here as the scan finds it.';
+
+  @override
+  String get libraryLoadErrorBody =>
+      'Try again. Restart Azurose if this keeps happening.';
+
+  @override
+  String get commonCopyDetails => 'Copy details';
+
+  @override
+  String get commonDismiss => 'Dismiss';
+
+  @override
+  String get restoredTitle => 'Library restored from a backup';
+
+  @override
+  String get restoredBody =>
+      'Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.';
+
+  @override
+  String get restoredRescan => 'Rescan';
+
+  @override
+  String get libraryAddMusicFailed =>
+      'Azurose couldn\'t open the folder picker. Try again.';
+
+  @override
+  String get libraryAddMusicUnavailable =>
+      'The system folder picker isn\'t available here.';
 }

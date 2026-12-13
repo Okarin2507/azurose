@@ -1,6 +1,8 @@
 /// Shared widget-test harness: the real app against a [FakeBridge].
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
@@ -68,6 +70,9 @@ Future<FakeBridge> pumpApp(
   List<PlaylistHit> searchPlaylists = const <PlaylistHit>[],
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
+  Map<String, String> uiState = const <String, String>{},
+  bool hangEvents = false,
+  Completer<Map<String, String>>? uiStateGate,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -84,10 +89,16 @@ Future<FakeBridge> pumpApp(
     searchPlaylists: searchPlaylists,
     startsStopped: startsStopped,
   );
+  bridge.uiStateStore.addAll(uiState);
+  bridge.hangEvents = hangEvents;
+  bridge.uiStateGate = uiStateGate;
   addTearDown(bridge.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+      ],
       child: AzuroseApp(themeSetup: theme),
     ),
   );
