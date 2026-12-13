@@ -228,8 +228,9 @@ python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
   with the 10 % tolerance from the JSON. CI has no audio device, so playing CPU stays a manual
   measurement. Cold start is reported against the §7 number but not enforced in CI
   (`ci_enforced: false`): that budget assumes the owner's GPU session, while the runner uses Xvfb
-  and llvmpipe (about 2.9 s for the same build locally). A CI-specific threshold is an owner
-  decision.
+  and llvmpipe (about 2.9 s for the same build locally). A separate CI ceiling will be set from
+  real runner runs later (owner to approve); the P4 exit's cold start is the owner's GPU-session
+  measurement. `python3 tools/perf/check_budgets.py --self-test` checks the checker itself.
 - `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
 
 ### `azurose-cli` (headless engine harness)

@@ -7,11 +7,16 @@ The budgets live in tools/perf/budgets.json (source of truth: `docs/FLUTTER_MIGR
 Usage:
     tools/perf/check_budgets.py --summary idle.summary
     tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
+    tools/perf/check_budgets.py --self-test
 
 Prints a Markdown table (also appended to --github-summary when given) and exits 1 when a metric
 with an enforced budget exceeds it by more than the tolerance (10 %). A metric with
 `"ci_enforced": false` is still compared and reported, but does not fail the job: cold start uses
 that for the Xvfb runner, whose software rendering is not comparable with the owner's GPU session.
+
+An empty or renamed `linux` section fails instead of passing with no metrics checked. The
+self-test covers pass, fail, missing metric, advisory (`ci_enforced: false`) and empty-metrics
+results.
 """
 
 import argparse
@@ -51,24 +56,21 @@ def fmt(value, unit):
     return f"{value:.1f} {unit}"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--summary", required=True, help="linux-measure.sh --summary file")
-    parser.add_argument(
-        "--budgets",
-        default=str(Path(__file__).resolve().parent / "budgets.json"),
-        help="budget JSON (default: tools/perf/budgets.json)",
-    )
-    parser.add_argument(
-        "--github-summary",
-        help="append the Markdown table to this file (e.g. $GITHUB_STEP_SUMMARY)",
-    )
-    args = parser.parse_args()
-
-    values = parse_summary(args.summary)
-    budgets = json.loads(Path(args.budgets).read_text())
+def evaluate(values, budgets):
+    """Return (markdown, failures, advisory, compared) for a parsed summary and budget config."""
     tolerance = float(budgets.get("tolerance_pct", 10))
-    metrics = budgets.get("linux", {})
+    metrics = budgets.get("linux")
+
+    if not isinstance(metrics, dict) or not metrics:
+        markdown = "\n".join(
+            [
+                "### Linux performance",
+                "",
+                "**FAILED**: no Linux metrics in `tools/perf/budgets.json` (the `linux` key is "
+                "missing or empty). A renamed metric would otherwise pass with nothing checked.",
+            ]
+        )
+        return markdown + "\n", 1, 0, 0
 
     label = values.get("label", "sample")
     rows = []
@@ -76,6 +78,7 @@ def main():
     pending = 0
     skipped = 0
     advisory = 0
+    compared = 0
 
     for name, metric in metrics.items():
         unit = metric.get("unit", "")
@@ -108,11 +111,14 @@ def main():
             # under Xvfb/llvmpipe is not that environment. Report the comparison, do not gate.
             status = "over §7 budget (reported only)"
             advisory += 1
+            compared += 1
         elif measured > limit:
             status = "FAIL"
             failures += 1
+            compared += 1
         else:
             status = "pass"
+            compared += 1
 
         rows.append(
             (
@@ -121,6 +127,18 @@ def main():
                 "—" if limit is None else fmt(limit, unit),
                 status,
                 metric.get("note", ""),
+            )
+        )
+
+    if compared == 0 and failures == 0:
+        failures += 1
+        rows.append(
+            (
+                "(all metrics)",
+                "—",
+                "—",
+                "FAIL (no budgeted metric compared)",
+                "no budgeted metric was compared; every metric is skipped, unbudgeted or missing",
             )
         )
 
@@ -147,7 +165,149 @@ def main():
         f"{pending} metric(s) without a budget, {skipped} not measured in CI."
     )
 
-    markdown = "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", failures, advisory, compared
+
+
+def _expect(name, condition, detail, failures):
+    if condition:
+        print(f"  ok   {name}")
+        return failures
+    print(f"  FAIL {name} ({detail})")
+    return failures + 1
+
+
+def self_test():
+    print("check_budgets --self-test")
+
+    def metric(budget, summary_key, enforced=True, unit="ms", label="Metric"):
+        return {
+            "budget": budget,
+            "unit": unit,
+            "summary_key": summary_key,
+            "label": label,
+            "ci_enforced": enforced,
+        }
+
+    pass_budgets = {
+        "tolerance_pct": 10,
+        "linux": {"startup": metric(10, "startup")},
+    }
+    fail_budgets = {
+        "tolerance_pct": 10,
+        "linux": {"startup": metric(10, "startup")},
+    }
+    missing_budgets = {
+        "tolerance_pct": 10,
+        "linux": {"startup": metric(10, "startup"), "memory": metric(100, "memory")},
+    }
+    advisory_budgets = {
+        "tolerance_pct": 10,
+        "linux": {"startup": metric(10, "startup", enforced=False)},
+    }
+
+    failures = 0
+
+    _, count, advisory, compared = evaluate(
+        {"label": "pass", "startup": "9"}, pass_budgets
+    )
+    failures = _expect(
+        "a metric within its budget passes",
+        count == 0 and advisory == 0 and compared == 1,
+        f"failures={count} advisory={advisory} compared={compared}",
+        failures,
+    )
+
+    markdown, count, advisory, _ = evaluate(
+        {"label": "fail", "startup": "20"}, fail_budgets
+    )
+    failures = _expect(
+        "an enforced budget fails when exceeded",
+        count == 1 and advisory == 0 and "| FAIL |" in markdown,
+        f"failures={count} advisory={advisory}",
+        failures,
+    )
+
+    markdown, count, _, _ = evaluate(
+        {"label": "missing", "startup": "9"}, missing_budgets
+    )
+    failures = _expect(
+        "a budgeted metric missing from the summary fails",
+        count == 1 and "FAIL (missing)" in markdown,
+        f"failures={count}",
+        failures,
+    )
+
+    markdown, count, advisory, compared = evaluate(
+        {"label": "advisory", "startup": "20"}, advisory_budgets
+    )
+    failures = _expect(
+        "ci_enforced false reports but does not fail",
+        count == 0 and advisory == 1 and compared == 1,
+        f"failures={count} advisory={advisory} compared={compared}",
+        failures,
+    )
+    failures = _expect(
+        "the advisory result is visible in the table",
+        "reported only" in markdown,
+        markdown,
+        failures,
+    )
+
+    for name, budgets in (
+        ("an empty linux section fails", {"tolerance_pct": 10, "linux": {}}),
+        (
+            "a renamed linux section fails",
+            {"tolerance_pct": 10, "linux_renamed": {"startup": metric(10, "startup")}},
+        ),
+        (
+            "a section with only skipped metrics fails",
+            {"tolerance_pct": 10, "linux": {"playing": metric(None, None)}},
+        ),
+    ):
+        markdown, count, _, _ = evaluate({"label": "empty", "startup": "9"}, budgets)
+        failures = _expect(
+            name,
+            count == 1 and ("no Linux metrics" in markdown or "no budgeted metric" in markdown),
+            markdown,
+            failures,
+        )
+
+    print(
+        "check_budgets: self-test OK"
+        if failures == 0
+        else "check_budgets: self-test FAILED"
+    )
+    return 0 if failures == 0 else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--summary", help="linux-measure.sh --summary file")
+    parser.add_argument(
+        "--budgets",
+        default=str(Path(__file__).resolve().parent / "budgets.json"),
+        help="budget JSON (default: tools/perf/budgets.json)",
+    )
+    parser.add_argument(
+        "--github-summary",
+        help="append the Markdown table to this file (e.g. $GITHUB_STEP_SUMMARY)",
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="run the built-in pass/fail/missing/advisory/empty-metric tests",
+    )
+    args = parser.parse_args()
+
+    if args.self_test:
+        return self_test()
+    if not args.summary:
+        parser.error("--summary is required unless --self-test is given")
+
+    values = parse_summary(args.summary)
+    budgets = json.loads(Path(args.budgets).read_text())
+    markdown, failures, _, _ = evaluate(values, budgets)
+
     sys.stdout.write(markdown)
     if args.github_summary:
         with open(args.github_summary, "a", encoding="utf-8") as handle:

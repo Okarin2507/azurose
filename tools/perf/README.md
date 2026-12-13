@@ -58,6 +58,7 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
 ```sh
 tools/perf/check_budgets.py --summary idle.summary
 tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
+tools/perf/check_budgets.py --self-test
 ```
 
 [`budgets.json`](budgets.json) is the single place for the numbers and names its §7 source:
@@ -67,17 +68,21 @@ tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STE
 | PSS idle | none yet | D-21 relaxed §7.2; the owner sets the new number in P4 after the first real-app measurement. Reported only. |
 | CPU idle | < 1 % of one core | §7.2, median |
 | CPU playing FLAC | ≤ 2 % of one core | §7.2, measured by hand on the owner's machine; CI has no audio device |
-| Cold start | ≤ 639 ms | §7.2: iced baseline + 0.5 s. Iced warm-start median 139 ms (`baselines.md`) + 500 ms |
+| Cold start | ≤ 639 ms | §7.2: iced baseline + 0.5 s. Iced warm-start median 139 ms (`baselines.md`) + 500 ms; a product budget for the owner's GPU session |
 
 The checker fails a metric when it exceeds its budget by more than 10 % (the tolerance is in the
 JSON). It prints a Markdown table, appends it to `--github-summary` when given, and exits 1 on a
 failure. A budgeted metric missing from the summary is a failure; a metric without a CI
-measurement (CPU playing) is reported as such and does not fail.
+measurement (CPU playing) is reported as such and does not fail. An empty or renamed `linux`
+section fails instead of passing with no metrics checked, and `--self-test` covers the pass, fail,
+missing-metric, advisory and empty-metrics results (the CI `structure` job runs it).
 
 The cold-start budget is `ci_enforced: false`: §7.2 defines it for the owner's GPU session, while
 this job runs Xvfb with llvmpipe (about 2.9 s locally vs the 639 ms budget). The summary still
-shows the comparison; it just does not gate until the owner sets a CI threshold. CPU idle stays
-enforced, and PSS becomes enforced as soon as the owner fills in its D-21 budget.
+shows the comparison; it does not gate. **This stays report-only in CI for now.** A separate CI
+ceiling will be set from real runner runs later (owner to approve), and the P4 exit's cold start
+is measured on the owner's GPU session, not here. CPU idle stays enforced, and PSS stays null
+until D-21 and becomes enforced as soon as the owner fills in its budget.
 
 The CI job generates a fixed 200-album / 3-track synthetic seed library with
 `gen_library.py`, measures the release bundle for 30 s under Xvfb with
