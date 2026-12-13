@@ -22,6 +22,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -70,6 +71,10 @@ final class ShotDriver {
         await _ref.read(playerControllerProvider).next();
       case 'search':
         _router.go(SearchRoutes.search);
+        // WP5.12: the capture must show results, not the idle page. The
+        // one-letter query matches almost any seeded library; the shot
+        // host's settle (1.5 s) covers the 200 ms debounce.
+        _ref.read(searchControllerProvider.notifier).setQuery('a');
       case 'onboarding':
         _router.go(OnboardingRoutes.onboarding);
       case 'pane':

@@ -317,8 +317,10 @@ flowchart LR
     `MAX_QUEUE_PAGE_LIMIT` (500) rows; the queue can hold a whole source, but a host renders a
     screenful.
   - DTOs are plain data (no `Arc`, no player/platform handles): `AlbumSummary` (key, name, artist,
+    **artist key** (the single-artist page key, `None` for a collaboration credit; WP5.12),
     year, added, track count, duration, cover paths, quality line), `ArtistSummary` (folded key,
-    name, album/track counts, newest added), `TrackSummary` (id, display fields, codec/quality,
+    name, album/track counts, newest added), `TrackSummary` (id, display fields, **artist key**
+    (same rule, from the track artist), codec/quality,
     format, **album year and added-at** for the Recently-added chip and the Year/Date-added sorts,
     cover), `QueueItem` (`QueueRef` + `TrackRef`), `PlaylistHit`, `SearchResults`. P4's FRB
     bridge must expose `CollectionsSnapshot` and `RecapSummary` as DTOs (they are fetched on demand

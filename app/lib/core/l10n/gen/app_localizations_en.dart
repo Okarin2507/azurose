@@ -106,6 +106,52 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchHint => 'Search your library';
 
   @override
+  String get searchFilterAll => 'All';
+
+  @override
+  String get searchCompactHint => 'Search tracks, albums, artists';
+
+  @override
+  String searchGroupHeading(String name, int count) {
+    return '$name ($count)';
+  }
+
+  @override
+  String searchShowAll(int count) {
+    return 'Show all $count';
+  }
+
+  @override
+  String searchNothingMatches(String query) {
+    return 'Nothing matches “$query”';
+  }
+
+  @override
+  String get searchTryFewerWords => 'Try fewer words';
+
+  @override
+  String get searchFailed => 'Search failed';
+
+  @override
+  String searchTruncated(int count) {
+    return 'Showing the first $count. Refine your search.';
+  }
+
+  @override
+  String get searchRecentTitle => 'Recent searches';
+
+  @override
+  String get searchClearRecents => 'Clear recent searches';
+
+  @override
+  String get searchRemoveRecent => 'Remove recent search';
+
+  @override
+  String searchKeyboardHint(String play, String queue, String down) {
+    return '$play the top hit · $queue adds it to the queue · $down moves into the results';
+  }
+
+  @override
   String get playerShuffle => 'Shuffle';
 
   @override

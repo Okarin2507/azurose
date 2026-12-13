@@ -388,6 +388,8 @@ pub struct _AlbumSummary {
     pub key: String,
     pub name: String,
     pub artist: String,
+    /// The album artist's single-artist page key; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub year: i32,
     pub added_at: i64,
     pub track_count: u32,
@@ -412,6 +414,8 @@ pub struct _TrackSummary {
     pub key: String,
     pub title: String,
     pub artist: String,
+    /// The track artist's single-artist page key; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub album: String,
     pub duration_s: f64,
     pub track_number: i32,

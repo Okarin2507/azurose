@@ -54,6 +54,7 @@ final class FakeBridge implements Bridge {
     Map<int, List<TrackRow>>? smartPlaylistTracks,
     List<TrackRow>? likedTracks,
     Set<String>? likedTrackKeys,
+    List<PlaylistHit>? searchPlaylists,
     this.startsStopped = false,
   }) : albums = albums ?? <AlbumSummary>[],
        artists = artists ?? <ArtistSummary>[],
@@ -63,7 +64,8 @@ final class FakeBridge implements Bridge {
        playlistTracks = playlistTracks ?? <int, List<TrackRow>>{},
        smartPlaylistTracks = smartPlaylistTracks ?? <int, List<TrackRow>>{},
        likedTracks = likedTracks ?? <TrackRow>[],
-       likedTrackKeys = likedTrackKeys ?? <String>{};
+       likedTrackKeys = likedTrackKeys ?? <String>{},
+       searchPlaylists = searchPlaylists ?? <PlaylistHit>[];
 
   /// When true, [events] yields the terminal `engineStopped` item before any snapshot and ends:
   /// the engine shut down before Dart attached.
@@ -98,6 +100,15 @@ final class FakeBridge implements Bridge {
 
   /// The favorite track keys the fake's Favorites chip and track filter check.
   final Set<String> likedTrackKeys;
+
+  /// The playlists `search` matches against (name only, like the engine).
+  List<PlaylistHit> searchPlaylists;
+
+  /// When set, `search` waits for it (a stale-query / loading test).
+  Completer<void>? searchGate;
+
+  /// When set, `search` throws it after its gate completes.
+  Object? searchError;
 
   /// The candidates `searchOnlineLyrics` serves (WP5.16c picker tests).
   List<OnlineLyricCandidate> onlineLyricsCandidates =
@@ -407,6 +418,66 @@ final class FakeBridge implements Bridge {
       offset: offset,
       total: tracks.length,
       generation: currentSnapshot.libraryMeta.generation,
+    );
+  }
+
+  @override
+  Future<SearchResults> search(String query) async {
+    calls.add(BridgeCall('search', query));
+    await searchGate?.future;
+    final Object? error = searchError;
+    if (error != null) {
+      throw error;
+    }
+    if (query.trim().isEmpty) {
+      return const SearchResults(
+        tracks: <TrackRow>[],
+        albums: <AlbumSummary>[],
+        artists: <ArtistSummary>[],
+        playlists: <PlaylistHit>[],
+      );
+    }
+    final List<TrackRow> allTracks = libraryTracks.isNotEmpty
+        ? libraryTracks
+        : <TrackRow>{
+            for (final List<TrackRow> rows in albumTracks.values) ...rows,
+          }.toList(growable: false);
+    final List<TrackRow> tracks = allTracks
+        .where(
+          (TrackRow track) => _matchesText(query, <String>[
+            track.title,
+            track.artist,
+            track.album,
+          ]),
+        )
+        .toList(growable: false);
+    final List<AlbumSummary> matchedAlbums = albums
+        .where(
+          (AlbumSummary album) =>
+              _matchesText(query, <String>[album.name, album.artist]),
+        )
+        .toList(growable: false);
+    final List<ArtistSummary> matchedArtists = artists
+        .where(
+          (ArtistSummary artist) => _matchesText(query, <String>[artist.name]),
+        )
+        .toList(growable: false);
+    final List<PlaylistHit> matchedPlaylists = searchPlaylists
+        .where(
+          (PlaylistHit playlist) =>
+              _matchesText(query, <String>[playlist.name]),
+        )
+        .toList(growable: false);
+    return SearchResults(
+      tracks: tracks.take(200).toList(growable: false),
+      albums: matchedAlbums.take(60).toList(growable: false),
+      artists: matchedArtists.take(60).toList(growable: false),
+      playlists: matchedPlaylists,
+      truncated: SearchTruncation(
+        tracks: tracks.length > 200,
+        albums: matchedAlbums.length > 60,
+        artists: matchedArtists.length > 60,
+      ),
     );
   }
 

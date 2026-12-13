@@ -88,6 +88,10 @@ abstract interface class LibraryBridge {
     required int limit,
   });
 
+  /// The capped global-search hits for [query] (UX_SPEC §4.5): tracks, albums,
+  /// artists and matching playlists, folded and word-AND matched in Rust.
+  Future<SearchResults> search(String query);
+
   /// Scans one album for ReplayGain and writes its tags (same events as the library-wide scan).
   Future<void> scanReplayGainAlbum(String albumKey);
 

@@ -20,6 +20,9 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/search/application/search_activation_controller.dart';
+import 'package:azurose/features/search/application/search_controller.dart';
+import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,16 +61,48 @@ class TitleBar extends ConsumerStatefulWidget {
 }
 
 class _TitleBarState extends ConsumerState<TitleBar> {
-  final TextEditingController _searchController = TextEditingController();
+  late final TextEditingController _searchController;
+
+  /// The field-key handler (see [_onHardwareKey]).
+  late final bool Function(KeyEvent) _hardwareHandler;
+
+  /// The title-field focus listener (see [_onTitleFieldFocusChanged]).
+  late final VoidCallback _titleFocusListener;
+
+  /// The title search focus node, captured in [initState] because `ref`
+  /// is unsafe in [dispose] (round-1 fix).
+  late final FocusNode _titleSearchFocus;
 
   @override
   void initState() {
     super.initState();
+    // Seeded from the shared search state (WP5.12): the title-bar field and
+    // the Search page's compact field are two views of one query (§2.5).
+    _searchController = TextEditingController(
+      text: ref.read(searchControllerProvider).query,
+    );
+    _hardwareHandler = _onHardwareKey;
+    HardwareKeyboard.instance.addHandler(_hardwareHandler);
+    // Regaining the title field (click, Ctrl+F, ↑ from the results) bumps
+    // the focus counter so the Search page resets its highlight to the
+    // top hit (§4.5, round-1 important). Fires only on a focus gain, so
+    // the page's own focus-back request cannot loop.
+    _titleFocusListener = _onTitleFieldFocusChanged;
+    _titleSearchFocus = ref.read(titleSearchFocusProvider);
+    _titleSearchFocus.addListener(_titleFocusListener);
     ref.read(windowControlsProvider).ensureListener();
+  }
+
+  void _onTitleFieldFocusChanged() {
+    if (_titleSearchFocus.hasFocus) {
+      ref.read(searchFocusProvider.notifier).request();
+    }
   }
 
   @override
   void dispose() {
+    _titleSearchFocus.removeListener(_titleFocusListener);
+    HardwareKeyboard.instance.removeHandler(_hardwareHandler);
     _searchController.dispose();
     super.dispose();
   }
@@ -92,6 +127,71 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     }
   }
 
+  /// Field keys while the title field has focus (UX_SPEC §9.3), via the
+  /// shared classifier with the compact field: composing IME input owns
+  /// Enter/Esc, modified ↓ is a text-editing key, first Esc clears (focus
+  /// stays), Esc on an empty field leaves it. The results live in the
+  /// Search page, so ArrowDown bumps the results-focus counter it
+  /// listens to.
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !_titleSearchFocus.hasPrimaryFocus) {
+      return false;
+    }
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final SearchFieldKeyAction action = classifySearchFieldKey(
+      key: event.logicalKey,
+      shift: keyboard.isShiftPressed,
+      control: keyboard.isControlPressed,
+      alt: keyboard.isAltPressed,
+      composing: searchFieldIsComposing(_searchController.value),
+    );
+    switch (action) {
+      case SearchFieldKeyAction.ignore:
+        return false;
+      case SearchFieldKeyAction.moveIntoResults:
+        if (visibleSearchHits(ref.read(searchControllerProvider)).isEmpty) {
+          return false;
+        }
+        ref.read(searchResultsFocusProvider.notifier).request();
+        return true;
+      case SearchFieldKeyAction.escape:
+        if (_searchController.text.isEmpty) {
+          _titleSearchFocus.unfocus();
+        } else {
+          _searchController.clear();
+          ref.read(searchControllerProvider.notifier).setQuery('');
+        }
+        return true;
+      case SearchFieldKeyAction.activateTopHit:
+        _activateTopHit();
+        return true;
+    }
+  }
+
+  /// Enter in the field activates the top hit; Shift/Ctrl pick queue /
+  /// play-next (§5.5), read from the hardware state while Enter is down.
+  void _activateTopHit() {
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final SearchActivation mode = keyboard.isControlPressed
+        ? SearchActivation.playNext
+        : keyboard.isShiftPressed
+        ? SearchActivation.queue
+        : SearchActivation.play;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    unawaited(
+      ref
+          .read(searchActivationProvider)
+          .activateTopHit(
+            ref.read(searchControllerProvider),
+            mode,
+            confirmations: (
+              playsNext: l10n.snackPlaysNext,
+              addedToQueue: l10n.snackAddedToQueue,
+            ),
+          ),
+    );
+  }
+
   Future<void> _close() async {
     try {
       await SystemNavigator.pop();
@@ -105,6 +205,32 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    // Keep this field's text in step with the shared query (a recent search
+    // picked on the page, Esc, …): WP5.12.
+    ref.listen<SearchState>(searchControllerProvider, (
+      SearchState? previous,
+      SearchState next,
+    ) {
+      if (next.query != _searchController.text) {
+        _searchController.value = TextEditingValue(
+          text: next.query,
+          selection: TextSelection.collapsed(offset: next.query.length),
+        );
+      }
+    });
+    // The Search page asks for the field back (↑ on its first row) through
+    // the focus counter on wide windows, where this field owns it (§2.5).
+    ref.listen<int>(searchFocusProvider, (int? previous, int next) {
+      if (next == previous ||
+          MediaQuery.sizeOf(context).width < 600 ||
+          !context.mounted) {
+        return;
+      }
+      final FocusNode node = ref.read(titleSearchFocusProvider);
+      if (node.context?.mounted ?? false) {
+        node.requestFocus();
+      }
+    });
     if (!ref.watch(capabilitiesProvider).isDesktop) {
       return const SizedBox.shrink();
     }
@@ -197,8 +323,15 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                                         tooltip: MaterialLocalizations.of(
                                           context,
                                         ).closeButtonTooltip,
-                                        onPressed: () =>
-                                            _searchController.clear(),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          ref
+                                              .read(
+                                                searchControllerProvider
+                                                    .notifier,
+                                              )
+                                              .setQuery('');
+                                        },
                                       ),
                               ),
                             ],
@@ -209,8 +342,13 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                               maxHeight: 40,
                             ),
                             onTap: _goToSearch,
-                            onChanged: (String _) => _goToSearch(),
-                            onSubmitted: (String _) => searchFocus.unfocus(),
+                            onChanged: (String value) {
+                              ref
+                                  .read(searchControllerProvider.notifier)
+                                  .setQuery(value);
+                              _goToSearch();
+                            },
+                            onSubmitted: (String _) => _activateTopHit(),
                           ),
                         ),
                       ),

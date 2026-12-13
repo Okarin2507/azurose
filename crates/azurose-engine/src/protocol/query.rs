@@ -79,11 +79,12 @@ impl<T> Page<T> {
 /// One album row of a library page. Carries what the grid shows plus its cover paths.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlbumSummary {
-    /// Identity within the library generation: album name + U+001F + album artist (the
-    /// engine's album key). Unique even when two artists share an album name.
+    /// Identity within the library generation: album name + U+001F + album artist (unique per artist).
     pub key: String,
     pub name: String,
     pub artist: String,
+    /// Single-artist page key for `artist`; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub year: i32,
     pub added_at: i64,
     pub track_count: u32,
@@ -100,6 +101,7 @@ impl AlbumSummary {
             key: album_key(&album.name, &album.artist),
             name: album.name.clone(),
             artist: album.artist.clone(),
+            artist_key: azurose_core::library_view::single_artist_key(&album.artist),
             year: album.year,
             added_at: album.added_at,
             track_count: album.tracks.len() as u32,
@@ -120,7 +122,7 @@ impl AlbumSummary {
 /// One artist row of a library page, grouped from the album artists like the artist grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtistSummary {
-    /// Page key ([`azurose_core::library_view::artist_key`], 1.0 Unicode-lowercase identity).
+    /// Page key ([`azurose_core::library_view::artist_key`], 1.0 lowercase identity).
     pub key: String,
     pub name: String,
     pub album_count: u32,
@@ -147,19 +149,19 @@ pub struct TrackSummary {
     pub key: String,
     pub title: String,
     pub artist: String,
+    /// Single-artist page key for `artist`; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub album: String,
     pub duration_s: f64,
     pub track_number: i32,
     pub disc_number: i32,
-    /// Short codec label (`FLAC`, `MP3`, `DSD64`, …).
     pub codec: String,
     pub quality: String,
     pub sample_rate: i32,
     pub bits_per_sample: i32,
     pub channels: i32,
-    /// The album's year (`0` when unknown); the scanner stores the year on the album.
+    /// The album's year / added time (`0` when unknown); the scanner stores both on the album.
     pub year: i32,
-    /// The album's added time in Unix milliseconds; the scanner stores it on the album.
     pub added_at: i64,
     pub cover_thumb: Option<String>,
 }
@@ -171,6 +173,7 @@ impl TrackSummary {
             key: track.id.clone(),
             title: track.title.clone(),
             artist: track.artist.clone(),
+            artist_key: azurose_core::library_view::single_artist_key(&track.artist),
             album: track.album.clone(),
             duration_s: track.duration,
             track_number: track.track_number,
