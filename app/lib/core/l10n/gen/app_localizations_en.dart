@@ -612,4 +612,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restoredRescan => 'Rescan';
+
+  @override
+  String get libraryAddMusicFailed =>
+      'Azurose couldn\'t open the folder picker. Try again.';
+
+  @override
+  String get libraryAddMusicUnavailable =>
+      'The system folder picker isn\'t available here.';
 }

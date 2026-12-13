@@ -201,6 +201,29 @@ void main() {
     expect(_call(bridge, 'scanFolders')?.argument, <String>['/more-music']);
   });
 
+  testWidgets('Add music with a failing picker shows the Library snackbar', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+    );
+    bridge.pickFoldersError = StateError('portal exploded');
+
+    expect(find.text('Library is empty'), findsOneWidget);
+    await tester.tap(find.text('Add music'));
+    await tester.pumpAndSettle();
+
+    // The Library-specific failure sentence (no onboarding Skip wording),
+    // shown as a snackbar instead of being swallowed.
+    expect(
+      find.text("Azurose couldn't open the folder picker. Try again."),
+      findsOneWidget,
+    );
+    expect(find.text('Skip for now — you can add music later.'), findsNothing);
+    expect(_call(bridge, 'scanFolders'), isNull);
+  });
+
   testWidgets(
     'while scanning the empty library shows Scanning, then Add music',
     (WidgetTester tester) async {

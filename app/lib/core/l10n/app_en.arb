@@ -770,5 +770,13 @@
   "restoredRescan": "Rescan",
   "@restoredRescan": {
     "description": "Dialog action that rescans after a restore (UX_SPEC §8.4)."
+  },
+  "libraryAddMusicFailed": "Azurose couldn't open the folder picker. Try again.",
+  "@libraryAddMusicFailed": {
+    "description": "Snackbar when the Library empty state's folder picker fails (WP5.13 review; Library has no Skip, so this is Library-specific copy)."
+  },
+  "libraryAddMusicUnavailable": "The system folder picker isn't available here.",
+  "@libraryAddMusicUnavailable": {
+    "description": "Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip)."
   }
 }

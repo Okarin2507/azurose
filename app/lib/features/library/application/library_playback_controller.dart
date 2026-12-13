@@ -91,10 +91,12 @@ final class LibraryPlaybackController {
   /// Re-entry is guarded, so two quick clicks never open two pickers. A
   /// failure is surfaced as an error snackbar ([failureText], or
   /// [unavailableText] when no system picker exists) rather than logged and
-  /// swallowed; cancelling the picker changes nothing.
+  /// swallowed; cancelling the picker changes nothing. Both texts are
+  /// required so no call site can silently swallow a failure (WP5.13
+  /// re-review).
   Future<AddMusicOutcome> pickAndScanMusicFolders({
-    String? failureText,
-    String? unavailableText,
+    required String failureText,
+    required String unavailableText,
   }) async {
     if (_pickingMusicFolders) {
       return AddMusicOutcome.busy;
@@ -113,14 +115,14 @@ final class LibraryPlaybackController {
         '${formatBridgeError(error)}',
       );
       final bool unavailable = isFolderPickerUnavailable(error);
-      final String? text = unavailable
-          ? (unavailableText ?? failureText)
-          : failureText;
-      if (text != null) {
-        _ref
-            .read(actionSnackBarProvider)
-            .show(SnackMessage(text: text, isError: true));
-      }
+      _ref
+          .read(actionSnackBarProvider)
+          .show(
+            SnackMessage(
+              text: unavailable ? unavailableText : failureText,
+              isError: true,
+            ),
+          );
       return unavailable ? AddMusicOutcome.unavailable : AddMusicOutcome.failed;
     } finally {
       _pickingMusicFolders = false;

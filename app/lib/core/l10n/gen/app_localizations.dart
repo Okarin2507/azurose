@@ -1050,6 +1050,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rescan'**
   String get restoredRescan;
+
+  /// Snackbar when the Library empty state's folder picker fails (WP5.13 review; Library has no Skip, so this is Library-specific copy).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose couldn\'t open the folder picker. Try again.'**
+  String get libraryAddMusicFailed;
+
+  /// Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip).
+  ///
+  /// In en, this message translates to:
+  /// **'The system folder picker isn\'t available here.'**
+  String get libraryAddMusicUnavailable;
 }
 
 class _AppLocalizationsDelegate

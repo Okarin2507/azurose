@@ -32,9 +32,16 @@ void main() {
 
     final Future<AddMusicOutcome> first = controller.pickAndScanMusicFolders(
       failureText: 'failed',
+      unavailableText: 'unavailable',
     );
     // The picker is "open": a second click must not open another one.
-    expect(await controller.pickAndScanMusicFolders(), AddMusicOutcome.busy);
+    expect(
+      await controller.pickAndScanMusicFolders(
+        failureText: 'failed',
+        unavailableText: 'unavailable',
+      ),
+      AddMusicOutcome.busy,
+    );
     expect(
       bridge.calls.where((BridgeCall c) => c.name == 'pickMusicFolders'),
       hasLength(1),
@@ -53,6 +60,7 @@ void main() {
 
     final AddMusicOutcome outcome = await controller.pickAndScanMusicFolders(
       failureText: 'Could not open the picker.',
+      unavailableText: 'unavailable',
     );
     expect(outcome, AddMusicOutcome.failed);
 
@@ -90,7 +98,10 @@ void main() {
     bridge.pickedFolders = const <String>[];
 
     expect(
-      await controller.pickAndScanMusicFolders(failureText: 'x'),
+      await controller.pickAndScanMusicFolders(
+        failureText: 'x',
+        unavailableText: 'y',
+      ),
       AddMusicOutcome.cancelled,
     );
     expect(container.read(actionSnackBarProvider).current.value, isNull);
@@ -103,14 +114,20 @@ void main() {
   test('the guard releases after a failure', () async {
     bridge.pickFoldersError = StateError('boom');
     expect(
-      await controller.pickAndScanMusicFolders(failureText: 'x'),
+      await controller.pickAndScanMusicFolders(
+        failureText: 'x',
+        unavailableText: 'y',
+      ),
       AddMusicOutcome.failed,
     );
 
     bridge.pickFoldersError = null;
     bridge.pickedFolders = <String>['/music'];
     expect(
-      await controller.pickAndScanMusicFolders(failureText: 'x'),
+      await controller.pickAndScanMusicFolders(
+        failureText: 'x',
+        unavailableText: 'y',
+      ),
       AddMusicOutcome.started,
     );
   });

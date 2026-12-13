@@ -234,8 +234,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
               onAddMusic: () => ref
                   .read(libraryPlaybackProvider)
                   .pickAndScanMusicFolders(
-                    failureText: l10n.onboardingPickFailedBody,
-                    unavailableText: l10n.onboardingPickerUnavailableBody,
+                    failureText: l10n.libraryAddMusicFailed,
+                    unavailableText: l10n.libraryAddMusicUnavailable,
                   )
                   .ignore(),
               onRescan: () =>
