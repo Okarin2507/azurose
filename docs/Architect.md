@@ -4,11 +4,13 @@
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
-> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge):** the workspace has eight crates (`azurose-core`,
-> `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`). `azurose-engine` owns the authoritative `Command`/`Event`/`Snapshot` protocol and the
+> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge; WP6.1 USB crate):** the workspace has nine crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
+> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). `azurose-engine` owns the authoritative
+> `Command`/`Event`/`Snapshot` protocol and the
 > coordinator actor; it is the only UI-agnostic state owner. `azurose-bridge` is the Flutter (frb v2) host and
-> `azurose-cli` the headless one. The iced app moved to `legacy/desktop-iced/` and the Compose app to
+> `azurose-cli` the headless one. `azurose-usb` is the Android/Linux userspace USB Audio driver, moved out of
+> the legacy tree in WP6.1. The iced app moved to `legacy/desktop-iced/` and the Compose app to
 > `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
 > (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`,
 > the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux packages applies to such a checkout. The Flutter app
@@ -60,6 +62,7 @@ flowchart TB
 | **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
+| **`azurose-usb`** | Android/Linux userspace USB Audio Class 1.0/2.0 output (`descriptors`, `uac`, `format`, `stream`, `timing`, `usbfs`): descriptor parsing, exact-rate clock switching, bit-exact PCM packing, multi-URB isochronous transfers with async feedback, UAC hardware volume, native DSD and DoP. Talks to `usbdevfs` through `libc`; the Android service supplies the claimed file descriptor. Moved from `legacy/android/rust/azurose-usb` in WP6.1. | `iced`, `azurose-core`, `azurose-engine`, any non-Linux/Android OS |
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
@@ -362,6 +365,20 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   engine runtime (`Engine::spawn`), and `MpvBackend` owns its worker threads. The bridge adds no
   runtime and no thread of its own; no call blocks the Dart UI thread.
 
+### Android Bridge Surface (WP6.1)
+
+The frozen Android `azurose-ffi` exports are classified against the target frb + uniffi split in
+[`docs/android/ffi-classification.md`](android/ffi-classification.md). Counts: **83 `#[uniffi::export]`
+declarations** expand to **217 callables** — **94 frb**, **29 uniffi** (USB + DSD, service-facing) and
+**94 delete** (superseded by the engine, the Rust online/lookup code or P10's YTM parking). Kotlin callers
+were searched in `legacy/android/android/app`; the generated `uniffi/azurose_ffi` binding is not a caller.
+
+The USB implementation now lives in `crates/azurose-usb` (WP6.1); the legacy `azurose-ffi` keeps a path
+dependency so the frozen Android workspace still builds for the §10.4 hotfix escape hatch. WP6.1 adds **no
+uniffi scaffolding** to `azurose-bridge`: the 29 service-facing callables and the `MobilePlaybackBackend`
+foreign trait belong to WP6.2, where the Media3 service is ported. Until then the bridge still selects the
+silent backend on Android.
+
 ### Platform Boundary (WP3.4)
 
 The engine never talks to MPRIS, the tray, power-profiles-daemon, the colour-scheme portal or the
@@ -453,7 +470,8 @@ two-section queue (see the protocol above). Nothing under `crates/` imports iced
 The workspace is split by responsibility, and dependencies only point downwards in the
 [§1 graph](#1-system-overview): `azurose-core` (domain + the two contracts) ←
 `azurose-online` / `azurose-audio-*` / `azurose-platform-linux` ← `azurose-engine` (protocol + actor) ←
-`azurose-cli` and `azurose-bridge` (the two hosts). The Flutter UI lives in `app/` (P4–P5); the
+`azurose-cli` and `azurose-bridge` (the two hosts). `azurose-usb` is a leaf: the
+Android/Linux USB backend that `azurose-bridge` wraps for Kotlin (P6). The Flutter UI lives in `app/` (P4–P5); the
 bridge crate only exports its frb surface.
 
 ```text
@@ -481,6 +499,10 @@ crates/
 │   └── ytm/                     #   feature `ytm` (off until P10)
 ├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
 │   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
+├── azurose-usb/src/             # Android/Linux UAC1/UAC2 over usbdevfs (P6)
+│   ├── descriptors.rs · uac.rs  #   descriptor parse, clock probe, hardware volume
+│   ├── stream.rs · usbfs.rs     #   iso URBs, feedback, ring, suspend control
+│   └── format.rs · timing.rs · wire.rs · ring.rs
 ├── azurose-bridge/src/          # Flutter host: frb v2 API + generated bindings
 │   ├── api/engine.rs            #   init · send · events · snapshot · error type
 │   ├── api/stream.rs            #   attach forwarder, resync and stream retirement
