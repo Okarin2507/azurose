@@ -511,6 +511,47 @@ fn bridge_end_to_end() {
         )
     });
 
+    // GAP-U1: UI state round-trips through the bridge/engine and rejects bad patches.
+    settings::set_ui_state(vec![
+        settings::UiStatePatchDto {
+            key: "ui.locale".to_owned(),
+            value_json: Some("\"vi\"".to_owned()),
+        },
+        settings::UiStatePatchDto {
+            key: "ui.recentSearches".to_owned(),
+            value_json: Some("[\"a\"]".to_owned()),
+        },
+    ])
+    .expect("set ui state");
+    // The command and the query race in the actor's select!, so poll until the patch lands.
+    let ui_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let entries = block_on(settings::ui_state()).expect("ui state");
+        if entries.iter().any(|e| e.key == "ui.locale") {
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e.key == "ui.recentSearches" && e.value_json == "[\"a\"]"),
+                "{entries:?}"
+            );
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < ui_deadline,
+            "ui state never landed: {entries:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        settings::set_ui_state(vec![settings::UiStatePatchDto {
+            key: "Volume".to_owned(),
+            value_json: Some("0.9".to_owned()),
+        }])
+        .unwrap_err()
+        .code,
+        BridgeErrorCode::InvalidArgument
+    );
+
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {
         matches!(kind, EngineEventKind::Engine(_))

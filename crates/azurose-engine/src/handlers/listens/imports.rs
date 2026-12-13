@@ -15,7 +15,7 @@ use super::ListenMsg;
 use crate::coordinator::Coordinator;
 use crate::listen_writer::ListenWriterMsg;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{ImportFileReport, NoticeKind};
+use crate::protocol::types::{ImportFileReport, NoticeCode, NoticeKind, NoticeParam};
 
 pub(crate) struct ListenImportDone {
     pub(crate) files: Vec<ImportFileReport>,
@@ -129,9 +129,11 @@ impl Coordinator {
             return;
         }
         if self.listens.import_buffer.is_some() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Warn,
-                "Listens import busy · another import is running".to_owned(),
+                "Listens import busy · another import is running",
+                Some(NoticeCode::ListensImportFailed),
+                vec![NoticeParam::new("error", "another import is running")],
             );
             return;
         }
@@ -195,9 +197,14 @@ impl Coordinator {
         let buffered = self.listens.import_buffer.take().unwrap_or_default();
         if epoch != self.listens.epoch {
             // The history was cleared while the import ran: do not bring it back.
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Warn,
-                "Listens import discarded · history was cleared during the import".to_owned(),
+                "Listens import discarded · history was cleared during the import",
+                Some(NoticeCode::ListensImportFailed),
+                vec![NoticeParam::new(
+                    "error",
+                    "history was cleared during the import",
+                )],
             );
             self.emit(EventKind::History(
                 event::history::Event::ListenImportDone {
@@ -232,10 +239,11 @@ impl Coordinator {
             ));
         }
         self.emit_listens_changed();
-        let (kind, text) = if report.added == 0 && failed == files.len() {
+        let (kind, text, code) = if report.added == 0 && failed == files.len() {
             (
                 NoticeKind::Error,
                 "Listens import failed · no file could be read".to_owned(),
+                NoticeCode::ListensImportFailed,
             )
         } else {
             (
@@ -248,9 +256,19 @@ impl Coordinator {
                     "Listens imported · {} added, {} duplicates",
                     report.added, report.duplicates
                 ),
+                NoticeCode::ListensImported,
             )
         };
-        self.notice(kind, text);
+        self.notice_coded(
+            kind,
+            text,
+            Some(code),
+            vec![
+                NoticeParam::new("added", report.added.to_string()),
+                NoticeParam::new("duplicates", report.duplicates.to_string()),
+                NoticeParam::new("matched", matched.to_string()),
+            ],
+        );
         self.emit(EventKind::History(
             event::history::Event::ListenImportDone {
                 files,
@@ -266,14 +284,26 @@ impl Coordinator {
         let store = Arc::clone(&self.listens.store);
         let tx = self.listens.msg_tx.clone();
         tokio::task::spawn_blocking(move || {
-            let (kind, text) = match write_export(&store, &dest, csv) {
+            let (kind, text, code, params) = match write_export(&store, &dest, csv) {
                 Ok(n) => (
                     NoticeKind::Success,
                     format!("Listens exported · {n} listens"),
+                    Some(NoticeCode::ListensExported),
+                    vec![NoticeParam::new("count", n.to_string())],
                 ),
-                Err(e) => (NoticeKind::Error, format!("Export failed · {e}")),
+                Err(e) => (
+                    NoticeKind::Error,
+                    format!("Export failed · {e}"),
+                    Some(NoticeCode::ExportFailed),
+                    vec![NoticeParam::new("error", e.to_string())],
+                ),
             };
-            let _ = tx.send(ListenMsg::Notice { kind, text });
+            let _ = tx.send(ListenMsg::Notice {
+                kind,
+                text,
+                code,
+                params,
+            });
         });
     }
 

@@ -64,14 +64,7 @@ pub enum PlaybackTickMode {
     Paused,
 }
 
-/// How an `Engine::Notice` is shown in the toast stack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoticeKind {
-    Info,
-    Success,
-    Warn,
-    Error,
-}
+pub use super::notice::{NoticeCode, NoticeKind, NoticeParam};
 
 /// A position in the two-section queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,6 +205,57 @@ pub enum BitPerfectKind {
     Inactive,
 }
 
+/// One coded reason the signal is not bit-perfect (GAP-E8), mirroring
+/// `azurose_core::backend::BitPerfectReason` so the protocol stays self-contained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BitPerfectReason {
+    Volume,
+    Equalizer,
+    ReplayGain,
+    Resampling,
+    ChannelMixing,
+    BitDepthReduction,
+    LossyCodec,
+    SharedOutput,
+    HardwareUnavailable,
+    Other,
+}
+
+impl BitPerfectReason {
+    /// Maps the backend contract's reason onto the protocol one.
+    pub fn from_backend(reason: azurose_core::backend::BitPerfectReason) -> Self {
+        use azurose_core::backend::BitPerfectReason as B;
+        match reason {
+            B::Volume => Self::Volume,
+            B::Equalizer => Self::Equalizer,
+            B::ReplayGain => Self::ReplayGain,
+            B::Resampling => Self::Resampling,
+            B::ChannelMixing => Self::ChannelMixing,
+            B::BitDepthReduction => Self::BitDepthReduction,
+            B::LossyCodec => Self::LossyCodec,
+            B::SharedOutput => Self::SharedOutput,
+            B::HardwareUnavailable => Self::HardwareUnavailable,
+            B::Other => Self::Other,
+        }
+    }
+
+    /// The stable snake-case name, for logs and the CLI event line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Volume => "volume",
+            Self::Equalizer => "equalizer",
+            Self::ReplayGain => "replay_gain",
+            Self::Resampling => "resampling",
+            Self::ChannelMixing => "channel_mixing",
+            Self::BitDepthReduction => "bit_depth_reduction",
+            Self::LossyCodec => "lossy_codec",
+            Self::SharedOutput => "shared_output",
+            Self::HardwareUnavailable => "hardware_unavailable",
+            Self::Other => "other",
+        }
+    }
+}
+
 /// One side of the audio path as the backend reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioFormat {
@@ -233,6 +277,8 @@ pub struct DirectStatus {
     pub audio_device: String,
     pub bit_perfect_status: String,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty when perfect/unknown.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
     pub direct_active: bool,
     pub direct_volume_hint: String,
     pub audio_path: AudioPath,
@@ -247,6 +293,8 @@ pub struct StreamInfo {
     pub codec: String,
     pub bitrate_kbps: i32,
     pub sample_rate: i32,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty when none are known.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 /// System power profile (Linux `power-profiles-daemon`).

@@ -26,8 +26,9 @@ use crate::frb_generated::StreamSink;
 
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    ArtistPictureInfo, BitPerfectKind, DeviceOption, DirectStatus, LyricsSaveTarget,
-    PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind, TrackRef, UndoKind,
+    ArtistPictureInfo, BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus,
+    LyricsSaveTarget, PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind,
+    TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -489,6 +490,20 @@ pub enum _BitPerfectKind {
     Direct,
     NotPerfect,
     Inactive,
+}
+
+#[frb(mirror(BitPerfectReason))]
+pub enum _BitPerfectReason {
+    Volume,
+    Equalizer,
+    ReplayGain,
+    Resampling,
+    ChannelMixing,
+    BitDepthReduction,
+    LossyCodec,
+    SharedOutput,
+    HardwareUnavailable,
+    Other,
 }
 
 #[frb(mirror(RepeatMode))]

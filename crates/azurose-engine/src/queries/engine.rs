@@ -253,6 +253,19 @@ impl Engine {
     /// every `Settings::Saved` event describes. Unlike reading `native-settings.json`, this is
     /// never one revision behind the announced event, and it keeps the `extra` keys and PEQ
     /// profiles a newer build stored even when this host only knows the stable fields.
+    /// The UI-state entries (GAP-U1) as `(key, JSON text)` pairs sorted by key.
+    ///
+    /// Values are the JSON text stored under each `ui.` key in `settings.extra`, so a host
+    /// round-trips them through [`Command::Settings(UpdateUiState)`] without knowing the typed
+    /// settings shape.
+    pub async fn ui_state(&self) -> Result<Vec<(String, String)>, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::UiState { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
+    }
+
     pub async fn settings(&self) -> Result<AppSettings, QueryError> {
         let (reply, rx) = oneshot::channel();
         self.queries

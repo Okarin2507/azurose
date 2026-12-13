@@ -8,8 +8,8 @@ use azurose_engine::protocol::snapshot::{
 };
 
 use crate::api::engine::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, RepeatMode, SourceSummary,
-    TrackRef,
+    BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, RepeatMode,
+    SourceSummary, TrackRef,
 };
 use crate::api::event::{AccentDto, PaletteDto, PowerTierDto, StreamInfo};
 use crate::api::player::QueueRefDto;
@@ -140,6 +140,8 @@ pub struct AudioStateDto {
     pub output_label: Option<String>,
     pub is_direct: bool,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 impl AudioStateDto {
@@ -151,6 +153,7 @@ impl AudioStateDto {
             output_label: state.output_label,
             is_direct: state.is_direct,
             bit_perfect_kind: state.bit_perfect_kind,
+            bit_perfect_reasons: state.bit_perfect_reasons,
         }
     }
 }

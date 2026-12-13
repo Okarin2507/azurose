@@ -15,7 +15,8 @@
 use azurose_core::CoverPalette;
 
 use super::types::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile, QueueRef,
+    BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile,
+    QueueRef,
     RenderTier, RepeatMode, SourceDescriptor, StreamInfo, TrackRef,
 };
 
@@ -114,6 +115,8 @@ pub struct AudioSnapshot {
     /// The direct (bit-perfect) path is active.
     pub is_direct: bool,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

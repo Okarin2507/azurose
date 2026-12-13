@@ -18,7 +18,7 @@ use tracing::{info, warn};
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use crate::queue::session::{RestoredSession, SavedSession};
 
 pub(crate) enum PersistMsg {
@@ -170,7 +170,12 @@ impl Coordinator {
             }
             Ok(Err(err)) => {
                 warn!(error = %err, "Failed loading library");
-                self.notice(NoticeKind::Error, format!("Library error · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Library error · {err}"),
+                    Some(NoticeCode::LibraryError),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
                 self.albums = Arc::from(Vec::new());
             }
             Err(err) => {

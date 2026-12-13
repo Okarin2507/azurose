@@ -6,7 +6,7 @@ use azurose_core::PlayableTrack;
 use tracing::warn;
 
 use crate::coordinator::Coordinator;
-use crate::protocol::types::{NoticeKind, QueueRef, QueueScope, UndoKind};
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam, QueueRef, QueueScope, UndoKind};
 use crate::queue::MoveResult;
 use crate::undo::UndoAction;
 
@@ -24,7 +24,16 @@ impl Coordinator {
             (false, 1) => format!("Track added · queue: {first_title}"),
             (false, _) => format!("Tracks added · queue ({n})"),
         };
-        self.notice(NoticeKind::Success, msg);
+        self.notice_coded(
+            NoticeKind::Success,
+            msg,
+            Some(NoticeCode::TracksQueued),
+            vec![
+                NoticeParam::new("count", n.to_string()),
+                NoticeParam::new("front", at_front.to_string()),
+                NoticeParam::new("title", first_title),
+            ],
+        );
     }
 
     pub(crate) async fn enqueue_hand(&mut self, tracks: Vec<PlayableTrack>, at_front: bool) {

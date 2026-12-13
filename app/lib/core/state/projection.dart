@@ -27,6 +27,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
       quitRequested = false,
@@ -35,6 +36,7 @@ final class ProjectionState {
   const ProjectionState.ready(
     AppSnapshot this.snapshot, {
     this.notice,
+    this.outputDeviceLost,
     this.undo,
     this.undoExpiredToken,
     this.quitRequested = false,
@@ -51,6 +53,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
       quitRequested = false,
@@ -60,6 +63,7 @@ final class ProjectionState {
     : status = ProjectionStatus.failed,
       snapshot = null,
       notice = null,
+      outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
       quitRequested = false,
@@ -71,6 +75,10 @@ final class ProjectionState {
 
   /// The last engine notice (errors, scan results, …); P5 renders them.
   final Notice? notice;
+
+  /// The last output device lost mid-playback (GAP-E9); §8.1 renders it until the user
+  /// picks another output (a `DirectStatus`/snapshot does not clear it by itself).
+  final OutputDeviceLost? outputDeviceLost;
 
   /// The live undo slot, if any; cleared by `UndoExpired`.
   final UndoAvailable? undo;
@@ -247,6 +255,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
             : audio.bitPerfectStatus,
         isDirect: patch.isDirect ?? audio.isDirect,
         bitPerfectKind: patch.bitPerfectKind ?? audio.bitPerfectKind,
+        bitPerfectReasons: patch.bitPerfectReasons ?? audio.bitPerfectReasons,
       );
     }
 
@@ -268,6 +277,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
             : null,
       ),
       notice: event.notice ?? state.notice,
+      outputDeviceLost: event.outputDeviceLost ?? state.outputDeviceLost,
       undo: undo,
       undoExpiredToken: undoExpiredToken,
       quitRequested: quitRequested,
@@ -288,6 +298,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.collectionsChanged ||
       event.statsChanged ||
       event.notice != null ||
+      event.outputDeviceLost != null ||
       event.undo != null ||
       event.undoExpiredToken != null ||
       event.quitRequested ||

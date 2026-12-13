@@ -247,6 +247,17 @@ pub const KEY_USB_WARMUP_MS: &str = "AndroidUsbWarmupMs";
 pub const KEY_USB_KEEP_ALIVE: &str = "AndroidUsbKeepAlive";
 /// Path roots learned from imported backups, used by the post-scan track-ID remap (Android key).
 pub const KEY_BACKUP_SOURCE_ROOTS: &str = "AndroidBackupSourceRoots";
+
+/// Prefix of the UI-state keys kept in `extra` (GAP-U1): recent searches, pane tab/open state,
+/// per-tab view mode, window size, `ui.locale`, … UI state has no typed settings field, so it
+/// rides the preserved `extra` map under this prefix. Every `ui.` key is device-local: the
+/// backup layer strips it on export and ignores it on import (see `backup::device_local`).
+pub const UI_STATE_PREFIX: &str = "ui.";
+
+/// Whether `key` names a UI-state entry (a `ui.` prefix with a non-empty suffix).
+pub fn is_ui_state_key(key: &str) -> bool {
+    key.strip_prefix(UI_STATE_PREFIX).is_some_and(|rest| !rest.is_empty())
+}
 pub const DEFAULT_USB_WARMUP_MS: i32 = 300;
 pub const MAX_USB_WARMUP_MS: i32 = 2000;
 
@@ -383,6 +394,63 @@ impl AppSettings {
             }
         }
         serde_json::from_value(Value::Object(merged)).ok()
+    }
+
+    /// The UI-state entries (GAP-U1) as `(key, value)` pairs sorted by key, ready to serialize.
+    pub fn ui_state_entries(&self) -> Vec<(String, Value)> {
+        let mut entries: Vec<(String, Value)> = self
+            .extra
+            .iter()
+            .filter(|(key, _)| is_ui_state_key(key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries
+    }
+
+    /// Applies a UI-state patch (GAP-U1): `Some(value)` stores it, `None` deletes the key.
+    ///
+    /// Every key must be a UI-state key ([`is_ui_state_key`]); the whole patch is rejected
+    /// without touching `extra` when one key is not, so a caller can never mutate typed
+    /// settings or another platform's `extra` keys through this path. Returns the rejected key
+    /// on failure.
+    pub fn apply_ui_state_patch(
+        &mut self,
+        patch: &[(String, Option<Value>)],
+    ) -> Result<(), String> {
+        if let Some((key, _)) = patch.iter().find(|(key, _)| !is_ui_state_key(key)) {
+            return Err(format!(
+                "UI state key {key:?} must start with {UI_STATE_PREFIX:?} and name a value"
+            ));
+        }
+        for (key, value) in patch {
+            match value {
+                Some(value) => {
+                    self.extra.insert(key.clone(), value.clone());
+                }
+                None => {
+                    self.extra.remove(key);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Parses a UI-state patch whose values arrive as JSON text (the engine/bridge wire form):
+    /// entries with a non-`ui.` key or invalid JSON are dropped, `None` (delete) is kept.
+    pub fn parse_ui_state_patch(
+        patch: &[(String, Option<String>)],
+    ) -> Vec<(String, Option<Value>)> {
+        patch
+            .iter()
+            .filter(|(key, _)| is_ui_state_key(key))
+            .filter_map(|(key, value_json)| match value_json {
+                Some(text) => serde_json::from_str::<Value>(text)
+                    .ok()
+                    .map(|value| (key.clone(), Some(value))),
+                None => Some((key.clone(), None)),
+            })
+            .collect()
     }
 
     pub fn file_path() -> PathBuf {
@@ -897,6 +965,65 @@ mod tests {
                 "{key} was written back: {json}"
             );
         }
+    }
+
+    #[test]
+    fn ui_state_patch_validates_prefix_and_deletes() {
+        assert!(is_ui_state_key("ui.locale"));
+        assert!(!is_ui_state_key("ui."));
+        assert!(!is_ui_state_key("Volume"));
+        assert!(!is_ui_state_key("ui"));
+
+        let mut settings = AppSettings::default();
+        settings
+            .apply_ui_state_patch(&[
+                ("ui.locale".to_owned(), Some(Value::from("vi"))),
+                ("ui.recent".to_owned(), Some(serde_json::json!(["a", "b"]))),
+            ])
+            .unwrap();
+        assert_eq!(
+            settings.ui_state_entries(),
+            vec![
+                ("ui.locale".to_owned(), Value::from("vi")),
+                (
+                    "ui.recent".to_owned(),
+                    serde_json::json!(["a", "b"])
+                ),
+            ]
+        );
+
+        // One bad key rejects the whole patch without touching extra.
+        let rejected = settings.apply_ui_state_patch(&[
+            ("ui.locale".to_owned(), Some(Value::from("en"))),
+            ("AudioDevice".to_owned(), Some(Value::from("hw:evil"))),
+        ]);
+        assert!(rejected.is_err());
+        assert_eq!(settings.extra.get("ui.locale"), Some(&Value::from("vi")));
+        assert!(!settings.extra.contains_key("AudioDevice"));
+
+        // None deletes; deleting an absent key is a no-op.
+        settings
+            .apply_ui_state_patch(&[
+                ("ui.locale".to_owned(), None),
+                ("ui.missing".to_owned(), None),
+            ])
+            .unwrap();
+        assert!(!settings.extra.contains_key("ui.locale"));
+
+        // The JSON-text wire form drops invalid JSON and non-ui keys.
+        let parsed = AppSettings::parse_ui_state_patch(&[
+            ("ui.locale".to_owned(), Some("\"en\"".to_owned())),
+            ("ui.broken".to_owned(), Some("nope".to_owned())),
+            ("Volume".to_owned(), Some("0.9".to_owned())),
+            ("ui.recent".to_owned(), None),
+        ]);
+        assert_eq!(
+            parsed,
+            vec![
+                ("ui.locale".to_owned(), Some(Value::from("en"))),
+                ("ui.recent".to_owned(), None),
+            ]
+        );
     }
 
     #[test]

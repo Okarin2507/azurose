@@ -58,6 +58,7 @@ impl Coordinator {
                 output_label,
                 is_direct: direct.direct_active,
                 bit_perfect_kind: direct.bit_perfect_kind,
+                bit_perfect_reasons: direct.bit_perfect_reasons.clone(),
             },
             library: LibraryMeta {
                 generation: self.library_generation,
@@ -143,6 +144,7 @@ mod tests {
                 codec: "opus".to_owned(),
                 bitrate_kbps: 128,
                 sample_rate: 48_000,
+                bit_perfect_reasons: Vec::new(),
             };
             let accent = AccentSnapshot {
                 palette: Some(azurose_core::CoverPalette::DEFAULT),

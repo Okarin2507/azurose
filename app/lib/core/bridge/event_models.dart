@@ -6,10 +6,102 @@ import 'package:azurose/core/bridge/online_models.dart';
 
 /// A `Notice` the engine raised (errors, scan results, …).
 final class Notice {
-  const Notice({required this.level, required this.text});
+  const Notice({
+    required this.level,
+    required this.text,
+    this.code,
+    this.params = const <NoticeParam>[],
+  });
 
   final NoticeLevel level;
+
+  /// The English fallback text (the CLI/log wording); localize via [code]/[params] instead.
   final String text;
+
+  /// The stable code (GAP-E6) naming this notice, or null when it carries none.
+  final NoticeCode? code;
+
+  /// Named parameters for the coded message (GAP-E6), e.g. `count` or `device_name`.
+  final List<NoticeParam> params;
+
+  /// The value of parameter [key], or null when the notice does not carry it.
+  String? param(String key) {
+    for (final NoticeParam param in params) {
+      if (param.key == key) {
+        return param.value;
+      }
+    }
+    return null;
+  }
+}
+
+/// One named parameter of a coded [Notice] (GAP-E6).
+final class NoticeParam {
+  const NoticeParam({required this.key, required this.value});
+
+  final String key;
+  final String value;
+}
+
+/// The stable code of a coded notice (GAP-E6), mirroring the engine's `NoticeCode`.
+///
+/// The snackbar layer switches on this and substitutes [Notice.params] into its ARB string;
+/// `text` remains available for hosts that do not localize yet.
+enum NoticeCode {
+  scanFinished,
+  scanFailed,
+  scanCancelled,
+  scanInProgress,
+  missingTracks,
+  libraryError,
+  replayGainFinished,
+  replayGainCancelled,
+  replayGainFailed,
+  replayGainNotAvailable,
+  replayGainEmpty,
+  replayGainAlbumNotFound,
+  replayGainStarted,
+  lyricsSaved,
+  lyricsNotSaved,
+  lyricsBatchFinished,
+  lyricsBatchCancelled,
+  coverSet,
+  coverFailed,
+  artistPictureSet,
+  artistPictureReset,
+  artistPictureRefreshed,
+  artistPictureNotFound,
+  artistPictureFailed,
+  artistPicturesCleared,
+  backupExported,
+  playlistExported,
+  exportFailed,
+  backupImported,
+  playlistImported,
+  importFailed,
+  importEmpty,
+  importInProgress,
+  playlistDeleted,
+  outputDeviceLost,
+  outputSwitchFailed,
+  audioEngineFailed,
+  playbackFailed,
+  crossfadeFailed,
+  directVolumeLocked,
+  tracksQueued,
+  tagsSaved,
+  tagsSaveFailed,
+  listensImported,
+  listensExported,
+  listensImportFailed,
+}
+
+/// The selected output device that disappeared mid-playback (GAP-E9, UX_SPEC §8.1).
+final class OutputDeviceLost {
+  const OutputDeviceLost({required this.deviceId, required this.deviceName});
+
+  final String deviceId;
+  final String deviceName;
 }
 
 /// Severity of a [Notice].
@@ -59,6 +151,7 @@ final class ProjectionEvent {
     this.collectionsChanged = false,
     this.statsChanged = false,
     this.notice,
+    this.outputDeviceLost,
     this.undo,
     this.undoExpiredToken,
     this.quitRequested = false,
@@ -111,6 +204,9 @@ final class ProjectionEvent {
   final bool collectionsChanged;
   final bool statsChanged;
   final Notice? notice;
+
+  /// `Audio::OutputDeviceLost` (GAP-E9): the selected device vanished mid-playback.
+  final OutputDeviceLost? outputDeviceLost;
 
   /// `Engine::UndoAvailable`: a new undo slot is open.
   final UndoAvailable? undo;

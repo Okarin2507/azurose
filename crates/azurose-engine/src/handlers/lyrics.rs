@@ -19,7 +19,8 @@ use crate::coordinator::Coordinator;
 use crate::protocol::command::lyrics::Command as LyricsCommand;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::{
-    LyricSaveMode, LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeKind,
+    LyricSaveMode, LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeCode,
+    NoticeKind, NoticeParam,
 };
 #[cfg(feature = "ytm")]
 use azurose_online::lyrics_lookup::{
@@ -105,9 +106,11 @@ impl Coordinator {
         target: LyricsSaveTarget,
     ) {
         if text.trim().is_empty() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
-                "Lyrics not saved · the chosen lyrics are empty".to_owned(),
+                "Lyrics not saved · the chosen lyrics are empty",
+                Some(NoticeCode::LyricsNotSaved),
+                vec![NoticeParam::new("error", "empty lyrics")],
             );
             return;
         }
@@ -122,9 +125,14 @@ impl Coordinator {
                     .find(|track| track.id == track_id)
                     .map(|track| PathBuf::from(&track.file_path));
                 let Some(path) = found else {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Error,
-                        "Lyrics not saved · track not found in the library".to_owned(),
+                        "Lyrics not saved · track not found in the library",
+                        Some(NoticeCode::LyricsNotSaved),
+                        vec![
+                            NoticeParam::new("error", "track not found"),
+                            NoticeParam::new("track", track_id.clone()),
+                        ],
                     );
                     return;
                 };
@@ -339,12 +347,18 @@ impl Coordinator {
                                 lyrics: doc.clone(),
                             }));
                         }
-                        self.notice(
+                        let (lyrics_text, lyrics_params) = match &doc {
+                            Some(doc) => (
+                                format!("Lyrics saved · {}", doc.source),
+                                vec![NoticeParam::new("source", doc.source.to_owned())],
+                            ),
+                            None => ("Lyrics saved".to_owned(), Vec::new()),
+                        };
+                        self.notice_coded(
                             NoticeKind::Success,
-                            match &doc {
-                                Some(doc) => format!("Lyrics saved · {}", doc.source),
-                                None => "Lyrics saved".to_owned(),
-                            },
+                            lyrics_text,
+                            Some(NoticeCode::LyricsSaved),
+                            lyrics_params,
                         );
                     }
                 }

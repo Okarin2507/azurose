@@ -8,8 +8,9 @@
 use azurose_engine::protocol::command::{collections, playlists as playlists_command, Command};
 use flutter_rust_bridge::frb;
 
-use crate::api::engine::{engine, send_or_closed, BridgeError};
+use crate::api::engine::{BridgeError, BridgeErrorCode, engine, send_or_closed};
 
+pub use azurose_core::ZipArchiveSummary;
 pub use azurose_engine::protocol::query::{
     LinkImportSource, MatchedRemoteTrack, RemotePlaylistPreview, UnmatchedRemoteTrack,
 };
@@ -99,6 +100,27 @@ pub struct SmartRuleDto {
 }
 
 
+
+/// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14).
+///
+/// Reads and validates the archive metadata on a blocking thread and returns the summary the
+/// import dialog follows: a single-playlist export imports with no choice, a full backup
+/// offers Merge/Replace. Pure file work: no engine state is touched, so it also works before
+/// `init` completes.
+pub async fn inspect_backup_zip(path: String) -> Result<ZipArchiveSummary, BridgeError> {
+    let result = tokio::task::spawn_blocking(move || {
+        azurose_core::inspect_backup_zip_file(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|err| {
+        BridgeError::new(
+            BridgeErrorCode::Internal,
+            format!("backup inspection task failed: {err}"),
+        )
+    })?;
+    result.map_err(|err| BridgeError::invalid(err.to_string()))
+}
+
 /// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against the
 /// local library (GAP-B4): the structured preview (name, matched and unmatched items) the import
 /// dialog shows before creating anything. The URL is validated before any network work.
@@ -172,4 +194,17 @@ pub struct _RemotePlaylistPreview {
     pub name: String,
     pub matched: Vec<MatchedRemoteTrack>,
     pub unmatched: Vec<UnmatchedRemoteTrack>,
+}
+
+#[frb(mirror(ZipArchiveSummary))]
+pub struct _ZipArchiveSummary {
+    pub playlists: usize,
+    pub liked: usize,
+    pub smart: usize,
+    pub stats_tracks: usize,
+    pub listen_files: usize,
+    pub has_collections: bool,
+    pub has_stats: bool,
+    pub has_settings: bool,
+    pub is_single_playlist_export: bool,
 }

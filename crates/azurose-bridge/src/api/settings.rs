@@ -261,6 +261,65 @@ pub fn save_settings(settings: SettingsDto) -> Result<(), BridgeError> {
     )
 }
 
+
+/// One UI-state entry (GAP-U1): a `ui.`-prefixed key and its value as JSON text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiStateEntryDto {
+    pub key: String,
+    /// The stored value serialised as JSON (a JSON string keeps its quotes).
+    pub value_json: String,
+}
+
+/// One UI-state patch entry (GAP-U1): `value_json: None` deletes the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiStatePatchDto {
+    pub key: String,
+    pub value_json: Option<String>,
+}
+
+/// The UI-state entries (GAP-U1) as the engine holds them, sorted by key.
+///
+/// Values are JSON text: decode once here instead of mirroring `serde_json::Value` over FFI.
+pub async fn ui_state() -> Result<Vec<UiStateEntryDto>, BridgeError> {
+    let entries = engine()?.ui_state().await?;
+    Ok(entries
+        .into_iter()
+        .map(|(key, value_json)| UiStateEntryDto { key, value_json })
+        .collect())
+}
+
+/// Patches UI state (GAP-U1) through the engine: `Some(json)` stores, `None` deletes.
+///
+/// Every key must start with `ui.` and every value must be valid JSON; the whole patch is
+/// rejected with `InvalidArgument` before anything is sent when one entry is not.
+pub fn set_ui_state(patch: Vec<UiStatePatchDto>) -> Result<(), BridgeError> {
+    for entry in &patch {
+        if !azurose_core::settings::is_ui_state_key(&entry.key) {
+            return Err(BridgeError::invalid(format!(
+                "UI state key {:?} must start with \"ui.\" and name a value",
+                entry.key
+            )));
+        }
+        if let Some(json) = &entry.value_json
+            && serde_json::from_str::<serde_json::Value>(json).is_err()
+        {
+            return Err(BridgeError::invalid(format!(
+                "UI state value for {:?} is not valid JSON",
+                entry.key
+            )));
+        }
+    }
+    let engine = engine()?;
+    let wire: Vec<(String, Option<String>)> = patch
+        .into_iter()
+        .map(|entry| (entry.key, entry.value_json))
+        .collect();
+    send_or_closed(
+        &engine,
+        Command::Settings(settings_command::Command::UpdateUiState(wire)),
+    )
+}
+
 // ---------------------------------------------------------------------------------------------
 // Mirrored settings enums
 // ---------------------------------------------------------------------------------------------

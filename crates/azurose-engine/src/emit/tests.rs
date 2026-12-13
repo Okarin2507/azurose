@@ -7,6 +7,8 @@ fn notice(text: &str) -> EventKind {
     EventKind::Engine(EngineEvent::Notice {
         kind: crate::protocol::NoticeKind::Info,
         text: text.to_owned(),
+        code: None,
+        params: Vec::new(),
     })
 }
 
