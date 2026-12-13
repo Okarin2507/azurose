@@ -13,7 +13,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
-import 'package:azurose/features/library/application/library_playback.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';

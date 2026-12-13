@@ -23,7 +23,22 @@
 #   timestamp (`date +%s%N`) just before launching, waits up to 30 s for a
 #   NEW first_frame line (lines already in the file before launch are
 #   ignored), and reports first_frame minus exec in milliseconds.
-#   (The app side that writes this log is written later, in WP1.5.)
+#
+# Startup without app support (--first-window NAME):
+#   The Flutter Linux runner shows its GTK window in Flutter's first-frame
+#   callback (`app/linux/runner/my_application.cc`), so the window becoming
+#   visible is the first-frame point. With --cmd and --first-window, the
+#   script polls `xdotool search --onlyvisible --name NAME` every 50 ms for
+#   up to 30 s and reports exec -> visible window. Needs DISPLAY (X11 or
+#   Xvfb); `unset WAYLAND_DISPLAY; GDK_BACKEND=x11` on a Wayland session.
+#   AZUROSE_PERF_LOG takes precedence when it is set.
+#
+# Machine-readable summary (--summary FILE):
+#   Writes `key=value` lines (label, pid, comm, start_kind, samples,
+#   duration_s, pss_median_kb, rss_median_kb, anon_median_kb,
+#   cpu_median_pct, cpu_p95_pct, threads_max, and cold_start_ms plus
+#   cold_start_source when a startup was measured). tools/perf/check_budgets.py
+#   reads it and compares it with tools/perf/budgets.json.
 #
 # Safety:
 #   With --cmd this script refuses to launch unless AZUROSE_APPDIR is set
@@ -41,9 +56,9 @@
 # Usage:
 #   linux-measure.sh --cmd '/path/to/app [args]' [--label NAME]
 #                    [--duration SECS] [--out FILE.csv] [--drop-caches]
-#                    [--keep-running]
+#                    [--first-window NAME] [--summary FILE] [--keep-running]
 #   linux-measure.sh --pid PID [--label NAME] [--duration SECS]
-#                    [--out FILE.csv]
+#                    [--out FILE.csv] [--summary FILE]
 #
 set -euo pipefail
 
@@ -61,6 +76,9 @@ LAUNCHED_OUTCOME=""
 LAUNCHED_PID=""
 START_KIND="warm start (caches not dropped)"
 COLD_START_MS=""
+COLD_START_SOURCE=""
+FIRST_WINDOW=""
+SUMMARY_FILE=""
 APPDIR=${AZUROSE_APPDIR:-}
 PERF_LOG_FILE=${AZUROSE_PERF_LOG:-}
 
@@ -68,12 +86,13 @@ usage() {
   cat <<'EOF'
 Usage: linux-measure.sh (--pid PID | --cmd 'command ...')
                            [--label NAME] [--duration SECS (default 60)]
-                           [--out FILE.csv] [--drop-caches] [--keep-running]
-                           [--help]
+                           [--out FILE.csv] [--drop-caches]
+                           [--first-window NAME] [--summary FILE]
+                           [--keep-running] [--help]
 
 Samples PSS/RSS/Anonymous memory, CPU % of one core, and thread count
 once per second from /proc/<pid>/ (see header of this script for the
-method and the AZUROSE_PERF_LOG cold-start format).
+method, the AZUROSE_PERF_LOG cold-start format and --first-window).
 
   --pid PID          Sample an already-running process.
   --cmd 'command ..' Launch the command (via bash -c), record the exec
@@ -90,6 +109,13 @@ method and the AZUROSE_PERF_LOG cold-start format).
   --drop-caches      With --cmd, try `sync; echo 3 | sudo -n tee
                      /proc/sys/vm/drop_caches` before launching; on
                      failure continue and mark the result "warm start".
+  --first-window NAME
+                     With --cmd, measure startup as exec -> the first
+                     visible X11 window whose name matches NAME (the
+                     Flutter runner shows its window in the first-frame
+                     callback). Needs xdotool and DISPLAY; 30 s timeout.
+  --summary FILE     Write the machine-readable key=value summary that
+                     tools/perf/check_budgets.py reads.
   --keep-running     With --cmd, leave the launched app running when
                      sampling finishes (the old behaviour; stop it with
                      `kill <pid>`). By default it is terminated instead.
@@ -233,6 +259,16 @@ while (( $# > 0 )); do
       OUT_FILE=$2
       shift 2
       ;;
+    --first-window)
+      (( $# >= 2 )) || die "--first-window requires a value"
+      FIRST_WINDOW=$2
+      shift 2
+      ;;
+    --summary)
+      (( $# >= 2 )) || die "--summary requires a value"
+      SUMMARY_FILE=$2
+      shift 2
+      ;;
     --drop-caches)
       DROP_CACHES=1
       shift
@@ -271,6 +307,21 @@ DURATION=$((10#$DURATION))
 if (( KEEP_RUNNING == 1 )) && [[ -n $PID ]]; then
   warn "--keep-running ignored in --pid mode (nothing was launched by this script)"
   KEEP_RUNNING=0
+fi
+
+if [[ -n $FIRST_WINDOW ]]; then
+  if [[ -z $CMD_STRING ]]; then
+    die "--first-window only works with --cmd (there is no exec timestamp in --pid mode)"
+  fi
+  if [[ -z ${DISPLAY:-} ]]; then
+    die "--first-window needs DISPLAY (X11 or Xvfb); on Wayland: unset WAYLAND_DISPLAY; export GDK_BACKEND=x11"
+  fi
+  if ! command -v xdotool >/dev/null 2>&1; then
+    die "--first-window needs xdotool (install the xdotool package)"
+  fi
+  if [[ -n $PERF_LOG_FILE ]]; then
+    printf '%s: AZUROSE_PERF_LOG is set; it takes precedence over --first-window\n' "$PROG" >&2
+  fi
 fi
 
 # resolve_path PATH: print PATH resolved with realpath -m (resolving
@@ -329,6 +380,9 @@ if ! : > "$OUT_FILE" 2>/dev/null; then
   die "cannot write CSV file: $OUT_FILE"
 fi
 printf 't_s,pss_kb,rss_kb,anon_kb,cpu_pct,threads\n' > "$OUT_FILE"
+if [[ -n $SUMMARY_FILE ]] && ! : > "$SUMMARY_FILE" 2>/dev/null; then
+  die "cannot write summary file: $SUMMARY_FILE"
+fi
 # The launched app's stdout/stderr go here instead of inheriting this
 # script's streams, so the app can never hold a pipeline (e.g. `| tail`)
 # open after this script exits. Only used in --cmd mode.
@@ -401,12 +455,36 @@ if [[ -n $CMD_STRING && -n $PERF_LOG_FILE ]]; then
   if [[ -n $FIRST_FRAME_NS ]]; then
     if [[ $FIRST_FRAME_NS -ge $EXEC_NS ]]; then
       COLD_START_MS=$(( (FIRST_FRAME_NS - EXEC_NS) / 1000000 ))
+      COLD_START_SOURCE="app-log"
       printf '%s: cold start (exec -> first_frame): %s ms\n' "$PROG" "$COLD_START_MS" >&2
     else
       warn "first_frame timestamp $FIRST_FRAME_NS is before exec timestamp $EXEC_NS; ignoring it"
     fi
   else
     warn "no new 'first_frame <epoch_ns>' line in $PERF_LOG_FILE within 30 s; cold start not measured"
+  fi
+elif [[ -n $CMD_STRING && -n $FIRST_WINDOW ]]; then
+  printf '%s: waiting up to 30 s for a visible X11 window matching "%s"\n' "$PROG" "$FIRST_WINDOW" >&2
+  DEADLINE=$(( $(date +%s) + 30 ))
+  WINDOW_ID=""
+  while (( $(date +%s) < DEADLINE )); do
+    WINDOW_ID=$(xdotool search --onlyvisible --name "$FIRST_WINDOW" 2>/dev/null | head -n 1 || true)
+    if [[ -n $WINDOW_ID ]]; then
+      break
+    fi
+    if ! is_alive "$PID"; then
+      warn "process exited before a window appeared"
+      break
+    fi
+    sleep 0.05
+  done
+  if [[ -n $WINDOW_ID ]]; then
+    WINDOW_NS=$(date +%s%N)
+    COLD_START_MS=$(( (WINDOW_NS - EXEC_NS) / 1000000 ))
+    COLD_START_SOURCE="x11-window"
+    printf '%s: startup (exec -> visible window %s): %s ms\n' "$PROG" "$WINDOW_ID" "$COLD_START_MS" >&2
+  else
+    warn "no visible X11 window matching \"$FIRST_WINDOW\" within 30 s; startup not measured"
   fi
 elif [[ -n $PERF_LOG_FILE ]]; then
   warn "AZUROSE_PERF_LOG is set but --pid mode has no exec timestamp; cold start not measured"
@@ -499,7 +577,11 @@ printf 'Label: %s\n' "$LABEL"
 printf 'Pid: %s (%s)\n' "$PID" "$COMM"
 printf 'Start kind: %s\n' "$START_KIND"
 if [[ -n $COLD_START_MS ]]; then
-  printf 'Cold start (exec -> first_frame): %s ms\n' "$COLD_START_MS"
+  if [[ $COLD_START_SOURCE == "x11-window" ]]; then
+    printf 'Startup (exec -> visible window): %s ms\n' "$COLD_START_MS"
+  else
+    printf 'Cold start (exec -> first_frame): %s ms\n' "$COLD_START_MS"
+  fi
 fi
 printf 'Samples: %s (1 s interval, %s s requested)\n' "$SAMPLES" "$DURATION"
 printf 'PSS median: %s MB (%s kB)\n' "$(mb_of "$PSS_MED")" "$PSS_MED"
@@ -508,6 +590,27 @@ printf 'Anonymous median: %s MB (%s kB)\n' "$(mb_of "$ANON_MED")" "$ANON_MED"
 printf 'CPU (%% of one core): median %s %%, p95 %s %%\n' "$(pct_of "$CPU_MED")" "$(pct_of "$CPU_P95")"
 printf 'Threads: max %s\n' "$THREADS_MAX"
 printf 'CSV: %s\n' "$OUT_FILE"
+if [[ -n $SUMMARY_FILE ]]; then
+  {
+    printf 'label=%s\n' "$LABEL"
+    printf 'pid=%s\n' "$PID"
+    printf 'comm=%s\n' "$COMM"
+    printf 'start_kind=%s\n' "$START_KIND"
+    printf 'duration_s=%s\n' "$DURATION"
+    printf 'samples=%s\n' "$SAMPLES"
+    printf 'pss_median_kb=%s\n' "$PSS_MED"
+    printf 'rss_median_kb=%s\n' "$RSS_MED"
+    printf 'anon_median_kb=%s\n' "$ANON_MED"
+    printf 'cpu_median_pct=%s\n' "$CPU_MED"
+    printf 'cpu_p95_pct=%s\n' "$CPU_P95"
+    printf 'threads_max=%s\n' "$THREADS_MAX"
+    if [[ -n $COLD_START_MS ]]; then
+      printf 'cold_start_ms=%s\n' "$COLD_START_MS"
+      printf 'cold_start_source=%s\n' "$COLD_START_SOURCE"
+    fi
+  } > "$SUMMARY_FILE" 2>/dev/null || die "cannot write summary file: $SUMMARY_FILE"
+  printf 'Summary file: %s\n' "$SUMMARY_FILE"
+fi
 if [[ -n $LAUNCHED_PID ]]; then
   case $LAUNCHED_OUTCOME in
     terminated)

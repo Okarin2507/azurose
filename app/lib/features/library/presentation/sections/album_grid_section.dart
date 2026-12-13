@@ -15,7 +15,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/perf_log.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
-import 'package:azurose/features/library/application/library_playback.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/album_card.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';

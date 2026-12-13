@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Generate a synthetic Azurose app dir for performance runs (written for the P1 spike, WP1.2 / WP1.5).
+"""Generate a synthetic Azurose app dir for performance runs (P1 spike, WP1.2 / WP1.5; reused by
+the WP4.6 CI perf job).
 
 Creates <out>/library.json with N albums, one distinct 300x300 JPEG cover per album
 (<out>/covers/), and a few short sine-tone FLAC files the tracks point at (<out>/audio/).
-Everything is synthetic (house rule 5). Never point --out at ~/.azurose.
+Everything is synthetic (house rule 5). Never point --out at ~/.azurose (or a path inside it).
 
 Usage: gen_library.py --out /tmp/azurose-spike [--albums 1000] [--tracks 10]
 Then run the app with AZUROSE_APPDIR=/tmp/azurose-spike.
@@ -36,8 +37,9 @@ def main():
     args = ap.parse_args()
 
     out = Path(args.out).expanduser().resolve()
-    if out == (Path.home() / ".azurose").resolve():
-        sys.exit("refusing to write into ~/.azurose")
+    real_app_dir = (Path.home() / ".azurose").resolve()
+    if out == real_app_dir or real_app_dir in out.parents:
+        sys.exit(f"refusing to write into ~/.azurose (got {out}); choose a scratch directory")
     covers = out / "covers"
     audio = out / "audio"
     covers.mkdir(parents=True, exist_ok=True)

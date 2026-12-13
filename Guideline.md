@@ -101,30 +101,63 @@ Azurose uses a **borderless Material 3 Expressive** aesthetic tuned for crisp GP
 
 ## 5. Standard Verification Workflow
 
-Run before every commit or pull request:
+Run before every commit or pull request on `dev` / `phase/**` (the Flutter app is the product tree;
+see `docs/DEVELOPMENT.md` §2–§3 for the full setup):
 
 ```bash
-# 1. Unit tests across the 8 workspace crates
-cargo test --workspace
+export PATH="$HOME/develop/flutter/bin:$PATH"   # Dart and Flutter
 
-# 2. Strict lint across all feature combinations
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --workspace --all-features --all-targets -- -D warnings
-cargo clippy --workspace --no-default-features --all-targets -- -D warnings
+# 1. Rust tests and clippy (the rust.yml matrix; the iced app is not part of the workspace)
+cargo test --workspace --locked
+cargo test --workspace --locked --all-features
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
 
-# 3. Visual verification via built-in screenshot harness (tag legacy-desktop-1.0.0 only; always use a scratch AZUROSE_APPDIR)
-cargo build -p azurose-app
-AZUROSE_APPDIR=/tmp/az-seed AZUROSE_SHOT=/tmp/az-shots \
-  AZUROSE_SHOT_STEPS="lib,detail,settings,settingslibrary,settingsonline,eqpage,settingsshortcuts,fs" \
-  ./target/debug/azurose
+# 2. Flutter analysis and tests (CI allows zero warnings in both packages)
+(cd app && flutter analyze && flutter test)
+(cd packages/azurose_ui && flutter analyze && flutter test)
+
+# 3. Linux release build (Cargokit builds the bridge; bundle in app/build/linux/x64/release/bundle/)
+(cd app && flutter build linux --release)
+
+# 4. §3.8 structure checks, with their fixture self-tests (tools/lint/README.md)
+dart tools/lint/check_dart_imports.dart --self-test
+tools/lint/check_crate_deps.sh --self-test
+tools/lint/check_feature_readmes.sh --self-test
+dart tools/lint/check_dart_imports.dart
+tools/lint/check_crate_deps.sh
+tools/lint/check_feature_readmes.sh
+
+# 5. Committed frb bindings must match the pinned codegen (2.13.0)
+tools/ci/check_frb_codegen.sh
+
+# 6. Performance: the budget checker's self-test, then a real measurement (tools/perf/README.md)
+python3 tools/perf/check_budgets.py --self-test
+python3 tools/perf/gen_library.py --out /tmp/azurose-perf --albums 200 --tracks 3
+AZUROSE_APPDIR=/tmp/azurose-perf \
+  tools/perf/linux-measure.sh --cmd "$PWD/app/build/linux/x64/release/bundle/azurose" \
+  --label idle --duration 30 --summary /tmp/azurose-perf/idle.summary --out /tmp/azurose-perf/idle.csv
+python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
 ```
+
+Every checker has a `--self-test`; run it when you change the checker or its fixtures. Never point
+a measurement or a manual run at `~/.azurose`: use `AZUROSE_APPDIR` or a scratch directory.
+
+The iced app (`azurose-app`) is frozen under tag `legacy-desktop-1.0.0` in `legacy/desktop-iced/`
+and its `AZUROSE_SHOT` screenshot harness only applies to a checkout of that tag; do not build
+`cargo build -p azurose-app` from `dev`. The same holds for the frozen Compose app in
+`legacy/android/` (tag `legacy-android-1.0.1`).
 
 ### Building Distribution Packages
 
 ```bash
-# Tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
+# Frozen iced app, tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces
+# .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
 packaging/linux/package-all.sh
 
 # Reuse an existing release binary:
 SKIP_BUILD=1 packaging/linux/package-all.sh
 ```
+
+Flutter Linux packaging returns in P7.

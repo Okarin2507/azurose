@@ -402,12 +402,17 @@ azurose/
 │   │                        #   crossfade policy, persist worker (UI-agnostic; audio via core::backend)
 │   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
 │   └── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
+├── app/                    # Flutter Linux app: composition root, core (bridge, state, actions, platform, l10n),
+│                           #   feature slices under features/<feature>/{application,presentation} (P4–P5)
+├── packages/
+│   └── azurose_ui/         # Flutter Material 3 Expressive theme, adaptive scaffold, widgets and icons (P4–P7)
 ├── legacy/
 │   ├── android/            # Frozen Compose app 1.0.1 (own Gradle and Rust workspaces)
 │   └── desktop-iced/       # Frozen iced app 1.0.0 (`azurose-app`, not built; build from tag legacy-desktop-1.0.0)
 ├── packaging/linux/        # install.sh, package*.sh, PKGBUILD / PKGBUILD-bin, azurose.spec,
 │                           #   desktop entry and hicolor icons (package the iced app from the tag)
-├── tools/perf/             # Performance measurement scripts and baselines (Flutter migration, P1)
+├── tools/lint/             # §3.8 structure checks: Dart imports, crate dependencies, feature READMEs
+├── tools/perf/             # Performance measurement, budgets and baselines (P1 and P4 CI)
 ├── docs/Architect.md       # Architecture overview, diagrams and subsystem contracts
 ├── Guideline.md            # Contributor and AI-agent handbook with a quick-reference index
 ├── assets/                 # Bundled Roboto fonts and screenshots

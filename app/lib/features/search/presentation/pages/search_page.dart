@@ -3,7 +3,7 @@ library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/placeholder_body.dart';
-import 'package:azurose/features/search/application/search_focus.dart';
+import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 

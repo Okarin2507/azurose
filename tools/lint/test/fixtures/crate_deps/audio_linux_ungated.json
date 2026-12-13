@@ -1,0 +1,7 @@
+{"packages": [
+  {"name": "azurose-audio-linux", "dependencies": []},
+  {"name": "azurose-audio-mpv", "dependencies": [
+    {"name": "azurose-core", "kind": null, "target": null},
+    {"name": "azurose-audio-linux", "kind": null, "target": null}
+  ]}
+]}
