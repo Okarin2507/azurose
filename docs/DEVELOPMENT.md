@@ -1,9 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12; WP4.1 bridge):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has eight crates
+> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has nine crates
 > (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). Everything below about the iced app,
 > `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
 > the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
 > (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).

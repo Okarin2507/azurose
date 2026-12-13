@@ -1,0 +1,29 @@
+{
+  "packages": [
+    {"name": "azurose-core", "dependencies": []},
+    {"name": "azurose-online", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}]},
+    {"name": "azurose-engine", "dependencies": [
+      {"name": "azurose-core", "kind": null, "target": null},
+      {"name": "azurose-online", "kind": null, "target": null}
+    ]},
+    {"name": "azurose-audio-linux", "dependencies": []},
+    {"name": "azurose-audio-mpv", "dependencies": [
+      {"name": "azurose-core", "kind": null, "target": null},
+      {"name": "azurose-audio-linux", "kind": null, "target": "cfg(target_os = \"linux\")"}
+    ]},
+    {"name": "azurose-platform-linux", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}]},
+    {"name": "azurose-usb", "dependencies": [{"name": "azurose-core", "kind": null, "target": null}]},
+    {"name": "azurose-bridge", "dependencies": [
+      {"name": "azurose-core", "kind": null, "target": null},
+      {"name": "azurose-engine", "kind": null, "target": null},
+      {"name": "azurose-audio-mpv", "kind": null, "target": "cfg(target_os = \"linux\")"},
+      {"name": "azurose-platform-linux", "kind": null, "target": "cfg(target_os = \"linux\")"},
+      {"name": "flutter_rust_bridge", "kind": null, "target": null}
+    ]},
+    {"name": "azurose-cli", "dependencies": [
+      {"name": "azurose-core", "kind": null, "target": null},
+      {"name": "azurose-engine", "kind": null, "target": null},
+      {"name": "azurose-audio-mpv", "kind": null, "target": null}
+    ]}
+  ]
+}

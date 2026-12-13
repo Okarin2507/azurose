@@ -21,7 +21,7 @@
 
 ## 1. System Overview
 
-Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into eight crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
+Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into nine crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
 
 ```mermaid
 flowchart TB
@@ -33,6 +33,7 @@ flowchart TB
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA probing & output · hardware mixer<br/>PipeWire volume bridge · device reservation"]
     ONLINE["azurose-online<br/>Discord RPC · artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
     PLATFORM["azurose-platform-linux<br/>LinuxPlatform: core::platform::PlatformServices<br/>MPRIS2 · tray · power tiers · colour scheme<br/>single instance · portals · GPU policy"]
+    USB["azurose-usb<br/>Userspace UAC1/UAC2 over usbdevfs<br/>bit-exact PCM · native DSD/DoP<br/>Android/Linux leaf crate (P6)"]
     CORE["azurose-core<br/>Domain models · atomic JSON stores · scanner<br/>covers · smart playlists · ZIP64/M3U I/O<br/>PEQ · R128/ReplayGain · listens & recaps<br/>PlaybackBackend + PlatformServices contracts"]
 
     ENGINE --> ONLINE
@@ -48,11 +49,12 @@ flowchart TB
     FLUTTER --> BRIDGE
     BRIDGE --> ENGINE
     BRIDGE --> CORE
+    BRIDGE -.->|"Android uniffi (WP6.2)"| USB
     BRIDGE -->|"EngineOptions.backend"| AUDIO_MPV
     BRIDGE -->|"EngineOptions.platform"| PLATFORM
 ```
 
-`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags.
+`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags. `azurose-usb` is inside the workspace; the dashed edge is the WP6.2 uniffi wrapping that lets the Android service use it.
 
 | Crate / package | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
@@ -369,13 +371,14 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
 
 The frozen Android `azurose-ffi` exports are classified against the target frb + uniffi split in
 [`docs/android/ffi-classification.md`](android/ffi-classification.md). Counts: **83 `#[uniffi::export]`
-declarations** expand to **217 callables** — **94 frb**, **29 uniffi** (USB + DSD, service-facing) and
-**94 delete** (superseded by the engine, the Rust online/lookup code or P10's YTM parking). Kotlin callers
-were searched in `legacy/android/android/app`; the generated `uniffi/azurose_ffi` binding is not a caller.
+declarations** expand to **217 callables** — **94 frb**, **37 uniffi** (USB, DSD, R128 and the Media3 service
+twins) and **86 delete** (superseded by the engine, the Rust online/lookup code or P10's YTM parking). Kotlin
+callers were searched in `legacy/android/android/app`; the generated `uniffi/azurose_ffi` binding is not a
+caller. Three frb rows also need a service-side uniffi twin (browse tree and settings read).
 
 The USB implementation now lives in `crates/azurose-usb` (WP6.1); the legacy `azurose-ffi` keeps a path
-dependency so the frozen Android workspace still builds for the §10.4 hotfix escape hatch. WP6.1 adds **no
-uniffi scaffolding** to `azurose-bridge`: the 29 service-facing callables and the `MobilePlaybackBackend`
+dependency so the in-tree legacy build still compiles (hotfixes branch from the frozen tag). WP6.1 adds **no
+uniffi scaffolding** to `azurose-bridge`: the 37 service-facing callables and the `MobilePlaybackBackend`
 foreign trait belong to WP6.2, where the Media3 service is ported. Until then the bridge still selects the
 silent backend on Android.
 

@@ -6,7 +6,7 @@ members = [
     "uniffi-bindgen",
 ]
 # azurose-usb moved to crates/azurose-usb in WP6.1; azurose-ffi keeps a path dependency so the
-# frozen legacy app still builds for the §10.4 hotfix escape hatch.
+# in-tree legacy build still compiles. Hotfixes branch from the frozen tag, not this tree.
 
 [workspace.package]
 version = "1.0.0"
