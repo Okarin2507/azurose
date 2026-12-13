@@ -359,6 +359,8 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     rust_event.BridgeEventKind.event => ProjectionEventKind.event,
     rust_event.BridgeEventKind.snapshot => ProjectionEventKind.snapshot,
     rust_event.BridgeEventKind.resync => ProjectionEventKind.resync,
+    rust_event.BridgeEventKind.engineStopped =>
+      ProjectionEventKind.engineStopped,
   };
   // Snapshot and resync items carry the full state and no domain payload: read the kind first.
   if (kind != ProjectionEventKind.event) {
@@ -368,6 +370,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
       seq: dto.seq,
       snapshot: snapshot == null ? null : _snapshotFromDto(snapshot),
       resyncSkipped: dto.resyncSkipped,
+      engineStopped: kind == ProjectionEventKind.engineStopped,
     );
   }
 

@@ -260,6 +260,54 @@ flowchart LR
   new source, a new insert or a source jump: they are history of a source that is no longer
   playing. A natural advance into the source (or a crossfade into it) keeps the just-played item
   reachable with Previous, as the 1.0 hand line did.
+  - **Clearing.** `ClearQueue(All | PlayNext | Source)` keeps its 1.0 meaning: the current track
+    goes idle when its section is cleared. `ClearQueue(Upcoming)` (WP5.16a, GAP-E3) keeps the
+    current track playing and drops everything that would play after it — the unplayed user items
+    and the source tail after the current position — while the played history stays reachable with
+    Previous. With nothing playing it equals `All`. The UI's "Clear queue" sends `Upcoming`.
+  - **Cross-section moves.** `MoveInQueue` accepts a destination in the other section, whose index
+    may be the target section's length (drop at the end). A source item moved into "Play next"
+    becomes a user item and re-anchors the user section behind the playing source track; a user
+    item moved into the source joins the source context at the drop position (before the
+    user-section gap it becomes history, at or after it, upcoming). Moving the current row keeps
+    it current and playing; the playing source row dragged into "Play next" re-anchors the user
+    section where that row was, so the source track that followed it plays after the section.
+    Dropped at the top of "Play next", Previous returns to the source track before it; dropped
+    below waiting user items, those items count as played (above the playing row) and Previous
+    goes to the last of them.
+  - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
+    remove, clear or move replaced, or a deleted custom or smart playlist (data and list index;
+    for a custom playlist also its cover path), for 8 s (`UNDO_WINDOW`; the snackbar is 6 s). Both
+    playlist kinds use `UndoKind::DeletePlaylist`. A queue slot records the current *entry* (the
+    queue row, not the track id) as it was right after the edit and is valid only while that entry
+    is still current. The queue module alone decides when the current entry moves:
+    `PlaybackQueue::select` (navigation) flags a move only for another row, and a removed or
+    replaced current row (`remove`, `clear`, a library/YTM removal, a new source, a start from
+    idle, a session restore, an undo restore) is flagged even when the next row slides into the
+    same index; re-indexing the same row (edits elsewhere, drags, shuffle toggles) is not. The
+    coordinator folds that flag into `entry_gen` in one place (`sync_entry_gen`, run by
+    `emit_queue`, `arm_undo` and `Undo`). So a second copy of the same id counts as a change
+    (Next, an error skip, a gapless advance, a crossfade swap), while retries, resumes, resolve
+    completions, backend restarts, a session-restored Play and repeat-one (or one-track
+    repeat-all) replays, gapless or not, keep the slot. The slot is dropped by expiry, a newer
+    journaled edit, shutdown, an entry change, an explicit user queue edit (insert, remove, clear,
+    move, a new source, shuffle toggle), a collections change for a playlist delete (including a
+    backup restore), or a library change that removed a track the slot's snapshot references (an
+    album purge/rescan; an additive rescan keeps it). A playlist id that was never in the library
+    (`ytm:` streams, an unplugged drive) is not such a removal. Automatic changes that leave the
+    current entry alone (radio `append_auto`, a repeat toggle) keep the slot. `Engine::Undo
+    { token }` applies it once; a stale token, an entry generation that moved, or a queue
+    current/loaded track that no longer matches the post-edit current is refused with
+    `Engine::UndoExpired` and leaves the live queue untouched. The UI learns about the slot through
+    `Engine::UndoAvailable { kind, token, expires_at_ms }` and withdraws a stale button on
+    `Engine::UndoExpired { token }`. Queue undo restores both sections, the current index and the
+    played boundary and keeps the live repeat mode. It never jumps the audio unless the original
+    edit changed the current track and playback is playing at undo time; otherwise the restored
+    queue adopts the loaded/resolving track. An edit that stopped playback restores the queue, its
+    position and the current-track announcements without resuming and without starting a listen
+    for the silent track. A deleted playlist's cover stays pinned in the live set until its slot is
+    dropped, so a shared content-addressed cover survives a replacement and the undo. No on-disk
+    format changes.
 - **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
   `native-session.json` carry the current section, source cursor, user position and source
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like
@@ -281,7 +329,10 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   subscriber is re-attached in the same task and gets one `kind = Resync` item carrying the fresh
   snapshot (and `resync_skipped` for logs) — Dart applies it and continues without calling
   anything. `snapshot()` stays for ad-hoc reads only. **Dart switches on `kind` first**; `seq == 0`
-  never means "resync".
+  never means "resync". An `events()` call against an engine that already stopped (an early SIGTERM
+  before Dart attached, a tray quit) is not an error: the stream's first and only item is
+  `kind = engineStopped`, which Dart maps to `engineStopped` and quits through its normal shutdown
+  observer. An attach that races the shutdown gets the same item instead of the engine-closed error.
 - **Event projection.** Each engine `Event` becomes one flat `BridgeEvent` with a `kind` and
   optional domain payloads (transport, audio, collections, library, tags, lyrics, history,
   settings, YTM, engine, platform); exactly one is set for `kind = Event`. This keeps `freezed` and
@@ -292,7 +343,11 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
 - **Commands and queries.** Transport/queue commands live in `api/player.rs`; a command that needs
   `PlayableTrack`s resolves ids through `Engine::tracks_by_keys` / `Engine::album_tracks`, and the
   `start` index is remapped to the resolved track (a start id that is gone fails with
-  `NothingToPlay` instead of playing a neighbour). Library, queue and stats pages are clamped to
+  `NothingToPlay` instead of playing a neighbour). `insert_play_next_album` and
+  `add_album_to_queue` resolve the whole album in Rust, so only the opaque album key crosses FFI.
+  `clear_queue` takes the `Upcoming` scope and `undo(token)` names the engine's single undo slot;
+  `EngineEventDto` carries `UndoAvailableDto { kind, token, expires_at_ms }` and the withdrawn
+  token. Library, queue and stats pages are clamped to
   500 rows at the bridge (`MAX_PAGE_ROWS`) on top of the engine caps; collections and recaps are
   bounded payloads. The bridge never reads `library.json`.
 - **Settings.** `settings()`, `peq_profiles()`, `peq_enabled()` and `color_preferences()` read
@@ -355,6 +410,12 @@ engine's `tray`/`portal` features moved to `azurose-platform-linux`.
 `OnceLock`: it builds the `azurose-rt` runtime (three workers, two-second bounded shutdown), starts the
 coordinator, loads `library.json`, collections, stats and the session off-thread, starts the host's
 `PlaybackBackend` on the saved output and the host's `PlatformServices` implementation, then serves commands.
+Before that load starts, `Engine::start` reads the process-start latch, registers the SIGTERM/SIGINT streams, then
+consumes (and disarms) the latch (`early_signal`), so a signal that lands during the load still ends in an orderly
+shutdown with the session saved. A signal that landed in the registration window is drained once from Tokio before
+the shutdown starts; a signal already latched before registration is not drained, so a genuine second signal still
+goes through the one signal-shutdown path and force-exits with 143/130. Tokio can coalesce same-numbered standard
+signals, which is the documented residual limit. Once Tokio owns the signals the latch never acts again.
 `EngineOptions` carries the backend, the platform (default `NullPlatform`), the startup settings and the cold-open
 URIs; a host without audio passes `core::backend::SilentBackend`. `engine_start_in_dir` and
 `engine_start_in_dir_with` are the non-global test/embedding constructors.
@@ -370,7 +431,7 @@ repeats it for Flutter (same backend and platform on Linux, silent/null for test
 **Flutter app start (P4).** The Linux runner does its pre-GTK work before Flutter exists, and the Dart side then attaches to the engine the same way the CLI does:
 
 1. **Locale.** `main.cc` pins `LC_NUMERIC` to `C`; libmpv refuses to create a client under a decimal-comma locale (`mpv_create` returns null and the engine reports "the audio engine could not be started"). GTK resets the locale in `gtk_init`, so `my_application_activate` pins it again before the engine starts.
-2. **`azurose_preinit(argc, argv)`** (`crates/azurose-bridge/src/preinit.rs`), before `gtk_init`: the single-instance check claims the per-app-dir lock (a secondary launch resolves its relative paths against its own cwd, forwards them over the Unix socket and exits; the guard lives for the process), `limit_malloc_arenas()`, the hybrid-GPU/display environment from `native-settings.json`, and the first-frame colour scheme. When the stored `ColorScheme` setting is `Dark` or `Light` it wins and no portal round-trip runs; only `System` asks the XDG portal with the 250 ms timeout. The result drives the initial window background, so the first frame is light or dark without a flash.
+2. **`azurose_preinit(argc, argv)`** (`crates/azurose-bridge/src/preinit.rs`), before `gtk_init`: the first statement installs the early SIGTERM/SIGINT latch (`azurose_engine::install_early_shutdown_latch`), so a signal during the GTK/Flutter start still saves the session; then the single-instance check claims the per-app-dir lock (a secondary launch resolves its relative paths against its own cwd, forwards them over the Unix socket and exits; the guard lives for the process), `limit_malloc_arenas()`, the hybrid-GPU/display environment from `native-settings.json`, and the first-frame colour scheme. When the stored `ColorScheme` setting is `Dark` or `Light` it wins and no portal round-trip runs; only `System` asks the XDG portal with the 250 ms timeout. The result drives the initial window background, so the first frame is light or dark without a flash.
 3. **Dart bootstrap.** `main(List<String> args)` passes the launch paths/URIs as cold-open URIs, calls `Bridge.init`, reads the theme inputs (`cover_seed` and the colour preferences) and `runApp`s. The colour preferences come from `startup_color_preferences()`, which reads `native-settings.json` through `azurose-core` without the engine: the first frame therefore does not wait for the coordinator's library load and audio setup. The app reads the theme inputs once at bootstrap; live re-theming on `Settings::Saved` and track changes is P5 (`color_preferences()` and `cover_seed()` already exist for it).
 4. **Attach.** The projection store calls `events()` once: the stream's first item is the snapshot, followed by events already filtered to `seq > snapshot.seq`; a lagging subscriber gets one `resync` item that carries the fresh snapshot. The store applies the snapshot, folds events in `seq` order, ignores items at or below the applied `seq`, and re-subscribes on a gap (every subscription starts with a snapshot; there is no separate startup `snapshot()` call). App focus/lifecycle map to `setTickMode` (`Active`/`Unfocused`/`Paused`). A stream that ends without a shutdown shows one state surface with a retry that re-subscribes.
 5. **Shutdown.** A window close arrives as the embedder's cancelable `System.requestAppExit`; the app sends `Command::Engine(Shutdown)` and keeps the window up until `Engine::ShutdownComplete`, then lets the embedder quit (`app/lib/app/shutdown.dart`). SIGTERM/SIGINT take the engine's own path: it emits `Platform::WindowCommand(Quit)` and, after flushing the session/listens/settings, `Engine::ShutdownComplete`; the app exits on the latter. An app-initiated exit first waits for the frame triggered by `ShutdownComplete` to finish rasterising plus a short settle delay, because tearing the GTK view down mid-raster crashed in libgallium. Exiting on the quit request alone would drop the flush and keep the single-instance lock until the process was force-killed.
@@ -383,7 +444,7 @@ The iced 1.0 app keeps its own coordinator and its `ControllerCommand` / `Contro
 two-section queue (see the protocol above). Nothing under `crates/` imports iced or a legacy type.
 
 - **Tick throttling (`PlaybackTickMode`):** `Active` (focused or mini player: a tick at least every 250 ms or on a second change), `Unfocused` (once per whole second), `Paused` (none). Explicit state changes always bypass the throttle. A 1.5 s `seek_guard` drops an in-flight position that predates the last seek, so the seek bar never snaps back (2 s near the target ends it early).
-- **Clean shutdown:** `Engine::shutdown()` sends `Shutdown`; the coordinator snapshots the session and stops the backend first (which frees mpv, the spare crossfade stream, the ALSA PCM, `ReserveDevice1` and the pinned PipeWire default sink), flushes the persist and listen workers, ends the Discord session, runs `PlatformServices::shutdown` on a blocking task, then emits `Engine::ShutdownComplete`. Every stage has its own bound, so a wedged backend or platform cannot hang the host.
+- **Clean shutdown:** `Engine::shutdown()` sends `Shutdown`; the coordinator snapshots the session and flushes the persist worker **before** stopping the backend, so a slow or wedged audio release cannot lose the queue and position. It then stops the backend (which frees mpv, the spare crossfade stream, the ALSA PCM, `ReserveDevice1` and the pinned PipeWire default sink), drains the tag/import/ReplayGain workers, flushes what they changed, ends the Discord session, runs `PlatformServices::shutdown` on a blocking task, then emits `Engine::ShutdownComplete`. Every stage has its own bound, so a wedged backend or platform cannot hang the host.
 
 ---
 

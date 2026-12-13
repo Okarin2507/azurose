@@ -22,6 +22,7 @@ impl PlaybackQueue {
         if let Some(enabled) = shuffle {
             self.source.shuffle = enabled;
         }
+        let current_before = self.current;
         self.source.descriptor = descriptor;
         self.source.original = None;
         self.source.cursor = 0;
@@ -35,6 +36,9 @@ impl PlaybackQueue {
                     let next = self.play_next_pos;
                     self.set_current(Current::PlayNext(next));
                 }
+            }
+            if self.current != current_before {
+                self.mark_entry_moved();
             }
             return;
         }
@@ -57,6 +61,8 @@ impl PlaybackQueue {
             self.source.cursor = idx;
         }
         self.source.user_boundary = (self.source.cursor + 1).min(self.source.order.len());
+        // A new source's start row is a new entry even when its slot equals the old one.
+        self.mark_entry_moved();
         self.set_current(Current::Source(self.source.cursor));
         // A new source starts fresh: the user items the old one played through are stale history.
         self.drop_played_user_items();
@@ -87,6 +93,13 @@ impl PlaybackQueue {
         if len == 0 {
             return;
         }
+        if self.nothing_sourced_played() {
+            // No source track played before the user section: every one of them is still ahead,
+            // so none may be anchored in front of the gap.
+            shuffle_slice(&mut self.source.order);
+            self.source.cursor = 0;
+            return;
+        }
         let anchor = self.source.cursor.min(len - 1);
         let track = self.source.order.remove(anchor);
         shuffle_slice(&mut self.source.order);
@@ -104,6 +117,12 @@ impl PlaybackQueue {
         let Some(back) = self.source.original.take() else {
             return;
         };
+        if self.nothing_sourced_played() {
+            // Nothing of the source has played yet: it resumes from its first track.
+            self.source.order = back;
+            self.source.cursor = 0;
+            return;
+        }
         let anchor_idx = match self.current {
             Some(Current::Source(i)) => i,
             _ => self.source.cursor,
@@ -140,6 +159,12 @@ impl PlaybackQueue {
         }
     }
 
+    /// A user item plays and no source track played before the user section: the whole source is
+    /// still ahead (the playing first row was dragged into "Play next").
+    fn nothing_sourced_played(&self) -> bool {
+        self.source.user_boundary == 0 && matches!(self.current, Some(Current::PlayNext(_)))
+    }
+
     /// The source is on the last slot of a shuffled `RepeatMode::All` round: the wrap deals a new
     /// round instead of handing mpv slot 0.
     pub(crate) fn at_shuffle_round_end(&self) -> bool {
@@ -163,7 +188,7 @@ impl PlaybackQueue {
         if self.source.order.len() < 2 {
             self.source.cursor = 0;
             self.source.user_boundary = self.source.order.len();
-            self.current = Some(Current::Source(0));
+            self.select(Current::Source(0));
             return;
         }
         shuffle_slice(&mut self.source.order);
@@ -178,7 +203,7 @@ impl PlaybackQueue {
         }
         self.source.cursor = 0;
         self.source.user_boundary = 1;
-        self.current = Some(Current::Source(0));
+        self.select(Current::Source(0));
     }
 
     /// Appends automatically found tracks (YouTube Music radio) after everything in the source.

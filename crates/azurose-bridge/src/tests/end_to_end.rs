@@ -391,6 +391,73 @@ fn bridge_end_to_end() {
         BridgeErrorCode::NothingToPlay
     );
 
+    // WP5.16a: an album key is resolved to PlayableTracks in Rust; only the opaque key crosses.
+    block_on(player::insert_play_next_album(album.key.clone())).expect("play next album");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::QueueChanged { .. }
+            )
+        )
+    });
+    let page = block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10))
+        .expect("play next page");
+    assert_eq!(page.total, 2);
+    assert_eq!(page.items[0].track.key, "/m/one/01.flac");
+    assert_eq!(page.items[1].track.key, "/m/one/02.flac");
+    block_on(player::add_album_to_queue(album.key.clone())).expect("add album to queue");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::QueueChanged { .. }
+            )
+        )
+    });
+    let page =
+        block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10)).expect("append page");
+    assert_eq!(page.total, 4);
+    assert_eq!(page.items[2].track.key, "/m/one/01.flac");
+    // "Clear queue" leaves the current source track playing and opens an undo slot.
+    player::clear_queue(azurose_engine::protocol::types::QueueScope::Upcoming)
+        .expect("clear upcoming");
+    let undo = wait_for_event(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Engine(
+                azurose_engine::protocol::event::engine::Event::UndoAvailable { .. }
+            )
+        )
+    });
+    let EngineEventKind::Engine(azurose_engine::protocol::event::engine::Event::UndoAvailable {
+        kind,
+        token,
+        ..
+    }) = undo.kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        kind,
+        azurose_engine::protocol::types::UndoKind::ClearQueue
+    );
+    let cleared =
+        block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10)).expect("cleared page");
+    assert_eq!(cleared.total, 0);
+    engine::undo(token).expect("undo the clear");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::QueueChanged { .. }
+            )
+        )
+    });
+    let restored =
+        block_on(library::queue_page(QueueSectionDto::PlayNext, 0, 10)).expect("restored page");
+    assert_eq!(restored.total, 4);
+
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {
         matches!(kind, EngineEventKind::Engine(_))

@@ -27,7 +27,7 @@ use crate::frb_generated::StreamSink;
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
     BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
-    SourceDescriptor, SourceKind, TrackRef,
+    SourceDescriptor, SourceKind, TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -301,45 +301,78 @@ pub async fn snapshot() -> Result<SnapshotDto, BridgeError> {
 /// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
 /// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
-/// `events` call retires it.
+/// `events` call retires it. A call against an already stopped engine yields one
+/// `kind == engineStopped` item (not an error), so a host that attached after an early SIGTERM can
+/// still take its clean-exit path.
 pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
-    let Ok(engine) = engine() else {
+    let Some(engine) = ENGINE.get().cloned() else {
         let _ = sink.add_error(String::from(
             "the Azurose engine is not running; call init first",
         ));
         return;
     };
-    let subscription = crate::api::stream::Subscription::new();
-    // Take the subscription before returning: `attach` subscribes before its first await, and
-    // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
-    // runtime, so no frb worker thread blocks.
-    let started = crate::api::stream::start_attach(Arc::clone(&engine));
     let emitter = sink.clone();
+    let errors = emitter.clone();
+    let _task = start_events(
+        engine,
+        move |event| emitter.add(event).is_ok(),
+        move |message| {
+            let _ = errors.add_error(message);
+        },
+    );
+}
+
+/// Starts the `events()` stream for `engine` and returns its forwarder task.
+///
+/// The terminal branch lives here so a unit test can drive the exact code `events()` uses without
+/// constructing an frb `StreamSink`: a stopped engine emits one `EngineStopped` item and returns
+/// `None`; a live engine returns the spawned forwarder.
+pub(crate) fn start_events(
+    engine: Arc<Engine>,
+    mut emit: impl FnMut(crate::api::event::BridgeEvent) -> bool + Send + 'static,
+    mut on_error: impl FnMut(String) + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    // A stopped engine is not an error for the stream: it is the terminal `engineStopped` item
+    // that lets the app quit cleanly (an early SIGTERM can land before Dart ever attached). A
+    // shutdown that is merely requested but still flushing keeps the live attach path; the
+    // terminal item follows only once `is_closed()` is true.
+    let started = match crate::api::stream::start_stream(&engine) {
+        crate::api::stream::StreamStart::Terminal(event) => {
+            let _ = emit(*event);
+            return None;
+        }
+        crate::api::stream::StreamStart::Attach(started) => started,
+    };
+    let subscription = crate::api::stream::Subscription::new();
     let task_engine = Arc::clone(&engine);
-    let _task = engine.spawn(async move {
+    Some(engine.spawn(async move {
         let attached = match started {
             crate::api::stream::StartedAttach::Pending(future) => match future.await {
                 Ok(attached) => attached,
+                // Shutdown between `events()` and the snapshot reply: deliver the terminal item.
+                Err(azurose_engine::AttachError::Closed) => {
+                    let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
+                    return;
+                }
                 Err(err) => {
-                    let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                    on_error(crate::api::stream::attach_error(err).message);
                     return;
                 }
             },
             crate::api::stream::StartedAttach::Ready(attached) => *attached,
+            crate::api::stream::StartedAttach::Failed(azurose_engine::AttachError::Closed) => {
+                let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
+                return;
+            }
             crate::api::stream::StartedAttach::Failed(err) => {
-                let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                on_error(crate::api::stream::attach_error(err).message);
                 return;
             }
         };
-        if let Err(err) =
-            crate::api::stream::forward(task_engine, attached, subscription, |event| {
-                emitter.add(event).is_ok()
-            })
-            .await
-        {
-            let _ = emitter.add_error(err.message);
+        if let Err(err) = crate::api::stream::forward(task_engine, attached, subscription, emit).await {
+            on_error(err.message);
         }
-    });
+    }))
 }
 
 pub(crate) fn send_or_closed(engine: &Arc<Engine>, command: Command) -> Result<(), BridgeError> {
@@ -368,6 +401,20 @@ pub fn shutdown() -> Result<(), BridgeError> {
     } else {
         Err(BridgeError::engine_closed())
     }
+}
+
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+pub fn undo(token: u64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Engine(azurose_engine::protocol::command::engine::Command::Undo {
+            token,
+        }),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -440,4 +487,14 @@ pub enum _QueueScope {
     All,
     PlayNext,
     Source,
+    /// Everything that has not played yet; the current track keeps playing.
+    Upcoming,
+}
+
+#[frb(mirror(UndoKind))]
+pub enum _UndoKind {
+    RemoveFromQueue,
+    ClearQueue,
+    MoveInQueue,
+    DeletePlaylist,
 }

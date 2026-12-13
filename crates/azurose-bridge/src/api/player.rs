@@ -110,13 +110,7 @@ pub async fn play_album(
     shuffle: Option<bool>,
 ) -> Result<(), BridgeError> {
     let engine = engine()?;
-    let (title, _artist) = album_key
-        .split_once('\u{1f}')
-        .ok_or_else(|| BridgeError::invalid("the album key is not an engine album key"))?;
-    let tracks = engine.album_tracks(album_key.clone()).await?;
-    if tracks.is_empty() {
-        return Err(BridgeError::nothing_to_play());
-    }
+    let (title, tracks) = resolve_album(&engine, &album_key).await?;
     if let Some(index) = start
         && index as usize >= tracks.len()
     {
@@ -126,7 +120,7 @@ pub async fn play_album(
     }
     let source = SourceDescriptor {
         kind: SourceKind::Album,
-        title: Some(title.to_owned()),
+        title: Some(title),
         key: Some(album_key),
     };
     send_or_closed(
@@ -138,6 +132,38 @@ pub async fn play_album(
             shuffle,
         }),
     )
+}
+/// Inserts one album, in stored order, at the front of the user "Play next" section.
+pub async fn insert_play_next_album(album_key: String) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let (_, tracks) = resolve_album(&engine, &album_key).await?;
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertPlayNext(tracks)),
+    )
+}
+/// Appends one album, in stored order, to the end of the user "Play next" section.
+pub async fn add_album_to_queue(album_key: String) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let (_, tracks) = resolve_album(&engine, &album_key).await?;
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertIntoQueue(tracks)),
+    )
+}
+/// Resolves an opaque album key into its display title and stored-order tracks.
+async fn resolve_album(
+    engine: &Arc<Engine>,
+    album_key: &str,
+) -> Result<(String, Vec<PlayableTrack>), BridgeError> {
+    let (title, _artist) = album_key
+        .split_once('\u{1f}')
+        .ok_or_else(|| BridgeError::invalid("the album key is not an engine album key"))?;
+    let tracks = engine.album_tracks(album_key.to_owned()).await?;
+    if tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    Ok((title.to_owned(), tracks))
 }
 
 /// Inserts tracks at the front of the user "Play next" section.

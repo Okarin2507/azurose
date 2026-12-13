@@ -26,5 +26,10 @@ azurose-online.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+# The early shutdown-signal latch (WP5.16a) needs the C signal API on Unix. Already in the tree
+# through Tokio; Windows builds get the no-op version.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 serde_json.workspace = true

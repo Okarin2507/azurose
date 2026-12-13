@@ -46,6 +46,9 @@ pub struct EngineOptions {
     pub platform: Box<dyn PlatformServices>,
     /// Paths / URIs from the launching command line.
     pub open_uris: Vec<String>,
+    /// How long an undo slot stays valid. [`crate::undo::UNDO_WINDOW`] outside tests; a test or
+    /// embedding host may shorten it to observe expiry without waiting eight seconds.
+    pub undo_window: std::time::Duration,
 }
 
 impl EngineOptions {
@@ -59,6 +62,7 @@ impl EngineOptions {
             settings: None,
             platform: Box::new(NullPlatform),
             open_uris: Vec::new(),
+            undo_window: crate::undo::UNDO_WINDOW,
         }
     }
 
@@ -77,6 +81,14 @@ impl EngineOptions {
     /// Paths / URIs from the launching command line, opened once the engine is up.
     pub fn with_open_uris(mut self, uris: Vec<String>) -> Self {
         self.open_uris = uris;
+        self
+    }
+
+    /// Shortens the undo window (tests observe expiry without waiting the production eight
+    /// seconds). Never set this from a user-facing setting.
+    #[doc(hidden)]
+    pub fn with_undo_window(mut self, window: std::time::Duration) -> Self {
+        self.undo_window = window;
         self
     }
 }
@@ -143,14 +155,36 @@ impl Engine {
         let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
+        // Read (without consuming) the latch before Tokio's handlers exist. A signal that lands
+        // between this read and the registration is the only one Tokio and the latch can both
+        // see; the coordinator drains that duplicate. A signal already latched here is *not*
+        // drained, so a genuine second SIGTERM during startup still force-exits.
+        let early_before_streams = crate::early_signal::early_shutdown_signal();
+        let mut signals = {
+            let _guard = handle.enter();
+            crate::coordinator::ShutdownSignals {
+                sigterm: crate::coordinator::unix_signal(
+                    tokio::signal::unix::SignalKind::terminate(),
+                ),
+                sigint: crate::coordinator::unix_signal(
+                    tokio::signal::unix::SignalKind::interrupt(),
+                ),
+                early: None,
+                early_before_streams,
+            }
+        };
+        signals.early = crate::early_signal::take_early_shutdown_signal();
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
             query_rx,
-            emitter.clone(),
-            Arc::clone(&feed),
-            closed_tx,
-            startup,
+            crate::coordinator::CoordinatorStart {
+                emitter: emitter.clone(),
+                feed: Arc::clone(&feed),
+                closed: closed_tx,
+                startup,
+                signals,
+            },
         ));
 
         Arc::new(Self {
@@ -190,7 +224,12 @@ impl Engine {
                 Err(broadcast::error::TryRecvError::Empty) => {}
             }
             if *self.closed.borrow() {
-                break None;
+                // ShutdownComplete may have landed between the empty try_recv and the closed flag.
+                match receiver.try_recv() {
+                    Ok(event) => break Some(event),
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break None,
+                }
             }
             let mut closed = self.closed.clone();
             tokio::select! {

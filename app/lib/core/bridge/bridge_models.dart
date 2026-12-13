@@ -305,6 +305,10 @@ enum ProjectionEventKind {
   /// The subscriber lagged; the bridge already re-attached and the item carries the fresh
   /// snapshot. Apply it and continue with the events that follow.
   resync,
+
+  /// The engine stopped before this subscription could attach: there is no state, only the
+  /// terminal shutdown result. The app exits through its normal shutdown path.
+  engineStopped,
 }
 
 /// One item of the attach stream, in the app's own vocabulary.

@@ -103,6 +103,13 @@ pub(crate) struct YtmState {
 }
 
 impl YtmState {
+    /// The key of the track a resolver is currently working on, if any.
+    pub(crate) fn resolving_key(&self) -> Option<String> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.track.key.to_string())
+    }
+
     pub(crate) fn new() -> Self {
         Self::with_resolver(Arc::new(YtDlpResolver::new()))
     }

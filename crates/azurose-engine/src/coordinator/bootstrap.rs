@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::Coordinator;
+use super::ShutdownSignals;
 use crate::backend::{BackendEvent, OutputStatus};
 use crate::crossfade::CrossfadeState;
 use crate::emit::Emitter;
@@ -31,17 +32,56 @@ use crate::protocol::snapshot::Snapshot;
 use crate::queue::{PlayTracker, PlaybackQueue};
 use crate::runtime::EngineOptions;
 
+/// Everything the coordinator task needs from the host at start: the protocol wiring, the startup
+/// inputs and the signal streams created before any slow startup work.
+pub(crate) struct CoordinatorStart {
+    pub(crate) emitter: Emitter,
+    pub(crate) feed: Arc<crate::queries::FeedCell>,
+    pub(crate) closed: tokio::sync::watch::Sender<bool>,
+    pub(crate) startup: EngineOptions,
+    pub(crate) signals: ShutdownSignals,
+}
+
 pub(crate) async fn run(
-    cmd_rx: mpsc::UnboundedReceiver<Command>,
+    mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
     query_rx: mpsc::UnboundedReceiver<crate::queries::QueryRequest>,
-    emitter: Emitter,
-    feed: Arc<crate::queries::FeedCell>,
-    closed: tokio::sync::watch::Sender<bool>,
-    mut startup: EngineOptions,
+    mut start: CoordinatorStart,
 ) {
-    let cold_open_uris = std::mem::take(&mut startup.open_uris);
-    let mut coord = build(&mut startup, emitter, feed).await;
+    let cold_open_uris = std::mem::take(&mut start.startup.open_uris);
+    let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
+
+    if let Some(signal) = start.signals.early {
+        // Only a signal that landed *between* the pre-registration latch read and the Tokio
+        // install can be queued by both. A latch value that already existed before the streams
+        // is consumed once, and a later second signal must stay queued for the force-exit arm.
+        // Tokio may coalesce same-numbered standard signals, so a burst can still be seen as one;
+        // that is the documented residual limit.
+        if start.signals.early_before_streams.is_none() {
+            let duplicate = match signal {
+                libc::SIGTERM => start.signals.sigterm.as_mut(),
+                libc::SIGINT => start.signals.sigint.as_mut(),
+                _ => None,
+            };
+            if let Some(stream) = duplicate {
+                let _ = tokio::time::timeout(Duration::ZERO, stream.recv()).await;
+            }
+        }
+        // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
+        // the session, so run the one signal-shutdown path: it emits `WindowCommand(Quit)`,
+        // flushes settings from a closing UI, shuts down (saving the session), emits
+        // `Engine::ShutdownComplete`, and force-exits on a second signal.
+        info!("Early shutdown signal; saving the session and exiting");
+        super::shutdown::run_signal_shutdown(
+            &mut coord,
+            &mut cmd_rx,
+            &mut start.signals.sigterm,
+            &mut start.signals.sigint,
+        )
+        .await;
+        let _ = start.closed.send(true);
+        return;
+    }
 
     coord.sync_discord_rpc();
     coord.initialize_audio_output().await;
@@ -54,10 +94,9 @@ pub(crate) async fn run(
     }
     coord.start_startup_sync();
 
-    coord.run(cmd_rx, snapshot_rx, query_rx).await;
-    // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
-    // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
-    let _ = closed.send(true);
+    coord
+        .run(cmd_rx, snapshot_rx, query_rx, start.signals, start.closed)
+        .await;
 }
 
 pub(crate) async fn build(
@@ -87,6 +126,7 @@ pub(crate) async fn build(
     });
 
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
+    let startup_undo_window = startup.undo_window;
     let mut backend = std::mem::replace(
         &mut startup.backend,
         Box::new(crate::backend::SilentBackend::new()),
@@ -172,6 +212,10 @@ pub(crate) async fn build(
         stats: Arc::new(PlayStats::default()),
         listen_tx,
         queue: PlaybackQueue::default(),
+        undo: None,
+        undo_next_token: 1,
+        undo_window: startup_undo_window,
+        pending_undo_cover_gc: Vec::new(),
         play_tracker: PlayTracker::default(),
         mpv_loaded_track_id: None,
         pending_restore_seek: None,
@@ -185,6 +229,7 @@ pub(crate) async fn build(
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,
+        entry_gen: 0,
         library_generation: 0,
         settings_generation: AtomicU64::new(0),
         collections_generation: AtomicU64::new(0),

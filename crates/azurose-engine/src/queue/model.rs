@@ -37,7 +37,7 @@ impl Current {
 }
 
 /// The playback source: the album, playlist, artist, search or radio playback started from.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Source {
     pub(super) descriptor: SourceDescriptor,
     /// Play order: what plays in order, shuffled while `shuffle` is on.
@@ -59,7 +59,7 @@ pub(crate) struct Source {
 /// order the user chose. `source` is the album/playlist/artist playback was started from. Playback
 /// drains the unplayed user items first, then continues the source after the track it was on.
 /// Shuffle and repeat apply to the source only; user items never repeat.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct PlaybackQueue {
     /// User "Play next": explicit order, never shuffled, never repeated.
     pub(super) play_next: Vec<PlayableTrack>,
@@ -69,6 +69,11 @@ pub(crate) struct PlaybackQueue {
     /// Applies to the source only.
     pub(super) repeat: RepeatMode,
     pub(super) current: Option<Current>,
+    /// Set when the current *entry* (row) changed to another row, or the current row was removed
+    /// or replaced; never by a re-index of the same row (an edit elsewhere, a move, a shuffle
+    /// toggle). The coordinator drains it with [`PlaybackQueue::take_entry_moved`] into its queue
+    /// undo generation, so every path that moves the current entry goes through this module.
+    pub(super) entry_moved: bool,
 }
 
 impl PlaybackQueue {
@@ -269,7 +274,30 @@ impl PlaybackQueue {
         self.prev_target().is_some()
     }
 
-    /// Makes `target` the current track, keeping the section positions consistent.
+    /// Whether the current entry moved since the last call, and clears the flag.
+    pub(crate) fn take_entry_moved(&mut self) -> bool {
+        std::mem::take(&mut self.entry_moved)
+    }
+
+    /// Records that the current row was removed or replaced, whatever index it ends up at (a row
+    /// that slides into the removed row's index is still another entry).
+    pub(crate) fn mark_entry_moved(&mut self) {
+        self.entry_moved = true;
+    }
+
+    /// Navigation: makes `target` current and records an entry move when it is another row than
+    /// the current one. Within one navigation step nothing is re-indexed, so the slot comparison
+    /// is the row comparison; a replay of the current row (repeat one, a one-track repeat-all
+    /// wrap, a jump to the playing row) keeps the entry.
+    pub(super) fn select(&mut self, target: Current) {
+        if self.current != Some(target) {
+            self.entry_moved = true;
+        }
+        self.set_current(target);
+    }
+
+    /// Makes `target` the current track, keeping the section positions consistent. Re-indexes
+    /// the same row without recording an entry move; navigation uses [`PlaybackQueue::select`].
     pub(super) fn set_current(&mut self, target: Current) {
         match target {
             Current::PlayNext(i) => {
@@ -314,6 +342,23 @@ impl PlaybackQueue {
             ids.extend(back.iter().filter_map(|t| t.local_id().map(str::to_owned)));
         }
         ids
+    }
+
+    /// Makes an existing slot current without re-anchoring the user section. Undo uses it to
+    /// reconcile a restored snapshot with the track the backend still holds when the original edit
+    /// advanced the current row while playback was paused.
+    pub(crate) fn adopt_current(&mut self, queue_ref: QueueRef) -> bool {
+        match queue_ref {
+            QueueRef::PlayNext(i) if (i as usize) < self.play_next.len() => {
+                self.set_current(Current::PlayNext(i as usize));
+                true
+            }
+            QueueRef::Source(i) if (i as usize) < self.source.order.len() => {
+                self.set_current(Current::Source(i as usize));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The section index of the current track, when it sits in that section.

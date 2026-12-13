@@ -287,4 +287,25 @@ void main() {
     expect(snapshot.settingsGeneration, 1);
     expect(container.read(libraryGenerationProvider), 7);
   });
+
+  test('a terminal item before the snapshot ends the app cleanly', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(seq: 1),
+      startsStopped: true,
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _waitFor(
+      () => container.read(projectionProvider).engineStopped,
+      'the terminal engineStopped item',
+    );
+    final ProjectionState state = container.read(projectionProvider);
+    expect(state.status, ProjectionStatus.stopped);
+    expect(state.engineStopped, isTrue);
+    expect(state.snapshot, isNull);
+    expect(bridge.eventsCalls, 1);
+    // The stream ended after the terminal item; that must not turn into a failure.
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(projectionProvider).status, ProjectionStatus.stopped);
+  });
 }

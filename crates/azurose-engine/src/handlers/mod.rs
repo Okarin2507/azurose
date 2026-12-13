@@ -14,5 +14,6 @@ pub(crate) mod playlists;
 pub(crate) mod replaygain;
 mod settings;
 pub(crate) mod tags;
+pub(crate) mod undo;
 pub(crate) mod ytm;
 pub(crate) mod ytm_video;

@@ -35,6 +35,11 @@ class AppShell extends ConsumerWidget {
     // The bridge stream broke or the engine crashed: one official state surface with a retry
     // (which re-subscribes; every subscription starts with a fresh snapshot). A clean shutdown is
     // `engineStopped`, not a failure, and the app is about to exit.
+    if (projection.status == ProjectionStatus.stopped) {
+      // The engine stopped before a snapshot arrived: there is nothing to draw while the
+      // shutdown observer closes the process.
+      return const Scaffold(body: SizedBox.shrink());
+    }
     if (projection.status == ProjectionStatus.failed) {
       return Scaffold(
         body: StateMessage(

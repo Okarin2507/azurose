@@ -6,6 +6,7 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,21 @@ _ExitRecorder _mockExit(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('a stopped-first stream exits without the retry surface', (
+    WidgetTester tester,
+  ) async {
+    final _ExitRecorder exits = _mockExit(tester);
+    await pumpApp(tester, size: const Size(1000, 800), startsStopped: true);
+    expect(
+      find.byType(StateMessage),
+      findsNothing,
+      reason: 'a clean engine stop is not the retry surface',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(exits.exits, 1, reason: 'the shutdown observer exits the app');
+  });
+
   testWidgets(
     'a quit request stops the engine, then exits on ShutdownComplete',
     (WidgetTester tester) async {
