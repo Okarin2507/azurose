@@ -28,6 +28,7 @@ class AlbumCard extends StatefulWidget {
     this.selected = false,
     this.selectionMode = false,
     this.onSelectionChanged,
+    this.focusNode,
     super.key,
   });
 
@@ -68,6 +69,9 @@ class AlbumCard extends StatefulWidget {
   final bool selectionMode;
   final ValueChanged<bool>? onSelectionChanged;
 
+  /// Optional external focus node for grids and tests.
+  final FocusNode? focusNode;
+
   @override
   State<AlbumCard> createState() => _AlbumCardState();
 }
@@ -86,6 +90,7 @@ class _AlbumCardState extends State<AlbumCard> {
     final Widget card = Card.filled(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        focusNode: widget.focusNode,
         onTap: widget.onOpen,
         onSecondaryTap: widget.onSecondaryTap,
         onHover: (bool value) => setState(() => _hovered = value),

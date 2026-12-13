@@ -1,0 +1,121 @@
+/// AlbumCard: content, both actions, hover and keyboard activation (WP5.0).
+library;
+
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:azurose_ui/azurose_ui.dart';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Widget _host(Widget child) => MaterialApp(
+  home: Scaffold(
+    body: Center(child: SizedBox(width: 240, height: 320, child: child)),
+  ),
+);
+
+void main() {
+  testWidgets('shows the album, artist line and the quality data label', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'Afterglow',
+          subtitle: 'The Lanterns · 2021',
+          quality: 'FLAC / 24BIT / 96KHZ',
+          letter: 'Afterglow',
+        ),
+      ),
+    );
+
+    expect(find.text('Afterglow'), findsOneWidget);
+    expect(find.text('The Lanterns · 2021'), findsOneWidget);
+    expect(find.text('FLAC / 24BIT / 96KHZ'), findsOneWidget);
+  });
+
+  testWidgets('a click opens the album; the play button plays it', (
+    WidgetTester tester,
+  ) async {
+    int opened = 0;
+    int played = 0;
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          letter: 'Afterglow',
+          playTooltip: 'Play',
+          onOpen: () => opened++,
+          onPlay: () => played++,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Afterglow'));
+    expect(opened, 1);
+    expect(played, 0);
+
+    // The play affordance appears on hover (UX_SPEC §4.2).
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(AlbumCard)));
+    await tester.pump();
+    await tester.tap(find.byIcon(AzuroseIcons.playArrow));
+    expect(played, 1);
+    expect(opened, 1);
+  });
+
+  testWidgets('Enter plays and Alt+Enter opens the focused card', (
+    WidgetTester tester,
+  ) async {
+    final FocusNode focus = FocusNode();
+    addTearDown(focus.dispose);
+    int opened = 0;
+    int played = 0;
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          focusNode: focus,
+          onOpen: () => opened++,
+          onPlay: () => played++,
+        ),
+      ),
+    );
+    focus.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(played, 1);
+    expect(opened, 0);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    expect(opened, 1);
+  });
+
+  testWidgets('selection shows the official checkbox and toggles', (
+    WidgetTester tester,
+  ) async {
+    bool? next;
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          selectionMode: true,
+          selected: false,
+          onSelectionChanged: (bool value) => next = value,
+        ),
+      ),
+    );
+
+    expect(find.byType(Checkbox), findsOneWidget);
+    await tester.tap(find.byType(Checkbox));
+    expect(next, isTrue);
+  });
+}
