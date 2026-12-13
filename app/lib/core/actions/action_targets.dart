@@ -26,6 +26,7 @@ final class TrackTarget {
     this.queueIndex,
     this.onGoToAlbum,
     this.onGoToArtist,
+    this.onPlay,
   });
 
   /// The opaque track key.
@@ -55,6 +56,11 @@ final class TrackTarget {
 
   final VoidCallback? onGoToAlbum;
   final VoidCallback? onGoToArtist;
+
+  /// Plays this row in its full list context (a key-based scope the catalogue
+  /// cannot express as track keys); when set it wins over the album/context
+  /// fallbacks in `TrackActions.play`.
+  final VoidCallback? onPlay;
 }
 
 /// One album card or row.
@@ -76,10 +82,28 @@ final class AlbumTarget {
 
 /// One artist row or detail header.
 final class ArtistTarget {
-  const ArtistTarget({required this.name, this.onOpen});
+  const ArtistTarget({
+    required this.name,
+    this.artistKey,
+    this.trackCount = 1,
+    this.onOpen,
+    this.onChangePicture,
+  });
 
   final String name;
+
+  /// The folded `ArtistSummary.key`; null hides every play-all and picture
+  /// entry (a name alone cannot build the key-based scope, GAP-B1).
+  final String? artistKey;
+
+  /// Tracks in the artist's scope; used only for queue confirmations.
+  final int trackCount;
+
   final VoidCallback? onOpen;
+
+  /// Opens the picture picker (WP5.6); the bridge call itself is
+  /// `CatalogueCommands.changeArtistPicture`. Null hides the entry.
+  final VoidCallback? onChangePicture;
 }
 
 /// Which kind of playlist a row is (UX_SPEC §7.1 "Playlist, Favorites, Smart").
@@ -127,10 +151,21 @@ final class QueueTarget {
   final VoidCallback? onGoToArtist;
 }
 
-/// A multi-selection of tracks (UX_SPEC §7.1 "Selection"). Mixed selections
-/// are not allowed; albums use their own selection path.
+/// A multi-selection of tracks or of albums (UX_SPEC §7.1 "Selection").
+/// Mixed selections are not allowed: a track selection uses [trackKeys],
+/// an album selection uses [albumKeys] through `TrackScope.albumKeys`.
 final class SelectionTarget {
-  const SelectionTarget({required this.trackKeys});
+  const SelectionTarget({
+    required this.trackKeys,
+    this.albumKeys = const <String>[],
+    this.albumTrackCount = 0,
+  });
 
   final List<String> trackKeys;
+
+  /// Album keys of an album selection, in shown order.
+  final List<String> albumKeys;
+
+  /// Total tracks in the selected albums, for queue confirmations.
+  final int albumTrackCount;
 }

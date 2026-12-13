@@ -61,7 +61,11 @@ Future<FakeBridge> pumpApp(
   required Size size,
   AppSnapshot? snapshot,
   List<AlbumSummary> albums = const <AlbumSummary>[],
+  List<ArtistSummary> artists = const <ArtistSummary>[],
+  List<TrackRow> libraryTracks = const <TrackRow>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
+  Set<String> likedTrackKeys = const <String>{},
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
   PlatformCapabilities? capabilities,
@@ -73,7 +77,11 @@ Future<FakeBridge> pumpApp(
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: snapshot ?? testSnapshot(),
     albums: albums,
+    artists: artists,
+    libraryTracks: libraryTracks,
     albumTracks: albumTracks,
+    artistTracks: artistTracks,
+    likedTrackKeys: likedTrackKeys,
     startsStopped: startsStopped,
   );
   addTearDown(bridge.dispose);

@@ -2164,6 +2164,270 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rename the playlist'**
   String get settingsShortcutRenamePlaylist;
+
+  /// Hint of the Albums tab filter field (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Filter albums'**
+  String get libraryFilterAlbumsHint;
+
+  /// Hint of the Artists tab filter field (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Filter artists'**
+  String get libraryFilterArtistsHint;
+
+  /// Hint of the Tracks tab filter field (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Filter tracks'**
+  String get libraryFilterTracksHint;
+
+  /// Tooltip of the filter field's clear button.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filter'**
+  String get libraryClearFilter;
+
+  /// Action of the no-matches state and the chip row's reset (UX_SPEC §5.5, §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get libraryClearFilters;
+
+  /// Albums tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered).
+  ///
+  /// In en, this message translates to:
+  /// **'No albums match these filters'**
+  String get libraryNoAlbumsMatch;
+
+  /// Artists tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered).
+  ///
+  /// In en, this message translates to:
+  /// **'No artists match these filters'**
+  String get libraryNoArtistsMatch;
+
+  /// Tracks tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered).
+  ///
+  /// In en, this message translates to:
+  /// **'No tracks match these filters'**
+  String get libraryNoTracksMatch;
+
+  /// Action that starts a library rescan (UX_SPEC §7.1 App).
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan library'**
+  String get libraryRescan;
+
+  /// Action of the scan banner (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel scan'**
+  String get libraryCancelScan;
+
+  /// Scan banner while a scan runs (UX_SPEC §8.4); phase is the engine's phase name.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning {phase} · {scanned} of {total}'**
+  String scanScanning(String phase, int scanned, int total);
+
+  /// Scan banner after a finished scan (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Library up to date · {count, plural, =1{1 track} other{{count} tracks}}'**
+  String scanUpToDate(int count);
+
+  /// Scan banner after a cancelled scan (UX_SPEC §8.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan cancelled'**
+  String get scanCancelled;
+
+  /// Chip: liked tracks, or albums containing one (UX_SPEC §5.5 UX-D10).
+  ///
+  /// In en, this message translates to:
+  /// **'Favorites'**
+  String get libraryFilterFavorites;
+
+  /// Chip: lossless above 16 bit or 48 kHz (UX_SPEC §5.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Hi-res'**
+  String get libraryFilterHiRes;
+
+  /// Chip: lossless codecs (UX_SPEC §5.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Lossless'**
+  String get libraryFilterLossless;
+
+  /// Chip: DSD files (UX_SPEC §5.5).
+  ///
+  /// In en, this message translates to:
+  /// **'DSD'**
+  String get libraryFilterDsd;
+
+  /// Chip: added within the last 30 days (UX_SPEC §5.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Recently added'**
+  String get libraryFilterRecentlyAdded;
+
+  /// Sort field: when an album or track entered the library.
+  ///
+  /// In en, this message translates to:
+  /// **'Date added'**
+  String get librarySortDateAdded;
+
+  /// Sort field: the item's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get librarySortName;
+
+  /// Sort field: the artist name.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get librarySortArtist;
+
+  /// Sort field: the release year.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get librarySortYear;
+
+  /// Sort field: when the item was last played.
+  ///
+  /// In en, this message translates to:
+  /// **'Last played'**
+  String get librarySortLastPlayed;
+
+  /// Sort field: how often the item was played.
+  ///
+  /// In en, this message translates to:
+  /// **'Play count'**
+  String get librarySortPlayCount;
+
+  /// Tooltip of the sort direction button while the list sorts ascending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort ascending'**
+  String get librarySortAscending;
+
+  /// Tooltip of the sort direction button while the list sorts descending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort descending'**
+  String get librarySortDescending;
+
+  /// Segment of the Albums view toggle (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Grid'**
+  String get libraryViewGrid;
+
+  /// Segment of the Albums view toggle (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'List'**
+  String get libraryViewList;
+
+  /// Disabled reason of the library Play and Shuffle buttons when nothing matches.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to play'**
+  String get libraryNothingToPlay;
+
+  /// Play tooltip on the Albums tab; the count is the filtered album count (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Play the 1 album shown} other{Play the {count} albums shown}}'**
+  String libraryPlayAlbumsShown(int count);
+
+  /// Shuffle tooltip on the Albums tab (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Shuffle the 1 album shown} other{Shuffle the {count} albums shown}}'**
+  String libraryShuffleAlbumsShown(int count);
+
+  /// Play tooltip on the Tracks tab (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Play the 1 track shown} other{Play the {count} tracks shown}}'**
+  String libraryPlayTracksShown(int count);
+
+  /// Shuffle tooltip on the Tracks tab (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Shuffle the 1 track shown} other{Shuffle the {count} tracks shown}}'**
+  String libraryShuffleTracksShown(int count);
+
+  /// Selection bar label (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 selected} other{{count} selected}}'**
+  String librarySelectedCount(int count);
+
+  /// Tooltip of the selection bar's close button (UX_SPEC §4.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get libraryClearSelection;
+
+  /// Section header for one disc of a multi-disc album (UX_SPEC §4.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Disc {number}'**
+  String albumDisc(int number);
+
+  /// Artist album count on master rows and the artist header.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 album} other{{count} albums}}'**
+  String artistAlbumCount(int count);
+
+  /// Heading of the artist detail's most-played list (UX_SPEC §4.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Most played'**
+  String get artistMostPlayed;
+
+  /// Expands the artist detail's most-played list (UX_SPEC §4.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get artistShowAll;
+
+  /// Collapses the artist detail's most-played list (UX_SPEC §4.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get artistShowLess;
+
+  /// Artist detail error state for a stale key (UX_SPEC §8.1 S4).
+  ///
+  /// In en, this message translates to:
+  /// **'This artist is not in your library any more'**
+  String get artistNotFound;
+
+  /// Artist detail empty state (UX_SPEC §8.1 S4).
+  ///
+  /// In en, this message translates to:
+  /// **'No albums'**
+  String get artistNoAlbums;
+
+  /// Artist action: re-fetch the artist picture online (GAP-B3).
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh picture'**
+  String get actionRefreshPicture;
+
+  /// Album action: scan this album for ReplayGain (GAP-E7).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan ReplayGain'**
+  String get actionScanReplayGain;
 }
 
 class _AppLocalizationsDelegate

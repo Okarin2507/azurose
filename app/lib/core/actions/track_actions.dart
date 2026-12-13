@@ -140,6 +140,10 @@ abstract final class TrackActions {
   ) {
     final Map<String, VoidCallback> callbacks = <String, VoidCallback>{
       play.id: () {
+        if (target.onPlay != null) {
+          target.onPlay!();
+          return;
+        }
         final List<String>? context = target.contextTrackKeys;
         if (context != null && context.isNotEmpty) {
           unawaited(

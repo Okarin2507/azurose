@@ -2,7 +2,8 @@
 //! Direct mode as unsupported instead of failing at runtime.
 
 use azurose_core::backend::{
-    BitPerfectKind, BitPerfectStatus, OutputError, OutputRequest, OutputStatus, ReplayGainMode,
+    BitPerfectKind, BitPerfectReason, BitPerfectStatus, OutputError, OutputRequest, OutputStatus,
+    ReplayGainMode,
     VolumeApply,
 };
 use azurose_core::replaygain::ReplayGainTags;
@@ -49,6 +50,11 @@ impl DirectOutput {
 
     pub(super) fn alteration(&self) -> Option<String> {
         None
+    }
+
+    /// Coded bit-perfect reasons (GAP-E8); the stub never alters samples, so always empty.
+    pub(super) fn bit_perfect_reasons(&self) -> Vec<BitPerfectReason> {
+        Vec::new()
     }
 
     pub(super) fn device(&self) -> Option<&str> {
@@ -125,9 +131,10 @@ impl DirectOutput {
     }
 
     pub(super) fn inactive_status(&self) -> BitPerfectStatus {
-        BitPerfectStatus::new(
+        BitPerfectStatus::with_reasons(
             BitPerfectKind::Inactive,
             "Direct output is not supported on this platform.",
+            vec![BitPerfectReason::HardwareUnavailable],
         )
     }
 

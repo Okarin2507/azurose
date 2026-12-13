@@ -18,7 +18,7 @@ use crate::handlers::library::failed_track_rescan_target;
 use crate::persist::PersistMsg;
 use crate::playback_policy::stale_after_seek;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use crate::queue::MpvAdvance;
 
 impl Coordinator {
@@ -134,8 +134,9 @@ impl Coordinator {
             BackendEvent::Status(status) => self.apply_output_status(status),
             BackendEvent::DevicesChanged(infos) => {
                 let opts: Vec<_> = infos.iter().map(crate::handlers::audio::device_option).collect();
-                self.last_devices = opts.clone();
-                self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts)));
+                let prev_devices = std::mem::replace(&mut self.last_devices, opts.clone());
+                self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts.clone())));
+                self.note_output_device_lost(&prev_devices, &opts);
             }
             BackendEvent::VolumeChanged { volume, muted } => {
                 if (volume - self.shared_vol).abs() > f64::EPSILON {
@@ -178,7 +179,12 @@ impl Coordinator {
                             self.skip_failed_track(&track, &reason, &holders).await;
                         }
                     }
-                    _ => self.notice(NoticeKind::Error, format!("Playback failed · {reason}")),
+                    _ => self.notice_coded(
+                        NoticeKind::Error,
+                        format!("Playback failed · {reason}"),
+                        Some(NoticeCode::PlaybackFailed),
+                        vec![NoticeParam::new("error", reason.clone())],
+                    ),
                 }
             }
             BackendEvent::Exited => {
@@ -186,9 +192,11 @@ impl Coordinator {
                 self.crossfade
                     .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
                 if self.is_playing {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Error,
                         "Audio engine stopped · press play to resume",
+                        Some(NoticeCode::AudioEngineFailed),
+                        Vec::new(),
                     );
                 }
                 if self.mpv_loaded_track_id.is_some() && self.position_s > 0.0 {
@@ -256,7 +264,12 @@ impl Coordinator {
             Ok(()) => self.crossfade.begin(next_track, next_ref),
             Err(err) => {
                 warn!(error = %err, "Crossfade begin failed; falling back to gapless/EOF");
-                self.notice(NoticeKind::Warn, format!("Crossfade failed · {err}"));
+                self.notice_coded(
+                    NoticeKind::Warn,
+                    format!("Crossfade failed · {err}"),
+                    Some(NoticeCode::CrossfadeFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
                 self.sync_mpv_next_ignoring_crossfade();
             }
         }
@@ -270,9 +283,11 @@ impl Coordinator {
             .filter(|t| self.mpv_loaded_track_id.as_deref() == Some(t.runtime_key()))
             .cloned()
         else {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
                 "Playback failed · the audio output could not be opened",
+                Some(NoticeCode::PlaybackFailed),
+                vec![NoticeParam::new("error", "audio output could not be opened")],
             );
             return;
         };
@@ -323,7 +338,15 @@ impl Coordinator {
             "Audio output failed · the output device could not be opened. Press play to retry"
                 .to_owned()
         };
-        self.notice(NoticeKind::Error, message);
+        self.notice_coded(
+            NoticeKind::Error,
+            message.clone(),
+            Some(NoticeCode::PlaybackFailed),
+            vec![
+                NoticeParam::new("error", message),
+                NoticeParam::new("device", device.clone()),
+            ],
+        );
         self.pending_restore_seek = (position > 0.0).then_some(position);
         self.position_s = position;
         self.emit_playback();
@@ -367,7 +390,16 @@ impl Coordinator {
         } else {
             format!("Playback failed · {title} · {reason}")
         };
-        self.notice(NoticeKind::Error, message);
+        self.notice_coded(
+            NoticeKind::Error,
+            message.clone(),
+            Some(NoticeCode::PlaybackFailed),
+            vec![
+                NoticeParam::new("error", message),
+                NoticeParam::new("title", title.clone()),
+                NoticeParam::new("reason", reason.to_owned()),
+            ],
+        );
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.playback_failures += 1;

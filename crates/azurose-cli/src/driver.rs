@@ -92,7 +92,7 @@ impl Driver {
         while self.tracker.scan.is_none() {
             match next_step(&mut self.stream, Some(scan_deadline), &self.interrupt).await {
                 Step::Event(event) => {
-                    handle_event(&mut self.tracker, event, &mut self.out, self.args.events);
+                    handle_event(&mut self.tracker, *event, &mut self.out, self.args.events);
                     if self.out.is_broken() {
                         stop = true;
                         break;
@@ -195,7 +195,7 @@ impl Driver {
         loop {
             match next_step(&mut self.stream, Some(deadline), &self.interrupt).await {
                 Step::Event(event) => {
-                    handle_event(&mut self.tracker, event, &mut self.out, self.args.events);
+                    handle_event(&mut self.tracker, *event, &mut self.out, self.args.events);
                     if self.out.is_broken() {
                         return Ok(());
                     }
@@ -252,7 +252,7 @@ impl Driver {
             }
             match next_step(&mut self.stream, Some(deadline), &self.interrupt).await {
                 Step::Event(event) => {
-                    handle_event(&mut self.tracker, event, &mut self.out, self.args.events);
+                    handle_event(&mut self.tracker, *event, &mut self.out, self.args.events);
                     if self.out.is_broken() {
                         return Ok(());
                     }
@@ -296,7 +296,7 @@ impl Driver {
                 earliest(&[self.duration_deadline, self.tracker.end_deadline(), next_at]);
             match next_step(&mut self.stream, deadline, &self.interrupt).await {
                 Step::Event(event) => {
-                    handle_event(&mut self.tracker, event, &mut self.out, self.args.events);
+                    handle_event(&mut self.tracker, *event, &mut self.out, self.args.events);
                     if self.out.is_broken() {
                         return Ok(());
                     }

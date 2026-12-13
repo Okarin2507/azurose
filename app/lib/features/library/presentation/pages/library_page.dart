@@ -6,8 +6,19 @@ import 'package:flutter/widgets.dart';
 
 /// The Library destination.
 class LibraryPage extends StatelessWidget {
-  const LibraryPage({super.key});
+  const LibraryPage({this.initialTab, super.key});
+
+  /// The route's `?tab=` value (`albums`, `artists` or `tracks`); anything
+  /// else (or nothing) opens Albums.
+  final String? initialTab;
+
+  int get _initialTabIndex => switch (initialTab) {
+    'artists' => 1,
+    'tracks' => 2,
+    _ => 0,
+  };
 
   @override
-  Widget build(BuildContext context) => const LibraryLayout();
+  Widget build(BuildContext context) =>
+      LibraryLayout(initialTabIndex: _initialTabIndex);
 }

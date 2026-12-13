@@ -160,7 +160,7 @@ flowchart LR
 - **Snapshot shape** (`protocol::snapshot`): playback (current `TrackRef` + its `QueueRef` origin,
   playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
   source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
-  id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
+  id/label, direct, bit-perfect kind and coded reasons), library meta (generation, album/track counts,
   restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
   `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
   with every `Collections::StatsUpdated`), `tick_mode`, and the last platform/audio state the
@@ -172,6 +172,15 @@ flowchart LR
   `emit`, so a late attach sees the last value even if the event never fires again. Queue lists,
   library contents, collections, stats, settings structs and recaps are **not** in the snapshot;
   they use the paged queries (WP3.5).
+- **Coded status (WP5.16d).** `Engine::Notice` carries an optional stable `NoticeCode` plus named
+  `NoticeParam`s (scan/ReplayGain/lyrics/cover/artist-picture/backup/playlist/output/playback and
+  similar results; `text` stays the English fallback) and `Coordinator::notice_coded` is the single
+  emitter. `DirectStatus`, `StreamInfo` and `AudioSnapshot` carry coded `BitPerfectReason`s next to
+  the verdict text (core `backend::BitPerfectStatus::reasons`, classified in
+  `azurose-audio-linux::evaluate_bit_perfect`, carried by the mpv backend). When the selected device
+  vanishes from a `DevicesChanged`/`RefreshDevices` list, the coordinator emits
+  `Audio::OutputDeviceLost { device_id, device_name }` plus a coded notice and leaves the selection
+  unchanged for the user to pick another output.
 - **Paged queries (WP3.5, `protocol::query`).** Lists are never pushed: a host fetches the rows it
   renders and every page says which generation it was computed from.
   - **Library pages** (`Engine::albums_page`, `Engine::artists_page`, `Engine::tracks_page`,
@@ -251,7 +260,8 @@ flowchart LR
   - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
     positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
     `ComputeRecap` cached under that request id before `RecapReady`; the cache keeps the newest 8
-    summaries and evicts only the oldest), `collections()` and `stats()` (the payloads the retired
+    summaries and evicts only the oldest), `ui_state()` (the `ui.*` entries of `settings.extra`
+    as `(key, JSON text)` pairs, GAP-U1), `collections()` and `stats()` (the payloads the retired
     `Updated(CollectionsData)` / `StatsUpdated(Arc<PlayStats>)` events carried, now fetched on
     demand with their generation), and `settings()` (a clone of the coordinator's authoritative
     `AppSettings`, including `extra` keys and PEQ profiles this build does not edit). These are
@@ -442,7 +452,13 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   there: the live value is the snapshot's `audio.volume` plus `Audio.VolumeChanged`, which also
   carries hardware/system echoes. `save_settings` sends only DTO fields; the coordinator keeps
   `extra` (unknown keys) and the PEQ profiles from its live settings, so a save cannot drop a
-  newer build's data even when `native-settings.json` is missing or damaged.
+  newer build's data even when `native-settings.json` is missing or damaged. UI state rides the
+  same `extra` map under the `ui.` prefix (GAP-U1): `ui_state()` reads it and `set_ui_state(patch)`
+  (JSON texts, `None` deletes) writes it through `Settings::UpdateUiState`; the bridge rejects a
+  non-`ui.` key or invalid JSON with `InvalidArgument` before sending, and the engine re-checks.
+  `ui.*` keys are device-local by prefix (`backup::is_device_local_key`): export strips them and
+  import ignores them. `inspect_backup_zip(path)` (GAP-B5) wraps the core inspector on a blocking
+  thread and returns the `ZipArchiveSummary` the import dialog follows (UX-D14).
 - **Threading.** frb's worker pool runs the async calls, the bridge's event forwarder runs on the
   engine runtime (`Engine::spawn`), and `MpvBackend` owns its worker threads. The bridge adds no
   runtime and no thread of its own; no call blocks the Dart UI thread.
@@ -707,7 +723,7 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 |---|---|---|
 | `library.json` | `camelCase` — indexed albums & tracks; per-track `replayGain` {`trackGain`, `trackPeak`, `albumGain`, `albumPeak`} is the gain cache (ADR 0003 R4), filled by the scanner from the file's tags and replaced by the apply pipeline after a scan; a re-parse that finds no ReplayGain/R128 tag keeps the cached value, and `replayGainWriteFailed: true` (absent = false) keeps it even over a stale tag until a write succeeds; `scanSchema` records the scanner's tag schema (value 2 re-parses older entries once); `src` is the play URI (SAF `content://`) when present | `core::library` |
 | `native-collections.json` | `camelCase` — playlists, Liked Songs, smart playlists | `core::collections` |
-| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys, including `AndroidKnownVolumeRoots`, included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots`: up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
+| `native-settings.json` | `PascalCase` — lenient per-key parse; unknown keys preserved in `extra`; superset of both apps' keys (Android `EqPreset`/`EqGains` and device-local `Android*` keys, including `AndroidKnownVolumeRoots`, included); Android 1.0.1 PEQ keys and profiles are dropped on load with a log line (ADR 0001 C1). Device-local keys never travel in a backup, including `AndroidBackupSourceRoots` and every `ui.*` UI-state key (GAP-U1, stripped by prefix on export, ignored on import): up to 32 path hints learned from imported backups for the post-scan track-ID remap, persisted on every platform and never exported. | `core::settings` |
 | `native-stats.json` | `PascalCase` — play counts and last-played timestamps; unknown keys preserved in `extra` | `core::stats` |
 | `native-session.json`, `native-queue.json`, `native-queue-original.json`, `native-queue-user.json` | `PascalCase` — restored local queue, pre-shuffle order, user "Play next" order and playback position; unknown keys preserved in `extra`. A 1.0 session has no user file and no split keys (`CurrentSection`, `SourceCursor`, `UserPos`, `SourceKind`, `SourceTitle`, `SourceKey`, `SourceBoundary`); every split key is optional and absent means the 1.0 value, so an old session saves back byte-identically. `Index` keeps the 1.0 meaning (non-YouTube-Music tracks before the source cursor) for old readers. | `core::session` |
 | `lyrics_cache/<sha256>.lrc` | UTF-8 LRC text of online-fetched lyrics, keyed by a hash of the track id (Android/iOS save location; desktop writes `<audio>.lrc` beside the file) | `core::lyrics` |
@@ -737,7 +753,7 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 |---|---|
 | **Material 3 Scheme** | `crates/azurose-core/src/ui_scheme.rs` and its golden test are identical across both repositories. |
 | **Collections Backup ZIP** | Entry names (`native-collections.json`, `native-stats.json`, `native-settings.json`, `listens/<year>.jsonl`, playlist covers `native_pl_*` / `c_<hex>.*`) must remain bidirectionally compatible. Export strips device-local settings (tokens, audio/GPU/window/Android storage keys) and writes `coverArt` as relative `covers/<name>`; import keeps the stored cover name, writes raw bytes and never overwrites an existing non-empty cover, leaves local values for every settings key the backup does not carry (an Android backup has no desktop PEQ profile), appends the backup's path hints to the device-local `AndroidBackupSourceRoots` list (cap 32, never exported), and runs the post-scan remap for foreign track IDs in collections, stats and listens. |
-| **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. `native-settings.json` is a superset of both 1.x apps; Android 1.0.1 PEQ keys and profiles are dropped on load (ADR 0001 C1), device-local keys (`backup::DEVICE_LOCAL_SETTINGS_KEYS`) never travel in a backup. |
+| **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. `native-settings.json` is a superset of both 1.x apps; Android 1.0.1 PEQ keys and profiles are dropped on load (ADR 0001 C1), device-local keys (`backup::DEVICE_LOCAL_SETTINGS_KEYS` and every `ui.*` key, GAP-U1) never travel in a backup. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
 | **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites `scanSchema` always and `replayGain` only when the file carries a tag, so a cached computed gain survives an untagged re-parse; while `replayGainWriteFailed` is true it keeps the cache even over a tag, because the last write to the file failed. |
 | **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource` (ADR 0002 `TrackLocator`); identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |

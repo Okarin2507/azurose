@@ -5,11 +5,12 @@ use std::time::Duration;
 use crate::backend::devices::{SINK_STAGE_EPSILON, direct_gain, sink_stage_after_external_change};
 use crate::mpv_engine::{AudioPath, MpvEngine};
 use azurose_audio_linux::{
-    AlsaDirect, AlsaMixer, AudioFormat, BitPerfectKind as AlsaBitPerfectKind, HwGain,
-    evaluate_bit_perfect,
+    AlsaDirect, AlsaMixer, AudioFormat, BitPerfectKind as AlsaBitPerfectKind,
+    BitPerfectReason as AlsaBitPerfectReason, HwGain, evaluate_bit_perfect,
 };
 use azurose_core::backend::{
-    AudioFormatInfo, BitPerfectKind, BitPerfectStatus, OutputStatus, ReplayGainMode, VolumeApply,
+    AudioFormatInfo, BitPerfectKind, BitPerfectReason, BitPerfectStatus, OutputStatus,
+    ReplayGainMode, VolumeApply,
 };
 use azurose_core::replaygain::ReplayGainTags;
 
@@ -198,7 +199,11 @@ impl super::DirectOutput {
         let active = self.is_active();
         let (bit_perfect, volume_hint) = if active {
             let status = if is_stream {
-                BitPerfectStatus::new(BitPerfectKind::Direct, "Lossy stream · direct output")
+                BitPerfectStatus::with_reasons(
+                    BitPerfectKind::Direct,
+                    "Lossy stream · direct output",
+                    vec![BitPerfectReason::LossyCodec],
+                )
             } else {
                 let input = path.input.as_ref().map(to_alsa_format);
                 let evaluated = evaluate_bit_perfect(
@@ -208,7 +213,11 @@ impl super::DirectOutput {
                     track_bits,
                     self.alteration.as_deref(),
                 );
-                BitPerfectStatus::new(map_bit_perfect(evaluated.kind), evaluated.text)
+                BitPerfectStatus::with_reasons(
+                    map_bit_perfect(evaluated.kind),
+                    evaluated.text,
+                    evaluated.reasons.iter().map(|r| map_reason(*r)).collect(),
+                )
             };
             (status, self.volume_hint(rg_mode))
         } else {
@@ -227,9 +236,10 @@ impl super::DirectOutput {
 
     /// The status when a Direct device is configured but the card is not held.
     pub(crate) fn inactive_status(&self) -> BitPerfectStatus {
-        BitPerfectStatus::new(
+        BitPerfectStatus::with_reasons(
             BitPerfectKind::Inactive,
             "Not active. Playing through PipeWire.",
+            vec![BitPerfectReason::SharedOutput],
         )
     }
 
@@ -271,6 +281,29 @@ fn to_alsa_format(info: &AudioFormatInfo) -> AudioFormat {
         rate: info.rate,
         channels: info.channels,
     }
+}
+
+pub(crate) fn map_reason(reason: AlsaBitPerfectReason) -> BitPerfectReason {
+    match reason {
+        AlsaBitPerfectReason::Volume => BitPerfectReason::Volume,
+        AlsaBitPerfectReason::Equalizer => BitPerfectReason::Equalizer,
+        AlsaBitPerfectReason::ReplayGain => BitPerfectReason::ReplayGain,
+        AlsaBitPerfectReason::Resampling => BitPerfectReason::Resampling,
+        AlsaBitPerfectReason::ChannelMixing => BitPerfectReason::ChannelMixing,
+        AlsaBitPerfectReason::BitDepthReduction => BitPerfectReason::BitDepthReduction,
+        AlsaBitPerfectReason::LossyCodec => BitPerfectReason::LossyCodec,
+        AlsaBitPerfectReason::SharedOutput => BitPerfectReason::SharedOutput,
+        AlsaBitPerfectReason::HardwareUnavailable => BitPerfectReason::HardwareUnavailable,
+        AlsaBitPerfectReason::Other => BitPerfectReason::Other,
+    }
+}
+
+/// Coded reasons for one mpv alteration string (GAP-E8), via the ALSA classifier.
+pub(crate) fn reasons_for_alteration(alteration: &str) -> Vec<BitPerfectReason> {
+    azurose_audio_linux::bit_perfect_reasons_for_alteration(alteration)
+        .iter()
+        .map(|r| map_reason(*r))
+        .collect()
 }
 
 fn map_bit_perfect(kind: AlsaBitPerfectKind) -> BitPerfectKind {

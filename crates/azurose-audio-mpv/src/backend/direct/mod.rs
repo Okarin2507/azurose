@@ -128,6 +128,14 @@ impl DirectOutput {
         self.alteration.clone()
     }
 
+    /// Coded bit-perfect reasons for the current alteration (GAP-E8); empty when unaltered.
+    pub(super) fn bit_perfect_reasons(&self) -> Vec<azurose_core::backend::BitPerfectReason> {
+        match &self.alteration {
+            Some(altered) => stage::reasons_for_alteration(altered),
+            None => Vec::new(),
+        }
+    }
+
     /// The `hw:` device string of the held card.
     pub(super) fn device(&self) -> Option<&str> {
         self.device.as_deref()

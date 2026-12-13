@@ -24,7 +24,7 @@ use crate::coordinator::Coordinator;
 use crate::listen_writer::ListenWriterMsg;
 use crate::protocol::command::history::Command as HistoryCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use imports::ListenImportDone;
 
 pub(crate) enum ListenMsg {
@@ -35,7 +35,12 @@ pub(crate) enum ListenMsg {
         period: RecapPeriod,
         summary: Box<RecapSummary>,
     },
-    Notice { kind: NoticeKind, text: String },
+    Notice {
+        kind: NoticeKind,
+        text: String,
+        code: Option<NoticeCode>,
+        params: Vec<NoticeParam>,
+    },
 }
 
 /// How many computed recaps stay cached for the recap query.
@@ -364,7 +369,12 @@ impl Coordinator {
                     period,
                 }));
             }
-            Some(ListenMsg::Notice { kind, text }) => self.notice(kind, text),
+            Some(ListenMsg::Notice {
+                kind,
+                text,
+                code,
+                params,
+            }) => self.notice_coded(kind, text, code, params),
             None => self.listens.msg_rx = None,
         }
     }

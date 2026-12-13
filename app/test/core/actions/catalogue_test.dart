@@ -104,6 +104,7 @@ void main() {
       'album.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
       'album.goToArtist': ('actionGoToArtist', AzuroseIcons.person),
       'album.editTags': ('actionEditAlbumTags', AzuroseIcons.tune),
+      'album.scanReplayGain': ('actionScanReplayGain', AzuroseIcons.equalizer),
       'album.open': ('actionOpen', AzuroseIcons.chevronRight),
       'album.removeFromLibrary': (
         'actionRemoveFromLibrary',
@@ -118,6 +119,7 @@ void main() {
       'artist.addToQueue': ('actionAddToQueue', AzuroseIcons.queueMusic),
       'artist.changePicture': ('actionChangePicture', AzuroseIcons.person),
       'artist.resetPicture': ('actionResetPicture', AzuroseIcons.close),
+      'artist.refreshPicture': ('actionRefreshPicture', AzuroseIcons.person),
     });
     _expectEntries(PlaylistActions.definitions, <String, (String, IconData)>{
       'playlist.new': ('actionNewPlaylist', AzuroseIcons.add),
@@ -235,6 +237,7 @@ void main() {
       'album.shuffle',
       'album.playNext',
       'album.addToQueue',
+      'album.scanReplayGain',
       'album.open',
     ]);
     expect(
@@ -254,15 +257,56 @@ void main() {
     _action(sections, 'album.addToQueue').onSelected();
     await _settle();
     expect(bridge.calls.last.name, 'addAlbumToQueue');
+    _action(sections, 'album.scanReplayGain').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'scanReplayGainAlbum');
+    expect(bridge.calls.last.argument, 'Album\u001FArtist');
   });
 
-  test('Artist exposes only Open while play-all waits for GAP-B1', () {
+  test('Artist without a key exposes only Open', () {
     final List<UiMenuSection> sections = ArtistActions.menu(
       commands,
       l10n,
       ArtistTarget(name: 'The Lanterns', onOpen: () {}),
     );
     expect(_ids(sections), <String>['artist.open']);
+  });
+
+  test('Artist with a key plays its scope and manages its picture', () async {
+    final List<UiMenuSection> sections = ArtistActions.menu(
+      commands,
+      l10n,
+      const ArtistTarget(
+        name: 'The Lanterns',
+        artistKey: 'the lanterns',
+        trackCount: 6,
+        onOpen: null,
+      ),
+    );
+    expect(_ids(sections), <String>[
+      'artist.play',
+      'artist.shuffle',
+      'artist.playNext',
+      'artist.addToQueue',
+      'artist.resetPicture',
+      'artist.refreshPicture',
+    ]);
+    _action(sections, 'artist.play').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'playScope');
+    final Map<String, Object?> playArgument =
+        bridge.calls.last.argument! as Map<String, Object?>;
+    final TrackScope scope = playArgument['scope']! as TrackScope;
+    expect(scope.kind, TrackScopeKind.artist);
+    expect(scope.key, 'the lanterns');
+    expect(playArgument['sort'], isNull);
+
+    _action(sections, 'artist.resetPicture').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'resetArtistPicture');
+    _action(sections, 'artist.refreshPicture').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'refreshArtistPicture');
   });
 
   test(
@@ -506,6 +550,46 @@ void main() {
     final Map<String, Object> argument =
         bridge.calls.single.argument! as Map<String, Object>;
     expect(argument['keys'], <String>['/1.flac', '/2.flac']);
+  });
+
+  test('Album selection Play uses the albumKeys scope', () async {
+    bridge.albumTracks['Album\u001FArtist'] = const <TrackRow>[
+      TrackRow(
+        key: '/1.flac',
+        title: 'One',
+        artist: 'Artist',
+        album: 'Album',
+        durationS: 60,
+        trackNumber: 1,
+        discNumber: 1,
+      ),
+    ];
+    final List<UiMenuSection> sections = SelectionActions.albumMenu(
+      commands,
+      l10n,
+      const SelectionTarget(
+        trackKeys: <String>[],
+        albumKeys: <String>['Album\u001FArtist', 'Other\u001FArtist'],
+        albumTrackCount: 9,
+      ),
+    );
+    expect(_ids(sections), <String>[
+      'selection.play',
+      'selection.playNext',
+      'selection.addToQueue',
+    ]);
+    _action(sections, 'selection.playNext').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'playNextScope');
+    final Map<String, Object?> argument =
+        bridge.calls.last.argument! as Map<String, Object?>;
+    final TrackScope scope = argument['scope']! as TrackScope;
+    expect(scope.kind, TrackScopeKind.albumKeys);
+    expect(scope.keys, <String>['Album\u001FArtist', 'Other\u001FArtist']);
+    final ActionSnackBarService snackBar = container.read(
+      actionSnackBarProvider,
+    );
+    expect(snackBar.current.value!.text, l10n.snackPlaysNext(9));
   });
 
   test('UndoAvailable opens the slot and UndoExpired closes it', () async {

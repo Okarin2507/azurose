@@ -44,6 +44,10 @@ pub(crate) enum QueryRequest {
     Settings {
         reply: oneshot::Sender<AppSettings>,
     },
+    /// The UI-state entries (GAP-U1) as `(key, JSON text)` pairs sorted by key.
+    UiState {
+        reply: oneshot::Sender<Vec<(String, String)>>,
+    },
     /// The track a listen is currently open for, if any. A test hook for the undo/listen rules.
     ActiveListen {
         reply: oneshot::Sender<Option<String>>,
@@ -84,6 +88,15 @@ impl Coordinator {
             }
             QueryRequest::Settings { reply } => {
                 let _ = reply.send(self.settings.clone());
+            }
+            QueryRequest::UiState { reply } => {
+                let entries = self
+                    .settings
+                    .ui_state_entries()
+                    .into_iter()
+                    .map(|(key, value)| (key, value.to_string()))
+                    .collect();
+                let _ = reply.send(entries);
             }
             QueryRequest::ActiveListen { reply } => {
                 let _ = reply.send(

@@ -10,6 +10,9 @@ abstract final class LibraryRoutes {
   /// The Library destination, with the Albums tab selected.
   static const String library = '/library';
 
+  /// The Library destination with one tab selected (`artists`, `tracks`).
+  static String libraryTab(String tab) => '/library?tab=$tab';
+
   /// Album detail; `key` is the opaque album key and is percent-encoded exactly once in the URL.
   static String album(String key) =>
       '/library/albums/${Uri.encodeComponent(key)}';

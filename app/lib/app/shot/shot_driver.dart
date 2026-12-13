@@ -16,6 +16,7 @@ import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
+import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
@@ -45,6 +46,12 @@ final class ShotDriver {
     switch (step.name) {
       case 'lib':
         _router.go(LibraryRoutes.library);
+      case 'lib-artists':
+        _router.go(LibraryRoutes.libraryTab('artists'));
+      case 'lib-tracks':
+        _router.go(LibraryRoutes.libraryTab('tracks'));
+      case 'artist':
+        _router.go(LibraryRoutes.artist(await _firstArtistKey()));
       case 'detail':
         _router.go(LibraryRoutes.album(await _firstAlbumKey()));
       case 'back':
@@ -118,6 +125,14 @@ final class ShotDriver {
         }
       case 'lib':
         _expectPath(LibraryRoutes.library);
+      case 'lib-artists':
+        _expectTab('artists');
+      case 'lib-tracks':
+        _expectTab('tracks');
+      case 'artist':
+        if (!_currentPath.startsWith('${LibraryRoutes.library}/artists/')) {
+          throw StateError('artist did not open an artist route');
+        }
       case 'detail':
         if (!_currentPath.startsWith('${LibraryRoutes.library}/albums/')) {
           throw StateError('detail did not open an album route');
@@ -169,6 +184,15 @@ final class ShotDriver {
     }
   }
 
+  void _expectTab(String expected) {
+    _expectPath(LibraryRoutes.library);
+    final String? tab =
+        _router.routerDelegate.currentConfiguration.uri.queryParameters['tab'];
+    if (tab != expected) {
+      throw StateError('expected library tab "$expected", found "$tab"');
+    }
+  }
+
   void _expectPath(String expected) {
     if (_currentPath != expected) {
       throw StateError('expected route "$expected", found "$_currentPath"');
@@ -185,6 +209,18 @@ final class ShotDriver {
       );
     }
     return state.albums.first.key;
+  }
+
+  Future<String> _firstArtistKey() async {
+    final ArtistsState state = await _ref
+        .read(artistsProvider.future)
+        .timeout(albumTimeout);
+    if (state.artists.isEmpty) {
+      throw StateError(
+        'step needs an artist, but the seeded library is empty (AZUROSE_APPDIR)',
+      );
+    }
+    return state.artists.first.key;
   }
 
   ThemeSetup _withScheme(ThemeSetup base, ColorSchemePreference scheme) =>

@@ -22,6 +22,7 @@ mod end_to_end_scopes;
 mod online;
 mod projection;
 mod stream;
+mod wp516d;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());

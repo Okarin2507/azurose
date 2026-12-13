@@ -38,5 +38,7 @@ String catalogueLabel(AppLocalizations l10n, String key) => switch (key) {
   'actionDeletePlaylist' => l10n.actionDeletePlaylist,
   'actionChangePicture' => l10n.actionChangePicture,
   'actionResetPicture' => l10n.actionResetPicture,
+  'actionRefreshPicture' => l10n.actionRefreshPicture,
+  'actionScanReplayGain' => l10n.actionScanReplayGain,
   _ => key,
 };

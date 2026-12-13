@@ -1,0 +1,103 @@
+/// Projection store status and immutable state snapshot.
+library;
+
+import 'package:azurose/core/bridge/bridge.dart';
+
+/// Loading / ready / stopped / failed, as far as the shell cares.
+enum ProjectionStatus { loading, ready, stopped, failed }
+
+/// The projection store's state.
+final class ProjectionState {
+  const ProjectionState.loading()
+    : status = ProjectionStatus.loading,
+      snapshot = null,
+      error = null,
+      notice = null,
+      outputDeviceLost = null,
+      undo = null,
+      undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
+      quitRequested = false,
+      engineStopped = false;
+
+  const ProjectionState.ready(
+    AppSnapshot this.snapshot, {
+    this.notice,
+    this.outputDeviceLost,
+    this.undo,
+    this.undoExpiredToken,
+    this.scanProgress,
+    this.scanFinishedCancelled,
+    this.artistPictureChanged,
+    this.quitRequested = false,
+    this.engineStopped = false,
+  }) : status = ProjectionStatus.ready,
+       error = null;
+
+  /// The engine stopped before a snapshot arrived (an early SIGTERM before Dart attached).
+  ///
+  /// There is no state to show; the app's shutdown observer sees [engineStopped] and exits. This
+  /// is deliberately not [failed]: nothing broke and retrying cannot revive the engine.
+  const ProjectionState.stopped()
+    : status = ProjectionStatus.stopped,
+      snapshot = null,
+      error = null,
+      notice = null,
+      outputDeviceLost = null,
+      undo = null,
+      undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
+      quitRequested = false,
+      engineStopped = true;
+
+  const ProjectionState.failed(String this.error)
+    : status = ProjectionStatus.failed,
+      snapshot = null,
+      notice = null,
+      outputDeviceLost = null,
+      undo = null,
+      undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
+      quitRequested = false,
+      engineStopped = false;
+
+  final ProjectionStatus status;
+  final AppSnapshot? snapshot;
+  final String? error;
+
+  /// The running scan's latest progress, or null when no scan is running (UX_SPEC §8.4).
+  final ScanProgress? scanProgress;
+
+  /// Whether the last finished scan was cancelled; null when no scan has finished (or a new
+  /// scan is running).
+  final bool? scanFinishedCancelled;
+
+  /// The latest `ArtistPictureChanged` (GAP-B3), kept so a mounted artist page can apply the
+  /// live picture without re-querying.
+  final ArtistPictureChanged? artistPictureChanged;
+
+  /// The last engine notice (errors, scan results, …); P5 renders them.
+  final Notice? notice;
+
+  /// The last output device lost mid-playback (GAP-E9); §8.1 renders it until the user
+  /// picks another output, a direct path becomes active, or the device reappears.
+  final OutputDeviceLost? outputDeviceLost;
+
+  /// The live undo slot, if any; cleared by `UndoExpired`.
+  final UndoAvailable? undo;
+
+  /// The last token the engine expired, for the snackbar coordinator.
+  final int? undoExpiredToken;
+
+  /// The engine asked the host to close (`WindowCommand(Quit)`).
+  final bool quitRequested;
+
+  /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
+  final bool engineStopped;
+}

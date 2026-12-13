@@ -96,6 +96,88 @@ final class CatalogueCommands {
     }
   }
 
+  /// Plays a key-based scope (GAP-B1 remainder, WP5.16b): the engine builds the
+  /// track list in Rust, so no whole-library list crosses the FFI.
+  Future<void> playScope(
+    TrackScope scope, {
+    LibrarySort? sort,
+    TrackFilter filter = const TrackFilter(),
+    int? start,
+    bool? shuffle,
+  }) => _guard(
+    () => _bridge.playScope(
+      scope,
+      sort: sort,
+      filter: filter,
+      start: start,
+      shuffle: shuffle,
+    ),
+    'playScope',
+  );
+
+  /// Plays next a key-based scope, then its confirmation (UX_SPEC §10.4).
+  Future<void> playNextScope(
+    TrackScope scope, {
+    required String confirmation,
+    LibrarySort? sort,
+    TrackFilter filter = const TrackFilter(),
+  }) async {
+    if (await _guard(
+      () => _bridge.playNextScope(scope, sort: sort, filter: filter),
+      'playNextScope',
+    )) {
+      _snackBar.show(SnackMessage(text: confirmation));
+    }
+  }
+
+  /// Adds a key-based scope to the queue, then its confirmation.
+  Future<void> addScopeToQueue(
+    TrackScope scope, {
+    required String confirmation,
+    LibrarySort? sort,
+    TrackFilter filter = const TrackFilter(),
+  }) async {
+    if (await _guard(
+      () => _bridge.addScopeToQueue(scope, sort: sort, filter: filter),
+      'addScopeToQueue',
+    )) {
+      _snackBar.show(SnackMessage(text: confirmation));
+    }
+  }
+
+  /// Scans one album for ReplayGain and writes its tags (GAP-E7).
+  Future<void> scanReplayGainAlbum(String albumKey) => _guard(
+    () => _bridge.scanReplayGainAlbum(albumKey),
+    'scanReplayGainAlbum',
+  );
+
+  /// Sets a user-customized artist picture from a local image (GAP-B3); the file
+  /// picker that produces [imagePath] belongs to the overlays (WP5.6).
+  Future<void> changeArtistPicture({
+    required String artistKey,
+    required String imagePath,
+  }) => _guard(
+    () =>
+        _bridge.changeArtistPicture(artistKey: artistKey, imagePath: imagePath),
+    'changeArtistPicture',
+  );
+
+  /// Removes the customized artist picture (GAP-B3).
+  Future<void> resetArtistPicture(String artistKey) =>
+      _guard(() => _bridge.resetArtistPicture(artistKey), 'resetArtistPicture');
+
+  /// Re-fetches one artist's picture online (GAP-B3).
+  Future<void> refreshArtistPicture({
+    required String artistKey,
+    String artistName = '',
+  }) => _guard(
+    () => _bridge.refreshArtistPicture(
+      artistKey: artistKey,
+      artistName: artistName,
+    ),
+    'refreshArtistPicture',
+  );
+
   Future<void> jumpToQueue({
     required QueueSection section,
     required int index,

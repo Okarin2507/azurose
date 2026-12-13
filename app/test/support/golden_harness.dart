@@ -125,6 +125,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 232,
     trackNumber: 1,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
   TrackRow(
     key: '/music/afterglow/02-paper-moon.flac',
@@ -134,6 +137,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 258,
     trackNumber: 2,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
   TrackRow(
     key: '/music/afterglow/03-slow-tide.flac',
@@ -143,6 +149,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 244,
     trackNumber: 3,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
   TrackRow(
     key: '/music/afterglow/04-harbour-road.flac',
@@ -152,6 +161,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 301,
     trackNumber: 4,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
   TrackRow(
     key: '/music/afterglow/05-night-bus.flac',
@@ -161,6 +173,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 268,
     trackNumber: 5,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
   TrackRow(
     key: '/music/afterglow/06-afterglow.flac',
@@ -170,6 +185,9 @@ const List<TrackRow> goldenTracks = <TrackRow>[
     durationS: 217,
     trackNumber: 6,
     discNumber: 1,
+    codec: 'FLAC',
+    bitsPerSample: 24,
+    sampleRate: 96000,
   ),
 ];
 
@@ -177,6 +195,110 @@ const List<TrackRow> goldenTracks = <TrackRow>[
 final Map<String, List<TrackRow>> goldenAlbumTracks = <String, List<TrackRow>>{
   goldenAlbums.first.key: goldenTracks,
 };
+
+/// The artists of [goldenAlbums], keyed by the folded (lowercase) name.
+const List<ArtistSummary> goldenArtists = <ArtistSummary>[
+  ArtistSummary(
+    key: 'the lanterns',
+    name: 'The Lanterns',
+    albumCount: 1,
+    trackCount: 6,
+    newestAddedAt: 0,
+  ),
+  ArtistSummary(
+    key: 'mira vale',
+    name: 'Mira Vale',
+    albumCount: 1,
+    trackCount: 4,
+    newestAddedAt: 0,
+  ),
+  ArtistSummary(
+    key: 'northern drift',
+    name: 'Northern Drift',
+    albumCount: 1,
+    trackCount: 5,
+    newestAddedAt: 0,
+  ),
+  ArtistSummary(
+    key: 'ada fern',
+    name: 'Ada Fern',
+    albumCount: 1,
+    trackCount: 5,
+    newestAddedAt: 0,
+  ),
+];
+
+/// Per-artist rows for the artist goldens (most-played lists).
+final Map<String, List<TrackRow>> goldenArtistTracks = <String, List<TrackRow>>{
+  'the lanterns': goldenTracks,
+  'mira vale': <TrackRow>[
+    const TrackRow(
+      key: '/music/blue-hour/01-coast-light.flac',
+      title: 'Coast Light',
+      artist: 'Mira Vale',
+      album: 'Blue Hour',
+      durationS: 214,
+      trackNumber: 1,
+      discNumber: 1,
+      codec: 'FLAC',
+      bitsPerSample: 16,
+      sampleRate: 44100,
+    ),
+    const TrackRow(
+      key: '/music/blue-hour/02-half-past-six.flac',
+      title: 'Half Past Six',
+      artist: 'Mira Vale',
+      album: 'Blue Hour',
+      durationS: 187,
+      trackNumber: 2,
+      discNumber: 1,
+      codec: 'FLAC',
+      bitsPerSample: 16,
+      sampleRate: 44100,
+    ),
+  ],
+  'northern drift': <TrackRow>[
+    const TrackRow(
+      key: '/music/coastlines/01-ebb.flac',
+      title: 'Ebb',
+      artist: 'Northern Drift',
+      album: 'Coastlines',
+      durationS: 198,
+      trackNumber: 1,
+      discNumber: 1,
+      codec: 'MP3',
+    ),
+  ],
+  'ada fern': <TrackRow>[
+    const TrackRow(
+      key: '/music/glasshouse/01-hothouse.flac',
+      title: 'Hothouse',
+      artist: 'Ada Fern',
+      album: 'Glasshouse',
+      durationS: 221,
+      trackNumber: 1,
+      discNumber: 1,
+      codec: 'FLAC',
+      bitsPerSample: 16,
+      sampleRate: 44100,
+    ),
+    const TrackRow(
+      key: '/music/glasshouse/02-fernhouse.flac',
+      title: 'Fernhouse',
+      artist: 'Ada Fern',
+      album: 'Glasshouse',
+      durationS: 176,
+      trackNumber: 2,
+      discNumber: 1,
+      codec: 'FLAC',
+      bitsPerSample: 16,
+      sampleRate: 44100,
+    ),
+  ],
+};
+
+/// Library-wide rows for the Tracks tab golden (the first album's tracks).
+final List<TrackRow> goldenLibraryTracks = goldenTracks;
 
 /// The golden queue: a 6-track source at its first track, next available.
 const QueueState goldenQueue = QueueState(
@@ -276,13 +398,19 @@ Future<GoldenApp> pumpGoldenApp(
   required Size size,
   AppSnapshot? snapshot,
   List<AlbumSummary> albums = const <AlbumSummary>[],
+  List<ArtistSummary> artists = const <ArtistSummary>[],
+  List<TrackRow> libraryTracks = const <TrackRow>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
   ThemeSetup theme = testTheme,
 }) async {
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: snapshot ?? testSnapshot(),
     albums: albums,
+    artists: artists,
+    libraryTracks: libraryTracks,
     albumTracks: albumTracks,
+    artistTracks: artistTracks,
   );
   addTearDown(bridge.dispose);
   final GlobalKey boundaryKey = await pumpInBoundary(

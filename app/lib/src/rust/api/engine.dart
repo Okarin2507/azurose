@@ -119,6 +119,19 @@ class ArtistPictureInfo {
 
 enum BitPerfectKind { unknown, perfect, direct, notPerfect, inactive }
 
+enum BitPerfectReason {
+  volume,
+  equalizer,
+  replayGain,
+  resampling,
+  channelMixing,
+  bitDepthReduction,
+  lossyCodec,
+  sharedOutput,
+  hardwareUnavailable,
+  other,
+}
+
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
   /// The real desktop backend (`libmpv`, Direct ALSA, PipeWire bridge).

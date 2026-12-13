@@ -18,7 +18,7 @@ use super::{LyricsMsg, save_batch_lyrics};
 use crate::coordinator::Coordinator;
 use crate::protocol::types::{
     BatchItemOutcome, BatchLogEntry, LyricProviders, LyricSaveMode, LyricsBatchProgress,
-    LyricsBatchSummary, NoticeKind,
+    LyricsBatchSummary, NoticeCode, NoticeKind, NoticeParam,
 };
 
 const BATCH_WORKERS: usize = 6;
@@ -329,13 +329,21 @@ impl Coordinator {
         self.emit_batch_finished(s.clone());
 
         let found_total = s.found_synced + s.found_plain;
-        let (kind, msg) = if s.cancelled {
+        let batch_params = vec![
+            NoticeParam::new("synced", s.found_synced.to_string()),
+            NoticeParam::new("plain", s.found_plain.to_string()),
+            NoticeParam::new("skipped", s.skipped.to_string()),
+            NoticeParam::new("not_found", s.not_found.to_string()),
+            NoticeParam::new("failed", s.failed.to_string()),
+        ];
+        let (kind, msg, code) = if s.cancelled {
             (
                 NoticeKind::Info,
                 format!(
                     "Lyrics cancelled · {} synced, {} plain",
                     s.found_synced, s.found_plain
                 ),
+                NoticeCode::LyricsBatchCancelled,
             )
         } else if found_total > 0 {
             (
@@ -344,11 +352,13 @@ impl Coordinator {
                     "Lyrics done · {} synced, {} plain, {} skipped",
                     s.found_synced, s.found_plain, s.skipped
                 ),
+                NoticeCode::LyricsBatchFinished,
             )
         } else if s.failed > 0 {
             (
                 NoticeKind::Error,
                 format!("Lyrics failed · {} errors", s.failed),
+                NoticeCode::LyricsBatchFinished,
             )
         } else {
             (
@@ -357,9 +367,10 @@ impl Coordinator {
                     "Lyrics done · {} skipped, {} not found",
                     s.skipped, s.not_found
                 ),
+                NoticeCode::LyricsBatchFinished,
             )
         };
-        self.notice(kind, msg);
+        self.notice_coded(kind, msg, Some(code), batch_params);
     }
 }
 

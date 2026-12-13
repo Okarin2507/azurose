@@ -17,7 +17,7 @@ use azurose_core::{Album, LibraryStore, library_view};
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{ArtistPictureInfo, NoticeKind};
+use crate::protocol::types::{ArtistPictureInfo, NoticeCode, NoticeKind, NoticeParam};
 
 #[cfg(test)]
 mod tests;
@@ -134,18 +134,30 @@ impl Coordinator {
             Some(OnlineMsg::AlbumCoverSet { album_name, result }) => match result {
                 Ok(Some(_path)) => {
                     self.reload_library(true).await;
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Success,
                         format!("Cover updated · {album_name}"),
+                        Some(NoticeCode::CoverSet),
+                        vec![NoticeParam::new("album", album_name.clone())],
                     );
                 }
-                Ok(None) => self.notice(
+                Ok(None) => self.notice_coded(
                     NoticeKind::Error,
-                    "Cover not set · album not found".to_owned(),
+                    "Cover not set · album not found",
+                    Some(NoticeCode::CoverFailed),
+                    vec![
+                        NoticeParam::new("error", "album not found"),
+                        NoticeParam::new("album", album_name.clone()),
+                    ],
                 ),
-                Err(err) => self.notice(
+                Err(err) => self.notice_coded(
                     NoticeKind::Error,
                     format!("Cover not set · {err}"),
+                    Some(NoticeCode::CoverFailed),
+                    vec![
+                        NoticeParam::new("error", err.clone()),
+                        NoticeParam::new("album", album_name.clone()),
+                    ],
                 ),
             },
             Some(OnlineMsg::ArtistPicture {
@@ -163,44 +175,62 @@ impl Coordinator {
                             custom: info.as_ref().is_some_and(|info| info.custom),
                         },
                     ));
-                    let (kind, text) = match op {
+                    let (kind, text, code) = match op {
                         ArtistPictureOp::Change => (
                             NoticeKind::Success,
                             "Artist picture updated · locked against rescans".to_owned(),
+                            NoticeCode::ArtistPictureSet,
                         ),
                         ArtistPictureOp::Reset => (
                             NoticeKind::Info,
                             "Artist picture reset · restored to automatic".to_owned(),
+                            NoticeCode::ArtistPictureReset,
                         ),
                         ArtistPictureOp::Refresh => {
                             if info.is_some() {
                                 (
                                     NoticeKind::Success,
                                     "Artist picture refreshed".to_owned(),
+                                    NoticeCode::ArtistPictureRefreshed,
                                 )
                             } else {
                                 (
                                     NoticeKind::Info,
                                     "No picture found online for this artist".to_owned(),
+                                    NoticeCode::ArtistPictureNotFound,
                                 )
                             }
                         }
                     };
-                    self.notice(kind, text);
+                    self.notice_coded(
+                        kind,
+                        text,
+                        Some(code),
+                        vec![NoticeParam::new("artist_key", artist_key.clone())],
+                    );
                 }
-                Err(err) => self.notice(
+                Err(err) => self.notice_coded(
                     NoticeKind::Error,
                     format!("Artist picture failed · {err}"),
+                    Some(NoticeCode::ArtistPictureFailed),
+                    vec![
+                        NoticeParam::new("error", err.clone()),
+                        NoticeParam::new("artist_key", artist_key.clone()),
+                    ],
                 ),
             },
             Some(OnlineMsg::ArtistPicturesCleared { removed }) => match removed {
-                Ok(_) => self.notice(
+                Ok(removed) => self.notice_coded(
                     NoticeKind::Info,
-                    "Artist pictures cleared · custom pictures preserved".to_owned(),
+                    "Artist pictures cleared · custom pictures preserved",
+                    Some(NoticeCode::ArtistPicturesCleared),
+                    vec![NoticeParam::new("removed", removed.to_string())],
                 ),
-                Err(err) => self.notice(
+                Err(err) => self.notice_coded(
                     NoticeKind::Error,
                     format!("Artist pictures not cleared · {err}"),
+                    Some(NoticeCode::ArtistPictureFailed),
+                    vec![NoticeParam::new("error", err.clone())],
                 ),
             },
             None => self.library.online_rx = None,
@@ -213,16 +243,26 @@ impl Coordinator {
         // same-title album by another artist gets overwritten.
         let resolved = resolve_album_name_artist(&self.albums, &album_key);
         let Some((album_name, artist)) = resolved else {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
-                "Cover not set · album not found".to_owned(),
+                "Cover not set · album not found",
+                Some(NoticeCode::CoverFailed),
+                vec![
+                    NoticeParam::new("error", "album not found"),
+                    NoticeParam::new("album", album_key.clone()),
+                ],
             );
             return;
         };
         if urls.is_empty() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
-                "Cover not set · no image to download".to_owned(),
+                "Cover not set · no image to download",
+                Some(NoticeCode::CoverFailed),
+                vec![
+                    NoticeParam::new("error", "no image to download"),
+                    NoticeParam::new("album", album_name.clone()),
+                ],
             );
             return;
         }

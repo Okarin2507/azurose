@@ -178,6 +178,11 @@ fn device_local_settings_are_not_exported_and_stay_local_on_import() {
         "AndroidBackupSourceRoots".to_owned(),
         Value::from(vec!["/old"]),
     );
+    // UI state (GAP-U1): `ui.` keys are device-local by prefix.
+    settings.extra.insert("ui.locale".to_owned(), Value::from("en"));
+    settings
+        .extra
+        .insert("ui.window.size".to_owned(), Value::from("800x600"));
     let bundle = export_backup_bundle(
         &CollectionsData::default(),
         &PlayStats::default(),
@@ -193,6 +198,10 @@ fn device_local_settings_are_not_exported_and_stay_local_on_import() {
             "{key} must not be exported: {object:?}"
         );
     }
+    assert!(
+        !object.keys().any(|key| key.starts_with("ui.")),
+        "ui.* must not be exported: {object:?}"
+    );
     assert_eq!(
         object.get("LibraryFolders"),
         Some(&Value::Array(vec![Value::String(
@@ -225,7 +234,9 @@ fn device_local_settings_are_not_exported_and_stay_local_on_import() {
         "AndroidUsbDsdMode": "pcm",
         "AndroidUsbWarmupMs": 999,
         "AndroidUsbKeepAlive": true,
-        "AndroidBackupSourceRoots": ["/foreign"]
+        "AndroidBackupSourceRoots": ["/foreign"],
+        "ui.locale": "vi",
+        "ui.recentSearches": ["foreign search"]
     }"#;
     let report = import_bundle(
         BackupBundle {
@@ -261,6 +272,17 @@ fn device_local_settings_are_not_exported_and_stay_local_on_import() {
     assert_eq!(
         s.extra.get("AndroidBackupSourceRoots"),
         Some(&Value::from(vec!["/old", "/foreign/Music", "/foreign"]))
+    );
+    // GAP-U1: the foreign backup's ui.* values never overwrote or entered the local ones.
+    assert_eq!(s.extra.get("ui.locale"), Some(&Value::from("en")));
+    assert_eq!(
+        s.extra.get("ui.window.size"),
+        Some(&Value::from("800x600"))
+    );
+    assert!(
+        !s.extra.contains_key("ui.recentSearches"),
+        "a foreign ui.* key must not arrive: {:?}",
+        s.extra.keys().collect::<Vec<_>>()
     );
 }
 

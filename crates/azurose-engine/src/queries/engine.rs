@@ -259,6 +259,19 @@ impl Engine {
         rx.await.map_err(|_| QueryError::Closed)
     }
 
+    /// The UI-state entries (GAP-U1) as `(key, JSON text)` pairs sorted by key.
+    ///
+    /// Values are the JSON text stored under each `ui.` key in `settings.extra`, so a host
+    /// round-trips them through [`Command::Settings(UpdateUiState)`] without knowing the typed
+    /// settings shape.
+    pub async fn ui_state(&self) -> Result<Vec<(String, String)>, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::UiState { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
+    }
+
     /// The coordinator's live settings.
     ///
     /// The actor answers with a clone of the same `AppSettings` it uses for playback and that

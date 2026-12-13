@@ -16,7 +16,7 @@ use tracing::warn;
 use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths, library_roots};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 impl Coordinator {
     pub(crate) async fn handle_scan_msg(&mut self, msg: Option<ScanMsg>) {
@@ -53,7 +53,12 @@ impl Coordinator {
             cancelled,
         }));
         if cancelled {
-            self.notice(NoticeKind::Info, "Scan cancelled · no changes applied");
+            self.notice_coded(
+                NoticeKind::Info,
+                "Scan cancelled · no changes applied",
+                Some(NoticeCode::ScanCancelled),
+                Vec::new(),
+            );
         }
         let resynced = job
             .as_ref()
@@ -95,7 +100,12 @@ impl Coordinator {
                 }
             }
             Some(Err(err)) => {
-                self.notice(NoticeKind::Error, format!("Scan failed · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Scan failed · {err}"),
+                    Some(NoticeCode::ScanFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
             }
             None => {}
         }

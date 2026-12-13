@@ -352,6 +352,7 @@ impl super::worker::BackendWorker {
             stream: StreamInfo {
                 audio_path: audio_path.unwrap_or_default(),
                 alteration: None,
+                bit_perfect_reasons: Vec::new(),
             },
         })
     }
