@@ -1,10 +1,10 @@
 # Azurose — UX Spec (WP4.9)
 
-> **Status:** draft for gate G2 · **Written:** 2026-12-13 · **Branch:** `p4/wp4.9-ux-spec`
+> **Status:** **approved by the owner at gate G2 (2026-12-13)** · **Written:** 2026-12-13
 > **Built on:** `docs/UX_AUDIT.md` (WP4.8, the evidence base) and `docs/FLUTTER_MIGRATION_PLAN.md` §3.6 (Material 3
 > Expressive, official components only), §3.7 (UX track), §3.8 (code layout).
-> **Owner approval:** pending at **gate G2**. Until then every `UX-D` decision (§14) is the author's recommendation.
-> After G2 this file is coordinator-owned (plan §0 rule 4). P5 and P6 work packages (WPs) read it instead of inventing UX
+> **Owner approval:** given at **gate G2** on 2026-12-13: every `UX-D` decision (§14) and the recommended option of each
+> §13 item stand as written; Q-D3 is decided (§13). This file is now coordinator-owned (plan §0 rule 4). P5 and P6 work packages (WPs) read it instead of inventing UX
 > (plan §0 rule 8, R-18): if a screen state or an action is missing here, stop and ask.
 > Tracked in git; the repository is public, so every name and number in examples is synthetic.
 
@@ -25,7 +25,7 @@
 11. [Disposition of the §3.7 proposals](#11-disposition-of-the-37-proposals)
 12. [Audit question map (Q-IDs)](#12-audit-question-map-q-ids)
 13. [Open for the owner](#13-open-for-the-owner)
-14. [Decisions (pending owner approval at G2)](#14-decisions-pending-owner-approval-at-g2)
+14. [Decisions (approved at G2)](#14-decisions-approved-at-g2)
 15. [Engine, core and bridge gaps](#15-engine-core-and-bridge-gaps)
 16. [Mapping to work packages](#16-mapping-to-work-packages)
 
@@ -412,8 +412,8 @@ The mini player hides when nothing is loaded (principle 1 still holds: nothing i
 |        |                                 +-----------------------------------------------------+ |
 ```
 
-- The master rows are the engine's `ArtistSummary` grouping (**Q-D3 is open, §13**: this spec does not change how
-  artists are grouped).
+- The master rows are the engine's `ArtistSummary` grouping (**Q-D3 decided, §13**: `A & B` keeps splitting into two
+  artists, today's behaviour).
 - An empty Artists tab has the same call to action as Albums (fixes audit I-E2).
 
 **Tracks, Expanded.** Frame today: `iced-05`.
@@ -1632,7 +1632,7 @@ is file-only; light-first; desktop-first unified IA; official Material only.
 | Q-Q3 | UX-D20 | | Q-F3 | UX-D10 |
 | Q-Q4 | UX-D6, UX-D8 | | Q-F4 | UX-D12 |
 | Q-Q5 | UX-D6 | | Q-F5 | UX-D35 |
-| Q-Q6 | UX-D18 (`Alt+↑/↓`) | | **Q-D3** | **Open: §13** |
+| Q-Q6 | UX-D18 (`Alt+↑/↓`) | | **Q-D3** | Decided: keep splitting (§13) |
 | Q-S1 | UX-D23 | | Q-X1 | UX-D15 |
 | Q-S2 | decided: UI state (§6.6) | | Q-X2 | UX-D11 |
 | Q-S3 | decided: Online sources, hidden until P10 (§6.4) | | Q-X3 | UX-D26 |
@@ -1642,9 +1642,12 @@ is file-only; light-first; desktop-first unified IA; official Material only.
 
 ---
 
-## 13. Open for the owner
+## 13. Owner decisions at G2
 
-### Q-D3: how to group artists whose name contains `&` (core data decision, **left open**)
+### Q-D3: how to group artists whose name contains `&` (core data decision, **decided at G2**)
+
+**Owner decision (2026-12-13):** keep splitting: `A & B` stays two artists, as core does today. No user-editable
+exception list is scheduled; the options below are kept for the record.
 
 Today core splits `Cinder & Salt` into two artists (`split_artists`, a separator regex and an exception list in
 `azurose-core`), so a band named `A & B` is shown as two artists in Library and Stats (audit I-F5, X-7). This spec does
@@ -1661,14 +1664,14 @@ not design around a change: the Artists tab, the Stats artist rows and artist se
 one new row. Nothing in P4 or P5 depends on it; if A is chosen, the row is added to the Library group (§6.2) in a
 later WP and the Artists wireframe does not change.
 
-### Also flagged for review: Expanded T4c with the pane closed (clear the queue)
+### Expanded T4c with the pane closed (clear the queue): option (1) approved at G2
 
 Three steps (`Q`, ⋮, "Clear queue") against iced's two, because the queue is a pane that must be open first (§5.1). With
 the pane open it is two. Options: **(1)** accept (recommended: undoable, keeps playing, one key from the pane); **(2)** add a
 direct "Clear queue" to the player bar's ⋮ menu, which makes it 2 steps with the pane closed but puts a second home
 for the action next to the queue's own menu. The spec builds (1). It depends on GAP-E3 either way.
 
-### Also flagged for review: Compact T6 (settings by name)
+### Compact T6 (settings by name): option (1) approved at G2
 
 An acceptance target that is one step worse than its (inferred) baseline when a scroll is not counted as a step
 (§5.1): 3 steps through short group pages against Compose's 2 steps plus a scroll through one long page. Options: **(1)**
@@ -1678,7 +1681,7 @@ settings search on Compact, which makes it 2 steps plus typing but opens the key
 
 ---
 
-## 14. Decisions (pending owner approval at G2)
+## 14. Decisions (approved at G2)
 
 Made by the author under the coordinator's delegation, preferring fewer steps and official components. Approving this
 spec at G2 approves them; any can be reversed by editing the cited section.
