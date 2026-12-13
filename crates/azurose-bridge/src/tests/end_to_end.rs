@@ -137,6 +137,29 @@ fn bridge_end_to_end() {
     };
     assert_eq!(track.expect("a current track").key, "/m/one/01.flac");
 
+    // An album start is a stored-order index, not an id lookup: index 1 is the second track.
+    block_on(player::play_album(album.key.clone(), Some(1), None)).expect("play_album start");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+            )
+        )
+    });
+    let album_start = block_on(engine::snapshot()).expect("snapshot");
+    assert_eq!(
+        album_start.queue.current,
+        Some(player::QueueRefDto {
+            section: QueueSectionDto::Source,
+            index: 1,
+        })
+    );
+    assert_eq!(
+        album_start.playback.current.map(|track| track.key),
+        Some("/m/one/02.flac".to_owned())
+    );
+
     player::send(EngineCommand::TogglePlayPause).expect("toggle");
     wait_for(&mut stream, |kind| {
         matches!(
@@ -174,6 +197,81 @@ fn bridge_end_to_end() {
             .map(|track| track.key),
         Some("/m/one/02.flac".to_owned()),
         "the start id was remapped to the surviving track"
+    );
+
+    // A repeated id starts at the occurrence the caller named, not at its first match: index 2
+    // is the second copy of track one, so the queue cursor is 2 (the old first-match remap
+    // started at 0).
+    block_on(player::play_source(
+        azurose_engine::protocol::types::SourceDescriptor::default(),
+        vec![
+            "/m/one/01.flac".to_owned(),
+            "/m/one/02.flac".to_owned(),
+            "/m/one/01.flac".to_owned(),
+            "/m/one/02.flac".to_owned(),
+        ],
+        Some(2),
+        None,
+    ))
+    .expect("play_source with a repeated id");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+            )
+        )
+    });
+    let snapshot = block_on(engine::snapshot()).expect("snapshot");
+    assert_eq!(snapshot.queue.source.len, 4);
+    assert_eq!(
+        snapshot.queue.current,
+        Some(player::QueueRefDto {
+            section: QueueSectionDto::Source,
+            index: 2,
+        }),
+        "a repeated id starts at the requested occurrence"
+    );
+    assert_eq!(
+        snapshot.playback.current.map(|track| track.key),
+        Some("/m/one/01.flac".to_owned())
+    );
+
+    // A missing id before the requested occurrence shifts the resolved position instead of
+    // hiding the occurrence: index 2 is still the second copy of track one.
+    block_on(player::play_source(
+        azurose_engine::protocol::types::SourceDescriptor::default(),
+        vec![
+            "/m/one/01.flac".to_owned(),
+            "/missing.flac".to_owned(),
+            "/m/one/01.flac".to_owned(),
+            "/m/one/02.flac".to_owned(),
+        ],
+        Some(2),
+        None,
+    ))
+    .expect("play_source with a repeated id after a missing id");
+    wait_for(&mut stream, |kind| {
+        matches!(
+            kind,
+            EngineEventKind::Transport(
+                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+            )
+        )
+    });
+    let snapshot = block_on(engine::snapshot()).expect("snapshot");
+    assert_eq!(snapshot.queue.source.len, 3);
+    assert_eq!(
+        snapshot.queue.current,
+        Some(player::QueueRefDto {
+            section: QueueSectionDto::Source,
+            index: 1,
+        }),
+        "the missing id consumed no resolved slot; the second occurrence is at 1"
+    );
+    assert_eq!(
+        snapshot.playback.current.map(|track| track.key),
+        Some("/m/one/01.flac".to_owned())
     );
 
     // A start id that is gone is an error, never a silent jump to a neighbour.
@@ -226,10 +324,9 @@ fn bridge_end_to_end() {
         "a recap that was never computed is None, not an error"
     );
 
-    // Settings: read, save one field, and the saved event carries the merged values.
-    // The settings projection may be primed by another test's event in this binary; the values
-    // that matter here are the ones the engine announces below.
-    let current = settings::settings().expect("settings");
+    // Settings: read, save one field, and the saved event carries the merged values. The read
+    // goes through the coordinator, so this process does not need to have seen an event first.
+    let current = block_on(settings::settings()).expect("settings");
     let mut changed = current.clone();
     changed.accent_from_cover = false;
     changed.sidebar_visible = false;
@@ -240,8 +337,7 @@ fn bridge_end_to_end() {
     let event = wait_for_event(&mut stream, |kind| {
         matches!(kind, EngineEventKind::Settings(_))
     });
-    // The event path is what the Dart projection store folds: it must carry the saved values and
-    // prime the bridge's authoritative settings cache.
+    // The event path is what the Dart projection store folds: it must carry the saved values.
     let bridge_event = BridgeEvent::from(event);
     let from_event = bridge_event
         .settings
@@ -251,16 +347,22 @@ fn bridge_end_to_end() {
     assert!(!from_event.accent_from_cover);
     assert!(!from_event.sidebar_visible);
     assert_eq!(from_event.volume, 0.25, "volume is engine-owned");
-    let saved = settings::settings().expect("reloaded settings");
+    let saved = block_on(settings::settings()).expect("reloaded settings");
     assert!(!saved.accent_from_cover);
     assert!(!saved.sidebar_visible);
     assert_eq!(saved.volume, 0.25, "volume is engine-owned");
     // The DTO carries no PEQ profiles; the engine keeps them across a save.
-    assert_eq!(peq::peq_profiles().expect("profiles").len(), 1);
-    assert_eq!(peq::peq_profile_names().expect("names"), ["My room"]);
+    assert_eq!(
+        block_on(peq::peq_profiles()).expect("profiles").len(),
+        1
+    );
+    assert_eq!(
+        block_on(peq::peq_profile_names()).expect("names"),
+        ["My room"]
+    );
 
     assert_eq!(
-        theme::color_preferences().expect("preferences"),
+        block_on(theme::color_preferences()).expect("preferences"),
         theme::ColorPreferences {
             accent_from_cover: false,
             color_scheme: azurose_core::ColorSchemePref::System,

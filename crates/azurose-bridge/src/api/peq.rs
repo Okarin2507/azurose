@@ -10,7 +10,7 @@
 use azurose_core::{PeqBand, PeqProfile};
 use flutter_rust_bridge::frb;
 
-use crate::api::engine::{BridgeError, engine};
+use crate::api::engine::BridgeError;
 
 pub use azurose_core::PeqFilterType;
 
@@ -134,12 +134,10 @@ pub fn response_curve(
         .collect())
 }
 
-/// The profile stored in `native-settings.json` (the one playback uses when PEQ is on).
-pub fn current_profile() -> Result<PeqProfileDto, BridgeError> {
-    let _ = engine()?;
-    Ok(PeqProfileDto::from_profile(
-        &crate::api::settings::current_settings().peq_profile,
-    ))
+/// The profile stored in the engine's live settings (the one playback uses when PEQ is on).
+pub async fn current_profile() -> Result<PeqProfileDto, BridgeError> {
+    let settings = crate::api::settings::current_settings().await?;
+    Ok(PeqProfileDto::from_profile(&settings.peq_profile))
 }
 
 /// Every saved PEQ profile, in the order the settings list them.
@@ -147,9 +145,9 @@ pub fn current_profile() -> Result<PeqProfileDto, BridgeError> {
 /// This is the `peq_profiles` list a host edits; the settings DTO deliberately omits it so a save
 /// can never drop a profile. Names are unique case-insensitively (the engine sanitises them on
 /// load).
-pub fn peq_profiles() -> Result<Vec<PeqProfileDto>, BridgeError> {
-    let _ = engine()?;
-    Ok(crate::api::settings::current_settings()
+pub async fn peq_profiles() -> Result<Vec<PeqProfileDto>, BridgeError> {
+    let settings = crate::api::settings::current_settings().await?;
+    Ok(settings
         .peq_profiles
         .iter()
         .map(PeqProfileDto::from_profile)
@@ -157,9 +155,9 @@ pub fn peq_profiles() -> Result<Vec<PeqProfileDto>, BridgeError> {
 }
 
 /// The saved profile names, for a picker that does not need the bands yet.
-pub fn peq_profile_names() -> Result<Vec<String>, BridgeError> {
-    let _ = engine()?;
-    Ok(crate::api::settings::current_settings()
+pub async fn peq_profile_names() -> Result<Vec<String>, BridgeError> {
+    let settings = crate::api::settings::current_settings().await?;
+    Ok(settings
         .peq_profiles
         .iter()
         .map(|profile| profile.name.clone())
@@ -167,9 +165,9 @@ pub fn peq_profile_names() -> Result<Vec<String>, BridgeError> {
 }
 
 /// Whether PEQ processing is enabled in the settings.
-pub fn peq_enabled() -> Result<bool, BridgeError> {
-    let _ = engine()?;
-    Ok(crate::api::settings::current_settings().eq_enabled)
+pub async fn peq_enabled() -> Result<bool, BridgeError> {
+    let settings = crate::api::settings::current_settings().await?;
+    Ok(settings.eq_enabled)
 }
 
 /// The built-in presets, in menu order.

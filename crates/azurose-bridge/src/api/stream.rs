@@ -12,13 +12,63 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::Poll;
 
 use azurose_engine::{AttachError, Attached, Engine, EventStreamError};
+use tokio::sync::watch;
 
 use crate::api::engine::{BridgeError, BridgeErrorCode};
 use crate::api::event::BridgeEvent;
+
+/// Monotonic id of the active `events()` call, handed to each forwarder.
+static NEXT_SUBSCRIBER: AtomicU64 = AtomicU64::new(0);
+/// The one "which `events()` call is current" slot. A `watch` channel keeps a retirement
+/// notification alive even when it fires between two `changed()` calls, so a forwarder never
+/// misses it and waits for an event that may never come.
+static CURRENT_SUBSCRIBER: OnceLock<watch::Sender<u64>> = OnceLock::new();
+
+fn current_subscriber() -> &'static watch::Sender<u64> {
+    CURRENT_SUBSCRIBER.get_or_init(|| watch::channel(0).0)
+}
+
+/// A forwarder's claim on the single `events()` stream.
+///
+/// A newer call replaces the id in the watch channel; the older forwarder sees
+/// [`Subscription::retired`] fire (and also re-checks [`Subscription::is_current`] on every loop)
+/// and ends without emitting another item.
+pub(crate) struct Subscription {
+    id: u64,
+    changed: watch::Receiver<u64>,
+}
+
+impl Subscription {
+    /// Registers this call as the active `events()` stream.
+    pub(crate) fn new() -> Self {
+        let id = NEXT_SUBSCRIBER.fetch_add(1, Ordering::SeqCst) + 1;
+        let tx = current_subscriber();
+        let changed = tx.subscribe();
+        tx.send_replace(id);
+        Self { id, changed }
+    }
+
+    fn is_current(&self) -> bool {
+        *self.changed.borrow() == self.id
+    }
+
+    /// Resolves once a newer `events()` call replaced this one (or the channel disappears).
+    async fn retired(&mut self) {
+        loop {
+            if !self.is_current() {
+                return;
+            }
+            if self.changed.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
 
 /// An [`Engine::attach`](azurose_engine::Engine::attach) call after its first poll.
 pub(crate) enum StartedAttach {
@@ -46,24 +96,39 @@ pub(crate) fn start_attach(engine: Arc<Engine>) -> StartedAttach {
     }
 }
 
-/// Forwards `attached` until the sink closes, the engine stops, or `current()` reports that a
-/// newer `events` call took over.
+/// Forwards `attached` until the sink closes, the engine stops, or a newer `events` call retires
+/// this subscription.
+///
+/// Retirement is checked on both sides of every await: the watch channel wakes a forwarder that
+/// is waiting for the next event, and an event that arrives in the same instant is dropped before
+/// it reaches the sink, so a retired stream can never deliver one item too many.
 ///
 /// `emit` returns `false` when the Dart stream is gone; `Ok(())` then ends the task quietly.
 pub(crate) async fn forward(
     engine: Arc<Engine>,
     mut attached: Attached,
-    current: impl Fn() -> bool,
+    mut subscription: Subscription,
     mut emit: impl FnMut(BridgeEvent) -> bool,
 ) -> Result<(), BridgeError> {
+    if !subscription.is_current() {
+        return Ok(());
+    }
     if !emit(BridgeEvent::snapshot(attached.snapshot())) {
         return Ok(());
     }
     loop {
-        if !current() {
+        if !subscription.is_current() {
             return Ok(());
         }
-        match attached.recv().await {
+        let result = tokio::select! {
+            biased;
+            () = subscription.retired() => return Ok(()),
+            result = attached.recv() => result,
+        };
+        if !subscription.is_current() {
+            return Ok(());
+        }
+        match result {
             Ok(event) => {
                 if !emit(event.into()) {
                     return Ok(());
@@ -73,6 +138,9 @@ pub(crate) async fn forward(
                 // Re-attach in one call: subscribe, then a fresh snapshot. The item that follows
                 // is self-describing (`kind == resync`), so no `seq == 0` sentinel is involved.
                 attached = engine.attach().await.map_err(attach_error)?;
+                if !subscription.is_current() {
+                    return Ok(());
+                }
                 if !emit(BridgeEvent::resync(skipped, attached.snapshot())) {
                     return Ok(());
                 }

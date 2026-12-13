@@ -7,7 +7,8 @@
 //!
 //! `start` is an index into the track-key list the caller sent. Ids that no longer exist are
 //! skipped, and the index is remapped to the resolved track's position; a start id that is gone is
-//! an error, never a silent jump to a neighbouring track.
+//! an error, never a silent jump to a neighbouring track. The index addresses one *occurrence*, so
+//! a repeated id starts at the occurrence the caller named, not at its first match.
 
 use std::sync::Arc;
 
@@ -199,6 +200,11 @@ pub fn jump_to_queue(section: QueueSectionDto, index: u32) -> Result<(), BridgeE
 }
 
 /// Resolves `keys` in order and remaps `start` to its position in the resolved list.
+///
+/// `play_source` start indices address *occurrences*, not unique ids: the same id may appear
+/// twice, and a missing id before the requested one shifts the resolved position. The position
+/// is therefore counted over the prefix only, mirroring how [`Engine::tracks_by_keys`] skips
+/// missing ids while preserving request order.
 async fn resolve_start(
     engine: &Arc<Engine>,
     keys: &[String],
@@ -207,28 +213,42 @@ async fn resolve_start(
     if keys.is_empty() {
         return Err(BridgeError::nothing_to_play());
     }
-    let start_key = match start {
+    let start_index = match start {
         None => None,
         Some(index) => {
             let index = index as usize;
-            let key = keys
-                .get(index)
-                .ok_or_else(|| BridgeError::invalid("the start index is past the end of the list"))?;
-            Some(key.as_str())
+            if index >= keys.len() {
+                return Err(BridgeError::invalid(
+                    "the start index is past the end of the list",
+                ));
+            }
+            Some(index)
         }
     };
     let tracks = engine.tracks_by_keys(keys).await?;
     if tracks.is_empty() {
         return Err(BridgeError::nothing_to_play());
     }
-    let start = match start_key {
+    let start = match start_index {
         None => None,
-        Some(key) => Some(
-            tracks
+        Some(index) => {
+            // Count the resolved entries before `index`: missing ids consume no resolved slot,
+            // and repeated ids stay distinct occurrences.
+            let mut resolved = tracks.iter().peekable();
+            let position = keys[..index]
                 .iter()
-                .position(|track| track.runtime_key() == key)
-                .ok_or_else(BridgeError::nothing_to_play)? as u32,
-        ),
+                .filter(|candidate| {
+                    resolved
+                        .next_if(|track| track.runtime_key() == candidate.as_str())
+                        .is_some()
+                })
+                .count();
+            tracks
+                .get(position)
+                .filter(|track| track.runtime_key() == keys[index].as_str())
+                .ok_or_else(BridgeError::nothing_to_play)?;
+            Some(position as u32)
+        }
     };
     Ok((tracks, start))
 }

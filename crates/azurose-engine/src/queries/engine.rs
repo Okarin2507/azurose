@@ -2,15 +2,15 @@
 //!
 //! Library queries read the published [`LibraryFeed`] and run their heavy work on the engine
 //! runtime's blocking pool; the caller needs no Tokio context and the coordinator task is never
-//! involved. The queue, recap, collections and stats reads go through the actor and are answered
-//! between two events.
+//! involved. The queue, recap, collections, stats and settings reads go through the actor and are
+//! answered between two events.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::library_view::LibrarySort;
 use azurose_core::listens::RecapSummary;
-use azurose_core::PlayableTrack;
+use azurose_core::{AppSettings, PlayableTrack};
 use tokio::sync::oneshot;
 
 use super::cache::{CacheState, LibraryFeed};
@@ -204,6 +204,20 @@ impl Engine {
             })
             .await?;
         Ok(StatsSnapshot { generation, rows })
+    }
+
+    /// The coordinator's live settings.
+    ///
+    /// The actor answers with a clone of the same `AppSettings` it uses for playback and that
+    /// every `Settings::Saved` event describes. Unlike reading `native-settings.json`, this is
+    /// never one revision behind the announced event, and it keeps the `extra` keys and PEQ
+    /// profiles a newer build stored even when this host only knows the stable fields.
+    pub async fn settings(&self) -> Result<AppSettings, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::Settings { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
     }
 
     /// Runs one library query against the published feed, on the engine's blocking pool.

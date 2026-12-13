@@ -28,7 +28,7 @@ Future<List<PeqCurvePoint>> responseCurve({
   maxHz: maxHz,
 );
 
-/// The profile stored in `native-settings.json` (the one playback uses when PEQ is on).
+/// The profile stored in the engine's live settings (the one playback uses when PEQ is on).
 Future<PeqProfileDto> currentProfile() =>
     RustLib.instance.api.crateApiPeqCurrentProfile();
 

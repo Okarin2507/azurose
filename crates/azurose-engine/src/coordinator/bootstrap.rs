@@ -60,7 +60,7 @@ pub(crate) async fn run(
     let _ = closed.send(true);
 }
 
-async fn build(
+pub(crate) async fn build(
     startup: &mut EngineOptions,
     emitter: Emitter,
     feed: Arc<crate::queries::FeedCell>,

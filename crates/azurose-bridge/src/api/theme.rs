@@ -55,10 +55,9 @@ pub struct ColorPreferences {
     pub color_scheme: ColorSchemePref,
 }
 
-/// Reads the colour preferences from `native-settings.json`.
-pub fn color_preferences() -> Result<ColorPreferences, BridgeError> {
-    let _ = crate::api::engine::engine()?;
-    let settings = crate::api::settings::current_settings();
+/// Reads the colour preferences from the engine's live settings.
+pub async fn color_preferences() -> Result<ColorPreferences, BridgeError> {
+    let settings = crate::api::settings::current_settings().await?;
     Ok(ColorPreferences {
         accent_from_cover: settings.accent_from_cover,
         color_scheme: settings.color_scheme,

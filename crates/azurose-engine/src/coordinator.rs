@@ -356,8 +356,8 @@ impl Coordinator {
                         }
                     }
                 }
-                // Queue pages, recaps, collections and stats: small reads answered between two
-                // events. Library pages never take this path.
+                // Queue pages, recaps, collections, stats and settings: small reads answered
+                // between two events. Library pages never take this path.
                 request = recv_opt(&mut query_rx) => {
                     match request {
                         Some(request) => self.handle_query_request(request),

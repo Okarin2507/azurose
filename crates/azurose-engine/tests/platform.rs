@@ -308,6 +308,8 @@ fn colour_scheme_and_tray_availability_are_republished() {
     assert_eq!(snapshot.devices[0].label, "System Default");
     assert_eq!(snapshot.direct_status.audio_device, "null");
     assert!(!snapshot.direct_status.direct_active);
+    // Neither sporadic payload has fired yet. The retention path — an accent and a stream info
+    // followed by a late attach — is covered by `coordinator::snapshot::tests`.
     assert_eq!(snapshot.stream_info, None);
     assert_eq!(snapshot.accent, None);
 
