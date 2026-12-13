@@ -137,7 +137,11 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                   sections: AlbumActions.menu(
                     ref.read(catalogueCommandsProvider),
                     l10n,
-                    AlbumTarget(albumKey: album.key, onOpen: open),
+                    AlbumTarget(
+                      albumKey: album.key,
+                      trackCount: album.trackCount,
+                      onOpen: open,
+                    ),
                   ),
                 ),
               );

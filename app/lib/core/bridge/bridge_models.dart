@@ -110,7 +110,7 @@ enum QueueSection { playNext, source }
 /// `upcoming` arrives with WP5.16a (GAP-E3); the coordinator merges it into
 /// phase/p5 after this WP, and the catalogue then exposes the queue entries
 /// that need it.
-enum QueueClearScope { all, playNext, source }
+enum QueueClearScope { all, playNext, source, upcoming }
 
 /// The playback state the player bar and the projection store fold events into.
 final class PlaybackState {
@@ -292,6 +292,22 @@ final class Notice {
 /// Severity of a [Notice].
 enum NoticeLevel { info, success, warn, error }
 
+/// What an undo slot restores (the engine's `UndoKind`).
+enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }
+
+/// The live undo slot announced by `Engine::UndoAvailable`.
+final class UndoAvailable {
+  const UndoAvailable({
+    required this.kind,
+    required this.token,
+    required this.expiresAtMs,
+  });
+
+  final UndoKind kind;
+  final int token;
+  final int expiresAtMs;
+}
+
 /// What one [ProjectionEvent] item is.
 ///
 /// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
@@ -335,6 +351,8 @@ final class ProjectionEvent {
     this.collectionsChanged = false,
     this.statsChanged = false,
     this.notice,
+    this.undo,
+    this.undoExpiredToken,
     this.quitRequested = false,
     this.engineStopped = false,
   });
@@ -382,6 +400,12 @@ final class ProjectionEvent {
   final bool collectionsChanged;
   final bool statsChanged;
   final Notice? notice;
+
+  /// `Engine::UndoAvailable`: a new undo slot is open.
+  final UndoAvailable? undo;
+
+  /// `Engine::UndoExpired`: this token can no longer be undone.
+  final int? undoExpiredToken;
 
   /// `WindowCommand(Quit)`: the engine (or the tray / media session) asks the host to close.
   ///

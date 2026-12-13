@@ -530,6 +530,12 @@ fontTools 4.69.1, so a regeneration is byte-identical.
 `key = playlistId.toString()`; Favorites uses `SourceKind::liked` with no key. The app's
 `PlaySource`/`PlaylistActions` follow this format.
 
+**Queue and undo.** `QueueScope::Upcoming` clears everything unplayed while the current track keeps
+playing, and `MoveInQueue` crosses the two sections. A queue edit or a playlist delete opens the
+single undo slot: the engine emits `UndoAvailable { kind, token, expires_at_ms }`, the app shows
+Undo, `undo(token)` restores it, and `UndoExpired` withdraws the action. The projection store keeps
+the live token; `ProjectionStatus::Stopped` is the early-SIGTERM terminal state before a snapshot.
+
 `legacy/desktop-iced/src/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) keep the old app layout —
 `app/`, `controller/`, `playback/`, `media/`, `theme/`, `motion/`, `ui/`, `overlays/`, `features/` — and are
 reference material only. They are not workspace members and nothing under `crates/` imports them.

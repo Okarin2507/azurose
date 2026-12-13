@@ -517,6 +517,12 @@ abstract class AppLocalizations {
   /// **'Reset picture'**
   String get actionResetPicture;
 
+  /// Clear the queue while the current track keeps playing (UX_SPEC §7.1, §10.4).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear queue'**
+  String get actionClearQueue;
+
   /// The single action of an undoable snackbar (UX_SPEC §10.4).
   ///
   /// In en, this message translates to:

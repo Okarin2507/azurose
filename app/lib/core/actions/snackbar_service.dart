@@ -18,6 +18,7 @@ final class SnackMessage {
     this.actionLabel,
     this.onAction,
     this.isError = false,
+    this.isUndo = false,
   });
 
   final String text;
@@ -28,6 +29,9 @@ final class SnackMessage {
 
   /// Errors do not auto-dismiss while the window is unfocused; the host reads it.
   final bool isError;
+
+  /// This message carries the Undo action; `UndoExpired` dismisses it.
+  final bool isUndo;
 }
 
 /// The queue behind [ActionSnackBarHost].
@@ -50,6 +54,14 @@ final class ActionSnackBarService {
     } else {
       _pending.add(message);
     }
+  }
+
+  /// Withdraws an Undo message when its token expires.
+  void dismissUndo() {
+    if (_disposed || current.value?.isUndo != true) {
+      return;
+    }
+    current.value = _pending.isEmpty ? null : _pending.removeFirst();
   }
 
   /// The host finished showing [message]; advance to the next one, if any.

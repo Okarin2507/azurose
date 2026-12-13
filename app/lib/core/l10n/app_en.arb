@@ -303,6 +303,10 @@
   "@actionResetPicture": {
     "description": "Reset an artist picture to the letter tile (GAP-B3)."
   },
+  "actionClearQueue": "Clear queue",
+  "@actionClearQueue": {
+    "description": "Clear the queue while the current track keeps playing (UX_SPEC §7.1, §10.4)."
+  },
   "snackUndo": "Undo",
   "@snackUndo": {
     "description": "The single action of an undoable snackbar (UX_SPEC §10.4)."

@@ -5,6 +5,8 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:azurose/core/actions/snackbar_host.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,6 +144,42 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 5));
     expect(find.text('Engine error'), findsNothing);
+  });
+
+  testWidgets('UndoExpired dismisses the Undo snackbar', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await _pumpHost(tester);
+    final FakeBridge bridge = container.read(bridgeProvider) as FakeBridge;
+    container.read(projectionProvider);
+    await tester.pump();
+    container
+        .read(actionSnackBarProvider)
+        .show(
+          const SnackMessage(
+            text: 'Removed',
+            actionLabel: 'Undo',
+            isUndo: true,
+          ),
+        );
+    await tester.pump();
+    expect(find.text('Removed'), findsOneWidget);
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        undo: UndoAvailable(
+          kind: UndoKind.removeFromQueue,
+          token: 9,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(container.read(undoAvailableProvider)?.token, 9);
+    bridge.emit(const ProjectionEvent(seq: 3, undoExpiredToken: 9));
+    await tester.pump();
+    expect(find.text('Removed'), findsNothing);
   });
 
   testWidgets('a second message waits and remount shows the current one', (

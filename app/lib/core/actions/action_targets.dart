@@ -59,9 +59,17 @@ final class TrackTarget {
 
 /// One album card or row.
 final class AlbumTarget {
-  const AlbumTarget({required this.albumKey, this.onOpen, this.onGoToArtist});
+  const AlbumTarget({
+    required this.albumKey,
+    this.trackCount = 1,
+    this.onOpen,
+    this.onGoToArtist,
+  });
 
   final String albumKey;
+
+  /// Rows in the album; used only for the queue confirmation plural.
+  final int trackCount;
   final VoidCallback? onOpen;
   final VoidCallback? onGoToArtist;
 }
@@ -104,6 +112,8 @@ final class QueueTarget {
     required this.title,
     required this.section,
     required this.index,
+    this.canMoveUp = true,
+    this.canMoveDown = true,
     this.onGoToAlbum,
     this.onGoToArtist,
   });
@@ -111,6 +121,8 @@ final class QueueTarget {
   final String title;
   final QueueSection section;
   final int index;
+  final bool canMoveUp;
+  final bool canMoveDown;
   final VoidCallback? onGoToAlbum;
   final VoidCallback? onGoToArtist;
 }

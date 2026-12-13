@@ -1,9 +1,8 @@
 /// The Album catalogue (WP5.0, UX_SPEC §7.1 "Album").
 ///
 /// The grid card, the album detail header and a selection of albums use this
-/// list. Album-level Play next / Add to queue wait for WP5.16a, which adds the
-/// single bridge call that builds the album's tracks in Rust instead of sending
-/// a page of keys back over FFI (GAP-B1).
+/// list. Play next / Add to queue use the album-level bridge calls that build
+/// the tracks in Rust, so no page of keys crosses FFI (GAP-B1).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -46,9 +45,6 @@ abstract final class AlbumActions {
     icon: AzuroseIcons.skipNext,
     group: CatalogueGroup.play,
     shortcut: 'Ctrl+Enter',
-    // TODO(WP5.16a/GAP-B1): insert_play_next_album builds the album tracks in
-    // Rust; no page of keys is sent from Dart.
-    gap: 'WP5.16a',
   );
   static const CatalogueAction addToQueue = CatalogueAction(
     id: 'album.addToQueue',
@@ -56,8 +52,6 @@ abstract final class AlbumActions {
     icon: AzuroseIcons.queueMusic,
     group: CatalogueGroup.play,
     shortcut: 'Shift+Enter',
-    // TODO(WP5.16a/GAP-B1): add_album_to_queue builds the album tracks in Rust.
-    gap: 'WP5.16a',
   );
   static const CatalogueAction addAllToFavorites = CatalogueAction(
     id: 'album.addAllToFavorites',
@@ -125,6 +119,18 @@ abstract final class AlbumActions {
       play.id: () => unawaited(commands.playAlbum(target.albumKey)),
       shuffle.id: () =>
           unawaited(commands.playAlbum(target.albumKey, shuffle: true)),
+      playNext.id: () => unawaited(
+        commands.insertPlayNextAlbum(
+          target.albumKey,
+          confirmation: l10n.snackPlaysNext(target.trackCount),
+        ),
+      ),
+      addToQueue.id: () => unawaited(
+        commands.addAlbumToQueue(
+          target.albumKey,
+          confirmation: l10n.snackAddedToQueue(target.trackCount),
+        ),
+      ),
       if (target.onOpen != null) open.id: target.onOpen!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,
     };

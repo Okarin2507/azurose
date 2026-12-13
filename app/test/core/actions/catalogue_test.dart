@@ -14,6 +14,7 @@ import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +51,8 @@ void _expectEntries(
     expect(definition.icon, icon, reason: definition.id);
   }
 }
+
+void _noop() {}
 
 void main() {
   late FakeBridge bridge;
@@ -139,6 +142,7 @@ void main() {
       'queue.moveDown': ('actionMoveDown', AzuroseIcons.sort),
       'queue.goToAlbum': ('actionGoToAlbum', AzuroseIcons.album),
       'queue.goToArtist': ('actionGoToArtist', AzuroseIcons.person),
+      'queue.clear': ('actionClearQueue', AzuroseIcons.close),
       'queue.favorite': ('actionAddToFavorites', AzuroseIcons.favorite),
       'queue.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
       'queue.editTags': ('actionEditTags', AzuroseIcons.tune),
@@ -220,33 +224,37 @@ void main() {
     });
   });
 
-  test(
-    'Album exposes Play/Shuffle/Open; WP5.16a entries stay hidden',
-    () async {
-      final List<UiMenuSection> sections = AlbumActions.menu(
-        commands,
-        l10n,
-        AlbumTarget(albumKey: 'Album\u001FArtist', onOpen: () {}),
-      );
-      expect(_ids(sections), <String>[
-        'album.play',
-        'album.shuffle',
-        'album.open',
-      ]);
-      expect(
-        sections.first.actions[1].label,
-        l10n.playerShuffle,
-        reason: 'album shuffle must not reuse the Play next label',
-      );
-      _action(sections, 'album.shuffle').onSelected();
-      await _settle();
-      expect(bridge.calls.single.name, 'playAlbum');
-      expect(bridge.calls.single.argument, <String, Object>{
-        'key': 'Album\u001FArtist',
-        'shuffle': true,
-      });
-    },
-  );
+  test('Album exposes Play/Shuffle/Play next/Add to queue/Open', () async {
+    final List<UiMenuSection> sections = AlbumActions.menu(
+      commands,
+      l10n,
+      AlbumTarget(albumKey: 'Album\u001FArtist', trackCount: 4, onOpen: () {}),
+    );
+    expect(_ids(sections), <String>[
+      'album.play',
+      'album.shuffle',
+      'album.playNext',
+      'album.addToQueue',
+      'album.open',
+    ]);
+    expect(
+      sections.first.actions[1].label,
+      l10n.playerShuffle,
+      reason: 'album shuffle must not reuse the Play next label',
+    );
+    _action(sections, 'album.playNext').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'insertPlayNextAlbum');
+    expect(bridge.calls.last.argument, 'Album\u001FArtist');
+    final ActionSnackBarService snackBar = container.read(
+      actionSnackBarProvider,
+    );
+    expect(snackBar.current.value!.text, l10n.snackPlaysNext(4));
+    snackBar.completed(snackBar.current.value!);
+    _action(sections, 'album.addToQueue').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'addAlbumToQueue');
+  });
 
   test('Artist exposes only Open while play-all waits for GAP-B1', () {
     final List<UiMenuSection> sections = ArtistActions.menu(
@@ -257,39 +265,127 @@ void main() {
     expect(_ids(sections), <String>['artist.open']);
   });
 
-  test('Smart playlist exposes Open and Edit rules only', () {
+  test(
+    'Smart playlist exposes Edit rules, Open and Delete with Undo',
+    () async {
+      final List<UiMenuSection> sections = PlaylistActions.menu(
+        commands,
+        l10n,
+        PlaylistTarget(
+          name: 'Road trip',
+          kind: PlaylistKind.smart,
+          playlistId: 4,
+          onOpen: () {},
+          onEditRules: () {},
+        ),
+      );
+      expect(_ids(sections), <String>[
+        'playlist.editRules',
+        'playlist.open',
+        'playlist.delete',
+      ]);
+      _action(sections, 'playlist.delete').onSelected();
+      await _settle();
+      expect(bridge.calls.last.name, 'deleteSmartPlaylist');
+      expect(bridge.calls.last.argument, 4);
+      final ActionSnackBarService snackBar = container.read(
+        actionSnackBarProvider,
+      );
+      expect(
+        snackBar.current.value!.text,
+        l10n.snackDeletedPlaylist('Road trip'),
+      );
+      expect(snackBar.current.value!.actionLabel, l10n.snackUndo);
+    },
+  );
+
+  test('Custom playlist delete uses the custom bridge call', () async {
     final List<UiMenuSection> sections = PlaylistActions.menu(
       commands,
       l10n,
-      PlaylistTarget(
+      const PlaylistTarget(
         name: 'Road trip',
-        kind: PlaylistKind.smart,
-        playlistId: 4,
-        onOpen: () {},
-        onEditRules: () {},
+        kind: PlaylistKind.custom,
+        playlistId: 5,
+        onOpen: _noop,
       ),
     );
-    expect(_ids(sections), <String>['playlist.editRules', 'playlist.open']);
+    _action(sections, 'playlist.delete').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'deletePlaylist');
+    expect(bridge.calls.last.argument, 5);
   });
 
-  test('Queue Play now jumps to the row', () async {
+  test('Queue exposes Play now, Remove and Move with Undo', () async {
     final List<UiMenuSection> sections = QueueActions.menu(
       commands,
       l10n,
       const QueueTarget(
         title: 'First Light',
         section: QueueSection.playNext,
-        index: 3,
+        index: 1,
       ),
     );
-    expect(_ids(sections), <String>['queue.playNow']);
+    expect(_ids(sections), <String>[
+      'queue.playNow',
+      'queue.remove',
+      'queue.moveUp',
+      'queue.moveDown',
+    ]);
     _action(sections, 'queue.playNow').onSelected();
     await _settle();
-    expect(bridge.calls.single.name, 'jumpToQueue');
-    expect(bridge.calls.single.argument, <String, Object>{
-      'section': 'playNext',
-      'index': 3,
+    expect(bridge.calls.last.name, 'jumpToQueue');
+
+    _action(sections, 'queue.moveUp').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'moveInQueue');
+    expect(bridge.calls.last.argument, <String, Object>{
+      'fromSection': 'playNext',
+      'fromIndex': 1,
+      'toSection': 'playNext',
+      'toIndex': 0,
     });
+
+    _action(sections, 'queue.remove').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'removeFromQueue');
+    final ActionSnackBarService snackBar = container.read(
+      actionSnackBarProvider,
+    );
+    expect(snackBar.current.value!.actionLabel, l10n.snackUndo);
+
+    // The engine announces the token; the snackbar's Undo uses it.
+    container.read(projectionProvider);
+    await _settle();
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        undo: UndoAvailable(
+          kind: UndoKind.removeFromQueue,
+          token: 42,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(container.read(undoAvailableProvider), isNotNull);
+    snackBar.current.value!.onAction!();
+    await _settle();
+    expect(bridge.calls.last.name, 'undo');
+    expect(bridge.calls.last.argument, 42);
+  });
+
+  test('Clear queue sends Upcoming and offers Undo', () async {
+    final List<UiMenuSection> sections = QueueActions.clearMenu(commands, l10n);
+    expect(_ids(sections), <String>['queue.clear']);
+    _action(sections, 'queue.clear').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'clearQueue');
+    expect(bridge.calls.last.argument, 'upcoming');
+    expect(
+      container.read(actionSnackBarProvider).current.value!.text,
+      l10n.snackClearedQueue,
+    );
   });
 
   test('Selection Play sends all keys as one library source', () async {
@@ -311,6 +407,27 @@ void main() {
     expect(argument['keys'], <String>['/1.flac', '/2.flac']);
   });
 
+  test('UndoAvailable opens the slot and UndoExpired closes it', () async {
+    container.read(projectionProvider);
+    await _settle();
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        undo: UndoAvailable(
+          kind: UndoKind.deletePlaylist,
+          token: 7,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await _settle();
+    expect(container.read(undoAvailableProvider)?.token, 7);
+
+    bridge.emit(const ProjectionEvent(seq: 3, undoExpiredToken: 7));
+    await _settle();
+    expect(container.read(undoAvailableProvider), isNull);
+  });
+
   test('the snackbar service shows one message at a time', () {
     final ActionSnackBarService service = container.read(
       actionSnackBarProvider,
@@ -323,6 +440,12 @@ void main() {
     service.completed(first);
     expect(service.current.value, second);
     service.completed(second);
+    expect(service.current.value, isNull);
+
+    service.show(
+      const SnackMessage(text: 'Removed', actionLabel: 'Undo', isUndo: true),
+    );
+    service.dismissUndo();
     expect(service.current.value, isNull);
   });
 }

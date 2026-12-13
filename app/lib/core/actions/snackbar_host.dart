@@ -10,6 +10,8 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -132,6 +134,14 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UndoAvailable?>(undoAvailableProvider, (
+      UndoAvailable? previous,
+      UndoAvailable? next,
+    ) {
+      if (previous != null && next == null) {
+        ref.read(actionSnackBarProvider).dismissUndo();
+      }
+    });
     final SnackMessage? message = _showing;
     return Stack(
       children: <Widget>[

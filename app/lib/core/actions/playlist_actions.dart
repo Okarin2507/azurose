@@ -1,10 +1,11 @@
 /// The playlist catalogue (WP5.0, UX_SPEC §7.1 "Playlist, Favorites, Smart").
 ///
-/// Bridge support for rename, covers, export and delete does not exist yet, so
-/// those entries stay defined with their gap and hidden. Delete also waits for
-/// the GAP-E4 undo journal: until then the spec's fallback is a confirm dialog,
-/// which WP5.6 owns.
+/// Rename, covers and export still need bridge calls, so those entries stay
+/// defined with their gap and hidden. Delete uses the WP5.16a undo journal:
+/// the engine announces a token and the snackbar offers Undo.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
@@ -106,9 +107,6 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.close,
     group: CatalogueGroup.danger,
     shortcut: 'Delete',
-    // TODO(GAP-E4): undo lands with WP5.16a; until then WP5.6 shows the
-    // §8.3 confirm dialog. The bridge call itself is also missing.
-    gap: 'GAP-E4: Collections::DeletePlaylist bridge call',
   );
 
   static const List<CatalogueAction> definitions = <CatalogueAction>[
@@ -155,6 +153,15 @@ abstract final class PlaylistActions {
       if (target.onOpen != null) 'playlist.open': target.onOpen!,
       if (target.kind == PlaylistKind.smart && target.onEditRules != null)
         'playlist.editRules': target.onEditRules!,
+      if (target.kind != PlaylistKind.liked && target.playlistId != null)
+        'playlist.delete': () => unawaited(
+          commands.deletePlaylist(
+            target.playlistId!,
+            smart: target.kind == PlaylistKind.smart,
+            confirmation: l10n.snackDeletedPlaylist(target.name),
+            undoLabel: l10n.snackUndo,
+          ),
+        ),
     },
   );
 }

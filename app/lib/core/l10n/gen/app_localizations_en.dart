@@ -239,6 +239,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionResetPicture => 'Reset picture';
 
   @override
+  String get actionClearQueue => 'Clear queue';
+
+  @override
   String get snackUndo => 'Undo';
 
   @override

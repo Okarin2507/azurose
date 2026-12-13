@@ -64,13 +64,31 @@ abstract interface class Bridge {
   Future<void> insertPlayNext(List<String> trackKeys);
   Future<void> addToQueue(List<String> trackKeys);
 
-  /// Jumps to, removes or clears queue rows (O-15, WP5.4).
+  /// The album-level variants build the album's tracks in Rust (GAP-B1).
+  Future<void> insertPlayNextAlbum(String albumKey);
+  Future<void> addAlbumToQueue(String albumKey);
+
+  /// Jumps to, moves, removes or clears queue rows (O-15, WP5.4).
   Future<void> jumpToQueue({required QueueSection section, required int index});
+  Future<void> moveInQueue({
+    required QueueSection fromSection,
+    required int fromIndex,
+    required QueueSection toSection,
+    required int toIndex,
+  });
   Future<void> removeFromQueue({
     required QueueSection section,
     required int index,
   });
   Future<void> clearQueue(QueueClearScope scope);
+
+  /// Restores the state before the last undoable edit (the token from
+  /// `UndoAvailable`).
+  Future<void> undo(int token);
+
+  /// Deletes a custom or smart playlist; the engine announces an undo slot.
+  Future<void> deletePlaylist(int id);
+  Future<void> deleteSmartPlaylist(int id);
 
   /// Play / pause, previous, next, shuffle, repeat.
   Future<void> togglePlayPause();

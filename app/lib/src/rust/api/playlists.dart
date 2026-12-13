@@ -14,6 +14,14 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<CollectionsSnapshotDto> collections() =>
     RustLib.instance.api.crateApiPlaylistsCollections();
 
+/// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
+Future<void> deletePlaylist({required int id}) =>
+    RustLib.instance.api.crateApiPlaylistsDeletePlaylist(id: id);
+
+/// Deletes one smart playlist; the engine opens the same undo slot.
+Future<void> deleteSmartPlaylist({required int id}) =>
+    RustLib.instance.api.crateApiPlaylistsDeleteSmartPlaylist(id: id);
+
 class CollectionsDataDto {
   final List<String> liked;
   final List<PlaylistDataDto> playlists;

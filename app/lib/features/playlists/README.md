@@ -5,7 +5,8 @@
 **Routes.** `/playlists`, `/playlists/:id`.
 
 **Commands sent.** None in P4. P5 adds `Collections::CreatePlaylist`, `RenamePlaylist`,
-`DeletePlaylist`, `SaveSmartPlaylist`, the playlist queries and M3U/ZIP import.
+`DeletePlaylist` / `DeleteSmartPlaylist` with the engine undo token, `SaveSmartPlaylist`, the
+playlist queries and M3U/ZIP import.
 
 **Events read.** `Collections::Updated` and `::LikedChanged` bump the collections generation, so
 a P5 list refetches `collections()`.
@@ -16,4 +17,4 @@ a P5 list refetches `collections()`.
 and `presentation/sections`/`layouts` with the master-detail layout.
 
 **P5 TODO.** Master-detail with the ≥720 dp rule (UX_SPEC §2.2), the full action catalogue,
-Undo snackbars, import entry points.
+Undo snackbars (the catalogue now exposes delete + Undo), import entry points.

@@ -6,8 +6,8 @@ paged album grid and the album route; Artists and Tracks are P5.
 **Routes.** `/library` (Albums tab), `/library/albums/:key` (opaque, percent-encoded key).
 
 **Commands sent.** `playAlbum(key[, start][, shuffle])` → engine `Transport::PlaySource { source: Album }`
-(the card, the album page's rows and play-all, and the card/detail menus), `insertPlayNext(keys)` and
-`addToQueue(keys)` from the Track catalogue; the paged reads are
+(the card, the album page's rows and play-all), `insertPlayNextAlbum` / `addAlbumToQueue` from the
+Album catalogue, and `insertPlayNext(keys)` / `addToQueue(keys)` from the Track catalogue; the paged reads are
 `albums_page(addedDesc, offset, limit)` and `tracks_page(Album(key), addedDesc, offset, limit)`.
 The shared `AlbumCard` and `TrackRow` (from `azurose_ui`) send nothing themselves: the grid/rows
 give them callbacks, and the menu entries come from `core/actions`.

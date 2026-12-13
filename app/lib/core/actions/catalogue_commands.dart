@@ -1,14 +1,15 @@
 /// The catalogue's command layer (WP5.0, UX_SPEC §7).
 ///
 /// Menus never touch the bridge: they call this object, which owns every
-/// engine command and the confirmation/Undo snackbar. The engine support that
-/// does not exist yet is marked in each catalogue with its GAP id and hidden by
-/// the presenter until it lands (UX_SPEC §15).
+/// engine command and the confirmation/Undo snackbar. Undoable edits carry the
+/// engine token from `UndoAvailable`; `UndoExpired` dismisses the snackbar. Entries
+/// without bridge support stay marked in each catalogue with their GAP id.
 library;
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,6 +70,30 @@ final class CatalogueCommands {
     }
   }
 
+  Future<void> insertPlayNextAlbum(
+    String albumKey, {
+    required String confirmation,
+  }) async {
+    if (await _guard(
+      () => _bridge.insertPlayNextAlbum(albumKey),
+      'insertPlayNextAlbum',
+    )) {
+      _snackBar.show(SnackMessage(text: confirmation));
+    }
+  }
+
+  Future<void> addAlbumToQueue(
+    String albumKey, {
+    required String confirmation,
+  }) async {
+    if (await _guard(
+      () => _bridge.addAlbumToQueue(albumKey),
+      'addAlbumToQueue',
+    )) {
+      _snackBar.show(SnackMessage(text: confirmation));
+    }
+  }
+
   Future<void> jumpToQueue({
     required QueueSection section,
     required int index,
@@ -77,28 +102,76 @@ final class CatalogueCommands {
     'jumpToQueue',
   );
 
-  /// Removes a queue row; the Undo action arrives with GAP-E4 (WP5.16a).
+  Future<void> moveInQueue({
+    required QueueSection fromSection,
+    required int fromIndex,
+    required QueueSection toSection,
+    required int toIndex,
+  }) => _guard(
+    () => _bridge.moveInQueue(
+      fromSection: fromSection,
+      fromIndex: fromIndex,
+      toSection: toSection,
+      toIndex: toIndex,
+    ),
+    'moveInQueue',
+  );
+
+  /// Removes a queue row and offers the engine's undo token.
   Future<void> removeFromQueue({
     required QueueSection section,
     required int index,
     required String confirmation,
+    required String undoLabel,
   }) async {
     if (await _guard(
       () => _bridge.removeFromQueue(section: section, index: index),
       'removeFromQueue',
     )) {
-      _snackBar.show(SnackMessage(text: confirmation));
+      _showUndo(confirmation, undoLabel);
     }
   }
 
   Future<void> clearQueue(
     QueueClearScope scope, {
     required String confirmation,
+    required String undoLabel,
   }) async {
     if (await _guard(() => _bridge.clearQueue(scope), 'clearQueue')) {
-      _snackBar.show(SnackMessage(text: confirmation));
+      _showUndo(confirmation, undoLabel);
     }
   }
+
+  Future<void> deletePlaylist(
+    int id, {
+    required bool smart,
+    required String confirmation,
+    required String undoLabel,
+  }) async {
+    final bool ok = smart
+        ? await _guard(
+            () => _bridge.deleteSmartPlaylist(id),
+            'deleteSmartPlaylist',
+          )
+        : await _guard(() => _bridge.deletePlaylist(id), 'deletePlaylist');
+    if (ok) {
+      _showUndo(confirmation, undoLabel);
+    }
+  }
+
+  void _showUndo(String text, String undoLabel) {
+    _snackBar.show(
+      SnackMessage(
+        text: text,
+        actionLabel: undoLabel,
+        isUndo: true,
+        onAction: () => _ref.read(projectionProvider.notifier).undo(),
+      ),
+    );
+  }
+
+  /// The current undo slot token; exposed for tests and `Ctrl+Z`.
+  Future<void> undo() => _ref.read(projectionProvider.notifier).undo();
 
   /// Shows a message the caller already localised.
   void notify(SnackMessage message) => _snackBar.show(message);

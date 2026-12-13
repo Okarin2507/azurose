@@ -8,12 +8,14 @@ and lyrics are P5.
 destination, not a route.
 
 **Commands sent.** `togglePlayPause`, `next`, `previous`, `seek(seconds)`, `setVolume`, one
-`setTickMode` per lifecycle change (`app/lifecycle.dart`). The full player also reads the catalogue
-for its current-track actions; it does not build a menu itself.
+`setTickMode` per lifecycle change (`app/lifecycle.dart`), and the queue catalogue's
+`removeFromQueue`, `moveInQueue`, `clearQueue(Upcoming)` and `undo(token)`. The full player reads
+the catalogue for its current-track actions; it does not build a menu itself.
 
 **Events read.** `Transport::PlaybackState`, `::CurrentChanged`, `::Position` (into the position
 `ValueNotifier`, never a provider rebuild), `::BufferingChanged`, `::QueueChanged`; `Audio::Volume`
-and `::DirectStatus` update the snapshot's audio state.
+and `::DirectStatus` update the snapshot's audio state; `Engine::UndoAvailable` / `UndoExpired`
+maintain `undoAvailableProvider`.
 
 **Selectors.** `projectionProvider.select((s) => s.snapshot?.playback)`,
 `playbackPositionProvider` (a `ValueNotifier<double>`), `playerControllerProvider` (commands).

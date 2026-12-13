@@ -5,7 +5,9 @@
 //! reads collections but never writes them back wholesale, so a save cannot drop a newer build's
 //! data.
 
-use crate::api::engine::{engine, BridgeError};
+use azurose_engine::protocol::command::{collections, Command};
+
+use crate::api::engine::{engine, send_or_closed, BridgeError};
 
 /// All custom playlists, smart playlists and the liked list, plus the generation.
 pub async fn collections() -> Result<CollectionsSnapshotDto, BridgeError> {
@@ -89,4 +91,21 @@ pub struct SmartRuleDto {
     pub field: String,
     pub op: String,
     pub value: String,
+}
+
+
+/// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
+pub fn delete_playlist(id: i64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::DeletePlaylist(id)),
+    )
+}
+
+/// Deletes one smart playlist; the engine opens the same undo slot.
+pub fn delete_smart_playlist(id: i64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::DeleteSmartPlaylist(id)),
+    )
 }
