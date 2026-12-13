@@ -301,7 +301,9 @@ pub async fn snapshot() -> Result<SnapshotDto, BridgeError> {
 /// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
 /// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
-/// `events` call retires it.
+/// `events` call retires it. A call against an already stopped engine yields one
+/// `kind == engineStopped` item (not an error), so a host that attached after an early SIGTERM can
+/// still take its clean-exit path.
 pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
     let Some(engine) = ENGINE.get().cloned() else {
         let _ = sink.add_error(String::from(
