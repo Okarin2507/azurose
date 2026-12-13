@@ -82,7 +82,7 @@ fn arm_slot(engine: &azurose_engine::Engine) -> u64 {
 }
 
 #[test]
-fn a_natural_end_withdraws_the_undo() {
+fn a_track_change_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-natural-end");
     let (engine, handle) = start(&dir, base_settings());
