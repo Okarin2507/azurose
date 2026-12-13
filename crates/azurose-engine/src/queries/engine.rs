@@ -247,6 +247,18 @@ impl Engine {
         Ok(StatsSnapshot { generation, rows })
     }
 
+    /// How many listens the history store holds.
+    ///
+    /// This is the count a clear-history confirmation must name: every listen `ClearListens`
+    /// deletes, not the number of distinct tracks in the stats rows.
+    pub async fn listens_count(&self) -> Result<u32, QueryError> {
+        let (reply, rx) = oneshot::channel();
+        self.queries
+            .send(QueryRequest::ListensCount { reply })
+            .map_err(|_| QueryError::Closed)?;
+        rx.await.map_err(|_| QueryError::Closed)
+    }
+
     /// The coordinator's live settings.
     ///
     /// The actor answers with a clone of the same `AppSettings` it uses for playback and that

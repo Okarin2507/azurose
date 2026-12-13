@@ -88,7 +88,9 @@ class PlaybackSection extends ConsumerWidget {
             value: settings.autoReplayGain,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(autoReplayGain: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(autoReplayGain: value),
+              ),
             ),
           ),
         if (_show('scanReplayGain'))

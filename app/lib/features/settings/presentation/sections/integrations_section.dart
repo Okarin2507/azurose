@@ -55,7 +55,9 @@ class IntegrationsSection extends ConsumerWidget {
             value: settings.enableTray,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(enableTray: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(enableTray: value),
+              ),
             ),
           ),
         if (_show('minimizeToTray'))
@@ -85,8 +87,9 @@ class IntegrationsSection extends ConsumerWidget {
                   ],
                   onSelected: (bool? value) => runSettingsSave(
                     context,
-                    () =>
-                        actions.save(settings.copyWith(minimizeToTray: value)),
+                    () => actions.apply(
+                      (AppSettings s) => s.copyWith(minimizeToTray: value),
+                    ),
                   ),
                 );
               },
@@ -99,7 +102,9 @@ class IntegrationsSection extends ConsumerWidget {
             value: settings.enableDiscordRpc,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(enableDiscordRpc: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(enableDiscordRpc: value),
+              ),
             ),
           ),
         if (_show('discordFetchArtwork'))
@@ -109,7 +114,9 @@ class IntegrationsSection extends ConsumerWidget {
             value: settings.discordFetchArtwork,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(discordFetchArtwork: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(discordFetchArtwork: value),
+              ),
             ),
           ),
       ],

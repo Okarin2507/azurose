@@ -44,7 +44,10 @@ class SettingsSearchResultsSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Text(
-              '${settingsGroupTitle(l10n, row.group)} · ${settingsRowText(l10n, row.id).title}',
+              l10n.settingsSearchResultPrefix(
+                settingsGroupTitle(l10n, row.group),
+                settingsRowText(l10n, row.id).title,
+              ),
               style: textTheme.labelLarge?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),

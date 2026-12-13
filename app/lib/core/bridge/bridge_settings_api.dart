@@ -49,8 +49,9 @@ abstract interface class SettingsBridge {
   Future<PeqProfile> flatPeqProfile();
 
   /// Samples the combined response of [profile] at [points] log-spaced frequencies in
-  /// `[minHz, maxHz]`, summed in Rust so overlapping bands interact.
-  Future<List<PeqCurvePoint>> peqResponseCurve(
+  /// `[minHz, maxHz]`, summed in Rust so overlapping bands interact, together with the
+  /// preamp actually applied (the computed auto preamp when auto is on).
+  Future<PeqCurve> peqResponseCurve(
     PeqProfile profile, {
     int points = 160,
     double minHz = 20,

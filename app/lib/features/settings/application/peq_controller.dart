@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -60,15 +61,27 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   @override
   Future<PeqEditorState> build() async {
     ref.onDispose(() => _debounce?.cancel());
+    // Import/save/delete land as Settings::Saved events (a generation bump), so re-read the
+    // authoritative profiles then — the same pattern as SettingsController.
+    ref.listen<int>(
+      projectionProvider.select(
+        (ProjectionState state) => state.snapshot?.settingsGeneration ?? 0,
+      ),
+      (int? previous, int next) {
+        if (previous != null && next != previous) {
+          unawaited(_reloadLists());
+        }
+      },
+    );
     final PeqProfile current = await _bridge.currentPeqProfile();
     final List<PeqProfile> profiles = await _bridge.peqProfiles();
     final List<PeqProfile> presets = await _bridge.builtinPeqPresets();
-    final List<PeqCurvePoint> curve = await _bridge.peqResponseCurve(current);
+    final PeqCurve response = await _bridge.peqResponseCurve(current);
     return PeqEditorState(
-      draft: current,
+      draft: current.copyWith(effectivePreamp: response.effectivePreamp),
       profiles: profiles,
       presets: presets,
-      curve: curve,
+      curve: response.points,
     );
   }
 
@@ -76,12 +89,20 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
 
   void _set(PeqEditorState next) => state = AsyncData<PeqEditorState>(next);
 
+  /// Cancels any pending debounced apply and invalidates an in-flight [applyNow], so a
+  /// profile operation's state cannot be overwritten by a stale apply completing late.
+  void _invalidatePendingApply() {
+    _debounce?.cancel();
+    _applyToken++;
+  }
+
   /// Loads [profile] into the editor and applies it live (without enabling EQ).
   Future<bool> selectProfile(PeqProfile profile) async {
     final PeqEditorState? current = _state;
     if (current == null) {
       return false;
     }
+    _invalidatePendingApply();
     _set(current.copyWith(draft: profile));
     return applyNow();
   }
@@ -170,21 +191,37 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   }
 
   /// Applies the draft live and re-samples the curve now (the debounce target).
+  ///
+  /// The response also carries the preamp Rust actually applied (the computed auto preamp
+  /// when on), which replaces the draft's stale copy — otherwise toggling Auto preamp or
+  /// boosting a band while it is on would show the old effective value. State is re-read
+  /// after the awaits and the token re-checked, so a stale apply cannot overwrite a newer
+  /// edit or a profile operation that landed meanwhile.
   Future<bool> applyNow() async {
     final PeqEditorState? current = _state;
     if (current == null) {
       return false;
     }
     final int token = _applyToken;
+    final PeqProfile draft = current.draft;
     try {
-      await _bridge.applyPeqProfile(current.draft);
-      final List<PeqCurvePoint> curve = await _bridge.peqResponseCurve(
-        current.draft,
-      );
+      await _bridge.applyPeqProfile(draft);
+      final PeqCurve response = await _bridge.peqResponseCurve(draft);
       if (token != _applyToken) {
         return true;
       }
-      _set(current.copyWith(curve: curve));
+      final PeqEditorState? latest = _state;
+      if (latest == null) {
+        return true;
+      }
+      _set(
+        latest.copyWith(
+          draft: latest.draft.copyWith(
+            effectivePreamp: response.effectivePreamp,
+          ),
+          curve: response.points,
+        ),
+      );
       return true;
     } on Object catch (error) {
       debugPrint('PeqController.applyNow failed: $error');
@@ -202,6 +239,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     if (named.name.isEmpty) {
       return false;
     }
+    _invalidatePendingApply();
     try {
       await _bridge.savePeqProfile(named);
       _set(current.copyWith(draft: named));
@@ -219,6 +257,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     if (current == null) {
       return false;
     }
+    _invalidatePendingApply();
     try {
       await _bridge.deletePeqProfile(current.draft.name);
       await _reloadLists();
@@ -231,6 +270,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
 
   /// Imports an APO/AutoEQ file, then reloads so the editor shows it.
   Future<bool> importFile(String path) async {
+    _invalidatePendingApply();
     try {
       await _bridge.importPeqFile(path);
       await _reloadLists();
@@ -269,6 +309,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   }
 
   Future<void> _reloadLists() async {
+    _invalidatePendingApply();
     final PeqEditorState? current = state.value;
     if (current == null) {
       return;
@@ -276,13 +317,13 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     try {
       final PeqProfile live = await _bridge.currentPeqProfile();
       final List<PeqProfile> profiles = await _bridge.peqProfiles();
-      final List<PeqCurvePoint> curve = await _bridge.peqResponseCurve(live);
+      final PeqCurve response = await _bridge.peqResponseCurve(live);
       _set(
         PeqEditorState(
-          draft: live,
+          draft: live.copyWith(effectivePreamp: response.effectivePreamp),
           profiles: profiles,
           presets: current.presets,
-          curve: curve,
+          curve: response.points,
         ),
       );
     } on Object catch (error) {

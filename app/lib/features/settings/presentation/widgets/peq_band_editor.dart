@@ -76,10 +76,25 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
     super.dispose();
   }
 
+  /// Set by [_removeBand]: unfocusing the fields must not commit half-typed text into
+  /// the band that shifts into this editor's index.
+  bool _suppressCommit = false;
+
   void _commitOnBlur() {
+    if (_suppressCommit) {
+      return;
+    }
     if (!_freqFocus.hasFocus && !_gainFocus.hasFocus && !_qFocus.hasFocus) {
       _commit();
     }
+  }
+
+  void _removeBand() {
+    _suppressCommit = true;
+    _freqFocus.unfocus();
+    _gainFocus.unfocus();
+    _qFocus.unfocus();
+    widget.onRemove();
   }
 
   double? _parse(TextEditingController controller) =>
@@ -144,7 +159,8 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        if (constraints.maxWidth < 600) {
+        // The wide row's fixed columns need ~668 dp; below that, the card.
+        if (constraints.maxWidth < 680) {
           return _compactCard(l10n);
         }
         return _wideRow(l10n);
@@ -207,7 +223,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
           IconButton(
             icon: const Icon(AzuroseIcons.close),
             tooltip: l10n.settingsPeqRemoveBand,
-            onPressed: widget.onRemove,
+            onPressed: _removeBand,
           ),
         ],
       ),
@@ -221,7 +237,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
       trailing: IconButton(
         icon: const Icon(AzuroseIcons.close),
         tooltip: l10n.settingsPeqRemoveBand,
-        onPressed: widget.onRemove,
+        onPressed: _removeBand,
       ),
       children: <Widget>[
         SwitchListTile(

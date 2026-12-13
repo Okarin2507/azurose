@@ -715,6 +715,12 @@ abstract class AppLocalizations {
   /// **'Search settings'**
   String get settingsSearchHint;
 
+  /// Prefix above a settings search result row naming its group and setting (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'{group} · {title}'**
+  String settingsSearchResultPrefix(String group, String title);
+
   /// Tooltip of the settings search field's clear button.
   ///
   /// In en, this message translates to:
@@ -1981,6 +1987,16 @@ abstract class AppLocalizations {
   /// **'Go to Settings'**
   String get settingsShortcutGoSettings;
 
+  /// Shortcuts table row naming the three Library tabs in order (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Library tab: {albums}, {artists}, {tracks}'**
+  String settingsShortcutLibraryTabs(
+    String albums,
+    String artists,
+    String tracks,
+  );
+
   /// Shortcuts table row: switch the Library tab to Albums (UX_SPEC §9.2).
   ///
   /// In en, this message translates to:
@@ -2124,6 +2140,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open the context menu'**
   String get settingsShortcutContextMenu;
+
+  /// Shortcuts table row joining the move-up and move-down actions with their keys (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'{up} / {down}'**
+  String settingsShortcutMoveItemUpDown(String up, String down);
 
   /// Shortcuts table row: move a queue or playlist item up (UX_SPEC §9.3).
   ///

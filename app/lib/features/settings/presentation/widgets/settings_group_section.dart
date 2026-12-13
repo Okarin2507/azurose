@@ -16,6 +16,7 @@ import 'package:azurose/features/settings/presentation/sections/library_section.
 import 'package:azurose/features/settings/presentation/sections/online_section.dart';
 import 'package:azurose/features/settings/presentation/sections/playback_section.dart';
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 /// The section widget for [group], optionally filtered to [onlyRowIds].
 class SettingsGroupSection extends StatelessWidget {
@@ -33,50 +34,55 @@ class SettingsGroupSection extends StatelessWidget {
   final Set<String>? onlyRowIds;
 
   @override
-  Widget build(BuildContext context) => switch (group) {
-    SettingsGroupId.playback => PlaybackSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.audioOutput => AudioOutputSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.equalizer => EqualizerSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.library => LibrarySection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.appearance => AppearanceSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.online => OnlineSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.integrations => IntegrationsSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.history => HistorySection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.backup => BackupSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.advanced => AdvancedSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-    SettingsGroupId.about => AboutSection(
-      settings: settings,
-      onlyRowIds: onlyRowIds,
-    ),
-  };
+  Widget build(BuildContext context) => Material(
+    // Transparent ink ancestor for the section's tiles: the route transition's
+    // ColoredBox sits between them and the shell Material in the ancestor chain.
+    type: MaterialType.transparency,
+    child: switch (group) {
+      SettingsGroupId.playback => PlaybackSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.audioOutput => AudioOutputSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.equalizer => EqualizerSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.library => LibrarySection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.appearance => AppearanceSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.online => OnlineSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.integrations => IntegrationsSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.history => HistorySection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.backup => BackupSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.advanced => AdvancedSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+      SettingsGroupId.about => AboutSection(
+        settings: settings,
+        onlyRowIds: onlyRowIds,
+      ),
+    },
+  );
 }

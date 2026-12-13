@@ -32,6 +32,10 @@ Future<void> importListens({required List<String> paths}) =>
 Future<void> exportListens({required String dest, required bool csv}) =>
     RustLib.instance.api.crateApiStatsExportListens(dest: dest, csv: csv);
 
+/// How many listens the history store holds: the count the clear-history confirmation names,
+/// because `clear_listens` deletes every one of them (not the distinct-track stats rows).
+Future<int> listensCount() => RustLib.instance.api.crateApiStatsListensCount();
+
 /// Deletes the whole listening history (`History::ClearListens` with no source filter).
 ///
 /// Irreversible: the settings screen confirms with the listen count first (UX_SPEC §8.3).

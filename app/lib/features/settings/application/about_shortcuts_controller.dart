@@ -130,7 +130,11 @@ String shortcutLabelGoLibrary(AppLocalizations l10n) =>
 String shortcutLabelGoSettings(AppLocalizations l10n) =>
     l10n.settingsShortcutGoSettings;
 String shortcutLabelLibraryTab(AppLocalizations l10n) =>
-    '${l10n.settingsShortcutLibraryAlbums}, ${l10n.settingsShortcutLibraryArtists}, ${l10n.settingsShortcutLibraryTracks}';
+    l10n.settingsShortcutLibraryTabs(
+      l10n.libraryAlbumsTab,
+      l10n.libraryArtistsTab,
+      l10n.libraryTracksTab,
+    );
 String shortcutLabelFocusRegions(AppLocalizations l10n) =>
     l10n.settingsShortcutFocusRegions;
 String shortcutLabelFocusSearch(AppLocalizations l10n) =>
@@ -192,6 +196,9 @@ String shortcutLabelSelectAll(AppLocalizations l10n) =>
 String shortcutLabelContextMenu(AppLocalizations l10n) =>
     l10n.settingsShortcutContextMenu;
 String shortcutLabelMoveItem(AppLocalizations l10n) =>
-    '${l10n.settingsShortcutMoveItemUp} / ${l10n.settingsShortcutMoveItemDown}';
+    l10n.settingsShortcutMoveItemUpDown(
+      l10n.settingsShortcutMoveItemUp,
+      l10n.settingsShortcutMoveItemDown,
+    );
 String shortcutLabelRenamePlaylist(AppLocalizations l10n) =>
     l10n.settingsShortcutRenamePlaylist;

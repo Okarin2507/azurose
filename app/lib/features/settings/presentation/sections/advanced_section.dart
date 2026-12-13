@@ -57,8 +57,8 @@ class AdvancedSection extends ConsumerWidget {
                     if (value != null) {
                       runSettingsSave(
                         context,
-                        () => actions.save(
-                          settings.copyWith(gpuPreference: value),
+                        () => actions.apply(
+                          (AppSettings s) => s.copyWith(gpuPreference: value),
                         ),
                       );
                     }
@@ -96,8 +96,8 @@ class AdvancedSection extends ConsumerWidget {
                     if (value != null) {
                       runSettingsSave(
                         context,
-                        () => actions.save(
-                          settings.copyWith(displayBackend: value),
+                        () => actions.apply(
+                          (AppSettings s) => s.copyWith(displayBackend: value),
                         ),
                       );
                     }

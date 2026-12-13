@@ -9,14 +9,14 @@ import 'engine.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `from_profile`, `to_profile`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// Samples the combined response of `profile` at `points` log-spaced frequencies in
 /// `[min_hz, max_hz]`.
 ///
 /// `points` is clamped to `2..=MAX_CURVE_POINTS`, the range to `20..=20 000 Hz`, and the default
 /// whole audio band is used when the range is invalid.
-Future<List<PeqCurvePoint>> responseCurve({
+Future<PeqCurve> responseCurve({
   required PeqProfileDto profile,
   required int points,
   required double minHz,
@@ -127,6 +127,30 @@ class PeqBandDto {
           freq == other.freq &&
           gain == other.gain &&
           q == other.q;
+}
+
+/// The response of a profile: the sampled curve plus the preamp actually applied.
+///
+/// The points exclude the preamp (the legacy graph drew the bands alone and showed the
+/// preamp as its own control); `effective_preamp` is the stored preamp, or the computed
+/// auto preamp when `auto_preamp` is on, so the editor can show and adopt the real value
+/// after an edit instead of the draft's stale copy.
+class PeqCurve {
+  final List<PeqCurvePoint> points;
+  final double effectivePreamp;
+
+  const PeqCurve({required this.points, required this.effectivePreamp});
+
+  @override
+  int get hashCode => points.hashCode ^ effectivePreamp.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PeqCurve &&
+          runtimeType == other.runtimeType &&
+          points == other.points &&
+          effectivePreamp == other.effectivePreamp;
 }
 
 /// One point of the response graph.

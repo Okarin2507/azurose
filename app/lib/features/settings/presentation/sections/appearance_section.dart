@@ -55,8 +55,9 @@ class AppearanceSection extends ConsumerWidget {
               onSelectionChanged: (Set<ColorSchemePreference> selected) =>
                   runSettingsSave(
                     context,
-                    () => actions.save(
-                      settings.copyWith(colorScheme: selected.single),
+                    () => actions.apply(
+                      (AppSettings s) =>
+                          s.copyWith(colorScheme: selected.single),
                     ),
                   ),
             ),
@@ -68,7 +69,9 @@ class AppearanceSection extends ConsumerWidget {
             value: settings.accentFromCover,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(accentFromCover: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(accentFromCover: value),
+              ),
             ),
           ),
         if (_show('enableAnimations'))
@@ -78,7 +81,9 @@ class AppearanceSection extends ConsumerWidget {
             value: settings.enableAnimations,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(enableAnimations: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(enableAnimations: value),
+              ),
             ),
           ),
         if (_show('showTitlebar'))
@@ -88,7 +93,9 @@ class AppearanceSection extends ConsumerWidget {
             value: settings.showTitlebar,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(showTitlebar: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(showTitlebar: value),
+              ),
             ),
           ),
       ],

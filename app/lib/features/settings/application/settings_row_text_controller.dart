@@ -8,6 +8,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/settings/application/about_shortcuts_controller.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
+import 'package:azurose/features/settings/application/settings_search_controller.dart';
 
 /// A row's localized label and one-line description of its effect.
 typedef SettingsRowText = ({String title, String description});

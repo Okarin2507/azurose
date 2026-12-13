@@ -29,21 +29,26 @@ class SettingsGroupList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      children: <Widget>[
-        for (final SettingsGroupId group in groups)
-          ListTile(
-            leading: Icon(_iconFor(group)),
-            title: Text(settingsGroupTitle(l10n, group)),
-            subtitle: Text(settingsGroupSummary(l10n, group)),
-            trailing: showTrailing
-                ? const Icon(AzuroseIcons.chevronRight)
-                : null,
-            selected: group == selected,
-            onTap: () => onSelect(group),
-          ),
-      ],
+    // A transparent Material gives the tiles their own ink ancestor: the shell's surface
+    // ColoredBox would otherwise sit between tile and Material and hide the splash.
+    return Material(
+      type: MaterialType.transparency,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: <Widget>[
+          for (final SettingsGroupId group in groups)
+            ListTile(
+              leading: Icon(_iconFor(group)),
+              title: Text(settingsGroupTitle(l10n, group)),
+              subtitle: Text(settingsGroupSummary(l10n, group)),
+              trailing: showTrailing
+                  ? const Icon(AzuroseIcons.chevronRight)
+                  : null,
+              selected: group == selected,
+              onTap: () => onSelect(group),
+            ),
+        ],
+      ),
     );
   }
 

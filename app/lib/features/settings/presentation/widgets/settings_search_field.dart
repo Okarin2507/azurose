@@ -27,8 +27,9 @@ class SettingsSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    // The TextField owns [focusNode]; this ancestor only observes Esc on its way up.
     return Focus(
-      focusNode: focusNode,
+      canRequestFocus: false,
       onKeyEvent: (FocusNode node, KeyEvent event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape &&
@@ -43,6 +44,7 @@ class SettingsSearchField extends StatelessWidget {
         builder: (BuildContext context, TextEditingValue value, Widget? child) {
           return TextField(
             controller: controller,
+            focusNode: focusNode,
             autofocus: autofocus,
             onChanged: onChanged,
             textInputAction: TextInputAction.search,

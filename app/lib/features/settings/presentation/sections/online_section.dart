@@ -45,8 +45,10 @@ class OnlineSection extends ConsumerWidget {
       title: title,
       description: '',
       value: value,
-      onChanged: (bool next) =>
-          runSettingsSave(context, () => actions.save(change(settings, next))),
+      onChanged: (bool next) => runSettingsSave(
+        context,
+        () => actions.apply((AppSettings s) => change(s, next)),
+      ),
     );
   }
 
@@ -238,7 +240,9 @@ class OnlineSection extends ConsumerWidget {
                 helper: _keyHelper(l10n, s.discogsToken, builtIn: false),
                 onCommit: (String text) => runSettingsSave(
                   context,
-                  () => actions.save(s.copyWith(discogsToken: text)),
+                  () => actions.apply(
+                    (AppSettings s) => s.copyWith(discogsToken: text),
+                  ),
                 ),
               ),
               SettingsApiKeyField(
@@ -247,7 +251,9 @@ class OnlineSection extends ConsumerWidget {
                 helper: _keyHelper(l10n, s.theaudiodbKey, builtIn: true),
                 onCommit: (String text) => runSettingsSave(
                   context,
-                  () => actions.save(s.copyWith(theaudiodbKey: text)),
+                  () => actions.apply(
+                    (AppSettings s) => s.copyWith(theaudiodbKey: text),
+                  ),
                 ),
               ),
               SettingsApiKeyField(
@@ -256,7 +262,9 @@ class OnlineSection extends ConsumerWidget {
                 helper: _keyHelper(l10n, s.fanartKey, builtIn: true),
                 onCommit: (String text) => runSettingsSave(
                   context,
-                  () => actions.save(s.copyWith(fanartKey: text)),
+                  () => actions.apply(
+                    (AppSettings s) => s.copyWith(fanartKey: text),
+                  ),
                 ),
               ),
             ],

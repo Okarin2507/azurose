@@ -373,6 +373,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchHint => 'Search settings';
 
   @override
+  String settingsSearchResultPrefix(String group, String title) {
+    return '$group · $title';
+  }
+
+  @override
   String get settingsClearSearch => 'Clear search';
 
   @override
@@ -1065,6 +1070,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsShortcutGoSettings => 'Go to Settings';
 
   @override
+  String settingsShortcutLibraryTabs(
+    String albums,
+    String artists,
+    String tracks,
+  ) {
+    return 'Library tab: $albums, $artists, $tracks';
+  }
+
+  @override
   String get settingsShortcutLibraryAlbums => 'Library tab: Albums';
 
   @override
@@ -1136,6 +1150,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsShortcutContextMenu => 'Open the context menu';
+
+  @override
+  String settingsShortcutMoveItemUpDown(String up, String down) {
+    return '$up / $down';
+  }
 
   @override
   String get settingsShortcutMoveItemUp => 'Move the focused item up';

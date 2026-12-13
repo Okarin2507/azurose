@@ -73,6 +73,12 @@ pub fn export_listens(dest: String, csv: bool) -> Result<(), BridgeError> {
     )
 }
 
+/// How many listens the history store holds: the count the clear-history confirmation names,
+/// because `clear_listens` deletes every one of them (not the distinct-track stats rows).
+pub async fn listens_count() -> Result<u32, BridgeError> {
+    Ok(engine()?.listens_count().await?)
+}
+
 /// Deletes the whole listening history (`History::ClearListens` with no source filter).
 ///
 /// Irreversible: the settings screen confirms with the listen count first (UX_SPEC §8.3).

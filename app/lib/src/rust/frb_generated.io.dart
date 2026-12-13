@@ -800,6 +800,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PeqBandDto dco_decode_peq_band_dto(dynamic raw);
 
   @protected
+  PeqCurve dco_decode_peq_curve(dynamic raw);
+
+  @protected
   PeqCurvePoint dco_decode_peq_curve_point(dynamic raw);
 
   @protected
@@ -2011,6 +2014,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeqBandDto sse_decode_peq_band_dto(SseDeserializer deserializer);
+
+  @protected
+  PeqCurve sse_decode_peq_curve(SseDeserializer deserializer);
 
   @protected
   PeqCurvePoint sse_decode_peq_curve_point(SseDeserializer deserializer);
@@ -3524,6 +3530,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_peq_band_dto(PeqBandDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_peq_curve(PeqCurve self, SseSerializer serializer);
 
   @protected
   void sse_encode_peq_curve_point(PeqCurvePoint self, SseSerializer serializer);

@@ -181,6 +181,18 @@ bool _bandsEqual(List<PeqBand> a, List<PeqBand> b) {
   return true;
 }
 
+/// The response of a profile: sampled curve points plus the preamp actually applied.
+///
+/// The points exclude the preamp (the graph draws the bands alone, as the legacy app did);
+/// [effectivePreamp] is the stored preamp, or the computed auto preamp when auto is on, so
+/// the editor can show and adopt the real value after an edit.
+final class PeqCurve {
+  const PeqCurve({required this.points, required this.effectivePreamp});
+
+  final List<PeqCurvePoint> points;
+  final double effectivePreamp;
+}
+
 /// One point of the response graph: gain in decibels at a frequency in Hz.
 ///
 /// Points are log-spaced in frequency and summed in Rust (overlapping bands interact), so

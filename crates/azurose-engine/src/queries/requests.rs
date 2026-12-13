@@ -48,6 +48,10 @@ pub(crate) enum QueryRequest {
     ActiveListen {
         reply: oneshot::Sender<Option<String>>,
     },
+    /// How many listens the history store holds (every recorded listen, not per-track rows).
+    ListensCount {
+        reply: oneshot::Sender<u32>,
+    },
 }
 
 impl Coordinator {
@@ -88,6 +92,9 @@ impl Coordinator {
                         .as_ref()
                         .map(|(track, _, _)| track.runtime_key().to_owned()),
                 );
+            }
+            QueryRequest::ListensCount { reply } => {
+                let _ = reply.send(self.listens.store.len() as u32);
             }
         }
     }

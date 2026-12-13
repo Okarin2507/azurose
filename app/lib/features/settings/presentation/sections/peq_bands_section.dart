@@ -27,7 +27,7 @@ class PeqBandsSection extends ConsumerWidget {
       children: <Widget>[
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            if (constraints.maxWidth < 600) {
+            if (constraints.maxWidth < 680) {
               return const SizedBox.shrink();
             }
             final TextStyle? style = Theme.of(context).textTheme.labelLarge;

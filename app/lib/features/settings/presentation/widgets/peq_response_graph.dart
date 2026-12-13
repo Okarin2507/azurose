@@ -38,7 +38,7 @@ class PeqResponseGraph extends StatelessWidget {
                 gridColor: scheme.outlineVariant,
                 targetColor: scheme.onSurfaceVariant,
                 labelStyle: Theme.of(context).textTheme.bodySmall!
-                    .copyWith(color: scheme.onSurfaceVariant, fontSize: 10),
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
           ),
@@ -112,9 +112,13 @@ class _PeqResponsePainter extends CustomPainter {
     }
     double lo = math.max(-24.0, math.min(0.0, minDb) - 1.5);
     double hi = math.min(24.0, math.max(0.0, maxDb) + 1.5);
-    if (hi - lo < 12) {
-      lo = math.max(-24.0, lo - (12 - (hi - lo)) / 2);
-      hi = math.min(24.0, hi + (12 - (hi - lo)) / 2);
+    final double shortfall = 12 - (hi - lo);
+    if (shortfall > 0) {
+      // Compute both edges from the same half-padding first, so a flat 0 dB curve
+      // expands symmetrically to -6..+6 instead of drifting upward.
+      final double halfPad = shortfall / 2;
+      lo = math.max(-24.0, lo - halfPad);
+      hi = math.min(24.0, hi + halfPad);
     }
 
     double xFor(double freqHz) =>

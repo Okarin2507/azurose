@@ -1042,14 +1042,17 @@ final class FakeBridge implements Bridge {
   }
 
   @override
-  Future<List<PeqCurvePoint>> peqResponseCurve(
+  Future<PeqCurve> peqResponseCurve(
     PeqProfile profile, {
     int points = 160,
     double minHz = 20,
     double maxHz = 20000,
   }) async {
     calls.add(BridgeCall('peqResponseCurve', profile));
-    return fakePeqCurve(profile, points: points, minHz: minHz, maxHz: maxHz);
+    return PeqCurve(
+      points: fakePeqCurve(profile, points: points, minHz: minHz, maxHz: maxHz),
+      effectivePreamp: fakeEffectivePreamp(profile),
+    );
   }
 
   @override
@@ -1282,8 +1285,26 @@ const PeqProfile fakeImportedProfile = PeqProfile(
   ],
 );
 
+/// The fake's auto-preamp computation, mirroring the core rule on the strongest band gain.
+double fakeEffectivePreamp(PeqProfile profile) {
+  if (!profile.autoPreamp) {
+    return math.max(-24.0, math.min(12.0, profile.preamp));
+  }
+  double peak = 0;
+  for (final PeqBand band in profile.bands) {
+    if (band.enabled && band.filterType.usesGain) {
+      peak = math.max(peak, band.gain);
+    }
+  }
+  if (peak <= 0.05) {
+    return 0;
+  }
+  final double db = -((peak * 10).ceil() / 10);
+  return math.max(-24.0, math.min(0.0, db));
+}
+
 /// A deterministic stand-in for the Rust response curve: log-spaced points, each enabled
-/// peaking/shelf band a Gaussian bump in log-frequency, plus the effective preamp.
+/// peaking/shelf band a Gaussian bump in log-frequency (preamp excluded, like Rust).
 List<PeqCurvePoint> fakePeqCurve(
   PeqProfile profile, {
   int points = 160,
@@ -1295,7 +1316,7 @@ List<PeqCurvePoint> fakePeqCurve(
   return List<PeqCurvePoint>.generate(points, (int i) {
     final double t = points <= 1 ? 0 : i / (points - 1);
     final double freq = math.exp(lo + (hi - lo) * t);
-    double db = profile.effectivePreamp;
+    double db = 0;
     for (final PeqBand band in profile.bands) {
       if (!band.enabled || !band.filterType.usesGain) {
         continue;

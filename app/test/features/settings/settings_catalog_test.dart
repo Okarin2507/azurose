@@ -7,6 +7,7 @@ import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/application/settings_row_text_controller.dart';
+import 'package:azurose/features/settings/application/settings_search_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

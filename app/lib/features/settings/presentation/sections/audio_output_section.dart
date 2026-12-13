@@ -15,7 +15,7 @@ import 'package:material_ui/material_ui.dart';
 const String systemDefaultOutputId = 'auto';
 
 /// The Audio output group section.
-class AudioOutputSection extends ConsumerWidget {
+class AudioOutputSection extends ConsumerStatefulWidget {
   const AudioOutputSection({
     required this.settings,
     this.onlyRowIds,
@@ -27,10 +27,27 @@ class AudioOutputSection extends ConsumerWidget {
   /// When set, only these catalogue row ids render (search results; null = whole group).
   final Set<String>? onlyRowIds;
 
-  bool _show(String id) => onlyRowIds == null || onlyRowIds!.contains(id);
+  @override
+  ConsumerState<AudioOutputSection> createState() => _AudioOutputSectionState();
+}
+
+class _AudioOutputSectionState extends ConsumerState<AudioOutputSection> {
+  bool _show(String id) =>
+      widget.onlyRowIds == null || widget.onlyRowIds!.contains(id);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    // Opening the group re-queries the devices (UX_SPEC §6.2 group 2).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(settingsControllerProvider.notifier).refreshDevices().ignore();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
@@ -55,9 +72,9 @@ class AudioOutputSection extends ConsumerWidget {
     final String selectedDevice =
         deviceEntries.any(
           (DropdownMenuEntry<String> entry) =>
-              entry.value == settings.audioDevice,
+              entry.value == widget.settings.audioDevice,
         )
-        ? settings.audioDevice
+        ? widget.settings.audioDevice
         : systemDefaultOutputId;
 
     return Column(
@@ -105,10 +122,10 @@ class AudioOutputSection extends ConsumerWidget {
               builder: (BuildContext context, BoxConstraints constraints) {
                 return DropdownMenu<DirectVolumeBridge>(
                   key: ValueKey<DirectVolumeBridge>(
-                    settings.directVolumeBridge,
+                    widget.settings.directVolumeBridge,
                   ),
                   width: constraints.maxWidth,
-                  initialSelection: settings.directVolumeBridge,
+                  initialSelection: widget.settings.directVolumeBridge,
                   label: Text(l10n.settingsDirectVolumeBridge),
                   dropdownMenuEntries: <DropdownMenuEntry<DirectVolumeBridge>>[
                     DropdownMenuEntry<DirectVolumeBridge>(
@@ -124,8 +141,9 @@ class AudioOutputSection extends ConsumerWidget {
                     if (bridge != null) {
                       runSettingsSave(
                         context,
-                        () => actions.save(
-                          settings.copyWith(directVolumeBridge: bridge),
+                        () => actions.apply(
+                          (AppSettings s) =>
+                              s.copyWith(directVolumeBridge: bridge),
                         ),
                       );
                     }

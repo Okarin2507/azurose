@@ -118,6 +118,91 @@ void main() {
     expect(state.draft.autoPreamp, isFalse);
   });
 
+  testWidgets('auto preamp effective value refreshes after a band edit', (
+    WidgetTester tester,
+  ) async {
+    await _openEqualizer(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+
+    peq.setAutoPreamp(true);
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final Finder gainField = find
+        .descendant(
+          of: find.byType(PeqBandEditor).at(1),
+          matching: find.byType(TextField),
+        )
+        .at(2);
+    await tester.enterText(gainField, '6');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(state.draft.autoPreamp, isTrue);
+    expect(
+      state.draft.effectivePreamp,
+      -6.0,
+      reason: 'the Rust-computed auto preamp replaces the stale draft copy',
+    );
+
+    // Turning auto off adopts that effective value as the stored preamp.
+    peq.setAutoPreamp(false);
+    state = containerOf(tester).read(peqControllerProvider).value!;
+    expect(state.draft.preamp, -6.0);
+  });
+
+  testWidgets('selecting a profile cancels a pending debounced apply', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+
+    final Finder gainField = find
+        .descendant(
+          of: find.byType(PeqBandEditor).at(1),
+          matching: find.byType(TextField),
+        )
+        .at(2);
+    await tester.enterText(gainField, '6');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // The FLAT edit is still inside its debounce window; switch profiles now.
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('HARMAN').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(bridge.peqCurrent.name, 'HARMAN');
+    // The debounce may legitimately fire while the menu opens (before the selection),
+    // but nothing may apply the stale FLAT draft after HARMAN was applied.
+    await tester.pump(const Duration(milliseconds: 300));
+    final List<BridgeCall> applies = bridge.calls
+        .where((BridgeCall c) => c.name == 'applyPeqProfile')
+        .toList(growable: false);
+    expect(applies, isNotEmpty);
+    expect(
+      (applies.last.argument as PeqProfile).name,
+      'HARMAN',
+      reason: 'the stale debounced apply must not overwrite the selection',
+    );
+  });
+
+  testWidgets('the equalizer does not overflow at 620 dp', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(620, 900));
+    containerOf(tester).read(routerProvider).go('/settings/equalizer');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    // Below the 680 dp breakpoint the bands are cards, not the fixed-width table row.
+    expect(find.byType(ExpansionTile), findsWidgets);
+  });
+
   testWidgets('selecting a preset loads and applies it', (
     WidgetTester tester,
   ) async {

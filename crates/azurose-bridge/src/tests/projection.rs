@@ -36,11 +36,12 @@ fn bridge_dto_conversions() {
 
     // A flat profile is 0 dB across the whole band, and the graph gets the requested points.
     let curve = peq::response_curve(peq::flat_profile(), 64, 20.0, 20_000.0).expect("curve");
-    assert_eq!(curve.len(), 64);
-    assert!(curve.iter().all(|point| point.db.abs() < 0.001));
-    assert!(curve[0].freq_hz < curve[63].freq_hz);
+    assert_eq!(curve.points.len(), 64);
+    assert!(curve.points.iter().all(|point| point.db.abs() < 0.001));
+    assert!(curve.points[0].freq_hz < curve.points[63].freq_hz);
+    assert_eq!(curve.effective_preamp, 0.0);
     let clamped = peq::response_curve(peq::flat_profile(), 0, -1.0, f64::NAN).expect("curve");
-    assert_eq!(clamped.len(), 2);
+    assert_eq!(clamped.points.len(), 2);
 }
 
 #[test]

@@ -496,6 +496,18 @@
   "@settingsSearchHint": {
     "description": "Hint text of the settings search field at the top of Settings (UX_SPEC §4.8 S13)."
   },
+  "settingsSearchResultPrefix": "{group} · {title}",
+  "@settingsSearchResultPrefix": {
+    "description": "Prefix above a settings search result row naming its group and setting (UX_SPEC §4.8).",
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "settingsClearSearch": "Clear search",
   "@settingsClearSearch": {
     "description": "Tooltip of the settings search field's clear button."
@@ -1380,6 +1392,21 @@
   "@settingsShortcutGoSettings": {
     "description": "Shortcuts table row: open the Settings destination (UX_SPEC §9.2)."
   },
+  "settingsShortcutLibraryTabs": "Library tab: {albums}, {artists}, {tracks}",
+  "@settingsShortcutLibraryTabs": {
+    "description": "Shortcuts table row naming the three Library tabs in order (UX_SPEC §9.2).",
+    "placeholders": {
+      "albums": {
+        "type": "String"
+      },
+      "artists": {
+        "type": "String"
+      },
+      "tracks": {
+        "type": "String"
+      }
+    }
+  },
   "settingsShortcutLibraryAlbums": "Library tab: Albums",
   "@settingsShortcutLibraryAlbums": {
     "description": "Shortcuts table row: switch the Library tab to Albums (UX_SPEC §9.2)."
@@ -1475,6 +1502,18 @@
   "settingsShortcutContextMenu": "Open the context menu",
   "@settingsShortcutContextMenu": {
     "description": "Shortcuts table row: open the context menu on the focused item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutMoveItemUpDown": "{up} / {down}",
+  "@settingsShortcutMoveItemUpDown": {
+    "description": "Shortcuts table row joining the move-up and move-down actions with their keys (UX_SPEC §9.3).",
+    "placeholders": {
+      "up": {
+        "type": "String"
+      },
+      "down": {
+        "type": "String"
+      }
+    }
   },
   "settingsShortcutMoveItemUp": "Move the focused item up",
   "@settingsShortcutMoveItemUp": {

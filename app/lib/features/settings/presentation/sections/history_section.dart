@@ -111,7 +111,9 @@ class HistorySection extends ConsumerWidget {
             value: statsOn,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(listeningStats: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(listeningStats: value),
+              ),
             ),
           ),
         if (_show('recapPopups'))
@@ -124,7 +126,9 @@ class HistorySection extends ConsumerWidget {
             onChanged: statsOn
                 ? (bool value) => runSettingsSave(
                     context,
-                    () => actions.save(settings.copyWith(recapPopups: value)),
+                    () => actions.apply(
+                      (AppSettings s) => s.copyWith(recapPopups: value),
+                    ),
                   )
                 : null,
           ),

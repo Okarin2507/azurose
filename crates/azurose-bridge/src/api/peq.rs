@@ -52,6 +52,18 @@ pub struct PeqCurvePoint {
     pub db: f64,
 }
 
+/// The response of a profile: the sampled curve plus the preamp actually applied.
+///
+/// The points exclude the preamp (the legacy graph drew the bands alone and showed the
+/// preamp as its own control); `effective_preamp` is the stored preamp, or the computed
+/// auto preamp when `auto_preamp` is on, so the editor can show and adopt the real value
+/// after an edit instead of the draft's stale copy.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeqCurve {
+    pub points: Vec<PeqCurvePoint>,
+    pub effective_preamp: f64,
+}
+
 impl From<&PeqBand> for PeqBandDto {
     fn from(band: &PeqBand) -> Self {
         Self {
@@ -110,8 +122,9 @@ pub fn response_curve(
     points: u32,
     min_hz: f64,
     max_hz: f64,
-) -> Result<Vec<PeqCurvePoint>, BridgeError> {
+) -> Result<PeqCurve, BridgeError> {
     let profile = profile.to_profile().sanitized();
+    let effective_preamp = profile.effective_preamp_db();
     let points = points.clamp(2, MAX_CURVE_POINTS);
     let (min_hz, max_hz) =
         if min_hz.is_finite() && max_hz.is_finite() && min_hz > 0.0 && max_hz > min_hz {
@@ -124,16 +137,19 @@ pub fn response_curve(
     }
     let lo = min_hz.ln();
     let hi = max_hz.ln();
-    Ok((0..points)
-        .map(|i| {
-            let t = f64::from(i) / f64::from(points - 1);
-            let freq_hz = (lo + (hi - lo) * t).exp();
-            PeqCurvePoint {
-                freq_hz,
-                db: profile.response_db(freq_hz),
-            }
-        })
-        .collect())
+    Ok(PeqCurve {
+        points: (0..points)
+            .map(|i| {
+                let t = f64::from(i) / f64::from(points - 1);
+                let freq_hz = (lo + (hi - lo) * t).exp();
+                PeqCurvePoint {
+                    freq_hz,
+                    db: profile.response_db(freq_hz),
+                }
+            })
+            .collect(),
+        effective_preamp,
+    })
 }
 
 /// The profile stored in the engine's live settings (the one playback uses when PEQ is on).

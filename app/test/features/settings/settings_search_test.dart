@@ -69,6 +69,28 @@ void main() {
     expect(find.text('Crossfade'), findsOneWidget);
   });
 
+  testWidgets('tapping a group while searching clears the query', (
+    WidgetTester tester,
+  ) async {
+    await _openSettings(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search settings'),
+      'tray',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Show a tray icon'), findsWidgets);
+
+    await tester.tap(find.text('Playback').first);
+    await tester.pumpAndSettle();
+
+    // Back to browsing that group, with the field cleared.
+    expect(find.text('Crossfade'), findsOneWidget);
+    final TextField field = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Search settings'),
+    );
+    expect(field.controller?.text, isEmpty);
+  });
+
   testWidgets('search jumps across groups by keyword, not only title', (
     WidgetTester tester,
   ) async {

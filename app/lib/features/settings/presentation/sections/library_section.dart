@@ -105,7 +105,9 @@ class LibrarySection extends ConsumerWidget {
             value: settings.watchFolders,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(watchFolders: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(watchFolders: value),
+              ),
             ),
           ),
         if (_show('scanOnStartup'))
@@ -115,7 +117,9 @@ class LibrarySection extends ConsumerWidget {
             value: settings.scanOnStartup,
             onChanged: (bool value) => runSettingsSave(
               context,
-              () => actions.save(settings.copyWith(scanOnStartup: value)),
+              () => actions.apply(
+                (AppSettings s) => s.copyWith(scanOnStartup: value),
+              ),
             ),
           ),
         if (_show('rescanLibrary'))

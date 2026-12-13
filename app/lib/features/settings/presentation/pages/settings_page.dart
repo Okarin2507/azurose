@@ -15,6 +15,7 @@ import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/application/settings_row_text_controller.dart';
+import 'package:azurose/features/settings/application/settings_search_controller.dart';
 import 'package:azurose/features/settings/presentation/layouts/settings_compact_layout.dart';
 import 'package:azurose/features/settings/presentation/layouts/settings_wide_layout.dart';
 import 'package:azurose/features/settings/presentation/sections/settings_search_results_section.dart';
@@ -97,8 +98,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               child: SettingsGroupSection(group: effective, settings: settings),
             );
 
-      void selectGroup(SettingsGroupId group) =>
-          context.go(SettingsRoutes.group(group.slug));
+      void selectGroup(SettingsGroupId group) {
+        // Tapping a group while searching leaves the flat results for that group's page.
+        if (searching) {
+          _clearQuery();
+        }
+        context.go(SettingsRoutes.group(group.slug));
+      }
 
       if (wide) {
         return SettingsWideLayout(
