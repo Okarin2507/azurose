@@ -78,6 +78,40 @@ cargo clippy -p azurose-bridge --all-targets -- -D warnings
 - `[profile.release-ffi]` inherits `release` and keeps `panic = "unwind"` (D-11): frb catches panics at the FFI
   boundary and the bridge's panic hook appends them to `native-error.log`.
 
+### Flutter app (`app/`)
+
+The app is a normal Flutter project plus one native build hook. `app/rust_builder` vendors Cargokit and builds
+`crates/azurose-bridge` with the workspace's `release-ffi` profile; `app/linux/runner` calls the bridge's Rust
+`azurose_preinit` before GTK. Prerequisites are in §1 (Flutter 3.50.3, Rust 1.99.1, `cmake`, `ninja`, `clang`,
+GTK 3 development files, `libmpv`).
+
+```bash
+cd app
+flutter pub get                  # resolves azurose_ui (path) and the rust_builder plugin
+flutter gen-l10n                 # lib/core/l10n/app_en.arb -> lib/core/l10n/gen (committed)
+flutter analyze                  # zero warnings, generated code excluded
+flutter test                     # projection store, router, shell at compact and expanded
+flutter build linux --release    # Cargo builds the bridge; bundle in build/linux/x64/release/bundle/
+
+# Run against a scratch library, never ~/.azurose:
+AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
+```
+
+- **Cargokit patches** (toolchain pin 1.99.1, `release-ffi`, artifact naming, Flutter's Dart SDK for the build tool)
+  are documented in [`app/rust_builder/README.md`](../app/rust_builder/README.md). Keep the `Azurose patch` markers
+  when upgrading.
+- **Rust side:** `cargo test -p azurose-bridge` and `cargo clippy -p azurose-bridge --all-targets -- -D warnings`
+  cover `preinit` (single instance, args) as well as the frb API.
+- **Startup.** `azurose_preinit` runs before `gtk_init`: single-instance check (a second launch forwards its paths
+  and exits), glibc arena cap, hybrid-GPU/display environment, and the 250 ms colour-scheme probe that picks the
+  first-frame background. `AZUROSE_APPDIR` isolates both the app dir and the single-instance lock.
+- **Locales.** The runner pins `LC_NUMERIC=C` in `main.cc` and again after `gtk_init` (in `my_application.cc`):
+  libmpv refuses to start under a decimal-comma locale, and GTK resets the locale during startup.
+- **Headless smoke test.** Under Xvfb on a Wayland session, force X11 and hide the real compositor:
+  `unset WAYLAND_DISPLAY; export GDK_BACKEND=x11`. Otherwise GTK opens the window on the real desktop session and the
+  Xvfb screenshot stays black. `xvfb-run` + `xdotool` + ImageMagick `import` are enough to start the app, click an
+  album card and capture the player bar.
+
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
   `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and

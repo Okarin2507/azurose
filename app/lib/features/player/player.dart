@@ -1,0 +1,11 @@
+/// Player's public surface: its routes and entry widgets only (§3.8 Dart rule 1).
+library;
+
+export 'package:azurose/features/player/presentation/pages/full_player_page.dart';
+export 'package:azurose/features/player/presentation/widgets/player_bar.dart';
+
+/// Player routes (UX_SPEC §3.1: S11 is a layer on wide windows, a route on compact).
+abstract final class PlayerRoutes {
+  /// The compact full player.
+  static const String fullPlayer = '/player';
+}
