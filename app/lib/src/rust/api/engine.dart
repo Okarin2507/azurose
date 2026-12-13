@@ -80,6 +80,14 @@ Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 /// process.
 Future<void> shutdown() => RustLib.instance.api.crateApiEngineShutdown();
 
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+Future<void> undo({required int token}) =>
+    RustLib.instance.api.crateApiEngineUndo(token: token);
+
 enum BitPerfectKind { unknown, perfect, direct, notPerfect, inactive }
 
 /// The audio backend the bridge built at `init`.
@@ -170,7 +178,14 @@ class BridgeInfo {
 
 enum PlaybackTickMode { active, unfocused, paused }
 
-enum QueueScope { all, playNext, source }
+enum QueueScope {
+  all,
+  playNext,
+  source,
+
+  /// Everything that has not played yet; the current track keeps playing.
+  upcoming,
+}
 
 enum RepeatMode { off, all, one }
 
@@ -269,3 +284,5 @@ class TrackRef {
           durationS == other.durationS &&
           isLocal == other.isLocal;
 }
+
+enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }

@@ -115,26 +115,121 @@ fn shuffle_toggles_leave_the_user_section_untouched() {
 }
 
 #[test]
-fn move_across_sections_is_rejected() {
+fn a_source_item_dropped_into_play_next_becomes_a_user_item() {
     let mut q = PlaybackQueue::default();
     q.set_source(
         SourceDescriptor::default(),
-        vec![mk_track("a1", "A", 200.0), mk_track("a2", "A", 200.0)],
-        Some(0),
+        vec![
+            mk_track("a1", "A", 200.0),
+            mk_track("a2", "A", 200.0),
+            mk_track("a3", "A", 200.0),
+            mk_track("a4", "A", 200.0),
+        ],
+        Some(1),
         None,
     );
-    q.insert_play_next(vec![mk_track("u1", "U", 200.0)]);
+    q.insert_into_queue(vec![mk_track("u1", "U", 200.0), mk_track("u2", "U", 200.0)]);
+    assert_eq!(upcoming(&q), vec!["u1", "u2", "a3", "a4"]);
+
+    assert_eq!(
+        q.move_in_queue(QueueRef::Source(3), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "a1 a2 a3");
+    assert_eq!(user_ids(&q), vec!["u1", "a4", "u2"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(1)));
+    assert_eq!(q.play_next_pos(), 0);
+    assert_eq!(upcoming(&q), vec!["u1", "a4", "u2", "a3"]);
+}
+
+#[test]
+fn moving_the_current_source_item_into_play_next_keeps_it_current() {
+    let mut q = queue_of(4, 1); // t2 playing
+    q.insert_into_queue(vec![mk_track("u1", "U", 200.0)]);
+    assert_eq!(
+        q.move_in_queue(QueueRef::Source(1), QueueRef::PlayNext(0)),
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "t1 t3 t4");
+    assert_eq!(user_ids(&q), vec!["t2", "u1"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(0)));
+    assert_eq!(q.current().unwrap().runtime_key(), "t2");
+    assert_eq!(q.play_next_pos(), 1);
+    assert_eq!(q.next_auto(), Some(QueueRef::PlayNext(1)));
+}
+
+#[test]
+fn a_play_next_item_dropped_into_the_source_joins_the_source_context() {
+    let mut q = queue_of(3, 0); // t1 playing
+    q.insert_play_next(vec![mk_track("u1", "U", 200.0), mk_track("u2", "U", 200.0)]);
+    assert_eq!(q.play_next_pos(), 0);
+    assert_eq!(upcoming(&q), vec!["u1", "u2", "t2", "t3"]);
+
+    // Dropped after the user section's insertion gap: it becomes a source track there.
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(1), QueueRef::Source(2)),
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "t1 t2 u2 t3");
+    assert_eq!(user_ids(&q), vec!["u1"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
+    assert_eq!(q.next_auto(), Some(QueueRef::PlayNext(0)));
+    assert_eq!(upcoming(&q), vec!["u1", "t2", "u2", "t3"]);
+
+    // Dropped at the gap (index 1): the gap moves behind it, so it plays before the user items.
     assert_eq!(
         q.move_in_queue(QueueRef::PlayNext(0), QueueRef::Source(1)),
-        MoveResult::CrossSection
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "t1 u1 t2 u2 t3");
+    assert_eq!(user_ids(&q), Vec::<&str>::new());
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
+    assert_eq!(q.next_auto(), Some(QueueRef::Source(1)));
+    assert_eq!(upcoming(&q), vec!["u1", "t2", "u2", "t3"]);
+}
+
+#[test]
+fn moving_the_current_user_item_into_the_source_reanchors_the_user_section() {
+    let mut q = queue_of(3, 0); // t1 playing
+    q.insert_play_next(vec![mk_track("u1", "U", 200.0), mk_track("u2", "U", 200.0)]);
+    q.step_next(false); // u1 current
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(0)));
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::Source(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "t1 u1 t2 t3");
+    assert_eq!(user_ids(&q), vec!["u2"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(1)));
+    assert_eq!(q.current().unwrap().runtime_key(), "u1");
+    assert_eq!(q.play_next_pos(), 0);
+    // The remaining user items still play right behind the moved track.
+    assert_eq!(q.next_auto(), Some(QueueRef::PlayNext(0)));
+}
+
+#[test]
+fn cross_section_moves_reject_out_of_range_targets() {
+    let mut q = queue_of(2, 0);
+    q.insert_into_queue(vec![mk_track("u1", "U", 200.0)]);
+    assert_eq!(
+        q.move_in_queue(QueueRef::Source(5), QueueRef::PlayNext(0)),
+        MoveResult::OutOfRange
     );
     assert_eq!(
-        q.move_in_queue(QueueRef::Source(0), QueueRef::PlayNext(0)),
-        MoveResult::CrossSection
+        q.move_in_queue(QueueRef::Source(0), QueueRef::PlayNext(9)),
+        MoveResult::OutOfRange
     );
-    assert_eq!(user_ids(&q), vec!["u1"]);
-    assert_eq!(order(&q), "a1 a2");
-    assert_eq!(q.current_ref(), Some(QueueRef::Source(0)));
+    assert_eq!(
+        q.move_in_queue(QueueRef::PlayNext(0), QueueRef::Source(9)),
+        MoveResult::OutOfRange
+    );
+    // The destination may be the end of the target section (drop on empty space).
+    assert_eq!(
+        q.move_in_queue(QueueRef::Source(1), QueueRef::PlayNext(1)),
+        MoveResult::Moved
+    );
+    assert_eq!(order(&q), "t1");
+    assert_eq!(user_ids(&q), vec!["u1", "t2"]);
 }
 
 #[test]

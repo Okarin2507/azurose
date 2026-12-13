@@ -2,6 +2,9 @@
 //!
 //! `app/linux/runner/main.cc` calls [`azurose_preinit`] before `gtk_init`, in this order:
 //!
+//! 0. **Early shutdown latch.** `azurose_engine::install_early_shutdown_latch()` catches a
+//!    SIGTERM/SIGINT that lands before the engine installs Tokio's handlers, so an early signal
+//!    still saves the session instead of killing the process.
 //! 1. **Single instance.** [`SingleInstance::acquire`] claims the per-app-dir lock; a secondary
 //!    launch forwards its paths / `file://` URIs to the running primary and tells the runner to
 //!    exit. The guard lives in a [`OnceLock`] for the rest of the process.
@@ -188,6 +191,11 @@ pub(crate) fn absolute_forward_args(args: &[String]) -> Vec<String> {
 }
 
 fn run(argc: c_int, argv: *const *const c_char) -> c_int {
+    // The earliest Rust code in the process: latch SIGTERM/SIGINT before the engine installs its
+    // own handlers (plan P4 deferral), so a signal during GTK/Flutter startup still saves the
+    // session instead of killing the process. Idempotent and harmless when the engine is never
+    // started.
+    azurose_engine::install_early_shutdown_latch();
     let args = collect_launch_args(argc, argv);
     let app_dir = CoverPaths::app_dir();
 

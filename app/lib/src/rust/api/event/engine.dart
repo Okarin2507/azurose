@@ -4,19 +4,30 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 class EngineEventDto {
   final EngineEventKind kind;
   final NoticeDto? notice;
+  final UndoAvailableDto? undo;
 
-  const EngineEventDto({required this.kind, this.notice});
+  /// `UndoExpired`: the token the UI must withdraw.
+  final int? expiredToken;
+
+  const EngineEventDto({
+    required this.kind,
+    this.notice,
+    this.undo,
+    this.expiredToken,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ notice.hashCode;
+  int get hashCode =>
+      kind.hashCode ^ notice.hashCode ^ undo.hashCode ^ expiredToken.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -24,10 +35,21 @@ class EngineEventDto {
       other is EngineEventDto &&
           runtimeType == other.runtimeType &&
           kind == other.kind &&
-          notice == other.notice;
+          notice == other.notice &&
+          undo == other.undo &&
+          expiredToken == other.expiredToken;
 }
 
-enum EngineEventKind { notice, shutdownComplete }
+enum EngineEventKind {
+  notice,
+  shutdownComplete,
+
+  /// A new undo slot is open; `undo` carries its token and expiry.
+  undoAvailable,
+
+  /// The token can no longer be undone; withdraw the matching button.
+  undoExpired,
+}
 
 class NoticeDto {
   final NoticeKind kind;
@@ -48,3 +70,32 @@ class NoticeDto {
 }
 
 enum NoticeKind { info, success, warn, error }
+
+class UndoAvailableDto {
+  /// What was edited: remove from queue, clear queue, move in queue or delete playlist.
+  final UndoKind kind;
+
+  /// Pass this to `undo(token)`; it is never reused.
+  final int token;
+
+  /// The monotonic engine clock (ms) at which the slot expires.
+  final int expiresAtMs;
+
+  const UndoAvailableDto({
+    required this.kind,
+    required this.token,
+    required this.expiresAtMs,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ token.hashCode ^ expiresAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UndoAvailableDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          token == other.token &&
+          expiresAtMs == other.expiresAtMs;
+}

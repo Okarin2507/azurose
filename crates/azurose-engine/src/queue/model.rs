@@ -37,7 +37,7 @@ impl Current {
 }
 
 /// The playback source: the album, playlist, artist, search or radio playback started from.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Source {
     pub(super) descriptor: SourceDescriptor,
     /// Play order: what plays in order, shuffled while `shuffle` is on.
@@ -59,7 +59,7 @@ pub(crate) struct Source {
 /// order the user chose. `source` is the album/playlist/artist playback was started from. Playback
 /// drains the unplayed user items first, then continues the source after the track it was on.
 /// Shuffle and repeat apply to the source only; user items never repeat.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct PlaybackQueue {
     /// User "Play next": explicit order, never shuffled, never repeated.
     pub(super) play_next: Vec<PlayableTrack>,
@@ -314,6 +314,23 @@ impl PlaybackQueue {
             ids.extend(back.iter().filter_map(|t| t.local_id().map(str::to_owned)));
         }
         ids
+    }
+
+    /// Makes an existing slot current without re-anchoring the user section. Undo uses it to
+    /// reconcile a restored snapshot with the track the backend still holds when the original edit
+    /// advanced the current row while playback was paused.
+    pub(crate) fn adopt_current(&mut self, queue_ref: QueueRef) -> bool {
+        match queue_ref {
+            QueueRef::PlayNext(i) if (i as usize) < self.play_next.len() => {
+                self.set_current(Current::PlayNext(i as usize));
+                true
+            }
+            QueueRef::Source(i) if (i as usize) < self.source.order.len() => {
+                self.set_current(Current::Source(i as usize));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The section index of the current track, when it sits in that section.

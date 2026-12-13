@@ -45,7 +45,7 @@ pub use audio::{
     VolumeDto,
 };
 pub use collections::{CollectionsEvent, CollectionsEventKind, LikedChangedDto};
-pub use engine::{EngineEventDto, EngineEventKind, NoticeDto};
+pub use engine::{EngineEventDto, EngineEventKind, NoticeDto, UndoAvailableDto};
 pub use history::{
     HistoryEvent, HistoryEventKind, ListenImportDoneDto, ListensChangedDto, RecapReadyDto,
 };

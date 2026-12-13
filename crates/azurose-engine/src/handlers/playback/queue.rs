@@ -1,13 +1,14 @@
 //! Queue editing: insert, remove, reorder and clear across the two sections.
 //!
-//! Split from the transport handler to keep files under the 600-line rule.
-
+//! Split from the transport handler to keep files under the 600-line rule. Edits that the UX
+//! offers an Undo for (remove, clear, move) arm the single undo slot after their own event.
 use azurose_core::PlayableTrack;
 use tracing::warn;
 
 use crate::coordinator::Coordinator;
-use crate::protocol::types::{NoticeKind, QueueRef, QueueScope};
+use crate::protocol::types::{NoticeKind, QueueRef, QueueScope, UndoKind};
 use crate::queue::MoveResult;
+use crate::undo::UndoAction;
 
 impl Coordinator {
     pub(crate) async fn enqueue_with_notice(&mut self, tracks: Vec<PlayableTrack>, at_front: bool) {
@@ -51,10 +52,15 @@ impl Coordinator {
     }
 
     pub(crate) async fn remove_from_queue(&mut self, queue_ref: QueueRef) {
+        let before = self.queue.clone();
+        let position_before = self.position_s;
+        let was_playing = self.is_playing;
+        let had_current = self.queue.current_ref().is_some();
         let was_current = self.queue.current_ref() == Some(queue_ref);
         if !self.queue.remove(queue_ref) {
             return;
         }
+        let stopped = had_current && self.queue.current_ref().is_none();
         self.crossfade_attempted_track_id = None;
         if was_current {
             self.crossfade
@@ -64,6 +70,16 @@ impl Coordinator {
         }
         self.emit_queue();
         self.save_queue_async();
+        self.arm_undo(
+            UndoKind::RemoveFromQueue,
+            UndoAction::Queue {
+                queue: before,
+                position_s: position_before,
+                was_playing,
+                stopped,
+            },
+        )
+        .await;
         if was_current {
             if self.queue.current().is_some() {
                 self.start_current_track(0.0).await;
@@ -78,24 +94,26 @@ impl Coordinator {
     }
 
     pub(crate) async fn move_in_queue(&mut self, from: QueueRef, to: QueueRef) {
+        let before = self.queue.clone();
+        let position_before = self.position_s;
+        let was_playing = self.is_playing;
         match self.queue.move_in_queue(from, to) {
             MoveResult::Moved => {
                 self.crossfade_attempted_track_id = None;
                 self.emit_queue();
                 self.save_queue_async();
+                self.arm_undo(
+                    UndoKind::MoveInQueue,
+                    UndoAction::Queue {
+                        queue: before,
+                        position_s: position_before,
+                        was_playing,
+                        stopped: false,
+                    },
+                )
+                .await;
                 self.sync_mpv_next();
                 self.sync_mpris();
-            }
-            MoveResult::CrossSection => {
-                warn!(
-                    ?from,
-                    ?to,
-                    "Reordering across queue sections is not supported yet"
-                );
-                self.notice(
-                    NoticeKind::Warn,
-                    "Reordering across queue sections is not supported yet",
-                );
             }
             MoveResult::OutOfRange => {
                 warn!(?from, ?to, "Queue reorder target not found");
@@ -105,7 +123,12 @@ impl Coordinator {
     }
 
     pub(crate) async fn clear_queue(&mut self, scope: QueueScope) {
-        let cleared_current = self.queue.current_ref().is_some_and(|cur| {
+        let before = self.queue.clone();
+        let before_shape = (before.play_next_len(), before.source_len());
+        let before_current = before.current_ref();
+        let position_before = self.position_s;
+        let was_playing = self.is_playing;
+        let cleared_current = before_current.is_some_and(|cur| {
             matches!(
                 (scope, cur),
                 (QueueScope::All, _)
@@ -113,21 +136,39 @@ impl Coordinator {
                     | (QueueScope::Source, QueueRef::Source(_))
             )
         });
-        if scope == QueueScope::All {
+        if matches!(scope, QueueScope::All | QueueScope::Upcoming) {
             self.cancel_ytm_radio();
         }
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
         self.queue.clear(scope);
+        let changed = (self.queue.play_next_len(), self.queue.source_len()) != before_shape
+            || self.queue.current_ref() != before_current;
+        let stopped = cleared_current && self.queue.current_ref().is_none();
         self.emit_queue();
         self.save_queue_async();
+        if changed {
+            self.arm_undo(
+                UndoKind::ClearQueue,
+                UndoAction::Queue {
+                    queue: before,
+                    position_s: position_before,
+                    was_playing,
+                    stopped,
+                },
+            )
+            .await;
+        }
         if cleared_current {
             self.stop_to_idle().await;
         } else {
             self.sync_mpv_next();
             self.sync_mpris();
-            self.maybe_trigger_ytm_autoplay_radio();
+            // Clearing the queue must not immediately refill it with autoplay radio.
+            if scope != QueueScope::Upcoming {
+                self.maybe_trigger_ytm_autoplay_radio();
+            }
         }
     }
 }

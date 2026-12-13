@@ -61,7 +61,7 @@ Use this table to jump straight to the right module before searching the repo:
 | Area / Task | Start Here |
 |---|---|
 | **Engine protocol, runtime & attach** | `crates/azurose-engine/src/{lib,runtime,attach,emit}.rs`, `protocol/{command,event,snapshot,types}.rs`, `protocol/command/*.rs`, `protocol/event/*.rs` |
-| **Coordinator, handlers & persistence** | `crates/azurose-engine/src/coordinator.rs`, `coordinator/{bootstrap,shutdown,snapshot}.rs`, `handlers/`, `persist.rs`, `listen_writer.rs` |
+| **Coordinator, handlers & persistence** | `crates/azurose-engine/src/coordinator.rs`, `coordinator/{bootstrap,shutdown,snapshot}.rs`, `handlers/`, `persist.rs`, `undo.rs` (single-slot undo), `early_signal.rs` (SIGTERM latch), `listen_writer.rs` |
 | **Paged queries, search & snapshot** | `crates/azurose-engine/src/protocol/query.rs` (DTOs, caps), `src/queries/{dataset,cache,pages,requests}.rs` (published `LibraryFeed`, cache, pages), `src/coordinator/snapshot.rs`, `crates/azurose-core/src/library_view/` (sort/fold/search/artist grouping) |
 | **Platform boundary (`PlatformServices`)** | `crates/azurose-core/src/platform.rs` (trait, `PlatformEvent`, `MediaSession`, `RenderTier`, `NullPlatform`), `crates/azurose-engine/src/handlers/integrations.rs` (publish + event mapping), `crates/azurose-platform-linux/src/linux_platform.rs` |
 | **Queue (two-section O-15) & sessions** | `crates/azurose-engine/src/queue/`, `crates/azurose-core/src/session.rs`, `contracts/fixtures/session-v2/` |

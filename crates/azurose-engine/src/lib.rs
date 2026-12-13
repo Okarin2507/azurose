@@ -39,6 +39,7 @@
 
 pub mod attach;
 pub mod backend;
+pub mod early_signal;
 pub mod emit;
 pub mod protocol;
 pub mod runtime;
@@ -51,11 +52,15 @@ pub(crate) mod persist;
 pub(crate) mod playback_policy;
 pub(crate) mod queries;
 pub(crate) mod queue;
+pub(crate) mod undo;
 
 #[cfg(test)]
 pub(crate) mod test_util;
 
 pub use attach::{AttachError, Attached, EventStream, EventStreamError};
+pub use early_signal::{
+    early_shutdown_signal, install_early_shutdown_latch, take_early_shutdown_signal,
+};
 pub use emit::Emitter;
 pub use protocol::*;
 pub use runtime::{

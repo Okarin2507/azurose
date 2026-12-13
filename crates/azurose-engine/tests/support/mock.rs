@@ -65,6 +65,11 @@ struct MockState {
     next_key: Option<String>,
     fade_completes: bool,
     emitted: Vec<BackendEvent>,
+    /// Set by [`MockHandle::block_shutdown`]: the shutdown future reports entry here and waits for
+    /// the release channel before completing, so a test can inspect what the engine persisted
+    /// while the audio device is still held.
+    shutdown_entered: Option<std::sync::mpsc::Sender<()>>,
+    shutdown_release: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 /// The recording backend. See the module docs.
@@ -120,6 +125,18 @@ impl MockHandle {
             .unwrap_or_else(|p| p.into_inner())
             .calls
             .clear();
+    }
+
+    /// Makes the next `shutdown` report that it was entered and then wait for the returned
+    /// sender to be dropped or sent on. A test can inspect the persisted files while the audio
+    /// device is still held.
+    pub fn block_shutdown(&self) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.shutdown_entered = Some(entered_tx);
+        state.shutdown_release = Some(release_rx);
+        (entered_rx, release_tx)
     }
 
     /// Pushes a scripted event to the engine through the sink it installed at `start`.
@@ -396,11 +413,20 @@ impl PlaybackBackend for MockBackend {
     }
 
     fn shutdown(&mut self) -> BackendFuture<'_, ()> {
-        self.with(|state| {
+        let gate = self.with(|state| {
             state.calls.push(Call::Shutdown);
             state.running = false;
+            state
+                .shutdown_entered
+                .take()
+                .zip(state.shutdown_release.take())
         });
-        Box::pin(async {})
+        Box::pin(async move {
+            if let Some((entered, release)) = gate {
+                let _ = entered.send(());
+                let _ = release.recv();
+            }
+        })
     }
 }
 

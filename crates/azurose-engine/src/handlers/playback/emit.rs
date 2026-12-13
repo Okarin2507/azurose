@@ -5,10 +5,25 @@ use std::time::Instant;
 use crate::coordinator::Coordinator;
 use crate::playback_policy::playback_tick_due;
 use crate::protocol::event::{self as event, EventKind};
+use crate::protocol::types::UndoKind;
 
 impl Coordinator {
     /// The queue changed. Lists are fetched with the paged query (WP3.5); this carries scalars.
+    ///
+    /// Any queue change invalidates an open queue undo slot: the UI's Undo button is withdrawn
+    /// before (or instead of) the new edit's own slot opens. A playlist-delete slot is left alone;
+    /// its list did not change.
     pub(crate) fn emit_queue(&mut self) {
+        if self
+            .undo
+            .as_ref()
+            .is_some_and(|slot| slot.kind != UndoKind::DeletePlaylist)
+            && let Some(slot) = self.undo.take()
+        {
+            self.emit(EventKind::Engine(event::engine::Event::UndoExpired {
+                token: slot.token,
+            }));
+        }
         self.queue_revision += 1;
         self.emit(EventKind::Transport(
             event::transport::Event::QueueChanged {

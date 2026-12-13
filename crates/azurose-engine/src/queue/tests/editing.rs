@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::base::*;
 use super::session_base::{library, owned, restore, state};
-use crate::protocol::types::{QueueRef, RepeatMode};
+use crate::protocol::types::{QueueRef, QueueScope, RepeatMode};
 use crate::queue::MoveResult;
 use crate::queue::PlaybackQueue;
 
@@ -418,4 +418,69 @@ fn reordering_around_a_playing_user_item_keeps_each_items_status() {
     assert_eq!(user_ids(&q), vec!["u1", "u4", "u3", "u2"]);
     assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(2)));
     assert_eq!(q.play_next_pos(), 3);
+}
+
+#[test]
+fn clear_upcoming_keeps_a_source_current_and_drops_everything_after_it() {
+    let mut q = queue_of(4, 1); // t2 playing
+    q.insert_into_queue(vec![mk_track("u1", "U", 200.0), mk_track("u2", "U", 200.0)]);
+    assert_eq!(upcoming(&q), vec!["u1", "u2", "t3", "t4"]);
+
+    q.clear(QueueScope::Upcoming);
+    assert_eq!(order(&q), "t1 t2");
+    assert_eq!(user_ids(&q), Vec::<&str>::new());
+    assert_eq!(q.current_ref(), Some(QueueRef::Source(1)));
+    assert_eq!(q.current().unwrap().runtime_key(), "t2");
+    assert_eq!(q.source_cursor(), 1);
+    assert_eq!(q.next_auto(), None);
+}
+
+#[test]
+fn clear_upcoming_keeps_a_user_current_and_its_played_prefix() {
+    let mut q = queue_of(4, 0); // t1 playing
+    q.insert_play_next(vec![mk_track("u1", "U", 200.0), mk_track("u2", "U", 200.0)]);
+    q.step_next(false); // u1 current
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(0)));
+    assert_eq!(q.play_next_pos(), 1);
+
+    q.clear(QueueScope::Upcoming);
+    assert_eq!(order(&q), "t1");
+    assert_eq!(user_ids(&q), vec!["u1"]);
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(0)));
+    assert_eq!(q.play_next_pos(), 1);
+    assert_eq!(q.next_auto(), None);
+}
+
+#[test]
+fn clear_upcoming_keeps_played_user_items_as_history() {
+    let mut q = queue_of(2, 0);
+    q.insert_into_queue(vec![
+        mk_track("u1", "U", 200.0),
+        mk_track("u2", "U", 200.0),
+        mk_track("u3", "U", 200.0),
+    ]);
+    q.step_next(false); // u1
+    q.step_next(false); // u2
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(1)));
+    assert_eq!(upcoming(&q), vec!["u3", "t2"]);
+
+    q.clear(QueueScope::Upcoming);
+    assert_eq!(user_ids(&q), vec!["u1", "u2"]);
+    assert_eq!(q.play_next_pos(), 2);
+    assert_eq!(order(&q), "t1");
+    assert_eq!(q.current_ref(), Some(QueueRef::PlayNext(1)));
+    assert_eq!(q.next_auto(), None);
+    // Previous still walks the played history.
+    assert!(q.can_go_previous());
+}
+
+#[test]
+fn clear_upcoming_with_nothing_playing_clears_everything() {
+    let mut q = queue_of(3, 0);
+    q.insert_into_queue(vec![mk_track("u1", "U", 200.0)]);
+    q.clear(QueueScope::All);
+    // `All` leaves nothing; the `Upcoming` scope on the idle queue is the same no-op.
+    q.clear(QueueScope::Upcoming);
+    assert!(q.is_empty());
+    assert_eq!(q.current_ref(), None);
 }

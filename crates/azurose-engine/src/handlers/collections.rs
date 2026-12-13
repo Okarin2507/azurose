@@ -17,7 +17,8 @@ use azurose_core::{
 use crate::coordinator::Coordinator;
 use crate::protocol::command::collections::Command as CollectionsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeKind, UndoKind};
+use crate::undo::UndoAction;
 
 /// Playlist-cover references owned by the coordinator (shared with the off-thread GC).
 pub(crate) struct PlaylistState {
@@ -101,7 +102,7 @@ pub(crate) fn spawn_covers_gc(
         let _guard = LibraryStore::write_lock()
             .lock()
             .expect("library write lock poisoned");
-        if let Ok(library) = LibraryStore::load_raw() {
+        if let Ok(library) = LibraryStore::load_raw_locked() {
             let collections = CollectionsStore::load();
             let extra_refs = live_playlist_covers
                 .lock()
@@ -321,20 +322,32 @@ impl Coordinator {
     }
 
     pub(crate) async fn delete_playlist(&mut self, id: i64) {
-        let old_cover = self
+        let existing = self
             .collections
             .playlists
             .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.cover_art.clone());
+            .enumerate()
+            .find(|(_, playlist)| playlist.id == id)
+            .map(|(index, playlist)| (index, playlist.clone()));
+        let Some((index, data)) = existing else {
+            return;
+        };
         Arc::make_mut(&mut self.collections)
             .playlists
-            .retain(|p| p.id != id);
+            .retain(|playlist| playlist.id != id);
         self.persist_collections();
-        if let Some(url) = old_cover {
-            self.flush_persist().await;
-            spawn_covers_gc(vec![url], Arc::clone(&self.playlists.live_covers));
-        }
+        // The cover is collected only when the undo slot goes away without an undo: restoring the
+        // playlist needs the file (UX_SPEC §10.4, GAP-E4).
+        let cover_gc = data.cover_art.clone();
+        self.arm_undo(
+            UndoKind::DeletePlaylist,
+            UndoAction::Playlist {
+                data,
+                index,
+                cover_gc,
+            },
+        )
+        .await;
     }
 
     pub(crate) fn rename_playlist(&mut self, id: i64, name: &str) {

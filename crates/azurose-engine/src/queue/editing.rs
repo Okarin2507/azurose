@@ -13,10 +13,8 @@ pub(crate) enum MoveResult {
     Moved,
     /// Both ends are the same item.
     Unchanged,
-    /// One end is in the user section and the other in the source. WP4.9 defines cross-section
-    /// drag; until then the move is rejected.
-    CrossSection,
-    /// One end is not in the queue (any more).
+    /// One end is not in the queue (any more), or a cross-section destination is past the end of
+    /// the target section.
     OutOfRange,
 }
 
@@ -98,8 +96,13 @@ impl PlaybackQueue {
         true
     }
 
-    /// Clears one or both sections. The current track goes idle when its section is cleared.
+    /// Clears the given scope. The current track goes idle when its section is cleared; the
+    /// `Upcoming` scope never clears the current track, only what would play after it.
     pub(crate) fn clear(&mut self, scope: QueueScope) {
+        if scope == QueueScope::Upcoming {
+            self.clear_upcoming();
+            return;
+        }
         if matches!(scope, QueueScope::All | QueueScope::PlayNext) {
             self.play_next.clear();
             self.play_next_pos = 0;
@@ -119,8 +122,73 @@ impl PlaybackQueue {
         }
     }
 
-    /// Reorders within one section (drag and drop in the queue sheet); cross-section moves are
-    /// rejected until WP4.9.
+    /// Clears everything that would play after the current track, in both sections, and leaves
+    /// the current track (and the played history reachable with Previous) in place.
+    ///
+    /// With nothing playing everything is upcoming, so the result equals `All`.
+    fn clear_upcoming(&mut self) {
+        let Some(current) = self.current else {
+            self.clear(QueueScope::All);
+            return;
+        };
+        match current {
+            Current::PlayNext(i) => {
+                // Keep the user items up to and including the current one; every later user item
+                // and every source track behind the user section is upcoming.
+                let keep_user = (i + 1).min(self.play_next.len());
+                self.play_next.truncate(keep_user);
+                self.play_next_pos = keep_user;
+                let keep_source = self
+                    .source
+                    .user_boundary
+                    .min(self.source.cursor.saturating_add(1))
+                    .min(self.source.order.len());
+                self.truncate_source_tail(keep_source);
+                self.source.user_boundary = keep_source;
+                self.source.cursor = self
+                    .source
+                    .cursor
+                    .min(self.source.order.len().saturating_sub(1));
+            }
+            Current::Source(i) => {
+                // Keep the played user items and the source up to the current track. The user
+                // section stays where it is when it already played; otherwise it is empty.
+                let keep_user = self.play_next_pos.min(self.play_next.len());
+                self.play_next.truncate(keep_user);
+                self.play_next_pos = keep_user;
+                let keep_source = (i + 1).min(self.source.order.len());
+                self.truncate_source_tail(keep_source);
+                self.source.user_boundary = self
+                    .source
+                    .user_boundary
+                    .min(keep_source);
+                self.source.cursor = i.min(self.source.order.len().saturating_sub(1));
+            }
+        }
+    }
+
+    /// Drops everything after `keep` in the source play order, keeping the pre-shuffle order in
+    /// step so turning shuffle off does not bring a cleared track back.
+    fn truncate_source_tail(&mut self, keep: usize) {
+        while self.source.order.len() > keep {
+            let Some(removed) = self.source.order.pop() else {
+                break;
+            };
+            prune_original(&mut self.source.original, &removed, &self.source.order);
+        }
+    }
+
+    /// Reorders inside one section or moves an item across the two sections (queue drag and
+    /// drop). Cross-section semantics:
+    ///
+    /// * A source item moved into "Play next" becomes a user item at the drop position. Dropping
+    ///   it into the played region of the user section makes it played, like an in-section move.
+    /// * A "Play next" item moved into the source is inserted into the source context at the drop
+    ///   position. Dropping it before the source gap makes it history; dropping it after the gap
+    ///   makes it part of what the source plays next.
+    ///
+    /// The destination index of a cross-section move may equal the target section's length
+    /// (drop at the end, e.g. on empty space); in-section moves keep naming an existing row.
     pub(crate) fn move_in_queue(&mut self, from: QueueRef, to: QueueRef) -> MoveResult {
         match (from, to) {
             (QueueRef::PlayNext(f), QueueRef::PlayNext(t)) => {
@@ -129,8 +197,102 @@ impl PlaybackQueue {
             (QueueRef::Source(f), QueueRef::Source(t)) => {
                 self.move_in_source(f as usize, t as usize)
             }
-            _ => MoveResult::CrossSection,
+            (QueueRef::Source(f), QueueRef::PlayNext(t)) => {
+                self.move_source_to_user(f as usize, t as usize)
+            }
+            (QueueRef::PlayNext(f), QueueRef::Source(t)) => {
+                self.move_user_to_source(f as usize, t as usize)
+            }
         }
+    }
+    /// A source item dropped into "Play next": it becomes a user item, and the user section
+    /// re-anchors behind the source track that is playing (like "Play next"/"Add to queue").
+    fn move_source_to_user(&mut self, from: usize, to: usize) -> MoveResult {
+        if from >= self.source.order.len() || to > self.play_next.len() {
+            return MoveResult::OutOfRange;
+        }
+        let was_current = self.current == Some(Current::Source(from));
+        let removed = self.source.order.remove(from);
+        prune_original(&mut self.source.original, &removed, &self.source.order);
+        if from < self.source.user_boundary {
+            self.source.user_boundary -= 1;
+        }
+        if from < self.source.cursor {
+            self.source.cursor -= 1;
+        }
+        if let Some(Current::Source(c)) = self.current
+            && !was_current
+            && c > from
+        {
+            self.current = Some(Current::Source(c - 1));
+        }
+        self.source.cursor = self
+            .source
+            .cursor
+            .min(self.source.order.len().saturating_sub(1));
+        if to < self.play_next_pos {
+            self.play_next_pos += 1;
+        }
+        if let Some(Current::PlayNext(c)) = self.current
+            && to <= c
+        {
+            self.current = Some(Current::PlayNext(c + 1));
+        }
+        self.play_next.insert(to, removed);
+        if was_current {
+            // The moved track keeps playing; it is a user item now and is the played boundary.
+            self.set_current(Current::PlayNext(to));
+        } else if matches!(self.current, Some(Current::Source(_))) {
+            // New user items play right behind the source track that is playing.
+            if let Some(Current::Source(c)) = self.current {
+                self.source.user_boundary = c + 1;
+            }
+        }
+        MoveResult::Moved
+    }
+
+    /// A "Play next" item dropped into the source: it joins the source context at the drop
+    /// position. The user section's insertion gap moves with an insert at or before it.
+    fn move_user_to_source(&mut self, from: usize, to: usize) -> MoveResult {
+        if from >= self.play_next.len() || to > self.source.order.len() {
+            return MoveResult::OutOfRange;
+        }
+        let was_current = self.current == Some(Current::PlayNext(from));
+        let removed = self.play_next.remove(from);
+        if from < self.play_next_pos {
+            self.play_next_pos -= 1;
+        }
+        if let Some(Current::PlayNext(c)) = self.current
+            && !was_current
+            && c > from
+        {
+            self.current = Some(Current::PlayNext(c - 1));
+        }
+        if to <= self.source.user_boundary {
+            self.source.user_boundary += 1;
+        }
+        if to <= self.source.cursor {
+            self.source.cursor += 1;
+            if matches!(self.current, Some(Current::Source(_))) {
+                self.current = Some(Current::Source(self.source.cursor));
+            }
+        }
+        self.source.order.insert(to, removed.clone());
+        self.source.cursor = self
+            .source
+            .cursor
+            .min(self.source.order.len().saturating_sub(1));
+        if let Some(back) = self.source.original.as_mut() {
+            // The item has no canonical slot in the pre-shuffle order; keeping it at the end is
+            // enough to survive a shuffle toggle without losing it.
+            back.push(removed);
+        }
+        if was_current {
+            // The user item is now the current source track; the remaining user items play next.
+            self.set_current(Current::Source(to));
+            self.source.user_boundary = to + 1;
+        }
+        MoveResult::Moved
     }
 
     /// The current item follows the dragged track; the played/unplayed boundary follows the item

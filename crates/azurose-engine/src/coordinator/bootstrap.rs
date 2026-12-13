@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::Coordinator;
+use super::ShutdownSignals;
 use crate::backend::{BackendEvent, OutputStatus};
 use crate::crossfade::CrossfadeState;
 use crate::emit::Emitter;
@@ -28,20 +29,42 @@ use crate::persist::{SavedState, spawn_persist_worker};
 use crate::protocol::Command;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::snapshot::Snapshot;
+use crate::protocol::types::WindowAction;
 use crate::queue::{PlayTracker, PlaybackQueue};
 use crate::runtime::EngineOptions;
+
+/// Everything the coordinator task needs from the host at start: the protocol wiring, the startup
+/// inputs and the signal streams created before any slow startup work.
+pub(crate) struct CoordinatorStart {
+    pub(crate) emitter: Emitter,
+    pub(crate) feed: Arc<crate::queries::FeedCell>,
+    pub(crate) closed: tokio::sync::watch::Sender<bool>,
+    pub(crate) startup: EngineOptions,
+    pub(crate) signals: ShutdownSignals,
+}
 
 pub(crate) async fn run(
     cmd_rx: mpsc::UnboundedReceiver<Command>,
     snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
     query_rx: mpsc::UnboundedReceiver<crate::queries::QueryRequest>,
-    emitter: Emitter,
-    feed: Arc<crate::queries::FeedCell>,
-    closed: tokio::sync::watch::Sender<bool>,
-    mut startup: EngineOptions,
+    mut start: CoordinatorStart,
 ) {
-    let cold_open_uris = std::mem::take(&mut startup.open_uris);
-    let mut coord = build(&mut startup, emitter, feed).await;
+    let cold_open_uris = std::mem::take(&mut start.startup.open_uris);
+    let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
+
+    if let Some(signal) = start.signals.early {
+        // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
+        // the session, so persist it (shutdown does) and exit in order instead of letting the
+        // default action kill the process.
+        info!(signal, "Early shutdown signal; saving the session and exiting");
+        coord.emit(EventKind::Platform(event::platform::Event::WindowCommand(
+            WindowAction::Quit,
+        )));
+        coord.shutdown().await;
+        coord.emit(EventKind::Engine(event::engine::Event::ShutdownComplete));
+        let _ = start.closed.send(true);
+        return;
+    }
 
     coord.sync_discord_rpc();
     coord.initialize_audio_output().await;
@@ -54,10 +77,12 @@ pub(crate) async fn run(
     }
     coord.start_startup_sync();
 
-    coord.run(cmd_rx, snapshot_rx, query_rx).await;
+    coord
+        .run(cmd_rx, snapshot_rx, query_rx, start.signals)
+        .await;
     // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
     // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
-    let _ = closed.send(true);
+    let _ = start.closed.send(true);
 }
 
 pub(crate) async fn build(
@@ -87,6 +112,7 @@ pub(crate) async fn build(
     });
 
     let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
+    let startup_undo_window = startup.undo_window;
     let mut backend = std::mem::replace(
         &mut startup.backend,
         Box::new(crate::backend::SilentBackend::new()),
@@ -172,6 +198,9 @@ pub(crate) async fn build(
         stats: Arc::new(PlayStats::default()),
         listen_tx,
         queue: PlaybackQueue::default(),
+        undo: None,
+        undo_next_token: 1,
+        undo_window: startup_undo_window,
         play_tracker: PlayTracker::default(),
         mpv_loaded_track_id: None,
         pending_restore_seek: None,

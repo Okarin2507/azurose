@@ -41,6 +41,7 @@ use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
 use crate::queries::{FeedCell, LibraryFeed, QueryRequest};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
+pub(crate) use bootstrap::CoordinatorStart;
 pub(crate) use bootstrap::run;
 
 /// How long the actor holds back the neutral power tier while the platform reports its first
@@ -89,6 +90,12 @@ pub(crate) struct Coordinator {
     pub(crate) stats: Arc<PlayStats>,
     pub(crate) listen_tx: mpsc::UnboundedSender<crate::listen_writer::ListenWriterMsg>,
     pub(crate) queue: PlaybackQueue,
+    /// The single undo slot (GAP-E4); `None` when nothing is undoable.
+    pub(crate) undo: Option<crate::undo::UndoSlot>,
+    /// The next undo token. Tokens are never reused, so a stale button cannot match a new slot.
+    pub(crate) undo_next_token: u64,
+    /// How long an undo slot stays valid; [`crate::undo::UNDO_WINDOW`] outside tests.
+    pub(crate) undo_window: Duration,
     pub(crate) play_tracker: PlayTracker,
     pub(crate) mpv_loaded_track_id: Option<String>,
     pub(crate) pending_restore_seek: Option<f64>,
@@ -149,6 +156,14 @@ pub(crate) async fn recv_opt<T>(rx: &mut Option<mpsc::UnboundedReceiver<T>>) -> 
         Some(receiver) => receiver.recv().await,
         None => pending().await,
     }
+}
+
+/// The signal streams the host prepared before the actor started, plus a signal that arrived
+/// before Tokio's handlers existed ([`crate::early_signal`]).
+pub(crate) struct ShutdownSignals {
+    pub(crate) sigterm: Option<tokio::signal::unix::Signal>,
+    pub(crate) sigint: Option<tokio::signal::unix::Signal>,
+    pub(crate) early: Option<i32>,
 }
 
 impl Coordinator {
@@ -293,6 +308,7 @@ impl Coordinator {
             Command::Ytm(cmd) => self.handle_ytm_command(cmd).await,
             // `Engine::Shutdown` is handled by the select loop before dispatch.
             Command::Engine(engine::Command::Shutdown) => {}
+            Command::Engine(engine::Command::Undo { token }) => self.undo(token).await,
         }
     }
 
@@ -302,13 +318,14 @@ impl Coordinator {
         mut cmd_rx: mpsc::UnboundedReceiver<Command>,
         snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
         query_rx: mpsc::UnboundedReceiver<QueryRequest>,
+        mut signals: ShutdownSignals,
     ) {
         let mut hw_poll_tick = tokio::time::interval(Duration::from_secs(1));
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut fade_interval = tokio::time::interval(Duration::from_millis(40));
         fade_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut sigterm = unix_signal(tokio::signal::unix::SignalKind::terminate());
-        let mut sigint = unix_signal(tokio::signal::unix::SignalKind::interrupt());
+        let mut sigterm = signals.sigterm.take();
+        let mut sigint = signals.sigint.take();
         let mut snapshot_rx = Some(snapshot_rx);
         let mut query_rx = Some(query_rx);
         let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
@@ -386,6 +403,18 @@ impl Coordinator {
                 _ = tokio::time::sleep_until(power_tier_deadline), if !self.power_tier_announced => {
                     self.apply_render_tier();
                 }
+                // The single undo slot expires on its own; the UI is told to withdraw the button.
+                _ = async {
+                    match self.undo.as_ref() {
+                        Some(slot) => tokio::time::sleep_until(
+                            tokio::time::Instant::from_std(slot.deadline),
+                        )
+                        .await,
+                        None => pending::<()>().await,
+                    }
+                } => {
+                    self.expire_undo().await;
+                }
                 discord_st = recv_opt(&mut self.discord_status_rx) => {
                     match discord_st {
                         Some(st) => {
@@ -441,7 +470,9 @@ impl Coordinator {
     }
 }
 
-fn unix_signal(kind: tokio::signal::unix::SignalKind) -> Option<tokio::signal::unix::Signal> {
+pub(crate) fn unix_signal(
+    kind: tokio::signal::unix::SignalKind,
+) -> Option<tokio::signal::unix::Signal> {
     tokio::signal::unix::signal(kind).ok()
 }
 

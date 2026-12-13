@@ -27,7 +27,7 @@ use crate::frb_generated::StreamSink;
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
     BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
-    SourceDescriptor, SourceKind, TrackRef,
+    SourceDescriptor, SourceKind, TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -370,6 +370,20 @@ pub fn shutdown() -> Result<(), BridgeError> {
     }
 }
 
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+pub fn undo(token: u64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Engine(azurose_engine::protocol::command::engine::Command::Undo {
+            token,
+        }),
+    )
+}
+
 // ---------------------------------------------------------------------------------------------
 // Mirrored engine types (the bridge uses them directly; no engine change is needed).
 // ---------------------------------------------------------------------------------------------
@@ -440,4 +454,14 @@ pub enum _QueueScope {
     All,
     PlayNext,
     Source,
+    /// Everything that has not played yet; the current track keeps playing.
+    Upcoming,
+}
+
+#[frb(mirror(UndoKind))]
+pub enum _UndoKind {
+    RemoveFromQueue,
+    ClearQueue,
+    MoveInQueue,
+    DeletePlaylist,
 }
