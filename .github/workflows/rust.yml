@@ -3,10 +3,20 @@ name: Rust
 on:
   push:
     branches: [main, dev, "phase/**"]
-    paths-ignore: ["legacy/**", "app/**"]
+    # Everything except legacy/ and app/, plus the generated Dart bindings: a change under
+    # app/lib/src/rust/** must run the frb-codegen freshness check.
+    paths:
+      - "**"
+      - "!legacy/**"
+      - "!app/**"
+      - "app/lib/src/rust/**"
   pull_request:
     branches: [main, dev, "phase/**"]
-    paths-ignore: ["legacy/**", "app/**"]
+    paths:
+      - "**"
+      - "!legacy/**"
+      - "!app/**"
+      - "app/lib/src/rust/**"
   workflow_dispatch:
 
 env:

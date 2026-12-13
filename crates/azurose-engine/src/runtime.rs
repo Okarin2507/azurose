@@ -219,6 +219,26 @@ impl Engine {
         &self.app_dir
     }
 
+    /// Whether the coordinator has stopped. A stopped engine cannot be revived: `send` and every
+    /// query fail, and a host must start a new process. The bridge uses this to reject `init`
+    /// after a shutdown instead of handing back a dead engine.
+    pub fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+
+    /// Runs `future` on the engine runtime.
+    ///
+    /// Hosts use this for work that must live exactly as long as the engine (the bridge's event
+    /// forwarder, a command pump) instead of building a second Tokio runtime next to the engine's
+    /// own. The future is dropped when the runtime shuts down.
+    pub fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: std::future::Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.handle.spawn(future)
+    }
+
     /// Requests a clean shutdown; the coordinator answers with `Engine::ShutdownComplete`.
     pub fn shutdown(&self) -> bool {
         self.send(Command::Engine(

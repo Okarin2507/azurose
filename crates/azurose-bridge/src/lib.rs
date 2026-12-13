@@ -7,32 +7,46 @@
 //!
 //! # Surface
 //!
-//! * [`api::engine`] — `init`, `snapshot`, `events`, `send`, `shutdown` and the transport/queue
-//!   commands. `init` builds the same `MpvBackend` + `LinuxPlatform` host the CLI wires on Linux,
-//!   and a silent backend elsewhere (or when the test switch asks for one).
-//! * [`api::library`] — paged album/artist/track/queue queries, search, collections, stats and the
-//!   recap read. Every list is paged and every cover crosses as a file path.
-//! * [`api::event`] — the event projection: one flat, sequenced DTO per engine event, so the Dart
-//!   projection store can apply a snapshot and then fold events without a second codegen step
-//!   (`freezed`/`build_runner` are deliberately not used).
+//! * [`api::engine`] — `init`, `snapshot`, `events`, `shutdown` and the shared error type.
+//!   `init` builds the same `MpvBackend` + `LinuxPlatform` host the CLI wires on Linux, and a
+//!   silent backend elsewhere (or when the test switch asks for one). `events` is the attach
+//!   contract in one call: the first stream item is the snapshot, then only newer events.
+//! * [`api::player`] — transport/queue commands and the fire-and-forget `send` surface.
+//! * [`api::library`] — paged album/artist/track/queue queries and search. Every list is paged,
+//!   capped at [`api::engine::MAX_PAGE_ROWS`] at the bridge, and every cover crosses as a path.
+//! * [`api::event`] — the event projection, one file per domain: one flat, sequenced DTO per
+//!   engine event plus the `Snapshot`/`Resync` stream items, so the Dart projection store can
+//!   apply a snapshot and then fold events without a second codegen step (`freezed`/
+//!   `build_runner` are deliberately not used).
+//! * [`api::playlists`] — custom playlists, smart playlists and the liked list.
+//! * [`api::stats`] — paged play stats and the recap read.
 //! * [`api::theme`] — the cover palette seed and the colour preferences the Flutter theme needs.
-//! * [`api::peq`] — precomputed PEQ response points for the equalizer graph.
+//! * [`api::peq`] — precomputed PEQ response points and the saved profiles.
 //! * [`api::settings`] — the typed settings snapshot and save (unknown keys and PEQ data are
-//!   preserved).
+//!   preserved by the engine).
 //!
 //! [`preinit`] (Linux) is the runner's pre-GTK half of the same crate: the single-instance check,
 //! allocator and graphics policy, and the first-frame light/dark probe (WP4.3).
 //!
 //! One file per §3.8 feature slice: `api/<feature>.rs`. WP4.1 creates the empty stubs
-//! (`audio`, `player`, `playlists`, `search`, `stats`, `tags`, `ytm`) so every P5 work package
-//! owns exactly one file. `api/{mod,engine,event}.rs` and the generated bindings are shared.
+//! (`audio`, `search`, `tags`, `ytm`) so every P5 work package owns exactly one file. The event
+//! projection splits per domain under `api/event/` for the same reason.
 //!
 //! # Threading and panics
 //!
-//! frb runs the async functions on its own worker pool and wraps every call in `catch_unwind`;
-//! the engine owns the only Tokio runtime. A stream thread forwards events. `init_app` installs a
-//! panic hook that appends to `native-error.log` (D-11), so no panic is silent and none crosses
-//! the FFI boundary.
+//! Three executors exist around the bridge and none of them blocks the Dart UI thread:
+//!
+//! * **frb's worker pool** runs the async API calls and serialises their results. Sync wrappers
+//!   (commands, `init`) return immediately.
+//! * **The engine runtime** (`azurose-rt`, three workers) owns the coordinator, its blocking pool
+//!   (`spawn_blocking`: pages, sorts, scans, file I/O) and the event forwarder. The bridge spawns
+//!   the forwarder there through [`azurose_engine::Engine::spawn`], so it adds no runtime and no
+//!   thread of its own.
+//! * **The audio backend** (`MpvBackend` on Linux) owns its worker threads; events reach the
+//!   engine through its sink, never through the bridge.
+//!
+//! `init_app` installs a panic hook that appends to `native-error.log` (D-11), so no panic is
+//! silent and none crosses the FFI boundary.
 //!
 //! # Generated code
 //!

@@ -5,9 +5,24 @@
 
 import 'api/engine.dart';
 import 'api/event.dart';
+import 'api/event/audio.dart';
+import 'api/event/collections.dart';
+import 'api/event/engine.dart';
+import 'api/event/history.dart';
+import 'api/event/library.dart';
+import 'api/event/lyrics.dart';
+import 'api/event/platform.dart';
+import 'api/event/settings.dart';
+import 'api/event/tags.dart';
+import 'api/event/transport.dart';
+import 'api/event/ytm.dart';
 import 'api/library.dart';
 import 'api/peq.dart';
+import 'api/player.dart';
+import 'api/playlists.dart';
 import 'api/settings.dart';
+import 'api/snapshot.dart';
+import 'api/stats.dart';
 import 'api/theme.dart';
 
 import 'dart:async';
@@ -74,7 +89,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -2031616865;
+  int get rustContentHash => 961451355;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -86,7 +101,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<void> crateApiEngineAddToQueue({required List<String> trackKeys});
+  Future<void> crateApiPlayerAddToQueue({required List<String> trackKeys});
 
   Future<AlbumPage> crateApiLibraryAlbumsPage({
     required LibrarySort sort,
@@ -101,21 +116,24 @@ abstract class RustLibApi extends BaseApi {
     required int limit,
   });
 
-  Future<AudioEvent> crateApiEventAudioEventDefault();
+  Future<AudioEvent> crateApiEventAudioAudioEventDefault();
 
-  Future<AudioEventKind> crateApiEventAudioEventKindDefault();
+  Future<AudioEventKind> crateApiEventAudioAudioEventKindDefault();
 
   Future<BridgeEvent> crateApiEventBridgeEventDefault();
 
+  Future<BridgeEventKind> crateApiEventBridgeEventKindDefault();
+
   Future<List<PeqProfileDto>> crateApiPeqBuiltinPresets();
 
-  Future<void> crateApiEngineClearQueue({required QueueScope scope});
+  Future<void> crateApiPlayerClearQueue({required QueueScope scope});
 
-  Future<CollectionsSnapshotDto> crateApiLibraryCollections();
+  Future<CollectionsSnapshotDto> crateApiPlaylistsCollections();
 
-  Future<CollectionsEvent> crateApiEventCollectionsEventDefault();
+  Future<CollectionsEvent> crateApiEventCollectionsCollectionsEventDefault();
 
-  Future<CollectionsEventKind> crateApiEventCollectionsEventKindDefault();
+  Future<CollectionsEventKind>
+  crateApiEventCollectionsCollectionsEventKindDefault();
 
   Future<ColorPreferences> crateApiThemeColorPreferences();
 
@@ -130,9 +148,9 @@ abstract class RustLibApi extends BaseApi {
 
   Future<PeqProfileDto> crateApiPeqFlatProfile();
 
-  Future<HistoryEvent> crateApiEventHistoryEventDefault();
+  Future<HistoryEvent> crateApiEventHistoryHistoryEventDefault();
 
-  Future<HistoryEventKind> crateApiEventHistoryEventKindDefault();
+  Future<HistoryEventKind> crateApiEventHistoryHistoryEventKindDefault();
 
   Future<BridgeInfo> crateApiEngineInit({
     String? appDir,
@@ -142,20 +160,20 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiEngineInitApp();
 
-  Future<void> crateApiEngineInsertPlayNext({required List<String> trackKeys});
+  Future<void> crateApiPlayerInsertPlayNext({required List<String> trackKeys});
 
-  Future<void> crateApiEngineJumpToQueue({
+  Future<void> crateApiPlayerJumpToQueue({
     required QueueSectionDto section,
     required int index,
   });
 
-  Future<LibraryEvent> crateApiEventLibraryEventDefault();
+  Future<LibraryEvent> crateApiEventLibraryLibraryEventDefault();
 
-  Future<LibraryEventKind> crateApiEventLibraryEventKindDefault();
+  Future<LibraryEventKind> crateApiEventLibraryLibraryEventKindDefault();
 
-  Future<LyricsEvent> crateApiEventLyricsEventDefault();
+  Future<LyricsEvent> crateApiEventLyricsLyricsEventDefault();
 
-  Future<LyricsEventKind> crateApiEventLyricsEventKindDefault();
+  Future<LyricsEventKind> crateApiEventLyricsLyricsEventKindDefault();
 
   Future<Map<String, int>> crateApiThemeMaterialSchemeRoles({
     required int accent,
@@ -163,24 +181,28 @@ abstract class RustLibApi extends BaseApi {
     required bool dark,
   });
 
-  Future<void> crateApiEngineMoveInQueue({
+  Future<void> crateApiPlayerMoveInQueue({
     required QueueRefDto from,
     required QueueRefDto to,
   });
 
   Future<bool> crateApiPeqPeqEnabled();
 
-  Future<PlatformEvent> crateApiEventPlatformEventDefault();
+  Future<List<String>> crateApiPeqPeqProfileNames();
 
-  Future<PlatformEventKind> crateApiEventPlatformEventKindDefault();
+  Future<List<PeqProfileDto>> crateApiPeqPeqProfiles();
 
-  Future<void> crateApiEnginePlayAlbum({
+  Future<PlatformEvent> crateApiEventPlatformPlatformEventDefault();
+
+  Future<PlatformEventKind> crateApiEventPlatformPlatformEventKindDefault();
+
+  Future<void> crateApiPlayerPlayAlbum({
     required String albumKey,
     int? start,
     bool? shuffle,
   });
 
-  Future<void> crateApiEnginePlaySource({
+  Future<void> crateApiPlayerPlaySource({
     required SourceDescriptor source,
     required List<String> trackKeys,
     int? start,
@@ -193,9 +215,9 @@ abstract class RustLibApi extends BaseApi {
     required int limit,
   });
 
-  Future<RecapSummaryDto?> crateApiLibraryRecap({required int request});
+  Future<RecapSummaryDto?> crateApiStatsRecap({required int request});
 
-  Future<void> crateApiEngineRemoveFromQueue({
+  Future<void> crateApiPlayerRemoveFromQueue({
     required QueueSectionDto section,
     required int index,
   });
@@ -211,29 +233,32 @@ abstract class RustLibApi extends BaseApi {
 
   Future<SearchResults> crateApiLibrarySearch({required String query});
 
-  Future<void> crateApiEngineSeek({required double seconds});
+  Future<void> crateApiPlayerSeek({required double seconds});
 
-  Future<void> crateApiEngineSend({required EngineCommand command});
+  Future<void> crateApiPlayerSend({required EngineCommand command});
 
-  Future<void> crateApiEngineSetTickMode({required PlaybackTickMode mode});
+  Future<void> crateApiPlayerSetTickMode({required PlaybackTickMode mode});
 
-  Future<void> crateApiEngineSetVolume({required double volume});
+  Future<void> crateApiPlayerSetVolume({required double volume});
 
   Future<SettingsDto> crateApiSettingsSettings();
 
-  Future<SettingsEvent> crateApiEventSettingsEventDefault();
+  Future<SettingsEvent> crateApiEventSettingsSettingsEventDefault();
 
-  Future<SettingsEventKind> crateApiEventSettingsEventKindDefault();
+  Future<SettingsEventKind> crateApiEventSettingsSettingsEventKindDefault();
 
   Future<void> crateApiEngineShutdown();
 
   Future<SnapshotDto> crateApiEngineSnapshot();
 
-  Future<StatsSnapshot> crateApiLibraryStats();
+  Future<StatsPage> crateApiStatsStats({
+    required int offset,
+    required int limit,
+  });
 
-  Future<TagsEvent> crateApiEventTagsEventDefault();
+  Future<TagsEvent> crateApiEventTagsTagsEventDefault();
 
-  Future<TagsEventKind> crateApiEventTagsEventKindDefault();
+  Future<TagsEventKind> crateApiEventTagsTagsEventKindDefault();
 
   Future<TrackPage> crateApiLibraryTracksPage({
     required TrackScopeDto scope,
@@ -242,13 +267,13 @@ abstract class RustLibApi extends BaseApi {
     required int limit,
   });
 
-  Future<TransportEvent> crateApiEventTransportEventDefault();
+  Future<TransportEvent> crateApiEventTransportTransportEventDefault();
 
-  Future<TransportEventKind> crateApiEventTransportEventKindDefault();
+  Future<TransportEventKind> crateApiEventTransportTransportEventKindDefault();
 
-  Future<YtmEvent> crateApiEventYtmEventDefault();
+  Future<YtmEvent> crateApiEventYtmYtmEventDefault();
 
-  Future<YtmEventKind> crateApiEventYtmEventKindDefault();
+  Future<YtmEventKind> crateApiEventYtmYtmEventKindDefault();
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -260,7 +285,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<void> crateApiEngineAddToQueue({required List<String> trackKeys}) {
+  Future<void> crateApiPlayerAddToQueue({required List<String> trackKeys}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -277,14 +302,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineAddToQueueConstMeta,
+        constMeta: kCrateApiPlayerAddToQueueConstMeta,
         argValues: [trackKeys],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineAddToQueueConstMeta =>
+  TaskConstMeta get kCrateApiPlayerAddToQueueConstMeta =>
       const TaskConstMeta(debugName: "add_to_queue", argNames: ["trackKeys"]);
 
   @override
@@ -362,7 +387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<AudioEvent> crateApiEventAudioEventDefault() {
+  Future<AudioEvent> crateApiEventAudioAudioEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -378,18 +403,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_audio_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventAudioEventDefaultConstMeta,
+        constMeta: kCrateApiEventAudioAudioEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventAudioEventDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventAudioAudioEventDefaultConstMeta =>
       const TaskConstMeta(debugName: "audio_event_default", argNames: []);
 
   @override
-  Future<AudioEventKind> crateApiEventAudioEventKindDefault() {
+  Future<AudioEventKind> crateApiEventAudioAudioEventKindDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -405,14 +430,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_audio_event_kind,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventAudioEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventAudioAudioEventKindDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventAudioEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventAudioAudioEventKindDefaultConstMeta =>
       const TaskConstMeta(debugName: "audio_event_kind_default", argNames: []);
 
   @override
@@ -443,7 +468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "bridge_event_default", argNames: []);
 
   @override
-  Future<List<PeqProfileDto>> crateApiPeqBuiltinPresets() {
+  Future<BridgeEventKind> crateApiEventBridgeEventKindDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -452,6 +477,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bridge_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventBridgeEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventBridgeEventKindDefaultConstMeta =>
+      const TaskConstMeta(debugName: "bridge_event_kind_default", argNames: []);
+
+  @override
+  Future<List<PeqProfileDto>> crateApiPeqBuiltinPresets() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
             port: port_,
           );
         },
@@ -470,7 +522,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "builtin_presets", argNames: []);
 
   @override
-  Future<void> crateApiEngineClearQueue({required QueueScope scope}) {
+  Future<void> crateApiPlayerClearQueue({required QueueScope scope}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -479,7 +531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -487,45 +539,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineClearQueueConstMeta,
+        constMeta: kCrateApiPlayerClearQueueConstMeta,
         argValues: [scope],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineClearQueueConstMeta =>
+  TaskConstMeta get kCrateApiPlayerClearQueueConstMeta =>
       const TaskConstMeta(debugName: "clear_queue", argNames: ["scope"]);
 
   @override
-  Future<CollectionsSnapshotDto> crateApiLibraryCollections() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 9,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_collections_snapshot_dto,
-          decodeErrorData: sse_decode_bridge_error,
-        ),
-        constMeta: kCrateApiLibraryCollectionsConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiLibraryCollectionsConstMeta =>
-      const TaskConstMeta(debugName: "collections", argNames: []);
-
-  @override
-  Future<CollectionsEvent> crateApiEventCollectionsEventDefault() {
+  Future<CollectionsSnapshotDto> crateApiPlaylistsCollections() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -538,21 +563,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_collections_event,
-          decodeErrorData: null,
+          decodeSuccessData: sse_decode_collections_snapshot_dto,
+          decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEventCollectionsEventDefaultConstMeta,
+        constMeta: kCrateApiPlaylistsCollectionsConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventCollectionsEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "collections_event_default", argNames: []);
+  TaskConstMeta get kCrateApiPlaylistsCollectionsConstMeta =>
+      const TaskConstMeta(debugName: "collections", argNames: []);
 
   @override
-  Future<CollectionsEventKind> crateApiEventCollectionsEventKindDefault() {
+  Future<CollectionsEvent> crateApiEventCollectionsCollectionsEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -565,17 +590,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_collections_event_kind,
+          decodeSuccessData: sse_decode_collections_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventCollectionsEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventCollectionsCollectionsEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventCollectionsEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventCollectionsCollectionsEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "collections_event_default", argNames: []);
+
+  @override
+  Future<CollectionsEventKind>
+  crateApiEventCollectionsCollectionsEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_collections_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiEventCollectionsCollectionsEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiEventCollectionsCollectionsEventKindDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "collections_event_kind_default",
         argNames: [],
@@ -590,7 +645,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 13,
             port: port_,
           );
         },
@@ -622,7 +677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 14,
             port: port_,
           );
         },
@@ -651,7 +706,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 15,
             port: port_,
           );
         },
@@ -681,7 +736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 15,
+              funcId: 16,
               port: port_,
             );
           },
@@ -710,7 +765,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 17,
             port: port_,
           );
         },
@@ -729,34 +784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "flat_profile", argNames: []);
 
   @override
-  Future<HistoryEvent> crateApiEventHistoryEventDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 17,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_history_event,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventHistoryEventDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventHistoryEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "history_event_default", argNames: []);
-
-  @override
-  Future<HistoryEventKind> crateApiEventHistoryEventKindDefault() {
+  Future<HistoryEvent> crateApiEventHistoryHistoryEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -769,17 +797,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_history_event_kind,
+          decodeSuccessData: sse_decode_history_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventHistoryEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventHistoryHistoryEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventHistoryEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventHistoryHistoryEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "history_event_default", argNames: []);
+
+  @override
+  Future<HistoryEventKind> crateApiEventHistoryHistoryEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_history_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventHistoryHistoryEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventHistoryHistoryEventKindDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "history_event_kind_default",
         argNames: [],
@@ -801,7 +856,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 20,
             port: port_,
           );
         },
@@ -830,7 +885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 21,
             port: port_,
           );
         },
@@ -849,7 +904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
-  Future<void> crateApiEngineInsertPlayNext({required List<String> trackKeys}) {
+  Future<void> crateApiPlayerInsertPlayNext({required List<String> trackKeys}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -858,7 +913,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 22,
             port: port_,
           );
         },
@@ -866,21 +921,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineInsertPlayNextConstMeta,
+        constMeta: kCrateApiPlayerInsertPlayNextConstMeta,
         argValues: [trackKeys],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineInsertPlayNextConstMeta =>
+  TaskConstMeta get kCrateApiPlayerInsertPlayNextConstMeta =>
       const TaskConstMeta(
         debugName: "insert_play_next",
         argNames: ["trackKeys"],
       );
 
   @override
-  Future<void> crateApiEngineJumpToQueue({
+  Future<void> crateApiPlayerJumpToQueue({
     required QueueSectionDto section,
     required int index,
   }) {
@@ -893,7 +948,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 23,
             port: port_,
           );
         },
@@ -901,47 +956,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineJumpToQueueConstMeta,
+        constMeta: kCrateApiPlayerJumpToQueueConstMeta,
         argValues: [section, index],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineJumpToQueueConstMeta => const TaskConstMeta(
+  TaskConstMeta get kCrateApiPlayerJumpToQueueConstMeta => const TaskConstMeta(
     debugName: "jump_to_queue",
     argNames: ["section", "index"],
   );
 
   @override
-  Future<LibraryEvent> crateApiEventLibraryEventDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 23,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_library_event,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventLibraryEventDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventLibraryEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "library_event_default", argNames: []);
-
-  @override
-  Future<LibraryEventKind> crateApiEventLibraryEventKindDefault() {
+  Future<LibraryEvent> crateApiEventLibraryLibraryEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -954,24 +982,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_library_event_kind,
+          decodeSuccessData: sse_decode_library_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventLibraryEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventLibraryLibraryEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventLibraryEventKindDefaultConstMeta =>
-      const TaskConstMeta(
-        debugName: "library_event_kind_default",
-        argNames: [],
-      );
+  TaskConstMeta get kCrateApiEventLibraryLibraryEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "library_event_default", argNames: []);
 
   @override
-  Future<LyricsEvent> crateApiEventLyricsEventDefault() {
+  Future<LibraryEventKind> crateApiEventLibraryLibraryEventKindDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -984,21 +1009,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_lyrics_event,
+          decodeSuccessData: sse_decode_library_event_kind,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventLyricsEventDefaultConstMeta,
+        constMeta: kCrateApiEventLibraryLibraryEventKindDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventLyricsEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "lyrics_event_default", argNames: []);
+  TaskConstMeta get kCrateApiEventLibraryLibraryEventKindDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "library_event_kind_default",
+        argNames: [],
+      );
 
   @override
-  Future<LyricsEventKind> crateApiEventLyricsEventKindDefault() {
+  Future<LyricsEvent> crateApiEventLyricsLyricsEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1011,17 +1039,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_lyrics_event_kind,
+          decodeSuccessData: sse_decode_lyrics_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventLyricsEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventLyricsLyricsEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventLyricsEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventLyricsLyricsEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "lyrics_event_default", argNames: []);
+
+  @override
+  Future<LyricsEventKind> crateApiEventLyricsLyricsEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_lyrics_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventLyricsLyricsEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventLyricsLyricsEventKindDefaultConstMeta =>
       const TaskConstMeta(debugName: "lyrics_event_kind_default", argNames: []);
 
   @override
@@ -1040,7 +1095,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1062,7 +1117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiEngineMoveInQueue({
+  Future<void> crateApiPlayerMoveInQueue({
     required QueueRefDto from,
     required QueueRefDto to,
   }) {
@@ -1075,7 +1130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1083,14 +1138,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineMoveInQueueConstMeta,
+        constMeta: kCrateApiPlayerMoveInQueueConstMeta,
         argValues: [from, to],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineMoveInQueueConstMeta =>
+  TaskConstMeta get kCrateApiPlayerMoveInQueueConstMeta =>
       const TaskConstMeta(debugName: "move_in_queue", argNames: ["from", "to"]);
 
   @override
@@ -1102,7 +1157,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1121,34 +1176,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "peq_enabled", argNames: []);
 
   @override
-  Future<PlatformEvent> crateApiEventPlatformEventDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 30,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_platform_event,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventPlatformEventDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventPlatformEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "platform_event_default", argNames: []);
-
-  @override
-  Future<PlatformEventKind> crateApiEventPlatformEventKindDefault() {
+  Future<List<String>> crateApiPeqPeqProfileNames() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1161,24 +1189,105 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_platform_event_kind,
-          decodeErrorData: null,
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEventPlatformEventKindDefaultConstMeta,
+        constMeta: kCrateApiPeqPeqProfileNamesConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventPlatformEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiPeqPeqProfileNamesConstMeta =>
+      const TaskConstMeta(debugName: "peq_profile_names", argNames: []);
+
+  @override
+  Future<List<PeqProfileDto>> crateApiPeqPeqProfiles() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_peq_profile_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiPeqPeqProfilesConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPeqPeqProfilesConstMeta =>
+      const TaskConstMeta(debugName: "peq_profiles", argNames: []);
+
+  @override
+  Future<PlatformEvent> crateApiEventPlatformPlatformEventDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_platform_event,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventPlatformPlatformEventDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventPlatformPlatformEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "platform_event_default", argNames: []);
+
+  @override
+  Future<PlatformEventKind> crateApiEventPlatformPlatformEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_platform_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventPlatformPlatformEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventPlatformPlatformEventKindDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "platform_event_kind_default",
         argNames: [],
       );
 
   @override
-  Future<void> crateApiEnginePlayAlbum({
+  Future<void> crateApiPlayerPlayAlbum({
     required String albumKey,
     int? start,
     bool? shuffle,
@@ -1193,7 +1302,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1201,20 +1310,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEnginePlayAlbumConstMeta,
+        constMeta: kCrateApiPlayerPlayAlbumConstMeta,
         argValues: [albumKey, start, shuffle],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEnginePlayAlbumConstMeta => const TaskConstMeta(
+  TaskConstMeta get kCrateApiPlayerPlayAlbumConstMeta => const TaskConstMeta(
     debugName: "play_album",
     argNames: ["albumKey", "start", "shuffle"],
   );
 
   @override
-  Future<void> crateApiEnginePlaySource({
+  Future<void> crateApiPlayerPlaySource({
     required SourceDescriptor source,
     required List<String> trackKeys,
     int? start,
@@ -1231,7 +1340,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1239,14 +1348,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEnginePlaySourceConstMeta,
+        constMeta: kCrateApiPlayerPlaySourceConstMeta,
         argValues: [source, trackKeys, start, shuffle],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEnginePlaySourceConstMeta => const TaskConstMeta(
+  TaskConstMeta get kCrateApiPlayerPlaySourceConstMeta => const TaskConstMeta(
     debugName: "play_source",
     argNames: ["source", "trackKeys", "start", "shuffle"],
   );
@@ -1267,7 +1376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1288,7 +1397,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<RecapSummaryDto?> crateApiLibraryRecap({required int request}) {
+  Future<RecapSummaryDto?> crateApiStatsRecap({required int request}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1297,7 +1406,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1305,18 +1414,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_opt_box_autoadd_recap_summary_dto,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiLibraryRecapConstMeta,
+        constMeta: kCrateApiStatsRecapConstMeta,
         argValues: [request],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiLibraryRecapConstMeta =>
+  TaskConstMeta get kCrateApiStatsRecapConstMeta =>
       const TaskConstMeta(debugName: "recap", argNames: ["request"]);
 
   @override
-  Future<void> crateApiEngineRemoveFromQueue({
+  Future<void> crateApiPlayerRemoveFromQueue({
     required QueueSectionDto section,
     required int index,
   }) {
@@ -1329,7 +1438,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1337,14 +1446,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineRemoveFromQueueConstMeta,
+        constMeta: kCrateApiPlayerRemoveFromQueueConstMeta,
         argValues: [section, index],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineRemoveFromQueueConstMeta =>
+  TaskConstMeta get kCrateApiPlayerRemoveFromQueueConstMeta =>
       const TaskConstMeta(
         debugName: "remove_from_queue",
         argNames: ["section", "index"],
@@ -1368,7 +1477,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1398,7 +1507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1426,7 +1535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1445,96 +1554,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "search", argNames: ["query"]);
 
   @override
-  Future<void> crateApiEngineSeek({required double seconds}) {
+  Future<void> crateApiPlayerSeek({required double seconds}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_f_64(seconds, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 40,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_bridge_error,
-        ),
-        constMeta: kCrateApiEngineSeekConstMeta,
-        argValues: [seconds],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEngineSeekConstMeta =>
-      const TaskConstMeta(debugName: "seek", argNames: ["seconds"]);
-
-  @override
-  Future<void> crateApiEngineSend({required EngineCommand command}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_engine_command(command, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 41,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_bridge_error,
-        ),
-        constMeta: kCrateApiEngineSendConstMeta,
-        argValues: [command],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEngineSendConstMeta =>
-      const TaskConstMeta(debugName: "send", argNames: ["command"]);
-
-  @override
-  Future<void> crateApiEngineSetTickMode({required PlaybackTickMode mode}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_playback_tick_mode(mode, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 42,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_bridge_error,
-        ),
-        constMeta: kCrateApiEngineSetTickModeConstMeta,
-        argValues: [mode],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEngineSetTickModeConstMeta =>
-      const TaskConstMeta(debugName: "set_tick_mode", argNames: ["mode"]);
-
-  @override
-  Future<void> crateApiEngineSetVolume({required double volume}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_f_64(volume, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1546,14 +1571,98 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiEngineSetVolumeConstMeta,
+        constMeta: kCrateApiPlayerSeekConstMeta,
+        argValues: [seconds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPlayerSeekConstMeta =>
+      const TaskConstMeta(debugName: "seek", argNames: ["seconds"]);
+
+  @override
+  Future<void> crateApiPlayerSend({required EngineCommand command}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_engine_command(command, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiPlayerSendConstMeta,
+        argValues: [command],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPlayerSendConstMeta =>
+      const TaskConstMeta(debugName: "send", argNames: ["command"]);
+
+  @override
+  Future<void> crateApiPlayerSetTickMode({required PlaybackTickMode mode}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_playback_tick_mode(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 45,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiPlayerSetTickModeConstMeta,
+        argValues: [mode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPlayerSetTickModeConstMeta =>
+      const TaskConstMeta(debugName: "set_tick_mode", argNames: ["mode"]);
+
+  @override
+  Future<void> crateApiPlayerSetVolume({required double volume}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_f_64(volume, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 46,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiPlayerSetVolumeConstMeta,
         argValues: [volume],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineSetVolumeConstMeta =>
+  TaskConstMeta get kCrateApiPlayerSetVolumeConstMeta =>
       const TaskConstMeta(debugName: "set_volume", argNames: ["volume"]);
 
   @override
@@ -1565,7 +1674,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1584,7 +1693,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "settings", argNames: []);
 
   @override
-  Future<SettingsEvent> crateApiEventSettingsEventDefault() {
+  Future<SettingsEvent> crateApiEventSettingsSettingsEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1592,7 +1701,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1600,18 +1709,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_settings_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventSettingsEventDefaultConstMeta,
+        constMeta: kCrateApiEventSettingsSettingsEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventSettingsEventDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventSettingsSettingsEventDefaultConstMeta =>
       const TaskConstMeta(debugName: "settings_event_default", argNames: []);
 
   @override
-  Future<SettingsEventKind> crateApiEventSettingsEventKindDefault() {
+  Future<SettingsEventKind> crateApiEventSettingsSettingsEventKindDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1619,7 +1728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1627,14 +1736,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_settings_event_kind,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventSettingsEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventSettingsSettingsEventKindDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventSettingsEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventSettingsSettingsEventKindDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "settings_event_kind_default",
         argNames: [],
@@ -1649,7 +1758,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1676,7 +1785,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1695,34 +1804,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "snapshot", argNames: []);
 
   @override
-  Future<StatsSnapshot> crateApiLibraryStats() {
+  Future<StatsPage> crateApiStatsStats({
+    required int offset,
+    required int limit,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(offset, serializer);
+          sse_encode_u_32(limit, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 52,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_stats_snapshot,
+          decodeSuccessData: sse_decode_stats_page,
           decodeErrorData: sse_decode_bridge_error,
         ),
-        constMeta: kCrateApiLibraryStatsConstMeta,
-        argValues: [],
+        constMeta: kCrateApiStatsStatsConstMeta,
+        argValues: [offset, limit],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiLibraryStatsConstMeta =>
-      const TaskConstMeta(debugName: "stats", argNames: []);
+  TaskConstMeta get kCrateApiStatsStatsConstMeta =>
+      const TaskConstMeta(debugName: "stats", argNames: ["offset", "limit"]);
 
   @override
-  Future<TagsEvent> crateApiEventTagsEventDefault() {
+  Future<TagsEvent> crateApiEventTagsTagsEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1730,7 +1844,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1738,18 +1852,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_tags_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventTagsEventDefaultConstMeta,
+        constMeta: kCrateApiEventTagsTagsEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventTagsEventDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventTagsTagsEventDefaultConstMeta =>
       const TaskConstMeta(debugName: "tags_event_default", argNames: []);
 
   @override
-  Future<TagsEventKind> crateApiEventTagsEventKindDefault() {
+  Future<TagsEventKind> crateApiEventTagsTagsEventKindDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1757,7 +1871,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1765,14 +1879,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_tags_event_kind,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventTagsEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventTagsTagsEventKindDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventTagsEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventTagsTagsEventKindDefaultConstMeta =>
       const TaskConstMeta(debugName: "tags_event_kind_default", argNames: []);
 
   @override
@@ -1793,7 +1907,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1814,91 +1928,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<TransportEvent> crateApiEventTransportEventDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 53,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_transport_event,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventTransportEventDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventTransportEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "transport_event_default", argNames: []);
-
-  @override
-  Future<TransportEventKind> crateApiEventTransportEventKindDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 54,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_transport_event_kind,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventTransportEventKindDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventTransportEventKindDefaultConstMeta =>
-      const TaskConstMeta(
-        debugName: "transport_event_kind_default",
-        argNames: [],
-      );
-
-  @override
-  Future<YtmEvent> crateApiEventYtmEventDefault() {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 55,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_ytm_event,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiEventYtmEventDefaultConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiEventYtmEventDefaultConstMeta =>
-      const TaskConstMeta(debugName: "ytm_event_default", argNames: []);
-
-  @override
-  Future<YtmEventKind> crateApiEventYtmEventKindDefault() {
+  Future<TransportEvent> crateApiEventTransportTransportEventDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1911,17 +1941,101 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_ytm_event_kind,
+          decodeSuccessData: sse_decode_transport_event,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiEventYtmEventKindDefaultConstMeta,
+        constMeta: kCrateApiEventTransportTransportEventDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEventYtmEventKindDefaultConstMeta =>
+  TaskConstMeta get kCrateApiEventTransportTransportEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "transport_event_default", argNames: []);
+
+  @override
+  Future<TransportEventKind> crateApiEventTransportTransportEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 57,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_transport_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventTransportTransportEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventTransportTransportEventKindDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "transport_event_kind_default",
+        argNames: [],
+      );
+
+  @override
+  Future<YtmEvent> crateApiEventYtmYtmEventDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 58,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_event,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventYtmYtmEventDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventYtmYtmEventDefaultConstMeta =>
+      const TaskConstMeta(debugName: "ytm_event_default", argNames: []);
+
+  @override
+  Future<YtmEventKind> crateApiEventYtmYtmEventKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_event_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEventYtmYtmEventKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEventYtmYtmEventKindDefaultConstMeta =>
       const TaskConstMeta(debugName: "ytm_event_kind_default", argNames: []);
 
   @protected
@@ -2401,6 +2515,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SnapshotDto dco_decode_box_autoadd_snapshot_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_snapshot_dto(raw);
+  }
+
+  @protected
   SourceDescriptor dco_decode_box_autoadd_source_descriptor(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_source_descriptor(raw);
@@ -2512,23 +2632,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeEvent dco_decode_bridge_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return BridgeEvent(
-      seq: dco_decode_CastedPrimitive_u_64(arr[0]),
-      resyncSkipped: dco_decode_opt_CastedPrimitive_u_64(arr[1]),
-      transport: dco_decode_opt_box_autoadd_transport_event(arr[2]),
-      audio: dco_decode_opt_box_autoadd_audio_event(arr[3]),
-      collections: dco_decode_opt_box_autoadd_collections_event(arr[4]),
-      libraryEvents: dco_decode_opt_box_autoadd_library_event(arr[5]),
-      tags: dco_decode_opt_box_autoadd_tags_event(arr[6]),
-      lyrics: dco_decode_opt_box_autoadd_lyrics_event(arr[7]),
-      history: dco_decode_opt_box_autoadd_history_event(arr[8]),
-      settings: dco_decode_opt_box_autoadd_settings_event(arr[9]),
-      ytm: dco_decode_opt_box_autoadd_ytm_event(arr[10]),
-      engine: dco_decode_opt_box_autoadd_engine_event_dto(arr[11]),
-      platform: dco_decode_opt_box_autoadd_platform_event(arr[12]),
+      kind: dco_decode_bridge_event_kind(arr[0]),
+      seq: dco_decode_CastedPrimitive_u_64(arr[1]),
+      snapshot: dco_decode_opt_box_autoadd_snapshot_dto(arr[2]),
+      resyncSkipped: dco_decode_opt_CastedPrimitive_u_64(arr[3]),
+      transport: dco_decode_opt_box_autoadd_transport_event(arr[4]),
+      audio: dco_decode_opt_box_autoadd_audio_event(arr[5]),
+      collections: dco_decode_opt_box_autoadd_collections_event(arr[6]),
+      libraryEvents: dco_decode_opt_box_autoadd_library_event(arr[7]),
+      tags: dco_decode_opt_box_autoadd_tags_event(arr[8]),
+      lyrics: dco_decode_opt_box_autoadd_lyrics_event(arr[9]),
+      history: dco_decode_opt_box_autoadd_history_event(arr[10]),
+      settings: dco_decode_opt_box_autoadd_settings_event(arr[11]),
+      ytm: dco_decode_opt_box_autoadd_ytm_event(arr[12]),
+      engine: dco_decode_opt_box_autoadd_engine_event_dto(arr[13]),
+      platform: dco_decode_opt_box_autoadd_platform_event(arr[14]),
     );
+  }
+
+  @protected
+  BridgeEventKind dco_decode_bridge_event_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeEventKind.values[raw as int];
   }
 
   @protected
@@ -2790,8 +2918,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LibraryEvent dco_decode_library_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return LibraryEvent(
       kind: dco_decode_library_event_kind(arr[0]),
       changed: dco_decode_opt_box_autoadd_library_changed_dto(arr[1]),
@@ -2799,6 +2927,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       scanCancelled: dco_decode_opt_box_autoadd_bool(arr[3]),
       missingTracks: dco_decode_opt_box_autoadd_missing_tracks_dto(arr[4]),
       covers: dco_decode_opt_list_String(arr[5]),
+      coversAll: dco_decode_opt_box_autoadd_bool(arr[6]),
     );
   }
 
@@ -3452,6 +3581,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SettingsEvent? dco_decode_opt_box_autoadd_settings_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_settings_event(raw);
+  }
+
+  @protected
+  SnapshotDto? dco_decode_opt_box_autoadd_snapshot_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_snapshot_dto(raw);
   }
 
   @protected
@@ -4144,8 +4279,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SnapshotDto dco_decode_snapshot_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return SnapshotDto(
       seq: dco_decode_CastedPrimitive_u_64(arr[0]),
       playback: dco_decode_playback_state_dto(arr[1]),
@@ -4156,6 +4291,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       collectionsGeneration: dco_decode_CastedPrimitive_u_64(arr[6]),
       statsGeneration: dco_decode_CastedPrimitive_u_64(arr[7]),
       tickMode: dco_decode_playback_tick_mode(arr[8]),
+      devices: dco_decode_list_device_option(arr[9]),
+      directStatus: dco_decode_direct_status(arr[10]),
+      streamInfo: dco_decode_opt_box_autoadd_stream_info(arr[11]),
+      systemDark: dco_decode_opt_box_autoadd_bool(arr[12]),
+      trayAvailable: dco_decode_opt_box_autoadd_bool(arr[13]),
+      accent: dco_decode_opt_box_autoadd_accent_dto(arr[14]),
+      power: dco_decode_opt_box_autoadd_power_tier_dto(arr[15]),
     );
   }
 
@@ -4192,14 +4334,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  StatsSnapshot dco_decode_stats_snapshot(dynamic raw) {
+  StatsPage dco_decode_stats_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return StatsSnapshot(
-      generation: dco_decode_CastedPrimitive_u_64(arr[0]),
-      rows: dco_decode_list_track_play_stat(arr[1]),
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return StatsPage(
+      items: dco_decode_list_track_play_stat(arr[0]),
+      offset: dco_decode_u_32(arr[1]),
+      total: dco_decode_u_32(arr[2]),
+      generation: dco_decode_CastedPrimitive_u_64(arr[3]),
     );
   }
 
@@ -5025,6 +5169,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SnapshotDto sse_decode_box_autoadd_snapshot_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_snapshot_dto(deserializer));
+  }
+
+  @protected
   SourceDescriptor sse_decode_box_autoadd_source_descriptor(
     SseDeserializer deserializer,
   ) {
@@ -5149,7 +5301,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   BridgeEvent sse_decode_bridge_event(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_bridge_event_kind(deserializer);
     var var_seq = sse_decode_CastedPrimitive_u_64(deserializer);
+    var var_snapshot = sse_decode_opt_box_autoadd_snapshot_dto(deserializer);
     var var_resyncSkipped = sse_decode_opt_CastedPrimitive_u_64(deserializer);
     var var_transport = sse_decode_opt_box_autoadd_transport_event(
       deserializer,
@@ -5169,7 +5323,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_engine = sse_decode_opt_box_autoadd_engine_event_dto(deserializer);
     var var_platform = sse_decode_opt_box_autoadd_platform_event(deserializer);
     return BridgeEvent(
+      kind: var_kind,
       seq: var_seq,
+      snapshot: var_snapshot,
       resyncSkipped: var_resyncSkipped,
       transport: var_transport,
       audio: var_audio,
@@ -5183,6 +5339,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       engine: var_engine,
       platform: var_platform,
     );
+  }
+
+  @protected
+  BridgeEventKind sse_decode_bridge_event_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeEventKind.values[inner];
   }
 
   @protected
@@ -5473,6 +5636,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_covers = sse_decode_opt_list_String(deserializer);
+    var var_coversAll = sse_decode_opt_box_autoadd_bool(deserializer);
     return LibraryEvent(
       kind: var_kind,
       changed: var_changed,
@@ -5480,6 +5644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       scanCancelled: var_scanCancelled,
       missingTracks: var_missingTracks,
       covers: var_covers,
+      coversAll: var_coversAll,
     );
   }
 
@@ -6587,6 +6752,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SnapshotDto? sse_decode_opt_box_autoadd_snapshot_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_snapshot_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   StreamInfo? sse_decode_opt_box_autoadd_stream_info(
     SseDeserializer deserializer,
   ) {
@@ -7467,6 +7645,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_statsGeneration = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_tickMode = sse_decode_playback_tick_mode(deserializer);
+    var var_devices = sse_decode_list_device_option(deserializer);
+    var var_directStatus = sse_decode_direct_status(deserializer);
+    var var_streamInfo = sse_decode_opt_box_autoadd_stream_info(deserializer);
+    var var_systemDark = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_trayAvailable = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_accent = sse_decode_opt_box_autoadd_accent_dto(deserializer);
+    var var_power = sse_decode_opt_box_autoadd_power_tier_dto(deserializer);
     return SnapshotDto(
       seq: var_seq,
       playback: var_playback,
@@ -7477,6 +7662,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       collectionsGeneration: var_collectionsGeneration,
       statsGeneration: var_statsGeneration,
       tickMode: var_tickMode,
+      devices: var_devices,
+      directStatus: var_directStatus,
+      streamInfo: var_streamInfo,
+      systemDark: var_systemDark,
+      trayAvailable: var_trayAvailable,
+      accent: var_accent,
+      power: var_power,
     );
   }
 
@@ -7510,11 +7702,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  StatsSnapshot sse_decode_stats_snapshot(SseDeserializer deserializer) {
+  StatsPage sse_decode_stats_page(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_items = sse_decode_list_track_play_stat(deserializer);
+    var var_offset = sse_decode_u_32(deserializer);
+    var var_total = sse_decode_u_32(deserializer);
     var var_generation = sse_decode_CastedPrimitive_u_64(deserializer);
-    var var_rows = sse_decode_list_track_play_stat(deserializer);
-    return StatsSnapshot(generation: var_generation, rows: var_rows);
+    return StatsPage(
+      items: var_items,
+      offset: var_offset,
+      total: var_total,
+      generation: var_generation,
+    );
   }
 
   @protected
@@ -8379,6 +8578,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_snapshot_dto(
+    SnapshotDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_snapshot_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_source_descriptor(
     SourceDescriptor self,
     SseSerializer serializer,
@@ -8526,7 +8734,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_bridge_event(BridgeEvent self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_event_kind(self.kind, serializer);
     sse_encode_CastedPrimitive_u_64(self.seq, serializer);
+    sse_encode_opt_box_autoadd_snapshot_dto(self.snapshot, serializer);
     sse_encode_opt_CastedPrimitive_u_64(self.resyncSkipped, serializer);
     sse_encode_opt_box_autoadd_transport_event(self.transport, serializer);
     sse_encode_opt_box_autoadd_audio_event(self.audio, serializer);
@@ -8539,6 +8749,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_ytm_event(self.ytm, serializer);
     sse_encode_opt_box_autoadd_engine_event_dto(self.engine, serializer);
     sse_encode_opt_box_autoadd_platform_event(self.platform, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_event_kind(
+    BridgeEventKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -8791,6 +9010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serializer,
     );
     sse_encode_opt_list_String(self.covers, serializer);
+    sse_encode_opt_box_autoadd_bool(self.coversAll, serializer);
   }
 
   @protected
@@ -9820,6 +10040,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_snapshot_dto(
+    SnapshotDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_snapshot_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_stream_info(
     StreamInfo? self,
     SseSerializer serializer,
@@ -10521,6 +10754,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_CastedPrimitive_u_64(self.collectionsGeneration, serializer);
     sse_encode_CastedPrimitive_u_64(self.statsGeneration, serializer);
     sse_encode_playback_tick_mode(self.tickMode, serializer);
+    sse_encode_list_device_option(self.devices, serializer);
+    sse_encode_direct_status(self.directStatus, serializer);
+    sse_encode_opt_box_autoadd_stream_info(self.streamInfo, serializer);
+    sse_encode_opt_box_autoadd_bool(self.systemDark, serializer);
+    sse_encode_opt_box_autoadd_bool(self.trayAvailable, serializer);
+    sse_encode_opt_box_autoadd_accent_dto(self.accent, serializer);
+    sse_encode_opt_box_autoadd_power_tier_dto(self.power, serializer);
   }
 
   @protected
@@ -10549,10 +10789,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_stats_snapshot(StatsSnapshot self, SseSerializer serializer) {
+  void sse_encode_stats_page(StatsPage self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_track_play_stat(self.items, serializer);
+    sse_encode_u_32(self.offset, serializer);
+    sse_encode_u_32(self.total, serializer);
     sse_encode_CastedPrimitive_u_64(self.generation, serializer);
-    sse_encode_list_track_play_stat(self.rows, serializer);
   }
 
   @protected

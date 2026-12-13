@@ -162,9 +162,15 @@ flowchart LR
   id/label, direct, bit-perfect kind), library meta (generation, album/track counts,
   restored-from-backup), `settings_generation` (bumped with every `Settings::Saved`),
   `collections_generation` (bumped with every `Collections::Updated`), `stats_generation` (bumped
-  with every `Collections::StatsUpdated`) and `tick_mode`. Queue lists, library contents,
-  collections, stats, settings structs and recaps are **not** in the snapshot; they use the paged
-  queries (WP3.5).
+  with every `Collections::StatsUpdated`), `tick_mode`, and the last platform/audio state the
+  actor announced: `devices` (the last `DevicesUpdated` list), `direct_status` (the output chip,
+  always computable from the settings and the backend's last status), `stream_info` (the last
+  YouTube Music stream), `system_dark` (last `SystemColorScheme`), `tray_available` (last
+  `TrayAvailable`), `accent` (last `AccentPaletteChanged`: palette plus queue entry) and `power`
+  (last announced `PowerTierChanged`). Sporadic events are recorded by the coordinator's single
+  `emit`, so a late attach sees the last value even if the event never fires again. Queue lists,
+  library contents, collections, stats, settings structs and recaps are **not** in the snapshot;
+  they use the paged queries (WP3.5).
 - **Paged queries (WP3.5, `protocol::query`).** Lists are never pushed: a host fetches the rows it
   renders and every page says which generation it was computed from.
   - **Library pages** (`Engine::albums_page`, `Engine::artists_page`, `Engine::tracks_page`,
@@ -196,6 +202,12 @@ flowchart LR
     their collection order (drag order, saved smart sort/limit). An album key is unique within a
     generation even when two artists share an album name (or several albums are `Unknown Album`):
     it is `name + U+001F + album artist`, and `TrackScope::Album` takes exactly that key.
+  - **Track resolution for playback** (`Engine::tracks_by_keys(keys)` and
+    `Engine::album_tracks(album_key)`) also reads the published feed: the `Dataset`'s
+    `Track.id -> (album, track)` map and `album_key -> album` map resolve in library order without
+    re-reading `library.json`. Ids that no longer exist are skipped (an unknown album key yields an
+    empty list), so a host mimics "play these rows" with one small async call instead of a 34–45 ms
+    JSON parse per command.
   - **Actor reads**: `queue_page(section, offset, limit)` (`Page<QueueItem>` with `QueueRef`
     positions, `generation` = queue revision), `recap(request)` (the `RecapSummary` the off-thread
     `ComputeRecap` cached under that request id before `RecapReady`; the cache keeps the newest 8
@@ -250,6 +262,45 @@ flowchart LR
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like
   the source cursor. A 1.0 session loads as a source context with an empty user section and saves
   back byte-identically (§6).
+
+### Flutter Bridge (`crates/azurose-bridge`, P4)
+
+The frb v2 host is a thin projection of the engine. It owns no state beyond the process-wide
+`Arc<Engine>` and the last settings event it saw; every call sends one command or asks the engine
+for a page. `init` serialises concurrent callers (the Dart isolate, an Android service) and
+rejects a restart after `ShutdownComplete` with `EngineClosed`.
+
+- **Attach contract, in one call.** `events()` starts `Engine::attach` and takes the
+  broadcast subscription *synchronously* before it returns (it polls the attach future once, which
+  is where `attach` subscribes; the snapshot round-trip finishes on `azurose-rt`). The stream's
+  first item is `kind = Snapshot` with the full `SnapshotDto`; every following `kind = Event` item
+  already has `seq > snapshot.seq`, because the engine's `Attached` filters them. A lagging
+  subscriber is re-attached in the same task and gets one `kind = Resync` item carrying the fresh
+  snapshot (and `resync_skipped` for logs) — Dart applies it and continues without calling
+  anything. `snapshot()` stays for ad-hoc reads only. **Dart switches on `kind` first**; `seq == 0`
+  never means "resync".
+- **Event projection.** Each engine `Event` becomes one flat `BridgeEvent` with a `kind` and
+  optional domain payloads (transport, audio, collections, library, tags, lyrics, history,
+  settings, YTM, engine, platform); exactly one is set for `kind = Event`. This keeps `freezed` and
+  `build_runner` out of the app (§3.8 Dart rule 8) and makes new engine variants additive. Events
+  carry a change plus a generation/revision, never a growable list. Cover lists are capped at 256
+  paths; a larger `CoversInvalidated`/`CoversResynced` sets `covers_all = true` and sends no list.
+  The projection is split per domain under `api/event/*.rs` so a P5 package edits only its file.
+- **Commands and queries.** Transport/queue commands live in `api/player.rs`; a command that needs
+  `PlayableTrack`s resolves ids through `Engine::tracks_by_keys` / `Engine::album_tracks`, and the
+  `start` index is remapped to the resolved track (a start id that is gone fails with
+  `NothingToPlay` instead of playing a neighbour). Library, queue and stats pages are clamped to
+  500 rows at the bridge (`MAX_PAGE_ROWS`) on top of the engine caps; collections and recaps are
+  bounded payloads. The bridge never reads `library.json`.
+- **Settings.** `settings()` returns the last `Settings::Saved` payload (or the file before the
+  first event). Volume is deliberately not authoritative there: the live value is the snapshot's
+  `audio.volume` plus `Audio.VolumeChanged`, which also carries hardware/system echoes.
+  `save_settings` sends only DTO fields; the coordinator keeps `extra` (unknown keys) and the PEQ
+  profiles from its live settings, so a save cannot drop a newer build's data even when
+  `native-settings.json` is missing or damaged.
+- **Threading.** frb's worker pool runs the async calls, the bridge's event forwarder runs on the
+  engine runtime (`Engine::spawn`), and `MpvBackend` owns its worker threads. The bridge adds no
+  runtime and no thread of its own; no call blocks the Dart UI thread.
 
 ### Platform Boundary (WP3.4)
 

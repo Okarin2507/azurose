@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::library_view::LibrarySort;
 use azurose_core::listens::RecapSummary;
+use azurose_core::PlayableTrack;
 use tokio::sync::oneshot;
 
 use super::cache::{CacheState, LibraryFeed};
@@ -83,6 +84,52 @@ impl Engine {
         self.query_library(move |state, feed| {
             let dataset = state.dataset(feed);
             pages::search(&dataset, feed, &query)
+        })
+        .await
+    }
+
+    /// Resolves library track ids (`Track.id`, the `TrackSummary::key`) to playable tracks in the
+    /// requested order.
+    ///
+    /// Served from the published library feed, so playback commands never re-read
+    /// `library.json`. Ids that no longer exist are skipped; the result may be empty. The work
+    /// runs on the engine's blocking pool like every other library query.
+    pub async fn tracks_by_keys(&self, keys: &[String]) -> Result<Vec<PlayableTrack>, QueryError> {
+        let keys = keys.to_vec();
+        self.query_library(move |state, feed| {
+            let dataset = state.dataset(feed);
+            keys.iter()
+                .filter_map(|key| dataset.track_positions.get(key).copied())
+                .map(|(album, track)| {
+                    PlayableTrack::Local(
+                        dataset.albums[album as usize].tracks[track as usize].clone(),
+                    )
+                })
+                .collect()
+        })
+        .await
+    }
+
+    /// One album's tracks in stored order, keyed by [`AlbumSummary::key`].
+    ///
+    /// Served from the published library feed. An unknown key (a stale album row from an older
+    /// library generation) yields an empty list, not an error.
+    pub async fn album_tracks(
+        &self,
+        album_key: impl Into<String>,
+    ) -> Result<Vec<PlayableTrack>, QueryError> {
+        let key = album_key.into();
+        self.query_library(move |state, feed| {
+            let dataset = state.dataset(feed);
+            let Some(&album) = dataset.album_index.get(&key) else {
+                return Vec::new();
+            };
+            dataset.albums[album as usize]
+                .tracks
+                .iter()
+                .cloned()
+                .map(PlayableTrack::Local)
+                .collect()
         })
         .await
     }

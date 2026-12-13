@@ -142,6 +142,30 @@ pub fn current_profile() -> Result<PeqProfileDto, BridgeError> {
     ))
 }
 
+/// Every saved PEQ profile, in the order the settings list them.
+///
+/// This is the `peq_profiles` list a host edits; the settings DTO deliberately omits it so a save
+/// can never drop a profile. Names are unique case-insensitively (the engine sanitises them on
+/// load).
+pub fn peq_profiles() -> Result<Vec<PeqProfileDto>, BridgeError> {
+    let _ = engine()?;
+    Ok(crate::api::settings::current_settings()
+        .peq_profiles
+        .iter()
+        .map(PeqProfileDto::from_profile)
+        .collect())
+}
+
+/// The saved profile names, for a picker that does not need the bands yet.
+pub fn peq_profile_names() -> Result<Vec<String>, BridgeError> {
+    let _ = engine()?;
+    Ok(crate::api::settings::current_settings()
+        .peq_profiles
+        .iter()
+        .map(|profile| profile.name.clone())
+        .collect())
+}
+
 /// Whether PEQ processing is enabled in the settings.
 pub fn peq_enabled() -> Result<bool, BridgeError> {
     let _ = engine()?;

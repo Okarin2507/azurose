@@ -1,38 +1,38 @@
-//! Engine lifecycle, snapshots, the event stream and the transport/queue commands.
+//! Engine lifecycle, the attach stream, snapshots and the shared bridge error type.
 //!
 //! `init` mirrors `azurose-cli`'s host wiring (WP3.6): on Linux the real `MpvBackend` and
 //! `LinuxPlatform`, everywhere else the silent backend and `NullPlatform`. The engine is
 //! process-wide and idempotent, so the Android service or an iOS app delegate can initialise it
 //! first; later calls return the running instance.
 //!
-//! The attach protocol is the one from the plan §3.2: Dart subscribes to [`events`], calls
-//! [`snapshot`], applies it, and drops events whose `seq` is at or below `snapshot.seq`.
+//! The attach protocol is the one from the plan §3.2, performed by the engine in one call:
+//! [`events`] uses [`Engine::attach`] (subscription first, snapshot second) and the stream's
+//! **first item is the snapshot**, so no event between the call and the hand-off can be lost.
+//! [`snapshot`] stays for ad-hoc reads.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use azurose_core::CoverPaths;
 use azurose_core::backend::SilentBackend;
-use azurose_core::library::LibraryStore;
 use azurose_core::platform::NullPlatform;
 use azurose_engine::protocol::Command;
-use azurose_engine::protocol::command::{audio, library as library_command, transport};
-use azurose_engine::protocol::snapshot::{
-    AudioSnapshot, LibraryMeta, PlaybackSnapshot, QueueSnapshot,
-};
-use azurose_engine::protocol::types::QueueRef;
 use azurose_engine::{Engine, EngineOptions, engine_init_with};
 use flutter_rust_bridge::frb;
 
+use crate::api::snapshot::SnapshotDto;
 use crate::frb_generated::StreamSink;
 
-pub use azurose_engine::protocol::query::QueueSection;
-pub use azurose_engine::protocol::snapshot::{Snapshot, SourceSummary};
+pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    BitPerfectKind, PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind,
-    TrackRef,
+    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
+    SourceDescriptor, SourceKind, TrackRef,
 };
+
+/// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
+/// same guard (`MAX_PAGE_LIMIT` 10 000); the bridge clamps harder so one Dart object stays small.
+pub const MAX_PAGE_ROWS: u32 = 500;
 
 /// Why a bridge call did not complete.
 ///
@@ -148,9 +148,22 @@ pub struct BridgeInfo {
 static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
 static BACKEND: OnceLock<BridgeBackend> = OnceLock::new();
 
-/// Monotonic id of the active event-forwarding thread. A second `events` call retires the first.
+/// Serialises `init`: the Dart isolate and a platform service (Android service, iOS delegate) can
+/// race at startup, and both must report the winner's engine and backend.
+static INIT_LOCK: Mutex<()> = Mutex::new(());
+
+/// Monotonic id of the active event forwarder. A second `events` call retires the first.
 static EVENTS_SUBSCRIBER: AtomicU64 = AtomicU64::new(0);
+/// Set when `shutdown` was accepted. The coordinator emits `ShutdownComplete` just before it
+/// exits, so the watch that `Engine::is_closed` reads flips a moment later; a call between the two
+/// must still see a stopped engine.
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: OnceLock<()> = OnceLock::new();
+
+/// Whether the engine has stopped or will stop; a new `init` cannot revive it.
+fn stopped(engine: &Engine) -> bool {
+    SHUTDOWN_REQUESTED.load(Ordering::SeqCst) || engine.is_closed()
+}
 
 /// Installs the frb user utilities and the panic hook that appends to `native-error.log`.
 ///
@@ -180,12 +193,22 @@ pub fn init_app() {
 /// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
 /// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
 /// `LinuxPlatform::without_single_instance` like the CLI harness.
+///
+/// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
+/// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
+/// revive a stopped engine.
 pub fn init(
     app_dir: Option<String>,
     silent_backend: bool,
     open_uris: Vec<String>,
 ) -> Result<BridgeInfo, BridgeError> {
+    let _guard = INIT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(engine) = ENGINE.get() {
+        if stopped(engine) {
+            return Err(BridgeError::engine_closed());
+        }
         return Ok(BridgeInfo {
             app_dir: engine.app_dir().to_string_lossy().into_owned(),
             backend: *BACKEND.get().unwrap_or(&BridgeBackend::Silent),
@@ -222,39 +245,65 @@ pub fn init(
     };
 
     let engine = engine_init_with(dir, options.with_open_uris(open_uris));
-    let app_dir = engine.app_dir().to_string_lossy().into_owned();
-    let reused = ENGINE.set(engine).is_err();
+    if ENGINE.set(Arc::clone(&engine)).is_err() {
+        // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.
+        let stored = ENGINE
+            .get()
+            .expect("the engine slot was set by another init");
+        if stopped(stored) {
+            return Err(BridgeError::engine_closed());
+        }
+        return Ok(BridgeInfo {
+            app_dir: stored.app_dir().to_string_lossy().into_owned(),
+            backend: *BACKEND.get().unwrap_or(&BridgeBackend::Silent),
+            reused: true,
+        });
+    }
     let _ = BACKEND.set(backend);
     Ok(BridgeInfo {
-        app_dir,
+        app_dir: engine.app_dir().to_string_lossy().into_owned(),
         backend,
-        reused,
+        reused: false,
     })
 }
 
 /// The running engine, or `NotInitialized`.
 pub(crate) fn engine() -> Result<Arc<Engine>, BridgeError> {
-    ENGINE
+    let engine = ENGINE
         .get()
         .cloned()
-        .ok_or_else(BridgeError::not_initialized)
+        .ok_or_else(BridgeError::not_initialized)?;
+    if stopped(&engine) {
+        return Err(BridgeError::engine_closed());
+    }
+    Ok(engine)
 }
 
-/// Asks the coordinator for a consistent snapshot (plan §3.2, step 2).
+/// Asks the coordinator for a consistent snapshot (plan §3.2).
+///
+/// Ad-hoc reads only: [`events`] already starts every stream with a snapshot, and a resync brings
+/// a fresh one. Calling this by hand does not participate in that stream's `seq` filter.
 pub async fn snapshot() -> Result<SnapshotDto, BridgeError> {
     let engine = engine()?;
     let snapshot = engine
         .snapshot()
         .await
         .map_err(|_| BridgeError::engine_closed())?;
-    Ok(SnapshotDto::from_engine(snapshot))
+    Ok(SnapshotDto::from_engine(&snapshot))
 }
 
-/// Forwards every engine event to Dart until the stream is cancelled or the engine stops.
+/// Streams the attached engine: a snapshot item first, then every event with a higher `seq`.
 ///
-/// Call this **before** [`snapshot`]: events that arrive in between are buffered by the Dart
-/// stream and dropped there when their `seq` is at or below the snapshot's. A lagging subscriber
-/// gets a `resync_skipped` marker instead of a silent gap.
+/// The attach is taken synchronously (the broadcast subscription exists before this function
+/// returns), so no event emitted after the call is missing. The first item has
+/// `kind == BridgeEventKind::snapshot` and carries the full state; the Dart projection store
+/// applies it and then folds `kind == event` items, which are already filtered to
+/// `seq > snapshot.seq`.
+///
+/// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
+/// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
+/// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
+/// `events` call retires it.
 pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
     let Ok(engine) = engine() else {
         let _ = sink.add_error(String::from(
@@ -263,422 +312,65 @@ pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
         return;
     };
     let id = EVENTS_SUBSCRIBER.fetch_add(1, Ordering::SeqCst) + 1;
-    let thread_sink = sink.clone();
-    let spawn = std::thread::Builder::new()
-        .name("azurose-frb-events".to_owned())
-        .spawn(move || {
-            // The engine's own runtime is private; a current-thread runtime drives the broadcast
-            // receiver here and is cheap because the thread only waits.
-            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            else {
-                return;
-            };
-            runtime.block_on(async move {
-                let mut stream = engine.subscribe();
-                loop {
-                    if EVENTS_SUBSCRIBER.load(Ordering::SeqCst) != id {
-                        break;
-                    }
-                    match stream.recv().await {
-                        Ok(event) => {
-                            if thread_sink.add(event.into()).is_err() {
-                                break;
-                            }
-                        }
-                        Err(azurose_engine::EventStreamError::ResyncRequired { skipped }) => {
-                            if thread_sink
-                                .add(crate::api::event::BridgeEvent::resync(skipped))
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                        Err(azurose_engine::EventStreamError::Closed) => break,
-                    }
+    // Take the subscription before returning: `attach` subscribes before its first await, and
+    // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
+    // runtime, so no frb worker thread blocks.
+    let started = crate::api::stream::start_attach(Arc::clone(&engine));
+    let emitter = sink.clone();
+    let task_engine = Arc::clone(&engine);
+    let _task = engine.spawn(async move {
+        let attached = match started {
+            crate::api::stream::StartedAttach::Pending(future) => match future.await {
+                Ok(attached) => attached,
+                Err(err) => {
+                    let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                    return;
                 }
-            });
-        });
-    if spawn.is_err() {
-        let _ = sink.add_error(String::from("could not start the event thread"));
-    }
-}
-
-/// Sends a payload-free command.
-///
-/// Commands that carry data have their own functions (`play_source`, `seek`, `set_volume`, …)
-/// because a Dart data-carrying enum would need the `freezed` build step (plan §3.8, rule 8).
-pub fn send(command: EngineCommand) -> Result<(), BridgeError> {
-    let engine = engine()?;
-    let command = match command {
-        EngineCommand::TogglePlayPause => Command::Transport(transport::Command::TogglePlayPause),
-        EngineCommand::Next => Command::Transport(transport::Command::Next),
-        EngineCommand::Previous => Command::Transport(transport::Command::Previous),
-        EngineCommand::ToggleShuffle => Command::Transport(transport::Command::ToggleShuffle),
-        EngineCommand::CycleRepeat => Command::Transport(transport::Command::CycleRepeat),
-        EngineCommand::ToggleMute => Command::Audio(audio::Command::ToggleMute),
-        EngineCommand::RefreshDevices => Command::Audio(audio::Command::RefreshDevices),
-        EngineCommand::RescanLibrary => Command::Library(library_command::Command::Rescan),
-        EngineCommand::CancelScan => Command::Library(library_command::Command::CancelScan),
-    };
-    send_or_closed(&engine, command)
+            },
+            crate::api::stream::StartedAttach::Ready(attached) => *attached,
+            crate::api::stream::StartedAttach::Failed(err) => {
+                let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                return;
+            }
+        };
+        let current = move || EVENTS_SUBSCRIBER.load(Ordering::SeqCst) == id;
+        if let Err(err) =
+            crate::api::stream::forward(task_engine, attached, current, |event| {
+                emitter.add(event).is_ok()
+            })
+            .await
+        {
+            let _ = emitter.add_error(err.message);
+        }
+    });
 }
 
 pub(crate) fn send_or_closed(engine: &Arc<Engine>, command: Command) -> Result<(), BridgeError> {
-    if engine.send(command) {
+    // `engine()` rejects a stopped engine before the caller does work, but a command may be sent
+    // after an await (track resolution); check again so nothing reaches a dying coordinator.
+    if !stopped(engine) && engine.send(command) {
         Ok(())
     } else {
         Err(BridgeError::engine_closed())
     }
 }
 
-/// Seeks to an absolute position.
-pub fn seek(seconds: f64) -> Result<(), BridgeError> {
-    if !seconds.is_finite() {
-        return Err(BridgeError::invalid("seek position must be finite"));
-    }
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::SeekSeconds(seconds.max(0.0))),
-    )
-}
-
-/// Sets the linear volume (`0.0..=1.0`, clamped like the engine's own UI).
-pub fn set_volume(volume: f64) -> Result<(), BridgeError> {
-    if !volume.is_finite() {
-        return Err(BridgeError::invalid("volume must be finite"));
-    }
-    send_or_closed(
-        &engine()?,
-        Command::Audio(audio::Command::SetVolume(volume.clamp(0.0, 1.0))),
-    )
-}
-
-/// How often the engine emits position ticks; the app maps focus/lifecycle to this.
-pub fn set_tick_mode(mode: PlaybackTickMode) -> Result<(), BridgeError> {
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::SetTickMode(mode)),
-    )
-}
-
-/// Starts a new playback source from library track ids (the `key` of a track row).
+/// Asks for a clean shutdown.
 ///
-/// Only ids cross the FFI; the bridge resolves them against `library.json` in the album's stored
-/// order, so the Dart side never holds a second copy of the library. Ids that no longer exist are
-/// skipped; at least one must resolve.
-pub fn play_source(
-    source: SourceDescriptor,
-    track_keys: Vec<String>,
-    start: Option<u32>,
-    shuffle: Option<bool>,
-) -> Result<(), BridgeError> {
-    let tracks = crate::api::library::playable_tracks(&track_keys)?;
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::PlaySource {
-            source,
-            tracks,
-            start,
-            shuffle,
-        }),
-    )
-}
-
-/// Plays one album by its opaque [`crate::api::library::AlbumSummary::key`], in stored order.
-pub fn play_album(
-    album_key: String,
-    start: Option<u32>,
-    shuffle: Option<bool>,
-) -> Result<(), BridgeError> {
-    let (title, tracks) = crate::api::library::album_tracks(&album_key)?;
-    if tracks.is_empty() {
-        return Err(BridgeError::nothing_to_play());
-    }
-    let source = SourceDescriptor {
-        kind: SourceKind::Album,
-        title: Some(title),
-        key: Some(album_key),
-    };
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::PlaySource {
-            source,
-            tracks,
-            start,
-            shuffle,
-        }),
-    )
-}
-
-/// Inserts tracks at the front of the user "Play next" section.
-pub fn insert_play_next(track_keys: Vec<String>) -> Result<(), BridgeError> {
-    let tracks = crate::api::library::playable_tracks(&track_keys)?;
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::InsertPlayNext(tracks)),
-    )
-}
-
-/// Appends tracks to the end of the user "Play next" section.
-pub fn add_to_queue(track_keys: Vec<String>) -> Result<(), BridgeError> {
-    let tracks = crate::api::library::playable_tracks(&track_keys)?;
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::InsertIntoQueue(tracks)),
-    )
-}
-
-/// Removes one queue row.
-pub fn remove_from_queue(section: QueueSectionDto, index: u32) -> Result<(), BridgeError> {
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::RemoveFromQueue(
-            QueueRefDto { section, index }.to_engine(),
-        )),
-    )
-}
-
-/// Moves one queue row inside its section or across the two sections.
-pub fn move_in_queue(from: QueueRefDto, to: QueueRefDto) -> Result<(), BridgeError> {
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::MoveInQueue {
-            from: from.to_engine(),
-            to: to.to_engine(),
-        }),
-    )
-}
-
-/// Clears the whole queue, only "Play next", or only the playback source.
-pub fn clear_queue(scope: QueueScope) -> Result<(), BridgeError> {
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::ClearQueue(scope)),
-    )
-}
-
-/// Jumps to a queue row and starts it.
-pub fn jump_to_queue(section: QueueSectionDto, index: u32) -> Result<(), BridgeError> {
-    send_or_closed(
-        &engine()?,
-        Command::Transport(transport::Command::JumpToQueue(
-            QueueRefDto { section, index }.to_engine(),
-        )),
-    )
-}
-
-/// Asks for a clean shutdown; `Engine::ShutdownComplete` arrives as an event first.
+/// The coordinator stops accepting commands, flushes the persist worker and emits
+/// `Engine::ShutdownComplete` just before it exits. Callers should wait for that event; every
+/// bridge call after it fails with `EngineClosed`, and `init` cannot restart the engine in this
+/// process.
 pub fn shutdown() -> Result<(), BridgeError> {
     let engine = engine()?;
+    if SHUTDOWN_REQUESTED.swap(true, Ordering::SeqCst) {
+        return Err(BridgeError::engine_closed());
+    }
     if engine.shutdown() {
         Ok(())
     } else {
         Err(BridgeError::engine_closed())
     }
-}
-
-/// A payload-free command for [`send`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineCommand {
-    TogglePlayPause,
-    Next,
-    Previous,
-    ToggleShuffle,
-    CycleRepeat,
-    ToggleMute,
-    RefreshDevices,
-    RescanLibrary,
-    CancelScan,
-}
-
-/// Which queue section a row index belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QueueSectionDto {
-    PlayNext,
-    Source,
-}
-
-impl QueueSectionDto {
-    pub(crate) fn to_engine(self) -> QueueSection {
-        match self {
-            Self::PlayNext => QueueSection::PlayNext,
-            Self::Source => QueueSection::Source,
-        }
-    }
-}
-
-/// A row in the two-section queue: the section plus the index inside it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueueRefDto {
-    pub section: QueueSectionDto,
-    pub index: u32,
-}
-
-impl QueueRefDto {
-    pub(crate) fn from_engine(reference: QueueRef) -> Self {
-        match reference {
-            QueueRef::PlayNext(index) => Self {
-                section: QueueSectionDto::PlayNext,
-                index,
-            },
-            QueueRef::Source(index) => Self {
-                section: QueueSectionDto::Source,
-                index,
-            },
-        }
-    }
-
-    pub(crate) fn to_engine(self) -> QueueRef {
-        match self.section {
-            QueueSectionDto::PlayNext => QueueRef::PlayNext(self.index),
-            QueueSectionDto::Source => QueueRef::Source(self.index),
-        }
-    }
-}
-
-/// The attach state: everything a fresh UI needs, with `seq`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SnapshotDto {
-    pub seq: u64,
-    pub playback: PlaybackStateDto,
-    pub queue: QueueStateDto,
-    pub audio: AudioStateDto,
-    /// Library counts and generation.
-    pub library_meta: LibraryMetaDto,
-    /// Incremented with every `Settings::Saved`; refetch settings when it changes.
-    pub settings_generation: u64,
-    /// Incremented with every `Collections::Updated`; refetch with `collections`.
-    pub collections_generation: u64,
-    /// Incremented with every `Collections::StatsUpdated`; refetch with `stats`.
-    pub stats_generation: u64,
-    pub tick_mode: PlaybackTickMode,
-}
-
-impl SnapshotDto {
-    fn from_engine(snapshot: Snapshot) -> Self {
-        Self {
-            seq: snapshot.seq,
-            playback: PlaybackStateDto::from_engine(snapshot.playback),
-            queue: QueueStateDto::from_engine(snapshot.queue),
-            audio: AudioStateDto::from_engine(snapshot.audio),
-            library_meta: LibraryMetaDto::from_engine(snapshot.library),
-            settings_generation: snapshot.settings_generation,
-            collections_generation: snapshot.collections_generation,
-            stats_generation: snapshot.stats_generation,
-            tick_mode: snapshot.tick_mode,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlaybackStateDto {
-    pub current: Option<TrackRef>,
-    pub origin: Option<QueueRefDto>,
-    pub playing: bool,
-    pub position_s: f64,
-    pub duration_s: f64,
-    pub buffering: bool,
-}
-
-impl PlaybackStateDto {
-    fn from_engine(state: PlaybackSnapshot) -> Self {
-        Self {
-            current: state.current,
-            origin: state.origin.map(QueueRefDto::from_engine),
-            playing: state.playing,
-            position_s: state.position_s,
-            duration_s: state.duration_s,
-            buffering: state.buffering,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct QueueStateDto {
-    pub revision: u64,
-    pub play_next_len: u32,
-    pub play_next_pos: u32,
-    pub source: SourceSummary,
-    pub shuffle: bool,
-    pub repeat: RepeatMode,
-    pub current: Option<QueueRefDto>,
-    pub can_next: bool,
-    pub can_previous: bool,
-}
-
-impl QueueStateDto {
-    fn from_engine(state: QueueSnapshot) -> Self {
-        Self {
-            revision: state.revision,
-            play_next_len: state.play_next_len,
-            play_next_pos: state.play_next_pos,
-            source: state.source,
-            shuffle: state.shuffle,
-            repeat: state.repeat,
-            current: state.current.map(QueueRefDto::from_engine),
-            can_next: state.can_next,
-            can_previous: state.can_previous,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct AudioStateDto {
-    pub volume: f64,
-    pub muted: bool,
-    pub output_id: Option<String>,
-    pub output_label: Option<String>,
-    pub is_direct: bool,
-    pub bit_perfect_kind: BitPerfectKind,
-}
-
-impl AudioStateDto {
-    fn from_engine(state: AudioSnapshot) -> Self {
-        Self {
-            volume: state.volume,
-            muted: state.muted,
-            output_id: state.output_id,
-            output_label: state.output_label,
-            is_direct: state.is_direct,
-            bit_perfect_kind: state.bit_perfect_kind,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LibraryMetaDto {
-    pub generation: u64,
-    pub album_count: u32,
-    pub track_count: u32,
-    pub restored_from_backup: bool,
-}
-
-impl LibraryMetaDto {
-    fn from_engine(meta: LibraryMeta) -> Self {
-        Self {
-            generation: meta.generation,
-            album_count: meta.album_count,
-            track_count: meta.track_count,
-            restored_from_backup: meta.restored_from_backup,
-        }
-    }
-}
-
-/// Reads the library and resolves track ids to playable tracks.
-///
-/// The engine owns the loaded library and has no public "give me a `Track`" read (the paged
-/// queries return row summaries), so playback commands that need `PlayableTrack` re-read
-/// `library.json` here. The read happens on the frb worker thread, never on the Dart UI thread,
-/// and keeps a second resident library out of the bridge.
-pub(crate) fn load_library() -> Result<Vec<azurose_core::Album>, BridgeError> {
-    LibraryStore::load().map_err(|err| {
-        BridgeError::new(
-            BridgeErrorCode::LibraryUnavailable,
-            format!("could not read library.json: {err}"),
-        )
-    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -723,6 +415,15 @@ pub struct _SourceSummary {
     pub cursor: u32,
 }
 
+#[frb(mirror(BitPerfectKind))]
+pub enum _BitPerfectKind {
+    Unknown,
+    Perfect,
+    Direct,
+    NotPerfect,
+    Inactive,
+}
+
 #[frb(mirror(RepeatMode))]
 pub enum _RepeatMode {
     Off,
@@ -735,15 +436,6 @@ pub enum _PlaybackTickMode {
     Active,
     Unfocused,
     Paused,
-}
-
-#[frb(mirror(BitPerfectKind))]
-pub enum _BitPerfectKind {
-    Unknown,
-    Perfect,
-    Direct,
-    NotPerfect,
-    Inactive,
 }
 
 #[frb(mirror(QueueScope))]

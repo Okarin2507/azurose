@@ -597,3 +597,51 @@ fn a_query_runs_from_a_thread_without_a_tokio_runtime() {
 
     assert_eq!(titles, ["Alpha", "So What", "Zebra"]);
 }
+
+#[test]
+fn track_and_album_lookups_are_ordered_and_skip_unknown_keys() {
+    let (_guard, dir) = app_dir("lookup");
+    seed_library(&dir);
+    let engine = start(&dir);
+    assert_eq!(
+        block_on(engine.snapshot())
+            .expect("snapshot")
+            .library
+            .track_count,
+        3
+    );
+
+    // Order follows the requested keys, unknown ids are skipped, and no `library.json` read is
+    // involved (the feed the snapshot above proves is loaded answers this).
+    let keys = vec![
+        "/m/two/01.flac".to_owned(),
+        "/m/missing.flac".to_owned(),
+        "/m/one/02.flac".to_owned(),
+    ];
+    let tracks = block_on(engine.tracks_by_keys(&keys)).expect("tracks by keys");
+    assert_eq!(
+        tracks
+            .iter()
+            .map(|track| track.title().to_owned())
+            .collect::<Vec<_>>(),
+        ["So What", "Alpha"]
+    );
+    assert!(block_on(engine.tracks_by_keys(&[]))
+        .expect("empty lookup")
+        .is_empty());
+
+    // An album lookup keeps the stored track order and an unknown key is empty, not an error.
+    let album = block_on(engine.album_tracks("Album One\u{1f}Ado")).expect("album tracks");
+    assert_eq!(
+        album
+            .iter()
+            .map(|track| track.title().to_owned())
+            .collect::<Vec<_>>(),
+        ["Zebra", "Alpha"]
+    );
+    assert!(
+        block_on(engine.album_tracks("Nope\u{1f}Nobody"))
+            .expect("unknown album")
+            .is_empty()
+    );
+}

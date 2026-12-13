@@ -14,6 +14,7 @@ use mock::MockBackend;
 use azurose_engine::engine_start_in_dir;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::library;
+use azurose_engine::protocol::command::settings as settings_command;
 use azurose_engine::protocol::event::EventKind;
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
@@ -314,4 +315,102 @@ fn a_user_cancelled_scan_keeps_the_queued_full_rescan_for_later() {
     assert!(drained, "the queued full rescan was dropped");
 
     shutdown(&engine);
+}
+
+/// Waits for the next `Settings::Saved` and returns the settings it carried.
+fn wait_saved_settings(engine: &Engine, timeout: Duration) -> AppSettings {
+    block_on(async {
+        tokio::time::timeout(timeout, async {
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Settings(
+                    azurose_engine::protocol::event::settings::Event::Saved(settings),
+                ) = event.kind
+                {
+                    return *settings;
+                }
+            }
+            panic!("event stream ended before Settings::Saved");
+        })
+        .await
+        .expect("timed out waiting for Settings::Saved")
+    })
+}
+
+#[test]
+fn a_settings_update_keeps_unknown_keys_and_peq_profiles() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("settings-extra");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    // A file written by a newer build: an unknown top-level key and a custom PEQ profile that
+    // this build does not edit. Both must survive a save from a host that does not carry them.
+    let seeded = serde_json::json!({
+        "Volume": 0.4,
+        "FutureKey": {"nested": [1, 2, 3]},
+        "FutureFlag": true,
+        "PeqProfiles": [{
+            "Name": "My room",
+            "Preamp": -2.0,
+            "AutoPreamp": false,
+            "Bands": [{
+                "Enabled": true,
+                "FilterType": "PK",
+                "Freq": 100.0,
+                "Gain": 3.0,
+                "Q": 1.0
+            }]
+        }]
+    });
+    std::fs::write(
+        dir.path().join("native-settings.json"),
+        serde_json::to_vec(&seeded).expect("seeded settings"),
+    )
+    .expect("write native-settings.json");
+    let loaded = AppSettings::load();
+    assert!(loaded.extra.contains_key("FutureKey"));
+    assert_eq!(loaded.peq_profiles.len(), 1);
+
+    let (backend, _handle) = MockBackend::new();
+    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend));
+    assert_eq!(
+        block_on(engine.snapshot()).expect("snapshot").audio.volume,
+        0.4
+    );
+
+    // The bridge sends a settings struct built from defaults: no `extra`, no PEQ profiles, and a
+    // stale volume (engine-owned, so it must keep the live value).
+    let next = AppSettings {
+        sidebar_visible: false,
+        volume: 0.9,
+        ..AppSettings::default()
+    };
+    assert!(next.extra.is_empty());
+    assert!(next.peq_profiles.is_empty());
+    assert!(engine.send(Command::Settings(settings_command::Command::Update(
+        Box::new(next)
+    ))));
+
+    let saved = wait_saved_settings(&engine, Duration::from_secs(10));
+    assert!(!saved.sidebar_visible);
+    assert_eq!(saved.volume, 0.4, "volume is engine-owned");
+    assert_eq!(
+        saved.peq_profiles.len(),
+        1,
+        "PEQ profiles are engine-owned"
+    );
+    assert_eq!(saved.peq_profiles[0].name, "My room");
+    assert!(saved.extra.contains_key("FutureKey"));
+    assert!(saved.extra.contains_key("FutureFlag"));
+
+    // The save is asynchronous; shutdown flushes the persist worker before ShutdownComplete.
+    shutdown(&engine);
+    let persisted = AppSettings::load();
+    assert!(!persisted.sidebar_visible);
+    assert_eq!(persisted.volume, 0.4);
+    assert_eq!(persisted.peq_profiles.len(), 1);
+    assert_eq!(persisted.peq_profiles[0].name, "My room");
+    assert_eq!(
+        persisted.extra.get("FutureKey"),
+        Some(&serde_json::json!({"nested": [1, 2, 3]}))
+    );
+    assert_eq!(persisted.extra.get("FutureFlag"), Some(&serde_json::json!(true)));
 }
