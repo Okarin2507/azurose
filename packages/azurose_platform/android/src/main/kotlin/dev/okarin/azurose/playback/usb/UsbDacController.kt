@@ -481,6 +481,9 @@ class UsbDacController(private val context: Context) {
         session?.capabilities?.supportedRates?.map { it.toInt() }.orEmpty()
     }
 
+    /** The spec of the stream the DAC clock last locked to (null until one is configured). */
+    fun activeStreamSpec(): UsbStreamSpecDto? = synchronized(lock) { lastStreamSpec }
+
     /** Called by [UsbDirectAudioSink] once the DAC hardware clock locks to a new stream spec. */
     fun onStreamConfigured(spec: UsbStreamSpecDto): UsbStatus? = synchronized(lock) {
         lastStreamSpec = spec

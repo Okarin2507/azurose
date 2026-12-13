@@ -5,19 +5,23 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem as Media3MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.pow
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import uniffi.azurose_bridge.AudioFormatInfoU
 import uniffi.azurose_bridge.BackendCapsU
 import uniffi.azurose_bridge.BackendEventU
 import uniffi.azurose_bridge.BitPerfectKindU
@@ -41,11 +45,13 @@ import uniffi.azurose_bridge.OutputStatusU
 import uniffi.azurose_bridge.PeqStageU
 import uniffi.azurose_bridge.SettingsU
 import uniffi.azurose_bridge.SnapshotU
+import uniffi.azurose_bridge.StreamInfoU
 import uniffi.azurose_bridge.UnitU
 import uniffi.azurose_bridge.UsbHardwareVolumeDto
 import uniffi.azurose_bridge.VolumeApplyU
 import uniffi.azurose_bridge.engineSend
 import uniffi.azurose_bridge.trackById
+import dev.okarin.azurose.playback.dsd.Dsd
 import dev.okarin.azurose.playback.dsp.PeqConfig
 import dev.okarin.azurose.playback.usb.UsbDacController
 import dev.okarin.azurose.playback.usb.UsbDirectAudioSink
@@ -70,11 +76,15 @@ import dev.okarin.azurose.playback.usb.UsbStatus
  * engine's poll interval. First creation ([getOrCreate] building the ExoPlayer) must happen
  * on the main thread (plugin attach / service `onCreate`).
  *
- * Deliberately NOT here (WP6.3, in the engine): `PlaybackCoordinator`'s queue-window
- * reconciliation, the crossfade FSM and gapless-window timing. This backend executes single
- * items (`load`/`setNext` is recorded, crossfade caps report `None` until the engine drives
- * a backend-driven fade), reports what ExoPlayer actually did, and swaps the whole player
- * when the output changes mid-playback.
+ * WP6.3 window + fade execution (decisions stay in the Rust engine): the main player holds a
+ * two-item ExoPlayer window `[current, next?]` — `setNext` inserts/replaces/removes only the
+ * item after the current one, never touching the playing item, and an automatic transition
+ * into it is reported as `advanced` for the engine to follow or reload. While a fade applies
+ * the engine hands no window next; `beginCrossfade` instead starts a second ExoPlayer (the
+ * spare) and runs the equal-power curve on the main handler (the legacy `CrossfadeFsm`
+ * timing: the curve starts when the spare is ready, re-based so it still ends with the
+ * outgoing track), then swaps the players and reports `crossfade_completed`. Queue
+ * ownership, repeat/shuffle and the fade *decision* never enter this class.
  */
 class AzuroseMobileBackend private constructor(context: Context) :
     MobilePlaybackBackend, EngineEventSink, AzurosePlayerHooks {
@@ -131,6 +141,22 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     private var inFlightAutoplay: Boolean = false
 
+    /**
+     * Set synchronously by fade-aborting calls (`cancelCrossfade`, `load`, `stop`, user seek)
+     * on their caller thread, so a commit already queued on `main` can still stand down. The
+     * main-thread fade state itself is [fadeActiveMain].
+     */
+    @Volatile
+    private var fadeAborted: Boolean = false
+
+    /** Whether a fade is running, readable from engine/session threads (main owns the truth). */
+    @Volatile
+    private var fadeInProgress: Boolean = false
+
+    /** Decoded format of the current item, cached on `main` for status reads off-thread. */
+    @Volatile
+    private var cachedAudioFormatU: AudioFormatInfoU? = null
+
     private var appliedLoadSeq: Int = 0
 
     @Volatile
@@ -148,12 +174,34 @@ class AzuroseMobileBackend private constructor(context: Context) :
     // Main-thread playback bookkeeping (only touched inside main.post blocks).
     private var currentItemKey: String? = null
     private var fileLoadedKey: String? = null
-    private var pendingNextKey: String? = null
     private var currentGainDb: Double? = null
     private var currentDetail: uniffi.azurose_bridge.TrackDetailU? = null
     private var lastDspChain: DspChainU? = null
     private var lastPolledPositionMs: Long = -1L
     private var lastEmittedDurationMs: Long = -1L
+
+    // Two-item window bookkeeping (main thread only). `windowNextKey` is the key sitting at
+    // `currentIndex + 1` in the timeline; `pendingNext*` is the last `setNext` the engine
+    // handed us, kept with the load generation it belongs to and installed (after enrichment)
+    // whenever the window can take it.
+    private var windowNextKey: String? = null
+    private var pendingNextItem: MediaItemU? = null
+    private var pendingNextSeq: Int = -1
+    private var pendingNextDetail: uniffi.azurose_bridge.TrackDetailU? = null
+    private var pendingNextGainDb: Double? = null
+
+    // BackendDriven crossfade state (main thread only; mirrors of the running flag above).
+    private var spareHandle: PlayerHandle? = null
+    private var fadeActiveMain: Boolean = false
+    private var fadeKey: String? = null
+    private var fadeNextItem: MediaItemU? = null
+    private var fadeNextDetail: uniffi.azurose_bridge.TrackDetailU? = null
+    private var fadeNextGainDb: Double? = null
+    private var fadeDurationMs: Long = 0L
+    private var fadeBeginAtMs: Long = 0L
+    private var fadeStartedAtMs: Long = 0L
+    private var awaitingSpareReady: Boolean = false
+    private var spareItemSet: Boolean = false
 
     @Volatile
     private var pollIntervalMs: Long = 250L
@@ -170,10 +218,17 @@ class AzuroseMobileBackend private constructor(context: Context) :
                         emit(backendEvent("file_loaded"))
                     }
                     emit(backendEvent("buffering") { buffering = false })
+                    cacheAudioFormat(handle.exo.audioFormat, emitEvent = false)
                 }
                 Player.STATE_BUFFERING -> emit(backendEvent("buffering") { buffering = true })
                 Player.STATE_ENDED -> {
-                    pendingNextKey = null
+                    // The outgoing track ended a hair before the fade did: complete the fade
+                    // now and report the completion *instead of* `ended` (the engine must not
+                    // also step its queue). A spare that never got an item cannot commit:
+                    // fall back to the plain ended path.
+                    if (fadeActiveMain && commitFadeOnMain()) return
+                    if (fadeActiveMain) cancelFadeOnMain()
+                    clearPendingNext()
                     emit(backendEvent("ended"))
                 }
                 else -> Unit
@@ -181,26 +236,47 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && fadeActiveMain && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                // Paused (or stopped) mid-fade by any path that bypasses the engine's
+                // toggle (session player, audio focus): give up the fade, the outgoing
+                // track keeps its place and volume (legacy `onIsPlayingChanged`).
+                cancelFadeOnMain()
+            }
             // STATE_ENDED also flips playWhenReady bookkeeping in ExoPlayer; the engine
             // handles Ended/pause ordering, so report the pause verbatim.
             emit(backendEvent("pause") { paused = !playWhenReady })
         }
 
         override fun onMediaItemTransition(mediaItem: Media3MediaItem?, reason: Int) {
-            // Only a transition into the item the engine handed us via setNext is a gapless
-            // advance the engine understands (WP6.2 backend: timeline window is WP6.3).
-            val next = pendingNextKey
-            if (
-                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
-                next != null &&
-                mediaItem?.mediaId == next
-            ) {
-                pendingNextKey = null
-                emit(backendEvent("advanced") { key = next })
+            // An automatic move into the window's next item is a gapless advance. Report the
+            // item actually entered: the engine follows it when it is still the intended
+            // next, reloads the intended one when the queue changed at the boundary, and
+            // stops when there is none (legacy `onAutoAdvance`).
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || fadeActiveMain) return
+            val key = mediaItem?.mediaId ?: return
+            val wasWindowNext = key == windowNextKey
+            if (wasWindowNext) {
+                currentDetail = pendingNextDetail
+                currentGainDb = pendingNextGainDb
+                currentBits = pendingNextItem?.bitsPerSample ?: currentBits
+            } else {
+                currentGainDb = null
             }
+            clearPendingNext()
+            currentItemKey = key
+            fileLoadedKey = null
+            lastPolledPositionMs = -1L
+            lastEmittedDurationMs = -1L
+            cachedAudioFormatU = null
+            // Keep the window at `[current, next?]`: items already played are dropped.
+            val ci = handle.exo.currentMediaItemIndex
+            if (ci > 0) handle.exo.removeMediaItems(0, ci)
+            emit(backendEvent("advanced") { this.key = key })
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // The second player of a fade must not keep playing under a failed primary.
+            if (fadeActiveMain) cancelFadeOnMain()
             emit(
                 backendEvent("error") {
                     key = currentItemKey
@@ -211,12 +287,65 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
+    /** Watches the incoming (spare) player: ready starts the curve; failure abandons the fade. */
+    private val spareListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY && fadeActiveMain && awaitingSpareReady) {
+                onSpareReadyOnMain()
+            } else if (playbackState == Player.STATE_ENDED && fadeActiveMain && spareItemSet) {
+                // The incoming track is shorter than the fade: promote what is left of it.
+                if (!commitFadeOnMain()) {
+                    cancelFadeOnMain()
+                    emit(backendEvent("crossfade_failed") { reason = "incoming track ended during fade" })
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (fadeActiveMain) {
+                abandonFadeOnMain(error.message ?: "incoming track failed")
+            }
+        }
+    }
+
+    private val fadeTicker = object : Runnable {
+        override fun run() {
+            if (!fadeActiveMain || fadeAborted) {
+                if (fadeActiveMain) cancelFadeOnMain()
+                return
+            }
+            val t = if (fadeDurationMs <= 0) {
+                1.0
+            } else {
+                ((SystemClock.elapsedRealtime() - fadeStartedAtMs).toDouble() / fadeDurationMs).coerceIn(0.0, 1.0)
+            }
+            applyFadeGains(t)
+            if (t >= 1.0) {
+                if (!commitFadeOnMain()) {
+                    cancelFadeOnMain()
+                    emit(backendEvent("crossfade_failed") { reason = "fade could not complete" })
+                }
+            } else {
+                main.postDelayed(this, FADE_TICK_MS)
+            }
+        }
+    }
+
+    /** The incoming track never became ready: play the outgoing one out, no fade (legacy stall). */
+    private val spareStall = Runnable {
+        if (fadeActiveMain && awaitingSpareReady && !released) {
+            abandonFadeOnMain("incoming track not ready")
+        }
+    }
+
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!started) return
             val exo = handle.exo
             val state = exo.playbackState
             if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
+                // Media3 1.11 has no format-change listener callback; the poll caches it.
+                cacheAudioFormat(exo.audioFormat, emitEvent = true)
                 val posMs = exo.currentPosition
                 if (posMs != lastPolledPositionMs) {
                     lastPolledPositionMs = posMs
@@ -263,8 +392,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun caps(): BackendCapsU = BackendCapsU(
         bitPerfect = uniffi.azurose_bridge.BitPerfectU.UNVERIFIED,
-        gapless = false,
-        crossfade = CrossfadeModeU.NONE,
+        // WP6.3: the two-item ExoPlayer window advances gaplessly, and the engine drives
+        // fades through `beginCrossfade` (this backend runs the curve). Direct USB still
+        // suppresses fades engine-side (`usb-direct` is a direct id now) and defensively
+        // in `beginCrossfade`.
+        gapless = true,
+        crossfade = CrossfadeModeU.BACKEND_DRIVEN,
         peqStage = PeqStageU.BACKEND,
         dsd = DsdModeU.PCM_CONVERT,
         hwVolume = true,
@@ -292,8 +425,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun selectOutput(request: OutputRequestU): OutputChangeU {
         isMuted = request.muted
-        // Our own menu id is "usb-direct"; the engine only marks alsa/hw: ids Direct, so a
-        // Shared-mode request carrying our id is still a direct request (see outputs()).
+        // Our own menu id is "usb-direct", now a direct id engine-side too (`OutputId::Direct`),
+        // so the mode already arrives as "direct"; the id check stays as a belt-and-braces for
+        // a shared-mode request that still means our DAC (see outputs()).
         val direct = request.mode == "direct" || request.id == USB_DIRECT_ID
         lastEngineVolume = request.volume.toFloat().coerceIn(0f, 1f)
         if (!direct) {
@@ -325,11 +459,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 "USB DAC cannot play ${st.trackRate} Hz",
             )
             else -> {
-                // No DAC (anymore): fall back to the shared output and keep playing.
-                Log.i(TAG, "USB DAC unavailable ($st); falling back to shared output")
-                ensureSharedPlayer()
-                applyVolumeToCurrentPlayer()
-                OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
+                // No DAC (anymore): refuse the direct request instead of silently returning a
+                // shared-output success. The engine then applies its Direct startup fallback
+                // (system output, setting kept) / switch notice — the same semantics as a
+                // missing Direct ALSA card on desktop — and `is_direct_output` stops gating
+                // crossfade/DSP for a DAC that is not actually playing.
+                throw OutputErrorU.Backend("USB DAC not available")
             }
         }
     }
@@ -357,6 +492,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun load(item: MediaItemU, startMs: ULong, autoplay: Boolean) {
+        // A fresh load supersedes any running fade (the engine cancels it too; this sync
+        // flag also stops a commit already queued on `main`).
+        fadeAborted = true
         // A fresh load supersedes any override recorded for the previous item; overrides
         // recorded after this point belong to this load (see applyLoad).
         pendingSeekMs = null
@@ -373,7 +511,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             main.post {
                 if (seq != loadSeq.get()) return@post // superseded by a newer load
                 appliedLoadSeq = seq
-                applyLoad(item, detail, startPositionMs, autoplay)
+                applyLoad(item, detail, startPositionMs, autoplay, seq)
             }
         }
     }
@@ -383,14 +521,29 @@ class AzuroseMobileBackend private constructor(context: Context) :
         detail: uniffi.azurose_bridge.TrackDetailU?,
         startPositionMs: Long,
         autoplay: Boolean,
+        seq: Int,
     ) {
         if (released) return // shutdown raced this load; the player is gone
+        if (fadeActiveMain) cancelFadeOnMain()
         currentItemKey = item.key
         currentDetail = detail
         fileLoadedKey = null
         lastPolledPositionMs = -1L
         lastEmittedDurationMs = -1L
+        cachedAudioFormatU = null
         val mediaItem = detail?.toMediaItem() ?: bareMediaItem(item)
+        // A `setNext` recorded after this load began (the engine syncs the next slot right
+        // after `load`, while enrichment is in flight) joins the initial window; one from
+        // before this load belonged to the previous track and is dropped.
+        val window = mutableListOf(mediaItem)
+        if (pendingNextSeq == seq && pendingNextItem != null) {
+            val nextItem = pendingNextItem!!
+            window += pendingNextDetail?.toMediaItem() ?: bareMediaItem(nextItem)
+            windowNextKey = nextItem.key
+        } else {
+            clearPendingNext()
+            windowNextKey = null
+        }
         val exo = handle.exo
         // Overrides recorded while enrichment was in flight (seek/pause during load)
         // win over the load's own start/autoplay (review race fix).
@@ -398,7 +551,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         val effectiveAutoplay = pendingPausedOverride?.let { !it } ?: autoplay
         pendingSeekMs = null
         pendingPausedOverride = null
-        exo.setMediaItem(mediaItem, effectiveStartMs)
+        exo.setMediaItems(window, 0, effectiveStartMs)
         exo.prepare()
         exo.playWhenReady = effectiveAutoplay
         applyReplayGain(item, detail)
@@ -406,16 +559,84 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun setNext(item: MediaItemU?) {
-        // Recorded for the WP6.3 window. WP6.2 plays one item at a time and lets the
-        // engine's Ended handling load the successor (a small gap, never a wrong track).
-        main.post { pendingNextKey = item?.key }
+        // The engine syncs the gapless slot from its own thread; the generation it belongs
+        // to is captured now so a sync for a superseded load cannot land in the new window.
+        val seqAtCall = loadSeq.get()
+        main.post { applySetNext(item, seqAtCall) }
+    }
+
+    /** Records the engine's next slot and installs it in the window when possible (main). */
+    private fun applySetNext(item: MediaItemU?, seqAtCall: Int) {
+        if (released) return
+        if (seqAtCall != loadSeq.get() && seqAtCall != appliedLoadSeq) return // stale sync
+        pendingNextItem = item
+        pendingNextSeq = seqAtCall
+        pendingNextDetail = null
+        pendingNextGainDb = item?.let { gainDbFor(it, null) }
+        if (item == null) {
+            removeWindowNextOnMain()
+            return
+        }
+        if (fadeActiveMain) return // recorded only; applied on fade abort, dropped on commit
+        enrichNext(item, seqAtCall)
+    }
+
+    /** Enriches the next item on IO, then installs/replaces it at `currentIndex + 1` (main). */
+    private fun enrichNext(item: MediaItemU, seqAtCall: Int) {
+        io.submit {
+            val detail = runCatching { trackById(item.key) }.getOrNull()
+            main.post {
+                if (released || pendingNextItem?.key != item.key || pendingNextSeq != seqAtCall) return@post
+                pendingNextDetail = detail
+                pendingNextGainDb = gainDbFor(item, detail)
+                if (appliedLoadSeq == seqAtCall && !fadeActiveMain) {
+                    installWindowNextOnMain(item, detail)
+                }
+            }
+        }
+    }
+
+    /** Puts [item] directly after the current timeline item, replacing any previous next. */
+    private fun installWindowNextOnMain(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?) {
+        val exo = handle.exo
+        if (exo.mediaItemCount == 0) return
+        val ci = exo.currentMediaItemIndex.coerceIn(0, exo.mediaItemCount - 1)
+        if (ci > 0) exo.removeMediaItems(0, ci)
+        val media = detail?.toMediaItem() ?: bareMediaItem(item)
+        val at = exo.currentMediaItemIndex + 1
+        when {
+            windowNextKey == item.key && exo.mediaItemCount > at -> exo.replaceMediaItem(at, media)
+            exo.mediaItemCount > at -> {
+                exo.removeMediaItems(at, exo.mediaItemCount)
+                exo.addMediaItem(media)
+            }
+            else -> exo.addMediaItem(media)
+        }
+        windowNextKey = item.key
+    }
+
+    private fun removeWindowNextOnMain() {
+        val exo = handle.exo
+        val at = exo.currentMediaItemIndex + 1
+        if (exo.mediaItemCount > at) exo.removeMediaItems(at, exo.mediaItemCount)
+        windowNextKey = null
+    }
+
+    private fun clearPendingNext() {
+        pendingNextItem = null
+        pendingNextSeq = -1
+        pendingNextDetail = null
+        pendingNextGainDb = null
     }
 
     override fun isStream(): Boolean = currentIsStream
 
     override fun setPaused(paused: Boolean) {
         pendingPausedOverride = paused
-        main.post { handle.exo.playWhenReady = !paused }
+        main.post {
+            if (paused && fadeActiveMain) cancelFadeOnMain()
+            handle.exo.playWhenReady = !paused
+        }
     }
 
     override fun togglePause() {
@@ -428,7 +649,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 val currentlyPaused = pendingPausedOverride ?: !inFlightAutoplay
                 pendingPausedOverride = !currentlyPaused
             } else {
-                handle.exo.playWhenReady = !handle.exo.playWhenReady
+                val nowPaused = handle.exo.playWhenReady
+                if (nowPaused && fadeActiveMain) cancelFadeOnMain()
+                handle.exo.playWhenReady = !nowPaused
                 pendingPausedOverride = !handle.exo.playWhenReady
             }
         }
@@ -437,17 +660,23 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun seek(positionMs: ULong) {
         val ms = positionMs.toLong().coerceAtLeast(0)
         pendingSeekMs = ms
-        main.post { handle.exo.seekTo(ms) }
+        main.post {
+            if (fadeActiveMain) cancelFadeOnMain()
+            handle.exo.seekTo(ms)
+        }
     }
 
     override fun stop() {
+        fadeAborted = true
         // Invalidate any in-flight load enrichment so it cannot resurrect playback
         // after the stop (review race fix).
         loadSeq.incrementAndGet()
         pendingSeekMs = null
         pendingPausedOverride = null
         main.post {
-            pendingNextKey = null
+            if (fadeActiveMain) cancelFadeOnMain()
+            clearPendingNext()
+            windowNextKey = null
             handle.exo.stop()
         }
     }
@@ -477,7 +706,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
             usbIo.submit { usbController.setHardwareVolume(target) }
             return
         }
-        main.post { handle.exo.volume = effectiveVolume() }
+        main.post {
+            // Mid-fade the curve owns both volumes (it reads the new mute next tick).
+            if (fadeActiveMain) return@post
+            handle.exo.volume = effectiveVolume()
+        }
     }
 
     override fun setDsp(chain: DspChainU) {
@@ -494,30 +727,262 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun beginCrossfade(next: MediaItemU, durationMs: ULong): UnitU {
-        // Caps report CrossfadeMode.None until WP6.3 wires the engine-driven fade; the
-        // engine must not call this. Fail loudly rather than silently gapless-playing.
-        throw ForeignCallErrorU.Failed("crossfade unavailable until WP6.3 (next=${next.key})")
+        // Runs on a wrapper thread (see the trait threading contract): the fade itself is
+        // set up on `main` and this call waits (bounded) for that setup only — the curve
+        // then advances on the handler. Refusals are failures the engine turns into its
+        // gapless fallback; the engine's own policy (same-album, repeat-one, direct) is
+        // the primary gate, these checks defend the audio paths fades cannot run on.
+        if (released) throw ForeignCallErrorU.Failed("backend released")
+        if (handle.usbDirect) {
+            throw ForeignCallErrorU.Failed("crossfade not available on USB direct output")
+        }
+        val rate = currentDetail?.sampleRate ?: 0
+        if (rate > 0 && Dsd.isDsdRate(rate)) {
+            throw ForeignCallErrorU.Failed("crossfade not available for DSD")
+        }
+        val durMs = durationMs.toLong()
+        if (durMs <= 0) throw ForeignCallErrorU.Failed("crossfade duration must be positive")
+        fadeAborted = false
+        var failure: String? = "crossfade could not start"
+        val ran = onMainSync { failure = if (startFadeOnMain(next, durMs)) null else failure }
+        if (!ran) throw ForeignCallErrorU.Failed("main thread unavailable for crossfade")
+        failure?.let { throw ForeignCallErrorU.Failed(it) }
+        return UnitU()
     }
 
+    // EngineSpare-only surface: caps report BackendDriven, so the engine never calls these
+    // (it must not step or complete a backend-driven fade). Safe defaults if it ever does.
     override fun stepCrossfade(baseVol: Double): FadeStepU = FadeStepU.INACTIVE
 
     override fun completeCrossfade(baseVol: Double, muted: Boolean): CrossfadeSwapU? = null
 
-    override fun cancelCrossfade(restoreVol: Double, muted: Boolean) = Unit
+    override fun cancelCrossfade(restoreVol: Double, muted: Boolean) {
+        // Synchronous abort flag first (a queued commit can still stand down), then the
+        // main-thread cleanup in FIFO order with the calls around it.
+        fadeAborted = true
+        lastEngineVolume = restoreVol.toFloat().coerceIn(0f, 1f)
+        isMuted = muted
+        main.post { cancelFadeOnMain() }
+    }
+
+    /** Sets up the spare player for [next] (main thread). Returns whether the fade started. */
+    private fun startFadeOnMain(next: MediaItemU, durMs: Long): Boolean {
+        if (released || fadeActiveMain) return false
+        if (handle.usbDirect) return false
+        val spare = ensureSpareOnMain() ?: return false
+        fadeActiveMain = true
+        fadeInProgress = true
+        fadeKey = next.key
+        fadeNextItem = next
+        fadeNextDetail = null
+        fadeNextGainDb = gainDbFor(next, null)
+        fadeDurationMs = durMs
+        fadeBeginAtMs = SystemClock.elapsedRealtime()
+        awaitingSpareReady = true
+        spareItemSet = false
+        // Enrich off-main (the detail needs the blocking trackById twin); the spare item is
+        // set when it lands, still inside the fade window. A loud failure to enrich falls
+        // back to the bare item, never to no fade.
+        io.submit {
+            val detail = runCatching { trackById(next.key) }.getOrNull()
+            main.post {
+                if (!fadeActiveMain || fadeKey != next.key || fadeAborted) return@post
+                fadeNextDetail = detail
+                fadeNextGainDb = gainDbFor(next, detail)
+                setSpareItemOnMain(next, detail)
+            }
+        }
+        main.removeCallbacks(spareStall)
+        main.postDelayed(spareStall, SPARE_READY_TIMEOUT_MS)
+        return true
+    }
+
+    private fun ensureSpareOnMain(): PlayerHandle? {
+        val existing = spareHandle
+        if (existing != null && existing.usbDirect == handle.usbDirect) return existing
+        // Wrong output flavour (or none yet): build the spare to match the main player.
+        val created = runCatching { factory.create(handlesAudioFocus = false) }.getOrNull() ?: return null
+        created.exo.addListener(spareListener)
+        existing?.exo?.release()
+        spareHandle = created
+        return created
+    }
+
+    private fun setSpareItemOnMain(next: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?) {
+        val spare = spareHandle ?: return
+        val db = fadeNextGainDb ?: 0.0
+        spare.replayGain.gain = if (db > 0) Math.pow(10.0, db / 20.0).toFloat() else 1f
+        // The spare has its own processors (they cannot be shared between sinks): give it the
+        // current PEQ config so the incoming track fades in with the same chain (legacy did
+        // the same in `startSpare`).
+        applyDspTo(spare, lastDspChain)
+        spare.exo.volume = 0f
+        spare.exo.setMediaItem(detail?.toMediaItem() ?: bareMediaItem(next), 0L)
+        spare.exo.prepare()
+        spare.exo.playWhenReady = true
+        spareItemSet = true
+        if (spare.exo.playbackState == Player.STATE_READY && awaitingSpareReady) {
+            onSpareReadyOnMain()
+        }
+    }
+
+    /** The spare is ready: start (re-base) the curve so it still ends with the outgoing track. */
+    private fun onSpareReadyOnMain() {
+        awaitingSpareReady = false
+        main.removeCallbacks(spareStall)
+        val waited = (SystemClock.elapsedRealtime() - fadeBeginAtMs).coerceAtLeast(0L)
+        fadeDurationMs = (fadeDurationMs - waited).coerceAtLeast(1L)
+        fadeStartedAtMs = SystemClock.elapsedRealtime()
+        applyFadeGains(0.0)
+        main.removeCallbacks(fadeTicker)
+        main.post(fadeTicker)
+    }
+
+    private fun applyFadeGains(t: Double) {
+        val spare = spareHandle ?: return
+        val (outVol, inVol) = fadeVolumes(
+            t = t,
+            engineVolume = lastEngineVolume,
+            currentGainDb = currentGainDb,
+            nextGainDb = fadeNextGainDb,
+            muted = isMuted,
+        )
+        handle.exo.volume = outVol
+        spare.exo.volume = inVol
+    }
+
+    /**
+     * The fade is over: the spare becomes the main player and the completion is reported
+     * (main thread). Returns false without touching playback when there is nothing to commit.
+     */
+    private fun commitFadeOnMain(): Boolean {
+        if (!fadeActiveMain || fadeAborted) return false
+        val incoming = spareHandle
+        val key = fadeKey
+        val nextItem = fadeNextItem
+        if (incoming == null || key == null || !spareItemSet) return false
+        val positionMs = incoming.exo.currentPosition.coerceAtLeast(0L)
+        val durationMs = incoming.exo.duration
+        main.removeCallbacks(fadeTicker)
+        main.removeCallbacks(spareStall)
+        fadeActiveMain = false
+        fadeInProgress = false
+        awaitingSpareReady = false
+        incoming.exo.removeListener(spareListener)
+        val outgoing = handle
+        handle = incoming
+        outgoing.exo.removeListener(playerListener)
+        handle.exo.addListener(playerListener)
+        // The outgoing player becomes the spare, silent and empty.
+        outgoing.exo.playWhenReady = false
+        outgoing.exo.stop()
+        outgoing.exo.clearMediaItems()
+        outgoing.exo.volume = 1f
+        outgoing.replayGain.gain = 1f
+        outgoing.exo.addListener(spareListener)
+        spareHandle = outgoing
+        spareItemSet = false
+        currentItemKey = key
+        currentDetail = fadeNextDetail
+        currentBits = nextItem?.bitsPerSample ?: currentBits
+        currentGainDb = fadeNextGainDb
+        currentIsStream = nextItem?.let {
+            it.source is MediaSourceU.Stream || it.source is MediaSourceU.StreamWithVideo
+        } ?: currentIsStream
+        fileLoadedKey = key
+        lastPolledPositionMs = -1L
+        lastEmittedDurationMs = -1L
+        cacheAudioFormat(handle.exo.audioFormat, emitEvent = false)
+        // The engine syncs the new current's next itself after the completion lands.
+        clearPendingNext()
+        windowNextKey = null
+        applyDsp(lastDspChain)
+        applyReplayGainForCurrent()
+        fadeKey = null
+        fadeNextItem = null
+        fadeNextDetail = null
+        fadeNextGainDb = null
+        onPlayerSwapped?.invoke(handle.exo)
+        onStateChanged?.invoke()
+        emit(
+            backendEvent("crossfade_completed") {
+                swap = CrossfadeSwapU(
+                    key = key,
+                    positionS = positionMs / 1000.0,
+                    durationS = if (durationMs > 0 && durationMs != C.TIME_UNSET) durationMs / 1000.0 else null,
+                    stream = currentStreamInfoU(),
+                )
+            },
+        )
+        return true
+    }
+
+    /** Drops the spare, restores the outgoing volume and applies any next recorded mid-fade. */
+    private fun cancelFadeOnMain() {
+        main.removeCallbacks(fadeTicker)
+        main.removeCallbacks(spareStall)
+        fadeActiveMain = false
+        fadeInProgress = false
+        awaitingSpareReady = false
+        dropSpareOnMain()
+        fadeKey = null
+        fadeNextItem = null
+        fadeNextDetail = null
+        fadeNextGainDb = null
+        spareItemSet = false
+        if (!handle.usbDirect) handle.exo.volume = effectiveVolume()
+        main.post { applyPendingNextOnMain() }
+    }
+
+    private fun dropSpareOnMain() {
+        val spare = spareHandle ?: return
+        spare.exo.playWhenReady = false
+        spare.exo.stop()
+        spare.exo.clearMediaItems()
+        spare.exo.volume = 1f
+        spare.replayGain.gain = 1f
+    }
+
+    /** A fade that cannot finish: cancel locally and tell the engine to fall back to gapless. */
+    private fun abandonFadeOnMain(reason: String) {
+        cancelFadeOnMain()
+        emit(backendEvent("crossfade_failed") { this.reason = reason })
+    }
+
+    /** Installs a next recorded while a fade was running (main, after the abort landed). */
+    private fun applyPendingNextOnMain() {
+        if (released || fadeActiveMain) return
+        val item = pendingNextItem ?: return
+        if (appliedLoadSeq != pendingNextSeq) return
+        installWindowNextOnMain(
+            item,
+            pendingNextDetail ?: run {
+                // No enrichment landed during the fade: install bare now (the enrichment
+                // runnable, when it lands, replaces the window item in place).
+                enrichNext(item, pendingNextSeq)
+                null
+            },
+        )
+    }
 
     override fun tick() = Unit
 
     override fun shutdown() {
         released = true
+        fadeAborted = true
         loadSeq.incrementAndGet()
         pendingSeekMs = null
         pendingPausedOverride = null
         started = false
         main.removeCallbacks(pollRunnable)
+        main.removeCallbacks(fadeTicker)
+        main.removeCallbacks(spareStall)
         main.post {
             routeWatcher.stop()
             keepAlive.release()
             usbController.release()
+            spareHandle?.exo?.release()
+            spareHandle = null
             handle.exo.release()
         }
     }
@@ -553,7 +1018,19 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun stepPrevious() = sendSafely(EngineCommandU.PREVIOUS)
 
-    override fun onUserSeek() = Unit // position polling reports the new position; WP6.3 crossfade cancel hooks here
+    override fun onUserSeek() {
+        // A session-player seek bypasses the engine's SeekSeconds (which cancels fades
+        // itself): cancel locally and inform the engine, exactly like a failed fade, so
+        // its fade state clears and gapless re-arms (legacy `coordinator.onUserSeek()`).
+        if (!fadeInProgress) return
+        fadeAborted = true
+        main.post {
+            if (fadeActiveMain) {
+                cancelFadeOnMain()
+                emit(backendEvent("crossfade_failed") { reason = "seek" })
+            }
+        }
+    }
 
     override fun setRepeat(mode: Int) {
         val target = when (mode) {
@@ -675,7 +1152,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 dsdRoute = { rate, channels -> usbController.dsdRoute(rate, channels) },
                 onStreamConfigured = { spec ->
                     usbController.onStreamConfigured(spec)
-                    main.post { onStateChanged?.invoke() }
+                    main.post {
+                        emit(backendEvent("status") { status = currentOutputStatus() })
+                        onStateChanged?.invoke()
+                    }
                 },
                 onStreamError = { err ->
                     Log.e(TAG, "USB stream error", err)
@@ -710,17 +1190,19 @@ class AzuroseMobileBackend private constructor(context: Context) :
         )
     }
 
-    /** Swaps the live handle, carrying the current item/position/play state across. */
+    /** Swaps the live handle, carrying the whole window/position/play state across. */
     private fun swapHandle(newHandle: PlayerHandle) {
+        if (fadeActiveMain) cancelFadeOnMain()
         val old = handle
-        val item = old.exo.currentMediaItem
+        val items = List(old.exo.mediaItemCount) { old.exo.getMediaItemAt(it) }
+        val index = old.exo.currentMediaItemIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
         val position = old.exo.currentPosition
         val wasPlaying = old.exo.playWhenReady
         handle = newHandle
         newHandle.exo.addListener(playerListener)
         old.exo.removeListener(playerListener)
-        if (item != null) {
-            newHandle.exo.setMediaItem(item, position.coerceAtLeast(0))
+        if (items.isNotEmpty()) {
+            newHandle.exo.setMediaItems(items, index, position.coerceAtLeast(0))
             newHandle.exo.prepare()
         }
         newHandle.exo.playWhenReady = wasPlaying
@@ -748,9 +1230,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
         return runCatching { latch.await(3, TimeUnit.SECONDS) }.getOrDefault(false)
     }
 
-    private fun applyDsp(chain: DspChainU?) {
+    private fun applyDsp(chain: DspChainU?) = applyDspTo(handle, chain)
+
+    private fun applyDspTo(target: PlayerHandle, chain: DspChainU?) {
         val peq = chain?.peq
-        handle.parametricEq.setConfig(
+        target.parametricEq.setConfig(
             PeqConfig(
                 enabled = peq != null,
                 effectivePreampDb = peq?.preampDb ?: 0.0,
@@ -763,15 +1247,17 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     /** Recomputes the per-track gain from the last DSP chain + current item tags (main). */
     private fun applyReplayGain(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?) {
-        val mode = lastDspChain?.replayGainMode ?: "no"
-        val gainDb = when (mode) {
+        currentGainDb = gainDbFor(item, detail)
+        applyReplayGainForCurrent()
+    }
+
+    /** The ReplayGain offset for [item] under the last DSP chain's mode (null = untagged/off). */
+    private fun gainDbFor(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?): Double? =
+        when (lastDspChain?.replayGainMode ?: "no") {
             "track" -> item.gain?.trackGainDb ?: detail?.replayGainTrackDb
             "album" -> item.gain?.albumGainDb ?: detail?.replayGainAlbumDb
             else -> null
         }
-        currentGainDb = gainDb
-        applyReplayGainForCurrent()
-    }
 
     private fun applyReplayGainForCurrent() {
         // Legacy split (see ReplayGainAudioProcessor): boosts go through the processor,
@@ -789,6 +1275,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // threads (setVolume), so always hop. The assignment is idempotent.
         main.post {
             if (handle.usbDirect) return@post // bit-perfect path: the sink never scales samples
+            if (fadeActiveMain) return@post // the fade curve owns both volumes until it ends
             handle.exo.volume = effectiveVolume()
         }
     }
@@ -805,10 +1292,16 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     private fun currentOutputStatus(): OutputStatusU {
         val direct = handle.usbDirect
+        val spec = if (direct) usbController.activeStreamSpec() else null
+        val (kind, text) = bitPerfectFor(
+            direct = direct,
+            specActive = spec != null,
+            dsd = (spec?.dsdRate ?: 0u) > 0u,
+        )
         return OutputStatusU(
             directActive = direct,
-            bitPerfectKind = if (direct) BitPerfectKindU.DIRECT else BitPerfectKindU.UNKNOWN,
-            bitPerfectText = if (direct) "USB DAC (direct)" else "",
+            bitPerfectKind = kind,
+            bitPerfectText = text,
             volumeHint = if (direct) {
                 if (usbController.hasHardwareVolume()) "Hardware volume on the DAC" else "Samples stay at 100%"
             } else {
@@ -816,9 +1309,82 @@ class AzuroseMobileBackend private constructor(context: Context) :
             },
             mixerControl = null,
             bridgeNodeId = null,
-            input = null,
-            output = null,
+            input = cachedAudioFormatU,
+            output = outputFormatU(spec),
         )
+    }
+
+    /** The output side of the audio path: the USB stream spec when direct, else unknown (null). */
+    private fun outputFormatU(spec: uniffi.azurose_bridge.UsbStreamSpecDto?): AudioFormatInfoU? {
+        if (!handle.usbDirect) return null
+        val s = spec ?: return cachedAudioFormatU
+        return AudioFormatInfoU(
+            format = if (s.dsdRate > 0u) {
+                "DSD (${Dsd.label(s.dsdRate.toInt())}, ${s.dsdTransport?.name ?: "direct"})"
+            } else {
+                "PCM ${s.bitResolution}-bit (${s.uacVersion})"
+            },
+            rate = s.sampleRate.toInt(),
+            channels = s.channels.toInt(),
+        )
+    }
+
+    /** What still alters the samples on the shared path (nothing on the bit-perfect path). */
+    private fun alterationU(): String? {
+        if (handle.usbDirect) return null
+        return when {
+            lastDspChain?.peq != null -> "EQ"
+            currentGainDb != null && currentGainDb != 0.0 -> "ReplayGain"
+            else -> null
+        }
+    }
+
+    private fun currentStreamInfoU(): StreamInfoU = StreamInfoU(
+        input = cachedAudioFormatU,
+        output = outputFormatU(if (handle.usbDirect) usbController.activeStreamSpec() else null),
+        alteration = alterationU(),
+    )
+
+    /** Caches the decoded format (main thread) and optionally reports it to the engine. */
+    private fun cacheAudioFormat(format: Format?, emitEvent: Boolean) {
+        if (format == null || format.sampleRate <= 0) return
+        val info = AudioFormatInfoU(
+            format = format.codecs?.takeIf { it.isNotEmpty() }
+                ?: format.sampleMimeType?.removePrefix("audio/")?.uppercase()
+                ?: "",
+            rate = format.sampleRate,
+            channels = format.channelCount,
+        )
+        if (info == cachedAudioFormatU) return
+        cachedAudioFormatU = info
+        if (emitEvent) emit(backendEvent("stream_info") { streamInfo = currentStreamInfoU() })
+    }
+
+    /**
+     * Reloads the current window at the same position (the file was rewritten on disk).
+     * Backend-local like the legacy `reloadCurrent`: the engine's queue/current do not move;
+     * the re-prepared item reports `file_loaded` again so the engine re-syncs the next slot.
+     * Called by the media service ([PlaybackCommands.RELOAD_CURRENT]).
+     */
+    fun reloadCurrent() {
+        fadeAborted = true
+        main.post {
+            if (released) return@post
+            if (fadeActiveMain) {
+                cancelFadeOnMain()
+                emit(backendEvent("crossfade_failed") { reason = "reload" })
+            }
+            val exo = handle.exo
+            if (exo.mediaItemCount == 0) return@post
+            val items = List(exo.mediaItemCount) { exo.getMediaItemAt(it) }
+            val index = exo.currentMediaItemIndex.coerceIn(0, items.lastIndex)
+            val position = exo.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = exo.playWhenReady
+            fileLoadedKey = null
+            exo.setMediaItems(items, index, position)
+            exo.prepare()
+            exo.playWhenReady = wasPlaying
+        }
     }
 
     private fun describePowerState(): String {
@@ -864,6 +1430,61 @@ class AzuroseMobileBackend private constructor(context: Context) :
     companion object {
         private const val TAG = "AzuroseBackend"
         const val USB_DIRECT_ID = "usb-direct"
+
+        /** Fade curve step (the engine's own 40 ms crossfade step, legacy `FADE_TICK_MS`). */
+        const val FADE_TICK_MS = 40L
+
+        /** How long the incoming player may take to become ready before the fade is abandoned. */
+        const val SPARE_READY_TIMEOUT_MS = 3_000L
+
+        /**
+         * The equal-power curve, matching `azurose_core::backend::equal_power_gains` exactly
+         * (cos/sin to the cube root, so the two gains keep constant power): `(fadeOut, fadeIn)`
+         * for progress [t] at base volume [baseVol]. Pure (unit-testable).
+         */
+        internal fun equalPowerGains(t: Double, baseVol: Double): Pair<Double, Double> {
+            val clampedT = t.coerceIn(0.0, 1.0)
+            val base = baseVol.coerceIn(0.0, 1.0)
+            val theta = clampedT * (Math.PI / 2.0)
+            // Cube root via pow(1/3): the core uses `cbrt`; the difference is far below
+            // anything audible (and below the unit tests' tolerance).
+            val fadeOut = base * kotlin.math.cos(theta).coerceAtLeast(0.0).pow(1.0 / 3.0)
+            val fadeIn = base * kotlin.math.sin(theta).coerceAtLeast(0.0).pow(1.0 / 3.0)
+            return fadeOut to fadeIn
+        }
+
+        /**
+         * Player volumes at fade progress [t]: each side's effective volume (engine volume ×
+         * its ReplayGain attenuation, muted = 0) shaped by its equal-power curve. Pure.
+         */
+        internal fun fadeVolumes(
+            t: Double,
+            engineVolume: Float,
+            currentGainDb: Double?,
+            nextGainDb: Double?,
+            muted: Boolean,
+        ): Pair<Float, Float> {
+            val (fadeOut, fadeIn) = equalPowerGains(t, 1.0)
+            val out = scaledVolume(engineVolume, currentGainDb, muted) * fadeOut.toFloat()
+            val inn = scaledVolume(engineVolume, nextGainDb, muted) * fadeIn.toFloat()
+            return out to inn
+        }
+
+        /**
+         * The bit-perfect verdict for the output status: a direct stream whose USB clock has
+         * locked to a spec is bit-perfect (PCM or untouched DSD); direct-but-not-streaming is
+         * merely direct; shared output carries no verdict. Pure (unit-testable).
+         */
+        internal fun bitPerfectFor(
+            direct: Boolean,
+            specActive: Boolean,
+            dsd: Boolean,
+        ): Pair<BitPerfectKindU, String> = when {
+            !direct -> BitPerfectKindU.UNKNOWN to ""
+            specActive && dsd -> BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC (DSD)"
+            specActive -> BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC"
+            else -> BitPerfectKindU.DIRECT to "USB DAC (direct)"
+        }
 
         @Volatile
         private var instance: AzuroseMobileBackend? = null
