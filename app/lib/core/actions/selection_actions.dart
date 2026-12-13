@@ -13,6 +13,7 @@ import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_action.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/catalogue_menu.dart';
+import 'package:azurose/core/bridge/track_scope.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -108,4 +109,34 @@ abstract final class SelectionActions {
       ),
     },
   );
+
+  /// The menu for an album selection: the same entries, but Play / Play next /
+  /// Add to queue go through `TrackScope.albumKeys`, so the engine expands the
+  /// albums in Rust instead of Dart sending every track key.
+  static List<UiMenuSection> albumMenu(
+    CatalogueCommands commands,
+    AppLocalizations l10n,
+    SelectionTarget target,
+  ) {
+    final TrackScope scope = TrackScope.albumKeys(target.albumKeys);
+    return catalogueSections(
+      definitions: definitions,
+      l10n: l10n,
+      callbacks: <String, VoidCallback>{
+        play.id: () => unawaited(commands.playScope(scope)),
+        playNext.id: () => unawaited(
+          commands.playNextScope(
+            scope,
+            confirmation: l10n.snackPlaysNext(target.albumTrackCount),
+          ),
+        ),
+        addToQueue.id: () => unawaited(
+          commands.addScopeToQueue(
+            scope,
+            confirmation: l10n.snackAddedToQueue(target.albumTrackCount),
+          ),
+        ),
+      },
+    );
+  }
 }

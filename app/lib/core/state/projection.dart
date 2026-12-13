@@ -29,6 +29,9 @@ final class ProjectionState {
       notice = null,
       undo = null,
       undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -37,6 +40,9 @@ final class ProjectionState {
     this.notice,
     this.undo,
     this.undoExpiredToken,
+    this.scanProgress,
+    this.scanFinishedCancelled,
+    this.artistPictureChanged,
     this.quitRequested = false,
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
@@ -53,6 +59,9 @@ final class ProjectionState {
       notice = null,
       undo = null,
       undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
       quitRequested = false,
       engineStopped = true;
 
@@ -62,12 +71,26 @@ final class ProjectionState {
       notice = null,
       undo = null,
       undoExpiredToken = null,
+      scanProgress = null,
+      scanFinishedCancelled = null,
+      artistPictureChanged = null,
       quitRequested = false,
       engineStopped = false;
 
   final ProjectionStatus status;
   final AppSnapshot? snapshot;
   final String? error;
+
+  /// The running scan's latest progress, or null when no scan is running (UX_SPEC §8.4).
+  final ScanProgress? scanProgress;
+
+  /// Whether the last finished scan was cancelled; null when no scan has finished (or a new
+  /// scan is running).
+  final bool? scanFinishedCancelled;
+
+  /// The latest `ArtistPictureChanged` (GAP-B3), kept so a mounted artist page can apply the
+  /// live picture without re-querying.
+  final ArtistPictureChanged? artistPictureChanged;
 
   /// The last engine notice (errors, scan results, …); P5 renders them.
   final Notice? notice;
@@ -159,6 +182,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = ProjectionState.ready(
       snapshot,
       undo: state.undo,
+      // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
+      scanFinishedCancelled: state.scanFinishedCancelled,
+      artistPictureChanged: state.artistPictureChanged,
       quitRequested: state.quitRequested,
       engineStopped: state.engineStopped,
     );
@@ -281,6 +307,14 @@ final class ProjectionController extends Notifier<ProjectionState> {
       notice: event.notice ?? state.notice,
       undo: undo,
       undoExpiredToken: undoExpiredToken,
+      scanProgress:
+          event.scanProgress ??
+          (event.scanFinishedCancelled != null ? null : state.scanProgress),
+      scanFinishedCancelled: event.scanProgress != null
+          ? null
+          : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
+      artistPictureChanged:
+          event.artistPictureChanged ?? state.artistPictureChanged,
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
@@ -295,6 +329,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.queue != null ||
       event.audio != null ||
       event.libraryMeta != null ||
+      event.scanProgress != null ||
+      event.scanFinishedCancelled != null ||
+      event.artistPictureChanged != null ||
       event.settingsChanged ||
       event.collectionsChanged ||
       event.statsChanged ||

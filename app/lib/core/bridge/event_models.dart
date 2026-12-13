@@ -15,6 +15,20 @@ final class Notice {
 /// Severity of a [Notice].
 enum NoticeLevel { info, success, warn, error }
 
+/// One `Library::ScanProgress` event (UX_SPEC §8.4): the scan banner's counts.
+final class ScanProgress {
+  const ScanProgress({
+    required this.phase,
+    required this.scanned,
+    required this.total,
+  });
+
+  /// The engine's phase name (`scanning`, `replaygain`, …), shown as a data label.
+  final String phase;
+  final int scanned;
+  final int total;
+}
+
 /// What one [ProjectionEvent] item is.
 ///
 /// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
@@ -54,6 +68,8 @@ final class ProjectionEvent {
     this.queue,
     this.audio,
     this.libraryMeta,
+    this.scanProgress,
+    this.scanFinishedCancelled,
     this.artistPictureChanged,
     this.settingsChanged = false,
     this.collectionsChanged = false,
@@ -113,6 +129,12 @@ final class ProjectionEvent {
   final QueueState? queue;
   final AudioPatch? audio;
   final LibraryMeta? libraryMeta;
+
+  /// `Library::ScanProgress`: a scan is running with these counts (UX_SPEC §8.4).
+  final ScanProgress? scanProgress;
+
+  /// `Library::ScanFinished`: true when the scan was cancelled; null when no scan finished.
+  final bool? scanFinishedCancelled;
 
   /// `Library::ArtistPictureChanged` (GAP-B3): the picture resolved for one artist now.
   final ArtistPictureChanged? artistPictureChanged;

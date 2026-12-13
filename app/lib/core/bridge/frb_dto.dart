@@ -142,6 +142,14 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     libraryMeta: libraryEvents?.changed == null
         ? null
         : _libraryMetaFromChanged(libraryEvents!.changed!),
+    scanProgress: libraryEvents?.scanProgress == null
+        ? null
+        : ScanProgress(
+            phase: libraryEvents!.scanProgress!.phase,
+            scanned: libraryEvents.scanProgress!.scanned,
+            total: libraryEvents.scanProgress!.total,
+          ),
+    scanFinishedCancelled: libraryEvents?.scanCancelled,
     artistPictureChanged: artistPicture == null
         ? null
         : ArtistPictureChanged(

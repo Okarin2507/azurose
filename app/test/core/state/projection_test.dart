@@ -405,4 +405,56 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(container.read(projectionProvider).status, ProjectionStatus.stopped);
   });
+
+  test(
+    'scan progress, finish and artist pictures fold into the state',
+    () async {
+      final FakeBridge bridge = FakeBridge(
+        currentSnapshot: testSnapshot(seq: 1),
+      );
+      addTearDown(bridge.dispose);
+      final ProviderContainer container = _container(bridge);
+      await _settle(container);
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          scanProgress: ScanProgress(phase: 'scanning', scanned: 3, total: 10),
+        ),
+      );
+      await _waitFor(
+        () => container.read(projectionProvider).scanProgress?.scanned == 3,
+        'the scan progress',
+      );
+      expect(container.read(projectionProvider).scanFinishedCancelled, isNull);
+
+      bridge.emit(const ProjectionEvent(seq: 3, scanFinishedCancelled: true));
+      await _waitFor(
+        () => container.read(projectionProvider).scanFinishedCancelled == true,
+        'the cancelled finish',
+      );
+      expect(
+        container.read(projectionProvider).scanProgress,
+        isNull,
+        reason: 'a finished scan clears the running progress',
+      );
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 4,
+          artistPictureChanged: ArtistPictureChanged(
+            artistKey: 'artist',
+            path: '/music/pic.png',
+            custom: true,
+          ),
+        ),
+      );
+      await _waitFor(
+        () =>
+            container.read(projectionProvider).artistPictureChanged?.path ==
+            '/music/pic.png',
+        'the artist picture event',
+      );
+    },
+  );
 }

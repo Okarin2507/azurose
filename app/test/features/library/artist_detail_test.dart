@@ -1,0 +1,171 @@
+/// Artist detail (S4): header, picture (query + live event), Play/Shuffle
+/// over the artist scope, most-played rows, albums, and the not-found state.
+library;
+
+import 'package:azurose/app/router.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/cover_image.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/fake_bridge.dart';
+import '../../support/pump_app.dart';
+
+const List<TrackRow> _artistTracks = <TrackRow>[
+  TrackRow(
+    key: '/music/one.flac',
+    title: 'One',
+    artist: 'Artist',
+    album: 'Album',
+    durationS: 240,
+    trackNumber: 1,
+    discNumber: 1,
+  ),
+  TrackRow(
+    key: '/music/two.flac',
+    title: 'Two',
+    artist: 'Artist',
+    album: 'Album',
+    durationS: 200,
+    trackNumber: 2,
+    discNumber: 1,
+  ),
+];
+
+Future<FakeBridge> _pumpArtist(
+  WidgetTester tester, {
+  String key = 'artist',
+}) async {
+  final FakeBridge bridge = await pumpApp(
+    tester,
+    size: const Size(1000, 800),
+    albums: const <AlbumSummary>[testAlbum],
+    artists: const <ArtistSummary>[
+      ArtistSummary(
+        key: 'artist',
+        name: 'Artist',
+        albumCount: 1,
+        trackCount: 2,
+        newestAddedAt: 0,
+      ),
+    ],
+    albumTracks: <String, List<TrackRow>>{testAlbum.key: _artistTracks},
+    artistTracks: <String, List<TrackRow>>{'artist': _artistTracks},
+  );
+  containerOf(tester).read(routerProvider).go(LibraryRoutes.artist(key));
+  await tester.pumpAndSettle();
+  return bridge;
+}
+
+BridgeCall _call(FakeBridge bridge, String name) =>
+    bridge.calls.where((BridgeCall call) => call.name == name).single;
+
+void main() {
+  testWidgets('the artist page shows header, most played and albums', (
+    WidgetTester tester,
+  ) async {
+    await _pumpArtist(tester);
+
+    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(find.text('1 album · 2 tracks'), findsOneWidget);
+    expect(find.text('Most played'), findsOneWidget);
+    expect(find.text('One'), findsWidgets);
+    expect(find.text('Two'), findsWidgets);
+    expect(find.text('Album'), findsWidgets);
+  });
+
+  testWidgets('Play and Shuffle use the artist scope in natural order', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpArtist(tester);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Play'));
+    await tester.pumpAndSettle();
+    BridgeCall play = _call(bridge, 'playScope');
+    Map<String, Object?> argument = play.argument! as Map<String, Object?>;
+    TrackScope scope = argument['scope']! as TrackScope;
+    expect(scope.kind, TrackScopeKind.artist);
+    expect(scope.key, 'artist');
+    expect(argument['sort'], isNull, reason: 'natural order (sort: null)');
+    expect(argument['shuffle'], isNull);
+
+    bridge.calls.clear();
+    await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
+    await tester.pumpAndSettle();
+    play = _call(bridge, 'playScope');
+    argument = play.argument! as Map<String, Object?>;
+    expect(argument['shuffle'], isTrue);
+  });
+
+  testWidgets('the header picture follows the query, then the live event', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      albums: const <AlbumSummary>[testAlbum],
+      albumTracks: <String, List<TrackRow>>{testAlbum.key: _artistTracks},
+      artistTracks: <String, List<TrackRow>>{'artist': _artistTracks},
+    );
+    bridge.artistPictureResult = const ArtistPicture(
+      artistKey: 'artist',
+      path: '/music/queried.png',
+      custom: false,
+    );
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.artist('artist'));
+    await tester.pumpAndSettle();
+
+    String? headerPicturePath() => tester
+        .widgetList<CoverImage>(find.byType(CoverImage))
+        .map((CoverImage image) => image.path)
+        .firstWhere(
+          (String? path) =>
+              path == '/music/queried.png' || path == '/music/live.png',
+          orElse: () => null,
+        );
+    expect(headerPicturePath(), '/music/queried.png');
+
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        artistPictureChanged: ArtistPictureChanged(
+          artistKey: 'artist',
+          path: '/music/live.png',
+          custom: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(headerPicturePath(), '/music/live.png');
+  });
+
+  testWidgets('refresh and reset picture send their bridge calls', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpArtist(tester);
+
+    await tester.tap(find.byTooltip('Refresh picture'));
+    await tester.pumpAndSettle();
+    expect(_call(bridge, 'refreshArtistPicture').argument, 'artist');
+
+    await tester.tap(find.byIcon(AzuroseIcons.moreVert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset picture'));
+    await tester.pumpAndSettle();
+    expect(_call(bridge, 'resetArtistPicture').argument, 'artist');
+  });
+
+  testWidgets('an unknown artist shows the not-found state', (
+    WidgetTester tester,
+  ) async {
+    await _pumpArtist(tester, key: 'nobody');
+
+    expect(
+      find.text('This artist is not in your library any more'),
+      findsOneWidget,
+    );
+  });
+}
