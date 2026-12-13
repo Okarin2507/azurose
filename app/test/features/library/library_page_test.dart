@@ -2,11 +2,12 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/library.dart';
-import 'package:azurose/features/library/presentation/widgets/album_card.dart';
+import 'package:azurose_ui/widgets/album_card.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +84,29 @@ void main() {
       );
     },
   );
+
+  testWidgets('an album with no year omits the year separator', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 1),
+      albums: <AlbumSummary>[
+        const AlbumSummary(
+          key: 'Unknown\u001FArtist',
+          name: 'Unknown Year',
+          artist: 'Artist',
+          year: 0,
+          trackCount: 1,
+          durationS: 60,
+        ),
+      ],
+    );
+
+    expect(find.text('Artist'), findsOneWidget);
+    expect(find.textContaining('· 0'), findsNothing);
+  });
 
   testWidgets('an empty library after the load shows the empty state', (
     WidgetTester tester,
@@ -195,8 +219,17 @@ void main() {
       },
     );
 
+    final Finder card = find.byType(AlbumCard);
+    // The play button appears on hover (UX_SPEC §4.2); hover the card first.
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(card));
+    await tester.pump();
     final Finder cardPlay = find.descendant(
-      of: find.byType(AlbumCard),
+      of: card,
       matching: find.byIcon(AzuroseIcons.playArrow),
     );
     expect(cardPlay, findsOneWidget);
@@ -266,7 +299,7 @@ void main() {
       expect(
         tester
             .widgetList<AlbumCard>(find.byType(AlbumCard))
-            .every((AlbumCard card) => card.album.name.startsWith('Album')),
+            .every((AlbumCard card) => card.title.startsWith('Album')),
         isTrue,
       );
       expect(

@@ -187,15 +187,127 @@ final class FakeBridge implements Bridge {
   }
 
   @override
-  Future<void> playAlbum(String albumKey, {int? start}) async {
+  Future<void> playAlbum(
+    String albumKey, {
+    int? start,
+    bool shuffle = false,
+  }) async {
     calls.add(
       BridgeCall(
         'playAlbum',
-        start == null
+        start == null && !shuffle
             ? albumKey
-            : <String, Object>{'key': albumKey, 'start': start},
+            : <String, Object>{
+                'key': albumKey,
+                'start': ?start,
+                if (shuffle) 'shuffle': true,
+              },
       ),
     );
+  }
+
+  @override
+  Future<void> playTracks({
+    required List<String> trackKeys,
+    PlaySourceKind kind = PlaySourceKind.library,
+    String? title,
+    String? key,
+    int? start,
+    bool shuffle = false,
+  }) async {
+    calls.add(
+      BridgeCall('playTracks', <String, Object>{
+        'keys': trackKeys,
+        'kind': kind.name,
+        'title': ?title,
+        'key': ?key,
+        'start': ?start,
+        if (shuffle) 'shuffle': true,
+      }),
+    );
+  }
+
+  @override
+  Future<void> insertPlayNext(List<String> trackKeys) async {
+    calls.add(BridgeCall('insertPlayNext', trackKeys));
+  }
+
+  @override
+  Future<void> addToQueue(List<String> trackKeys) async {
+    calls.add(BridgeCall('addToQueue', trackKeys));
+  }
+
+  @override
+  Future<void> insertPlayNextAlbum(String albumKey) async {
+    calls.add(BridgeCall('insertPlayNextAlbum', albumKey));
+  }
+
+  @override
+  Future<void> addAlbumToQueue(String albumKey) async {
+    calls.add(BridgeCall('addAlbumToQueue', albumKey));
+  }
+
+  @override
+  Future<void> jumpToQueue({
+    required QueueSection section,
+    required int index,
+  }) async {
+    calls.add(
+      BridgeCall('jumpToQueue', <String, Object>{
+        'section': section.name,
+        'index': index,
+      }),
+    );
+  }
+
+  @override
+  Future<void> removeFromQueue({
+    required QueueSection section,
+    required int index,
+  }) async {
+    calls.add(
+      BridgeCall('removeFromQueue', <String, Object>{
+        'section': section.name,
+        'index': index,
+      }),
+    );
+  }
+
+  @override
+  Future<void> moveInQueue({
+    required QueueSection fromSection,
+    required int fromIndex,
+    required QueueSection toSection,
+    required int toIndex,
+  }) async {
+    calls.add(
+      BridgeCall('moveInQueue', <String, Object>{
+        'fromSection': fromSection.name,
+        'fromIndex': fromIndex,
+        'toSection': toSection.name,
+        'toIndex': toIndex,
+      }),
+    );
+  }
+
+  @override
+  Future<void> clearQueue(QueueClearScope scope) async {
+    calls.add(BridgeCall('clearQueue', scope.name));
+  }
+
+  @override
+  Future<void> undo(int token) async {
+    calls.add(BridgeCall('undo', token));
+  }
+
+  @override
+  Future<void> deletePlaylist(int id) async {
+    calls.add(BridgeCall('deletePlaylist', id));
+  }
+
+  @override
+  Future<void> deleteSmartPlaylist(int id) async {
+    calls.add(BridgeCall('deleteSmartPlaylist', id));
   }
 
   @override
@@ -211,6 +323,31 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> previous() async {
     calls.add(const BridgeCall('previous'));
+  }
+
+  @override
+  Future<void> toggleShuffle() async {
+    calls.add(const BridgeCall('toggleShuffle'));
+  }
+
+  @override
+  Future<void> cycleRepeat() async {
+    calls.add(const BridgeCall('cycleRepeat'));
+  }
+
+  @override
+  Future<void> toggleMute() async {
+    calls.add(const BridgeCall('toggleMute'));
+  }
+
+  @override
+  Future<void> rescanLibrary() async {
+    calls.add(const BridgeCall('rescanLibrary'));
+  }
+
+  @override
+  Future<void> cancelScan() async {
+    calls.add(const BridgeCall('cancelScan'));
   }
 
   @override

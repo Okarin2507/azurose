@@ -27,12 +27,16 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = false;
 
   const ProjectionState.ready(
     AppSnapshot this.snapshot, {
     this.notice,
+    this.undo,
+    this.undoExpiredToken,
     this.quitRequested = false,
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
@@ -47,6 +51,8 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = true;
 
@@ -54,6 +60,8 @@ final class ProjectionState {
     : status = ProjectionStatus.failed,
       snapshot = null,
       notice = null,
+      undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -63,6 +71,12 @@ final class ProjectionState {
 
   /// The last engine notice (errors, scan results, …); P5 renders them.
   final Notice? notice;
+
+  /// The live undo slot, if any; cleared by `UndoExpired`.
+  final UndoAvailable? undo;
+
+  /// The last token the engine expired, for the snackbar coordinator.
+  final int? undoExpiredToken;
 
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;
@@ -144,6 +158,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _setPosition(snapshot.playback.positionS);
     state = ProjectionState.ready(
       snapshot,
+      undo: state.undo,
       quitRequested: state.quitRequested,
       engineStopped: state.engineStopped,
     );
@@ -199,6 +214,18 @@ final class ProjectionController extends Notifier<ProjectionState> {
 
     final bool quitRequested = state.quitRequested || event.quitRequested;
     final bool engineStopped = state.engineStopped || event.engineStopped;
+    UndoAvailable? undo = state.undo;
+    int? undoExpiredToken = state.undoExpiredToken;
+    if (event.undo != null) {
+      undo = event.undo;
+      undoExpiredToken = null;
+    }
+    if (event.undoExpiredToken != null) {
+      if (undo?.token == event.undoExpiredToken) {
+        undo = null;
+      }
+      undoExpiredToken = event.undoExpiredToken;
+    }
 
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
     // no provider rebuild runs four times a second (§7.3 rule 4).
@@ -241,6 +268,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
             : null,
       ),
       notice: event.notice ?? state.notice,
+      undo: undo,
+      undoExpiredToken: undoExpiredToken,
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
@@ -259,6 +288,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.collectionsChanged ||
       event.statsChanged ||
       event.notice != null ||
+      event.undo != null ||
+      event.undoExpiredToken != null ||
       event.quitRequested ||
       event.engineStopped;
 
@@ -278,6 +309,15 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
     _resyncing = false;
     state = const ProjectionState.failed('the engine event stream ended');
+  }
+
+  /// Applies [token]; the engine answers with `UndoExpired`.
+  Future<void> undo(int token) async {
+    try {
+      await ref.read(bridgeProvider).undo(token);
+    } on Object catch (error) {
+      debugPrint('ProjectionController.undo failed: $error');
+    }
   }
 
   void _setPosition(double seconds) {
@@ -310,6 +350,13 @@ final Provider<ValueNotifier<double>> playbackPositionProvider =
       ref.onDispose(notifier.dispose);
       return notifier;
     }, name: 'playbackPosition');
+
+/// The live undo slot, if any.
+final Provider<UndoAvailable?> undoAvailableProvider = Provider<UndoAvailable?>(
+  (Ref ref) =>
+      ref.watch(projectionProvider.select((ProjectionState s) => s.undo)),
+  name: 'undoAvailable',
+);
 
 /// The library generation; the album grid reloads when it changes.
 final Provider<int> libraryGenerationProvider = Provider<int>(

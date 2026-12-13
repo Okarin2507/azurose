@@ -4,7 +4,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
-import 'package:azurose/features/library/presentation/widgets/album_card.dart';
+import 'package:azurose_ui/widgets/album_card.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';

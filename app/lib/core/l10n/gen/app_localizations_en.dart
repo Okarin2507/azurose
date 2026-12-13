@@ -145,4 +145,152 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get engineDisconnectedHint =>
       'Try again. If it keeps happening, restart Azurose; details are in native-error.log.';
+
+  @override
+  String albumCardSubtitle(String artist, int year) {
+    return '$artist · $year';
+  }
+
+  @override
+  String get trackPlaying => 'Playing';
+
+  @override
+  String get actionMoreOptions => 'More options';
+
+  @override
+  String get actionPlayNext => 'Play next';
+
+  @override
+  String get actionAddToQueue => 'Add to queue';
+
+  @override
+  String get actionAddToFavorites => 'Add to favorites';
+
+  @override
+  String get actionRemoveFromFavorites => 'Remove from favorites';
+
+  @override
+  String get actionAddToPlaylist => 'Add to playlist…';
+
+  @override
+  String get actionRemoveFromPlaylist => 'Remove from this playlist';
+
+  @override
+  String get actionRemoveFromQueue => 'Remove from queue';
+
+  @override
+  String get actionMoveUp => 'Move up';
+
+  @override
+  String get actionMoveDown => 'Move down';
+
+  @override
+  String get actionPlayNow => 'Play now';
+
+  @override
+  String get actionGoToAlbum => 'Go to album';
+
+  @override
+  String get actionGoToArtist => 'Go to artist';
+
+  @override
+  String get actionEditTags => 'Edit tags…';
+
+  @override
+  String get actionEditAlbumTags => 'Edit album tags…';
+
+  @override
+  String get actionRemoveFromLibrary => 'Remove from library…';
+
+  @override
+  String get actionOpen => 'Open';
+
+  @override
+  String get actionNewPlaylist => 'New playlist…';
+
+  @override
+  String get actionNewSmartPlaylist => 'New smart playlist…';
+
+  @override
+  String get actionRename => 'Rename';
+
+  @override
+  String get actionChangeCover => 'Change cover…';
+
+  @override
+  String get actionRemoveCover => 'Remove cover';
+
+  @override
+  String get actionEditRules => 'Edit rules…';
+
+  @override
+  String get actionExportM3U8 => 'Export as M3U8';
+
+  @override
+  String get actionExportZip => 'Export as ZIP';
+
+  @override
+  String get actionDeletePlaylist => 'Delete playlist';
+
+  @override
+  String get actionChangePicture => 'Change picture…';
+
+  @override
+  String get actionResetPicture => 'Reset picture';
+
+  @override
+  String get actionClearQueue => 'Clear queue';
+
+  @override
+  String get snackUndo => 'Undo';
+
+  @override
+  String snackAddedToQueue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks added to queue',
+      one: 'Added to queue',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String snackPlaysNext(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks play next',
+      one: 'Plays next',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String snackRemovedFromQueue(String title) {
+    return 'Removed “$title” from the queue';
+  }
+
+  @override
+  String get snackClearedQueue => 'Cleared the queue';
+
+  @override
+  String snackRemovedFromPlaylist(String name) {
+    return 'Removed from “$name”';
+  }
+
+  @override
+  String snackDeletedPlaylist(String name) {
+    return 'Deleted “$name”';
+  }
+
+  @override
+  String snackAddedToPlaylist(String name) {
+    return 'Added to “$name”';
+  }
+
+  @override
+  String snackSavedQueue(String name) {
+    return 'Saved “$name”';
+  }
 }

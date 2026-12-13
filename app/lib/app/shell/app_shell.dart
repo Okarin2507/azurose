@@ -7,6 +7,7 @@
 library;
 
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/core/actions/snackbar_host.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -51,12 +52,24 @@ class AppShell extends ConsumerWidget {
       );
     }
     final int selected = destinationIndexFor(location);
-    return AdaptiveScaffold(
-      destinations: buildDestinations(l10n),
-      selectedIndex: selected,
-      onDestinationSelected: (int index) => context.go(destinationPaths[index]),
-      body: child,
-      bottomBar: const PlayerBar(),
+    final bool hasTrack = projection.snapshot?.playback.current != null;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    // The host is outside AdaptiveScaffold's Scaffold, so its inset includes
+    // the compact NavigationBar (80 dp) as well as the 64 dp mini player or
+    // the 88 dp desktop bar (UX_SPEC §10.4 rule 2).
+    final double bottomInset = compact
+        ? (hasTrack ? 152 : 88)
+        : (hasTrack ? 96 : 8);
+    return ActionSnackBarHost(
+      bottomInset: bottomInset,
+      child: AdaptiveScaffold(
+        destinations: buildDestinations(l10n),
+        selectedIndex: selected,
+        onDestinationSelected: (int index) =>
+            context.go(destinationPaths[index]),
+        body: child,
+        bottomBar: const PlayerBar(),
+      ),
     );
   }
 }
