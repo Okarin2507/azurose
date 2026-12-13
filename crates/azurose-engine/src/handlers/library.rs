@@ -21,7 +21,7 @@ pub(crate) mod external;
 mod maintenance;
 mod scan;
 
-pub(crate) use scan::{library_roots, resolve_open_uri};
+pub(crate) use scan::resolve_open_uri;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;
@@ -80,6 +80,12 @@ pub(crate) struct LibraryState {
     pub(crate) rg_apply_rx: Option<mpsc::UnboundedReceiver<Result<azurose_core::RgApplyReport, String>>>,
     /// An external ReplayGain apply is in flight (one at a time, like scans and tag writes).
     pub(crate) rg_apply_pending: bool,
+    /// Platform-measured ReplayGain batches waiting for the apply slot (WP6.4 review:
+    /// busy batches queue here instead of being dropped after reporting success).
+    pub(crate) rg_apply_queue: std::collections::VecDeque<Vec<azurose_core::RgAlbumJob>>,
+    /// Set at init when the host feeds entries from a platform source (Android): scan
+    /// roots are then `library_folders` only, even before the first feed snapshot lands.
+    pub(crate) external_feed_expected: bool,
 }
 
 impl LibraryState {
@@ -103,6 +109,8 @@ impl LibraryState {
             uri_opener: None,
             rg_apply_rx: None,
             rg_apply_pending: false,
+            rg_apply_queue: std::collections::VecDeque::new(),
+            external_feed_expected: false,
         }
     }
 
@@ -111,6 +119,11 @@ impl LibraryState {
         opener: Option<Arc<dyn azurose_core::scanner::UriOpener>>,
     ) -> Self {
         self.uri_opener = opener;
+        self
+    }
+
+    pub(crate) fn with_external_feed_expected(mut self, expected: bool) -> Self {
+        self.external_feed_expected = expected;
         self
     }
 }
@@ -481,7 +494,7 @@ impl Coordinator {
         // disk walk just to find nothing new. Cover dedup/sweep still runs (with no roots) so
         // legacy/oversized covers are migrated, and manual RESCAN / the folder watcher are intact.
         let roots = if self.settings.scan_on_startup {
-            library_roots(&self.settings.library_folders, &self.albums)
+            self.scan_roots()
         } else {
             Vec::new()
         };
@@ -493,8 +506,8 @@ impl Coordinator {
     }
 
     pub(crate) fn rescan_library(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
-        if roots.is_empty() && self.library.external_feed.is_none() {
+        let roots = self.scan_roots();
+        if roots.is_empty() && !self.external_feed_expected() {
             self.notice(NoticeKind::Info, "Rescan · library is empty");
             return;
         }
@@ -507,8 +520,8 @@ impl Coordinator {
     }
 
     pub(crate) fn resync_covers(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
-        if roots.is_empty() && self.library.external_feed.is_none() {
+        let roots = self.scan_roots();
+        if roots.is_empty() && !self.external_feed_expected() {
             self.notice(NoticeKind::Info, "Resync covers · library is empty");
             return;
         }

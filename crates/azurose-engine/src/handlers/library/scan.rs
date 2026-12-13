@@ -76,6 +76,34 @@ fn real_walker_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 impl Coordinator {
+    /// Whether library entries come (also) from a platform feed: declared at init
+    /// (`external_feed_expected`) or already pushed. Gates the scan-roots rule below.
+    pub(crate) fn external_feed_expected(&self) -> bool {
+        self.library.external_feed_expected || self.library.external_feed.is_some()
+    }
+
+    /// Roots a full scan walks with the folder walker.
+    ///
+    /// Desktop: configured folders plus every stored track's parent (so a moved library
+    /// still rescans). With a platform feed (Android, expected at init or already pushed)
+    /// **only** `settings.library_folders` — never track parents: the parent walk would
+    /// prune on a revoked MediaStore permission (files look absent), downgrade a deleted
+    /// album folder to suspect (walker `Absent` overriding the volume's `Complete`), and
+    /// import files MediaStore excluded (WP6.4 review findings 1–3). Legacy Android
+    /// likewise passed only the settings folders to its walker.
+    pub(crate) fn scan_roots(&self) -> Vec<PathBuf> {
+        if self.external_feed_expected() {
+            self.settings
+                .library_folders
+                .iter()
+                .filter(|f| !f.trim().is_empty())
+                .map(PathBuf::from)
+                .collect()
+        } else {
+            library_roots(&self.settings.library_folders, &self.albums)
+        }
+    }
+
     pub(crate) async fn handle_scan_msg(&mut self, msg: Option<ScanMsg>) {
         match msg {
             Some(ScanMsg::Progress {
@@ -182,8 +210,8 @@ impl Coordinator {
         }
         if full_work && self.library.pending_cover_resync {
             self.library.pending_cover_resync = false;
-            let roots = library_roots(&self.settings.library_folders, &self.albums);
-            if !roots.is_empty() || self.library.external_feed.is_some() {
+            let roots = self.scan_roots();
+            if !roots.is_empty() || self.external_feed_expected() {
                 self.library.pending_full_rescan = false;
                 self.library
                     .pending_watch_paths
@@ -194,11 +222,11 @@ impl Coordinator {
         }
         if full_work && self.library.pending_full_rescan {
             self.library.pending_full_rescan = false;
-            let roots = library_roots(&self.settings.library_folders, &self.albums);
+            let roots = self.scan_roots();
             self.library
                 .pending_watch_paths
                 .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
-            if !roots.is_empty() || self.library.external_feed.is_some() {
+            if !roots.is_empty() || self.external_feed_expected() {
                 self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::Safe);
                 return;
             }
@@ -206,7 +234,7 @@ impl Coordinator {
         if self.library.pending_startup_sync {
             self.library.pending_startup_sync = false;
             let roots = if self.settings.scan_on_startup {
-                library_roots(&self.settings.library_folders, &self.albums)
+                self.scan_roots()
             } else {
                 Vec::new()
             };
@@ -243,6 +271,8 @@ impl Coordinator {
             return;
         }
         self.try_drain_deferred_replay_gain();
+        // Queued platform ReplayGain applies start once nothing else is running.
+        self.kick_external_replay_gain();
     }
 
     pub(crate) fn start_scan_paths(
@@ -252,7 +282,7 @@ impl Coordinator {
         prune: PrunePolicy,
     ) {
         let is_startup = kind == ScanKind::Startup;
-        if (!is_startup && paths.is_empty() && self.library.external_feed.is_none())
+        if (!is_startup && paths.is_empty() && !self.external_feed_expected())
             || self.is_scan_or_rg_busy()
         {
             return;
@@ -293,6 +323,7 @@ impl Coordinator {
         // WP6.4: the Android feed snapshot rides along; scans fold it in as a second source.
         let external_feed = self.library.external_feed.clone();
         let uri_opener = self.library.uri_opener.clone();
+        let feed_expected = self.external_feed_expected();
 
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now();
@@ -307,7 +338,11 @@ impl Coordinator {
                     });
                 }
             };
-            let result = if is_startup && paths.is_empty() && external_feed.is_none() {
+            let result = if is_startup
+                && paths.is_empty()
+                && external_feed.is_none()
+                && !feed_expected
+            {
                 Ok(ScanResult::default())
             } else if let Some(mut feed) = external_feed {
                 if let Some(opener) = uri_opener {

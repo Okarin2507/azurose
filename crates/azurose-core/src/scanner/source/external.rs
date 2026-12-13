@@ -185,6 +185,43 @@ impl ExternalFeed {
         self.opener.is_some()
     }
 
+    /// A narrowed copy holding only `ids` (SAF logical ids and/or real paths), with the
+    /// same opener and **no roots** — for scoped rescans (the Android tag editor re-scans
+    /// just the edited files, WP6.4 review fix: a full-feed rescan re-reads the library).
+    pub fn subset(&self, ids: &[&str]) -> ExternalFeed {
+        let wanted: HashSet<String> = ids.iter().map(|id| self.key(id)).collect();
+        let mut out = ExternalFeed {
+            opener: self.opener.clone(),
+            ..ExternalFeed::default()
+        };
+        for doc in &self.saf_files {
+            if wanted.contains(&self.key(&saf_logical_path(&doc.document_id))) {
+                out.add_saf_file(doc.clone());
+            }
+        }
+        for file in &self.files {
+            if wanted.contains(&self.key(&file.to_string_lossy())) {
+                out.files.push(file.clone());
+            }
+        }
+        out
+    }
+
+    /// Refreshes one SAF document's `(mtime_ms, size)` stamp (after a tag write through
+    /// the fd backend the stored stamp is stale until the next platform gather).
+    /// Returns whether the document was in the feed.
+    pub fn update_saf_stamp(&mut self, logical_id: &str, mtime_ms: i64, size: i64) -> bool {
+        let Some(&idx) = self.saf_index.get(&self.key(logical_id)) else {
+            return false;
+        };
+        let Some(doc) = self.saf_files.get_mut(idx) else {
+            return false;
+        };
+        doc.mtime_ms = mtime_ms;
+        doc.size = size;
+        true
+    }
+
     /// Opens `id` read-write through the opener: SAF documents by their `content://` URI,
     /// real paths by passing the path to the opener (the Android side resolves a MediaStore
     /// path to its row URI). `None` when no opener is attached or it refuses.

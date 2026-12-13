@@ -43,7 +43,8 @@ import uniffi.azurose_bridge.engineSend
  *
  * WP6.4: attach also registers the SAF/MediaStore [ContentResolverOpener] before Dart
  * runs, so whichever init wins adopts it into the engine (`EngineOptions`), and
- * `ensureEngine` pushes the gathered library feed once and rescans through it.
+ * `ensureEngine` makes sure the gathered library feed is in place and rescans through
+ * it; `refreshLibraryFeed` re-gathers before every later user rescan (review fix 4).
  */
 class AzurosePlatformPlugin : FlutterPlugin {
     private var channel: MethodChannel? = null
@@ -83,6 +84,7 @@ class AzurosePlatformPlugin : FlutterPlugin {
         override fun onMethodCall(call: MethodCall, result: Result) {
             when (call.method) {
                 "ensureEngine" -> ensureEngine(result)
+                "refreshLibraryFeed" -> refreshLibraryFeed(result)
                 "engineInstanceId" -> result.success(engineInstanceId().toLong())
                 else -> result.notImplemented()
             }
@@ -102,16 +104,32 @@ class AzurosePlatformPlugin : FlutterPlugin {
                         val info = engineInit(context.filesDir.absolutePath, backend)
                         Log.i(TAG, "ensureEngine init: ${info.appDir} backend=${info.backend} reused=${info.reused}")
                     }
-                    // WP6.4: push the MediaStore/SAF snapshot once, then scan through it
-                    // (the SAF walk is the slow part and runs here on IO, before Dart's
-                    // first frame asks for library state).
-                    if (LibraryFeedRefresher.refreshIfNeeded(context)) {
+                    // WP6.4 review fix 4: scan whenever a feed is in place — including
+                    // when the service already pushed it (previously this path returned
+                    // false and never rescanned). The SAF walk runs here on IO.
+                    if (LibraryFeedRefresher.pushIfNeeded(context)) {
                         runCatching { engineSend(EngineCommandU.RESCAN_LIBRARY) }
                             .onFailure { Log.w(TAG, "rescan after feed push failed: ${it.message}") }
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "ensureEngine engineInit failed", e)
                     ok = false
+                }
+                main.post { result.success(ok) }
+            }
+        }
+
+        /**
+         * Every user rescan on Android: re-gather the MediaStore/SAF snapshot (permission
+         * may have been granted, files added/removed since start-up), push it, then
+         * Rescan through it (review fix 4). Off the main thread: the SAF walk is slow.
+         */
+        private fun refreshLibraryFeed(result: Result) {
+            io.submit {
+                val ok = LibraryFeedRefresher.refresh(context)
+                if (ok) {
+                    runCatching { engineSend(EngineCommandU.RESCAN_LIBRARY) }
+                        .onFailure { Log.w(TAG, "rescan after feed refresh failed: ${it.message}") }
                 }
                 main.post { result.success(ok) }
             }

@@ -195,6 +195,19 @@ fn lock<T>(slot: &Mutex<Option<T>>) -> std::sync::MutexGuard<'_, Option<T>> {
     slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Serializes park-vs-send against adopt-at-init for feeds (review nit): without the
+/// gate, a feed parked in the window between `ENGINE.set` and the adopt take could be
+/// stored after the take and lost. `engine_set_library_feed` holds it across the
+/// running-check + send/park; `take_registered_feed` holds it across the take. The
+/// command send inside is an unbounded-channel push, so holding the gate cannot block.
+static FEED_GATE: Mutex<()> = Mutex::new(());
+/// Same gate for the opener park/adopt pair.
+static OPENER_GATE: Mutex<()> = Mutex::new(());
+
+fn gate(slot: &'static Mutex<()>) -> std::sync::MutexGuard<'static, ()> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Registers `opener` (see module docs): parked for the next engine start, or sent to the
 /// running engine. Returns `false` only when another opener is already parked pre-start
 /// (first registration wins, like the backend).
@@ -202,6 +215,7 @@ fn lock<T>(slot: &Mutex<Option<T>>) -> std::sync::MutexGuard<'_, Option<T>> {
 pub fn engine_register_uri_opener(opener: Arc<dyn UriOpener>) -> bool {
     let wrapped: Arc<dyn azurose_core::scanner::UriOpener> =
         Arc::new(ForeignUriOpener::new(opener));
+    let _gate = gate(&OPENER_GATE);
     *lock(&CURRENT_OPENER) = Some(Arc::clone(&wrapped));
     if let Some(engine) = crate::api::engine::engine_opt() {
         return engine.send(Command::Library(library::Command::SetUriOpener(
@@ -216,13 +230,16 @@ pub fn engine_register_uri_opener(opener: Arc<dyn UriOpener>) -> bool {
     true
 }
 
-/// Takes the parked opener, if any. Called by the init winner paths only.
+/// Takes the parked opener, if any. Called by the init winner paths only (and by
+/// `init_bridge`'s adopt step for openers parked during the start itself).
 pub(crate) fn take_registered_uri_opener() -> Option<Arc<dyn azurose_core::scanner::UriOpener>> {
+    let _gate = gate(&OPENER_GATE);
     lock(&REGISTERED_OPENER).take()
 }
 
 /// Takes the parked feed snapshot, if any. Called by `init_bridge` after a fresh start.
 pub(crate) fn take_registered_feed() -> Option<ExternalFeed> {
+    let _gate = gate(&FEED_GATE);
     lock(&REGISTERED_FEED).take()
 }
 
@@ -230,6 +247,9 @@ pub(crate) fn take_registered_feed() -> Option<ExternalFeed> {
 /// along; register the opener first (the plugin/service do, at attach/init).
 #[uniffi::export]
 pub fn engine_set_library_feed(feed: LibraryFeedU) -> Result<(), EngineErrorU> {
+    // Held across running-check + send/park so the adopt take in `init_bridge` cannot
+    // slip between them and lose this snapshot (review nit; see FEED_GATE).
+    let _gate = gate(&FEED_GATE);
     let opener = lock(&CURRENT_OPENER).clone();
     let feed = feed.into_external_feed(opener);
     match crate::api::engine::engine_opt() {

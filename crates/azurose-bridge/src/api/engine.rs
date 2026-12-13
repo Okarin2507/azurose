@@ -216,7 +216,10 @@ pub fn init(
         #[cfg(target_os = "linux")]
         let pair = if silent_backend {
             match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (EngineOptions::new(backend), BridgeBackend::Foreign),
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
                 None => (
                     EngineOptions::new(Box::new(SilentBackend::new()))
                         .with_platform(Box::new(NullPlatform)),
@@ -240,7 +243,10 @@ pub fn init(
             let _ = silent_backend;
             let _ = &dir; // only the Linux branch builds a platform from the data dir
             match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (EngineOptions::new(backend), BridgeBackend::Foreign),
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
                 None => (
                     EngineOptions::new(Box::new(SilentBackend::new()))
                         .with_platform(Box::new(NullPlatform)),
@@ -309,6 +315,15 @@ pub(crate) fn init_bridge(
         let _ = engine.send(Command::Library(
             azurose_engine::protocol::command::library::Command::SetExternalFeed(
                 azurose_engine::protocol::command::library::ExternalFeedUpdate(feed),
+            ),
+        ));
+    }
+    // An opener registered while this start was in flight (after the options take) is
+    // adopted the same way instead of being parked forever.
+    if let Some(opener) = crate::uniffi_api::library_feed::take_registered_uri_opener() {
+        let _ = engine.send(Command::Library(
+            azurose_engine::protocol::command::library::Command::SetUriOpener(
+                azurose_engine::protocol::command::library::UriOpenerUpdate(opener),
             ),
         ));
     }

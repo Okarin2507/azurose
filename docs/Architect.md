@@ -447,8 +447,9 @@ DSF/DFF by name, volume roots as prune evidence), `SafSource`/`SafPaths` (persis
 walks keyed by the frozen `/saf/<document id>` logical path), `AppPermissions`,
 `LibraryFeedGatherer` (settings → one `LibraryFeedU` snapshot; a tree that cannot be walked
 contributes nothing, so its tracks are kept), the blocking `ReplayGainScanner` (MediaCodec
-PCM into `R128BatchScanner`, ADR 0003 R1), `SafeRewrite` (temp-file rewrite helper) and
-`TagWriteAccess` (the MediaStore write-grant IntentSender + row lookup Rust cannot do).
+PCM into `R128BatchScanner`, ADR 0003 R1) and
+`TagWriteAccess` (the MediaStore write-grant IntentSender + row lookup Rust cannot do;
+the legacy `SafeRewrite`/`TagFileWriter` edit loops are superseded by core's fd backend).
 Bridge side (`uniffi_api/library_feed.rs`): the `UriOpener` foreign trait (`openFd` /
 `openRwFd`, detached-fd ownership, every call under `guard_panic`), registered before
 engine start exactly like the backend (parked, adopted by the winning init into
@@ -464,9 +465,17 @@ descriptors into core's `TagWriter::write_fd` backend (engine enables core `fd-i
 legacy Kotlin tag-edit loop and `applyReplayGainResults` setter are deleted, not ported.
 Push model, not a `LibraryFeed` pull trait: the SAF walk is slow and cancellable on the
 Kotlin side and must not run inside a foreign call on the scan worker. The plugin pushes
-the feed in `ensureEngine` (then Rescan); the media service registers the opener and
-pushes the feed without rescanning. Runtime permission prompts stay WP6.5's; the plugin
-manifest declares the legacy permission set.
+the feed in `ensureEngine` (then Rescan) and re-gathers before every user rescan
+(`refreshLibraryFeed` channel method; the service's start-up push gathers on its own
+executor so session commands never wait behind the walk); the media service registers the
+opener and pushes the feed without rescanning. Scan roots on a feed host are
+`settings.library_folders` only (declared via `EngineOptions::with_external_feed_expected`
+at init, before the first snapshot): deriving them from stored track parents would prune
+on a revoked MediaStore permission, downgrade a deleted folder to suspect, and import
+files MediaStore excluded. Post-tag-write rescans use a narrowed feed (edited SAF items
+only, fresh stamps, no roots). Runtime permission prompts stay WP6.5's; the plugin
+manifest declares the media-read permissions plus the API 28–29 storage write (with
+`requestLegacyExternalStorage`) the legacy tag editor relied on.
 
 ### Platform Boundary (WP3.4)
 

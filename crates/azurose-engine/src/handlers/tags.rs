@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use azurose_core::scanner::{PrunePolicy, ScanOptions};
+use azurose_core::scanner::{PrunePolicy, ScanOptions, is_saf_path};
 use azurose_core::{CoverPaths, LibraryStore, Scanner, TagEdit, TagWriter};
 use tokio::sync::mpsc;
 
@@ -23,6 +23,10 @@ pub(crate) struct TagBatchResult {
     pub(crate) failed: Vec<String>,
     pub(crate) changes_cover: bool,
     pub(crate) old_covers: Vec<PathBuf>,
+    /// Fresh `(logical id, mtime_ms, size)` for edited SAF documents (WP6.4 review):
+    /// the coordinator patches the stored feed so its stamps are not stale until the
+    /// next platform gather.
+    pub(crate) refreshed_stamps: Vec<(String, i64, i64)>,
 }
 
 pub(crate) struct TagState {
@@ -82,7 +86,7 @@ impl Coordinator {
             );
             return;
         }
-        if self.replaygain.cancel.is_some() {
+        if self.replaygain.cancel.is_some() || self.library.rg_apply_pending {
             reject(
                 self,
                 "Wait for the ReplayGain scan to finish before saving tags.".to_owned(),
@@ -215,6 +219,7 @@ impl Coordinator {
                     format!("{name}: {e}")
                 })
                 .collect();
+            let mut refreshed_stamps: Vec<(String, i64, i64)> = Vec::new();
             if !ok_paths.is_empty() {
                 if changes_cover && !affected_targets.is_empty() {
                     let _ = LibraryStore::clear_covers(&affected_targets, &extra_pinned);
@@ -227,11 +232,29 @@ impl Coordinator {
                 };
                 match &feed {
                     Some(feed) => {
-                        let walker = azurose_core::scanner::DirectoryWalker::new(
-                            ok_paths.clone(),
-                        );
+                        // Review fix 5 (legacy shape): rescan only the edited files —
+                        // real paths through the walker, SAF docs through a narrowed
+                        // feed with fresh stamps and no roots. The full feed here would
+                        // re-read the whole library on every tag edit.
+                        let saf_ok: Vec<PathBuf> = ok_paths
+                            .iter()
+                            .filter(|p| is_saf_path(&p.to_string_lossy()))
+                            .cloned()
+                            .collect();
+                        let (narrowed, stamps) =
+                            crate::handlers::library::external::narrowed_feed_after_write(
+                                feed, &saf_ok,
+                            );
+                        refreshed_stamps = stamps;
+                        let real_ok: Vec<PathBuf> = ok_paths
+                            .iter()
+                            .filter(|p| !is_saf_path(&p.to_string_lossy()))
+                            .cloned()
+                            .collect();
+                        let walker =
+                            azurose_core::scanner::DirectoryWalker::new(real_ok);
                         let _ = Scanner::scan_sources(
-                            &[&walker, feed],
+                            &[&walker, &narrowed],
                             options,
                             None,
                             None,
@@ -249,6 +272,7 @@ impl Coordinator {
                 failed,
                 changes_cover,
                 old_covers,
+                refreshed_stamps,
             });
         });
     }
@@ -263,6 +287,13 @@ impl Coordinator {
 
     pub(crate) async fn handle_tag_done(&mut self, res: TagBatchResult) {
         self.tags.in_flight = false;
+        // WP6.4 review: patch the stored feed's SAF stamps with the edited files' fresh
+        // ones, so the next scan does not trust pre-edit metadata.
+        if let Some(feed) = &mut self.library.external_feed {
+            for (id, mtime_ms, size) in &res.refreshed_stamps {
+                feed.update_saf_stamp(id, *mtime_ms, *size);
+            }
+        }
         let now = Instant::now();
         for p in &res.ok_paths {
             self.library.suppress_watch_paths.insert(p.clone(), now);

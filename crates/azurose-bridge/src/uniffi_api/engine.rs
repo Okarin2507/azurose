@@ -91,7 +91,8 @@ pub fn engine_init(
             EngineOptions::new(Box::new(ForeignBackend::new(backend)))
                 .with_platform(Box::new(NullPlatform))
                 // WP6.4: adopt a pre-registered opener (the service registers before init).
-                .with_uri_opener(super::library_feed::take_registered_uri_opener()),
+                .with_uri_opener(super::library_feed::take_registered_uri_opener())
+                .with_external_feed_expected(true),
             crate::api::engine::BridgeBackend::Foreign,
         )
     });

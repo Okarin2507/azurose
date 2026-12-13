@@ -14,7 +14,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use azurose_core::scanner::{ExternalFeed, RootStatus, is_saf_path, remember_volume_roots};
+use azurose_core::scanner::{
+    ExternalFeed, RootStatus, TrackSource, is_saf_path, remember_volume_roots,
+};
 use azurose_core::{
     CoverPaths, RgAccess, RgAlbumJob, RgApplyReport, RgWriteAccess, TagEdit, TagWriter,
     apply_replay_gain_results,
@@ -85,6 +87,50 @@ pub(crate) fn write_tag_for_id(
     }
 }
 
+/// Fresh `(mtime_ms, size)` stamps for SAF ids, read through the opener after a write
+/// (the stored feed's stamps predate the edit). Ids the opener cannot open are skipped.
+pub(crate) fn fresh_saf_stamps(
+    feed: &ExternalFeed,
+    ids: &[PathBuf],
+) -> Vec<(String, i64, i64)> {
+    let mut out = Vec::new();
+    for id in ids {
+        let id = id.to_string_lossy().into_owned();
+        let Some(file) = feed.open(&id) else { continue };
+        let Ok(meta) = file.metadata() else { continue };
+        let Some(mtime) = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        else {
+            continue;
+        };
+        out.push((
+            id,
+            mtime.as_millis() as i64,
+            meta.len() as i64,
+        ));
+    }
+    out
+}
+
+/// The narrowed feed for a post-tag-write rescan (review fix 5): only the edited SAF
+/// documents, no roots, with their fresh stamps — never the full feed (a one-file edit
+/// must not re-read the whole library with `force`).
+pub(crate) fn narrowed_feed_after_write(
+    feed: &ExternalFeed,
+    saf_ids: &[PathBuf],
+) -> (ExternalFeed, Vec<(String, i64, i64)>) {
+    let logical: Vec<String> = saf_ids.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let refs: Vec<&str> = logical.iter().map(String::as_str).collect();
+    let mut narrowed = feed.subset(&refs);
+    let stamps = fresh_saf_stamps(feed, saf_ids);
+    for (id, mtime_ms, size) in &stamps {
+        narrowed.update_saf_stamp(id, *mtime_ms, *size);
+    }
+    (narrowed, stamps)
+}
+
 /// The [`RgWriteAccess`] gate for platform-measured ReplayGain: SAF tracks are writable
 /// when a feed opener can open them read-write, real paths mirror the desktop gate.
 pub(crate) struct FeedRgAccess {
@@ -146,23 +192,29 @@ impl Coordinator {
 
     /// Applies ReplayGain measured by the platform decoder (WP6.4): one blocking apply
     /// (tag writes through the fd/path backends, one atomic `library.json` save in core),
-    /// reported back to the actor loop. Rejected while a scan, the engine's own ReplayGain
-    /// scan, or a tag write is running — the platform side retries later batches then.
+    /// reported back to the actor loop. Batches queue while a scan, the engine's own
+    /// ReplayGain scan, a tag write, or another apply is running (review fix: the bridge
+    /// call already returned acceptance, so dropping a busy batch would lose it silently).
     pub(crate) fn start_external_replay_gain(&mut self, jobs: Vec<RgAlbumJob>) {
         if jobs.is_empty() {
             return;
         }
-        if self.library.scan_cancel.is_some()
+        self.library.rg_apply_queue.push_back(jobs);
+        self.kick_external_replay_gain();
+    }
+
+    /// Starts the next queued platform ReplayGain apply when the apply slot is free.
+    pub(crate) fn kick_external_replay_gain(&mut self) {
+        if self.library.rg_apply_pending
+            || self.library.scan_cancel.is_some()
             || self.replaygain.cancel.is_some()
             || self.tags.in_flight
-            || self.library.rg_apply_pending
         {
-            self.notice(
-                NoticeKind::Info,
-                "ReplayGain results rejected · busy, try again later",
-            );
             return;
         }
+        let Some(jobs) = self.library.rg_apply_queue.pop_front() else {
+            return;
+        };
         let feed = self.library.external_feed.clone();
         let (tx, rx) = mpsc::unbounded_channel();
         self.library.rg_apply_rx = Some(rx);
@@ -217,6 +269,8 @@ impl Coordinator {
             }
             Err(err) => self.notice(NoticeKind::Error, format!("ReplayGain failed · {err}")),
         }
+        // Chain the next queued batch, then let pending scans/tags proceed if none started.
+        self.kick_external_replay_gain();
         self.drain_pending_work().await;
     }
 }

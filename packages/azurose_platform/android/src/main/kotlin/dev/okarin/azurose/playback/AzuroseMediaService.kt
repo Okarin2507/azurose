@@ -65,6 +65,11 @@ class AzuroseMediaService : MediaLibraryService() {
     private var sessionPlayer: AzurosePlayer? = null
     private lateinit var backend: AzuroseMobileBackend
     private val io = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+    // WP6.4 review fix 6: the SAF/MediaStore gather must not queue behind session
+    // commands on [io] (single thread) — cold-start play/browse would wait out the walk.
+    private val feedIo = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "azurose-library-feed").apply { isDaemon = true }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -115,8 +120,12 @@ class AzuroseMediaService : MediaLibraryService() {
                 // WP6.4: push the library feed (no rescan triggered here: a service-only
                 // start must not rescan under a live UI; the engine folds the feed into
                 // its next scan, and the plugin's ensureEngine rescans after pushing).
-                runCatching { LibraryFeedRefresher.refreshIfNeeded(this@AzuroseMediaService) }
-                    .onFailure { Log.w(TAG, "library feed push failed: ${it.message}") }
+                // On [feedIo], never [io]: the walk can take seconds and session
+                // commands queue on io.
+                feedIo.submit {
+                    runCatching { LibraryFeedRefresher.pushIfNeeded(this@AzuroseMediaService) }
+                        .onFailure { Log.w(TAG, "library feed push failed: ${it.message}") }
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "engineInit failed; session commands will fail until Dart init", e)
             }
@@ -143,6 +152,8 @@ class AzuroseMediaService : MediaLibraryService() {
         // back); destroying the service must not tear either down.
         io.shutdown()
         runCatching { io.awaitTermination(250, TimeUnit.MILLISECONDS) }
+        feedIo.shutdown()
+        runCatching { feedIo.awaitTermination(250, TimeUnit.MILLISECONDS) }
         super.onDestroy()
     }
 

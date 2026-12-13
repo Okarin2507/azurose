@@ -33,11 +33,18 @@ data class ReplayGainScanSummary(
  */
 class ReplayGainScanner(
     private val context: Context,
-    private val applyAlbum: (List<RgTrackMeasureU>) -> Unit,
+    /**
+     * Receives one finished batch: its measures plus `albumMode` (WP6.4 review nit) —
+     * `true` for a real album (the engine pools album gain), `false` for track-only
+     * batches. The caller builds the bridge `RgAlbumJobU` from the pair.
+     */
+    private val applyAlbum: (measures: List<RgTrackMeasureU>, albumMode: Boolean) -> Unit,
 ) {
     /**
      * Scans [tracks] grouped by album (so album gain pools loudness across every track of
-     * each album) and applies each completed album incrementally via [applyAlbum].
+     * each album) and applies each completed batch incrementally via [applyAlbum].
+     * `Unknown Album` tracks are track-only batches of one (core's planner semantics:
+     * no pooled album gain, existing album tags untouched).
      */
     fun scanTracks(
         tracks: List<TrackDetailU>,
@@ -50,7 +57,7 @@ class ReplayGainScanner(
         var skipped = 0
         var albumsUpdated = 0
 
-        for (albumTracks in groupByAlbum(tracks)) {
+        for ((albumMode, albumTracks) in measureBatches(tracks)) {
             if (!shouldContinue()) throw CancellationException("ReplayGain scan cancelled")
             val batch = R128BatchScanner()
             try {
@@ -88,7 +95,7 @@ class ReplayGainScanner(
                     )
                 }
                 if (measures.isNotEmpty()) {
-                    applyAlbum(measures)
+                    applyAlbum(measures, albumMode)
                     albumsUpdated++
                 }
             } finally {
@@ -261,6 +268,22 @@ class ReplayGainScanner(
         /** Album groups in first-seen order (album pooling needs every track together). */
         internal fun groupByAlbum(tracks: List<TrackDetailU>): List<List<TrackDetailU>> =
             tracks.groupBy { it.album }.values.toList()
+
+        /** Core's unknown-album name (`azurose_core::models::UNKNOWN_ALBUM`). */
+        internal const val UNKNOWN_ALBUM = "Unknown Album"
+
+        /**
+         * Measure batches as `(albumMode, tracks)`: one pooled batch per real album,
+         * one single-track batch per `Unknown Album` track (track-only apply mode).
+         */
+        internal fun measureBatches(tracks: List<TrackDetailU>): List<Pair<Boolean, List<TrackDetailU>>> =
+            groupByAlbum(tracks).flatMap { group ->
+                if (group.first().album == UNKNOWN_ALBUM) {
+                    group.map { false to listOf(it) }
+                } else {
+                    listOf(true to group)
+                }
+            }
 
         val SUPPORTED_PCM_ENCODINGS = setOf(
             AudioFormat.ENCODING_PCM_16BIT,

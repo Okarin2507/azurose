@@ -75,9 +75,14 @@ object LibraryFeedGatherer {
 }
 
 /**
- * Pushes the gathered snapshot into the engine once per process (the plugin/service call
- * sites both run at start-up; a second identical walk would just re-walk every SAF tree).
- * [invalidate] re-arms it (permission granted, trees changed — the WP6.5 settings flows).
+ * Pushes gathered snapshots into the engine (WP6.4 review fix 4: the first version pushed
+ * once per process, so a permission granted later — or files added since start-up — never
+ * reached a Rescan, and a service-first start left `ensureEngine` without a rescan).
+ *
+ * [pushIfNeeded] gathers only when nothing was pushed yet (the service-only start path);
+ * [refresh] always re-gathers (every user rescan goes through it via the plugin's
+ * `refreshLibraryFeed` channel method, then the caller sends Rescan). Both report whether
+ * a feed is in place afterwards, so callers rescan whenever one is.
  * Blocking: call off the main thread.
  */
 object LibraryFeedRefresher {
@@ -89,15 +94,22 @@ object LibraryFeedRefresher {
         sent = false
     }
 
-    /** Returns true when a fresh snapshot was pushed (the caller sends Rescan then). */
-    fun refreshIfNeeded(context: Context): Boolean = synchronized(lock) {
-        if (sent) return false
-        val pushed = refresh(context)
+    /** Gathers+pushes only if nothing is in place yet; returns whether a feed is pushed. */
+    fun pushIfNeeded(context: Context): Boolean = synchronized(lock) {
+        if (sent) return true
+        val pushed = gatherAndPush(context)
         if (pushed) sent = true
         pushed
     }
 
-    fun refresh(context: Context): Boolean = try {
+    /** Re-gathers and pushes unconditionally; true when a fresh feed is in place. */
+    fun refresh(context: Context): Boolean = synchronized(lock) {
+        val pushed = gatherAndPush(context)
+        if (pushed) sent = true
+        pushed
+    }
+
+    private fun gatherAndPush(context: Context): Boolean = try {
         val settings = loadSettings()
         val feed = LibraryFeedGatherer.gather(context, settings)
         engineSetLibraryFeed(feed)

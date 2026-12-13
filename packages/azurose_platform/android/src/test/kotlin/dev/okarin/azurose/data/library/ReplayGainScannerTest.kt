@@ -53,6 +53,22 @@ class ReplayGainScannerTest {
     }
 
     @Test
+    fun unknownAlbumTracksAreTrackOnlySingleBatches() {
+        val batches = ReplayGainScanner.measureBatches(
+            listOf(
+                track("a1", "A"),
+                track("u1", ReplayGainScanner.UNKNOWN_ALBUM),
+                track("a2", "A"),
+                track("u2", ReplayGainScanner.UNKNOWN_ALBUM),
+            ),
+        )
+        assertEquals(
+            listOf(true to listOf("a1", "a2"), false to listOf("u1"), false to listOf("u2")),
+            batches.map { (mode, group) -> mode to group.map { it.key } },
+        )
+    }
+
+    @Test
     fun groupingKeepsFirstSeenAlbumOrder() {
         val groups = ReplayGainScanner.groupByAlbum(
             listOf(
