@@ -20,12 +20,26 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
-import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// The title-bar search field's focus node (WP5.1 review I4).
+///
+/// One node for the app's lifetime, owned here so the global shortcuts can
+/// focus the title field directly on medium/wide desktop windows
+/// (`Ctrl+F` / `/`): UX_SPEC §2.5 keeps the field in the title bar there, and
+/// the Search page must not steal focus back with a duplicate field.
+/// Compact and touch windows use the Search page's own field instead.
+final Provider<FocusNode> titleSearchFocusProvider = Provider<FocusNode>((
+  Ref ref,
+) {
+  final FocusNode node = FocusNode(debugLabel: 'title-search');
+  ref.onDispose(node.dispose);
+  return node;
+}, name: 'titleSearchFocus');
 
 /// The borderless title bar: app name, wide search field, window buttons.
 class TitleBar extends ConsumerStatefulWidget {
@@ -45,7 +59,6 @@ class TitleBar extends ConsumerStatefulWidget {
 
 class _TitleBarState extends ConsumerState<TitleBar> {
   final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode(debugLabel: 'title-search');
 
   @override
   void initState() {
@@ -56,7 +69,6 @@ class _TitleBarState extends ConsumerState<TitleBar> {
   @override
   void dispose() {
     _searchController.dispose();
-    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -65,7 +77,8 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     if (router.routerDelegate.currentConfiguration.uri.path != '/search') {
       router.go('/search');
     }
-    ref.read(searchFocusProvider.notifier).request();
+    // No focus request here (review WP5.1 I4): this field already has focus
+    // when tapped/typed in, and the Search page must not steal it back.
   }
 
   Future<void> _close() async {
@@ -85,6 +98,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
       return const SizedBox.shrink();
     }
     final WindowControls controls = ref.read(windowControlsProvider);
+    final FocusNode searchFocus = ref.watch(titleSearchFocusProvider);
     final double width = MediaQuery.sizeOf(context).width;
     // §2.5: the field lives in the title bar on medium and wide windows; a
     // compact desktop window keeps only the name, drag area and buttons.
@@ -158,7 +172,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                           message: l10n.titleSearchTooltip,
                           child: SearchBar(
                             controller: _searchController,
-                            focusNode: _searchFocus,
+                            focusNode: searchFocus,
                             hintText: l10n.searchHint,
                             leading: const Icon(AzuroseIcons.search),
                             trailing: <Widget>[
@@ -185,7 +199,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                             ),
                             onTap: _goToSearch,
                             onChanged: (String _) => _goToSearch(),
-                            onSubmitted: (String _) => _searchFocus.unfocus(),
+                            onSubmitted: (String _) => searchFocus.unfocus(),
                           ),
                         ),
                       ),

@@ -152,6 +152,49 @@ void main() {
     );
   });
 
+  testWidgets('the initial snapshot never overwrites the bootstrap theme', (
+    WidgetTester tester,
+  ) async {
+    // Review WP5.1 I7: the fake's saved preferences disagree with the
+    // bootstrap setup (system/false vs the harness-forced light). Before
+    // the fix, the first snapshot's generation check re-read prefs and
+    // clobbered the forced light theme (and issued a redundant call).
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+      theme: const ThemeSetup(
+        seed: 0x6750A4,
+        accentFromCover: false,
+        colorScheme: ColorSchemePreference.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    MaterialApp app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.light);
+    expect(
+      bridge.calls.where((BridgeCall call) => call.name == 'colorPreferences'),
+      isEmpty,
+      reason: 'seeding the generation must not re-read preferences',
+    );
+
+    // An actual save afterwards still re-reads exactly once.
+    bridge.preferences = const ColorPreferences(
+      accentFromCover: false,
+      colorScheme: ColorSchemePreference.dark,
+    );
+    bridge.emit(const ProjectionEvent(seq: 2, settingsChanged: true));
+    await tester.pumpAndSettle();
+
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.dark);
+    expect(
+      bridge.calls.where((BridgeCall call) => call.name == 'colorPreferences'),
+      hasLength(1),
+    );
+  });
+
   testWidgets('the system preference follows the reported dark mode', (
     WidgetTester tester,
   ) async {

@@ -3,6 +3,7 @@
 /// collapse behaviour (UX-D2, UX-D30).
 library;
 
+import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
@@ -10,6 +11,7 @@ import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -251,6 +253,129 @@ void main() {
       await tester.pumpAndSettle();
       rail = tester.widget(find.byType(NavigationRail));
       expect(rail.extended, isTrue);
+    });
+  });
+
+  group('review fixes (WP5.1 I4/I5/I6)', () {
+    testWidgets('typing in the title bar keeps focus there (wide)', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
+
+      final Finder titleSearch = _inTitleBar(find.byType(SearchBar));
+      await tester.tap(titleSearch);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: titleSearch, matching: find.byType(EditableText)),
+        'focaccia',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SearchPage), findsOneWidget);
+      // The Search page carries no duplicate field on wide desktop (§2.5).
+      expect(
+        find.descendant(
+          of: find.byType(SearchPage),
+          matching: find.byType(SearchBar),
+        ),
+        findsNothing,
+      );
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'title-search',
+        reason: 'focus stays in the title-bar field (review I4)',
+      );
+      expect(
+        FocusManager.instance.primaryFocus,
+        same(containerOf(tester).read(titleSearchFocusProvider)),
+        reason: 'the focused node is the title-bar search node',
+      );
+    });
+
+    testWidgets('Esc closes the pane even with the Queue button focused', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
+
+      final Finder queueButton = find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byIcon(AzuroseIcons.queueMusic),
+      );
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(SupportingPane), findsOneWidget);
+
+      // The button has focus now; Esc must still close the pane (review I5).
+      await _pressKey(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(SupportingPane), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+    });
+
+    testWidgets('Esc exits the full-player route (pop and fallback)', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
+      final router = containerOf(tester).read(routerProvider);
+
+      // Pushed player: Esc pops back to where the user was.
+      router.push(PlayerRoutes.fullPlayer);
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsOneWidget);
+
+      await _pressKey(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+
+      // `go` player (nothing to pop): Esc falls back to Library (review I5).
+      router.go(PlayerRoutes.fullPlayer);
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerPage), findsOneWidget);
+
+      await _pressKey(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(FullPlayerPage), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+    });
+
+    testWidgets('the overlay pane leaves title bar and player bar usable', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(880, 800),
+        snapshot: _playing(),
+      );
+
+      await _pressKey(tester, LogicalKeyboardKey.keyQ);
+      expect(find.byType(SupportingPane), findsOneWidget);
+
+      // Title-bar window button stays hit-testable above the scrim (I6): a
+      // tap there must not close the pane via the scrim.
+      await tester.tap(_inTitleBar(find.byIcon(AzuroseIcons.minimize)));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(SupportingPane),
+        findsOneWidget,
+        reason: 'title bar is not covered by the overlay',
+      );
+
+      // Player-bar transport stays usable too.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PlayerBar),
+          matching: find.byIcon(AzuroseIcons.pause),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        bridge.calls.where((BridgeCall call) => call.name == 'togglePlayPause'),
+        hasLength(1),
+      );
+      expect(find.byType(SupportingPane), findsOneWidget);
+
+      // Tapping the scrim itself (content area) still closes the pane.
+      await tester.tapAt(const Offset(300, 400));
+      await tester.pumpAndSettle();
+      expect(find.byType(SupportingPane), findsNothing);
     });
   });
 }

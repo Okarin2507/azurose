@@ -23,6 +23,11 @@ final class CurrentCoverController extends Notifier<String?> {
   String? _requestedKey;
   bool _disposed = false;
 
+  /// Monotonic lookup generation (review WP5.1 Nit 3): bumped on every
+  /// cache clear, so a fetch started before a rescan cannot overwrite the
+  /// post-rescan result when it lands late.
+  int _lookupGeneration = 0;
+
   @override
   String? build() {
     ref.onDispose(() => _disposed = true);
@@ -35,8 +40,10 @@ final class CurrentCoverController extends Notifier<String?> {
     ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
       if (previous != null && next != previous) {
         // A rescan can replace an album's cover: drop every cached path and
-        // look the current track's up again.
+        // look the current track's up again. The generation bump invalidates
+        // any fetch still in flight from before the rescan.
         _cache.clear();
+        _lookupGeneration++;
         _requestedKey = null;
         final String? key = ref.read(snapshotProvider)?.playback.current?.key;
         if (key != null) {
@@ -89,6 +96,7 @@ final class CurrentCoverController extends Notifier<String?> {
   }
 
   Future<void> _fetch(String key) async {
+    final int generation = _lookupGeneration;
     String? path;
     var fetched = false;
     try {
@@ -97,7 +105,9 @@ final class CurrentCoverController extends Notifier<String?> {
     } on Object catch (error) {
       debugPrint('CurrentCoverController: cover lookup failed: $error');
     }
-    if (_disposed) {
+    if (_disposed || generation != _lookupGeneration) {
+      // A rescan superseded this lookup while it ran: drop the result (and
+      // leave _requestedKey alone — the post-rescan fetch owns it now).
       return;
     }
     if (_requestedKey == key) {

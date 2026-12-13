@@ -57,12 +57,14 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
   }
 
   void _onTabChanged() {
-    if (!_tabs.indexIsChanging) {
-      return;
+    // Review WP5.1 Nit 1: sync on taps and TabBarView swipes alike (the
+    // indexIsChanging guard missed swipe-settled tabs). The provider
+    // round-trip is guarded by inequality, so this cannot loop with the
+    // build-time listener that animates the controller.
+    final SupportingPaneTab tab = SupportingPaneTabIndex.fromIndex(_tabs.index);
+    if (tab != ref.read(supportingPaneProvider).tab) {
+      ref.read(supportingPaneProvider.notifier).select(tab);
     }
-    ref
-        .read(supportingPaneProvider.notifier)
-        .select(SupportingPaneTabIndex.fromIndex(_tabs.index));
   }
 
   @override

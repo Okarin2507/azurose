@@ -127,8 +127,8 @@ void main() {
     expect(find.byType(SearchPage), findsOneWidget);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'search',
-      reason: 'the destination focuses its field',
+      'title-search',
+      reason: 'wide desktop: the title-bar field owns search focus (§2.5)',
     );
   });
 
@@ -268,8 +268,8 @@ void main() {
     expect(_calls(bridge, 'togglePlayPause'), isEmpty);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'search',
-      reason: 'the field keeps the focus',
+      'title-search',
+      reason: 'the title-bar field keeps the focus (§2.5, review I4)',
     );
 
     // Tier-2 transport stops at a text field (UX_SPEC §9.1 rule 2): Ctrl+←/→ move by word there.
@@ -289,8 +289,11 @@ void main() {
     );
     expect(_calls(bridge, 'seek'), isEmpty);
 
-    // Ctrl+F is tier 2 and still works from inside the field.
+    // Ctrl+F is tier 2 and still works from inside the field. At wide
+    // desktop width it re-focuses the title-bar field directly (review
+    // WP5.1 I4): the Search page's compact-field counter does not move.
     await _press(tester, LogicalKeyboardKey.keyF, control: true);
-    expect(containerOf(tester).read(searchFocusProvider), requests + 1);
+    expect(containerOf(tester).read(searchFocusProvider), requests);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'title-search');
   });
 }

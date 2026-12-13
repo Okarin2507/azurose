@@ -172,17 +172,20 @@ class _Progress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double value, Widget? _) =>
-          LinearProgressIndicator(
-            // Determinate even when nothing plays: an indeterminate bar would
-            // animate forever.
-            value: durationS <= 0
-                ? 0
-                : (value / durationS).clamp(0.0, 1.0).toDouble(),
-            minHeight: 2,
-          ),
+    // §7.3 rule 4 (review WP5.1 Nit 6): isolate each tick's repaint.
+    return RepaintBoundary(
+      child: ValueListenableBuilder<double>(
+        valueListenable: position,
+        builder: (BuildContext context, double value, Widget? _) =>
+            LinearProgressIndicator(
+              // Determinate even when nothing plays: an indeterminate bar would
+              // animate forever.
+              value: durationS <= 0
+                  ? 0
+                  : (value / durationS).clamp(0.0, 1.0).toDouble(),
+              minHeight: 2,
+            ),
+      ),
     );
   }
 }

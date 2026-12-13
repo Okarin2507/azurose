@@ -17,7 +17,9 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
@@ -104,7 +106,30 @@ class AppShortcuts extends ConsumerWidget {
 
     void focusSearch() {
       router.go('/search');
-      ref.read(searchFocusProvider.notifier).request();
+      // §2.5 (review WP5.1 I4): medium/wide desktop has exactly one search
+      // field — the title bar's. Compact/touch uses the Search page's field
+      // (the counter the page listens to).
+      final bool titleField =
+          MediaQuery.sizeOf(context).width >= 600 &&
+          ref.read(capabilitiesProvider).isDesktop;
+      if (titleField) {
+        // Two frames out: the navigation mounts the new route (and its
+        // focus scope, which autofocuses on mount) this frame; focusing
+        // immediately — or even one post-frame — loses to the scope. The
+        // nested callback lands after the scope's own focus move. The node
+        // is captured now (not via ref inside the callback, which may run
+        // after this widget unmounted) and re-checked for attachment.
+        final FocusNode titleNode = ref.read(titleSearchFocusProvider);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (titleNode.context != null) {
+              titleNode.requestFocus();
+            }
+          });
+        });
+      } else {
+        ref.read(searchFocusProvider.notifier).request();
+      }
     }
 
     Object? togglePane(SupportingPaneTab tab) {
@@ -181,15 +206,33 @@ class AppShortcuts extends ConsumerWidget {
             onInvoke: (TogglePaneIntent intent) => togglePane(intent.tab),
           ),
           CloseTopLayerIntent: _GuardedAction<CloseTopLayerIntent>(
-            enabled: (CloseTopLayerIntent intent) => _shellFocus(),
+            // Review WP5.1 I5: Esc must work from buttons/tabs too, so the
+            // guard is only "not in a text field". Dialogs, menus and modal
+            // routes sit nearer the focus in the tree and consume Esc
+            // before this shell-level binding sees it; a text field keeps
+            // its own Esc semantics (search field: WP5.12).
+            enabled: (CloseTopLayerIntent intent) => _notInTextField(),
             onInvoke: (CloseTopLayerIntent intent) {
-              // §2.3: Esc closes one transient layer and never navigates.
+              // §2.3: Esc closes one transient layer and never switches
+              // destination — except the full-player route, which it exits
+              // to Library when there is nothing to pop.
               if (ref.read(supportingPaneProvider).isOpen) {
                 ref.read(supportingPaneProvider.notifier).close();
-              } else if (router.routerDelegate.currentConfiguration.uri.path ==
-                      PlayerRoutes.fullPlayer &&
-                  router.canPop()) {
-                router.pop();
+              } else if (router
+                      .routerDelegate
+                      .currentConfiguration
+                      .matches
+                      .last
+                      .matchedLocation ==
+                  PlayerRoutes.fullPlayer) {
+                // The configuration's own uri still reports the shell
+                // location when /player was pushed over it; the top match
+                // is the route actually showing.
+                if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go('/library');
+                }
               }
               return null;
             },

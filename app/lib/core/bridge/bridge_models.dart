@@ -415,8 +415,9 @@ final class ShellSettings {
     required this.sidebarVisible,
   });
 
-  /// `ShowTitlebar`: when off, the title bar keeps its drag region but hides
-  /// the window buttons (and the search field).
+  /// `ShowTitlebar`: when off, only the title bar's window buttons hide; the
+  /// drag region and the search field stay (UX_SPEC §4.1, coordinator
+  /// confirmation in the WP5.1 review).
   final bool showTitlebar;
 
   /// `SidebarVisible`: the Large rail's extended state (UX-D2).

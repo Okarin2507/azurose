@@ -64,7 +64,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// search field stay, UX_SPEC §4.1). Defaults to showing them.
   bool _showTitlebar = true;
 
-  int _handledSettingsGeneration = -1;
+  /// The settings generation last re-read; null until the first snapshot
+  /// seeds it, so the initial snapshot does not duplicate the initState
+  /// read (review WP5.1 Nit 4).
+  int? _handledSettingsGeneration;
 
   @override
   void initState() {
@@ -110,8 +113,14 @@ class _AppShellState extends ConsumerState<AppShell> {
       ProjectionState? previous,
       ProjectionState next,
     ) {
-      final int generation = next.snapshot?.settingsGeneration ?? -1;
-      if (generation >= 0 && generation != _handledSettingsGeneration) {
+      final int? generation = next.snapshot?.settingsGeneration;
+      final int? handled = _handledSettingsGeneration;
+      if (generation == null) {
+        return;
+      }
+      if (handled == null) {
+        _handledSettingsGeneration = generation;
+      } else if (generation != handled) {
         _handledSettingsGeneration = generation;
         unawaited(_loadShellSettings());
       }
@@ -149,10 +158,41 @@ class _AppShellState extends ConsumerState<AppShell> {
     final bool railCollapsed =
         _railCollapsedByUser || (pane.isOpen && width >= 1200);
 
-    final Widget body = Row(
+    // The body is always this Stack (review WP5.1 I6): the modal pane
+    // overlays only the content area — below the title bar, above the
+    // player bar — so window controls and transport stay hit-testable, and
+    // the page's element (the Row below) never remounts when the overlay
+    // opens or closes.
+    final Widget body = Stack(
       children: <Widget>[
-        Expanded(child: widget.child),
-        if (paneInline) const SupportingPane(),
+        Row(
+          children: <Widget>[
+            Expanded(child: widget.child),
+            if (paneInline) const SupportingPane(),
+          ],
+        ),
+        if (paneOverlay)
+          Positioned.fill(
+            child: Stack(
+              children: <Widget>[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      ref.read(supportingPaneProvider.notifier).close(),
+                  child: SizedBox.expand(
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.scrim
+                          .withValues(alpha: 0.32),
+                    ),
+                  ),
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: SupportingPane(elevation: 8),
+                ),
+              ],
+            ),
+          ),
       ],
     );
 
@@ -180,41 +220,13 @@ class _AppShellState extends ConsumerState<AppShell> {
       ),
     );
 
-    Widget content = Column(
+    final Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop) TitleBar(showWindowButtons: _showTitlebar),
         Expanded(child: scaffold),
       ],
     );
-    if (paneOverlay) {
-      content = Stack(
-        children: <Widget>[
-          content,
-          Positioned.fill(
-            child: Stack(
-              children: <Widget>[
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () =>
-                      ref.read(supportingPaneProvider.notifier).close(),
-                  child: SizedBox.expand(
-                    child: ColoredBox(
-                      color: Theme.of(context).colorScheme.scrim
-                          .withValues(alpha: 0.32),
-                    ),
-                  ),
-                ),
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: SupportingPane(elevation: 8),
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
 
     // The host is outside AdaptiveScaffold's Scaffold, so its inset includes
     // the compact NavigationBar (80 dp) as well as the 64 dp mini player or

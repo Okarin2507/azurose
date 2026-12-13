@@ -89,13 +89,16 @@ static void window_method_call(FlMethodChannel* channel,
   const char* method = fl_method_call_get_name(method_call);
   FlValue* args = fl_method_call_get_args(method_call);
 
+  // fl_method_success_response_new is transfer-none for its result, so the
+  // value is held in an autoptr until the response has taken its own
+  // reference (review WP5.1 I1: an unheld fl_value_new_* leaked per call).
+  g_autoptr(FlValue) result = nullptr;
   g_autoptr(FlMethodResponse) response = nullptr;
   if (strcmp(method, "minimize") == 0) {
     if (window != nullptr) {
       gtk_window_iconify(window);
     }
-    response = FL_METHOD_RESPONSE(
-        fl_method_success_response_new(fl_value_new_null()));
+    result = fl_value_new_null();
   } else if (strcmp(method, "toggleMaximized") == 0) {
     if (window != nullptr) {
       if (gtk_window_is_maximized(window)) {
@@ -104,13 +107,11 @@ static void window_method_call(FlMethodChannel* channel,
         gtk_window_maximize(window);
       }
     }
-    response = FL_METHOD_RESPONSE(
-        fl_method_success_response_new(fl_value_new_null()));
+    result = fl_value_new_null();
   } else if (strcmp(method, "isMaximized") == 0) {
     const bool maximized =
         window != nullptr && gtk_window_is_maximized(window);
-    response = FL_METHOD_RESPONSE(
-        fl_method_success_response_new(fl_value_new_bool(maximized)));
+    result = fl_value_new_bool(maximized);
   } else if (strcmp(method, "startMove") == 0) {
     int64_t x = 0;
     int64_t y = 0;
@@ -118,18 +119,26 @@ static void window_method_call(FlMethodChannel* channel,
     if (window != nullptr && window_arg_int(args, "x", &x) &&
         window_arg_int(args, "y", &y)) {
       window_arg_int(args, "button", &button);
+      // Dart sends view-local logical pixels; begin_move_drag wants root
+      // (screen) coordinates, so offset by the window's own position.
+      int window_x = 0;
+      int window_y = 0;
+      gtk_window_get_position(window, &window_x, &window_y);
       // The Dart pan carries no GDK event serial, so the grab is stamped
       // with the current monotonic time. On Wayland a compositor may still
       // refuse a move whose serial it cannot tie to a pointer event; the
       // drag then simply does not start (double-click maximise and the
       // buttons are unaffected).
       gtk_window_begin_move_drag(
-          window, static_cast<guint>(button), static_cast<int>(x),
-          static_cast<int>(y),
+          window, static_cast<guint>(button),
+          static_cast<int>(x) + window_x, static_cast<int>(y) + window_y,
           static_cast<guint32>(g_get_monotonic_time() / 1000));
     }
-    response = FL_METHOD_RESPONSE(
-        fl_method_success_response_new(fl_value_new_null()));
+    result = fl_value_new_null();
+  }
+  if (result != nullptr) {
+    response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(result));
   } else {
     response =
         FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
@@ -140,6 +149,12 @@ static void window_method_call(FlMethodChannel* channel,
     g_warning("azurose/window: failed to respond to %s: %s", method,
               error != nullptr ? error->message : "unknown error");
   }
+}
+
+// The window is gone: drop the borrowed pointer so no late channel call or
+// state event can touch freed memory (review WP5.1 I3).
+static void window_destroyed(GtkWidget* widget, gpointer user_data) {
+  MY_APPLICATION(user_data)->window = nullptr;
 }
 
 // Pushes maximised changes the window manager makes (keyboard shortcuts,
@@ -211,19 +226,23 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_decorated(window, FALSE);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
-  // WP5.1 (O-08 measurement): honor FLUTTER_ENGINE_SWITCHES for the renderer
-  // choice. The stock embedder does not read the variable on this Flutter
-  // version (verified headless: Impeller starts either way), so the runner
-  // applies the `--enable-impeller=false` / `--no-enable-impeller` tokens
-  // itself. Unset means the platform default (Impeller today); the O-08
-  // decision in WP5.1 keeps or flips that default here.
+  // WP5.1 (O-08, coordinator decision under D-24): Skia/GL is the Linux
+  // default renderer. Headless GPU measurements on the real app (30 s idle,
+  // album grid, alternating runs): Skia PSS 142.5-145.6 MB vs Impeller
+  // 155.5-155.9 MB (-12.2 MB, -7.8%), anonymous -11 MB, cold start
+  // equal-or-better (210-245 ms vs 241-306 ms) — the P1 spike agreed, and
+  // D-10 puts lightness first. The stock embedder does not read
+  // FLUTTER_ENGINE_SWITCHES on this Flutter version (verified headless:
+  // Impeller started either way), so the runner applies the tokens itself:
+  // `--enable-impeller=true` selects Impeller again for A/B runs.
+  bool enable_impeller = false;
   const char* engine_switches = getenv("FLUTTER_ENGINE_SWITCHES");
   if (engine_switches != nullptr &&
-      (strstr(engine_switches, "no-enable-impeller") != nullptr ||
-       strstr(engine_switches, "enable-impeller=false") != nullptr ||
-       strstr(engine_switches, "enable-impeller=0") != nullptr)) {
-    fl_dart_project_set_enable_impeller(project, FALSE);
+      strstr(engine_switches, "enable-impeller=true") != nullptr) {
+    enable_impeller = true;
   }
+  fl_dart_project_set_enable_impeller(project,
+                                       enable_impeller ? TRUE : FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
@@ -251,8 +270,10 @@ static void my_application_activate(GApplication* application) {
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
+  // connect_object (review WP5.1 I3): the handler disconnects itself if the
+  // application object goes away first, so it can never fire into a corpse.
+  g_signal_connect_object(view, "first-frame", G_CALLBACK(first_frame_cb),
+                          G_OBJECT(self), G_CONNECT_SWAPPED);
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
@@ -264,8 +285,11 @@ static void my_application_activate(GApplication* application) {
       "azurose/window", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->window_channel,
                                             window_method_call, self, nullptr);
-  g_signal_connect(window, "window-state-event",
-                   G_CALLBACK(window_state_event), self);
+  g_signal_connect_object(window, "window-state-event",
+                          G_CALLBACK(window_state_event), G_OBJECT(self),
+                          static_cast<GConnectFlags>(0));
+  g_signal_connect_object(window, "destroy", G_CALLBACK(window_destroyed),
+                          G_OBJECT(self), static_cast<GConnectFlags>(0));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -313,7 +337,14 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  // Detach the handler before dropping the channel (review WP5.1 I3), so no
+  // Dart call can re-enter a disposing application.
+  if (self->window_channel != nullptr) {
+    fl_method_channel_set_method_call_handler(self->window_channel, nullptr,
+                                              nullptr, nullptr);
+  }
   g_clear_object(&self->window_channel);
+  self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

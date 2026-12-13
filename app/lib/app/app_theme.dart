@@ -117,7 +117,11 @@ final class AppThemeController extends Notifier<AppThemeState> {
   final ThemeSetup _initial;
 
   bool _disposed = false;
-  int _handledSettingsGeneration = -1;
+
+  /// The settings generation last re-read; null until the first snapshot
+  /// seeds it (review WP5.1 I7: the seed path must not refresh, or a
+  /// bootstrap-forced theme would be overwritten by the file's values).
+  int? _handledSettingsGeneration;
 
   @override
   AppThemeState build() {
@@ -148,7 +152,13 @@ final class AppThemeController extends Notifier<AppThemeState> {
       seed: seed ?? state.seed,
       systemDark: snapshot.platform.systemDark ?? state.systemDark,
     );
-    if (snapshot.settingsGeneration != _handledSettingsGeneration) {
+    final int? handled = _handledSettingsGeneration;
+    if (handled == null) {
+      // First snapshot: seed only. A redundant colorPreferences() re-read
+      // here would overwrite a bootstrap-forced setup (the shot harness's
+      // light/dark steps) with the settings file's values (review I7).
+      _handledSettingsGeneration = snapshot.settingsGeneration;
+    } else if (snapshot.settingsGeneration != handled) {
       _handledSettingsGeneration = snapshot.settingsGeneration;
       unawaited(_refreshPreferences());
     }
