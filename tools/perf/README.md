@@ -6,8 +6,8 @@ Linux measurement in CI (`.github/workflows/flutter.yml`, job `perf`) and compar
 [`budgets.json`](budgets.json).
 
 Requirements: `bash`, `awk`, `sort`, `getconf` (Linux script), `python3` + `ffmpeg` for
-`gen_library.py`, `xdotool` for `--first-window` (Android script: `adb`, and `unzip` for per-ABI
-APK sizes).
+`gen_library.py`, `xvfb` + `xauth` + `xdotool` for the CI-style Xvfb run (Android script: `adb`,
+and `unzip` for per-ABI APK sizes).
 
 ## Linux: `linux-measure.sh`
 
@@ -74,6 +74,11 @@ JSON). It prints a Markdown table, appends it to `--github-summary` when given, 
 failure. A budgeted metric missing from the summary is a failure; a metric without a CI
 measurement (CPU playing) is reported as such and does not fail.
 
+The cold-start budget is `ci_enforced: false`: §7.2 defines it for the owner's GPU session, while
+this job runs Xvfb with llvmpipe (about 2.9 s locally vs the 639 ms budget). The summary still
+shows the comparison; it just does not gate until the owner sets a CI threshold. CPU idle stays
+enforced, and PSS becomes enforced as soon as the owner fills in its D-21 budget.
+
 The CI job generates a fixed 200-album / 3-track synthetic seed library with
 `gen_library.py`, measures the release bundle for 30 s under Xvfb with
 `LIBGL_ALWAYS_SOFTWARE=1`, and uploads the CSV, app log and summary as the
@@ -114,6 +119,6 @@ tools/perf/android-measure.sh --pkg dev.okarin.azurose --runs 1 --playing \
 
 - `gen_library.py --out DIR [--albums N] [--tracks N]`: a synthetic app dir (library.json, distinct covers, short
   FLAC tones) for scroll and memory runs; never point it at `~/.azurose`. It refuses an `--out` that resolves to
-  `~/.azurose`.
+  `~/.azurose` or a path inside it.
 - `iced-first-frame.patch`: applied to a worktree of the tag `legacy-desktop-1.0.0`, it makes iced log `first_frame`
   to `AZUROSE_PERF_LOG` at the same point the Flutter app does, for cold-start comparisons.

@@ -9,7 +9,9 @@ Usage:
     tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
 
 Prints a Markdown table (also appended to --github-summary when given) and exits 1 when a metric
-with a budget exceeds it by more than the tolerance (10 %).
+with an enforced budget exceeds it by more than the tolerance (10 %). A metric with
+`"ci_enforced": false` is still compared and reported, but does not fail the job: cold start uses
+that for the Xvfb runner, whose software rendering is not comparable with the owner's GPU session.
 """
 
 import argparse
@@ -73,6 +75,7 @@ def main():
     failures = 0
     pending = 0
     skipped = 0
+    advisory = 0
 
     for name, metric in metrics.items():
         unit = metric.get("unit", "")
@@ -86,6 +89,7 @@ def main():
 
         configured = metric.get("budget")
         limit = None if configured is None else float(configured) * (1 + tolerance / 100)
+        enforced = bool(metric.get("ci_enforced", True))
 
         if summary_key is None:
             status = "not measured in CI"
@@ -99,6 +103,11 @@ def main():
         elif configured is None:
             status = "no budget (owner decision pending)"
             pending += 1
+        elif measured > limit and not enforced:
+            # The §7 number is a product budget measured on the owner's machine; a CI runner
+            # under Xvfb/llvmpipe is not that environment. Report the comparison, do not gate.
+            status = "over §7 budget (reported only)"
+            advisory += 1
         elif measured > limit:
             status = "FAIL"
             failures += 1
@@ -134,8 +143,8 @@ def main():
         lines.append(f"Cold-start source: `{values['cold_start_source']}`.")
         lines.append("")
     lines.append(
-        f"Summary: {failures} failure(s), {pending} metric(s) without a budget, "
-        f"{skipped} not measured in CI."
+        f"Summary: {failures} failure(s), {advisory} over budget but reported only, "
+        f"{pending} metric(s) without a budget, {skipped} not measured in CI."
     )
 
     markdown = "\n".join(lines) + "\n"
