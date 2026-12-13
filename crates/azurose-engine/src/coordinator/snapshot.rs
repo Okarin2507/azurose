@@ -11,7 +11,8 @@ use azurose_core::LibraryStore;
 
 use super::Coordinator;
 use crate::protocol::snapshot::{
-    AudioSnapshot, LibraryMeta, PlaybackSnapshot, QueueSnapshot, Snapshot, SourceSummary,
+    AudioSnapshot, LibraryMeta, PlaybackSnapshot, PowerTierSnapshot, QueueSnapshot, Snapshot,
+    SourceSummary,
 };
 use crate::protocol::types::TrackRef;
 
@@ -68,6 +69,30 @@ impl Coordinator {
             collections_generation: self.collections_generation.load(Ordering::Relaxed),
             stats_generation: self.stats_generation.load(Ordering::Relaxed),
             tick_mode: self.playback_tick_mode,
+            devices: self.last_devices.clone(),
+            direct_status: direct,
+            stream_info: self
+                .last_stream_info
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            system_dark: *self
+                .last_system_dark
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            tray_available: *self
+                .last_tray_available
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            accent: self
+                .last_accent
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            power: self.power_tier_announced.then(|| PowerTierSnapshot {
+                profile: super::protocol_power_profile(self.power_profile),
+                tier: super::protocol_render_tier(self.render_tier),
+            }),
         }
     }
 }

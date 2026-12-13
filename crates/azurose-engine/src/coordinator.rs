@@ -13,6 +13,7 @@ mod snapshot;
 use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
@@ -122,6 +123,14 @@ pub(crate) struct Coordinator {
     pub(crate) feed_id: AtomicU64,
     /// The last `DevicesUpdated` list, so a snapshot can label the selected output.
     pub(crate) last_devices: Vec<DeviceOption>,
+    /// The last `StreamInfoUpdated` payload (YouTube Music); kept for late attach.
+    pub(crate) last_stream_info: Mutex<Option<crate::protocol::types::StreamInfo>>,
+    /// The last `AccentPaletteChanged` payload; kept for late attach.
+    pub(crate) last_accent: Mutex<Option<crate::protocol::snapshot::AccentSnapshot>>,
+    /// The last `SystemColorScheme` preference the platform reported.
+    pub(crate) last_system_dark: Mutex<Option<bool>>,
+    /// The last `TrayAvailable` the platform reported.
+    pub(crate) last_tray_available: Mutex<Option<bool>>,
     /// Monotonic engine start, for `Position::at_mono_ms`.
     pub(crate) started_at: Instant,
     pub(crate) library: LibraryState,
@@ -164,6 +173,42 @@ impl Coordinator {
             }
             // `emit_library_changed` bumped `library_generation` and replaced `albums` already.
             EventKind::Library(event::library::Event::Changed { .. }) => self.publish_feed(),
+            // Sporadic platform/audio payloads are kept so a late attach sees them in the
+            // snapshot instead of waiting for the next occurrence (they may never emit again).
+            EventKind::Audio(event::audio::Event::StreamInfoUpdated(info)) => {
+                *self
+                    .last_stream_info
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(info.clone());
+            }
+            EventKind::Transport(event::transport::Event::AccentPaletteChanged {
+                palette,
+                track_id,
+            }) => {
+                *self
+                    .last_accent
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    Some(crate::protocol::snapshot::AccentSnapshot {
+                        palette: *palette,
+                        track_id: track_id.clone(),
+                    });
+            }
+            EventKind::Platform(platform) => match platform {
+                event::platform::Event::SystemColorScheme { dark } => {
+                    *self
+                        .last_system_dark
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(*dark);
+                }
+                event::platform::Event::TrayAvailable(available) => {
+                    *self
+                        .last_tray_available
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(*available);
+                }
+                _ => {}
+            },
             _ => {}
         }
         self.emitter.emit(kind)

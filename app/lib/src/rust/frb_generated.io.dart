@@ -5,9 +5,23 @@
 
 import 'api/engine.dart';
 import 'api/event.dart';
+import 'api/event/audio.dart';
+import 'api/event/collections.dart';
+import 'api/event/engine.dart';
+import 'api/event/history.dart';
+import 'api/event/library.dart';
+import 'api/event/lyrics.dart';
+import 'api/event/platform.dart';
+import 'api/event/settings.dart';
+import 'api/event/tags.dart';
+import 'api/event/transport.dart';
+import 'api/event/ytm.dart';
 import 'api/library.dart';
 import 'api/peq.dart';
+import 'api/player.dart';
+import 'api/playlists.dart';
 import 'api/settings.dart';
+import 'api/stats.dart';
 import 'api/theme.dart';
 
 import 'dart:async';
@@ -219,6 +233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SettingsEvent dco_decode_box_autoadd_settings_event(dynamic raw);
 
   @protected
+  SnapshotDto dco_decode_box_autoadd_snapshot_dto(dynamic raw);
+
+  @protected
   SourceDescriptor dco_decode_box_autoadd_source_descriptor(dynamic raw);
 
   @protected
@@ -271,6 +288,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeEvent dco_decode_bridge_event(dynamic raw);
+
+  @protected
+  BridgeEventKind dco_decode_bridge_event_kind(dynamic raw);
 
   @protected
   BridgeInfo dco_decode_bridge_info(dynamic raw);
@@ -629,6 +649,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SettingsEvent? dco_decode_opt_box_autoadd_settings_event(dynamic raw);
 
   @protected
+  SnapshotDto? dco_decode_opt_box_autoadd_snapshot_dto(dynamic raw);
+
+  @protected
   StreamInfo? dco_decode_opt_box_autoadd_stream_info(dynamic raw);
 
   @protected
@@ -817,7 +840,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceSummary dco_decode_source_summary(dynamic raw);
 
   @protected
-  StatsSnapshot dco_decode_stats_snapshot(dynamic raw);
+  StatsPage dco_decode_stats_page(dynamic raw);
 
   @protected
   StreamInfo dco_decode_stream_info(dynamic raw);
@@ -1144,6 +1167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SnapshotDto sse_decode_box_autoadd_snapshot_dto(SseDeserializer deserializer);
+
+  @protected
   SourceDescriptor sse_decode_box_autoadd_source_descriptor(
     SseDeserializer deserializer,
   );
@@ -1212,6 +1238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeEvent sse_decode_bridge_event(SseDeserializer deserializer);
+
+  @protected
+  BridgeEventKind sse_decode_bridge_event_kind(SseDeserializer deserializer);
 
   @protected
   BridgeInfo sse_decode_bridge_info(SseDeserializer deserializer);
@@ -1678,6 +1707,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SnapshotDto? sse_decode_opt_box_autoadd_snapshot_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StreamInfo? sse_decode_opt_box_autoadd_stream_info(
     SseDeserializer deserializer,
   );
@@ -1894,7 +1928,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceSummary sse_decode_source_summary(SseDeserializer deserializer);
 
   @protected
-  StatsSnapshot sse_decode_stats_snapshot(SseDeserializer deserializer);
+  StatsPage sse_decode_stats_page(SseDeserializer deserializer);
 
   @protected
   StreamInfo sse_decode_stream_info(SseDeserializer deserializer);
@@ -2297,6 +2331,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_snapshot_dto(
+    SnapshotDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_source_descriptor(
     SourceDescriptor self,
     SseSerializer serializer,
@@ -2391,6 +2431,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bridge_event(BridgeEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_event_kind(
+    BridgeEventKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_bridge_info(BridgeInfo self, SseSerializer serializer);
@@ -2987,6 +3033,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_snapshot_dto(
+    SnapshotDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_stream_info(
     StreamInfo? self,
     SseSerializer serializer,
@@ -3266,7 +3318,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_source_summary(SourceSummary self, SseSerializer serializer);
 
   @protected
-  void sse_encode_stats_snapshot(StatsSnapshot self, SseSerializer serializer);
+  void sse_encode_stats_page(StatsPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_stream_info(StreamInfo self, SseSerializer serializer);

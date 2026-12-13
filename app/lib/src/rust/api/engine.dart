@@ -5,14 +5,26 @@
 
 import '../frb_generated.dart';
 import 'event.dart';
-import 'library.dart';
+import 'event/audio.dart';
+import 'event/collections.dart';
+import 'event/engine.dart';
+import 'event/history.dart';
+import 'event/library.dart';
+import 'event/lyrics.dart';
+import 'event/platform.dart';
+import 'event/settings.dart';
+import 'event/tags.dart';
+import 'event/transport.dart';
+import 'event/ytm.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+import 'player.dart';
 import 'settings.dart';
+import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`, `invalid`, `load_library`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `to_engine`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `stopped`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Starts the engine, or returns the one already running.
 ///
@@ -25,6 +37,10 @@ import 'settings.dart';
 /// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
 /// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
 /// `LinuxPlatform::without_single_instance` like the CLI harness.
+///
+/// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
+/// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
+/// revive a stopped engine.
 Future<BridgeInfo> init({
   String? appDir,
   required bool silentBackend,
@@ -35,97 +51,32 @@ Future<BridgeInfo> init({
   openUris: openUris,
 );
 
-/// Asks the coordinator for a consistent snapshot (plan §3.2, step 2).
+/// Asks the coordinator for a consistent snapshot (plan §3.2).
+///
+/// Ad-hoc reads only: [`events`] already starts every stream with a snapshot, and a resync brings
+/// a fresh one. Calling this by hand does not participate in that stream's `seq` filter.
 Future<SnapshotDto> snapshot() => RustLib.instance.api.crateApiEngineSnapshot();
 
-/// Forwards every engine event to Dart until the stream is cancelled or the engine stops.
+/// Streams the attached engine: a snapshot item first, then every event with a higher `seq`.
 ///
-/// Call this **before** [`snapshot`]: events that arrive in between are buffered by the Dart
-/// stream and dropped there when their `seq` is at or below the snapshot's. A lagging subscriber
-/// gets a `resync_skipped` marker instead of a silent gap.
+/// The attach is taken synchronously (the broadcast subscription exists before this function
+/// returns), so no event emitted after the call is missing. The first item has
+/// `kind == BridgeEventKind::snapshot` and carries the full state; the Dart projection store
+/// applies it and then folds `kind == event` items, which are already filtered to
+/// `seq > snapshot.seq`.
+///
+/// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
+/// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
+/// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
+/// `events` call retires it.
 Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 
-/// Sends a payload-free command.
+/// Asks for a clean shutdown.
 ///
-/// Commands that carry data have their own functions (`play_source`, `seek`, `set_volume`, …)
-/// because a Dart data-carrying enum would need the `freezed` build step (plan §3.8, rule 8).
-Future<void> send({required EngineCommand command}) =>
-    RustLib.instance.api.crateApiEngineSend(command: command);
-
-/// Seeks to an absolute position.
-Future<void> seek({required double seconds}) =>
-    RustLib.instance.api.crateApiEngineSeek(seconds: seconds);
-
-/// Sets the linear volume (`0.0..=1.0`, clamped like the engine's own UI).
-Future<void> setVolume({required double volume}) =>
-    RustLib.instance.api.crateApiEngineSetVolume(volume: volume);
-
-/// How often the engine emits position ticks; the app maps focus/lifecycle to this.
-Future<void> setTickMode({required PlaybackTickMode mode}) =>
-    RustLib.instance.api.crateApiEngineSetTickMode(mode: mode);
-
-/// Starts a new playback source from library track ids (the `key` of a track row).
-///
-/// Only ids cross the FFI; the bridge resolves them against `library.json` in the album's stored
-/// order, so the Dart side never holds a second copy of the library. Ids that no longer exist are
-/// skipped; at least one must resolve.
-Future<void> playSource({
-  required SourceDescriptor source,
-  required List<String> trackKeys,
-  int? start,
-  bool? shuffle,
-}) => RustLib.instance.api.crateApiEnginePlaySource(
-  source: source,
-  trackKeys: trackKeys,
-  start: start,
-  shuffle: shuffle,
-);
-
-/// Plays one album by its opaque [`crate::api::library::AlbumSummary::key`], in stored order.
-Future<void> playAlbum({required String albumKey, int? start, bool? shuffle}) =>
-    RustLib.instance.api.crateApiEnginePlayAlbum(
-      albumKey: albumKey,
-      start: start,
-      shuffle: shuffle,
-    );
-
-/// Inserts tracks at the front of the user "Play next" section.
-Future<void> insertPlayNext({required List<String> trackKeys}) =>
-    RustLib.instance.api.crateApiEngineInsertPlayNext(trackKeys: trackKeys);
-
-/// Appends tracks to the end of the user "Play next" section.
-Future<void> addToQueue({required List<String> trackKeys}) =>
-    RustLib.instance.api.crateApiEngineAddToQueue(trackKeys: trackKeys);
-
-/// Removes one queue row.
-Future<void> removeFromQueue({
-  required QueueSectionDto section,
-  required int index,
-}) => RustLib.instance.api.crateApiEngineRemoveFromQueue(
-  section: section,
-  index: index,
-);
-
-/// Moves one queue row inside its section or across the two sections.
-Future<void> moveInQueue({
-  required QueueRefDto from,
-  required QueueRefDto to,
-}) => RustLib.instance.api.crateApiEngineMoveInQueue(from: from, to: to);
-
-/// Clears the whole queue, only "Play next", or only the playback source.
-Future<void> clearQueue({required QueueScope scope}) =>
-    RustLib.instance.api.crateApiEngineClearQueue(scope: scope);
-
-/// Jumps to a queue row and starts it.
-Future<void> jumpToQueue({
-  required QueueSectionDto section,
-  required int index,
-}) => RustLib.instance.api.crateApiEngineJumpToQueue(
-  section: section,
-  index: index,
-);
-
-/// Asks for a clean shutdown; `Engine::ShutdownComplete` arrives as an event first.
+/// The coordinator stops accepting commands, flushes the persist worker and emits
+/// `Engine::ShutdownComplete` just before it exits. Callers should wait for that event; every
+/// bridge call after it fails with `EngineClosed`, and `init` cannot restart the engine in this
+/// process.
 Future<void> shutdown() => RustLib.instance.api.crateApiEngineShutdown();
 
 class AudioStateDto {
@@ -255,19 +206,6 @@ class BridgeInfo {
           reused == other.reused;
 }
 
-/// A payload-free command for [`send`].
-enum EngineCommand {
-  togglePlayPause,
-  next,
-  previous,
-  toggleShuffle,
-  cycleRepeat,
-  toggleMute,
-  refreshDevices,
-  rescanLibrary,
-  cancelScan,
-}
-
 class LibraryMetaDto {
   final int generation;
   final int albumCount;
@@ -340,29 +278,7 @@ class PlaybackStateDto {
 
 enum PlaybackTickMode { active, unfocused, paused }
 
-/// A row in the two-section queue: the section plus the index inside it.
-class QueueRefDto {
-  final QueueSectionDto section;
-  final int index;
-
-  const QueueRefDto({required this.section, required this.index});
-
-  @override
-  int get hashCode => section.hashCode ^ index.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is QueueRefDto &&
-          runtimeType == other.runtimeType &&
-          section == other.section &&
-          index == other.index;
-}
-
 enum QueueScope { all, playNext, source }
-
-/// Which queue section a row index belongs to.
-enum QueueSectionDto { playNext, source }
 
 class QueueStateDto {
   final int revision;
@@ -418,6 +334,11 @@ class QueueStateDto {
 enum RepeatMode { off, all, one }
 
 /// The attach state: everything a fresh UI needs, with `seq`.
+///
+/// `seq` is the last event the snapshot folded in; events delivered after it have a higher one.
+/// The snapshot also carries the last platform/audio values the engine announced (devices, Direct
+/// status, stream info, colour scheme, tray, cover palette, power tier), so a late attach starts
+/// with a complete UI instead of waiting for sporadic events.
 class SnapshotDto {
   final int seq;
   final PlaybackStateDto playback;
@@ -437,6 +358,27 @@ class SnapshotDto {
   final int statsGeneration;
   final PlaybackTickMode tickMode;
 
+  /// The last output device list (empty until the backend reports one).
+  final List<DeviceOption> devices;
+
+  /// The output chip data of the current audio path.
+  final DirectStatus directStatus;
+
+  /// The last YouTube Music stream info, when one was announced.
+  final StreamInfo? streamInfo;
+
+  /// The desktop colour-scheme preference: `true` = dark. `None` before the platform reports.
+  final bool? systemDark;
+
+  /// Tray availability; `None` before the platform reports.
+  final bool? trayAvailable;
+
+  /// The last cover palette (and the queue entry it belongs to).
+  final AccentDto? accent;
+
+  /// The announced power tier; `None` until the platform reports one.
+  final PowerTierDto? power;
+
   const SnapshotDto({
     required this.seq,
     required this.playback,
@@ -447,6 +389,13 @@ class SnapshotDto {
     required this.collectionsGeneration,
     required this.statsGeneration,
     required this.tickMode,
+    required this.devices,
+    required this.directStatus,
+    this.streamInfo,
+    this.systemDark,
+    this.trayAvailable,
+    this.accent,
+    this.power,
   });
 
   @override
@@ -459,7 +408,14 @@ class SnapshotDto {
       settingsGeneration.hashCode ^
       collectionsGeneration.hashCode ^
       statsGeneration.hashCode ^
-      tickMode.hashCode;
+      tickMode.hashCode ^
+      devices.hashCode ^
+      directStatus.hashCode ^
+      streamInfo.hashCode ^
+      systemDark.hashCode ^
+      trayAvailable.hashCode ^
+      accent.hashCode ^
+      power.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -474,7 +430,14 @@ class SnapshotDto {
           settingsGeneration == other.settingsGeneration &&
           collectionsGeneration == other.collectionsGeneration &&
           statsGeneration == other.statsGeneration &&
-          tickMode == other.tickMode;
+          tickMode == other.tickMode &&
+          devices == other.devices &&
+          directStatus == other.directStatus &&
+          streamInfo == other.streamInfo &&
+          systemDark == other.systemDark &&
+          trayAvailable == other.trayAvailable &&
+          accent == other.accent &&
+          power == other.power;
 }
 
 class SourceDescriptor {

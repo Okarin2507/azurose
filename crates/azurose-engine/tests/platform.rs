@@ -244,6 +244,16 @@ fn a_power_profile_change_updates_the_poll_policy() {
     assert!(!tier.enable_animations);
     assert_eq!(tier.scan_threads, 2);
 
+    // The announced tier is part of the attach snapshot.
+    let snapshot = block_on(engine.snapshot()).expect("snapshot");
+    let power = snapshot.power.expect("the announced tier");
+    assert_eq!(
+        power.profile,
+        azurose_engine::protocol::types::PowerProfile::PowerSaver
+    );
+    assert_eq!(power.tier.poll_interval_ms, 1000);
+    assert_eq!(power.tier.scan_threads, 2);
+
     shutdown(&engine);
 }
 
@@ -252,7 +262,7 @@ fn colour_scheme_and_tray_availability_are_republished() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("scheme");
     let platform = MockPlatform::default();
-    let engine = start_engine(&dir, &platform);
+    let (engine, _backend) = start_engine_with_mock(&dir, &platform);
 
     platform
         .0
@@ -287,6 +297,19 @@ fn colour_scheme_and_tray_availability_are_republished() {
             )
         },
     );
+
+    // A late attach sees both values in the snapshot instead of waiting for the next change.
+    let snapshot = block_on(engine.snapshot()).expect("snapshot");
+    assert_eq!(snapshot.system_dark, Some(false));
+    assert_eq!(snapshot.tray_available, Some(true));
+    // The audio slice is in the snapshot too: the startup device list and the Direct chip data.
+    assert_eq!(snapshot.devices.len(), 1);
+    assert_eq!(snapshot.devices[0].id, "auto");
+    assert_eq!(snapshot.devices[0].label, "System Default");
+    assert_eq!(snapshot.direct_status.audio_device, "null");
+    assert!(!snapshot.direct_status.direct_active);
+    assert_eq!(snapshot.stream_info, None);
+    assert_eq!(snapshot.accent, None);
 
     shutdown(&engine);
 }

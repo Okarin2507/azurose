@@ -14,6 +14,7 @@ pub mod playlists;
 pub mod search;
 pub mod settings;
 pub mod stats;
+pub(crate) mod stream;
 pub mod tags;
 pub mod theme;
 pub mod ytm;
