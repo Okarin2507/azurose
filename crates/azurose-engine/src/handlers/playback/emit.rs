@@ -9,10 +9,13 @@ use crate::protocol::event::{self as event, EventKind};
 impl Coordinator {
     /// The queue changed. Lists are fetched with the paged query (WP3.5); this carries scalars.
     ///
-    /// This is a pure announcement: automatic changes (track end/advance, crossfade completion,
-    /// gapless advance, radio append, repeat toggle) must not withdraw an open undo slot. The
-    /// explicit user-edit handlers call [`Coordinator::drop_queue_undo`] instead.
+    /// This is the single announcement every queue change goes through. A queue undo slot stays
+    /// valid only while the current track does: any track change (natural end, gapless/crossfade
+    /// advance, Next/Previous/Jump, a play, open-file, radio) withdraws it here. Automatic changes
+    /// that leave the current track alone (radio append, repeat toggle) keep the slot; explicit
+    /// edits that do not change the track drop it through `drop_queue_undo`.
     pub(crate) fn emit_queue(&mut self) {
+        self.withdraw_queue_undo_if_current_changed();
         self.queue_revision += 1;
         self.emit(EventKind::Transport(
             event::transport::Event::QueueChanged {

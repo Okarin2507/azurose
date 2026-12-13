@@ -1,9 +1,10 @@
 //! Undo command handling and journal upkeep (GAP-E4).
 //!
-//! Queue and playlist edits arm one slot; `Undo` applies it once. The slot is dropped by the
-//! actor's expiry timer, a newer journaled edit, an explicit user edit, or a settings/library
-//! change that removed queued tracks. Automatic queue changes keep it. See [`crate::undo`] for the
-//! invalidation rules and the documented playback behaviour.
+//! Queue and playlist edits arm one slot; `Undo` applies it once. A queue slot is dropped by the
+//! actor's expiry timer, a newer journaled edit, any track change, an explicit user edit, or a
+//! settings/library change that removed queued tracks. Automatic changes that leave the current
+//! track alone keep it. See [`crate::undo`] for the invalidation rules and the documented playback
+//! behaviour.
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -34,11 +35,19 @@ impl Coordinator {
         let expires_at_ms = deadline
             .saturating_duration_since(self.started_at)
             .as_millis() as u64;
+        let current_key = match &action {
+            UndoAction::Queue { .. } => self
+                .queue
+                .current()
+                .map(|track| track.runtime_key().to_owned()),
+            UndoAction::Playlist { .. } => None,
+        };
         let slot = UndoSlot {
             token,
             kind,
             deadline,
             generation,
+            current_key,
             action,
         };
         self.pin_undo_cover(&slot.action);
@@ -79,7 +88,7 @@ impl Coordinator {
         let stale = slot.expired(Instant::now())
             || (slot.kind == UndoKind::DeletePlaylist
                 && self.collections_generation.load(Ordering::Relaxed) != slot.generation);
-        if stale {
+        if stale || self.queue_slot_desynced(&slot) {
             self.emit(EventKind::Engine(event::engine::Event::UndoExpired {
                 token: slot.token,
             }));
@@ -129,9 +138,54 @@ impl Coordinator {
         self.release_undo_covers(slot.action).await;
     }
 
-    /// Drops an open queue undo slot without touching audio. Called by explicit user edits that
-    /// change the queue (insert, remove, clear, move, new source, shuffle toggle) but never by
-    /// automatic changes (track end/advance, crossfade, radio append, repeat toggle).
+    /// Withdraws a queue slot as soon as the current track changes for any reason: natural end,
+    /// gapless/crossfade advance, Next/Previous/Jump, a play on an empty queue, open-file or radio.
+    /// Called from `emit_queue`, the single announcement every queue change goes through.
+    pub(crate) fn withdraw_queue_undo_if_current_changed(&mut self) {
+        let Some(slot) = self.undo.as_ref() else {
+            return;
+        };
+        if slot.kind == UndoKind::DeletePlaylist {
+            return;
+        }
+        let now = self
+            .queue
+            .current()
+            .map(|track| track.runtime_key().to_owned());
+        if now == slot.current_key {
+            return;
+        }
+        self.drop_queue_undo();
+    }
+
+    /// True when the loaded/resolving track or the queue current no longer matches what the slot
+    /// recorded right after its edit. Undo refuses in that case instead of creating a desync.
+    fn queue_slot_desynced(&self, slot: &UndoSlot) -> bool {
+        if slot.kind == UndoKind::DeletePlaylist {
+            return false;
+        }
+        let queue_current = self
+            .queue
+            .current()
+            .map(|track| track.runtime_key().to_owned());
+        let audible = self.audible_key();
+        queue_current != slot.current_key
+            || audible
+                .as_deref()
+                .is_some_and(|key| Some(key) != slot.current_key.as_deref())
+    }
+
+    /// The track the backend holds (or is resolving): what the user would actually hear.
+    fn audible_key(&self) -> Option<String> {
+        if let Some(key) = &self.mpv_loaded_track_id {
+            return Some(key.clone());
+        }
+        self.ytm.resolving_key()
+    }
+
+    /// Drops a queue undo slot without touching audio. Called by explicit user edits that change
+    /// the queue but not the current track (insert, new source, shuffle toggle), and by
+    /// `emit_queue` when the current track moved.
     pub(crate) fn drop_queue_undo(&mut self) {
         let Some(slot) = self.undo.as_ref() else {
             return;
@@ -145,6 +199,73 @@ impl Coordinator {
         self.emit(EventKind::Engine(event::engine::Event::UndoExpired {
             token: slot.token,
         }));
+    }
+
+    /// Drops a queue or playlist slot whose snapshot references any of `removed` (an album purge
+    /// or a library reload that dropped tracks). Additive changes keep the slot.
+    pub(crate) fn drop_undo_for_removed_ids(
+        &mut self,
+        removed: &std::collections::HashSet<String>,
+    ) {
+        let Some(slot) = self.undo.as_ref() else {
+            return;
+        };
+        let holds = match &slot.action {
+            UndoAction::Queue { queue, .. } => {
+                queue.all_track_ids().iter().any(|id| removed.contains(id))
+            }
+            UndoAction::Playlist { data, .. } => {
+                data.track_ids.iter().any(|id| removed.contains(id))
+            }
+        };
+        if holds {
+            self.drop_any_undo();
+        }
+    }
+
+    /// Drops a slot whose snapshot references a track the current library no longer has.
+    ///
+    /// Additive scans keep the slot; an album purge or a rescan that removed a referenced track
+    /// withdraws it.
+    pub(crate) fn drop_undo_for_missing_library_tracks(&mut self) {
+        if self.undo.is_none() {
+            return;
+        }
+        let albums = Arc::clone(&self.albums);
+        let present: std::collections::HashSet<String> = albums
+            .iter()
+            .flat_map(|album| album.tracks.iter().map(|track| track.id.clone()))
+            .collect();
+        self.drop_undo_for_missing_ids(&present);
+    }
+
+    /// Drops a slot whose snapshot references a track that is no longer in the library.
+    pub(crate) fn drop_undo_for_missing_ids(
+        &mut self,
+        present: &std::collections::HashSet<String>,
+    ) {
+        let Some(slot) = self.undo.as_ref() else {
+            return;
+        };
+        let missing = match &slot.action {
+            UndoAction::Queue { queue, .. } => {
+                queue.all_track_ids().iter().any(|id| !present.contains(id))
+            }
+            UndoAction::Playlist { data, .. } => {
+                data.track_ids.iter().any(|id| !present.contains(id))
+            }
+        };
+        if missing {
+            self.drop_any_undo();
+        }
+    }
+
+    fn drop_any_undo(&mut self) {
+        match self.undo.as_ref().map(|slot| slot.kind) {
+            Some(UndoKind::DeletePlaylist) => self.drop_playlist_undo(),
+            Some(_) => self.drop_queue_undo(),
+            None => {}
+        }
     }
 
     /// Drops an open playlist-delete slot when collections changed under it. The cover is queued
@@ -224,10 +345,19 @@ impl Coordinator {
             .current()
             .map(|track| track.runtime_key().to_owned());
         let restored_key = queue.current().map(|track| track.runtime_key().to_owned());
+        // Repeat is a live mode, not part of the queue edit (a repeat toggle keeps the slot).
+        let live_repeat = self.queue.repeat();
+        let live_shuffle = self.queue.shuffle();
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
         self.queue = queue;
+        self.queue.set_repeat(live_repeat);
+        debug_assert_eq!(
+            self.queue.shuffle(),
+            live_shuffle,
+            "shuffle toggles withdraw the slot, so the restored flag must match"
+        );
         if !stopped && changed_current && self.is_playing && self.queue.current().is_some() {
             // The edit advanced the playing track (removing the current row). Undo puts the
             // removed row back and resumes it at the saved position.
@@ -258,6 +388,10 @@ impl Coordinator {
     /// A stopped queue keeps its restored current track visible and its position; pressing Play
     /// resumes there. This mirrors what a session restore announces (persist.rs).
     fn restore_stopped_state(&mut self, position_s: f64) {
+        debug_assert!(
+            self.audible_key().is_none(),
+            "a stopped queue restore must not run while audio is loaded or resolving"
+        );
         let Some(track) = self.queue.current().cloned() else {
             return;
         };
@@ -265,10 +399,9 @@ impl Coordinator {
         self.duration_s = duration;
         self.position_s = position_s.clamp(0.0, duration.max(0.0));
         self.pending_restore_seek = (self.position_s > 0.0).then_some(self.position_s);
-        self.finalize_listen();
-        self.play_tracker
-            .reset_at(Some(track.runtime_key().to_owned()), self.position_s, 0.0);
-        self.begin_listen(&track, self.position_s);
+        // Nothing is audible: do not start a listen for the restored-but-silent track. Pressing
+        // Play later goes through `activate_playing_track`, which begins the listen at the resume
+        // position.
         // Announce the track before the palette/lyrics results (the UI drops results for a track
         // it has not switched to yet).
         self.emit(EventKind::Transport(

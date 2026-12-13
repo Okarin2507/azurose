@@ -167,7 +167,18 @@ pub(crate) async fn forward(
             Err(EventStreamError::ResyncRequired { skipped }) => {
                 // Re-attach in one call: subscribe, then a fresh snapshot. The item that follows
                 // is self-describing (`kind == resync`), so no `seq == 0` sentinel is involved.
-                attached = engine.attach().await.map_err(attach_error)?;
+                match engine.attach().await {
+                    Ok(next) => attached = next,
+                    Err(AttachError::Closed) => {
+                        // The shutdown started while this subscriber was lagging; finish with the
+                        // same terminal item a late `events()` call gets, not an error.
+                        if !saw_shutdown && engine.is_closed() {
+                            let _ = emit(BridgeEvent::engine_stopped());
+                        }
+                        return Ok(());
+                    }
+                    Err(err) => return Err(attach_error(err)),
+                }
                 if !subscription.is_current() {
                     return Ok(());
                 }

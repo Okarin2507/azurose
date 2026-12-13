@@ -416,6 +416,11 @@ impl Coordinator {
                 self.playlists.import_in_flight = false;
                 let collections_imported = prepared.has_collections();
                 let stats_present = prepared.has_stats();
+                if collections_imported {
+                    // The restore replaces collections outside `persist_collections`; a playlist
+                    // undo from before it no longer describes the live lists.
+                    self.drop_playlist_undo();
+                }
                 let old_covers =
                     prepared.apply_collections(Arc::make_mut(&mut self.collections));
                 let stats_changed = prepared.apply_stats(Arc::make_mut(&mut self.stats));

@@ -272,21 +272,25 @@ flowchart LR
     it current and playing.
   - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
     remove, clear or move replaced, or a deleted playlist (data, list index and cover path), for
-    8 s (`UNDO_WINDOW`; the snackbar is 6 s). `Engine::Undo { token }` applies it once. The slot is
-    dropped by expiry, a newer journaled edit, shutdown, an explicit user edit of the same list, or
-    a settings/library change that removed queued tracks (YTM disabled, album purge, rescan). User
-    queue edits are `InsertPlayNext`, `InsertIntoQueue`, `RemoveFromQueue`, `MoveInQueue`,
-    `ClearQueue`, `PlaySource` and `ToggleShuffle`; automatic changes (track end/advance, crossfade
-    completion, gapless advance, radio append, repeat toggle) keep the slot alive. The UI learns
-    about the slot through `Engine::UndoAvailable { kind, token, expires_at_ms }` and withdraws a
-    stale button on `Engine::UndoExpired { token }`. Queue undo restores both sections, the current
-    index and the played boundary. It never jumps the audio unless the original edit changed the
-    current track and playback is playing at undo time; a later navigation, a paused player or an
-    automatic change leaves the audio alone and the restored queue adopts the loaded track. An edit
-    that stopped playback restores the queue, its position and the current-track announcements
-    without resuming. A deleted playlist's cover stays pinned in the live set until its slot is
-    dropped, so a shared content-addressed cover survives a replacement and the undo. No on-disk
-    format changes.
+    8 s (`UNDO_WINDOW`; the snackbar is 6 s). A queue slot records the current track as it was
+    right after the edit and is valid only while that is still the current track. It is dropped by
+    expiry, a newer journaled edit, shutdown, any track change (natural end, gapless or crossfade
+    advance, Next/Previous/Jump, a play on an empty queue, an open file, a radio start), an explicit
+    user queue edit (insert, remove, clear, move, a new source, shuffle toggle), a collections
+    change for a playlist delete, or a library change that removed a track the slot's snapshot
+    references (an album purge/rescan; an additive rescan keeps it). Automatic changes that leave
+    the current track alone (radio `append_auto`, a repeat toggle) keep the slot. `Engine::Undo
+    { token }` applies it once; a stale token or a queue current/loaded track that no longer
+    matches the post-edit current is refused with `Engine::UndoExpired` and leaves the live queue
+    untouched. The UI learns about the slot through `Engine::UndoAvailable { kind, token,
+    expires_at_ms }` and withdraws a stale button on `Engine::UndoExpired { token }`. Queue undo
+    restores both sections, the current index and the played boundary and keeps the live repeat
+    mode. It never jumps the audio unless the original edit changed the current track and playback
+    is playing at undo time; otherwise the restored queue adopts the loaded/resolving track. An
+    edit that stopped playback restores the queue, its position and the current-track
+    announcements without resuming and without starting a listen for the silent track. A deleted
+    playlist's cover stays pinned in the live set until its slot is dropped, so a shared
+    content-addressed cover survives a replacement and the undo. No on-disk format changes.
 - **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
   `native-session.json` carry the current section, source cursor, user position and source
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like

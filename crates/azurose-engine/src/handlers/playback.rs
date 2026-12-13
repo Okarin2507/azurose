@@ -73,6 +73,9 @@ impl Coordinator {
         start_index: Option<usize>,
         shuffle: Option<bool>,
     ) {
+        // Every caller starts a new playback context: PlaySource, an open file/URI, or a radio
+        // start. An undo from before it must not restore the old queue over it.
+        self.drop_queue_undo();
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.cancel_ytm_radio();
@@ -147,6 +150,7 @@ impl Coordinator {
             let seek = self.pending_restore_seek.take().unwrap_or(0.0);
             self.start_current_track(seek).await;
         } else if let Some(first) = self.first_library_track() {
+            self.drop_queue_undo();
             self.queue
                 .set_source(SourceDescriptor::default(), vec![first], Some(0), None);
             self.emit_queue();

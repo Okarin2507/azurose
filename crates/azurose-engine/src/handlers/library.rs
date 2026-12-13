@@ -282,8 +282,8 @@ impl Coordinator {
         info!(albums = albums.len(), "Loaded library");
         self.albums = Arc::clone(&albums);
         self.emit_library_changed();
+        self.drop_undo_for_missing_library_tracks();
         if reconcile_queue && !self.queue.is_empty() {
-            self.drop_queue_undo(); // the undo snapshot could restore tracks this reload removed
             let track_map = build_track_map(&self.albums);
             let (q_changed, cur_removed) =
                 reconcile_queue_with_library(&mut self.queue, &track_map);

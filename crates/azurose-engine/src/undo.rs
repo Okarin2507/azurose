@@ -4,23 +4,32 @@
 //! slot (and withdraws the old button with `Engine::UndoExpired`). An `Undo` command names the
 //! slot by token, so a stale button can never undo a newer edit.
 //!
-//! A slot is invalidated by:
+//! A queue slot records the current track as it was immediately after the edit. It stays valid
+//! only while that is still the current track: **any** track change withdraws it — natural end,
+//! gapless or crossfade advance, Next/Previous/Jump, a play on an empty queue, an open file or a
+//! radio start. Automatic queue changes that leave the current track alone (radio `append_auto`, a
+//! repeat toggle) keep it. Explicit user edits (insert, remove, clear, move, a new source, shuffle)
+//! always withdraw it, whatever they do to the current track.
+//!
+//! A slot is also invalidated by:
 //!
 //! * **expiry** — [`UNDO_WINDOW`] after the edit (the snackbar itself is 6 s, with slack);
-//! * **an explicit user edit of the same list** — insert, remove, clear, move, new source or
-//!   shuffle toggle for the queue; any collections change for a playlist delete. Automatic queue
-//!   changes (track end/advance, crossfade completion, gapless advance, radio append, repeat
-//!   toggle) deliberately keep the slot alive;
+//! * **a collections change** for a playlist delete;
+//! * **a library change that removed a track the slot's snapshot references** (an album purge or a
+//!   rescan); an additive rescan keeps the slot;
 //! * **replacement** — a newer journaled edit takes the single slot;
 //! * **shutdown** — the coordinator drops it.
 //!
-//! Queue undo restores the two sections, the current index and the played boundary. It never
-//! jumps the audio unless the original edit changed the current track and playback is playing at
-//! undo time; otherwise it keeps the queue aligned with the track the backend holds (a later
-//! navigation, a paused player and automatic queue changes are not undone as transport). An edit
-//! that stopped playback restores the queue, its position and the current-track announcements, but
-//! does not resume. A deleted playlist's cover stays pinned in the live set until its slot is
-//! dropped, so a shared content-addressed cover survives the replacement and the undo.
+//! Undo also refuses defensively when the queue current or the loaded/resolving track no longer
+//! matches the post-edit current, so a path that missed `emit_queue` cannot create a queue/audio
+//! desync. Queue undo restores the two sections, the current index and the played boundary, and
+//! carries the live repeat mode across. It never jumps audio unless the original edit changed the
+//! current track and playback is playing at undo time; otherwise the restored queue adopts the
+//! loaded track. An edit that stopped playback restores the queue, its position and the
+//! current-track announcements without resuming and without starting a listen for the silent
+//! track. A deleted playlist's cover stays pinned in the live set until its slot is dropped, so a
+//! shared content-addressed cover survives the replacement and the undo.
+
 use std::time::{Duration, Instant};
 
 use azurose_core::PlaylistData;
@@ -40,6 +49,9 @@ pub(crate) struct UndoSlot {
     /// The queue revision (queue edits) or collections generation (playlist delete) after the
     /// edit that created the slot. Any later edit of the same list changes it.
     pub(crate) generation: u64,
+    /// The current track key immediately after the edit (queue slots). The slot is only valid
+    /// while the current track is still this one; any track change withdraws it.
+    pub(crate) current_key: Option<String>,
     pub(crate) action: UndoAction,
 }
 

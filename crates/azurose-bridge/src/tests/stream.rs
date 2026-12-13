@@ -236,19 +236,26 @@ fn a_stopped_engine_yields_a_terminal_item() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(engine.is_closed());
-    // `events()` after an early shutdown must deliver the terminal item, not an error that the
-    // app would render as "engine disconnected".
-    match crate::api::stream::start_stream(&engine) {
-        crate::api::stream::StreamStart::Terminal(event) => {
-            assert_eq!(event.kind, BridgeEventKind::EngineStopped);
-            let payload = event.engine.expect("engine payload");
-            assert_eq!(
-                payload.kind,
-                crate::api::event::EngineEventKind::ShutdownComplete
-            );
-        }
-        crate::api::stream::StreamStart::Attach(_) => {
-            panic!("a stopped engine must not start a live attach")
-        }
-    }
+    // This drives the exact terminal branch `events()` uses: a stopped engine emits one
+    // EngineStopped item and starts no forwarder, instead of an error the app would render as
+    // "engine disconnected".
+    let seen: Arc<Mutex<Vec<BridgeEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let collected = Arc::clone(&seen);
+    let task = crate::api::engine::start_events(
+        Arc::clone(&engine),
+        move |event| {
+            collected.lock().expect("collected").push(event);
+            true
+        },
+        |_message| {},
+    );
+    assert!(task.is_none(), "a stopped engine starts no forwarder");
+    let items = seen.lock().expect("collected");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, BridgeEventKind::EngineStopped);
+    let payload = items[0].engine.as_ref().expect("engine payload");
+    assert_eq!(
+        payload.kind,
+        crate::api::event::EngineEventKind::ShutdownComplete
+    );
 }

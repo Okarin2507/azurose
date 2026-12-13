@@ -23,7 +23,8 @@ use azurose_engine::protocol::types::{QueueRef, QueueScope, UndoKind};
 use harness::*;
 use mock::Call;
 use support::{
-    loaded_keys, queue_ids, stopped, wait_queue_changed, wait_undo_available, wait_undo_expired,
+    loaded_keys, queue_ids, stopped, wait_queue_changed, wait_snapshot, wait_undo_available,
+    wait_undo_expired,
 };
 
 #[test]
@@ -519,4 +520,51 @@ fn undo_after_the_advanced_track_was_paused_keeps_the_loaded_track() {
     assert_eq!(snapshot.playback.current.expect("a current").key, "b");
     assert!(!snapshot.playback.playing);
     assert!(loaded_keys(&handle).is_empty(), "undo must not start audio");
+}
+
+#[test]
+fn a_stopped_undo_does_not_credit_a_listen_for_the_silent_track() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-stopped-listen");
+    let (engine, handle) = start(&dir, base_settings());
+    play(&engine, vec![track("a", "Album", 180.0)]);
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, Call::Load { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    wait_queue_changed(&engine);
+    handle.emit(azurose_engine::backend::BackendEvent::Position(90.0));
+    wait_snapshot(&engine, "ninety seconds", |snapshot| {
+        snapshot.playback.position_s >= 90.0
+    });
+    engine.send(Command::Transport(transport::Command::ClearQueue(
+        QueueScope::All,
+    )));
+    let (token, _) = wait_undo_available(&engine);
+    let plays = |rows: &[azurose_engine::protocol::query::TrackPlayStat]| {
+        rows.iter()
+            .find(|row| row.track_id == "a")
+            .map(|row| row.plays)
+    };
+    let before = plays(&block_on(engine.stats()).expect("stats").rows);
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_snapshot(&engine, "the restored stopped queue", |snapshot| {
+        snapshot.queue.current == Some(QueueRef::Source(0)) && snapshot.playback.position_s >= 90.0
+    });
+    // Nothing is audible, so no listen may be started or credited for the restored track.
+    std::thread::sleep(Duration::from_millis(200));
+    let after = plays(&block_on(engine.stats()).expect("stats").rows);
+    assert_eq!(after, before, "undo must not credit a silent track");
+    shutdown(&engine);
+    let saved = azurose_core::PlayStats::load();
+    let persisted = saved.tracks.get("a").map(|row| row.count);
+    assert_eq!(
+        persisted,
+        before.map(|plays| plays as i32),
+        "the shutdown flush must not add a listen for the silent track"
+    );
 }

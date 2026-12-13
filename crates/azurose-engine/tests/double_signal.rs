@@ -62,11 +62,19 @@ fn a_second_signal_during_an_early_shutdown_exits_143() {
     if std::env::var_os(CHILD_ENV).is_some() {
         return;
     }
-    let output = Command::new(std::env::current_exe().expect("test binary path"))
+    let child = Command::new(std::env::current_exe().expect("test binary path"))
         .args(["--exact", "early_double_signal_child", "--nocapture"])
         .env(CHILD_ENV, "1")
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("run the child");
+    let child_pid = child.id();
+    let output = child.wait_with_output().expect("wait for the child");
+    // The child force-exits from the signal handler, so it cannot clean up itself.
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("azurose-wp516a-double-signal-{child_pid}")),
+    );
     assert_eq!(
         output.status.code(),
         Some(143),

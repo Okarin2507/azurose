@@ -311,59 +311,68 @@ pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
         ));
         return;
     };
-    // A stopped engine is not an error for the stream: it is the terminal `engineStopped` item
-    // that lets the app quit cleanly (an early SIGTERM can land before Dart ever attached).
-    if stopped(&engine) {
-        let _ = sink.add(crate::api::event::BridgeEvent::engine_stopped());
-        return;
-    }
-    let subscription = crate::api::stream::Subscription::new();
-    // Take the subscription before returning: `attach` subscribes before its first await, and
-    // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
-    // runtime, so no frb worker thread blocks.
-    let started = crate::api::stream::start_stream(&engine);
     let emitter = sink.clone();
+    let errors = emitter.clone();
+    let _task = start_events(
+        engine,
+        move |event| emitter.add(event).is_ok(),
+        move |message| {
+            let _ = errors.add_error(message);
+        },
+    );
+}
+
+/// Starts the `events()` stream for `engine` and returns its forwarder task.
+///
+/// The terminal branch lives here so a unit test can drive the exact code `events()` uses without
+/// constructing an frb `StreamSink`: a stopped engine emits one `EngineStopped` item and returns
+/// `None`; a live engine returns the spawned forwarder.
+pub(crate) fn start_events(
+    engine: Arc<Engine>,
+    mut emit: impl FnMut(crate::api::event::BridgeEvent) -> bool + Send + 'static,
+    mut on_error: impl FnMut(String) + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    // A stopped engine is not an error for the stream: it is the terminal `engineStopped` item
+    // that lets the app quit cleanly (an early SIGTERM can land before Dart ever attached). A
+    // shutdown that is merely requested but still flushing keeps the live attach path; the
+    // terminal item follows only once `is_closed()` is true.
+    let started = match crate::api::stream::start_stream(&engine) {
+        crate::api::stream::StreamStart::Terminal(event) => {
+            let _ = emit(*event);
+            return None;
+        }
+        crate::api::stream::StreamStart::Attach(started) => started,
+    };
+    let subscription = crate::api::stream::Subscription::new();
     let task_engine = Arc::clone(&engine);
-    let _task = engine.spawn(async move {
-        let started = match started {
-            crate::api::stream::StreamStart::Terminal(event) => {
-                let _ = emitter.add(*event);
-                return;
-            }
-            crate::api::stream::StreamStart::Attach(started) => started,
-        };
+    Some(engine.spawn(async move {
         let attached = match started {
             crate::api::stream::StartedAttach::Pending(future) => match future.await {
                 Ok(attached) => attached,
                 // Shutdown between `events()` and the snapshot reply: deliver the terminal item.
                 Err(azurose_engine::AttachError::Closed) => {
-                    let _ = emitter.add(crate::api::event::BridgeEvent::engine_stopped());
+                    let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
                     return;
                 }
                 Err(err) => {
-                    let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                    on_error(crate::api::stream::attach_error(err).message);
                     return;
                 }
             },
             crate::api::stream::StartedAttach::Ready(attached) => *attached,
             crate::api::stream::StartedAttach::Failed(azurose_engine::AttachError::Closed) => {
-                let _ = emitter.add(crate::api::event::BridgeEvent::engine_stopped());
+                let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
                 return;
             }
             crate::api::stream::StartedAttach::Failed(err) => {
-                let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                on_error(crate::api::stream::attach_error(err).message);
                 return;
             }
         };
-        if let Err(err) =
-            crate::api::stream::forward(task_engine, attached, subscription, |event| {
-                emitter.add(event).is_ok()
-            })
-            .await
-        {
-            let _ = emitter.add_error(err.message);
+        if let Err(err) = crate::api::stream::forward(task_engine, attached, subscription, emit).await {
+            on_error(err.message);
         }
-    });
+    }))
 }
 
 pub(crate) fn send_or_closed(engine: &Arc<Engine>, command: Command) -> Result<(), BridgeError> {
