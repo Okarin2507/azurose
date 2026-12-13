@@ -114,6 +114,9 @@ pub(crate) struct Coordinator {
     pub(crate) session_last_saved: Instant,
     /// Bumped for every `QueueChanged` so clients can invalidate cached pages.
     pub(crate) queue_revision: u64,
+    /// Bumped every time a track actually starts (including a second copy of the same id). The
+    /// queue undo slot compares it so a duplicate id cannot hide a track change.
+    pub(crate) play_start_gen: u64,
     /// Library load counter for `Library::Changed` (core has no generation of its own).
     pub(crate) library_generation: u64,
     /// Bumped together with every `Settings::Saved` event; `Snapshot` exposes it.
@@ -321,6 +324,7 @@ impl Coordinator {
         snapshot_rx: mpsc::UnboundedReceiver<oneshot::Sender<Snapshot>>,
         query_rx: mpsc::UnboundedReceiver<QueryRequest>,
         mut signals: ShutdownSignals,
+        closed: tokio::sync::watch::Sender<bool>,
     ) {
         let mut hw_poll_tick = tokio::time::interval(Duration::from_secs(1));
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -470,6 +474,9 @@ impl Coordinator {
                 }
             }
         }
+        // Mark the engine closed *before* the snapshot/query receivers (parameters) drop, so an
+        // attach that fails with `Closed` can rely on `Engine::is_closed()` being true.
+        let _ = closed.send(true);
     }
 }
 

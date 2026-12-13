@@ -44,6 +44,10 @@ pub(crate) enum QueryRequest {
     Settings {
         reply: oneshot::Sender<AppSettings>,
     },
+    /// The track a listen is currently open for, if any. A test hook for the undo/listen rules.
+    ActiveListen {
+        reply: oneshot::Sender<Option<String>>,
+    },
 }
 
 impl Coordinator {
@@ -76,6 +80,14 @@ impl Coordinator {
             }
             QueryRequest::Settings { reply } => {
                 let _ = reply.send(self.settings.clone());
+            }
+            QueryRequest::ActiveListen { reply } => {
+                let _ = reply.send(
+                    self.listens
+                        .current
+                        .as_ref()
+                        .map(|(track, _, _)| track.runtime_key().to_owned()),
+                );
             }
         }
     }

@@ -264,8 +264,8 @@ impl Coordinator {
             restored_from_backup: LibraryStore::restored_from_backup(),
         }));
     }
-
     pub(crate) async fn reload_library(&mut self, reconcile_queue: bool) {
+        let old_ids = self.undo.is_some().then(|| self.library_track_ids());
         let albums = match tokio::task::spawn_blocking(LibraryStore::load).await {
             Ok(Ok(albums)) => Arc::<[Album]>::from(albums),
             Ok(Err(err)) => {
@@ -282,7 +282,7 @@ impl Coordinator {
         info!(albums = albums.len(), "Loaded library");
         self.albums = Arc::clone(&albums);
         self.emit_library_changed();
-        self.drop_undo_for_missing_library_tracks();
+        self.drop_undo_for_library_reload(old_ids);
         if reconcile_queue && !self.queue.is_empty() {
             let track_map = build_track_map(&self.albums);
             let (q_changed, cur_removed) =

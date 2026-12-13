@@ -17,7 +17,7 @@ use azurose_engine::protocol::command::library;
 use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::query::QueueSection;
-use azurose_engine::protocol::types::QueueScope;
+use azurose_engine::protocol::types::{QueueRef, QueueScope};
 
 use harness::*;
 use support::{
@@ -116,8 +116,10 @@ fn an_additive_rescan_keeps_the_undo() {
         .is_some()
     );
     wait_queue_changed(&engine);
-    engine.send(Command::Transport(transport::Command::ClearQueue(
-        QueueScope::All,
+    // Remove b but keep a playing: the live queue stays non-empty, so the old unconditional
+    // reload drop would be exercised. The slot's snapshot still holds a and b.
+    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
+        QueueRef::Source(1),
     )));
     let (token, _) = wait_undo_available(&engine);
 
@@ -258,4 +260,164 @@ fn an_album_purge_that_hits_the_slot_withdraws_the_undo() {
     wait_undo_expired(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
     wait_undo_expired(&engine, token);
+}
+
+/// A playlist with stream/offline ids keeps its undo across an additive reload: the reload
+/// removed no library track, even though those ids were never in the library.
+#[test]
+fn a_playlist_with_non_library_ids_survives_an_additive_reload() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-playlist-reload");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let cover_dir = azurose_core::CoverPaths::cover_dir();
+    std::fs::create_dir_all(&cover_dir).expect("cover dir");
+    let cover = cover_dir.join("native_pl_reload.jpg");
+    std::fs::write(&cover, b"cover").expect("cover");
+    azurose_core::CollectionsStore::save(&azurose_core::CollectionsData {
+        playlists: vec![azurose_core::PlaylistData {
+            id: 9,
+            name: "Streams and drives".to_owned(),
+            cover_art: Some(cover.to_string_lossy().into_owned()),
+            track_ids: vec![
+                "ytm:abcdefghijk".to_owned(),
+                "/media/unplugged/track.flac".to_owned(),
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let audio_dir = dir.path().join("audio");
+    std::fs::create_dir_all(&audio_dir).expect("audio dir");
+    let (engine, _handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    drain_startup_scan(&engine);
+    assert!(engine.send(Command::Collections(
+        azurose_engine::protocol::command::collections::Command::DeletePlaylist(9)
+    )));
+    let (token, _) = wait_undo_available(&engine);
+    let new_track = audio_dir.join("new.wav");
+    write_silence_wav(&new_track);
+    assert!(
+        engine.send(Command::Library(library::Command::ScanFiles(vec![
+            new_track
+        ])))
+    );
+    drain_startup_scan(&engine);
+    wait_snapshot(&engine, "the additive scan", |snapshot| {
+        snapshot.library.track_count == 1
+    });
+    assert!(
+        engine.send(Command::Engine(engine_command::Command::Undo { token })),
+        "a reload that removed nothing must keep the playlist undo"
+    );
+    assert!(
+        wait_for_event(
+            &engine,
+            |kind| matches!(kind, EventKind::Collections(_)),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    let data = block_on(engine.collections()).expect("collections").data;
+    let restored = data
+        .playlists
+        .iter()
+        .find(|playlist| playlist.id == 9)
+        .expect("the restored playlist");
+    assert_eq!(restored.name, "Streams and drives");
+    assert_eq!(
+        restored.track_ids,
+        ["ytm:abcdefghijk", "/media/unplugged/track.flac"]
+    );
+    assert!(cover.exists());
+    shutdown(&engine);
+}
+
+/// Purging an album whose tracks are not in the undo snapshot keeps the slot.
+#[test]
+fn an_unrelated_album_purge_keeps_the_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-unrelated-purge");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let json = serde_json::json!({
+        "Album A": {
+            "name": "Album A",
+            "artist": "A",
+            "year": 2020,
+            "addedAt": 1,
+            "tracks": [{
+                "id": "a",
+                "title": "a",
+                "artist": "A",
+                "album": "Album A",
+                "filePath": "/music/a.flac",
+                "duration": 180.0
+            }]
+        },
+        "Album B": {
+            "name": "Album B",
+            "artist": "B",
+            "year": 2021,
+            "addedAt": 2,
+            "tracks": [{
+                "id": "c",
+                "title": "c",
+                "artist": "B",
+                "album": "Album B",
+                "filePath": "/music/c.flac",
+                "duration": 180.0
+            }]
+        }
+    });
+    std::fs::write(
+        dir.path().join("library.json"),
+        serde_json::to_vec(&json).expect("json"),
+    )
+    .expect("write library");
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    wait_snapshot(&engine, "two library tracks", |snapshot| {
+        snapshot.library.track_count == 2
+    });
+    play(&engine, vec![scanner_track(Path::new("a"))]);
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, mock::Call::Load { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    wait_queue_changed(&engine);
+    engine.send(Command::Transport(transport::Command::ClearQueue(
+        QueueScope::All,
+    )));
+    let (token, _) = wait_undo_available(&engine);
+    assert!(
+        engine.send(Command::Library(library::Command::DeleteAlbums(vec![(
+            "Album B".to_owned(),
+            "B".to_owned()
+        )])))
+    );
+    assert!(
+        wait_for_event(
+            &engine,
+            |kind| matches!(
+                kind,
+                EventKind::Library(
+                    azurose_engine::protocol::event::library::Event::AlbumsDeleteFinished
+                )
+            ),
+            Duration::from_secs(10)
+        )
+        .is_some(),
+        "the unrelated purge did not finish"
+    );
+    assert!(
+        engine.send(Command::Engine(engine_command::Command::Undo { token })),
+        "an unrelated purge must keep the undo slot"
+    );
+    wait_snapshot(&engine, "the restored queue", |snapshot| {
+        snapshot.queue.source.len == 1
+    });
+    assert_eq!(queue_ids(&engine, QueueSection::Source), ["a".to_owned()]);
+    shutdown(&engine);
 }

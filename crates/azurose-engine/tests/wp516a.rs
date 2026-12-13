@@ -556,6 +556,11 @@ fn a_stopped_undo_does_not_credit_a_listen_for_the_silent_track() {
         snapshot.queue.current == Some(QueueRef::Source(0)) && snapshot.playback.position_s >= 90.0
     });
     // Nothing is audible, so no listen may be started or credited for the restored track.
+    assert_eq!(
+        block_on(engine.active_listen_track()).expect("listen state"),
+        None,
+        "a stopped undo must not open a listen for the silent track"
+    );
     std::thread::sleep(Duration::from_millis(200));
     let after = plays(&block_on(engine.stats()).expect("stats").rows);
     assert_eq!(after, before, "undo must not credit a silent track");

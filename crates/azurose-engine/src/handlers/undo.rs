@@ -35,12 +35,14 @@ impl Coordinator {
         let expires_at_ms = deadline
             .saturating_duration_since(self.started_at)
             .as_millis() as u64;
-        let current_key = match &action {
-            UndoAction::Queue { .. } => self
-                .queue
-                .current()
-                .map(|track| track.runtime_key().to_owned()),
-            UndoAction::Playlist { .. } => None,
+        let (current_key, play_start_gen) = match &action {
+            UndoAction::Queue { .. } => (
+                self.queue
+                    .current()
+                    .map(|track| track.runtime_key().to_owned()),
+                self.play_start_gen,
+            ),
+            UndoAction::Playlist { .. } => (None, 0),
         };
         let slot = UndoSlot {
             token,
@@ -48,6 +50,7 @@ impl Coordinator {
             deadline,
             generation,
             current_key,
+            play_start_gen,
             action,
         };
         self.pin_undo_cover(&slot.action);
@@ -152,7 +155,7 @@ impl Coordinator {
             .queue
             .current()
             .map(|track| track.runtime_key().to_owned());
-        if now == slot.current_key {
+        if now == slot.current_key && self.play_start_gen == slot.play_start_gen {
             return;
         }
         self.drop_queue_undo();
@@ -223,41 +226,29 @@ impl Coordinator {
         }
     }
 
-    /// Drops a slot whose snapshot references a track the current library no longer has.
-    ///
-    /// Additive scans keep the slot; an album purge or a rescan that removed a referenced track
-    /// withdraws it.
-    pub(crate) fn drop_undo_for_missing_library_tracks(&mut self) {
-        if self.undo.is_none() {
-            return;
-        }
-        let albums = Arc::clone(&self.albums);
-        let present: std::collections::HashSet<String> = albums
+    /// All local track ids in the current library, for a reload's removed-id diff.
+    pub(crate) fn library_track_ids(&self) -> std::collections::HashSet<String> {
+        self.albums
             .iter()
             .flat_map(|album| album.tracks.iter().map(|track| track.id.clone()))
-            .collect();
-        self.drop_undo_for_missing_ids(&present);
+            .collect()
     }
 
-    /// Drops a slot whose snapshot references a track that is no longer in the library.
-    pub(crate) fn drop_undo_for_missing_ids(
+    /// Drops a slot whose snapshot references a track this reload actually removed.
+    ///
+    /// `old` is the library id set captured before the reload. Ids the slot holds that were never
+    /// library tracks (`ytm:` streams, an unplugged drive's paths) are not invalidated; additive
+    /// reloads have an empty difference and keep the slot.
+    pub(crate) fn drop_undo_for_library_reload(
         &mut self,
-        present: &std::collections::HashSet<String>,
+        old: Option<std::collections::HashSet<String>>,
     ) {
-        let Some(slot) = self.undo.as_ref() else {
+        let Some(old) = old else {
             return;
         };
-        let missing = match &slot.action {
-            UndoAction::Queue { queue, .. } => {
-                queue.all_track_ids().iter().any(|id| !present.contains(id))
-            }
-            UndoAction::Playlist { data, .. } => {
-                data.track_ids.iter().any(|id| !present.contains(id))
-            }
-        };
-        if missing {
-            self.drop_any_undo();
-        }
+        let new = self.library_track_ids();
+        let removed: std::collections::HashSet<String> = old.difference(&new).cloned().collect();
+        self.drop_undo_for_removed_ids(&removed);
     }
 
     fn drop_any_undo(&mut self) {

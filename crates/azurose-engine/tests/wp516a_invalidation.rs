@@ -27,7 +27,10 @@ use azurose_engine::{EngineOptions, engine_start_in_dir_with};
 
 use harness::*;
 use mock::Call;
-use support::{loaded_keys, queue_ids, wait_snapshot, wait_undo_available, wait_undo_expired};
+use support::{
+    loaded_keys, queue_ids, wait_queue_changed, wait_snapshot, wait_undo_available,
+    wait_undo_expired_fast,
+};
 
 /// One library track (`lib`), used by the Play-on-empty fallback probe.
 fn seed_library(dir: &std::path::Path) {
@@ -85,13 +88,13 @@ fn arm_slot(engine: &azurose_engine::Engine) -> u64 {
 fn a_track_change_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-natural-end");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     handle.emit(azurose_engine::backend::BackendEvent::Ended);
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b"]);
 }
 
@@ -99,13 +102,13 @@ fn a_track_change_withdraws_the_undo() {
 fn a_next_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-next");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     engine.send(Command::Transport(transport::Command::Next));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b"]);
     assert_eq!(
         block_on(engine.snapshot()).expect("snapshot").queue.current,
@@ -120,7 +123,7 @@ fn a_next_withdraws_the_undo() {
 fn a_next_after_removing_the_current_row_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-remove-then-next");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     engine.send(Command::Transport(transport::Command::RemoveFromQueue(
         QueueRef::Source(0),
@@ -135,10 +138,10 @@ fn a_next_after_removing_the_current_row_withdraws_the_undo() {
         .is_some()
     );
     engine.send(Command::Transport(transport::Command::Next));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     handle.clear_calls();
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.current, Some(QueueRef::Source(1)));
     assert_eq!(snapshot.playback.current.expect("current").key, "c");
@@ -150,7 +153,7 @@ fn a_next_after_removing_the_current_row_withdraws_the_undo() {
 fn a_jump_after_clearing_the_playing_user_item_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-jump");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     engine.send(Command::Transport(transport::Command::InsertIntoQueue(
         vec![track("u1", "User", 120.0), track("u2", "User", 120.0)],
@@ -171,9 +174,9 @@ fn a_jump_after_clearing_the_playing_user_item_withdraws_the_undo() {
     engine.send(Command::Transport(transport::Command::JumpToQueue(
         QueueRef::Source(1),
     )));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.current, Some(QueueRef::Source(1)));
     assert_eq!(snapshot.playback.current.expect("current").key, "b");
@@ -187,7 +190,7 @@ fn a_play_after_clear_all_withdraws_the_undo() {
     let dir = TempDir::new("undo-play-after-clear");
     azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
     seed_library(dir.path());
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     wait_snapshot(&engine, "the library", |snapshot| {
         snapshot.library.track_count == 1
     });
@@ -197,9 +200,9 @@ fn a_play_after_clear_all_withdraws_the_undo() {
     )));
     let (token, _) = wait_undo_available(&engine);
     engine.send(Command::Transport(transport::Command::TogglePlayPause));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     assert_eq!(snapshot.playback.current.expect("current").key, "lib");
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["lib"]);
@@ -209,7 +212,7 @@ fn a_play_after_clear_all_withdraws_the_undo() {
 fn a_repeat_toggle_keeps_the_undo_and_the_live_mode() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-repeat");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     engine.send(Command::Transport(transport::Command::CycleRepeat));
@@ -235,13 +238,13 @@ fn a_repeat_toggle_keeps_the_undo_and_the_live_mode() {
 fn a_shuffle_toggle_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-shuffle");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     engine.send(Command::Transport(transport::Command::ToggleShuffle));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b"]);
 }
 
@@ -249,7 +252,7 @@ fn a_shuffle_toggle_withdraws_the_undo() {
 fn a_new_source_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-new-source");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     engine.send(Command::Transport(transport::Command::PlaySource {
@@ -258,9 +261,9 @@ fn a_new_source_withdraws_the_undo() {
         start: Some(0),
         shuffle: None,
     }));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["x"]);
 }
 
@@ -270,15 +273,15 @@ fn a_ytm_disable_withdraws_the_undo() {
     let dir = TempDir::new("undo-ytm-disable");
     let mut settings = base_settings();
     settings.ytm_enabled = true;
-    let (engine, handle) = start(&dir, settings.clone());
+    let (engine, handle) = start_with_undo_window(&dir, settings.clone(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     let mut next = AppSettings::load();
     next.ytm_enabled = false;
     engine.send(Command::Settings(settings::Command::Update(Box::new(next))));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b"]);
 }
 
@@ -286,15 +289,15 @@ fn a_ytm_disable_withdraws_the_undo() {
 fn an_insert_withdraws_the_undo() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-insert");
-    let (engine, handle) = start(&dir, base_settings());
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
     play_three(&engine, &handle);
     let token = arm_slot(&engine);
     engine.send(Command::Transport(transport::Command::InsertIntoQueue(
         vec![track("u1", "User", 120.0)],
     )));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b"]);
     assert_eq!(queue_ids(&engine, QueueSection::PlayNext), ["u1"]);
 }
@@ -391,9 +394,9 @@ fn an_open_file_withdraws_the_undo() {
         .clone()
         .expect("platform started");
     sender.send(PlatformEvent::OpenUris(vec![audio_id.clone()]));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
-    wait_undo_expired(&engine, token);
+    wait_undo_expired_fast(&engine, token);
     assert_eq!(
         queue_ids(&engine, QueueSection::Source),
         [audio_id],
@@ -437,4 +440,73 @@ fn moving_the_crossfade_target_away_cancels_it() {
         "moving the fade target away must cancel the crossfade"
     );
     shutdown(&engine);
+}
+
+/// A duplicate id started again is still a track change: the play-start generation catches it
+/// even though the runtime key is unchanged.
+#[test]
+fn a_duplicate_id_start_withdraws_the_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-duplicate-id");
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    play(
+        &engine,
+        vec![
+            track("a", "Album A", 180.0),
+            track("a", "Album A", 180.0),
+            track("c", "Album C", 180.0),
+        ],
+    );
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, Call::Load { .. }),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    wait_queue_changed(&engine);
+    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
+        QueueRef::Source(2),
+    )));
+    let (token, _) = wait_undo_available(&engine);
+    // Next starts the second copy of "a": same key, new play-start generation.
+    engine.send(Command::Transport(transport::Command::Next));
+    wait_undo_expired_fast(&engine, token);
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_undo_expired_fast(&engine, token);
+    assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "a"]);
+    assert_eq!(
+        block_on(engine.snapshot()).expect("snapshot").queue.current,
+        Some(QueueRef::Source(1))
+    );
+}
+
+/// A radio start replaces the queue context; it must withdraw the undo.
+#[cfg(feature = "ytm")]
+#[test]
+fn a_radio_start_withdraws_the_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-radio-start");
+    let mut settings = base_settings();
+    settings.ytm_enabled = true;
+    let (engine, handle) = start_with_undo_window(&dir, settings, Duration::from_secs(60));
+    play_three(&engine, &handle);
+    let token = arm_slot(&engine);
+    engine.send(Command::Ytm(
+        azurose_engine::protocol::command::ytm::Command::StartRadio(azurose_core::YtmTrack::new(
+            "abcdefghijk",
+            "Title",
+            "Artist",
+            "Album",
+            180.0,
+            None,
+            None,
+            None,
+            None,
+        )),
+    ));
+    wait_undo_expired_fast(&engine, token);
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
+    wait_undo_expired_fast(&engine, token);
 }

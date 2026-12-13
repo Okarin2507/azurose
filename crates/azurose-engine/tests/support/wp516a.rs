@@ -112,3 +112,23 @@ pub(crate) fn wait_snapshot(
     }
     panic!("timed out waiting for {what}");
 }
+
+/// Like [`wait_undo_expired`] but bounded to two seconds, so a test using a long undo window
+/// proves an active withdrawal rather than natural expiry.
+pub(crate) fn wait_undo_expired_fast(engine: &Engine, token: u64) {
+    let seen = wait_for_event(
+        engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Engine(engine_event::Event::UndoExpired { token: expired })
+                    if *expired == token
+            )
+        },
+        Duration::from_secs(2),
+    );
+    assert!(
+        seen.is_some(),
+        "UndoExpired({token}) did not arrive within 2 s (natural expiry or no withdrawal)"
+    );
+}

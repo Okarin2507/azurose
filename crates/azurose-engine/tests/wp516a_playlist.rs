@@ -212,3 +212,54 @@ fn a_newer_delete_with_the_same_cover_keeps_it() {
     assert_eq!(restored.cover_art.as_deref(), Some(cover_url.as_str()));
     assert!(cover.exists());
 }
+
+#[test]
+fn a_backup_restore_withdraws_the_playlist_undo() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-backup-restore");
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    CollectionsStore::save(&CollectionsData {
+        playlists: vec![PlaylistData {
+            id: 9,
+            name: "Backed up".to_owned(),
+            track_ids: vec!["/m/backed.flac".to_owned()],
+            ..PlaylistData::default()
+        }],
+        ..CollectionsData::default()
+    });
+    let (engine, _handle) = start(&dir, base_settings());
+    wait_collections_updated(&engine);
+    let backup = dir.path().join("collections.zip");
+    engine.send(Command::Playlists(
+        azurose_engine::protocol::command::playlists::Command::ExportCollectionsZip {
+            dest: backup.clone(),
+        },
+    ));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !backup.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(backup.exists(), "the collections backup was not written");
+
+    engine.send(Command::Collections(
+        collections_command::Command::DeletePlaylist(9),
+    ));
+    let (token, _) = wait_undo_available(&engine);
+    engine.send(Command::Playlists(
+        azurose_engine::protocol::command::playlists::Command::ImportCollectionsZip {
+            path: backup,
+            replace: true,
+        },
+    ));
+    wait_undo_expired(&engine, token);
+    assert!(
+        engine.send(Command::Engine(engine_command::Command::Undo { token })),
+        "the import already applied the backup; the stale undo is refused"
+    );
+    wait_undo_expired(&engine, token);
+    let data = block_on(engine.collections()).expect("collections").data;
+    assert!(
+        data.playlists.iter().any(|playlist| playlist.id == 9),
+        "the backup restored the playlist"
+    );
+}

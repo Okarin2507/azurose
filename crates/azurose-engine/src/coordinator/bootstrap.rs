@@ -51,7 +51,18 @@ pub(crate) async fn run(
     let cold_open_uris = std::mem::take(&mut start.startup.open_uris);
     let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
 
-    if start.signals.early.is_some() {
+    if let Some(signal) = start.signals.early {
+        // The early latch and Tokio can both have seen the same signal when it landed in the
+        // install window. Consume one Tokio notification so `run_signal_shutdown` does not take
+        // it for the second (force-exit) signal. A genuinely repeated signal stays queued.
+        let duplicate = match signal {
+            libc::SIGTERM => start.signals.sigterm.as_mut(),
+            libc::SIGINT => start.signals.sigint.as_mut(),
+            _ => None,
+        };
+        if let Some(stream) = duplicate {
+            let _ = tokio::time::timeout(Duration::ZERO, stream.recv()).await;
+        }
         // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
         // the session, so run the one signal-shutdown path: it emits `WindowCommand(Quit)`,
         // flushes settings from a closing UI, shuts down (saving the session), emits
@@ -80,11 +91,8 @@ pub(crate) async fn run(
     coord.start_startup_sync();
 
     coord
-        .run(cmd_rx, snapshot_rx, query_rx, start.signals)
+        .run(cmd_rx, snapshot_rx, query_rx, start.signals, start.closed)
         .await;
-    // Wake `next_event`/attached streams instead of letting them wait on a channel no one sends
-    // to any more (the `Engine` keeps a broadcaster clone alive for future subscribers).
-    let _ = start.closed.send(true);
 }
 
 pub(crate) async fn build(
@@ -217,6 +225,7 @@ pub(crate) async fn build(
         settings_dirty_since: None,
         session_last_saved: Instant::now(),
         queue_revision: 0,
+        play_start_gen: 0,
         library_generation: 0,
         settings_generation: AtomicU64::new(0),
         collections_generation: AtomicU64::new(0),

@@ -275,10 +275,12 @@ flowchart LR
     8 s (`UNDO_WINDOW`; the snackbar is 6 s). A queue slot records the current track as it was
     right after the edit and is valid only while that is still the current track. It is dropped by
     expiry, a newer journaled edit, shutdown, any track change (natural end, gapless or crossfade
-    advance, Next/Previous/Jump, a play on an empty queue, an open file, a radio start), an explicit
-    user queue edit (insert, remove, clear, move, a new source, shuffle toggle), a collections
-    change for a playlist delete, or a library change that removed a track the slot's snapshot
-    references (an album purge/rescan; an additive rescan keeps it). Automatic changes that leave
+    advance, Next/Previous/Jump, a play on an empty queue, an open file, a radio start; a second
+    copy of the same id counts because starts carry a play-start generation), an explicit user
+    queue edit (insert, remove, clear, move, a new source, shuffle toggle), a collections change
+    for a playlist delete, or a library change that removed a track the slot's snapshot
+    references (an album purge/rescan; an additive rescan keeps it). A playlist id that was never
+    in the library (`ytm:` streams, an unplugged drive) is not such a removal. Automatic changes that leave
     the current track alone (radio `append_auto`, a repeat toggle) keep the slot. `Engine::Undo
     { token }` applies it once; a stale token or a queue current/loaded track that no longer
     matches the post-edit current is refused with `Engine::UndoExpired` and leaves the live queue
@@ -393,10 +395,11 @@ engine's `tray`/`portal` features moved to `azurose-platform-linux`.
 `OnceLock`: it builds the `azurose-rt` runtime (three workers, two-second bounded shutdown), starts the
 coordinator, loads `library.json`, collections, stats and the session off-thread, starts the host's
 `PlaybackBackend` on the saved output and the host's `PlatformServices` implementation, then serves commands.
-Before that load starts, `Engine::start` registers the SIGTERM/SIGINT streams and consumes (and disarms) the
+Before that load starts, `Engine::start` registers the SIGTERM/SIGINT streams and then consumes (and disarms) the
 process-start latch (`early_signal`), so a signal that lands during the load still ends in an orderly shutdown
-with the session saved; a second signal during that shutdown goes through the one signal-shutdown path and
-force-exits with 143/130. Once Tokio owns the signals the latch never acts again.
+with the session saved; a notification the latch and Tokio both saw is consumed once before the shutdown starts, and
+a second signal goes through the one signal-shutdown path and force-exits with 143/130. Once Tokio owns the signals
+the latch never acts again.
 `EngineOptions` carries the backend, the platform (default `NullPlatform`), the startup settings and the cold-open
 URIs; a host without audio passes `core::backend::SilentBackend`. `engine_start_in_dir` and
 `engine_start_in_dir_with` are the non-global test/embedding constructors.

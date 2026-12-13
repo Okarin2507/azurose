@@ -358,6 +358,10 @@ impl Coordinator {
         duration_override: Option<f64>,
         resume_tracker: Option<(f64, bool)>,
     ) {
+        self.play_start_gen = self.play_start_gen.wrapping_add(1);
+        // A start is a current-track change even when a duplicate id keeps the runtime key the
+        // same; `emit_queue` may have run before this (Next/gapless), so withdraw here as well.
+        self.withdraw_queue_undo_if_current_changed();
         let key = track.runtime_key().to_owned();
         // Loaded id first, so Video mode sees the song as playing (placeholder, prefetch).
         self.mpv_loaded_track_id = Some(key.clone());

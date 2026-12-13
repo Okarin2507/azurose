@@ -7,9 +7,11 @@
 //! A queue slot records the current track as it was immediately after the edit. It stays valid
 //! only while that is still the current track: **any** track change withdraws it — natural end,
 //! gapless or crossfade advance, Next/Previous/Jump, a play on an empty queue, an open file or a
-//! radio start. Automatic queue changes that leave the current track alone (radio `append_auto`, a
-//! repeat toggle) keep it. Explicit user edits (insert, remove, clear, move, a new source, shuffle)
-//! always withdraw it, whatever they do to the current track.
+//! radio start. A track start is tracked by a monotonically increasing play-start generation, so
+//! starting a second copy of the same id is still a change. Automatic queue changes that leave the
+//! current track alone (radio `append_auto`, a repeat toggle) keep it. Explicit user edits
+//! (insert, remove, clear, move, a new source, shuffle) always withdraw it, whatever they do to the
+//! current track.
 //!
 //! A slot is also invalidated by:
 //!
@@ -52,6 +54,9 @@ pub(crate) struct UndoSlot {
     /// The current track key immediately after the edit (queue slots). The slot is only valid
     /// while the current track is still this one; any track change withdraws it.
     pub(crate) current_key: Option<String>,
+    /// The play-start generation after the edit. A duplicate id started again is still a track
+    /// change, so the key alone is not enough.
+    pub(crate) play_start_gen: u64,
     pub(crate) action: UndoAction,
 }
 

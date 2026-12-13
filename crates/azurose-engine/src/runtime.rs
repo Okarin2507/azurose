@@ -155,14 +155,11 @@ impl Engine {
         let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
-        // Disarm the early latch first: a SIGTERM that lands between creating the Tokio streams
-        // and disarming would otherwise be counted twice (once by the latch, once by Tokio) and
-        // the shutdown would take it for a second signal and force-exit without saving. The
-        // window between disarming and installing Tokio's handlers is a few instructions.
-        let early_signal = crate::early_signal::take_early_shutdown_signal();
-        // Register the shutdown signals before the coordinator does any startup work, so a signal
-        // during the library/session load is queued instead of killing the process.
-        let signals = {
+        // Register the Tokio streams first, then disarm/take the early latch. A signal in the
+        // window is then seen by both handlers; the coordinator consumes the duplicate Tokio
+        // notification before it treats a later one as the second (force-exit) signal. The other
+        // order would swallow a SIGTERM in the few instructions between disarm and install.
+        let mut signals = {
             let _guard = handle.enter();
             crate::coordinator::ShutdownSignals {
                 sigterm: crate::coordinator::unix_signal(
@@ -171,9 +168,10 @@ impl Engine {
                 sigint: crate::coordinator::unix_signal(
                     tokio::signal::unix::SignalKind::interrupt(),
                 ),
-                early: early_signal,
+                early: None,
             }
         };
+        signals.early = crate::early_signal::take_early_shutdown_signal();
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,

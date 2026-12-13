@@ -74,16 +74,6 @@ impl Coordinator {
         }
         self.emit_queue();
         self.save_queue_async();
-        self.arm_undo(
-            UndoKind::RemoveFromQueue,
-            UndoAction::Queue {
-                queue: before,
-                position_s: position_before,
-                stopped,
-                changed_current,
-            },
-        )
-        .await;
         if was_current {
             if self.queue.current().is_some() {
                 self.start_current_track(0.0).await;
@@ -95,6 +85,18 @@ impl Coordinator {
             self.sync_mpris();
             self.maybe_trigger_ytm_autoplay_radio();
         }
+        // Arm after the edit's own audio transition: a removed current row starts the next track,
+        // and the slot records that track's play-start generation.
+        self.arm_undo(
+            UndoKind::RemoveFromQueue,
+            UndoAction::Queue {
+                queue: before,
+                position_s: position_before,
+                stopped,
+                changed_current,
+            },
+        )
+        .await;
     }
 
     pub(crate) async fn move_in_queue(&mut self, from: QueueRef, to: QueueRef) {
@@ -155,6 +157,18 @@ impl Coordinator {
             != self.queue.current().map(|track| track.runtime_key());
         self.emit_queue();
         self.save_queue_async();
+        if cleared_current {
+            self.stop_to_idle().await;
+        } else {
+            self.sync_mpv_next();
+            self.sync_mpris();
+            // Clearing the queue must not immediately refill it with autoplay radio.
+            if scope != QueueScope::Upcoming {
+                self.maybe_trigger_ytm_autoplay_radio();
+            }
+        }
+        // Arm after the edit's own audio transition (ClearQueue(All) stops; the new current is
+        // whatever the clear left), so the slot records the final post-edit state.
         if changed {
             self.arm_undo(
                 UndoKind::ClearQueue,
@@ -166,16 +180,6 @@ impl Coordinator {
                 },
             )
             .await;
-        }
-        if cleared_current {
-            self.stop_to_idle().await;
-        } else {
-            self.sync_mpv_next();
-            self.sync_mpris();
-            // Clearing the queue must not immediately refill it with autoplay radio.
-            if scope != QueueScope::Upcoming {
-                self.maybe_trigger_ytm_autoplay_radio();
-            }
         }
     }
 }
