@@ -112,6 +112,21 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     private var lastEngineVolume: Float = 1f
 
+    /** Engine mute state, mirrored here so volume/load/swap paths can never unmute. */
+    @Volatile
+    private var isMuted: Boolean = false
+
+    /** Set by `shutdown`: in-flight loads must not resurrect a released player. */
+    @Volatile
+    private var released: Boolean = false
+
+    /** Seek/pause overrides arriving while a `load` enrichment is in flight (review race). */
+    @Volatile
+    private var pendingSeekMs: Long? = null
+
+    @Volatile
+    private var pendingPausedOverride: Boolean? = null
+
     @Volatile
     private var currentBits: Int = 0
 
@@ -270,6 +285,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun selectOutput(request: OutputRequestU): OutputChangeU {
+        isMuted = request.muted
         // Our own menu id is "usb-direct"; the engine only marks alsa/hw: ids Direct, so a
         // Shared-mode request carrying our id is still a direct request (see outputs()).
         val direct = request.mode == "direct" || request.id == USB_DIRECT_ID
@@ -288,7 +304,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 ensureUsbPlayer()
                 if (usbController.hasHardwareVolume()) {
                     usbIo.submit {
-                        usbController.setHardwareVolume(lastEngineVolume.coerceIn(0f, 1f))
+                        usbController.setHardwareVolume(
+                            if (isMuted) 0f else lastEngineVolume.coerceIn(0f, 1f),
+                        )
                     }
                 }
                 OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
@@ -333,6 +351,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun load(item: MediaItemU, startMs: ULong, autoplay: Boolean) {
+        // A fresh load supersedes any override recorded for the previous item; overrides
+        // recorded after this point belong to this load (see applyLoad).
+        pendingSeekMs = null
+        pendingPausedOverride = null
         val seq = loadSeq.incrementAndGet()
         currentBits = item.bitsPerSample
         currentIsStream = item.source is MediaSourceU.Stream || item.source is MediaSourceU.StreamWithVideo
@@ -354,6 +376,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         startPositionMs: Long,
         autoplay: Boolean,
     ) {
+        if (released) return // shutdown raced this load; the player is gone
         currentItemKey = item.key
         currentDetail = detail
         fileLoadedKey = null
@@ -361,9 +384,15 @@ class AzuroseMobileBackend private constructor(context: Context) :
         lastEmittedDurationMs = -1L
         val mediaItem = detail?.toMediaItem() ?: bareMediaItem(item)
         val exo = handle.exo
-        exo.setMediaItem(mediaItem, startPositionMs)
+        // Overrides recorded while enrichment was in flight (seek/pause during load)
+        // win over the load's own start/autoplay (review race fix).
+        val effectiveStartMs = pendingSeekMs ?: startPositionMs
+        val effectiveAutoplay = pendingPausedOverride?.let { !it } ?: autoplay
+        pendingSeekMs = null
+        pendingPausedOverride = null
+        exo.setMediaItem(mediaItem, effectiveStartMs)
         exo.prepare()
-        exo.playWhenReady = autoplay
+        exo.playWhenReady = effectiveAutoplay
         applyReplayGain(item, detail)
         applyVolumeToCurrentPlayer()
     }
@@ -377,19 +406,29 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun isStream(): Boolean = currentIsStream
 
     override fun setPaused(paused: Boolean) {
+        pendingPausedOverride = paused
         main.post { handle.exo.playWhenReady = !paused }
     }
 
     override fun togglePause() {
-        main.post { handle.exo.playWhenReady = !handle.exo.playWhenReady }
+        main.post {
+            handle.exo.playWhenReady = !handle.exo.playWhenReady
+            pendingPausedOverride = !handle.exo.playWhenReady
+        }
     }
 
     override fun seek(positionMs: ULong) {
         val ms = positionMs.toLong().coerceAtLeast(0)
+        pendingSeekMs = ms
         main.post { handle.exo.seekTo(ms) }
     }
 
     override fun stop() {
+        // Invalidate any in-flight load enrichment so it cannot resurrect playback
+        // after the stop (review race fix).
+        loadSeq.incrementAndGet()
+        pendingSeekMs = null
+        pendingPausedOverride = null
         main.post {
             pendingNextKey = null
             handle.exo.stop()
@@ -400,7 +439,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
         lastEngineVolume = linear.toFloat().coerceIn(0f, 1f)
         if (handle.usbDirect && usbController.hasHardwareVolume()) {
             // EP0 transfers can take ~1 s: never block the coordinator thread on them.
-            usbIo.submit { usbController.setHardwareVolume(lastEngineVolume) }
+            // While muted the DAC stays at 0; the new level lands on unmute.
+            usbIo.submit {
+                usbController.setHardwareVolume(if (isMuted) 0f else lastEngineVolume)
+            }
             return VolumeApplyU.APPLIED
         }
         if (handle.usbDirect) {
@@ -412,14 +454,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     override fun setMute(muted: Boolean) {
+        isMuted = muted
         if (handle.usbDirect && usbController.hasHardwareVolume()) {
             val target = if (muted) 0f else lastEngineVolume
             usbIo.submit { usbController.setHardwareVolume(target) }
             return
         }
-        main.post {
-            handle.exo.volume = if (muted) 0f else effectiveVolume()
-        }
+        main.post { handle.exo.volume = effectiveVolume() }
     }
 
     override fun setDsp(chain: DspChainU) {
@@ -450,6 +491,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun tick() = Unit
 
     override fun shutdown() {
+        released = true
+        loadSeq.incrementAndGet()
+        pendingSeekMs = null
+        pendingPausedOverride = null
         started = false
         main.removeCallbacks(pollRunnable)
         main.post {
@@ -719,11 +764,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (!handle.usbDirect) applyVolumeToCurrentPlayer()
     }
 
-    private fun effectiveVolume(): Float {
-        val db = currentGainDb ?: 0.0
-        val attenuation = if (db < 0) Math.pow(10.0, db / 20.0).toFloat() else 1f
-        return (lastEngineVolume * attenuation).coerceIn(0f, 1f)
-    }
+    private fun effectiveVolume(): Float =
+        scaledVolume(lastEngineVolume, currentGainDb, isMuted)
 
     private fun applyVolumeToCurrentPlayer() {
         // ExoPlayer volume must be set on its application thread; callers include engine
@@ -817,6 +859,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
             instance ?: synchronized(this) {
                 instance ?: AzuroseMobileBackend(context.applicationContext).also { instance = it }
             }
+
+        /**
+         * Player volume for an engine volume + track gain + mute state. Pure (unit-testable):
+         * muted is always 0, attenuation (negative gain) scales down here, boosts are the
+         * ReplayGain processor's job and pass through at the engine volume.
+         */
+        internal fun scaledVolume(engineVolume: Float, gainDb: Double?, muted: Boolean): Float {
+            if (muted) return 0f
+            val db = gainDb ?: 0.0
+            val attenuation = if (db < 0) Math.pow(10.0, db / 20.0).toFloat() else 1f
+            return (engineVolume.coerceIn(0f, 1f) * attenuation).coerceIn(0f, 1f)
+        }
 
         private fun nextRepeat(current: String): String = when (current) {
             "off" -> "all"

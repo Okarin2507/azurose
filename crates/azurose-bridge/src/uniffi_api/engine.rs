@@ -142,6 +142,16 @@ where
     T: Send + 'static,
     F: Future<Output = Result<T, crate::api::engine::BridgeError>> + Send + 'static,
 {
+    // Re-entrancy guard (review finding): when called from a Tokio runtime thread (a
+    // backend callback, or any engine-runtime task), blocking here can deadlock the
+    // coordinator the future is waiting on. Fail fast instead; Kotlin callers must hop
+    // to an IO/binder thread first (the documented contract above).
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(EngineErrorU::Internal(
+            "blocking engine call from a runtime thread would deadlock;              call it from a plain (binder/IO) thread instead"
+                .to_owned(),
+        ));
+    }
     let engine = crate::api::engine::engine().map_err(EngineErrorU::from)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _task = engine.spawn(async move {
@@ -489,6 +499,23 @@ mod tests {
             assert!(parse_sort(key).is_ok(), "{key} must parse");
         }
         assert!(matches!(parse_sort("bogus"), Err(EngineErrorU::Invalid(_))));
+    }
+
+    #[test]
+    fn block_on_engine_fails_fast_on_a_runtime_thread() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        let err = runtime
+            .block_on(async {
+                block_on_engine(async { Ok::<(), crate::api::engine::BridgeError>(()) })
+            })
+            .expect_err("re-entrant blocking call must fail fast, not deadlock");
+        assert!(
+            matches!(err, EngineErrorU::Internal(_)),
+            "expected the re-entrancy guard error, got {err:?}"
+        );
     }
 
     #[test]

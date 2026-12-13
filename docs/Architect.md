@@ -393,7 +393,7 @@ through the sink handed to `start` (also reachable via `engine_backend_event`). 
 the one bridge engine slot (`api::engine::init_bridge`): the Kotlin plugin registers its backend from
 `onAttachedToEngine` (before Dart runs, so frb `init` adopts it as `BridgeBackend::Foreign`), and the
 media service calls `engine_init` itself when started without the UI — `engine_instance_id` (uniffi) and
-`instance_id` (frb) return the same value in-process, pinned by the `tests/uniffi.rs` identity test.
+`instance_id` (frb) return the same value in-process, pinned by the `tests/uniffi_engine_identity.rs` identity test.
 Blocking twins must never be called from backend callbacks (they block on the engine runtime).
 
 The Kotlin side lives in `packages/azurose_platform/android`: the ported Keep files (`playback/` incl.

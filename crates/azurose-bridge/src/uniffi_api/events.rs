@@ -17,7 +17,11 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use azurose_engine::protocol::event::EventKind;
+use azurose_engine::protocol::event::transport::Event as TransportEvent;
 use azurose_engine::{AttachError, Engine, EventStreamError};
+
+use super::backend::guard_panic;
 use tokio::sync::watch;
 
 use super::types::{EngineErrorU, SnapshotU};
@@ -90,19 +94,34 @@ pub(crate) fn start_events(
     Ok(())
 }
 
+/// Delivers a snapshot to the foreign sink under the panic guard: a Kotlin throw in
+/// `onSnapshot` must not kill the forwarder task (or unwind into the engine runtime).
+fn notify_snapshot(sink: &dyn EngineEventSink, snapshot: &SnapshotU) {
+    let _ = guard_panic("engine event sink on_snapshot", || {
+        sink.on_snapshot(snapshot.clone());
+    });
+}
+
+/// Delivers the terminal stop notice under the panic guard (see `notify_snapshot`).
+fn notify_stopped(sink: &dyn EngineEventSink) {
+    let _ = guard_panic("engine event sink on_engine_stopped", || {
+        sink.on_engine_stopped();
+    });
+}
+
 async fn forward(
     engine: Arc<Engine>,
     sink: Arc<dyn EngineEventSink>,
     mut subscription: UniffiSubscription,
 ) {
     if engine.is_closed() {
-        sink.on_engine_stopped();
+        notify_stopped(&*sink);
         return;
     }
     let mut attached = match engine.attach().await {
         Ok(attached) => attached,
         Err(AttachError::Closed) => {
-            sink.on_engine_stopped();
+            notify_stopped(&*sink);
             return;
         }
         Err(AttachError::Lagged) => {
@@ -116,7 +135,7 @@ async fn forward(
         return;
     }
     let mut last = SnapshotU::from_snapshot(attached.snapshot());
-    sink.on_snapshot(last.clone());
+    notify_snapshot(&*sink, &last);
     loop {
         if !subscription.is_current() {
             return;
@@ -130,7 +149,15 @@ async fn forward(
             return;
         }
         match result {
-            Ok(_event) => {
+            Ok(event) => {
+                // Position ticks (4 Hz while active) cannot change the session-visible
+                // state by definition; skip the actor snapshot round-trip for them.
+                if matches!(
+                    event.kind,
+                    EventKind::Transport(TransportEvent::Position { .. })
+                ) {
+                    continue;
+                }
                 // The event payload is Dart's; the service only needs the resulting state.
                 // Fetch the actor snapshot so the delivered state is exactly consistent.
                 match engine.snapshot().await {
@@ -138,11 +165,11 @@ async fn forward(
                         let next = SnapshotU::from_snapshot(&snapshot);
                         if !next.same_session_state(&last) {
                             last = next.clone();
-                            sink.on_snapshot(next);
+                            notify_snapshot(&*sink, &next);
                         }
                     }
                     Err(_closed) => {
-                        sink.on_engine_stopped();
+                        notify_stopped(&*sink);
                         return;
                     }
                 }
@@ -151,7 +178,7 @@ async fn forward(
                 match engine.attach().await {
                     Ok(next) => attached = next,
                     Err(AttachError::Closed) => {
-                        sink.on_engine_stopped();
+                        notify_stopped(&*sink);
                         return;
                     }
                     Err(AttachError::Lagged) => return,
@@ -161,14 +188,64 @@ async fn forward(
                 }
                 // Forced: after a lag the service's cached state may be arbitrarily stale.
                 last = SnapshotU::from_snapshot(attached.snapshot());
-                sink.on_snapshot(last.clone());
+                notify_snapshot(&*sink, &last);
             }
             Err(EventStreamError::Closed) => {
                 if engine.is_closed() {
-                    sink.on_engine_stopped();
+                    notify_stopped(&*sink);
                 }
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct PanickingSink;
+
+    impl EngineEventSink for PanickingSink {
+        fn on_snapshot(&self, _snapshot: SnapshotU) {
+            panic!("foreign onSnapshot boom");
+        }
+        fn on_engine_stopped(&self) {
+            panic!("foreign onEngineStopped boom");
+        }
+    }
+
+    fn snapshot() -> SnapshotU {
+        SnapshotU {
+            seq: 1,
+            current_key: None,
+            current_title: String::new(),
+            playing: false,
+            position_s: 0.0,
+            duration_s: 0.0,
+            buffering: false,
+            shuffle: false,
+            repeat_mode: "off".to_owned(),
+            can_next: false,
+            can_previous: false,
+            queue_revision: 0,
+            play_next_len: 0,
+            play_next_pos: 0,
+            volume: 1.0,
+            muted: false,
+            is_direct: false,
+            bit_perfect_kind: "unknown".to_owned(),
+            library_generation: 0,
+            album_count: 0,
+            track_count: 0,
+        }
+    }
+
+    #[test]
+    fn panicking_sink_neither_unwinds_nor_stops_the_forwarder_helpers() {
+        let sink = PanickingSink;
+        // Returns normally (guarded): the forwarder loop would continue after these.
+        notify_snapshot(&sink, &snapshot());
+        notify_stopped(&sink);
     }
 }

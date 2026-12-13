@@ -122,3 +122,17 @@ fun AlbumDetailU.toBrowseItem(): MediaItem = MediaItem.Builder()
             .build(),
     )
     .build()
+
+/** Start index of browse [page] (overflow-safe: controllers often pass `Int.MAX_VALUE` sizes). */
+internal fun pageStartIndex(page: Int, pageSize: Int, size: Int): Int {
+    if (page < 0 || pageSize <= 0) return 0
+    return (page.toLong() * pageSize.toLong()).coerceIn(0L, size.toLong()).toInt()
+}
+
+/** One browse page sliced from [items] (album children; the root pages in Rust instead). */
+internal fun <T> pagedSlice(items: List<T>, page: Int, pageSize: Int): List<T> {
+    if (page < 0 || pageSize <= 0) return emptyList()
+    val from = pageStartIndex(page, pageSize, items.size)
+    val to = (from.toLong() + pageSize.toLong()).coerceIn(from.toLong(), items.size.toLong()).toInt()
+    return items.subList(from, to)
+}

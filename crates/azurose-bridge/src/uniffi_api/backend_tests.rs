@@ -1,0 +1,211 @@
+//! Tests for `ForeignBackend` (split from `backend.rs` for the 600-line file rule):
+//! forwarding, event conversion, and panicking-foreign-code survival.
+
+use super::*;
+use crate::uniffi_api::backend_event::BackendEventU;
+use azurose_core::backend::BackendEvent;
+use std::sync::Mutex as StdMutex;
+
+/// A foreign backend implemented in Rust: proves the trait is implementable and drivable
+/// from the wrapper without a JVM (the identity test in `tests/uniffi_engine_identity.rs` uses the same
+/// shape against the real engine).
+struct MockBackend {
+    events: StdMutex<Vec<String>>,
+    paused: StdMutex<bool>,
+    /// When true, the guarded methods panic (a Kotlin throw crossing uniffi).
+    panics: bool,
+}
+
+impl MockBackend {
+    fn new() -> Self {
+        Self {
+            events: StdMutex::new(Vec::new()),
+            paused: StdMutex::new(false),
+            panics: false,
+        }
+    }
+
+    fn panicking() -> Self {
+        Self {
+            panics: true,
+            ..Self::new()
+        }
+    }
+
+    fn boom(&self, what: &str) {
+        if self.panics {
+            panic!("foreign {what} boom");
+        }
+    }
+}
+
+impl MobilePlaybackBackend for MockBackend {
+    fn caps(&self) -> BackendCapsU {
+        self.boom("caps");
+        minimal_caps()
+    }
+    fn start(&self, sink: Arc<dyn EngineBackendEventSink>) {
+        self.boom("start");
+        let mut e = BackendEventU::new("pause");
+        e.paused = Some(false);
+        sink.on_event(e);
+        self.events.lock().unwrap().push("start".to_owned());
+    }
+    fn is_running(&self) -> bool {
+        self.boom("is_running");
+        true
+    }
+    fn ensure_running(&self) -> bool {
+        self.boom("ensure_running");
+        true
+    }
+    fn select_output(&self, _request: OutputRequestU) -> Result<OutputChangeU, OutputErrorU> {
+        Err(OutputErrorU::Busy {
+            holders: vec!["other-app".to_owned()],
+        })
+    }
+    fn outputs(&self) -> Vec<OutputInfoU> {
+        Vec::new()
+    }
+    fn status(&self) -> OutputStatusU {
+        OutputStatusU {
+            direct_active: false,
+            bit_perfect_kind: super::super::backend_output::BitPerfectKindU::Unknown,
+            bit_perfect_text: String::new(),
+            volume_hint: String::new(),
+            mixer_control: None,
+            bridge_node_id: None,
+            input: None,
+            output: None,
+        }
+    }
+    fn saved_output_replacement(&self, _saved: String) -> Option<String> {
+        None
+    }
+    fn wait_for_card_free(&self) -> Result<UnitU, OutputErrorU> {
+        Err(OutputErrorU::Busy {
+            holders: vec!["other-app".to_owned()],
+        })
+    }
+    fn load(&self, item: MediaItemU, _start_ms: u64, _autoplay: bool) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("load:{}", item.key));
+    }
+    fn set_next(&self, _item: Option<MediaItemU>) {}
+    fn is_stream(&self) -> bool {
+        false
+    }
+    fn set_paused(&self, paused: bool) {
+        *self.paused.lock().unwrap() = paused;
+    }
+    fn toggle_pause(&self) {}
+    fn seek(&self, _position_ms: u64) {}
+    fn stop(&self) {}
+    fn set_volume(&self, _linear: f64) -> VolumeApplyU {
+        self.boom("set_volume");
+        VolumeApplyU::Applied
+    }
+    fn set_mute(&self, _muted: bool) {}
+    fn set_dsp(&self, _chain: DspChainU) {}
+    fn set_poll_interval(&self, _interval_ms: u64) {}
+    fn begin_crossfade(
+        &self,
+        _next: MediaItemU,
+        _duration_ms: u64,
+    ) -> Result<UnitU, ForeignCallErrorU> {
+        Ok(UnitU {})
+    }
+    fn step_crossfade(&self, _base_vol: f64) -> FadeStepU {
+        self.boom("step_crossfade");
+        FadeStepU::Inactive
+    }
+    fn complete_crossfade(&self, _base_vol: f64, _muted: bool) -> Option<CrossfadeSwapU> {
+        None
+    }
+    fn cancel_crossfade(&self, _restore_vol: f64, _muted: bool) {}
+    fn tick(&self) {}
+    fn shutdown(&self) {}
+    fn supports_video(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn wrapper_forwards_calls_and_events() {
+    use azurose_core::backend::MediaItem as CoreItem;
+    let mock = Arc::new(MockBackend::new());
+    let mut backend = ForeignBackend::new(mock.clone());
+    let seen = Arc::new(StdMutex::new(Vec::new()));
+    let seen2 = Arc::clone(&seen);
+    backend.start(Arc::new(move |event: BackendEvent| {
+        seen2.lock().unwrap().push(format!("{event:?}"));
+    }));
+    assert_eq!(mock.events.lock().unwrap().as_slice(), ["start"]);
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        1,
+        "start pushed one event to the engine"
+    );
+    assert!(seen.lock().unwrap()[0].contains("Pause(false)"));
+
+    backend.load(
+        CoreItem::local("/m/a.flac", "/m/a.flac"),
+        Duration::from_millis(250),
+        true,
+    );
+    assert_eq!(
+        mock.events.lock().unwrap().last().map(String::as_str),
+        Some("load:/m/a.flac")
+    );
+    backend.set_paused(true);
+    assert!(*mock.paused.lock().unwrap());
+
+    // The async surface rejects with the structured busy holders intact.
+    let result = futures_block_on(backend.select_output(OutputRequest {
+        id: azurose_core::backend::OutputId::SystemDefault,
+        mode: azurose_core::backend::OutputMode::Shared,
+        live: false,
+        playing: false,
+        volume: 1.0,
+        muted: false,
+        follow_system_volume: false,
+    }));
+    assert_eq!(
+        result.unwrap_err(),
+        OutputError::Busy {
+            holders: vec!["other-app".to_owned()]
+        }
+    );
+}
+
+#[test]
+fn sync_calls_survive_a_panicking_foreign_backend() {
+    use azurose_core::backend::{BackendCaps, FadeStep, MediaItem as CoreItem, VolumeApply};
+    let mut backend = ForeignBackend::new(Arc::new(MockBackend::panicking()));
+    // Every sync call returns its safe default instead of unwinding the coordinator.
+    assert_eq!(backend.caps(), BackendCaps::SILENT);
+    assert!(!backend.is_running());
+    assert!(!backend.ensure_running());
+    backend.load(
+        CoreItem::local("/m/a.flac", "/m/a.flac"),
+        Duration::from_millis(10),
+        true,
+    );
+    backend.set_paused(true);
+    backend.seek(Duration::from_secs(3));
+    assert_eq!(backend.set_volume(0.5), VolumeApply::Locked);
+    assert_eq!(backend.step_crossfade(0.5), FadeStep::Inactive);
+    assert_eq!(backend.complete_crossfade(0.5, false), None);
+    let sink: BackendEventSink = Arc::new(|_| {});
+    backend.start(sink); // panicking start is swallowed (no unwind out of start)
+}
+
+fn futures_block_on<F: std::future::Future>(future: F) -> F::Output {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime");
+    runtime.block_on(future)
+}

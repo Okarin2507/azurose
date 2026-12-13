@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import dev.okarin.azurose.platform.R
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -42,7 +43,6 @@ import uniffi.azurose_bridge.engineMoveInQueue
 import uniffi.azurose_bridge.engineRemoveFromQueue
 import uniffi.azurose_bridge.loadSettings
 import uniffi.azurose_bridge.trackById
-import uniffi.azurose_bridge.tracksPage
 
 /**
  * Foreground media service: ExoPlayer + the Rust engine behind a `MediaLibrarySession`.
@@ -189,18 +189,48 @@ class AzuroseMediaService : MediaLibraryService() {
             if (badOptionalIndex || (usesRequiredIndex && (index < 0 || to < 0))) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
             }
+            // The play/queue-insert twins block on the engine (track resolution over
+            // uniffi) and this callback runs on the main Looper: dispatch them to IO and
+            // report the outcome through the returned future (review finding). The sync
+            // channel-send commands below stay inline.
+            val blockingAction = when (customCommand.customAction) {
+                PlaybackCommands.PLAY_ALBUM,
+                PlaybackCommands.PLAY_ALBUM_SHUFFLED,
+                PlaybackCommands.PLAY_TRACKS,
+                PlaybackCommands.PLAY_TRACKS_SHUFFLED,
+                PlaybackCommands.PLAY_NEXT,
+                PlaybackCommands.ENQUEUE -> customCommand.customAction
+                else -> null
+            }
+            if (blockingAction != null) {
+                return try {
+                    io.submit(Callable<SessionResult> {
+                        try {
+                            when (blockingAction) {
+                                PlaybackCommands.PLAY_ALBUM ->
+                                    enginePlayAlbum(args.getString(PlaybackCommands.ARG_KEY).orEmpty(), optionalIndex?.toUInt(), null)
+                                PlaybackCommands.PLAY_ALBUM_SHUFFLED ->
+                                    enginePlayAlbum(args.getString(PlaybackCommands.ARG_KEY).orEmpty(), null, true)
+                                PlaybackCommands.PLAY_TRACKS ->
+                                    enginePlayTracks(ids, optionalIndex?.toUInt(), null)
+                                PlaybackCommands.PLAY_TRACKS_SHUFFLED ->
+                                    enginePlayTracks(ids, null, true)
+                                PlaybackCommands.PLAY_NEXT -> engineInsertPlayNext(ids)
+                                else -> engineAddToQueue(ids) // ENQUEUE
+                            }
+                            SessionResult(SessionResult.RESULT_SUCCESS)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "custom command $blockingAction failed: ${e.message}")
+                            SessionResult(SessionError.ERROR_UNKNOWN)
+                        }
+                    })
+                } catch (_: RejectedExecutionException) {
+                    Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN))
+                }
+            }
             try {
                 when (customCommand.customAction) {
-                    PlaybackCommands.PLAY_ALBUM ->
-                        enginePlayAlbum(args.getString(PlaybackCommands.ARG_KEY).orEmpty(), optionalIndex?.toUInt(), null)
-                    PlaybackCommands.PLAY_ALBUM_SHUFFLED ->
-                        enginePlayAlbum(args.getString(PlaybackCommands.ARG_KEY).orEmpty(), null, true)
-                    PlaybackCommands.PLAY_TRACKS ->
-                        enginePlayTracks(ids, optionalIndex?.toUInt(), null)
-                    PlaybackCommands.PLAY_TRACKS_SHUFFLED ->
-                        enginePlayTracks(ids, null, true)
-                    PlaybackCommands.PLAY_NEXT -> engineInsertPlayNext(ids)
-                    PlaybackCommands.ENQUEUE -> engineAddToQueue(ids)
+                    // PLAY_ALBUM/PLAY_TRACKS/PLAY_NEXT/ENQUEUE (+shuffled) handled above on IO.
                     PlaybackCommands.REMOVE_AT -> {
                         val (section, i) = sectionOf(index)
                         engineRemoveFromQueue(section, i.toUInt())
@@ -287,17 +317,14 @@ class AzuroseMediaService : MediaLibraryService() {
                     albumsPage(sort = "added_desc", artistKey = null, offset = offset, limit = limit)
                         .items.map { it.toBrowseItem() }
                 BrowseIds.albumKey(parentId) != null -> {
+                    // Stored disc/track order (albumDetail), NOT a sorted page: browse
+                    // indices must mean the same track here, in onGetItem and in
+                    // onSetMediaItems expansion (review finding).
                     val key = BrowseIds.albumKey(parentId)!!
-                    val trackPage = tracksPage(
-                        scopeKind = "album",
-                        scopeKey = key,
-                        scopeId = null,
-                        sort = "added_desc",
-                        offset = offset,
-                        limit = limit,
-                    )
-                    trackPage.items.mapIndexed { i, t ->
-                        t.toBrowseItem(key, offset.toInt() + i)
+                    val tracks = albumDetail(key)?.tracks.orEmpty()
+                    val start = pageStartIndex(page, pageSize, tracks.size)
+                    pagedSlice(tracks, page, pageSize).mapIndexed { i, track ->
+                        track.toBrowseItem(key, start + i)
                     }
                 }
                 else -> emptyList()
