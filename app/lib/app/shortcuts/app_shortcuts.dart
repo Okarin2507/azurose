@@ -6,9 +6,9 @@
 /// grid or control consumes the keys it owns, so the plain-key transport (`Space`, arrows,
 /// `Shift+arrow`) and `/` are disabled whenever primary focus is on an interactive widget. A
 /// disabled action makes `Shortcuts` ignore the key, which then falls through to
-/// `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transports the re-review keeps
-/// unconditional (`Ctrl+Space`, `Ctrl+←/→`, `Ctrl+F`) stay on; `Ctrl+Shift+arrows` still stops at
-/// a text field because there they select words.
+/// `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transport chords (`Ctrl+Space`,
+/// `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a text field, where
+/// they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
 ///
 /// Single letters (`Q`, `L`, `F`, `?`) and the supporting pane are P5; navigation, search, back and
 /// the transport are here.
@@ -99,27 +99,28 @@ class AppShortcuts extends ConsumerWidget {
       shortcuts: bindings,
       child: Actions(
         actions: <Type, Action<Intent>>{
-          // The tier-1 key only fires from the shell; the tier-2 chord always works.
+          // The tier-1 key only fires from the shell; the tier-2 chord works anywhere except in a
+          // text field (UX_SPEC §9.1 rule 2).
           TogglePlayPauseIntent: _GuardedAction<TogglePlayPauseIntent>(
             enabled: (TogglePlayPauseIntent intent) =>
-                !intent.tier1 || _shellFocus(),
+                intent.tier1 ? _shellFocus() : _notInTextField(),
             onInvoke: (TogglePlayPauseIntent intent) =>
                 player.togglePlayPause().ignore(),
           ),
           NextTrackIntent: _GuardedAction<NextTrackIntent>(
-            enabled: (NextTrackIntent intent) => !intent.tier1 || _shellFocus(),
+            enabled: (NextTrackIntent intent) =>
+                intent.tier1 ? _shellFocus() : _notInTextField(),
             onInvoke: (NextTrackIntent intent) => player.next().ignore(),
           ),
           PreviousTrackIntent: _GuardedAction<PreviousTrackIntent>(
             enabled: (PreviousTrackIntent intent) =>
-                !intent.tier1 || _shellFocus(),
+                intent.tier1 ? _shellFocus() : _notInTextField(),
             onInvoke: (PreviousTrackIntent intent) =>
                 player.previous().ignore(),
           ),
           SeekIntent: _GuardedAction<SeekIntent>(
             // Tier 1 is shell-only; the Ctrl+Shift chord would otherwise steal word selection
-            // in a text field, so it stops there too (UX_SPEC §9.1 rule 2). Ctrl+←/→ and
-            // Ctrl+Space are the tier-2 transports the re-review keeps unconditional.
+            // in a text field, so it stops there (UX_SPEC §9.1 rule 2).
             enabled: (SeekIntent intent) =>
                 intent.tier1 ? _shellFocus() : _notInTextField(),
             onInvoke: (SeekIntent intent) =>
@@ -179,8 +180,9 @@ bool _shellFocus() => !_interactiveFocus();
 
 /// True while a text field has primary focus.
 ///
-/// The tier-2 transports that a text field would otherwise use for editing (Ctrl+Shift+arrows for
-/// word selection) stop here; `Ctrl+F`, `Ctrl+Space` and Ctrl+←/→ stay available (UX-D32).
+/// The tier-2 transports stop here because a text field uses the same chords for editing
+/// (Ctrl+←/→ moves by word, Ctrl+Shift+←/→ selects by word); only `Ctrl+F` stays available
+/// (UX_SPEC §9.1 rule 2, UX-D32).
 bool _notInTextField() => !_textFieldFocus();
 
 bool _textFieldFocus() {

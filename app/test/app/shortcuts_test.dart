@@ -257,9 +257,13 @@ void main() {
       reason: 'the field keeps the focus',
     );
 
-    // Ctrl+Space is tier 2 and stays available even in a text field.
+    // Tier-2 transport stops at a text field (UX_SPEC §9.1 rule 2): Ctrl+←/→ move by word there.
     await _press(tester, LogicalKeyboardKey.space, control: true);
-    expect(_calls(bridge, 'togglePlayPause'), hasLength(1));
+    await _press(tester, LogicalKeyboardKey.arrowRight, control: true);
+    await _press(tester, LogicalKeyboardKey.arrowLeft, control: true);
+    expect(_calls(bridge, 'togglePlayPause'), isEmpty);
+    expect(_calls(bridge, 'next'), isEmpty);
+    expect(_calls(bridge, 'previous'), isEmpty);
 
     // Ctrl+Shift+→ is word selection in a text field, not a seek.
     await _press(
