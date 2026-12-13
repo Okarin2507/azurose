@@ -52,8 +52,7 @@ final class FakeBridge implements Bridge {
        albumTracks = albumTracks ?? <String, List<TrackRow>>{},
        artistTracks = artistTracks ?? <String, List<TrackRow>>{},
        playlistTracks = playlistTracks ?? <int, List<TrackRow>>{},
-       smartPlaylistTracks =
-           smartPlaylistTracks ?? <int, List<TrackRow>>{},
+       smartPlaylistTracks = smartPlaylistTracks ?? <int, List<TrackRow>>{},
        likedTracks = likedTracks ?? <TrackRow>[],
        likedTrackKeys = likedTrackKeys ?? <String>{};
 
@@ -90,6 +89,23 @@ final class FakeBridge implements Bridge {
 
   /// The favorite track keys the fake's Favorites chip and track filter check.
   final Set<String> likedTrackKeys;
+
+  /// The candidates `searchOnlineLyrics` serves (WP5.16c picker tests).
+  List<OnlineLyricCandidate> onlineLyricsCandidates =
+      const <OnlineLyricCandidate>[];
+
+  /// The candidates `searchOnlineAlbumCovers` serves.
+  List<OnlineCoverCandidate> onlineCoverCandidates =
+      const <OnlineCoverCandidate>[];
+
+  /// The picture `artistPicture` returns; null means the artist has none.
+  ArtistPicture? artistPictureResult;
+
+  /// The preview `previewPlaylistLinkImport` returns when no [linkImportError] is set.
+  RemotePlaylistPreview? linkImportPreview;
+
+  /// When set, `previewPlaylistLinkImport` throws it (an invalid/private link).
+  Object? linkImportError;
 
   /// When set, `albumsPage` waits for it (a controlled reload or a late `loadMore`).
   Completer<void>? albumPageGate;
@@ -184,48 +200,49 @@ final class FakeBridge implements Bridge {
     LibrarySort? sort,
     TrackFilter filter = const TrackFilter(),
   }) => switch (scope.kind) {
-    TrackScopeKind.all => sort == null
-        ? libraryTracks
-              .where((TrackRow track) => _trackMatches(track, filter))
-              .toList(growable: false)
-        : _sortedTracks(
-            libraryTracks.where(
-              (TrackRow track) => _trackMatches(track, filter),
+    TrackScopeKind.all =>
+      sort == null
+          ? libraryTracks
+                .where((TrackRow track) => _trackMatches(track, filter))
+                .toList(growable: false)
+          : _sortedTracks(
+              libraryTracks.where(
+                (TrackRow track) => _trackMatches(track, filter),
+              ),
+              sort,
             ),
-            sort,
-          ),
-    TrackScopeKind.album => sort == null
-        ? (albumTracks[scope.key] ?? const <TrackRow>[])
-              .where((TrackRow track) => _trackMatches(track, filter))
-              .toList(growable: false)
-        : _sortedTracks(
-            (albumTracks[scope.key] ?? const <TrackRow>[]).where(
-              (TrackRow track) => _trackMatches(track, filter),
+    TrackScopeKind.album =>
+      sort == null
+          ? (albumTracks[scope.key] ?? const <TrackRow>[])
+                .where((TrackRow track) => _trackMatches(track, filter))
+                .toList(growable: false)
+          : _sortedTracks(
+              (albumTracks[scope.key] ?? const <TrackRow>[]).where(
+                (TrackRow track) => _trackMatches(track, filter),
+              ),
+              sort,
             ),
-            sort,
-          ),
-    TrackScopeKind.artist => sort == null
-        ? (artistTracks[scope.key] ?? const <TrackRow>[])
-              .where((TrackRow track) => _trackMatches(track, filter))
-              .toList(growable: false)
-        : _sortedTracks(
-            (artistTracks[scope.key] ?? const <TrackRow>[]).where(
-              (TrackRow track) => _trackMatches(track, filter),
+    TrackScopeKind.artist =>
+      sort == null
+          ? (artistTracks[scope.key] ?? const <TrackRow>[])
+                .where((TrackRow track) => _trackMatches(track, filter))
+                .toList(growable: false)
+          : _sortedTracks(
+              (artistTracks[scope.key] ?? const <TrackRow>[]).where(
+                (TrackRow track) => _trackMatches(track, filter),
+              ),
+              sort,
             ),
-            sort,
-          ),
     // Collection scopes keep their stored order; the library filter does not apply.
-    TrackScopeKind.playlist =>
-      playlistTracks[scope.id] ?? const <TrackRow>[],
+    TrackScopeKind.playlist => playlistTracks[scope.id] ?? const <TrackRow>[],
     TrackScopeKind.liked => likedTracks,
     TrackScopeKind.smartPlaylist =>
       smartPlaylistTracks[scope.id] ?? const <TrackRow>[],
     TrackScopeKind.albums => _albumScopeTracks(scope),
-    TrackScopeKind.albumKeys => (scope.keys ?? const <String>[])
-        .expand(
-          (String key) => albumTracks[key] ?? const <TrackRow>[],
-        )
-        .toList(growable: false),
+    TrackScopeKind.albumKeys =>
+      (scope.keys ?? const <String>[])
+          .expand((String key) => albumTracks[key] ?? const <TrackRow>[])
+          .toList(growable: false),
   };
 
   @override
@@ -540,6 +557,99 @@ final class FakeBridge implements Bridge {
   }
 
   @override
+  Future<List<OnlineLyricCandidate>> searchOnlineLyrics({
+    required String title,
+    String artist = '',
+    String album = '',
+    double? durationS,
+  }) async {
+    calls.add(BridgeCall('searchOnlineLyrics', title));
+    return onlineLyricsCandidates;
+  }
+
+  @override
+  Future<void> applyLyrics({
+    required String trackId,
+    required String text,
+    required LyricsSaveTarget target,
+  }) async {
+    calls.add(BridgeCall('applyLyrics', trackId));
+  }
+
+  @override
+  Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({
+    required String artist,
+    required String album,
+  }) async {
+    calls.add(BridgeCall('searchOnlineAlbumCovers', album));
+    return onlineCoverCandidates;
+  }
+
+  @override
+  Future<void> setAlbumCoverFromUrls({
+    required String albumKey,
+    required List<String> urls,
+  }) async {
+    calls.add(BridgeCall('setAlbumCoverFromUrls', albumKey));
+  }
+
+  @override
+  Future<ArtistPicture?> artistPicture(String artistKey) async {
+    calls.add(BridgeCall('artistPicture', artistKey));
+    return artistPictureResult;
+  }
+
+  @override
+  Future<void> changeArtistPicture({
+    required String artistKey,
+    required String imagePath,
+  }) async {
+    calls.add(BridgeCall('changeArtistPicture', imagePath));
+  }
+
+  @override
+  Future<void> resetArtistPicture(String artistKey) async {
+    calls.add(BridgeCall('resetArtistPicture', artistKey));
+  }
+
+  @override
+  Future<void> refreshArtistPicture({
+    required String artistKey,
+    String artistName = '',
+  }) async {
+    calls.add(BridgeCall('refreshArtistPicture', artistKey));
+  }
+
+  @override
+  Future<void> refreshAllArtistPictures() async {
+    calls.add(const BridgeCall('refreshAllArtistPictures'));
+  }
+
+  @override
+  Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url) async {
+    calls.add(BridgeCall('previewPlaylistLinkImport', url));
+    final Object? error = linkImportError;
+    if (error != null) {
+      throw error;
+    }
+    return linkImportPreview ??
+        const RemotePlaylistPreview(
+          source: LinkImportSource.spotify,
+          name: '',
+          matched: <MatchedRemoteTrack>[],
+          unmatched: <UnmatchedRemoteTrack>[],
+        );
+  }
+
+  @override
+  Future<void> createPlaylistFromLinkImport({
+    required String name,
+    required List<String> trackIds,
+  }) async {
+    calls.add(BridgeCall('createPlaylistFromLinkImport', name));
+  }
+
+  @override
   Future<void> togglePlayPause() async {
     calls.add(const BridgeCall('togglePlayPause'));
   }
@@ -682,8 +792,7 @@ final class FakeBridge implements Bridge {
     if (!_matchesText(filter.text, <String>[album.name, album.artist])) {
       return false;
     }
-    final List<TrackRow> tracks =
-        albumTracks[album.key] ?? const <TrackRow>[];
+    final List<TrackRow> tracks = albumTracks[album.key] ?? const <TrackRow>[];
     if (filter.favorites &&
         !tracks.any((TrackRow track) => likedTrackKeys.contains(track.key))) {
       return false;
@@ -712,24 +821,27 @@ final class FakeBridge implements Bridge {
   ) {
     int byName(AlbumSummary a, AlbumSummary b) =>
         a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    return _stableSort(rows, (AlbumSummary a, AlbumSummary b) => switch (sort) {
-      LibrarySort.addedDesc => b.addedAt.compareTo(a.addedAt),
-      LibrarySort.addedAsc => a.addedAt.compareTo(b.addedAt),
-      LibrarySort.nameAsc => byName(a, b),
-      LibrarySort.nameDesc => byName(b, a),
-      LibrarySort.artistAsc => a.artist.toLowerCase().compareTo(
-        b.artist.toLowerCase(),
-      ),
-      LibrarySort.artistDesc => b.artist.toLowerCase().compareTo(
-        a.artist.toLowerCase(),
-      ),
-      LibrarySort.yearDesc => b.year.compareTo(a.year),
-      LibrarySort.yearAsc => a.year.compareTo(b.year),
-      LibrarySort.playedDesc ||
-      LibrarySort.playsDesc => b.addedAt.compareTo(a.addedAt),
-      LibrarySort.playedAsc ||
-      LibrarySort.playsAsc => a.addedAt.compareTo(b.addedAt),
-    });
+    return _stableSort(
+      rows,
+      (AlbumSummary a, AlbumSummary b) => switch (sort) {
+        LibrarySort.addedDesc => b.addedAt.compareTo(a.addedAt),
+        LibrarySort.addedAsc => a.addedAt.compareTo(b.addedAt),
+        LibrarySort.nameAsc => byName(a, b),
+        LibrarySort.nameDesc => byName(b, a),
+        LibrarySort.artistAsc => a.artist.toLowerCase().compareTo(
+          b.artist.toLowerCase(),
+        ),
+        LibrarySort.artistDesc => b.artist.toLowerCase().compareTo(
+          a.artist.toLowerCase(),
+        ),
+        LibrarySort.yearDesc => b.year.compareTo(a.year),
+        LibrarySort.yearAsc => a.year.compareTo(b.year),
+        LibrarySort.playedDesc ||
+        LibrarySort.playsDesc => b.addedAt.compareTo(a.addedAt),
+        LibrarySort.playedAsc ||
+        LibrarySort.playsAsc => a.addedAt.compareTo(b.addedAt),
+      },
+    );
   }
 
   List<ArtistSummary> _sortedArtists(
@@ -738,20 +850,22 @@ final class FakeBridge implements Bridge {
   ) {
     int byName(ArtistSummary a, ArtistSummary b) =>
         a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    return _stableSort(rows, (ArtistSummary a, ArtistSummary b) => switch (sort) {
-      LibrarySort.addedDesc => b.newestAddedAt.compareTo(a.newestAddedAt),
-      LibrarySort.addedAsc => a.newestAddedAt.compareTo(b.newestAddedAt),
-      LibrarySort.nameDesc ||
-      LibrarySort.artistDesc => byName(b, a),
-      LibrarySort.playedDesc ||
-      LibrarySort.playsDesc => b.newestAddedAt.compareTo(a.newestAddedAt),
-      LibrarySort.playedAsc ||
-      LibrarySort.playsAsc => a.newestAddedAt.compareTo(b.newestAddedAt),
-      LibrarySort.nameAsc ||
-      LibrarySort.artistAsc ||
-      LibrarySort.yearAsc ||
-      LibrarySort.yearDesc => byName(a, b),
-    });
+    return _stableSort(
+      rows,
+      (ArtistSummary a, ArtistSummary b) => switch (sort) {
+        LibrarySort.addedDesc => b.newestAddedAt.compareTo(a.newestAddedAt),
+        LibrarySort.addedAsc => a.newestAddedAt.compareTo(b.newestAddedAt),
+        LibrarySort.nameDesc || LibrarySort.artistDesc => byName(b, a),
+        LibrarySort.playedDesc ||
+        LibrarySort.playsDesc => b.newestAddedAt.compareTo(a.newestAddedAt),
+        LibrarySort.playedAsc ||
+        LibrarySort.playsAsc => a.newestAddedAt.compareTo(b.newestAddedAt),
+        LibrarySort.nameAsc ||
+        LibrarySort.artistAsc ||
+        LibrarySort.yearAsc ||
+        LibrarySort.yearDesc => byName(a, b),
+      },
+    );
   }
 
   List<TrackRow> _sortedTracks(Iterable<TrackRow> rows, LibrarySort sort) {
@@ -759,20 +873,23 @@ final class FakeBridge implements Bridge {
         a.title.toLowerCase().compareTo(b.title.toLowerCase());
     int byArtist(TrackRow a, TrackRow b) =>
         a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
-    return _stableSort(rows, (TrackRow a, TrackRow b) => switch (sort) {
-      LibrarySort.nameAsc => byTitle(a, b),
-      LibrarySort.nameDesc => byTitle(b, a),
-      LibrarySort.artistAsc => byArtist(a, b),
-      LibrarySort.artistDesc => byArtist(b, a),
-      LibrarySort.yearDesc => b.year.compareTo(a.year),
-      LibrarySort.yearAsc => a.year.compareTo(b.year),
-      LibrarySort.addedDesc => b.addedAt.compareTo(a.addedAt),
-      LibrarySort.addedAsc => a.addedAt.compareTo(b.addedAt),
-      LibrarySort.playedDesc ||
-      LibrarySort.playsDesc => b.addedAt.compareTo(a.addedAt),
-      LibrarySort.playedAsc ||
-      LibrarySort.playsAsc => a.addedAt.compareTo(b.addedAt),
-    });
+    return _stableSort(
+      rows,
+      (TrackRow a, TrackRow b) => switch (sort) {
+        LibrarySort.nameAsc => byTitle(a, b),
+        LibrarySort.nameDesc => byTitle(b, a),
+        LibrarySort.artistAsc => byArtist(a, b),
+        LibrarySort.artistDesc => byArtist(b, a),
+        LibrarySort.yearDesc => b.year.compareTo(a.year),
+        LibrarySort.yearAsc => a.year.compareTo(b.year),
+        LibrarySort.addedDesc => b.addedAt.compareTo(a.addedAt),
+        LibrarySort.addedAsc => a.addedAt.compareTo(b.addedAt),
+        LibrarySort.playedDesc ||
+        LibrarySort.playsDesc => b.addedAt.compareTo(a.addedAt),
+        LibrarySort.playedAsc ||
+        LibrarySort.playsAsc => a.addedAt.compareTo(b.addedAt),
+      },
+    );
   }
 
   /// Dart's `List.sort` is not stable; the engine's sorts are. Keep equal keys in fixture order.
@@ -793,8 +910,7 @@ final class FakeBridge implements Bridge {
     );
     return rows
         .expand(
-          (AlbumSummary album) =>
-              albumTracks[album.key] ?? const <TrackRow>[],
+          (AlbumSummary album) => albumTracks[album.key] ?? const <TrackRow>[],
         )
         .toList(growable: false);
   }

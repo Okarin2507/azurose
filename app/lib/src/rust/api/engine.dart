@@ -25,7 +25,7 @@ import 'snapshot.dart';
 import 'stats.dart';
 
 // These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Starts the engine, or returns the one already running.
 ///
@@ -90,6 +90,33 @@ Future<void> shutdown() => RustLib.instance.api.crateApiEngineShutdown();
 Future<void> undo({required int token}) =>
     RustLib.instance.api.crateApiEngineUndo(token: token);
 
+class ArtistPictureInfo {
+  /// The canonical 1.0 artist key the picture was resolved for.
+  final String artistKey;
+  final String path;
+
+  /// True for a user-customized picture, false for an auto-fetched one.
+  final bool custom;
+
+  const ArtistPictureInfo({
+    required this.artistKey,
+    required this.path,
+    required this.custom,
+  });
+
+  @override
+  int get hashCode => artistKey.hashCode ^ path.hashCode ^ custom.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistPictureInfo &&
+          runtimeType == other.runtimeType &&
+          artistKey == other.artistKey &&
+          path == other.path &&
+          custom == other.custom;
+}
+
 enum BitPerfectKind { unknown, perfect, direct, notPerfect, inactive }
 
 /// The audio backend the bridge built at `init`.
@@ -146,6 +173,10 @@ enum BridgeErrorCode {
   /// The argument cannot be expressed as an engine command (NaN volume, non-finite seek, …).
   invalidArgument,
 
+  /// An online lookup (lyrics, covers, playlist link) failed; `message` says what happened
+  /// (no providers enabled, rate-limited, playlist private, …).
+  onlineFailed,
+
   /// Anything else; `message` says what happened.
   internal,
 }
@@ -176,6 +207,14 @@ class BridgeInfo {
           appDir == other.appDir &&
           backend == other.backend &&
           reused == other.reused;
+}
+
+enum LyricsSaveTarget {
+  /// Beside the audio file as `<audio>.lrc` (desktop).
+  sidecar,
+
+  /// The app-private `lyrics_cache/` entry (mobile).
+  cache,
 }
 
 enum PlaybackTickMode { active, unfocused, paused }

@@ -204,6 +204,19 @@ impl ArtistImageMisses {
         misses.save()
     }
 
+    /// Forgets one artist's cached miss, so the next lookup for `key` runs again (an explicit
+    /// per-artist refresh, or a user-customized picture replacing the automatic one). Returns
+    /// whether an entry was removed. Takes [`MISSES_LOCK`] like [`Self::record`].
+    pub fn forget(key: &str) -> std::io::Result<bool> {
+        let _guard = MISSES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut misses = Self::load();
+        if misses.misses.remove(key).is_none() {
+            return Ok(false);
+        }
+        misses.save()?;
+        Ok(true)
+    }
+
     /// Forgets every cached miss (called when artist picture sources widen in Settings).
     pub fn clear() -> std::io::Result<()> {
         let _guard = MISSES_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -353,6 +366,17 @@ mod tests {
         );
         ArtistImageMisses::clear().unwrap();
         assert!(ArtistImageMisses::load().misses.is_empty());
+    }
+
+    #[test]
+    fn forget_removes_only_the_named_miss() {
+        let _env = TestEnv::new("artist-miss-forget");
+        ArtistImageMisses::record_many(&["one".to_owned(), "two".to_owned()], 1_000).unwrap();
+        assert!(ArtistImageMisses::forget("one").unwrap());
+        assert!(!ArtistImageMisses::forget("one").unwrap());
+        let m = ArtistImageMisses::load();
+        assert!(!m.is_fresh("one", 1_005));
+        assert!(m.is_fresh("two", 1_005));
     }
 
     #[test]

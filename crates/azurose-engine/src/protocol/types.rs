@@ -324,6 +324,29 @@ pub enum LyricSaveMode {
     Both,
 }
 
+/// Where one track's chosen online lyrics are applied (GAP-B2).
+///
+/// The host picks from its platform: `Sidecar` writes `<audio>.lrc` beside the file (desktop),
+/// `Cache` writes the app-private `lyrics_cache/` entry a mobile build reads first. The engine
+/// never guesses the platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsSaveTarget {
+    Sidecar,
+    Cache,
+}
+
+/// The picture currently resolved for one artist (GAP-B3), as a local file path.
+///
+/// `artist_key` is the 1.0 key (`artist_key`, Unicode lowercase only — never the folded search
+/// key), so `artists/{a_,c_}<sha256(key)>.jpg` names match a 1.0.0 install. `custom` is true for
+/// a user-set picture (`c_…`), false for an auto-fetched one (`a_…`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistPictureInfo {
+    pub artist_key: String,
+    pub path: String,
+    pub custom: bool,
+}
+
 /// Online lyric providers enabled for a batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LyricProviders {

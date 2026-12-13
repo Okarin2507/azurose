@@ -8,6 +8,7 @@ library;
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/core/bridge/event_models.dart';
 import 'package:azurose/core/bridge/library_models.dart';
+import 'package:azurose/core/bridge/online_models.dart';
 import 'package:azurose/core/bridge/track_scope.dart';
 
 /// Engine lifecycle and the attach stream.
@@ -157,6 +158,76 @@ abstract interface class PlayerBridge {
   Future<void> setTickMode(TickMode mode);
 }
 
+/// Online lookups and mutations (GAP-B2/B3/B4): the lyric/cover pickers, artist pictures and
+/// the Spotify / YouTube Music link import. Searches and the link preview are async reads the
+/// picker awaits; the mutations are commands whose outcome arrives as an event plus a notice.
+abstract interface class OnlineBridge {
+  /// Searches the enabled lyrics providers for one track's metadata ("Search online" / lyric
+  /// picker). An empty list means every provider answered and none matched.
+  Future<List<OnlineLyricCandidate>> searchOnlineLyrics({
+    required String title,
+    String artist = '',
+    String album = '',
+    double? durationS,
+  });
+
+  /// Saves one chosen candidate's [OnlineLyricCandidate.text] for [trackId]: a sidecar `.lrc`
+  /// beside the file (`LyricsSaveTarget.sidecar`, desktop) or the app-private lyrics cache
+  /// (`LyricsSaveTarget.cache`, mobile).
+  Future<void> applyLyrics({
+    required String trackId,
+    required String text,
+    required LyricsSaveTarget target,
+  });
+
+  /// Searches the enabled artwork providers for one album's covers (cover picker). An empty
+  /// list means every provider answered and none matched.
+  Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({
+    required String artist,
+    required String album,
+  });
+
+  /// Sets the chosen online cover on one album (by its opaque album key); the first URL that
+  /// downloads a sane image wins and the library reloads.
+  Future<void> setAlbumCoverFromUrls({
+    required String albumKey,
+    required List<String> urls,
+  });
+
+  /// The picture currently resolved for one artist (custom before auto-fetched), or null when
+  /// the artist has none. [artistKey] is canonicalized with the 1.0 key in the engine.
+  Future<ArtistPicture?> artistPicture(String artistKey);
+
+  /// Sets the user-customized artist picture from a local image file.
+  Future<void> changeArtistPicture({
+    required String artistKey,
+    required String imagePath,
+  });
+
+  /// Removes the customized artist picture; the auto-fetched one takes over.
+  Future<void> resetArtistPicture(String artistKey);
+
+  /// Re-fetches one artist's picture online (its cached miss is forgotten first).
+  Future<void> refreshArtistPicture({
+    required String artistKey,
+    String artistName = '',
+  });
+
+  /// Clears every auto-fetched artist picture and cached miss (the Settings action);
+  /// customized pictures are preserved.
+  Future<void> refreshAllArtistPictures();
+
+  /// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against
+  /// the local library: the preview (name, matched and unmatched) shown before creating.
+  Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url);
+
+  /// Creates the playlist a link-import preview matched, from its local track keys in order.
+  Future<void> createPlaylistFromLinkImport({
+    required String name,
+    required List<String> trackIds,
+  });
+}
+
 /// The bridge surface the app depends on.
 abstract interface class Bridge
-    implements EngineBridge, LibraryBridge, PlayerBridge {}
+    implements EngineBridge, LibraryBridge, PlayerBridge, OnlineBridge {}

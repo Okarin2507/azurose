@@ -206,7 +206,24 @@ impl Coordinator {
             PlaylistsCommand::ImportCollectionsZip { path, replace } => {
                 self.start_import_zip(path, replace)
             }
+            PlaylistsCommand::CreatePlaylistFromLinkImport { name, track_ids } => {
+                self.create_playlist_from_link_import(name, track_ids)
+            }
         }
+    }
+
+    /// Creates the playlist a link-import preview matched (GAP-B4). An empty match creates
+    /// nothing (the iced dialog could not commit one either); otherwise the shared
+    /// create-with-tracks path validates the ids, persists and emits `Collections::Updated`.
+    pub(crate) fn create_playlist_from_link_import(&mut self, name: String, track_ids: Vec<String>) {
+        if track_ids.is_empty() {
+            self.notice(
+                NoticeKind::Error,
+                "Import empty · no tracks matched your library".to_owned(),
+            );
+            return;
+        }
+        self.create_playlist_with_tracks(&name, track_ids);
     }
 
     pub(crate) async fn handle_playlist_io_msg(&mut self, msg: Option<PlaylistIoDone>) {

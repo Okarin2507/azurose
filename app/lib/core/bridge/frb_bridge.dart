@@ -7,6 +7,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/frb_library_bridge.dart';
+import 'package:azurose/core/bridge/frb_online_bridge.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust;
 import 'package:azurose/src/rust/api/event.dart' as rust_event;
 import 'package:azurose/src/rust/api/event/audio.dart' as rust_audio;
@@ -28,7 +29,9 @@ import 'package:azurose/src/rust/frb_generated.dart';
 part 'frb_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
-final class FrbBridge with FrbLibraryQueries implements Bridge {
+final class FrbBridge
+    with FrbLibraryQueries, FrbOnlineBridge
+    implements Bridge {
   bool _initialized = false;
 
   @override
@@ -87,11 +90,7 @@ final class FrbBridge with FrbLibraryQueries implements Bridge {
 
   @override
   Future<void> playAlbum(String albumKey, {int? start, bool? shuffle}) =>
-      rust_player.playAlbum(
-        albumKey: albumKey,
-        start: start,
-        shuffle: shuffle,
-      );
+      rust_player.playAlbum(albumKey: albumKey, start: start, shuffle: shuffle);
 
   @override
   Future<void> playTracks({

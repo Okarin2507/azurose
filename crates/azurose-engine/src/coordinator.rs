@@ -447,6 +447,9 @@ impl Coordinator {
                 scan_msg = recv_opt(&mut self.library.scan_rx) => {
                     self.handle_scan_msg(scan_msg).await;
                 }
+                online_msg = recv_opt(&mut self.library.online_rx) => {
+                    self.handle_library_online_msg(online_msg).await;
+                }
                 tag_msg = recv_opt(&mut self.tags.done_rx) => {
                     self.handle_tag_msg(tag_msg).await;
                 }

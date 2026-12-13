@@ -67,6 +67,7 @@ fn variant(kind: &EventKind) -> &'static str {
             library::Event::CoversInvalidated(_) => "CoversInvalidated",
             library::Event::CoversResynced(_) => "CoversResynced",
             library::Event::AlbumsDeleteFinished => "AlbumsDeleteFinished",
+            library::Event::ArtistPictureChanged { .. } => "ArtistPictureChanged",
         },
         EventKind::Tags(event) => match event {
             tags::Event::Saved { .. } => "Saved",
@@ -215,6 +216,15 @@ fn payload(kind: &EventKind) -> Value {
             library::Event::CoversInvalidated(paths) => json!({ "count": paths.len() }),
             library::Event::CoversResynced(paths) => json!({ "count": paths.len() }),
             library::Event::AlbumsDeleteFinished => json!({}),
+            library::Event::ArtistPictureChanged {
+                artist_key,
+                path,
+                custom,
+            } => json!({
+                "artist_key": artist_key,
+                "path": path.as_ref().map(|p| p.display().to_string()),
+                "custom": custom,
+            }),
         },
         EventKind::Tags(event) => match event {
             tags::Event::Saved {

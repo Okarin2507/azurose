@@ -14,6 +14,23 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<CollectionsSnapshotDto> collections() =>
     RustLib.instance.api.crateApiPlaylistsCollections();
 
+/// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against the
+/// local library (GAP-B4): the structured preview (name, matched and unmatched items) the import
+/// dialog shows before creating anything. The URL is validated before any network work.
+Future<RemotePlaylistPreview> previewPlaylistLinkImport({
+  required String url,
+}) => RustLib.instance.api.crateApiPlaylistsPreviewPlaylistLinkImport(url: url);
+
+/// Creates the playlist a link-import preview matched (GAP-B4). The engine validates the ids
+/// and emits `Collections::Updated` like every collections edit.
+Future<void> createPlaylistFromLinkImport({
+  required String name,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsCreatePlaylistFromLinkImport(
+  name: name,
+  trackIds: trackIds,
+);
+
 /// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
 Future<void> deletePlaylist({required int id}) =>
     RustLib.instance.api.crateApiPlaylistsDeletePlaylist(id: id);
@@ -73,6 +90,45 @@ class CollectionsSnapshotDto {
           data == other.data;
 }
 
+enum LinkImportSource { spotify, youTubeMusic }
+
+class MatchedRemoteTrack {
+  final String remoteTitle;
+  final String remoteArtist;
+
+  /// `Track.id` of the local match: what the create command stores.
+  final String localTrackId;
+  final String localTitle;
+  final String localArtist;
+
+  const MatchedRemoteTrack({
+    required this.remoteTitle,
+    required this.remoteArtist,
+    required this.localTrackId,
+    required this.localTitle,
+    required this.localArtist,
+  });
+
+  @override
+  int get hashCode =>
+      remoteTitle.hashCode ^
+      remoteArtist.hashCode ^
+      localTrackId.hashCode ^
+      localTitle.hashCode ^
+      localArtist.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MatchedRemoteTrack &&
+          runtimeType == other.runtimeType &&
+          remoteTitle == other.remoteTitle &&
+          remoteArtist == other.remoteArtist &&
+          localTrackId == other.localTrackId &&
+          localTitle == other.localTitle &&
+          localArtist == other.localArtist;
+}
+
 class PlaylistDataDto {
   final int id;
   final String name;
@@ -99,6 +155,36 @@ class PlaylistDataDto {
           name == other.name &&
           coverArt == other.coverArt &&
           trackIds == other.trackIds;
+}
+
+class RemotePlaylistPreview {
+  final LinkImportSource source;
+
+  /// The remote playlist's own name (the create dialog's default).
+  final String name;
+  final List<MatchedRemoteTrack> matched;
+  final List<UnmatchedRemoteTrack> unmatched;
+
+  const RemotePlaylistPreview({
+    required this.source,
+    required this.name,
+    required this.matched,
+    required this.unmatched,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^ name.hashCode ^ matched.hashCode ^ unmatched.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemotePlaylistPreview &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          name == other.name &&
+          matched == other.matched &&
+          unmatched == other.unmatched;
 }
 
 class SmartPlaylistDataDto {
@@ -162,4 +248,32 @@ class SmartRuleDto {
           field == other.field &&
           op == other.op &&
           value == other.value;
+}
+
+class UnmatchedRemoteTrack {
+  final String title;
+  final String artist;
+  final String album;
+  final double? durationS;
+
+  const UnmatchedRemoteTrack({
+    required this.title,
+    required this.artist,
+    required this.album,
+    this.durationS,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^ artist.hashCode ^ album.hashCode ^ durationS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UnmatchedRemoteTrack &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          artist == other.artist &&
+          album == other.album &&
+          durationS == other.durationS;
 }

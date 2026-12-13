@@ -352,9 +352,23 @@ impl LibraryStore {
     }
 
     /// Saves `image_bytes` into the content-addressed cover store and assigns it as the cover of
-    /// `album_name` in `library.json`, sweeping any unreferenced old cover files.
+    /// the album named `album_name` in `library.json`, sweeping any unreferenced old cover files.
+    /// Name-only form: the first album with that name wins. Prefer [`Self::set_album_cover_for`]
+    /// when the artist is known — two albums can share a title.
     pub fn set_album_cover(
         album_name: &str,
+        image_bytes: &[u8],
+    ) -> Result<Option<PathBuf>, LibraryError> {
+        Self::set_album_cover_for(album_name, "", image_bytes)
+    }
+
+    /// Like [`Self::set_album_cover`], but resolves the album by `(name, artist)` through
+    /// [`resolve_library_key`] (the same resolution `delete_albums` and `clear_covers` use), so
+    /// setting a cover for one of two same-title albums never overwrites the other's. An empty
+    /// `artist` matches the first album with that name.
+    pub fn set_album_cover_for(
+        album_name: &str,
+        artist: &str,
         image_bytes: &[u8],
     ) -> Result<Option<PathBuf>, LibraryError> {
         let saved = crate::covers::save_cover_bytes(image_bytes).map_err(|e| {
@@ -366,11 +380,14 @@ impl LibraryStore {
         let url = CoverPaths::to_file_url(&saved);
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut library = Self::load_raw_locked()?;
-        let mut candidates = Vec::new();
-        let Some(album) = library.get_mut(album_name) else {
+        let Some(key) = resolve_library_key(&library, album_name, artist) else {
             return Ok(None);
         };
-        collect_album_cover_candidates(album_name, album, &mut candidates);
+        let mut candidates = Vec::new();
+        let Some(album) = library.get_mut(&key) else {
+            return Ok(None);
+        };
+        collect_album_cover_candidates(&key, album, &mut candidates);
         album.cover_art = Some(url.clone());
         album.cover_art_full = Some(url);
         Self::save_raw(&library)?;
@@ -1224,5 +1241,54 @@ mod tests {
         assert_eq!(covered.cover_art_full.as_deref(), Some(url.as_str()));
 
         assert_eq!(LibraryStore::set_album_cover("Unknown", &png).unwrap(), None);
+    }
+
+    #[test]
+    fn set_album_cover_for_only_touches_the_named_artists_same_title_album() {
+        let _env = TestEnv::new("library-cover-for");
+        let mut lib = LibraryMap::new();
+        // Two albums sharing the DTO title "Greatest Hits": the map key for Artist B's album is
+        // suffixed, so a name-only lookup would always hit Artist A's entry.
+        lib.insert(
+            "Greatest Hits".to_owned(),
+            AlbumDto {
+                name: Some("Greatest Hits".to_owned()),
+                artist: Some("Artist A".to_owned()),
+                cover_art: Some("file:///cover-a.jpg".to_owned()),
+                cover_art_full: Some("file:///cover-a.jpg".to_owned()),
+                ..Default::default()
+            },
+        );
+        lib.insert(
+            "Greatest Hits (Artist B)".to_owned(),
+            AlbumDto {
+                name: Some("Greatest Hits".to_owned()),
+                artist: Some("Artist B".to_owned()),
+                ..Default::default()
+            },
+        );
+        LibraryStore::save_raw(&lib).unwrap();
+
+        let png = solid_png(16, 16, [30, 20, 10]);
+        let saved = LibraryStore::set_album_cover_for("Greatest Hits", "Artist B", &png)
+            .unwrap()
+            .expect("cover saved");
+        let url = CoverPaths::to_file_url(&saved);
+
+        let after = LibraryStore::load_raw().unwrap();
+        assert_eq!(
+            after["Greatest Hits (Artist B)"].cover_art.as_deref(),
+            Some(url.as_str()),
+            "Artist B's album gets the cover"
+        );
+        assert_eq!(
+            after["Greatest Hits"].cover_art.as_deref(),
+            Some("file:///cover-a.jpg"),
+            "Artist A's same-title album keeps its own cover"
+        );
+        assert_eq!(
+            after["Greatest Hits"].cover_art_full.as_deref(),
+            Some("file:///cover-a.jpg")
+        );
     }
 }

@@ -18,7 +18,9 @@ use tokio::sync::mpsc;
 use crate::coordinator::Coordinator;
 use crate::protocol::command::lyrics::Command as LyricsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{LyricSaveMode, LyricsBatchProgress, LyricsBatchSummary};
+use crate::protocol::types::{
+    LyricSaveMode, LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeKind,
+};
 #[cfg(feature = "ytm")]
 use azurose_online::lyrics_lookup::{
     LyricProviders as OnlineLyricProviders, LyricQuery, OnlineLyricsResolver,
@@ -37,6 +39,12 @@ pub(crate) enum LyricsMsg {
     },
     BatchProgress(LyricsBatchProgress),
     BatchDone(Option<LyricsBatchDone>),
+    /// One chosen online candidate was saved (GAP-B2); `error` carries the failure text.
+    Applied {
+        track_id: String,
+        doc: Option<LyricsDoc>,
+        error: Option<String>,
+    },
 }
 
 pub(crate) struct LyricsState {
@@ -80,7 +88,67 @@ impl Coordinator {
                 self.start_lyrics_batch(job_id, targets, save_mode, skip_existing, providers);
             }
             LyricsCommand::CancelBatch => self.cancel_lyrics_batch(),
+            LyricsCommand::ApplyLyrics {
+                track_id,
+                text,
+                target,
+            } => self.apply_online_lyrics(track_id, text, target),
         }
+    }
+
+    /// Saves one picker-chosen candidate (GAP-B2) off the actor; the [`LyricsMsg::Applied`]
+    /// completion re-emits `Lyrics::Updated` when the saved track is the current one.
+    pub(crate) fn apply_online_lyrics(
+        &mut self,
+        track_id: String,
+        text: String,
+        target: LyricsSaveTarget,
+    ) {
+        if text.trim().is_empty() {
+            self.notice(
+                NoticeKind::Error,
+                "Lyrics not saved · the chosen lyrics are empty".to_owned(),
+            );
+            return;
+        }
+        // The sidecar target needs the track's file; the cache target keys on the track id alone
+        // and also works for tracks outside the library (mobile).
+        let audio_path = match target {
+            LyricsSaveTarget::Sidecar => {
+                let found = self
+                    .albums
+                    .iter()
+                    .flat_map(|album| album.tracks.iter())
+                    .find(|track| track.id == track_id)
+                    .map(|track| PathBuf::from(&track.file_path));
+                let Some(path) = found else {
+                    self.notice(
+                        NoticeKind::Error,
+                        "Lyrics not saved · track not found in the library".to_owned(),
+                    );
+                    return;
+                };
+                Some(path)
+            }
+            LyricsSaveTarget::Cache => None,
+        };
+        let tx = self.lyrics.sender();
+        tokio::task::spawn_blocking(move || {
+            let (doc, error) = match apply_fetched_lyrics(
+                &track_id,
+                &text,
+                target,
+                audio_path.as_deref(),
+            ) {
+                Ok(doc) => (doc, None),
+                Err(err) => (None, Some(err)),
+            };
+            let _ = tx.send(LyricsMsg::Applied {
+                track_id,
+                doc,
+                error,
+            });
+        });
     }
 
     pub(crate) fn cancel_lyrics_load(&mut self) {
@@ -97,7 +165,10 @@ impl Coordinator {
             PlayableTrack::Local(local) => {
                 let path = PathBuf::from(&local.file_path);
                 tokio::task::spawn_blocking(move || {
-                    let doc = LyricsLoader::load(&path);
+                    // A picker-applied cache entry (GAP-B2 `Cache` target) wins over the
+                    // sidecar/tag load below — the same precedence Android's `lyrics()` uses —
+                    // so ReloadCurrent, a replay and a restart all keep showing it.
+                    let doc = LyricsLoader::load_cached(&id).or_else(|| LyricsLoader::load(&path));
                     let _ = tx.send(LyricsMsg::Loaded { track_id: id, doc });
                 });
             }
@@ -115,6 +186,12 @@ impl Coordinator {
                     let providers = OnlineLyricProviders::from_settings(&self.settings);
                     let auth = self.ytm_lyrics_auth();
                     tokio::task::spawn_blocking(move || {
+                        // A cache-applied entry wins over the network lookups below (see the
+                        // local branch): picker-saved lyrics for a stream survive reloads.
+                        if let Some(doc) = LyricsLoader::load_cached(&id) {
+                            let _ = tx.send(LyricsMsg::Loaded { track_id: id, doc });
+                            return;
+                        }
                         let (mut doc, plain) =
                             crate::handlers::ytm::fetch_ytm_timed_lyrics(&video_id, &auth, &cancel);
                         if doc.is_none()
@@ -238,6 +315,37 @@ impl Coordinator {
                 )));
             }
             Some(LyricsMsg::BatchDone(done)) => self.handle_lyrics_batch_done(done),
+            Some(LyricsMsg::Applied {
+                track_id,
+                doc,
+                error,
+            }) => {
+                match error {
+                    Some(err) => self.notice(
+                        NoticeKind::Error,
+                        format!("Lyrics not saved · {err}"),
+                    ),
+                    None => {
+                        if self
+                            .queue
+                            .current()
+                            .is_some_and(|t| t.runtime_key() == track_id)
+                        {
+                            self.emit(EventKind::Lyrics(event::lyrics::Event::Updated {
+                                track_id: Some(track_id),
+                                lyrics: doc.clone(),
+                            }));
+                        }
+                        self.notice(
+                            NoticeKind::Success,
+                            match &doc {
+                                Some(doc) => format!("Lyrics saved · {}", doc.source),
+                                None => "Lyrics saved".to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
             None => self.lyrics.msg_rx = None,
         }
     }
@@ -246,6 +354,50 @@ impl Coordinator {
         self.emit(EventKind::Lyrics(event::lyrics::Event::BatchFinished(
             summary,
         )));
+    }
+}
+
+/// Whether `path` may receive a sidecar `.lrc`: a real, existing local audio file. SAF
+/// documents (`/saf/…`), iOS bookmark ids (`root:…`), `content:` URIs, relative paths and
+/// missing files are rejected — `write_lrc` would otherwise create stray directories beside a
+/// path that is not a file on this host.
+pub(crate) fn is_sidecar_target_path(path: &std::path::Path) -> bool {
+    let raw = path.to_string_lossy();
+    !azurose_core::is_saf_path(&raw)
+        && !raw.starts_with("root:")
+        && !raw.starts_with("content:")
+        && path.is_absolute()
+        && path.is_file()
+}
+
+/// Saves one chosen online candidate (GAP-B2): beside the file for `Sidecar`, into the
+/// app-private `lyrics_cache/` for `Cache`. Blocking; returns the parsed doc the UI shows.
+/// `audio_path` is required only for the sidecar target, and must pass
+/// [`is_sidecar_target_path`].
+pub(crate) fn apply_fetched_lyrics(
+    track_id: &str,
+    text: &str,
+    target: LyricsSaveTarget,
+    audio_path: Option<&std::path::Path>,
+) -> Result<Option<LyricsDoc>, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("the chosen lyrics are empty".to_owned());
+    }
+    match target {
+        LyricsSaveTarget::Sidecar => {
+            let path = audio_path.ok_or_else(|| "no audio file for the sidecar target".to_owned())?;
+            if !is_sidecar_target_path(path) {
+                return Err(
+                    "the sidecar target needs an existing local audio file".to_owned(),
+                );
+            }
+            LyricsLoader::write_lrc(path, trimmed).map_err(|e| e.to_string())?;
+            Ok(LyricsLoader::parse(trimmed, "LRC"))
+        }
+        LyricsSaveTarget::Cache => {
+            LyricsLoader::save_cached(track_id, trimmed).map_err(|e| e.to_string())
+        }
     }
 }
 

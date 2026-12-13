@@ -16,13 +16,13 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::library;
 use azurose_engine::protocol::query::TrackScope;
 
-use crate::api::engine::{BridgeError, MAX_PAGE_ROWS, TrackRef};
+use crate::api::engine::{ArtistPictureInfo, BridgeError, MAX_PAGE_ROWS, TrackRef, engine};
 use crate::api::player::{QueueRefDto, QueueSectionDto};
 
 pub use azurose_core::library_view::LibrarySort;
 pub use azurose_engine::protocol::query::{
-    AlbumFilter, AlbumSummary, ArtistFilter, ArtistSummary, PlaylistHit, SearchResults,
-    SearchTruncation, TrackFilter, TrackSummary,
+    AlbumFilter, AlbumSummary, ArtistFilter, ArtistSummary, OnlineCoverCandidate, PlaylistHit,
+    SearchResults, SearchTruncation, TrackFilter, TrackSummary,
 };
 
 /// One page of the album grid.
@@ -215,6 +215,76 @@ pub fn scan_replay_gain_album(album_key: String) -> Result<(), BridgeError> {
     )
 }
 
+/// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
+/// Candidates keep provider order; an empty list means every provider answered, none matched.
+pub async fn search_online_album_covers(
+    artist: String,
+    album: String,
+) -> Result<Vec<OnlineCoverCandidate>, BridgeError> {
+    Ok(engine()?
+        .search_online_album_covers(artist, album)
+        .await?)
+}
+
+/// Sets the chosen online cover on one album (GAP-B2): the first URL that downloads a sane
+/// image is stored by core and the library reloads (`Library::Changed` plus a notice).
+pub fn set_album_cover_from_urls(album_key: String, urls: Vec<String>) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::SetAlbumCoverFromUrls { album_key, urls }),
+    )
+}
+
+/// The picture currently resolved for one artist (GAP-B3), custom before auto-fetched, or `None`
+/// when the artist has none. The key is canonicalized with the 1.0 `artist_key` in the engine.
+pub async fn artist_picture(artist_key: String) -> Result<Option<ArtistPictureInfo>, BridgeError> {
+    Ok(engine()?.artist_picture(artist_key).await?)
+}
+
+/// Sets the user-customized artist picture from a local image file (GAP-B3). The outcome arrives
+/// as `Library::ArtistPictureChanged` plus a notice.
+pub fn change_artist_picture(artist_key: String, image_path: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ChangeArtistPicture {
+            artist_key,
+            image_path: std::path::PathBuf::from(image_path),
+        }),
+    )
+}
+
+/// Removes the customized artist picture; the auto-fetched one takes over (GAP-B3).
+pub fn reset_artist_picture(artist_key: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ResetArtistPicture { artist_key }),
+    )
+}
+
+/// Re-fetches one artist's picture online (GAP-B3): its cached miss is forgotten first, then
+/// the auto-fetched picture is replaced when a service has one.
+pub fn refresh_artist_picture(
+    artist_key: String,
+    artist_name: String,
+) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::RefreshArtistPicture {
+            artist_key,
+            artist_name,
+        }),
+    )
+}
+
+/// Clears every auto-fetched artist picture and cached miss (the Settings action, GAP-B3);
+/// customized pictures are preserved.
+pub fn refresh_all_artist_pictures() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::RefreshAllArtistPictures),
+    )
+}
+
 /// One page of a queue section (at most 500 rows; `total` still counts the whole section).
 pub async fn queue_page(
     section: QueueSectionDto,
@@ -369,4 +439,20 @@ pub struct _SearchResults {
     pub tracks: Vec<TrackSummary>,
     pub playlists: Vec<PlaylistHit>,
     pub truncated: SearchTruncation,
+}
+
+#[frb(mirror(OnlineCoverCandidate))]
+pub struct _OnlineCoverCandidate {
+    pub title: String,
+    pub artist: String,
+    /// Release year, when the service gives one.
+    pub year: Option<String>,
+    /// The picker's identity for this candidate and its small picture.
+    pub thumb_url: String,
+    /// The pictures to download, largest first (each one tried in turn).
+    pub full_urls: Vec<String>,
+    /// `iTunes`, `Deezer`, `MusicBrainz`, or `Discogs`.
+    pub source: String,
+    /// The match the single-cover resolver would pick on its own.
+    pub best: bool,
 }

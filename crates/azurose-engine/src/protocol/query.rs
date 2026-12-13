@@ -408,6 +408,170 @@ pub struct StatsSnapshot {
     pub rows: Vec<TrackPlayStat>,
 }
 
+/// One online lyrics search (GAP-B2): the metadata a picker shows and may edit before searching.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OnlineLyricsQuery {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: Option<f64>,
+}
+
+/// One online lyrics candidate the lyric picker offers (GAP-B2).
+///
+/// `text` is the candidate's best text (synced LRC when it has one, else plain lyrics), trimmed;
+/// it is what [`ApplyLyrics`](super::command::lyrics::Command::ApplyLyrics) saves. `synced` says
+/// the text carries timestamps. `best` marks the top candidate of its provider.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnlineLyricCandidate {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: Option<f64>,
+    pub text: Option<String>,
+    pub synced: bool,
+    pub instrumental: bool,
+    /// Provider label (`LRCLIB`, `NetEase`, `KuGou`, `Lyrics.ovh`).
+    pub source: String,
+    pub best: bool,
+}
+
+/// One online cover candidate the album cover picker offers (GAP-B2).
+///
+/// `thumb_url` is the picker's identity and its small picture; `full_urls` are tried in order
+/// when the chosen cover is set on the album.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnlineCoverCandidate {
+    pub title: String,
+    pub artist: String,
+    /// Release year, when the service gives one.
+    pub year: Option<String>,
+    pub thumb_url: String,
+    /// The pictures to embed/download, largest first (each one tried in turn).
+    pub full_urls: Vec<String>,
+    /// `iTunes`, `Deezer`, `MusicBrainz`, or `Discogs`.
+    pub source: String,
+    /// The match the single-cover resolver would pick on its own.
+    pub best: bool,
+}
+
+/// Why an online lookup (lyrics or covers, GAP-B2) failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnlineLookupError {
+    /// No title (lyrics) or no usable artist/album (covers) to look up.
+    InvalidQuery,
+    /// Every provider for this lookup is disabled in settings.
+    Disabled,
+    /// The lookup was cancelled before an answer arrived.
+    Cancelled,
+    /// Every reached provider answered and none had a match.
+    NotFound,
+    /// A provider rate-limited or is cooling down.
+    RateLimited,
+    /// The network could not reach the providers.
+    Network,
+}
+
+impl std::fmt::Display for OnlineLookupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidQuery => "A title (or an artist and album) is required for this lookup.",
+            Self::Disabled => "No online providers are enabled for this lookup.",
+            Self::Cancelled => "The lookup was cancelled.",
+            Self::NotFound => "No matching result found online.",
+            Self::RateLimited => "An online provider is rate-limited; try again shortly.",
+            Self::Network => "Network error while looking online.",
+        })
+    }
+}
+
+impl std::error::Error for OnlineLookupError {}
+
+/// Where a playlist link import (GAP-B4) fetched its playlist from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkImportSource {
+    Spotify,
+    YouTubeMusic,
+}
+
+impl LinkImportSource {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Spotify => "Spotify",
+            Self::YouTubeMusic => "YouTube Music",
+        }
+    }
+}
+
+/// One remote track matched to a local library track (GAP-B4 preview).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchedRemoteTrack {
+    pub remote_title: String,
+    pub remote_artist: String,
+    /// `Track.id` of the local match: what the create command stores.
+    pub local_track_id: String,
+    pub local_title: String,
+    pub local_artist: String,
+}
+
+/// One remote track with no local match (GAP-B4 preview).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnmatchedRemoteTrack {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: Option<f64>,
+}
+
+/// The structured result of fetching and matching one playlist link (GAP-B4): the preview a
+/// dialog shows before it creates the playlist from [`MatchedRemoteTrack::local_track_id`]s.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemotePlaylistPreview {
+    pub source: LinkImportSource,
+    /// The remote playlist's own name (the create dialog's default).
+    pub name: String,
+    pub matched: Vec<MatchedRemoteTrack>,
+    pub unmatched: Vec<UnmatchedRemoteTrack>,
+}
+
+impl RemotePlaylistPreview {
+    pub fn matched_count(&self) -> usize { self.matched.len() }
+
+    pub fn unmatched_count(&self) -> usize { self.unmatched.len() }
+}
+
+/// Why fetching a playlist link (GAP-B4) failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistLinkImportError {
+    /// Not a public Spotify or YouTube / YouTube Music playlist URL.
+    InvalidUrl,
+    /// The playlist was not found or is private.
+    NotFoundOrPrivate,
+    /// The playlist has no tracks.
+    EmptyPlaylist,
+    /// The network could not reach the service.
+    Network,
+    /// The service answered with a body that could not be parsed.
+    Parse,
+}
+
+impl std::fmt::Display for PlaylistLinkImportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidUrl => "Paste a public Spotify or YouTube Music playlist URL.",
+            Self::NotFoundOrPrivate => {
+                "Playlist not found or is private. Make sure it is set to Public."
+            }
+            Self::EmptyPlaylist => "No tracks were found in this playlist.",
+            Self::Network => "Network error while fetching the playlist.",
+            Self::Parse => "Could not parse the playlist response.",
+        })
+    }
+}
+
+impl std::error::Error for PlaylistLinkImportError {}
+
 /// Why a query failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryError {
