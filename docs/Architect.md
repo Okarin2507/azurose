@@ -212,8 +212,10 @@ flowchart LR
       re-parses a codec.
     - **Search and folding (GAP-C1, UX-D17).** `library_view::fold` applies NFKC (full-width Latin,
       half-width katakana, compatibility forms), lowercases, then strips combining marks from Latin
-      bases only and maps `đ`/`ø`/`ß`-style letters; kana, Thai, Arabic and other non-Latin marks
-      stay significant. `folded_terms` splits a query on whitespace and `matches_terms` requires
+      bases only and maps `đ`/`ø`/`ß`-style letters; hiragana and katakana fold to one form
+      (owner decision 2026-12-13: `さくら` matches `サクラ`), while kanji and romaji are never
+      transliterated and Thai, Arabic and other non-Latin marks stay significant. `folded_terms`
+      splits a query on whitespace and `matches_terms` requires
       every term to match some field (word-AND, substring per term): `beyonce` finds `Beyoncé`,
       `tieng viet` finds `Tiếng Việt`, and `beyonce lemonade` may match one term in the artist and
       the other in the title or album. The folded index is built once per library generation and

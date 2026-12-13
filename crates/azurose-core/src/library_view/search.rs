@@ -1,9 +1,11 @@
 //! Unicode text keys, word-AND matching and library search.
 //!
 //! Search and the library filters share one folding rule (GAP-C1, UX-D17): case, diacritics and
-//! compatibility forms (full-width Latin, half-width katakana) do not distinguish a match. Kana,
-//! Thai, Arabic and other non-Latin scripts keep their own marks: stripping them would conflate
-//! different words, so only Latin diacritics are removed.
+//! compatibility forms (full-width Latin, half-width katakana) do not distinguish a match, and
+//! hiragana and katakana fold to one form (owner decision 2026-12-13: `さくら` matches `サクラ`).
+//! Kanji and romaji are never transliterated. Thai, Arabic and other non-Latin marks stay
+//! significant: stripping them would conflate different words, so only Latin diacritics are
+//! removed.
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -14,9 +16,11 @@ use crate::models::{Album, ArtistSummary, UNKNOWN_ARTIST};
 ///
 /// The input is first normalized with NFKC, which folds full-width Latin (`ＢＥＹＯＮＣＥ`), maps
 /// half-width katakana to their full-width forms and composes sequences. The result is lowercased;
-/// Latin characters are then decomposed (NFKD) and their combining marks dropped, while every
-/// non-Latin character is kept verbatim, so Japanese dakuten and Thai vowels stay significant.
-/// A small table folds Latin letters that have no decomposition (`đ` → `d`, `ø` → `o`, …).
+/// Latin characters are then decomposed (NFKD) and their combining marks dropped, hiragana is
+/// mapped to katakana (`さくら` → `サクラ`), and every other non-Latin character is kept verbatim,
+/// so Japanese dakuten/handakuten and Thai vowels stay significant. Kanji and romaji are never
+/// transliterated. A small table folds Latin letters that have no decomposition (`đ` → `d`,
+/// `ø` → `o`, …).
 pub fn fold(s: &str) -> String {
     let normalized: String = s.nfkc().collect();
     let lowered = normalized.to_lowercase();
@@ -38,7 +42,7 @@ pub fn fold(s: &str) -> String {
             continue;
         }
         if !is_latin(c) {
-            out.push(c);
+            out.push(kana_fold(c));
             after_latin = false;
             continue;
         }
@@ -55,6 +59,18 @@ pub fn fold(s: &str) -> String {
         after_latin = true;
     }
     out
+}
+
+/// Hiragana and katakana are one script for matching (owner decision 2026-12-13); NFKC has already
+/// widened half-width katakana, so only the Hiragana → Katakana step is left. Kanji and romaji are
+/// untouched.
+fn kana_fold(c: char) -> char {
+    match c {
+        '\u{3041}'..='\u{3096}' => char::from_u32(c as u32 + 0x60).unwrap_or(c),
+        '\u{309d}' => '\u{30fd}',
+        '\u{309e}' => '\u{30fe}',
+        _ => c,
+    }
 }
 
 /// Whether `c` belongs to a Latin script block this module folds.

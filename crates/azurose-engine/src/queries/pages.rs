@@ -55,7 +55,7 @@ fn filter_terms(text: Option<&str>) -> Vec<String> {
 
 fn album_matches(
     dataset: &Dataset,
-    index: &SearchIndex,
+    index: Option<&SearchIndex>,
     album_idx: u32,
     terms: &[String],
     filter: &AlbumFilter,
@@ -63,7 +63,7 @@ fn album_matches(
     now: i64,
 ) -> bool {
     let album = &dataset.albums[album_idx as usize];
-    if !terms.is_empty() {
+    if let Some(index) = index {
         let entry = &index.albums[album_idx as usize];
         if !matches_terms(terms, &[entry.primary.as_str(), entry.secondary.as_str()]) {
             return false;
@@ -94,7 +94,7 @@ fn album_matches(
 
 fn track_matches(
     dataset: &Dataset,
-    index: &SearchIndex,
+    index: Option<&SearchIndex>,
     position: TrackPos,
     terms: &[String],
     filter: &TrackFilter,
@@ -104,7 +104,7 @@ fn track_matches(
     let (album_idx, track_idx) = position;
     let album = &dataset.albums[album_idx as usize];
     let track = &album.tracks[track_idx as usize];
-    if !terms.is_empty() {
+    if let Some(index) = index {
         let entry = dataset.search_track(index, position);
         let album_name = &index.albums[entry.album as usize].primary;
         if !matches_terms(
@@ -138,7 +138,6 @@ fn track_matches(
 
 fn retain_track_positions(
     dataset: &Dataset,
-    index: &SearchIndex,
     positions: &mut Vec<TrackPos>,
     filter: &TrackFilter,
     feed: &LibraryFeed,
@@ -148,9 +147,18 @@ fn retain_track_positions(
         return;
     }
     let terms = filter_terms(filter.text.as_deref());
+    let index = (!terms.is_empty()).then(|| dataset.search_index());
     let liked = liked_set(feed);
     positions.retain(|&position| {
-        track_matches(dataset, index, position, &terms, filter, &liked, now)
+        track_matches(
+            dataset,
+            index.as_deref(),
+            position,
+            &terms,
+            filter,
+            &liked,
+            now,
+        )
     });
 }
 
@@ -188,12 +196,22 @@ pub(crate) fn albums_page(
         let terms = filter_terms(filter.text.as_deref());
         let liked = liked_set(feed);
         let now = now_ms();
-        let index = dataset.search_index();
+        let index = (!terms.is_empty()).then(|| dataset.search_index());
         order
             .iter()
             .copied()
             .filter(|idx| members.as_ref().is_none_or(|m| m.contains(idx)))
-            .filter(|&idx| album_matches(dataset, &index, idx, &terms, filter, &liked, now))
+            .filter(|&idx| {
+                album_matches(
+                    dataset,
+                    index.as_deref(),
+                    idx,
+                    &terms,
+                    filter,
+                    &liked,
+                    now,
+                )
+            })
             .collect()
     } else {
         order.to_vec()
@@ -344,8 +362,7 @@ fn scope_positions(
         scope,
         TrackScope::All | TrackScope::Album(_) | TrackScope::Artist(_)
     ) {
-        let index = dataset.search_index();
-        retain_track_positions(&dataset, &index, &mut positions, filter, feed, now);
+        retain_track_positions(&dataset, &mut positions, filter, feed, now);
     }
     positions
 }

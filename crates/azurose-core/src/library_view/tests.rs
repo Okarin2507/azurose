@@ -387,14 +387,23 @@ fn fold_removes_latin_diacritics_and_compatibility_forms() {
     assert_eq!(fold("ＢＥＹＯＮＣＥ"), "beyonce");
     assert_eq!(fold("ＦＵＬＬ　ＷＩＤＴＨ"), "full width");
     assert_eq!(fold("İstanbul"), "istanbul");
-    // NFKC folds half-width katakana to full-width kana.
+    // NFKC folds half-width katakana to full-width kana, then kana folds to Katakana.
     assert_eq!(fold("ｶﾞｯｺｳ"), "ガッコウ");
+    assert_eq!(fold("さくら"), fold("サクラ"));
+    assert_eq!(fold("さくら"), "サクラ");
+    assert_eq!(fold("ゔぁ"), fold("ヴァ"));
+    // Kanji and romaji are not transliterated; they are different text, not a kana width.
+    assert_eq!(fold("桜"), "桜");
+    assert_ne!(fold("桜"), "sakura");
+    assert_ne!(fold("さくら"), "sakura");
+    assert_ne!(fold("桜"), fold("さくら"));
 }
 
 #[test]
 fn fold_keeps_non_latin_marks_significant() {
-    // Japanese dakuten distinguish words: a plain kana search must not match the voiced one.
-    assert_eq!(fold("がっこう"), "がっこう");
+    // Japanese dakuten still distinguish words: kana folds across the two syllabaries, but a
+    // plain kana search must not match the voiced one.
+    assert_eq!(fold("がっこう"), "ガッコウ");
     assert_ne!(fold("がっこう"), fold("かっこう"));
     // Thai vowels and tone marks are part of the word, not decorative diacritics.
     assert_eq!(fold("เพลง"), "เพลง");

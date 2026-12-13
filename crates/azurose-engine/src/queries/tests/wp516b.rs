@@ -462,27 +462,44 @@ fn search_folds_diacritics_fullwidth_and_requires_every_word() {
     assert_eq!(search("beyonce lemonade").tracks.len(), 2);
     assert!(search("beyonce old").tracks.is_empty());
 
-    // Japanese kana keep dakuten: half-width folds to full-width, but a plain kana is different.
+    // Hiragana and katakana are one script for matching; dakuten still distinguishes words.
     let mut japanese = library();
-    japanese.push(album(
-        "がっこう",
-        "がっこう",
-        2022,
-        now_ms(),
-        vec![track("がっこう", 0, "がっこうのうた", "がっこう", "FLAC", 16, 44_100)],
-    ));
-    japanese.push(album(
-        "ガッコウ",
-        "ガッコウ",
-        2022,
-        now_ms(),
-        vec![track("ガッコウ", 0, "ガッコウのうた", "ガッコウ", "FLAC", 16, 44_100)],
-    ));
+    for (name, title) in [
+        ("がっこう", "がっこうのうた"),
+        ("ガッコウ", "ガッコウのうた"),
+    ] {
+        japanese.push(album(
+            name,
+            name,
+            2022,
+            now_ms(),
+            vec![track(name, 0, title, name, "FLAC", 16, 44_100)],
+        ));
+    }
+    for (name, title, artist) in [
+        ("さくら", "さくらのうた", "かな"),
+        ("サクラ", "サクラのうた", "カナ"),
+        ("桜", "桜のうた", "和風"),
+        ("sakura", "sakura song", "Romaji"),
+    ] {
+        japanese.push(album(
+            name,
+            artist,
+            2022,
+            now_ms(),
+            vec![track(name, 0, title, artist, "FLAC", 16, 44_100)],
+        ));
+    }
     let (mut jstate, jfeed) = state_and_feed(japanese, CollectionsData::default());
     let jdataset = jstate.dataset(&jfeed);
-    assert_eq!(pages::search(&jdataset, &jfeed, "がっこう").tracks.len(), 1);
-    assert_eq!(pages::search(&jdataset, &jfeed, "ｶﾞｯｺｳ").tracks.len(), 1);
+    assert_eq!(pages::search(&jdataset, &jfeed, "がっこう").tracks.len(), 2);
+    assert_eq!(pages::search(&jdataset, &jfeed, "ｶﾞｯｺｳ").tracks.len(), 2);
     assert!(pages::search(&jdataset, &jfeed, "かっこう").tracks.is_empty());
+    assert_eq!(pages::search(&jdataset, &jfeed, "さくら").tracks.len(), 2);
+    assert_eq!(pages::search(&jdataset, &jfeed, "サクラ").tracks.len(), 2);
+    // Kanji and romaji are never transliterated.
+    assert_eq!(pages::search(&jdataset, &jfeed, "桜").tracks.len(), 1);
+    assert_eq!(pages::search(&jdataset, &jfeed, "sakura").tracks.len(), 1);
 }
 
 #[test]
