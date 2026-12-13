@@ -31,6 +31,8 @@ impl Coordinator {
         if tracks.is_empty() {
             return;
         }
+        // Inserting tracks is a user edit: a queue undo from before it no longer applies.
+        self.drop_queue_undo();
         if self.crossfade.is_active() {
             self.crossfade
                 .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
@@ -54,13 +56,15 @@ impl Coordinator {
     pub(crate) async fn remove_from_queue(&mut self, queue_ref: QueueRef) {
         let before = self.queue.clone();
         let position_before = self.position_s;
-        let was_playing = self.is_playing;
         let had_current = self.queue.current_ref().is_some();
+        let current_before = self.queue.current().map(|track| track.runtime_key().to_owned());
         let was_current = self.queue.current_ref() == Some(queue_ref);
         if !self.queue.remove(queue_ref) {
             return;
         }
         let stopped = had_current && self.queue.current_ref().is_none();
+        let changed_current = current_before.as_deref()
+            != self.queue.current().map(|track| track.runtime_key());
         self.crossfade_attempted_track_id = None;
         if was_current {
             self.crossfade
@@ -75,8 +79,8 @@ impl Coordinator {
             UndoAction::Queue {
                 queue: before,
                 position_s: position_before,
-                was_playing,
                 stopped,
+                changed_current,
             },
         )
         .await;
@@ -96,10 +100,11 @@ impl Coordinator {
     pub(crate) async fn move_in_queue(&mut self, from: QueueRef, to: QueueRef) {
         let before = self.queue.clone();
         let position_before = self.position_s;
-        let was_playing = self.is_playing;
         match self.queue.move_in_queue(from, to) {
             MoveResult::Moved => {
                 self.crossfade_attempted_track_id = None;
+                // A drag can move the active crossfade target away from the next slot.
+                self.cancel_crossfade_if_target_not_next();
                 self.emit_queue();
                 self.save_queue_async();
                 self.arm_undo(
@@ -107,8 +112,8 @@ impl Coordinator {
                     UndoAction::Queue {
                         queue: before,
                         position_s: position_before,
-                        was_playing,
                         stopped: false,
+                        changed_current: false,
                     },
                 )
                 .await;
@@ -126,8 +131,8 @@ impl Coordinator {
         let before = self.queue.clone();
         let before_shape = (before.play_next_len(), before.source_len());
         let before_current = before.current_ref();
+        let current_before = before.current().map(|track| track.runtime_key().to_owned());
         let position_before = self.position_s;
-        let was_playing = self.is_playing;
         let cleared_current = before_current.is_some_and(|cur| {
             matches!(
                 (scope, cur),
@@ -146,6 +151,8 @@ impl Coordinator {
         let changed = (self.queue.play_next_len(), self.queue.source_len()) != before_shape
             || self.queue.current_ref() != before_current;
         let stopped = cleared_current && self.queue.current_ref().is_none();
+        let changed_current = current_before.as_deref()
+            != self.queue.current().map(|track| track.runtime_key());
         self.emit_queue();
         self.save_queue_async();
         if changed {
@@ -154,8 +161,8 @@ impl Coordinator {
                 UndoAction::Queue {
                     queue: before,
                     position_s: position_before,
-                    was_playing,
                     stopped,
+                    changed_current,
                 },
             )
             .await;

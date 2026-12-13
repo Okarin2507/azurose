@@ -303,29 +303,51 @@ pub async fn snapshot() -> Result<SnapshotDto, BridgeError> {
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
 /// `events` call retires it.
 pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
-    let Ok(engine) = engine() else {
+    let Some(engine) = ENGINE.get().cloned() else {
         let _ = sink.add_error(String::from(
             "the Azurose engine is not running; call init first",
         ));
         return;
     };
+    // A stopped engine is not an error for the stream: it is the terminal `engineStopped` item
+    // that lets the app quit cleanly (an early SIGTERM can land before Dart ever attached).
+    if stopped(&engine) {
+        let _ = sink.add(crate::api::event::BridgeEvent::engine_stopped());
+        return;
+    }
     let subscription = crate::api::stream::Subscription::new();
     // Take the subscription before returning: `attach` subscribes before its first await, and
     // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
     // runtime, so no frb worker thread blocks.
-    let started = crate::api::stream::start_attach(Arc::clone(&engine));
+    let started = crate::api::stream::start_stream(&engine);
     let emitter = sink.clone();
     let task_engine = Arc::clone(&engine);
     let _task = engine.spawn(async move {
+        let started = match started {
+            crate::api::stream::StreamStart::Terminal(event) => {
+                let _ = emitter.add(*event);
+                return;
+            }
+            crate::api::stream::StreamStart::Attach(started) => started,
+        };
         let attached = match started {
             crate::api::stream::StartedAttach::Pending(future) => match future.await {
                 Ok(attached) => attached,
+                // Shutdown between `events()` and the snapshot reply: deliver the terminal item.
+                Err(azurose_engine::AttachError::Closed) => {
+                    let _ = emitter.add(crate::api::event::BridgeEvent::engine_stopped());
+                    return;
+                }
                 Err(err) => {
                     let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
                     return;
                 }
             },
             crate::api::stream::StartedAttach::Ready(attached) => *attached,
+            crate::api::stream::StartedAttach::Failed(azurose_engine::AttachError::Closed) => {
+                let _ = emitter.add(crate::api::event::BridgeEvent::engine_stopped());
+                return;
+            }
             crate::api::stream::StartedAttach::Failed(err) => {
                 let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
                 return;

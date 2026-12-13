@@ -138,6 +138,8 @@ impl Coordinator {
             self.clear_ytm_runtime_state();
             self.reset_ytm_video();
             let (q_changed, cur_removed) = self.queue.remove_ytm_tracks();
+            // The undo snapshot can hold YTM tracks even when the live queue no longer does.
+            self.drop_queue_undo();
             if cur_removed {
                 self.crossfade
                     .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);

@@ -158,3 +158,57 @@ fn a_later_collections_edit_invalidates_a_playlist_undo() {
     );
     assert_eq!(data.liked, ["/m/x.flac"]);
 }
+
+#[test]
+fn a_newer_delete_with_the_same_cover_keeps_it() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("undo-shared-cover-slot");
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let cover_dir = CoverPaths::cover_dir();
+    std::fs::create_dir_all(&cover_dir).expect("create cover dir");
+    let cover = cover_dir.join("native_pl_shared_slot.jpg");
+    std::fs::write(&cover, b"synthetic shared cover").expect("write cover");
+    let cover_url = cover.to_string_lossy().into_owned();
+    let playlist = |id: i64, name: &str| PlaylistData {
+        id,
+        name: name.to_owned(),
+        cover_art: Some(cover_url.clone()),
+        ..PlaylistData::default()
+    };
+    CollectionsStore::save(&CollectionsData {
+        playlists: vec![playlist(1, "First"), playlist(2, "Second")],
+        ..CollectionsData::default()
+    });
+    let (engine, _handle) = start(&dir, base_settings());
+    wait_collections_updated(&engine);
+
+    engine.send(Command::Collections(
+        collections_command::Command::DeletePlaylist(1),
+    ));
+    let (first, _) = wait_undo_available(&engine);
+    // The second delete replaces the slot. Releasing the first slot must not collect the cover
+    // the second slot still holds.
+    engine.send(Command::Collections(
+        collections_command::Command::DeletePlaylist(2),
+    ));
+    let (second, _) = wait_undo_available(&engine);
+    assert_ne!(first, second);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert!(
+        cover.exists(),
+        "the replacement slot still needs the shared cover"
+    );
+    assert!(engine.send(Command::Engine(engine_command::Command::Undo {
+        token: second
+    })));
+    wait_collections_updated(&engine);
+    let data = block_on(engine.collections()).expect("collections").data;
+    let restored = data
+        .playlists
+        .iter()
+        .find(|playlist| playlist.id == 2)
+        .expect("the second playlist");
+    assert_eq!(restored.name, "Second");
+    assert_eq!(restored.cover_art.as_deref(), Some(cover_url.as_str()));
+    assert!(cover.exists());
+}

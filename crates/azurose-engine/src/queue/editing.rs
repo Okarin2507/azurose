@@ -268,7 +268,7 @@ impl PlaybackQueue {
         {
             self.current = Some(Current::PlayNext(c - 1));
         }
-        if to <= self.source.user_boundary {
+        if to < self.source.user_boundary {
             self.source.user_boundary += 1;
         }
         if to <= self.source.cursor {

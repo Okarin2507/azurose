@@ -434,6 +434,7 @@ impl Coordinator {
                         &self.collections,
                         &self.playlists.live_covers,
                         &self.playlists.pending_import_covers,
+                        &self.playlists.undo_covers,
                     );
                     let data = Arc::clone(&self.collections);
                     self.emit(EventKind::Collections(event::collections::Event::Updated));
@@ -445,6 +446,7 @@ impl Coordinator {
                         &self.collections,
                         &self.playlists.live_covers,
                         &self.playlists.pending_import_covers,
+                        &self.playlists.undo_covers,
                     );
                 }
                 if stats_changed || stats_present {
@@ -480,6 +482,7 @@ impl Coordinator {
                     &self.collections,
                     &self.playlists.live_covers,
                     &self.playlists.pending_import_covers,
+                    &self.playlists.undo_covers,
                 );
                 if !written_paths.is_empty() {
                     let urls: Vec<String> = written_paths

@@ -96,6 +96,8 @@ pub(crate) struct Coordinator {
     pub(crate) undo_next_token: u64,
     /// How long an undo slot stays valid; [`crate::undo::UNDO_WINDOW`] outside tests.
     pub(crate) undo_window: Duration,
+    /// Covers whose undo slot was dropped: released after the next persist flush.
+    pub(crate) pending_undo_cover_gc: Vec<String>,
     pub(crate) play_tracker: PlayTracker,
     pub(crate) mpv_loaded_track_id: Option<String>,
     pub(crate) pending_restore_seek: Option<f64>,
@@ -464,6 +466,7 @@ impl Coordinator {
                     self.refresh_active_playback_watch();
                     self.poll_external_mixer_and_save().await;
                     self.expire_hidden_ytm_video();
+                    self.flush_pending_undo_covers().await;
                 }
             }
         }

@@ -29,7 +29,6 @@ use crate::persist::{SavedState, spawn_persist_worker};
 use crate::protocol::Command;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::snapshot::Snapshot;
-use crate::protocol::types::WindowAction;
 use crate::queue::{PlayTracker, PlaybackQueue};
 use crate::runtime::EngineOptions;
 
@@ -44,7 +43,7 @@ pub(crate) struct CoordinatorStart {
 }
 
 pub(crate) async fn run(
-    cmd_rx: mpsc::UnboundedReceiver<Command>,
+    mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     snapshot_rx: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<Snapshot>>,
     query_rx: mpsc::UnboundedReceiver<crate::queries::QueryRequest>,
     mut start: CoordinatorStart,
@@ -52,16 +51,19 @@ pub(crate) async fn run(
     let cold_open_uris = std::mem::take(&mut start.startup.open_uris);
     let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
 
-    if let Some(signal) = start.signals.early {
+    if start.signals.early.is_some() {
         // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
-        // the session, so persist it (shutdown does) and exit in order instead of letting the
-        // default action kill the process.
-        info!(signal, "Early shutdown signal; saving the session and exiting");
-        coord.emit(EventKind::Platform(event::platform::Event::WindowCommand(
-            WindowAction::Quit,
-        )));
-        coord.shutdown().await;
-        coord.emit(EventKind::Engine(event::engine::Event::ShutdownComplete));
+        // the session, so run the one signal-shutdown path: it emits `WindowCommand(Quit)`,
+        // flushes settings from a closing UI, shuts down (saving the session), emits
+        // `Engine::ShutdownComplete`, and force-exits on a second signal.
+        info!("Early shutdown signal; saving the session and exiting");
+        super::shutdown::run_signal_shutdown(
+            &mut coord,
+            &mut cmd_rx,
+            &mut start.signals.sigterm,
+            &mut start.signals.sigint,
+        )
+        .await;
         let _ = start.closed.send(true);
         return;
     }
@@ -201,6 +203,7 @@ pub(crate) async fn build(
         undo: None,
         undo_next_token: 1,
         undo_window: startup_undo_window,
+        pending_undo_cover_gc: Vec::new(),
         play_tracker: PlayTracker::default(),
         mpv_loaded_track_id: None,
         pending_restore_seek: None,

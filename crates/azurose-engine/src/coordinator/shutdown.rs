@@ -38,13 +38,13 @@ impl Coordinator {
 
         // Undo is invalidated by shutdown; a deleted playlist's cover is collected once the
         // collections file no longer references it (after the flush below).
-        let undo_cover = match self.undo.take() {
-            Some(slot) => match slot.action {
-                crate::undo::UndoAction::Playlist { cover_gc, .. } => cover_gc,
-                crate::undo::UndoAction::Queue { .. } => None,
-            },
-            None => None,
-        };
+        let undo_cover = self
+            .undo
+            .take()
+            .and_then(|slot| slot.action.cover().map(str::to_owned));
+        if let Some(url) = undo_cover.clone() {
+            self.unpin_undo_cover(Some(&url));
+        }
         // Snapshot the playback session and put it on disk BEFORE stopping the backend. Audio
         // release can take seconds or wedge (mpv, the spare crossfade stream, Direct ALSA and the
         // PipeWire bridge); an exit during that window must not lose the queue and position.
@@ -125,12 +125,10 @@ impl Coordinator {
         self.flush_persist().await;
         self.flush_listens().await;
         if let Some(url) = undo_cover {
-            // The collections delete is on disk; the cover is unreferenced now.
-            crate::handlers::collections::spawn_covers_gc(
-                vec![url],
-                std::sync::Arc::clone(&self.playlists.live_covers),
-            );
+            self.pending_undo_cover_gc.push(url);
         }
+        // Covers held by a dropped undo slot are unreferenced after the flush.
+        self.flush_pending_undo_covers().await;
 
         if let Some(rpc) = self.discord_rpc.take() {
             let _ = tokio::time::timeout(Duration::from_secs(1), rpc.shutdown()).await;

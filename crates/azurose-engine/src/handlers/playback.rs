@@ -38,6 +38,9 @@ impl Coordinator {
                 start,
                 shuffle,
             } => {
+                // A new source is a user edit of the queue: an older undo must not bring the
+                // previous source back over it.
+                self.drop_queue_undo();
                 self.play_track_list(source, tracks, start.map(|i| i as usize), shuffle)
                     .await;
             }
@@ -188,6 +191,9 @@ impl Coordinator {
     }
 
     pub(crate) async fn set_shuffle_mode(&mut self, enabled: bool) {
+        // Shuffle rebuilds the source order and its user-section gap; an older undo snapshot no
+        // longer describes the queue. (The repeat mode does not change the queue and keeps Undo.)
+        self.drop_queue_undo();
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
@@ -297,6 +303,27 @@ impl Coordinator {
             .map(|(id, i)| (id.to_owned(), i))
             && self.queue.find_track_near(hint, &tid).is_none()
         {
+            self.crossfade
+                .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
+        }
+    }
+
+    /// Cancels the active crossfade when its target is no longer the slot that plays next, even
+    /// though the track is still queued (a drag moved it).
+    pub(crate) fn cancel_crossfade_if_target_not_next(&mut self) {
+        let Some(tid) = self
+            .crossfade
+            .active_target()
+            .map(|(id, _)| id.to_owned())
+        else {
+            return;
+        };
+        let still_next = self
+            .queue
+            .next_auto()
+            .and_then(|next| self.queue.track_at(next))
+            .is_some_and(|track| track.runtime_key() == tid);
+        if !still_next {
             self.crossfade
                 .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         }

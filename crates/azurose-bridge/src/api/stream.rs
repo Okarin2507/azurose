@@ -96,6 +96,27 @@ pub(crate) fn start_attach(engine: Arc<Engine>) -> StartedAttach {
     }
 }
 
+/// What [`start_stream`] decided for one `events()` call.
+pub(crate) enum StreamStart {
+    /// The engine is already stopped: deliver the terminal item and close.
+    Terminal(Box<BridgeEvent>),
+    /// The engine is running: attach and forward.
+    Attach(StartedAttach),
+}
+
+/// Starts an `events()` stream, or returns the terminal shutdown item for a stopped engine.
+///
+/// A host can call `events()` after the engine finished (an early SIGTERM before Dart attached,
+/// a tray quit, a window reopened during shutdown). That is not a failure: the app needs the same
+/// `engineStopped` item a live subscriber gets from `Engine::ShutdownComplete`, so it can quit
+/// cleanly instead of showing the engine-disconnected surface.
+pub(crate) fn start_stream(engine: &Arc<Engine>) -> StreamStart {
+    if engine.is_closed() {
+        return StreamStart::Terminal(Box::new(BridgeEvent::engine_stopped()));
+    }
+    StreamStart::Attach(start_attach(Arc::clone(engine)))
+}
+
 /// Forwards `attached` until the sink closes, the engine stops, or a newer `events` call retires
 /// this subscription.
 ///
@@ -116,6 +137,7 @@ pub(crate) async fn forward(
     if !emit(BridgeEvent::snapshot(attached.snapshot())) {
         return Ok(());
     }
+    let mut saw_shutdown = false;
     loop {
         if !subscription.is_current() {
             return Ok(());
@@ -130,6 +152,14 @@ pub(crate) async fn forward(
         }
         match result {
             Ok(event) => {
+                if matches!(
+                    event.kind,
+                    azurose_engine::protocol::event::EventKind::Engine(
+                        azurose_engine::protocol::event::engine::Event::ShutdownComplete
+                    )
+                ) {
+                    saw_shutdown = true;
+                }
                 if !emit(event.into()) {
                     return Ok(());
                 }
@@ -145,7 +175,15 @@ pub(crate) async fn forward(
                     return Ok(());
                 }
             }
-            Err(EventStreamError::Closed) => return Ok(()),
+            Err(EventStreamError::Closed) => {
+                // An orderly stop that the subscriber missed (it attached after the last emit)
+                // still deserves the terminal item; a crash leaves `is_closed` false and the
+                // stream ends so Dart can show its failure surface.
+                if !saw_shutdown && engine.is_closed() {
+                    let _ = emit(BridgeEvent::engine_stopped());
+                }
+                return Ok(());
+            }
         }
     }
 }

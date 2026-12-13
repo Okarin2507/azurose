@@ -97,9 +97,21 @@ fn undo_after_clear_all_restores_the_queue_without_resuming() {
             |call| matches!(call, Call::Load { .. }),
             Duration::from_secs(10)
         )
-        .is_some(),
-        "the first track did not reach the backend"
+        .is_some()
     );
+    wait_queue_changed(&engine);
+    // Play 90 seconds in, then clear everything.
+    handle.emit(azurose_engine::backend::BackendEvent::Position(90.0));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while block_on(engine.snapshot())
+        .expect("snapshot")
+        .playback
+        .position_s
+        < 90.0
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     engine.send(Command::Transport(transport::Command::ClearQueue(
         QueueScope::All,
     )));
@@ -113,6 +125,38 @@ fn undo_after_clear_all_restores_the_queue_without_resuming() {
     handle.clear_calls();
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
     wait_queue_changed(&engine);
+    // A stopped queue still announces the restored track and its position, like a session restore.
+    assert!(
+        wait_for_event(
+            &engine,
+            |kind| matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::CurrentChanged {
+                        track: Some(_)
+                    }
+                )
+            ),
+            Duration::from_secs(10),
+        )
+        .is_some()
+    );
+    assert!(
+        wait_for_event(
+            &engine,
+            |kind| matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::PlaybackState {
+                        playing: false,
+                        ..
+                    }
+                )
+            ),
+            Duration::from_secs(10),
+        )
+        .is_some()
+    );
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.source.len, 2);
     assert_eq!(snapshot.queue.current, Some(QueueRef::Source(0)));
@@ -120,10 +164,24 @@ fn undo_after_clear_all_restores_the_queue_without_resuming() {
         !snapshot.playback.playing,
         "an edit that stopped playback must not auto-resume on undo"
     );
-    assert_eq!(snapshot.playback.position_s, 0.0);
+    assert_eq!(snapshot.playback.position_s, 90.0);
+    assert_eq!(snapshot.playback.current.expect("a current").key, "a");
     assert!(
         loaded_keys(&handle).is_empty(),
         "undo must not reload a stopped queue"
+    );
+
+    // Pressing Play after the undo resumes at the restored position.
+    handle.clear_calls();
+    engine.send(Command::Transport(transport::Command::TogglePlayPause));
+    let resumed = wait_for_call(
+        &handle,
+        |call| matches!(call, Call::Load { start, .. } if start.as_secs_f64() >= 89.0),
+        Duration::from_secs(10),
+    );
+    assert!(
+        resumed.is_some(),
+        "Play must resume at the restored position"
     );
 }
 
@@ -398,7 +456,7 @@ fn cross_section_moves_keep_the_current_track_playing() {
 }
 
 #[test]
-fn undo_after_removing_a_paused_current_row_keeps_the_playing_track() {
+fn undo_after_the_advanced_track_was_paused_keeps_the_loaded_track() {
     let _guard = lock_app_dir();
     let dir = TempDir::new("undo-remove-paused");
     let (engine, handle) = start(&dir, base_settings());
@@ -419,6 +477,20 @@ fn undo_after_removing_a_paused_current_row_keeps_the_playing_track() {
         .is_some()
     );
     wait_queue_changed(&engine);
+    // Removing the current row advances and starts the next track.
+    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
+        QueueRef::Source(0),
+    )));
+    let (token, _) = wait_undo_available(&engine);
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, Call::Load { item, .. } if item.key == "b"),
+            Duration::from_secs(10)
+        )
+        .is_some()
+    );
+    // The user pauses the advanced track before pressing Undo: undo must not start audio.
     handle.emit(azurose_engine::backend::BackendEvent::Pause(true));
     assert!(
         wait_for_event(
@@ -436,16 +508,15 @@ fn undo_after_removing_a_paused_current_row_keeps_the_playing_track() {
         )
         .is_some()
     );
-    engine.send(Command::Transport(transport::Command::RemoveFromQueue(
-        QueueRef::Source(0),
-    )));
-    let (token, _) = wait_undo_available(&engine);
+    handle.clear_calls();
     assert!(engine.send(Command::Engine(engine_command::Command::Undo { token })));
     wait_queue_changed(&engine);
-    // The removed row is back; the track the edit advanced to stays current because it is what the
-    // backend loaded, so the queue never describes a different track than the one playing.
+    // The removed row is back; the paused track the edit advanced to stays current and no track
+    // is loaded: the queue never describes a different track than the audio.
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a", "b", "c"]);
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.current, Some(QueueRef::Source(1)));
     assert_eq!(snapshot.playback.current.expect("a current").key, "b");
+    assert!(!snapshot.playback.playing);
+    assert!(loaded_keys(&handle).is_empty(), "undo must not start audio");
 }

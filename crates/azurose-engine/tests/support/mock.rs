@@ -69,7 +69,9 @@ struct MockState {
     /// the release channel before completing, so a test can inspect what the engine persisted
     /// while the audio device is still held.
     shutdown_entered: Option<std::sync::mpsc::Sender<()>>,
-    shutdown_release: Option<std::sync::mpsc::Receiver<()>>,
+    /// Awaited (not blocked on) by the shutdown future so the coordinator's signal arm stays
+    /// pollable while a test holds the backend in shutdown.
+    shutdown_release: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
 /// The recording backend. See the module docs.
@@ -130,9 +132,14 @@ impl MockHandle {
     /// Makes the next `shutdown` report that it was entered and then wait for the returned
     /// sender to be dropped or sent on. A test can inspect the persisted files while the audio
     /// device is still held.
-    pub fn block_shutdown(&self) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    pub fn block_shutdown(
+        &self,
+    ) -> (
+        std::sync::mpsc::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
         let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.shutdown_entered = Some(entered_tx);
         state.shutdown_release = Some(release_rx);
@@ -424,7 +431,7 @@ impl PlaybackBackend for MockBackend {
         Box::pin(async move {
             if let Some((entered, release)) = gate {
                 let _ = entered.send(());
-                let _ = release.recv();
+                let _ = release.await;
             }
         })
     }

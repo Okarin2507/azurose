@@ -94,3 +94,21 @@ pub(crate) fn loaded_keys(handle: &MockHandle) -> Vec<String> {
 pub(crate) fn stopped(handle: &MockHandle) -> bool {
     handle.calls().iter().any(|call| matches!(call, Call::Stop))
 }
+
+/// Polls the actor snapshot until `pred` holds. Commands and events are independent channels, so
+/// the state query is the race-free way to wait for a queue edit in these tests.
+pub(crate) fn wait_snapshot(
+    engine: &Engine,
+    what: &str,
+    pred: impl Fn(&azurose_engine::protocol::Snapshot) -> bool,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        let snapshot = crate::harness::block_on(engine.snapshot()).expect("snapshot");
+        if pred(&snapshot) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out waiting for {what}");
+}

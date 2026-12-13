@@ -61,8 +61,10 @@ pub(crate) fn upcoming(q: &PlaybackQueue) -> Vec<&str> {
         .map(PlayableTrack::runtime_key)
         .collect();
     let from = match q.current {
+        // A user item ends the source line at the gap (`user_boundary`), not at the cursor.
+        Some(Current::PlayNext(_)) => q.source.user_boundary,
         Some(Current::Source(i)) => i + 1,
-        _ => q.source.cursor + 1,
+        None => 0,
     };
     if from < q.source.order.len() {
         out.extend(
@@ -70,6 +72,19 @@ pub(crate) fn upcoming(q: &PlaybackQueue) -> Vec<&str> {
                 .iter()
                 .map(PlayableTrack::runtime_key),
         );
+    }
+    out
+}
+
+/// The actual playback order from the current track, stepping through the queue as an
+/// end-of-track advance does. `RepeatMode` must be `Off` for a finite list.
+pub(crate) fn play_order(mut q: PlaybackQueue) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(track) = q.current() {
+        out.push(track.runtime_key().to_owned());
+    }
+    while let Some(track) = q.step_next(true) {
+        out.push(track.runtime_key().to_owned());
     }
     out
 }

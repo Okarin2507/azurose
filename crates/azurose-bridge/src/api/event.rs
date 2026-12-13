@@ -83,6 +83,9 @@ pub enum BridgeEventKind {
     /// The subscriber lagged; the bridge already re-attached and the item carries a fresh
     /// snapshot. Apply it and continue. `resync_skipped` counts the dropped events.
     Resync,
+    /// The engine stopped before this subscription could attach (or while it was attaching).
+    /// There is no state to apply: the app exits cleanly. `engine` carries `ShutdownComplete`.
+    EngineStopped,
 }
 
 /// One item of the attach stream.
@@ -133,6 +136,23 @@ impl BridgeEvent {
             kind: BridgeEventKind::Resync,
             resync_skipped: Some(skipped),
             ..Self::snapshot(snapshot)
+        }
+    }
+
+    /// The engine is already stopped: the only item this subscription will ever see.
+    ///
+    /// It is not an error, so Dart can take its `engineStopped` path (flush done, quit) instead of
+    /// the "engine disconnected / retry" surface. `seq` is 0 because there is no state to order.
+    pub(crate) fn engine_stopped() -> Self {
+        Self {
+            kind: BridgeEventKind::EngineStopped,
+            engine: Some(crate::api::event::engine::EngineEventDto {
+                kind: crate::api::event::engine::EngineEventKind::ShutdownComplete,
+                notice: None,
+                undo: None,
+                expired_token: None,
+            }),
+            ..Self::base(0)
         }
     }
 

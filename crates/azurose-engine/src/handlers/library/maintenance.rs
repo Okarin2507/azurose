@@ -110,6 +110,9 @@ impl Coordinator {
         }
 
         let (q_changed, cur_removed) = self.queue.remove_tracks_by_id(&del_ids);
+        // A queue undo must not resurrect tracks the purge just deleted, even when they were
+        // already cleared from the live queue.
+        self.drop_queue_undo();
         if cur_removed {
             self.crossfade
                 .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);

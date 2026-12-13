@@ -2829,6 +2829,7 @@ impl SseDecode for crate::api::event::BridgeEventKind {
             0 => crate::api::event::BridgeEventKind::Event,
             1 => crate::api::event::BridgeEventKind::Snapshot,
             2 => crate::api::event::BridgeEventKind::Resync,
+            3 => crate::api::event::BridgeEventKind::EngineStopped,
             _ => unreachable!("Invalid variant for BridgeEventKind: {}", inner),
         };
     }
@@ -6577,6 +6578,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::event::BridgeEventKind {
             Self::Event => 0.into_dart(),
             Self::Snapshot => 1.into_dart(),
             Self::Resync => 2.into_dart(),
+            Self::EngineStopped => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -9536,6 +9538,7 @@ impl SseEncode for crate::api::event::BridgeEventKind {
                 crate::api::event::BridgeEventKind::Event => 0,
                 crate::api::event::BridgeEventKind::Snapshot => 1,
                 crate::api::event::BridgeEventKind::Resync => 2,
+                crate::api::event::BridgeEventKind::EngineStopped => 3,
                 _ => {
                     unimplemented!("");
                 }

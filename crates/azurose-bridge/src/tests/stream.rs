@@ -221,3 +221,34 @@ fn a_retired_stream_gets_no_more_events_and_ends() {
 
     assert!(engine.shutdown());
 }
+
+#[test]
+fn a_stopped_engine_yields_a_terminal_item() {
+    let _guard = APP_DIR_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = TempDir::new("terminal");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    AppSettings::default().save();
+    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(SilentBackend::new()));
+    let _ = block_on(engine.snapshot()).expect("snapshot");
+    assert!(engine.shutdown());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !engine.is_closed() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(engine.is_closed());
+    // `events()` after an early shutdown must deliver the terminal item, not an error that the
+    // app would render as "engine disconnected".
+    match crate::api::stream::start_stream(&engine) {
+        crate::api::stream::StreamStart::Terminal(event) => {
+            assert_eq!(event.kind, BridgeEventKind::EngineStopped);
+            let payload = event.engine.expect("engine payload");
+            assert_eq!(
+                payload.kind,
+                crate::api::event::EngineEventKind::ShutdownComplete
+            );
+        }
+        crate::api::stream::StreamStart::Attach(_) => {
+            panic!("a stopped engine must not start a live attach")
+        }
+    }
+}

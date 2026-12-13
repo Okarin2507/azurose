@@ -24,8 +24,13 @@ final class FakeBridge implements Bridge {
     required this.currentSnapshot,
     List<AlbumSummary>? albums,
     Map<String, List<TrackRow>>? albumTracks,
+    this.startsStopped = false,
   }) : albums = albums ?? <AlbumSummary>[],
        albumTracks = albumTracks ?? <String, List<TrackRow>>{};
+
+  /// When true, [events] yields the terminal `engineStopped` item before any snapshot and ends:
+  /// the engine shut down before Dart attached.
+  bool startsStopped;
 
   /// The state the next `events()` subscription starts with.
   AppSnapshot currentSnapshot;
@@ -89,6 +94,14 @@ final class FakeBridge implements Bridge {
     final StreamController<ProjectionEvent> controller =
         StreamController<ProjectionEvent>.broadcast();
     _events = controller;
+    if (startsStopped) {
+      yield const ProjectionEvent(
+        kind: ProjectionEventKind.engineStopped,
+        seq: 0,
+        engineStopped: true,
+      );
+      return;
+    }
     yield ProjectionEvent.snapshot(currentSnapshot);
     yield* controller.stream;
   }

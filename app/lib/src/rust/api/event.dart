@@ -24,7 +24,7 @@ import 'settings.dart';
 import 'snapshot.dart';
 import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base`, `resync`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `base`, `engine_stopped`, `resync`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
 
 /// One item of the attach stream.
@@ -129,7 +129,11 @@ enum BridgeEventKind {
 
   /// The subscriber lagged; the bridge already re-attached and the item carries a fresh
   /// snapshot. Apply it and continue. `resync_skipped` counts the dropped events.
-  resync;
+  resync,
+
+  /// The engine stopped before this subscription could attach (or while it was attaching).
+  /// There is no state to apply: the app exits cleanly. `engine` carries `ShutdownComplete`.
+  engineStopped;
 
   static Future<BridgeEventKind> default_() =>
       RustLib.instance.api.crateApiEventBridgeEventKindDefault();

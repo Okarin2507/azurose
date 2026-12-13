@@ -3,6 +3,7 @@
 
 mod base;
 
+mod cross_section;
 mod editing;
 mod navigation;
 mod section;

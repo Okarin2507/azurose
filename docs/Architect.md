@@ -272,15 +272,21 @@ flowchart LR
     it current and playing.
   - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
     remove, clear or move replaced, or a deleted playlist (data, list index and cover path), for
-    8 s (`UNDO_WINDOW`; the snackbar is 6 s). `Engine::Undo { token }` applies it once. The slot
-    is dropped by any queue change, a newer journaled edit, a changed collections generation,
-    expiry, or shutdown. The UI learns about it through `Engine::UndoAvailable { kind, token,
-    expires_at_ms }` and withdraws a stale button on `Engine::UndoExpired { token }`. Queue undo
-    restores both sections, the current index and the played boundary, but never resumes playback
-    the edit stopped; when the edit advanced the current track while it was playing, undo reloads
-    the restored track at the saved position, and when it advanced a paused row, the restored queue
-    stays on the track the backend holds. A deleted playlist's cover is collected only when the
-    slot is dropped without an undo, so the restore keeps the cover. No on-disk format changes.
+    8 s (`UNDO_WINDOW`; the snackbar is 6 s). `Engine::Undo { token }` applies it once. The slot is
+    dropped by expiry, a newer journaled edit, shutdown, an explicit user edit of the same list, or
+    a settings/library change that removed queued tracks (YTM disabled, album purge, rescan). User
+    queue edits are `InsertPlayNext`, `InsertIntoQueue`, `RemoveFromQueue`, `MoveInQueue`,
+    `ClearQueue`, `PlaySource` and `ToggleShuffle`; automatic changes (track end/advance, crossfade
+    completion, gapless advance, radio append, repeat toggle) keep the slot alive. The UI learns
+    about the slot through `Engine::UndoAvailable { kind, token, expires_at_ms }` and withdraws a
+    stale button on `Engine::UndoExpired { token }`. Queue undo restores both sections, the current
+    index and the played boundary. It never jumps the audio unless the original edit changed the
+    current track and playback is playing at undo time; a later navigation, a paused player or an
+    automatic change leaves the audio alone and the restored queue adopts the loaded track. An edit
+    that stopped playback restores the queue, its position and the current-track announcements
+    without resuming. A deleted playlist's cover stays pinned in the live set until its slot is
+    dropped, so a shared content-addressed cover survives a replacement and the undo. No on-disk
+    format changes.
 - **Session v2.** `native-queue-user.json` holds the user section; the optional split keys on
   `native-session.json` carry the current section, source cursor, user position and source
   identity. `UserPos` counts the saved local user ids and is mapped through the library check like
@@ -302,7 +308,10 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   subscriber is re-attached in the same task and gets one `kind = Resync` item carrying the fresh
   snapshot (and `resync_skipped` for logs) — Dart applies it and continues without calling
   anything. `snapshot()` stays for ad-hoc reads only. **Dart switches on `kind` first**; `seq == 0`
-  never means "resync".
+  never means "resync". An `events()` call against an engine that already stopped (an early SIGTERM
+  before Dart attached, a tray quit) is not an error: the stream's first and only item is
+  `kind = engineStopped`, which Dart maps to `engineStopped` and quits through its normal shutdown
+  observer. An attach that races the shutdown gets the same item instead of the engine-closed error.
 - **Event projection.** Each engine `Event` becomes one flat `BridgeEvent` with a `kind` and
   optional domain payloads (transport, audio, collections, library, tags, lyrics, history,
   settings, YTM, engine, platform); exactly one is set for `kind = Event`. This keeps `freezed` and
@@ -380,9 +389,10 @@ engine's `tray`/`portal` features moved to `azurose-platform-linux`.
 `OnceLock`: it builds the `azurose-rt` runtime (three workers, two-second bounded shutdown), starts the
 coordinator, loads `library.json`, collections, stats and the session off-thread, starts the host's
 `PlaybackBackend` on the saved output and the host's `PlatformServices` implementation, then serves commands.
-Before that load starts, `Engine::start` registers the SIGTERM/SIGINT streams and consumes the process-start
-latch (`early_signal`), so a signal that lands during the load still ends in an orderly shutdown with the
-session saved.
+Before that load starts, `Engine::start` registers the SIGTERM/SIGINT streams and consumes (and disarms) the
+process-start latch (`early_signal`), so a signal that lands during the load still ends in an orderly shutdown
+with the session saved; a second signal during that shutdown goes through the one signal-shutdown path and
+force-exits with 143/130. Once Tokio owns the signals the latch never acts again.
 `EngineOptions` carries the backend, the platform (default `NullPlatform`), the startup settings and the cold-open
 URIs; a host without audio passes `core::backend::SilentBackend`. `engine_start_in_dir` and
 `engine_start_in_dir_with` are the non-global test/embedding constructors.

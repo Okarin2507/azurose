@@ -254,7 +254,11 @@ impl Coordinator {
     }
 
     /// Persist collections and announce them.
-    pub(crate) fn persist_collections(&self) {
+    ///
+    /// Collections changed: a playlist-delete undo no longer describes the live collections, so
+    /// its slot is withdrawn proactively (the held cover is released after the next flush).
+    pub(crate) fn persist_collections(&mut self) {
+        self.drop_playlist_undo();
         self.sync_live_playlist_covers();
         let data = Arc::clone(&self.collections);
         self.emit(EventKind::Collections(event::collections::Event::Updated));
