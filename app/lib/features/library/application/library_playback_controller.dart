@@ -79,16 +79,19 @@ final class LibraryPlaybackController {
 /// name-to-key query, so Go-to-artist stays hidden for them.
 ///
 /// Mirrors the engine's 1.0 identity (`trim` + Unicode lowercase,
-/// `crates/azurose-core/src/library_view/search.rs` `artist_key`); the
-/// artist page it opens tolerates a stale key with its not-found state.
+/// `crates/azurose-core/src/library_view/search.rs` `artist_key`) and its
+/// `split_artists` separator set, ASCII and fullwidth alike
+/// (`& ＆ + , ， ; ； / ／ 、 ×` plus a `feat.`/`ft.` word); the artist page
+/// it opens tolerates a stale key with its not-found state.
 String? libraryArtistKey(String name) {
   final String trimmed = name.trim();
   if (trimmed.isEmpty) {
     return 'unknown artist';
   }
-  if (RegExp(r'[&+,;/]').hasMatch(trimmed) ||
-      trimmed.contains('(feat.') ||
-      trimmed.contains('[ft.')) {
+  if (RegExp(
+    r'[&＆+,，;；/／、×]|\b(?:feat|ft)\.',
+    caseSensitive: false,
+  ).hasMatch(trimmed)) {
     return null;
   }
   return trimmed.toLowerCase();

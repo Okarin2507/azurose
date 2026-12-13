@@ -22,6 +22,7 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_toolbar_section.dart';
+import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose/features/library/presentation/widgets/album_entry.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose/features/library/presentation/sections/album_selection_bar_section.dart';
@@ -47,17 +48,9 @@ class AlbumGridSection extends ConsumerStatefulWidget {
   ConsumerState<AlbumGridSection> createState() => _AlbumGridSectionState();
 }
 
-class _SelectAllIntent extends Intent {
-  const _SelectAllIntent();
-}
-
-class _ClearSelectionIntent extends Intent {
-  const _ClearSelectionIntent();
-}
-
 class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   final ScrollController _scrollController = ScrollController();
-  final TextEditingController _filterController = TextEditingController();
+  late final TextEditingController _filterController;
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
 
@@ -66,6 +59,16 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
 
   ActionMenuController _menuControllerFor(String albumKey) =>
       _menuControllers.putIfAbsent(albumKey, ActionMenuController.new);
+
+  @override
+  void initState() {
+    super.initState();
+    // Seeded synchronously from the notifier (which outlives this State
+    // across tab switches), so the clear icon is right on the first frame.
+    _filterController = TextEditingController(
+      text: ref.read(albumsProvider.notifier).filter.text ?? '',
+    );
+  }
 
   @override
   void dispose() {
@@ -97,6 +100,17 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   void _onQueryChanged() {
     setState(() => _selection = _selection.cleared());
   }
+
+  /// The Albums toolbar (also kept above the no-matches state, so typing
+  /// never loses the filter field's focus).
+  Widget _toolbarSection(AlbumsState state) => AlbumToolbarSection(
+    state: state,
+    filterController: _filterController,
+    viewMode: _viewMode,
+    onViewModeChanged: (LibraryViewMode mode) =>
+        setState(() => _viewMode = mode),
+    onQueryChanged: _onQueryChanged,
+  );
 
   /// One album, as a grid card or a list row, with its calibre of callbacks.
   Widget _entry(BuildContext context, AlbumsState state, int index) {
@@ -147,138 +161,132 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
-    return Shortcuts(
-      shortcuts: <ShortcutActivator, Intent>{
-        const SingleActivator(LogicalKeyboardKey.keyA, control: true):
-            const _SelectAllIntent(),
-        const SingleActivator(LogicalKeyboardKey.escape):
-            const _ClearSelectionIntent(),
+    // A library change can shrink the list: drop stale selection indices.
+    ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
+      if (!mounted ||
+          previous == null ||
+          previous == next ||
+          _selection.isEmpty) {
+        return;
+      }
+      setState(() => _selection = _selection.cleared());
+    });
+
+    return SelectionShortcuts(
+      onSelectAll: () {
+        final AlbumsState? state = albums.value;
+        if (state != null) {
+          setState(
+            () => _selection = _selection.selectAll(state.albums.length),
+          );
+        }
       },
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          _SelectAllIntent: CallbackAction<_SelectAllIntent>(
-            onInvoke: (_SelectAllIntent intent) {
-              final AlbumsState? state = albums.value;
-              if (state != null) {
-                setState(
-                  () => _selection = _selection.selectAll(state.albums.length),
-                );
-              }
-              return null;
-            },
-          ),
-          _ClearSelectionIntent: CallbackAction<_ClearSelectionIntent>(
-            onInvoke: (_ClearSelectionIntent intent) {
-              _clearSelection();
-              return null;
-            },
-          ),
-        },
-        child: albums.when(
-          // I5: a generation bump keeps showing the loaded rows while page one reloads.
-          skipLoadingOnReload: true,
-          // UX_SPEC §8.1 S2: nothing while the first page arrives; no skeleton, no spinner.
-          loading: () => const SizedBox.expand(),
-          error: (Object error, StackTrace stack) => StateMessage(
-            icon: AzuroseIcons.close,
-            title: l10n.libraryLoadError,
-            secondaryLabel: l10n.libraryRetry,
-            onSecondary: () =>
-                ref.read(albumsProvider.notifier).refresh().ignore(),
-          ),
-          data: (AlbumsState state) {
-            if (state.albums.isEmpty) {
-              final int generation = ref.watch(libraryGenerationProvider);
-              if (generation == 0 || state.generation != generation) {
-                return const SizedBox.expand();
-              }
-              if (state.hasActiveQuery) {
-                return StateMessage(
-                  icon: AzuroseIcons.search,
-                  title: l10n.libraryNoAlbumsMatch,
-                  actionLabel: l10n.libraryClearFilters,
-                  onAction: () {
-                    _filterController.clear();
-                    ref
-                        .read(albumsProvider.notifier)
-                        .setQuery(filter: state.filter.cleared());
-                  },
-                );
-              }
-              return StateMessage(
-                icon: AzuroseIcons.folderOpen,
-                title: l10n.libraryEmpty,
-                actionLabel: l10n.libraryAddMusic,
-                // P5.13 replaces this with the folder picker; Settings owns folders today.
-                onAction: () => context.go('/settings'),
-                secondaryLabel: l10n.libraryRescan,
-                onSecondary: () =>
-                    ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
+      onClear: _clearSelection,
+      clearEnabled: () => _selection.isNotEmpty,
+      child: albums.when(
+        // I5: a generation bump keeps showing the loaded rows while page one reloads.
+        skipLoadingOnReload: true,
+        // UX_SPEC §8.1 S2: nothing while the first page arrives; no skeleton, no spinner.
+        loading: () => const SizedBox.expand(),
+        error: (Object error, StackTrace stack) => StateMessage(
+          icon: AzuroseIcons.close,
+          title: l10n.libraryLoadError,
+          secondaryLabel: l10n.libraryRetry,
+          onSecondary: () =>
+              ref.read(albumsProvider.notifier).refresh().ignore(),
+        ),
+        data: (AlbumsState state) {
+          if (state.albums.isEmpty) {
+            final int generation = ref.watch(libraryGenerationProvider);
+            if (generation == 0 || state.generation != generation) {
+              return const SizedBox.expand();
+            }
+            if (state.hasActiveQuery) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _toolbarSection(state),
+                  Expanded(
+                    child: StateMessage(
+                      icon: AzuroseIcons.search,
+                      title: l10n.libraryNoAlbumsMatch,
+                      actionLabel: l10n.libraryClearFilters,
+                      onAction: () {
+                        _filterController.clear();
+                        _onQueryChanged();
+                        ref
+                            .read(albumsProvider.notifier)
+                            .setQuery(filter: state.filter.cleared());
+                      },
+                    ),
+                  ),
+                ],
               );
             }
-            // The album grid is the first useful frame; the perf harness times startup to it.
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => markFirstUsefulFrame(),
+            return StateMessage(
+              icon: AzuroseIcons.folderOpen,
+              title: l10n.libraryEmpty,
+              actionLabel: l10n.libraryAddMusic,
+              // P5.13 replaces this with the folder picker; Settings owns folders today.
+              onAction: () => context.go('/settings'),
+              secondaryLabel: l10n.libraryRescan,
+              onSecondary: () =>
+                  ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
             );
-            final bool selecting = _selection.ordered.any(
-              (int i) => i < state.albums.length,
-            );
-            final Widget list = _viewMode == LibraryViewMode.grid
-                ? GridView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent:
-                              AlbumGridSection._minCardWidth * 1.5,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 16,
-                          childAspectRatio: 0.72,
-                        ),
-                    itemCount: state.albums.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        _entry(context, state, index),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    itemCount: state.albums.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        _entry(context, state, index),
-                  );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (selecting)
-                  AlbumSelectionBarSection(
-                    state: state,
-                    selection: _selection,
-                    onClear: _clearSelection,
-                  )
-                else
-                  AlbumToolbarSection(
-                    state: state,
-                    filterController: _filterController,
-                    viewMode: _viewMode,
-                    onViewModeChanged: (LibraryViewMode mode) =>
-                        setState(() => _viewMode = mode),
-                    onQueryChanged: _onQueryChanged,
+          }
+          // The album grid is the first useful frame; the perf harness times startup to it.
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => markFirstUsefulFrame(),
+          );
+          final bool selecting = _selection.ordered.any(
+            (int i) => i < state.albums.length,
+          );
+          final Widget list = _viewMode == LibraryViewMode.grid
+              ? GridView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: AlbumGridSection._minCardWidth * 1.5,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    childAspectRatio: 0.72,
                   ),
-                Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (ScrollNotification notification) {
-                      if (notification.metrics.extentAfter <
-                          AlbumGridSection._loadMoreThreshold) {
-                        ref.read(albumsProvider.notifier).loadMore().ignore();
-                      }
-                      return false;
-                    },
-                    child: list,
-                  ),
+                  itemCount: state.albums.length,
+                  itemBuilder: (BuildContext context, int index) =>
+                      _entry(context, state, index),
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  itemCount: state.albums.length,
+                  itemBuilder: (BuildContext context, int index) =>
+                      _entry(context, state, index),
+                );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (selecting)
+                AlbumSelectionBarSection(
+                  state: state,
+                  selection: _selection,
+                  onClear: _clearSelection,
+                )
+              else
+                _toolbarSection(state),
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (ScrollNotification notification) {
+                    if (notification.metrics.extentAfter <
+                        AlbumGridSection._loadMoreThreshold) {
+                      ref.read(albumsProvider.notifier).loadMore().ignore();
+                    }
+                    return false;
+                  },
+                  child: list,
                 ),
-              ],
-            );
-          },
-        ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -20,6 +20,7 @@ import 'package:azurose/features/library/application/album_tracks_controller.dar
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/presentation/sections/album_track_list_section.dart';
+import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/services.dart';
@@ -39,14 +40,6 @@ class AlbumDetailPage extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<AlbumDetailPage> createState() => _AlbumDetailPageState();
-}
-
-class _SelectAllIntent extends Intent {
-  const _SelectAllIntent();
-}
-
-class _ClearSelectionIntent extends Intent {
-  const _ClearSelectionIntent();
 }
 
 class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
@@ -102,6 +95,16 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
     );
     // The cached grid summary (when the album was opened from a list) gives
     // the header its year/quality/large cover; rows alone are the fallback.
+    // A library change can shrink the album: drop stale selection indices.
+    ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
+      if (!mounted ||
+          previous == null ||
+          previous == next ||
+          _selection.isEmpty) {
+        return;
+      }
+      setState(() => _selection = _selection.cleared());
+    });
     final AlbumSummary? summary = ref.watch(
       albumsProvider.select((AsyncValue<AlbumsState> s) {
         final List<AlbumSummary>? albums = s.value?.albums;
@@ -135,85 +138,67 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: Shortcuts(
-        shortcuts: <ShortcutActivator, Intent>{
-          const SingleActivator(LogicalKeyboardKey.keyA, control: true):
-              const _SelectAllIntent(),
-          const SingleActivator(LogicalKeyboardKey.escape):
-              const _ClearSelectionIntent(),
+      body: SelectionShortcuts(
+        onSelectAll: () {
+          final AlbumTracksState? state = tracks.value;
+          if (state != null) {
+            setState(
+              () => _selection = _selection.selectAll(state.tracks.length),
+            );
+          }
         },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            _SelectAllIntent: CallbackAction<_SelectAllIntent>(
-              onInvoke: (_SelectAllIntent intent) {
-                final AlbumTracksState? state = tracks.value;
-                if (state != null) {
-                  setState(
-                    () =>
-                        _selection = _selection.selectAll(state.tracks.length),
-                  );
-                }
-                return null;
-              },
-            ),
-            _ClearSelectionIntent: CallbackAction<_ClearSelectionIntent>(
-              onInvoke: (_ClearSelectionIntent intent) {
-                setState(() => _selection = _selection.cleared());
-                return null;
-              },
-            ),
-          },
-          child: tracks.when(
-            // A library generation bump keeps the list while the new page loads.
-            skipLoadingOnReload: true,
-            loading: () => const SizedBox.expand(),
-            error: (Object error, StackTrace stack) => StateMessage(
-              icon: AzuroseIcons.close,
-              title: l10n.libraryLoadError,
-              secondaryLabel: l10n.libraryRetry,
-              onSecondary: () => ref
-                  .read(albumTracksProvider(albumKey).notifier)
-                  .refresh()
-                  .ignore(),
-            ),
-            data: (AlbumTracksState state) {
-              if (state.tracks.isEmpty) {
-                final int generation = ref.watch(libraryGenerationProvider);
-                // Same "not loaded yet" rule as the grid: a page from generation 0, or an
-                // old page kept while the current generation reloads, is not an empty album.
-                if (generation == 0 || state.generation != generation) {
-                  return const SizedBox.expand();
-                }
-                return StateMessage(
-                  icon: AzuroseIcons.album,
-                  title: l10n.albumEmpty,
-                  actionLabel: l10n.backTo(l10n.libraryAlbumsTab),
-                  onAction: () => context.go('/library'),
-                );
-              }
-              return Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: AlbumDetailPage._maxContentWidth,
-                  ),
-                  child: AlbumTrackListSection(
-                    state: state,
-                    albumKey: albumKey,
-                    summary: summary,
-                    playingKey: playingKey,
-                    selection: _selection,
-                    onTapRow: _onRowTap,
-                    onToggleRow: (int index) =>
-                        setState(() => _selection = _selection.toggled(index)),
-                    onClearSelection: () =>
-                        setState(() => _selection = _selection.cleared()),
-                    menuControllerFor: _menuControllerFor,
-                  ),
-                ),
-              );
-            },
+        onClear: () => setState(() => _selection = _selection.cleared()),
+        clearEnabled: () => _selection.isNotEmpty,
+        child: tracks.when(
+          // A library generation bump keeps the list while the new page loads.
+          skipLoadingOnReload: true,
+          loading: () => const SizedBox.expand(),
+          error: (Object error, StackTrace stack) => StateMessage(
+            icon: AzuroseIcons.close,
+            title: l10n.libraryLoadError,
+            secondaryLabel: l10n.libraryRetry,
+            onSecondary: () => ref
+                .read(albumTracksProvider(albumKey).notifier)
+                .refresh()
+                .ignore(),
           ),
+          data: (AlbumTracksState state) {
+            if (state.tracks.isEmpty) {
+              final int generation = ref.watch(libraryGenerationProvider);
+              // Same "not loaded yet" rule as the grid: a page from generation 0, or an
+              // old page kept while the current generation reloads, is not an empty album.
+              if (generation == 0 || state.generation != generation) {
+                return const SizedBox.expand();
+              }
+              return StateMessage(
+                icon: AzuroseIcons.album,
+                title: l10n.albumEmpty,
+                actionLabel: l10n.backTo(l10n.libraryAlbumsTab),
+                onAction: () => context.go('/library'),
+              );
+            }
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: AlbumDetailPage._maxContentWidth,
+                ),
+                child: AlbumTrackListSection(
+                  state: state,
+                  albumKey: albumKey,
+                  summary: summary,
+                  playingKey: playingKey,
+                  selection: _selection,
+                  onTapRow: _onRowTap,
+                  onToggleRow: (int index) =>
+                      setState(() => _selection = _selection.toggled(index)),
+                  onClearSelection: () =>
+                      setState(() => _selection = _selection.cleared()),
+                  menuControllerFor: _menuControllerFor,
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

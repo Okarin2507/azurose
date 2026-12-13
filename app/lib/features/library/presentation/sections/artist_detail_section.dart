@@ -70,49 +70,37 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
       )
       .ignore();
 
-  Widget _albumGrid(BuildContext context, AlbumsState albums) {
+  /// One album card of the discography grid.
+  Widget _albumEntry(BuildContext context, AlbumsState albums, int index) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 240,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 16,
-        childAspectRatio: 0.72,
+    final AlbumSummary album = albums.albums[index];
+    return AlbumEntry(
+      album: album,
+      grid: true,
+      cardSubtitle: album.year > 0
+          ? l10n.albumCardSubtitle(album.artist, album.year)
+          : album.artist,
+      listSubtitle: album.artist,
+      durationLabel: formatDuration(album.durationS),
+      onOpen: () => context.go(LibraryRoutes.album(album.key)),
+      onPlay: () =>
+          ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
+      onToggleSelected: () {},
+      onPlayNext: () => unawaited(
+        commands.insertPlayNextAlbum(
+          album.key,
+          confirmation: l10n.snackPlaysNext(album.trackCount),
+        ),
       ),
-      itemCount: albums.albums.length,
-      itemBuilder: (BuildContext context, int index) {
-        final AlbumSummary album = albums.albums[index];
-        return AlbumEntry(
-          album: album,
-          grid: true,
-          cardSubtitle: album.year > 0
-              ? l10n.albumCardSubtitle(album.artist, album.year)
-              : album.artist,
-          listSubtitle: album.artist,
-          durationLabel: formatDuration(album.durationS),
-          onOpen: () => context.go(LibraryRoutes.album(album.key)),
-          onPlay: () =>
-              ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
-          onToggleSelected: () {},
-          onPlayNext: () => unawaited(
-            commands.insertPlayNextAlbum(
-              album.key,
-              confirmation: l10n.snackPlaysNext(album.trackCount),
-            ),
-          ),
-          onAddToQueue: () => unawaited(
-            commands.addAlbumToQueue(
-              album.key,
-              confirmation: l10n.snackAddedToQueue(album.trackCount),
-            ),
-          ),
-          artistKey: artistKey,
-          menuController: _menuControllerFor(album.key),
-        );
-      },
+      onAddToQueue: () => unawaited(
+        commands.addAlbumToQueue(
+          album.key,
+          confirmation: l10n.snackAddedToQueue(album.trackCount),
+        ),
+      ),
+      artistKey: artistKey,
+      menuController: _menuControllerFor(album.key),
     );
   }
 
@@ -134,9 +122,15 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
         secondaryLabel: l10n.libraryRetry,
         onSecondary: () async {
           await ref.read(artistAlbumsProvider(artistKey).notifier).refresh();
-          await ref
-              .read(artistMostPlayedProvider(artistKey).notifier)
-              .refresh();
+          // Refresh the track list actually showing: the expanded provider
+          // while _showAll, the top-five provider otherwise.
+          if (_showAll) {
+            await ref.read(artistTracksProvider(artistKey).notifier).refresh();
+          } else {
+            await ref
+                .read(artistMostPlayedProvider(artistKey).notifier)
+                .refresh();
+          }
         },
       );
     }
@@ -201,63 +195,106 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
         }
         return false;
       },
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          ArtistDetailHeader(
-            name: name,
-            albumCount: albumCount,
-            trackCount: trackCount,
-            picturePath: picturePath,
-            playEnabled: trackCount > 0,
-            onPlay: () => _play(),
-            onShuffle: () => _play(shuffle: true),
-            onRefreshPicture: () => ref
-                .read(artistPictureCommandsProvider)
-                .refreshPicture(artistKey: artistKey, artistName: name)
-                .ignore(),
-            menu: ActionMenuButton(
-              controller: _headerMenuController,
-              tooltip: l10n.actionMoreOptions,
-              sections: ArtistActions.menu(
-                ref.read(catalogueCommandsProvider),
-                l10n,
-                ArtistTarget(
-                  name: name,
-                  artistKey: artistKey,
-                  trackCount: trackCount,
-                ),
+      child: CustomScrollView(
+        slivers: <Widget>[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  ArtistDetailHeader(
+                    name: name,
+                    albumCount: albumCount,
+                    trackCount: trackCount,
+                    picturePath: picturePath,
+                    playEnabled: trackCount > 0,
+                    onPlay: () => _play(),
+                    onShuffle: () => _play(shuffle: true),
+                    onRefreshPicture: () => ref
+                        .read(artistPictureCommandsProvider)
+                        .refreshPicture(artistKey: artistKey, artistName: name)
+                        .ignore(),
+                    menu: ActionMenuButton(
+                      controller: _headerMenuController,
+                      tooltip: l10n.actionMoreOptions,
+                      sections: ArtistActions.menu(
+                        ref.read(catalogueCommandsProvider),
+                        l10n,
+                        ArtistTarget(
+                          name: name,
+                          artistKey: artistKey,
+                          trackCount: trackCount,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(l10n.artistMostPlayed, style: text.titleMedium),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 24),
-          Text(l10n.artistMostPlayed, style: text.titleMedium),
           if (trackState != null)
-            for (int i = 0; i < trackState.tracks.length; i++)
-              ArtistTrackRow(
-                track: trackState.tracks[i],
-                index: i,
-                isPlaying: playingKey == trackState.tracks[i].key,
-                onPlay: () => _play(start: i, sort: LibrarySort.playsDesc),
-                menuController: _menuControllerFor(trackState.tracks[i].key),
-              ),
-          if (trackState != null && trackState.total > 5)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => setState(() => _showAll = !_showAll),
-                child: Text(
-                  _showAll ? l10n.artistShowLess : l10n.artistShowAll,
+            SliverList.builder(
+              itemCount: trackState.tracks.length,
+              itemBuilder: (BuildContext context, int index) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ArtistTrackRow(
+                  track: trackState.tracks[index],
+                  index: index,
+                  isPlaying: playingKey == trackState.tracks[index].key,
+                  onPlay: () =>
+                      _play(start: index, sort: LibrarySort.playsDesc),
+                  menuController: _menuControllerFor(
+                    trackState.tracks[index].key,
+                  ),
                 ),
               ),
             ),
-          const SizedBox(height: 16),
-          Text(l10n.libraryAlbumsTab, style: text.titleMedium),
-          const SizedBox(height: 8),
+          if (trackState != null && trackState.total > 5)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() => _showAll = !_showAll),
+                    child: Text(
+                      _showAll ? l10n.artistShowLess : l10n.artistShowAll,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: Text(l10n.libraryAlbumsTab, style: text.titleMedium),
+            ),
+          ),
           if (albumState != null && albumState.albums.isEmpty)
-            Text(l10n.artistNoAlbums)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(l10n.artistNoAlbums),
+              ),
+            )
           else if (albumState != null)
-            _albumGrid(context, albumState),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 240,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
+                  childAspectRatio: 0.72,
+                ),
+                itemCount: albumState.albums.length,
+                itemBuilder: (BuildContext context, int index) =>
+                    _albumEntry(context, albumState, index),
+              ),
+            ),
         ],
       ),
     );

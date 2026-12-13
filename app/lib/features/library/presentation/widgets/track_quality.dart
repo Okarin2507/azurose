@@ -11,16 +11,19 @@ String trackQualityLabel(TrackRow track) {
   if (codec.isEmpty) {
     return '';
   }
+  // Lossy files report a sample rate but no bit depth; the rate alone must
+  // not leak into the label ("MP3", never "MP3 44.1"). Lossless PCM reports
+  // 16/24/32 bits and DSD reports 1, so bit depth decides.
+  if (track.bitsPerSample <= 0) {
+    return codec;
+  }
   final String? rate = track.sampleRate > 0
       ? _khzLabel(track.sampleRate)
       : null;
-  if (track.bitsPerSample > 0 && rate != null) {
+  if (rate != null) {
     return '$codec ${track.bitsPerSample}/$rate';
   }
-  if (track.bitsPerSample > 0) {
-    return '$codec ${track.bitsPerSample}';
-  }
-  return rate == null ? codec : '$codec $rate';
+  return '$codec ${track.bitsPerSample}';
 }
 
 String _khzLabel(int sampleRate) {

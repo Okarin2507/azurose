@@ -168,4 +168,64 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('retry while expanded refreshes the expanded track list', (
+    WidgetTester tester,
+  ) async {
+    final List<TrackRow> six = List<TrackRow>.generate(
+      6,
+      (int i) => TrackRow(
+        key: '/music/six-$i.flac',
+        title: 'Six $i',
+        artist: 'Artist',
+        album: 'Album',
+        durationS: 60,
+        trackNumber: i + 1,
+        discNumber: 1,
+      ),
+    );
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      albums: const <AlbumSummary>[testAlbum],
+      albumTracks: <String, List<TrackRow>>{testAlbum.key: six},
+      artistTracks: <String, List<TrackRow>>{'artist': six},
+    );
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.artist('artist'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Six 5'), findsOneWidget);
+
+    // The next library reload fails its track page; the error replaces the
+    // expanded list.
+    bridge.tracksPageError = StateError('boom');
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 2));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 2,
+          albumCount: 1,
+          trackCount: 6,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't read your library"), findsOneWidget);
+
+    // Retry (with the failure cleared) must reload the expanded provider,
+    // not the collapsed top-five one still on screen behind the error.
+    bridge.tracksPageError = null;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Six 5'), findsOneWidget);
+    final List<BridgeCall> trackCalls = bridge.calls
+        .where((BridgeCall call) => call.name == 'tracksPage')
+        .toList(growable: false);
+    final Map<String, Object> lastArgument =
+        trackCalls.last.argument! as Map<String, Object>;
+    expect(lastArgument['limit'], 100, reason: 'the expanded page size');
+  });
 }

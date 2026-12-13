@@ -24,6 +24,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/track_quality.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_selection_bar_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_toolbar_section.dart';
+import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -47,17 +48,9 @@ class TracksSection extends ConsumerStatefulWidget {
   ConsumerState<TracksSection> createState() => _TracksSectionState();
 }
 
-class _SelectAllIntent extends Intent {
-  const _SelectAllIntent();
-}
-
-class _ClearSelectionIntent extends Intent {
-  const _ClearSelectionIntent();
-}
-
 class _TracksSectionState extends ConsumerState<TracksSection> {
   final ScrollController _scrollController = ScrollController();
-  final TextEditingController _filterController = TextEditingController();
+  late final TextEditingController _filterController;
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
 
@@ -69,12 +62,30 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
       _menuControllers.putIfAbsent(trackKey, ActionMenuController.new);
 
   @override
+  void initState() {
+    super.initState();
+    // Seeded synchronously from the notifier (which outlives this State
+    // across tab switches), so the clear icon is right on the first frame.
+    _filterController = TextEditingController(
+      text: ref.read(tracksProvider.notifier).filter.text ?? '',
+    );
+  }
+
+  @override
   void dispose() {
     _scrollController.dispose();
     _filterController.dispose();
     _menuControllers.clear();
     super.dispose();
   }
+
+  /// The Tracks toolbar (also kept above the no-matches state, so typing
+  /// never loses the filter field's focus).
+  Widget _toolbarSection(TracksState state) => TracksToolbarSection(
+    state: state,
+    filterController: _filterController,
+    onQueryChanged: () => setState(() => _selection = _selection.cleared()),
+  );
 
   void _setFilter(TrackFilter filter) {
     setState(() => _selection = _selection.cleared());
@@ -185,111 +196,108 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
         (ProjectionState s) => s.snapshot?.playback.current?.key,
       ),
     );
-    return Shortcuts(
-      shortcuts: <ShortcutActivator, Intent>{
-        const SingleActivator(LogicalKeyboardKey.keyA, control: true):
-            const _SelectAllIntent(),
-        const SingleActivator(LogicalKeyboardKey.escape):
-            const _ClearSelectionIntent(),
+    // A library change can shrink the list: drop stale selection indices.
+    ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
+      if (!mounted ||
+          previous == null ||
+          previous == next ||
+          _selection.isEmpty) {
+        return;
+      }
+      setState(() => _selection = _selection.cleared());
+    });
+
+    return SelectionShortcuts(
+      onSelectAll: () {
+        final TracksState? state = tracks.value;
+        if (state != null) {
+          setState(
+            () => _selection = _selection.selectAll(state.tracks.length),
+          );
+        }
       },
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          _SelectAllIntent: CallbackAction<_SelectAllIntent>(
-            onInvoke: (_SelectAllIntent intent) {
-              final TracksState? state = tracks.value;
-              if (state != null) {
-                setState(
-                  () => _selection = _selection.selectAll(state.tracks.length),
-                );
-              }
-              return null;
-            },
-          ),
-          _ClearSelectionIntent: CallbackAction<_ClearSelectionIntent>(
-            onInvoke: (_ClearSelectionIntent intent) {
-              setState(() => _selection = _selection.cleared());
-              return null;
-            },
-          ),
-        },
-        child: tracks.when(
-          skipLoadingOnReload: true,
-          loading: () => const SizedBox.expand(),
-          error: (Object error, StackTrace stack) => StateMessage(
-            icon: AzuroseIcons.close,
-            title: l10n.libraryLoadError,
-            secondaryLabel: l10n.libraryRetry,
-            onSecondary: () =>
-                ref.read(tracksProvider.notifier).refresh().ignore(),
-          ),
-          data: (TracksState state) {
-            if (state.tracks.isEmpty) {
-              final int generation = ref.watch(libraryGenerationProvider);
-              if (generation == 0 || state.generation != generation) {
-                return const SizedBox.expand();
-              }
-              if (state.hasActiveQuery) {
-                return StateMessage(
-                  icon: AzuroseIcons.search,
-                  title: l10n.libraryNoTracksMatch,
-                  actionLabel: l10n.libraryClearFilters,
-                  onAction: () {
-                    _filterController.clear();
-                    _setFilter(state.filter.cleared());
-                  },
-                );
-              }
-              return StateMessage(
-                icon: AzuroseIcons.folderOpen,
-                title: l10n.libraryEmpty,
-                actionLabel: l10n.libraryAddMusic,
-                onAction: () => context.go('/settings'),
-                secondaryLabel: l10n.libraryRescan,
-                onSecondary: () =>
-                    ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
-              );
+      onClear: () => setState(() => _selection = _selection.cleared()),
+      clearEnabled: () => _selection.isNotEmpty,
+      child: tracks.when(
+        skipLoadingOnReload: true,
+        loading: () => const SizedBox.expand(),
+        error: (Object error, StackTrace stack) => StateMessage(
+          icon: AzuroseIcons.close,
+          title: l10n.libraryLoadError,
+          secondaryLabel: l10n.libraryRetry,
+          onSecondary: () =>
+              ref.read(tracksProvider.notifier).refresh().ignore(),
+        ),
+        data: (TracksState state) {
+          if (state.tracks.isEmpty) {
+            final int generation = ref.watch(libraryGenerationProvider);
+            if (generation == 0 || state.generation != generation) {
+              return const SizedBox.expand();
             }
-            final bool selecting = _selection.ordered.any(
-              (int i) => i < state.tracks.length,
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (selecting)
-                  TracksSelectionBarSection(
-                    state: state,
-                    selection: _selection,
-                    onClear: () =>
-                        setState(() => _selection = _selection.cleared()),
-                  )
-                else
-                  TracksToolbarSection(
-                    state: state,
-                    filterController: _filterController,
-                    onQueryChanged: () =>
-                        setState(() => _selection = _selection.cleared()),
-                  ),
-                Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (ScrollNotification notification) {
-                      if (notification.metrics.extentAfter <
-                          TracksSection._loadMoreThreshold) {
-                        ref.read(tracksProvider.notifier).loadMore().ignore();
-                      }
-                      return false;
-                    },
-                    child: ListView.builder(
-                      controller: _scrollController,
-                      itemCount: state.tracks.length,
-                      itemBuilder: (BuildContext context, int index) =>
-                          _row(context, state, index, playingKey),
+            if (state.hasActiveQuery) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _toolbarSection(state),
+                  Expanded(
+                    child: StateMessage(
+                      icon: AzuroseIcons.search,
+                      title: l10n.libraryNoTracksMatch,
+                      actionLabel: l10n.libraryClearFilters,
+                      onAction: () {
+                        _filterController.clear();
+                        _setFilter(state.filter.cleared());
+                      },
                     ),
                   ),
-                ),
-              ],
+                ],
+              );
+            }
+            return StateMessage(
+              icon: AzuroseIcons.folderOpen,
+              title: l10n.libraryEmpty,
+              actionLabel: l10n.libraryAddMusic,
+              onAction: () => context.go('/settings'),
+              secondaryLabel: l10n.libraryRescan,
+              onSecondary: () =>
+                  ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
             );
-          },
-        ),
+          }
+          final bool selecting = _selection.ordered.any(
+            (int i) => i < state.tracks.length,
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (selecting)
+                TracksSelectionBarSection(
+                  state: state,
+                  selection: _selection,
+                  onClear: () =>
+                      setState(() => _selection = _selection.cleared()),
+                )
+              else
+                _toolbarSection(state),
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (ScrollNotification notification) {
+                    if (notification.metrics.extentAfter <
+                        TracksSection._loadMoreThreshold) {
+                      ref.read(tracksProvider.notifier).loadMore().ignore();
+                    }
+                    return false;
+                  },
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    itemCount: state.tracks.length,
+                    itemBuilder: (BuildContext context, int index) =>
+                        _row(context, state, index, playingKey),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

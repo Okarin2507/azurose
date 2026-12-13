@@ -111,6 +111,11 @@ final class ProjectionState {
 /// Applies the first snapshot item, then folds every event in sequence order.
 final class ProjectionController extends Notifier<ProjectionState> {
   StreamSubscription<ProjectionEvent>? _subscription;
+
+  /// Clears [ProjectionState.scanFinishedCancelled] five seconds after a scan
+  /// finishes, so the banner's finished line expires even while Library is
+  /// unmounted (the store outlives every page).
+  Timer? _scanFinishTimer;
   int _appliedSeq = 0;
   bool _resyncing = false;
   bool _disposed = false;
@@ -119,6 +124,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
   ProjectionState build() {
     ref.onDispose(() {
       _disposed = true;
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
       unawaited(_subscription?.cancel());
       _subscription = null;
     });
@@ -146,6 +153,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
     if (_disposed) {
       return;
     }
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = null;
     state = const ProjectionState.loading();
     _resyncing = false;
     unawaited(_resubscribe());
@@ -225,6 +234,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
     final AppSnapshot snapshot = state.snapshot!;
     _appliedSeq = event.seq;
+    if (event.scanProgress != null) {
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
+    } else if (event.scanFinishedCancelled != null) {
+      _scheduleScanFinishClear();
+    }
 
     final PlaybackState playback = snapshot.playback.copyWith(
       current: event.current,
@@ -318,6 +333,33 @@ final class ProjectionController extends Notifier<ProjectionState> {
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
+  }
+
+  /// Expires the finished-scan line after five seconds (UX_SPEC §8.4), even
+  /// if Library is unmounted meanwhile: the store owns the deadline, so
+  /// returning to Library never resurrects an expired banner.
+  void _scheduleScanFinishClear() {
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = Timer(const Duration(seconds: 5), () {
+      _scanFinishTimer = null;
+      if (_disposed || state.status != ProjectionStatus.ready) {
+        return;
+      }
+      final ProjectionState current = state;
+      if (current.scanFinishedCancelled == null) {
+        return;
+      }
+      state = ProjectionState.ready(
+        current.snapshot!,
+        notice: current.notice,
+        undo: current.undo,
+        undoExpiredToken: current.undoExpiredToken,
+        scanProgress: current.scanProgress,
+        artistPictureChanged: current.artistPictureChanged,
+        quitRequested: current.quitRequested,
+        engineStopped: current.engineStopped,
+      );
+    });
   }
 
   /// Whether an event updates anything the shell observes through a provider.

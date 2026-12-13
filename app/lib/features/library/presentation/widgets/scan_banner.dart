@@ -2,12 +2,12 @@
 /// it shows the phase and counts with a Cancel action; when the scan finishes
 /// it turns into the up-to-date (or cancelled) line for five seconds.
 ///
+/// The five-second expiry lives in the projection store (which outlives this
+/// widget), so navigating away and back never resurrects an expired banner.
 /// Progress arrives through the projection store, which folds scan events
 /// without rebuilding the lists behind the banner. The banner never blocks:
 /// rows keep loading as the library generation changes.
 library;
-
-import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -17,56 +17,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The scan banner at the top of the Library destination.
-class ScanBanner extends ConsumerStatefulWidget {
+class ScanBanner extends ConsumerWidget {
   const ScanBanner({super.key});
 
   @override
-  ConsumerState<ScanBanner> createState() => _ScanBannerState();
-}
-
-class _ScanBannerState extends ConsumerState<ScanBanner> {
-  /// How long the finished line stays before the banner hides itself.
-  static const Duration _finishedVisibleFor = Duration(seconds: 5);
-
-  Timer? _hideTimer;
-  bool _finishedDismissed = false;
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    super.dispose();
-  }
-
-  void _onScanChanged(
-    (ScanProgress?, bool?)? previous,
-    (ScanProgress?, bool?) next,
-  ) {
-    if (next.$1 != null) {
-      _hideTimer?.cancel();
-      if (_finishedDismissed) {
-        setState(() => _finishedDismissed = false);
-      }
-      return;
-    }
-    if (next.$2 != null && (previous == null || previous.$2 == null)) {
-      _hideTimer?.cancel();
-      _hideTimer = Timer(_finishedVisibleFor, () {
-        if (mounted) {
-          setState(() => _finishedDismissed = true);
-        }
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    ref.listen<(ScanProgress?, bool?)>(
-      projectionProvider.select(
-        (ProjectionState s) => (s.scanProgress, s.scanFinishedCancelled),
-      ),
-      _onScanChanged,
-    );
     final (ScanProgress?, bool?) scan = ref.watch(
       projectionProvider.select(
         (ProjectionState s) => (s.scanProgress, s.scanFinishedCancelled),
@@ -74,14 +30,14 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
     );
     final ScanProgress? progress = scan.$1;
     final bool? finishedCancelled = scan.$2;
-    if (progress == null && (finishedCancelled == null || _finishedDismissed)) {
-      return const SizedBox.shrink();
-    }
     final int trackCount = ref.watch(
       projectionProvider.select(
         (ProjectionState s) => s.snapshot?.libraryMeta.trackCount ?? 0,
       ),
     );
+    if (progress == null && finishedCancelled == null) {
+      return const SizedBox.shrink();
+    }
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Material(
       color: scheme.surfaceContainerHighest,

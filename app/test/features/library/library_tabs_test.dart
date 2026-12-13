@@ -3,9 +3,14 @@
 /// and the scan banner.
 library;
 
+import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
+import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,6 +55,7 @@ const TrackRow _trackTwo = TrackRow(
   trackNumber: 2,
   discNumber: 1,
   codec: 'MP3',
+  sampleRate: 44100,
 );
 const TrackRow _trackThree = TrackRow(
   key: '/music/three.flac',
@@ -133,6 +139,11 @@ void main() {
     expect(find.textContaining('FLAC 24/96'), findsOneWidget);
     expect(find.textContaining('FLAC 16/44.1'), findsOneWidget);
     expect(find.textContaining('MP3'), findsOneWidget);
+    expect(
+      find.textContaining('MP3 44'),
+      findsNothing,
+      reason: 'a lossy file shows its codec only, never its sample rate',
+    );
 
     // Single tap selects only; the second quick tap plays from that row in
     // the shown (name-sorted) scope.
@@ -185,6 +196,19 @@ void main() {
 
     expect(find.text('No albums match these filters'), findsOneWidget);
     expect(find.text('Clear filters'), findsOneWidget);
+    // The toolbar stays mounted above the message: chips and the (disabled)
+    // Play button remain, and the filter field keeps its text and focus.
+    expect(find.text('Favorites'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+    await tester.enterText(filterField, 'Album');
+    await tester.pumpAndSettle();
+    expect(find.text('No albums match these filters'), findsNothing);
+    expect(find.text('Album'), findsWidgets);
+
+    // Back to no matches, then Clear filters restores the grid.
+    await tester.enterText(filterField, 'zzz-no-match');
+    await tester.pumpAndSettle();
+    expect(find.text('No albums match these filters'), findsOneWidget);
     final List<BridgeCall> albumCalls = bridge.calls
         .where((BridgeCall call) => call.name == 'albumsPage')
         .toList(growable: false);
@@ -305,5 +329,139 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(find.textContaining('Library up to date'), findsNothing);
+  });
+
+  testWidgets('Ctrl+A in the filter field selects text, not albums', (
+    WidgetTester tester,
+  ) async {
+    await _pumpLibrary(tester);
+    final Finder filterField = find.ancestor(
+      of: find.text('Filter albums'),
+      matching: find.byType(TextField),
+    );
+    await tester.tap(filterField);
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('2 selected'),
+      findsNothing,
+      reason: 'Ctrl+A belongs to the text field while it is focused',
+    );
+
+    // Outside a text field, Ctrl+A selects every shown album.
+    Focus.of(tester.element(find.text('Album').first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+  });
+
+  testWidgets('Esc clears a selection, then bubbles to close the pane', (
+    WidgetTester tester,
+  ) async {
+    await _pumpLibrary(tester);
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('One'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    Focus.of(tester.element(find.text('One'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsNothing);
+
+    // With nothing selected, Esc is not swallowed by the list: it reaches
+    // the shell and closes the supporting pane.
+    final ProviderContainer container = containerOf(tester);
+    container
+        .read(supportingPaneProvider.notifier)
+        .toggle(SupportingPaneTab.upNext);
+    await tester.pumpAndSettle();
+    expect(container.read(supportingPaneProvider).isOpen, isTrue);
+
+    Focus.of(tester.element(find.text('One'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(supportingPaneProvider).isOpen,
+      isFalse,
+      reason: 'Esc with no selection closes the pane instead of clearing',
+    );
+  });
+
+  testWidgets('an expired scan banner does not reappear on return', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpLibrary(tester);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        scanProgress: ScanProgress(phase: 'tags', scanned: 9, total: 9),
+      ),
+    );
+    await tester.pump();
+    bridge.emit(const ProjectionEvent(seq: 3, scanFinishedCancelled: false));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Library up to date'), findsOneWidget);
+
+    // Leave Library; the store's five-second expiry fires while away.
+    containerOf(tester).read(routerProvider).go('/settings');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    containerOf(tester).read(routerProvider).go('/library');
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Library up to date'),
+      findsNothing,
+      reason: 'returning to Library must not resurrect the expired banner',
+    );
+  });
+
+  testWidgets('artist master rows carry the catalogue menu and Enter plays', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpLibrary(tester);
+    await tester.tap(find.text('Artists'));
+    await tester.pumpAndSettle();
+
+    // The row's overflow menu is the Artist catalogue for that artist.
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(ArtistListSection),
+            matching: find.byIcon(AzuroseIcons.moreVert),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play next'), findsWidgets);
+    await tester.tap(find.text('Play next').first);
+    await tester.pumpAndSettle();
+    BridgeCall next = _call(bridge, 'playNextScope');
+    Map<String, Object?> argument = next.argument! as Map<String, Object?>;
+    TrackScope scope = argument['scope']! as TrackScope;
+    expect(scope.kind, TrackScopeKind.artist);
+    expect(scope.key, 'artist');
+
+    // Enter on a focused master row plays that artist (natural order).
+    bridge.calls.clear();
+    Focus.of(tester.element(find.text('Second Artist').first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final BridgeCall play = _call(bridge, 'playScope');
+    argument = play.argument! as Map<String, Object?>;
+    scope = argument['scope']! as TrackScope;
+    expect(scope.key, 'second');
+    expect(argument['sort'], isNull);
   });
 }
