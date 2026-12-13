@@ -3,7 +3,7 @@
 use azurose_engine::protocol::event::engine as engine_events;
 use flutter_rust_bridge::frb;
 
-pub use azurose_engine::protocol::types::NoticeKind;
+pub use azurose_engine::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use crate::api::engine::UndoKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,9 +29,19 @@ impl From<engine_events::Event> for EngineEventDto {
     fn from(event: engine_events::Event) -> Self {
         use engine_events::Event as E;
         match event {
-            E::Notice { kind, text } => Self {
+            E::Notice {
+                kind,
+                text,
+                code,
+                params,
+            } => Self {
                 kind: EngineEventKind::Notice,
-                notice: Some(NoticeDto { kind, text }),
+                notice: Some(NoticeDto {
+                    kind,
+                    text,
+                    code,
+                    params: params.into_iter().map(NoticeParamDto::from).collect(),
+                }),
                 undo: None,
                 expired_token: None,
             },
@@ -69,6 +79,26 @@ impl From<engine_events::Event> for EngineEventDto {
 pub struct NoticeDto {
     pub kind: NoticeKind,
     pub text: String,
+    /// Stable code for localization (GAP-E6); `None` when the notice carries no code.
+    pub code: Option<NoticeCode>,
+    /// Named parameters for the coded message (GAP-E6).
+    pub params: Vec<NoticeParamDto>,
+}
+
+/// One named parameter of a coded notice (GAP-E6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeParamDto {
+    pub key: String,
+    pub value: String,
+}
+
+impl From<NoticeParam> for NoticeParamDto {
+    fn from(param: NoticeParam) -> Self {
+        Self {
+            key: param.key,
+            value: param.value,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,4 +117,60 @@ pub enum _NoticeKind {
     Success,
     Warn,
     Error,
+}
+
+#[frb(mirror(NoticeParam))]
+pub struct _NoticeParam {
+    pub key: String,
+    pub value: String,
+}
+
+#[frb(mirror(NoticeCode))]
+pub enum _NoticeCode {
+    ScanFinished,
+    ScanFailed,
+    ScanCancelled,
+    ScanInProgress,
+    MissingTracks,
+    LibraryError,
+    ReplayGainFinished,
+    ReplayGainCancelled,
+    ReplayGainFailed,
+    ReplayGainNotAvailable,
+    ReplayGainEmpty,
+    ReplayGainAlbumNotFound,
+    ReplayGainStarted,
+    LyricsSaved,
+    LyricsNotSaved,
+    LyricsBatchFinished,
+    LyricsBatchCancelled,
+    CoverSet,
+    CoverFailed,
+    ArtistPictureSet,
+    ArtistPictureReset,
+    ArtistPictureRefreshed,
+    ArtistPictureNotFound,
+    ArtistPictureFailed,
+    ArtistPicturesCleared,
+    BackupExported,
+    PlaylistExported,
+    ExportFailed,
+    BackupImported,
+    PlaylistImported,
+    ImportFailed,
+    ImportEmpty,
+    ImportInProgress,
+    PlaylistDeleted,
+    OutputDeviceLost,
+    OutputSwitchFailed,
+    AudioEngineFailed,
+    PlaybackFailed,
+    CrossfadeFailed,
+    DirectVolumeLocked,
+    TracksQueued,
+    TagsSaved,
+    TagsSaveFailed,
+    ListensImported,
+    ListensExported,
+    ListensImportFailed,
 }

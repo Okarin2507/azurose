@@ -87,7 +87,24 @@ AudioState _audioFromDto(rust_snapshot.AudioStateDto dto) => AudioState(
   outputLabel: dto.outputLabel,
   isDirect: dto.isDirect,
   bitPerfectKind: _bitPerfect(dto.bitPerfectKind),
+  bitPerfectReasons: dto.bitPerfectReasons.map(_bitPerfectReason).toList(),
 );
+
+BitPerfectReason _bitPerfectReason(rust.BitPerfectReason reason) =>
+    switch (reason) {
+      rust.BitPerfectReason.volume => BitPerfectReason.volume,
+      rust.BitPerfectReason.equalizer => BitPerfectReason.equalizer,
+      rust.BitPerfectReason.replayGain => BitPerfectReason.replayGain,
+      rust.BitPerfectReason.resampling => BitPerfectReason.resampling,
+      rust.BitPerfectReason.channelMixing => BitPerfectReason.channelMixing,
+      rust.BitPerfectReason.bitDepthReduction =>
+        BitPerfectReason.bitDepthReduction,
+      rust.BitPerfectReason.lossyCodec => BitPerfectReason.lossyCodec,
+      rust.BitPerfectReason.sharedOutput => BitPerfectReason.sharedOutput,
+      rust.BitPerfectReason.hardwareUnavailable =>
+        BitPerfectReason.hardwareUnavailable,
+      rust.BitPerfectReason.other => BitPerfectReason.other,
+    };
 
 LibraryMeta _libraryMetaFromDto(rust_snapshot.LibraryMetaDto dto) =>
     LibraryMeta(
@@ -177,6 +194,14 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     libraryMeta: libraryEvents?.changed == null
         ? null
         : _libraryMetaFromChanged(libraryEvents!.changed!),
+    scanProgress: libraryEvents?.scanProgress == null
+        ? null
+        : ScanProgress(
+            phase: libraryEvents!.scanProgress!.phase,
+            scanned: libraryEvents.scanProgress!.scanned,
+            total: libraryEvents.scanProgress!.total,
+          ),
+    scanFinishedCancelled: libraryEvents?.scanCancelled,
     artistPictureChanged: artistPicture == null
         ? null
         : ArtistPictureChanged(
@@ -204,6 +229,21 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
         : Notice(
             level: _noticeLevel(engine!.notice!.kind),
             text: engine.notice!.text,
+            code: engine.notice!.code == null
+                ? null
+                : _noticeCode(engine.notice!.code!),
+            params: engine.notice!.params
+                .map(
+                  (rust_engine_event.NoticeParamDto param) =>
+                      NoticeParam(key: param.key, value: param.value),
+                )
+                .toList(),
+          ),
+    outputDeviceLost: audio?.outputDeviceLost == null
+        ? null
+        : OutputDeviceLost(
+            deviceId: audio!.outputDeviceLost!.deviceId,
+            deviceName: audio.outputDeviceLost!.deviceName,
           ),
     undo: engine?.undo == null ? null : _undoFromDto(engine!.undo!),
     undoExpiredToken: engine?.expiredToken,
@@ -284,9 +324,13 @@ AudioPatch? _audioPatchFromEvent(rust_audio.AudioEvent event) {
         bitPerfectStatus: status.bitPerfectStatus,
         isDirect: status.directActive,
         bitPerfectKind: _bitPerfect(status.bitPerfectKind),
+        bitPerfectReasons: status.bitPerfectReasons
+            .map(_bitPerfectReason)
+            .toList(),
       );
     case rust_audio.AudioEventKind.devicesUpdated:
     case rust_audio.AudioEventKind.streamInfo:
+    case rust_audio.AudioEventKind.outputDeviceLost:
     case rust_audio.AudioEventKind.replayGainStatus:
       // P4's player bar does not draw them; P5 adds the output panel.
       return null;
@@ -311,3 +355,68 @@ UndoAvailable _undoFromDto(rust_engine_event.UndoAvailableDto dto) =>
       token: dto.token,
       expiresAtMs: dto.expiresAtMs,
     );
+
+NoticeCode _noticeCode(rust_engine_event.NoticeCode code) => switch (code) {
+  rust_engine_event.NoticeCode.scanFinished => NoticeCode.scanFinished,
+  rust_engine_event.NoticeCode.scanFailed => NoticeCode.scanFailed,
+  rust_engine_event.NoticeCode.scanCancelled => NoticeCode.scanCancelled,
+  rust_engine_event.NoticeCode.scanInProgress => NoticeCode.scanInProgress,
+  rust_engine_event.NoticeCode.missingTracks => NoticeCode.missingTracks,
+  rust_engine_event.NoticeCode.libraryError => NoticeCode.libraryError,
+  rust_engine_event.NoticeCode.replayGainFinished =>
+    NoticeCode.replayGainFinished,
+  rust_engine_event.NoticeCode.replayGainCancelled =>
+    NoticeCode.replayGainCancelled,
+  rust_engine_event.NoticeCode.replayGainFailed => NoticeCode.replayGainFailed,
+  rust_engine_event.NoticeCode.replayGainNotAvailable =>
+    NoticeCode.replayGainNotAvailable,
+  rust_engine_event.NoticeCode.replayGainEmpty => NoticeCode.replayGainEmpty,
+  rust_engine_event.NoticeCode.replayGainAlbumNotFound =>
+    NoticeCode.replayGainAlbumNotFound,
+  rust_engine_event.NoticeCode.replayGainStarted =>
+    NoticeCode.replayGainStarted,
+  rust_engine_event.NoticeCode.lyricsSaved => NoticeCode.lyricsSaved,
+  rust_engine_event.NoticeCode.lyricsNotSaved => NoticeCode.lyricsNotSaved,
+  rust_engine_event.NoticeCode.lyricsBatchFinished =>
+    NoticeCode.lyricsBatchFinished,
+  rust_engine_event.NoticeCode.lyricsBatchCancelled =>
+    NoticeCode.lyricsBatchCancelled,
+  rust_engine_event.NoticeCode.coverSet => NoticeCode.coverSet,
+  rust_engine_event.NoticeCode.coverFailed => NoticeCode.coverFailed,
+  rust_engine_event.NoticeCode.artistPictureSet => NoticeCode.artistPictureSet,
+  rust_engine_event.NoticeCode.artistPictureReset =>
+    NoticeCode.artistPictureReset,
+  rust_engine_event.NoticeCode.artistPictureRefreshed =>
+    NoticeCode.artistPictureRefreshed,
+  rust_engine_event.NoticeCode.artistPictureNotFound =>
+    NoticeCode.artistPictureNotFound,
+  rust_engine_event.NoticeCode.artistPictureFailed =>
+    NoticeCode.artistPictureFailed,
+  rust_engine_event.NoticeCode.artistPicturesCleared =>
+    NoticeCode.artistPicturesCleared,
+  rust_engine_event.NoticeCode.backupExported => NoticeCode.backupExported,
+  rust_engine_event.NoticeCode.playlistExported => NoticeCode.playlistExported,
+  rust_engine_event.NoticeCode.exportFailed => NoticeCode.exportFailed,
+  rust_engine_event.NoticeCode.backupImported => NoticeCode.backupImported,
+  rust_engine_event.NoticeCode.playlistImported => NoticeCode.playlistImported,
+  rust_engine_event.NoticeCode.importFailed => NoticeCode.importFailed,
+  rust_engine_event.NoticeCode.importEmpty => NoticeCode.importEmpty,
+  rust_engine_event.NoticeCode.importInProgress => NoticeCode.importInProgress,
+  rust_engine_event.NoticeCode.playlistDeleted => NoticeCode.playlistDeleted,
+  rust_engine_event.NoticeCode.outputDeviceLost => NoticeCode.outputDeviceLost,
+  rust_engine_event.NoticeCode.outputSwitchFailed =>
+    NoticeCode.outputSwitchFailed,
+  rust_engine_event.NoticeCode.audioEngineFailed =>
+    NoticeCode.audioEngineFailed,
+  rust_engine_event.NoticeCode.playbackFailed => NoticeCode.playbackFailed,
+  rust_engine_event.NoticeCode.crossfadeFailed => NoticeCode.crossfadeFailed,
+  rust_engine_event.NoticeCode.directVolumeLocked =>
+    NoticeCode.directVolumeLocked,
+  rust_engine_event.NoticeCode.tracksQueued => NoticeCode.tracksQueued,
+  rust_engine_event.NoticeCode.tagsSaved => NoticeCode.tagsSaved,
+  rust_engine_event.NoticeCode.tagsSaveFailed => NoticeCode.tagsSaveFailed,
+  rust_engine_event.NoticeCode.listensImported => NoticeCode.listensImported,
+  rust_engine_event.NoticeCode.listensExported => NoticeCode.listensExported,
+  rust_engine_event.NoticeCode.listensImportFailed =>
+    NoticeCode.listensImportFailed,
+};

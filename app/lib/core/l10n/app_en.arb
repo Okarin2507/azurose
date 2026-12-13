@@ -678,5 +678,232 @@
         "type": "String"
       }
     }
+  },
+  "libraryFilterAlbumsHint": "Filter albums",
+  "@libraryFilterAlbumsHint": {
+    "description": "Hint of the Albums tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryFilterArtistsHint": "Filter artists",
+  "@libraryFilterArtistsHint": {
+    "description": "Hint of the Artists tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryFilterTracksHint": "Filter tracks",
+  "@libraryFilterTracksHint": {
+    "description": "Hint of the Tracks tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryClearFilter": "Clear filter",
+  "@libraryClearFilter": {
+    "description": "Tooltip of the filter field's clear button."
+  },
+  "libraryClearFilters": "Clear filters",
+  "@libraryClearFilters": {
+    "description": "Action of the no-matches state and the chip row's reset (UX_SPEC §5.5, §8.1)."
+  },
+  "libraryNoAlbumsMatch": "No albums match these filters",
+  "@libraryNoAlbumsMatch": {
+    "description": "Albums tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryNoArtistsMatch": "No artists match these filters",
+  "@libraryNoArtistsMatch": {
+    "description": "Artists tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryNoTracksMatch": "No tracks match these filters",
+  "@libraryNoTracksMatch": {
+    "description": "Tracks tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryRescan": "Rescan library",
+  "@libraryRescan": {
+    "description": "Action that starts a library rescan (UX_SPEC §7.1 App)."
+  },
+  "libraryCancelScan": "Cancel scan",
+  "@libraryCancelScan": {
+    "description": "Action of the scan banner (UX_SPEC §8.4)."
+  },
+  "scanScanning": "Scanning {phase} · {scanned} of {total}",
+  "@scanScanning": {
+    "description": "Scan banner while a scan runs (UX_SPEC §8.4); phase is the engine's phase name.",
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      },
+      "scanned": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "scanUpToDate": "Library up to date · {count, plural, =1{1 track} other{{count} tracks}}",
+  "@scanUpToDate": {
+    "description": "Scan banner after a finished scan (UX_SPEC §8.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "scanCancelled": "Scan cancelled",
+  "@scanCancelled": {
+    "description": "Scan banner after a cancelled scan (UX_SPEC §8.4)."
+  },
+  "libraryFilterFavorites": "Favorites",
+  "@libraryFilterFavorites": {
+    "description": "Chip: liked tracks, or albums containing one (UX_SPEC §5.5 UX-D10)."
+  },
+  "libraryFilterHiRes": "Hi-res",
+  "@libraryFilterHiRes": {
+    "description": "Chip: lossless above 16 bit or 48 kHz (UX_SPEC §5.5)."
+  },
+  "libraryFilterLossless": "Lossless",
+  "@libraryFilterLossless": {
+    "description": "Chip: lossless codecs (UX_SPEC §5.5)."
+  },
+  "libraryFilterDsd": "DSD",
+  "@libraryFilterDsd": {
+    "description": "Chip: DSD files (UX_SPEC §5.5)."
+  },
+  "libraryFilterRecentlyAdded": "Recently added",
+  "@libraryFilterRecentlyAdded": {
+    "description": "Chip: added within the last 30 days (UX_SPEC §5.5)."
+  },
+  "librarySortDateAdded": "Date added",
+  "@librarySortDateAdded": {
+    "description": "Sort field: when an album or track entered the library."
+  },
+  "librarySortName": "Name",
+  "@librarySortName": {
+    "description": "Sort field: the item's name."
+  },
+  "librarySortArtist": "Artist",
+  "@librarySortArtist": {
+    "description": "Sort field: the artist name."
+  },
+  "librarySortYear": "Year",
+  "@librarySortYear": {
+    "description": "Sort field: the release year."
+  },
+  "librarySortLastPlayed": "Last played",
+  "@librarySortLastPlayed": {
+    "description": "Sort field: when the item was last played."
+  },
+  "librarySortPlayCount": "Play count",
+  "@librarySortPlayCount": {
+    "description": "Sort field: how often the item was played."
+  },
+  "librarySortAscending": "Sort ascending",
+  "@librarySortAscending": {
+    "description": "Tooltip of the sort direction button while the list sorts ascending."
+  },
+  "librarySortDescending": "Sort descending",
+  "@librarySortDescending": {
+    "description": "Tooltip of the sort direction button while the list sorts descending."
+  },
+  "libraryViewGrid": "Grid",
+  "@libraryViewGrid": {
+    "description": "Segment of the Albums view toggle (UX_SPEC §4.2)."
+  },
+  "libraryViewList": "List",
+  "@libraryViewList": {
+    "description": "Segment of the Albums view toggle (UX_SPEC §4.2)."
+  },
+  "libraryNothingToPlay": "Nothing to play",
+  "@libraryNothingToPlay": {
+    "description": "Disabled reason of the library Play and Shuffle buttons when nothing matches."
+  },
+  "libraryPlayAlbumsShown": "{count, plural, =1{Play the 1 album shown} other{Play the {count} albums shown}}",
+  "@libraryPlayAlbumsShown": {
+    "description": "Play tooltip on the Albums tab; the count is the filtered album count (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryShuffleAlbumsShown": "{count, plural, =1{Shuffle the 1 album shown} other{Shuffle the {count} albums shown}}",
+  "@libraryShuffleAlbumsShown": {
+    "description": "Shuffle tooltip on the Albums tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryPlayTracksShown": "{count, plural, =1{Play the 1 track shown} other{Play the {count} tracks shown}}",
+  "@libraryPlayTracksShown": {
+    "description": "Play tooltip on the Tracks tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryShuffleTracksShown": "{count, plural, =1{Shuffle the 1 track shown} other{Shuffle the {count} tracks shown}}",
+  "@libraryShuffleTracksShown": {
+    "description": "Shuffle tooltip on the Tracks tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "librarySelectedCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@librarySelectedCount": {
+    "description": "Selection bar label (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryClearSelection": "Clear selection",
+  "@libraryClearSelection": {
+    "description": "Tooltip of the selection bar's close button (UX_SPEC §4.2)."
+  },
+  "albumDisc": "Disc {number}",
+  "@albumDisc": {
+    "description": "Section header for one disc of a multi-disc album (UX_SPEC §4.3).",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "artistAlbumCount": "{count, plural, =1{1 album} other{{count} albums}}",
+  "@artistAlbumCount": {
+    "description": "Artist album count on master rows and the artist header.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "artistMostPlayed": "Most played",
+  "@artistMostPlayed": {
+    "description": "Heading of the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistShowAll": "Show all",
+  "@artistShowAll": {
+    "description": "Expands the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistShowLess": "Show less",
+  "@artistShowLess": {
+    "description": "Collapses the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistNotFound": "This artist is not in your library any more",
+  "@artistNotFound": {
+    "description": "Artist detail error state for a stale key (UX_SPEC §8.1 S4)."
+  },
+  "artistNoAlbums": "No albums",
+  "@artistNoAlbums": {
+    "description": "Artist detail empty state (UX_SPEC §8.1 S4)."
+  },
+  "actionRefreshPicture": "Refresh picture",
+  "@actionRefreshPicture": {
+    "description": "Artist action: re-fetch the artist picture online (GAP-B3)."
+  },
+  "actionScanReplayGain": "Scan ReplayGain",
+  "@actionScanReplayGain": {
+    "description": "Album action: scan this album for ReplayGain (GAP-E7)."
   }
 }

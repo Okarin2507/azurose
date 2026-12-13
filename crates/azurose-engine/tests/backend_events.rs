@@ -465,6 +465,7 @@ fn a_direct_output_failure_reports_the_card_holders() {
                 EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice {
                     kind: azurose_engine::protocol::types::NoticeKind::Error,
                     text,
+                    ..
                 }) if text.contains("in use by Rhythmbox")
             )
         },

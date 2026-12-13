@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -140,6 +141,15 @@ final class FakeBridge implements Bridge {
 
   /// When set, `previewPlaylistLinkImport` throws it (an invalid/private link).
   Object? linkImportError;
+
+  /// The summary `inspectBackupZip` returns when no [backupZipError] is set (GAP-B5).
+  ZipArchiveSummary? backupZipSummary;
+
+  /// When set, `inspectBackupZip` throws it (a missing/invalid ZIP).
+  Object? backupZipError;
+
+  /// The UI-state store (GAP-U1): `ui.` keys to JSON texts, as the engine would hold them.
+  final Map<String, String> uiStateStore = <String, String>{};
 
   /// When set, `albumsPage` waits for it (a controlled reload or a late `loadMore`).
   Completer<void>? albumPageGate;
@@ -904,6 +914,64 @@ final class FakeBridge implements Bridge {
     if (emitShutdownComplete) {
       emit(ProjectionEvent(seq: currentSnapshot.seq + 1, engineStopped: true));
     }
+  }
+
+  @override
+  Future<Map<String, String>> uiState() async {
+    calls.add(const BridgeCall('uiState'));
+    final List<String> keys = uiStateStore.keys.toList()..sort();
+    return <String, String>{
+      for (final String key in keys) key: uiStateStore[key]!,
+    };
+  }
+
+  @override
+  Future<void> setUiState(Map<String, String?> patch) async {
+    calls.add(BridgeCall('setUiState', patch));
+    // The real bridge rejects the whole patch before sending; the fake mirrors that.
+    for (final MapEntry<String, String?> entry in patch.entries) {
+      if (!entry.key.startsWith('ui.') || entry.key.length <= 3) {
+        throw FakeBridgeError(
+          FakeBridgeErrorCode.invalidArgument,
+          'UI state key ${entry.key} must start with "ui."',
+        );
+      }
+      final String? json = entry.value;
+      if (json != null) {
+        try {
+          jsonDecode(json);
+        } on FormatException {
+          throw FakeBridgeError(
+            FakeBridgeErrorCode.invalidArgument,
+            'UI state value for ${entry.key} is not valid JSON',
+          );
+        }
+      }
+    }
+    for (final MapEntry<String, String?> entry in patch.entries) {
+      if (entry.value == null) {
+        uiStateStore.remove(entry.key);
+      } else {
+        uiStateStore[entry.key] = entry.value!;
+      }
+    }
+  }
+
+  @override
+  Future<ZipArchiveSummary> inspectBackupZip(String path) async {
+    calls.add(BridgeCall('inspectBackupZip', path));
+    final Object? error = backupZipError;
+    if (error != null) {
+      throw error;
+    }
+    final ZipArchiveSummary? summary = backupZipSummary;
+    if (summary != null) {
+      return summary;
+    }
+    throw FakeBridgeError(
+      FakeBridgeErrorCode.invalidArgument,
+      'no backup at $path',
+    );
   }
 
   bool _recent(int addedAt) {

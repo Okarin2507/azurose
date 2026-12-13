@@ -24,6 +24,9 @@ class AudioStateDto {
   final bool isDirect;
   final BitPerfectKind bitPerfectKind;
 
+  /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+  final List<BitPerfectReason> bitPerfectReasons;
+
   const AudioStateDto({
     required this.volume,
     required this.muted,
@@ -31,6 +34,7 @@ class AudioStateDto {
     this.outputLabel,
     required this.isDirect,
     required this.bitPerfectKind,
+    required this.bitPerfectReasons,
   });
 
   @override
@@ -40,7 +44,8 @@ class AudioStateDto {
       outputId.hashCode ^
       outputLabel.hashCode ^
       isDirect.hashCode ^
-      bitPerfectKind.hashCode;
+      bitPerfectKind.hashCode ^
+      bitPerfectReasons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -52,7 +57,8 @@ class AudioStateDto {
           outputId == other.outputId &&
           outputLabel == other.outputLabel &&
           isDirect == other.isDirect &&
-          bitPerfectKind == other.bitPerfectKind;
+          bitPerfectKind == other.bitPerfectKind &&
+          bitPerfectReasons == other.bitPerfectReasons;
 }
 
 class LibraryMetaDto {

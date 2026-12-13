@@ -17,8 +17,9 @@ use azurose_core::{
 use crate::coordinator::Coordinator;
 use crate::protocol::command::collections::Command as CollectionsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, UndoKind};
-use crate::undo::UndoAction;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
+
+mod delete;
 
 /// Playlist-cover references owned by the coordinator (shared with the off-thread GC).
 pub(crate) struct PlaylistState {
@@ -306,9 +307,11 @@ impl Coordinator {
             .filter(|id| valid_ids.contains(id.as_str()) && seen.insert(id.clone()))
             .collect();
         if kept.is_empty() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
                 "Import empty · no matching library tracks".to_owned(),
+                Some(NoticeCode::ImportEmpty),
+                Vec::new(),
             );
             return;
         }
@@ -330,39 +333,16 @@ impl Coordinator {
                 ..Default::default()
             });
         self.persist_collections();
-        self.notice(
+        self.notice_coded(
             NoticeKind::Success,
             format!("Playlist imported · {final_name} ({count} tracks)"),
+            Some(NoticeCode::PlaylistImported),
+            vec![
+                NoticeParam::new("name", final_name.to_owned()),
+                NoticeParam::new("matched", count.to_string()),
+                NoticeParam::new("unmatched", "0".to_owned()),
+            ],
         );
-    }
-
-    pub(crate) async fn delete_playlist(&mut self, id: i64) {
-        let existing = self
-            .collections
-            .playlists
-            .iter()
-            .enumerate()
-            .find(|(_, playlist)| playlist.id == id)
-            .map(|(index, playlist)| (index, playlist.clone()));
-        let Some((index, data)) = existing else {
-            return;
-        };
-        Arc::make_mut(&mut self.collections)
-            .playlists
-            .retain(|playlist| playlist.id != id);
-        self.persist_collections();
-        // The cover is collected only when the undo slot goes away without an undo: restoring the
-        // playlist needs the file (UX_SPEC §10.4, GAP-E4).
-        let cover_gc = data.cover_art.clone();
-        self.arm_undo(
-            UndoKind::DeletePlaylist,
-            UndoAction::Playlist {
-                data,
-                index,
-                cover_gc,
-            },
-        )
-        .await;
     }
 
     pub(crate) fn rename_playlist(&mut self, id: i64, name: &str) {
@@ -510,8 +490,18 @@ impl Coordinator {
                     spawn_covers_gc(vec![url], Arc::clone(&self.playlists.live_covers));
                 }
             }
-            Ok(Err(err)) => self.notice(NoticeKind::Error, format!("Cover failed · {err}")),
-            Err(err) => self.notice(NoticeKind::Error, format!("Cover failed · {err}")),
+            Ok(Err(err)) => self.notice_coded(
+                NoticeKind::Error,
+                format!("Cover failed · {err}"),
+                Some(NoticeCode::CoverFailed),
+                vec![NoticeParam::new("error", err)],
+            ),
+            Err(err) => self.notice_coded(
+                NoticeKind::Error,
+                format!("Cover failed · {err}"),
+                Some(NoticeCode::CoverFailed),
+                vec![NoticeParam::new("error", err.to_string())],
+            ),
         }
     }
 
@@ -546,27 +536,6 @@ impl Coordinator {
     }
 
     /// Deletes a smart playlist and arms Undo (UX_SPEC §10.4: custom and smart playlists alike).
-    pub(crate) async fn delete_smart_playlist(&mut self, id: i64) {
-        let existing = self.collections.smart.as_ref().and_then(|list| {
-            list.iter()
-                .enumerate()
-                .find(|(_, playlist)| playlist.id == id)
-                .map(|(index, playlist)| (index, playlist.clone()))
-        });
-        let Some((index, data)) = existing else {
-            return;
-        };
-        if let Some(list) = &mut Arc::make_mut(&mut self.collections).smart {
-            list.retain(|x| x.id != id);
-        }
-        self.persist_collections();
-        self.arm_undo(
-            UndoKind::DeletePlaylist,
-            UndoAction::SmartPlaylist { data, index },
-        )
-        .await;
-    }
-
     /// Ensures the built-in smart-playlist examples exist after a restore.
     pub(crate) fn ensure_smart_playlists(&mut self) -> bool {
         let changed = ensure_default_smart_playlists(Arc::make_mut(&mut self.collections));

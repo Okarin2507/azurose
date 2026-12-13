@@ -11,6 +11,7 @@
 //! * [`types`] — ids and payload value types shared by all three.
 
 pub mod command;
+pub mod notice;
 pub mod event;
 pub mod query;
 pub mod snapshot;
@@ -31,8 +32,10 @@ pub use snapshot::{
 };
 pub use types::{
     ArtistPictureInfo, AudioFormat, AudioPath, BatchItemOutcome, BatchLogEntry, BitPerfectKind,
+    BitPerfectReason,
     DeviceOption, DirectStatus, DiscordRpcStatus, ImportFileReport, LyricProviders, LyricSaveMode,
-    LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeKind, PlaybackTickMode,
+    LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeCode, NoticeKind,
+    NoticeParam, PlaybackTickMode,
     PlaylistExportTarget, PowerProfile, QueueRef, QueueScope, RedactedString, RenderTier,
     RepeatMode, SourceDescriptor, SourceKind, StreamInfo, TrackRef, WindowAction, YtmAuthUiState,
     YtmVideoState,

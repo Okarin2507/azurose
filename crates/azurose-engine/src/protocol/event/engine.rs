@@ -1,11 +1,15 @@
 //! Engine-wide events.
-use super::super::types::{NoticeKind, UndoKind};
+use super::super::types::{NoticeCode, NoticeKind, NoticeParam, UndoKind};
 
 #[derive(Debug, Clone)]
 pub enum Event {
     Notice {
         kind: NoticeKind,
         text: String,
+        /// Stable code for localization (GAP-E6); `None` for notices that carry no code.
+        code: Option<NoticeCode>,
+        /// Named parameters for the coded message (GAP-E6), substituted by the host.
+        params: Vec<NoticeParam>,
     },
     /// The single undo slot now holds `token`; the UI may offer Undo until it expires.
     ///

@@ -135,7 +135,7 @@ impl Tracker {
                     }
                 }
             }
-            EventKind::Engine(engine_event::Event::Notice { kind, text }) => {
+            EventKind::Engine(engine_event::Event::Notice { kind, text, .. }) => {
                 self.last_notice = Some((*kind, text.clone()));
                 // While the CLI waits for one explicit switch, any warning or error from the
                 // engine belongs to that switch (the engine reports switch failures as Warn).
@@ -224,10 +224,12 @@ impl Tracker {
                 self.devices_seen = true;
                 self.refresh_output_label();
             }
+            audio::Event::OutputDeviceLost { .. } => {}
             audio::Event::DirectStatus(status) => {
                 self.direct_events = self.direct_events.saturating_add(1);
                 self.snapshot.audio.is_direct = status.direct_active;
                 self.snapshot.audio.bit_perfect_kind = status.bit_perfect_kind;
+                self.snapshot.audio.bit_perfect_reasons = status.bit_perfect_reasons.clone();
                 self.last_direct = Some(status.clone());
             }
             audio::Event::StreamInfoUpdated(info) => {

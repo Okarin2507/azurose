@@ -104,7 +104,13 @@ void main() {
       ],
     );
 
-    expect(find.text('Artist'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlbumCard),
+        matching: find.text('Artist'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('· 0'), findsNothing);
   });
 

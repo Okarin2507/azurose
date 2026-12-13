@@ -263,6 +263,45 @@ final class FrbBridge
 
   @override
   Future<void> shutdown() => rust.shutdown();
+
+  @override
+  Future<Map<String, String>> uiState() async {
+    final List<rust_settings.UiStateEntryDto> entries = await rust_settings
+        .uiState();
+    return <String, String>{
+      for (final rust_settings.UiStateEntryDto entry in entries)
+        entry.key: entry.valueJson,
+    };
+  }
+
+  @override
+  Future<void> setUiState(Map<String, String?> patch) =>
+      rust_settings.setUiState(
+        patch: <rust_settings.UiStatePatchDto>[
+          for (final MapEntry<String, String?> entry in patch.entries)
+            rust_settings.UiStatePatchDto(
+              key: entry.key,
+              valueJson: entry.value,
+            ),
+        ],
+      );
+
+  @override
+  Future<ZipArchiveSummary> inspectBackupZip(String path) async {
+    final rust_playlists.ZipArchiveSummary summary = await rust_playlists
+        .inspectBackupZip(path: path);
+    return ZipArchiveSummary(
+      playlists: summary.playlists,
+      liked: summary.liked,
+      smart: summary.smart,
+      statsTracks: summary.statsTracks,
+      listenFiles: summary.listenFiles,
+      hasCollections: summary.hasCollections,
+      hasStats: summary.hasStats,
+      hasSettings: summary.hasSettings,
+      isSinglePlaylistExport: summary.isSinglePlaylistExport,
+    );
+  }
 }
 
 ColorSchemePreference _colorSchemePreference(

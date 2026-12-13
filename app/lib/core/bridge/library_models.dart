@@ -57,6 +57,64 @@ final class AlbumFilter {
   final bool recentlyAdded;
 
   bool get hasChips => favorites || hiRes || lossless || dsd || recentlyAdded;
+
+  /// Whether any part of the query narrows the grid (artist scope excluded:
+  /// it scopes a detail page, it does not filter the tab).
+  bool get hasActiveQuery =>
+      (text != null && text!.trim().isNotEmpty) || hasChips;
+
+  /// The same filter with no text and no chips (the artist scope is kept).
+  AlbumFilter cleared() => copyWith(
+    clearText: true,
+    favorites: false,
+    hiRes: false,
+    lossless: false,
+    dsd: false,
+    recentlyAdded: false,
+  );
+
+  AlbumFilter copyWith({
+    String? artistKey,
+    bool clearArtistKey = false,
+    String? text,
+    bool clearText = false,
+    bool? favorites,
+    bool? hiRes,
+    bool? lossless,
+    bool? dsd,
+    bool? recentlyAdded,
+  }) => AlbumFilter(
+    artistKey: clearArtistKey ? null : (artistKey ?? this.artistKey),
+    text: clearText ? null : (text ?? this.text),
+    favorites: favorites ?? this.favorites,
+    hiRes: hiRes ?? this.hiRes,
+    lossless: lossless ?? this.lossless,
+    dsd: dsd ?? this.dsd,
+    recentlyAdded: recentlyAdded ?? this.recentlyAdded,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumFilter &&
+          artistKey == other.artistKey &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+
+  @override
+  int get hashCode => Object.hash(
+    artistKey,
+    text,
+    favorites,
+    hiRes,
+    lossless,
+    dsd,
+    recentlyAdded,
+  );
 }
 
 /// The Artists tab filter: a text field, no chips.
@@ -65,6 +123,19 @@ final class ArtistFilter {
 
   /// As-you-type text over the artist name.
   final String? text;
+
+  /// Whether the text narrows the list.
+  bool get hasActiveQuery => text != null && text!.trim().isNotEmpty;
+
+  ArtistFilter copyWith({String? text, bool clearText = false}) =>
+      ArtistFilter(text: clearText ? null : (text ?? this.text));
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is ArtistFilter && text == other.text;
+
+  @override
+  int get hashCode => text.hashCode;
 }
 
 /// The Tracks tab filter: text over title, artist and album, plus the five chips.
@@ -97,6 +168,45 @@ final class TrackFilter {
   final bool recentlyAdded;
 
   bool get hasChips => favorites || hiRes || lossless || dsd || recentlyAdded;
+
+  /// Whether any part of the query narrows the list.
+  bool get hasActiveQuery =>
+      (text != null && text!.trim().isNotEmpty) || hasChips;
+
+  /// The same filter with no text and no chips.
+  TrackFilter cleared() => const TrackFilter();
+
+  TrackFilter copyWith({
+    String? text,
+    bool clearText = false,
+    bool? favorites,
+    bool? hiRes,
+    bool? lossless,
+    bool? dsd,
+    bool? recentlyAdded,
+  }) => TrackFilter(
+    text: clearText ? null : (text ?? this.text),
+    favorites: favorites ?? this.favorites,
+    hiRes: hiRes ?? this.hiRes,
+    lossless: lossless ?? this.lossless,
+    dsd: dsd ?? this.dsd,
+    recentlyAdded: recentlyAdded ?? this.recentlyAdded,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackFilter &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+
+  @override
+  int get hashCode =>
+      Object.hash(text, favorites, hiRes, lossless, dsd, recentlyAdded);
 }
 
 /// One album row of the paged grid.

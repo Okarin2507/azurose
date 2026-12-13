@@ -47,6 +47,17 @@ abstract interface class EngineBridge {
 
   /// Asks for a clean shutdown; `ShutdownComplete` arrives as the last event.
   Future<void> shutdown();
+
+  /// The UI-state entries (GAP-U1) as a `ui.`-keyed map of JSON texts, sorted by key.
+  ///
+  /// Values are JSON text (a stored string keeps its quotes); decode with `dart:convert`.
+  Future<Map<String, String>> uiState();
+
+  /// Patches UI state (GAP-U1): a non-null value stores its JSON text, null deletes the key.
+  ///
+  /// Every key must start with `ui.`; an invalid key or JSON text is refused with the
+  /// bridge's `InvalidArgument` and nothing is stored.
+  Future<void> setUiState(Map<String, String?> patch);
 }
 
 /// Paged library queries, filters and the album ReplayGain scan.
@@ -95,6 +106,10 @@ abstract interface class LibraryBridge {
     required String name,
     required List<String> trackIds,
   });
+
+  /// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14):
+  /// what the file holds and whether it is a single-playlist export.
+  Future<ZipArchiveSummary> inspectBackupZip(String path);
 }
 
 /// Transport, queue and key-based scope playback commands.

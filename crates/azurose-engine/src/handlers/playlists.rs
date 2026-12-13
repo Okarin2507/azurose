@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use azurose_core::{
-    Album, BackupImportOptions, BackupImportReport, CollectionsData, CoverPaths, M3uImportResult,
+    Album, BackupImportOptions, CollectionsData, CoverPaths, M3uImportResult,
     PlayStats, PlaylistData, PlaylistIoError, PreparedImport, SmartPlaylists, Track, claim_next_id,
     export_backup_zip_file, export_m3u8_file, export_playlist_zip_file, import_m3u_file,
     prepare_backup_import, read_backup_zip,
@@ -21,7 +21,11 @@ use super::collections::{clear_pending_and_sync_live_covers, spawn_covers_gc};
 use crate::coordinator::Coordinator;
 use crate::protocol::command::playlists::Command as PlaylistsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, PlaylistExportTarget};
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam, PlaylistExportTarget};
+
+mod notice;
+
+use notice::{format_m3u_import_notice, format_zip_import_notice};
 
 pub(crate) enum PlaylistIoDone {
     M3u(Result<M3uImportResult, PlaylistIoError>),
@@ -32,6 +36,8 @@ pub(crate) enum PlaylistIoDone {
     Notice {
         kind: NoticeKind,
         text: String,
+        code: Option<NoticeCode>,
+        params: Vec<NoticeParam>,
     },
 }
 
@@ -133,63 +139,6 @@ fn resolve_m3u_export_from(
     }
 }
 
-fn format_m3u_import_notice(res: &M3uImportResult) -> (NoticeKind, String) {
-    let matched = res.exact + res.remapped + res.metadata;
-    let mut details = vec![format!("{matched} matched")];
-    if res.remapped > 0 {
-        details.push(format!("{} remapped", res.remapped));
-    }
-    if res.metadata > 0 {
-        details.push(format!("{} metadata", res.metadata));
-    }
-    if res.unmatched > 0 {
-        details.push(format!("{} unmatched", res.unmatched));
-    }
-    let kind = if res.unmatched > 0 {
-        NoticeKind::Warn
-    } else {
-        NoticeKind::Success
-    };
-    (
-        kind,
-        format!("Imported {} · {}", res.name, details.join(", ")),
-    )
-}
-
-fn format_zip_import_notice(report: &BackupImportReport) -> (NoticeKind, String) {
-    let mut parts = Vec::new();
-    if report.collections_imported {
-        parts.push(format!("{} playlists", report.playlists_imported));
-    }
-    if report.liked_added > 0 {
-        parts.push(format!("+{} favorites", report.liked_added));
-    }
-    if report.stats_imported {
-        parts.push(format!("{} play stats", report.stats_track_count));
-    }
-    if report.covers_restored > 0 {
-        parts.push(format!("{} covers", report.covers_restored));
-    }
-    if report.tracks_remapped > 0 {
-        parts.push(format!("{} remapped", report.tracks_remapped));
-    }
-    if report.tracks_unmatched > 0 {
-        parts.push(format!("{} unmatched", report.tracks_unmatched));
-    }
-    if report.settings_skipped {
-        parts.push("settings skipped".to_owned());
-    }
-    if parts.is_empty() {
-        parts.push("no changes".to_owned());
-    }
-    let kind = if report.tracks_unmatched > 0 {
-        NoticeKind::Warn
-    } else {
-        NoticeKind::Success
-    };
-    (kind, format!("Archive imported · {}", parts.join(", ")))
-}
-
 impl Coordinator {
     pub(crate) fn handle_playlists_command(&mut self, cmd: PlaylistsCommand) {
         match cmd {
@@ -217,9 +166,11 @@ impl Coordinator {
     /// create-with-tracks path validates the ids, persists and emits `Collections::Updated`.
     pub(crate) fn create_playlist_from_link_import(&mut self, name: String, track_ids: Vec<String>) {
         if track_ids.is_empty() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
-                "Import empty · no tracks matched your library".to_owned(),
+                "Import empty · no tracks matched your library",
+                Some(NoticeCode::ImportEmpty),
+                Vec::new(),
             );
             return;
         }
@@ -248,21 +199,41 @@ impl Coordinator {
         ) {
             Ok(v) => v,
             Err(reason) => {
-                self.notice(NoticeKind::Error, format!("Export failed · {reason}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Export failed · {reason}"),
+                    Some(NoticeCode::ExportFailed),
+                    vec![NoticeParam::new("error", reason)],
+                );
                 return;
             }
         };
         let tx = self.playlists.io_tx.clone();
         let count = tracks.len();
         tokio::task::spawn_blocking(move || {
-            let (kind, text) = match export_m3u8_file(&dest, &name, &tracks) {
+            let (kind, text, code, params) = match export_m3u8_file(&dest, &name, &tracks) {
                 Ok(()) => (
                     NoticeKind::Success,
                     format!("Exported M3U8 · {name} ({count} tracks)"),
+                    Some(NoticeCode::PlaylistExported),
+                    vec![
+                        NoticeParam::new("name", name.clone()),
+                        NoticeParam::new("count", count.to_string()),
+                    ],
                 ),
-                Err(err) => (NoticeKind::Error, format!("Export failed · {err}")),
+                Err(err) => (
+                    NoticeKind::Error,
+                    format!("Export failed · {err}"),
+                    Some(NoticeCode::ExportFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                ),
             };
-            let _ = tx.send(PlaylistIoDone::Notice { kind, text });
+            let _ = tx.send(PlaylistIoDone::Notice {
+                kind,
+                text,
+                code,
+                params,
+            });
         });
     }
 
@@ -274,21 +245,42 @@ impl Coordinator {
             .find(|p| p.id == playlist_id)
             .cloned()
         else {
-            self.notice(NoticeKind::Error, "Export failed · playlist not found");
+            self.notice_coded(
+                NoticeKind::Error,
+                "Export failed · playlist not found".to_owned(),
+                Some(NoticeCode::ExportFailed),
+                vec![NoticeParam::new("error", "playlist not found")],
+            );
             return;
         };
         let tx = self.playlists.io_tx.clone();
         let name = playlist.name.clone();
         let track_count = playlist.track_ids.len();
         tokio::task::spawn_blocking(move || {
-            let (kind, text) = match export_playlist_zip_file(&dest, &playlist) {
+            let (kind, text, code, params) = match export_playlist_zip_file(&dest, &playlist) {
                 Ok(covers) => (
                     NoticeKind::Success,
                     format!("Exported ZIP · {name} ({track_count} tracks, {covers} covers)"),
+                    Some(NoticeCode::PlaylistExported),
+                    vec![
+                        NoticeParam::new("name", name.clone()),
+                        NoticeParam::new("count", track_count.to_string()),
+                        NoticeParam::new("covers", covers.to_string()),
+                    ],
                 ),
-                Err(err) => (NoticeKind::Error, format!("Export failed · {err}")),
+                Err(err) => (
+                    NoticeKind::Error,
+                    format!("Export failed · {err}"),
+                    Some(NoticeCode::ExportFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                ),
             };
-            let _ = tx.send(PlaylistIoDone::Notice { kind, text });
+            let _ = tx.send(PlaylistIoDone::Notice {
+                kind,
+                text,
+                code,
+                params,
+            });
         });
     }
 
@@ -301,7 +293,7 @@ impl Coordinator {
         let liked_count = collections.liked.len();
         let tx = self.playlists.io_tx.clone();
         tokio::task::spawn_blocking(move || {
-            let (kind, text) = match export_backup_zip_file(
+            let (kind, text, code, params) = match export_backup_zip_file(
                 &dest,
                 &collections,
                 &stats,
@@ -313,18 +305,36 @@ impl Coordinator {
                     format!(
                         "Backup exported · {pl_count} playlists, {liked_count} favorites, {covers} covers"
                     ),
+                    Some(NoticeCode::BackupExported),
+                    vec![
+                        NoticeParam::new("playlists", pl_count.to_string()),
+                        NoticeParam::new("liked", liked_count.to_string()),
+                        NoticeParam::new("covers", covers.to_string()),
+                    ],
                 ),
-                Err(err) => (NoticeKind::Error, format!("Export failed · {err}")),
+                Err(err) => (
+                    NoticeKind::Error,
+                    format!("Export failed · {err}"),
+                    Some(NoticeCode::ExportFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                ),
             };
-            let _ = tx.send(PlaylistIoDone::Notice { kind, text });
+            let _ = tx.send(PlaylistIoDone::Notice {
+                kind,
+                text,
+                code,
+                params,
+            });
         });
     }
 
     pub(crate) fn start_import_m3u(&mut self, path: PathBuf) {
         if self.playlists.import_in_flight {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Info,
                 "Import in progress · wait for the current import",
+                Some(NoticeCode::ImportInProgress),
+                Vec::new(),
             );
             return;
         }
@@ -340,9 +350,11 @@ impl Coordinator {
 
     pub(crate) fn start_import_zip(&mut self, path: PathBuf, replace: bool) {
         if self.playlists.import_in_flight {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Info,
                 "Import in progress · wait for the current import",
+                Some(NoticeCode::ImportInProgress),
+                Vec::new(),
             );
             return;
         }
@@ -382,8 +394,13 @@ impl Coordinator {
 
     pub(crate) async fn handle_playlist_io_done(&mut self, done: PlaylistIoDone) {
         match done {
-            PlaylistIoDone::Notice { kind, text } => {
-                self.notice(kind, text);
+            PlaylistIoDone::Notice {
+                kind,
+                text,
+                code,
+                params,
+            } => {
+                self.notice_coded(kind, text, code, params);
             }
             PlaylistIoDone::M3u(result) => {
                 self.playlists.import_in_flight = false;
@@ -408,8 +425,8 @@ impl Coordinator {
                                 extra: Default::default(),
                             });
                         self.persist_collections();
-                        let (kind, text) = format_m3u_import_notice(&res);
-                        self.notice(kind, text);
+                        let (kind, text, code, params) = format_m3u_import_notice(&res);
+                        self.notice_coded(kind, text, Some(code), params);
                     }
                     Err(err) => {
                         let kind = if matches!(
@@ -421,7 +438,12 @@ impl Coordinator {
                         } else {
                             NoticeKind::Error
                         };
-                        self.notice(kind, format!("Import failed · {err}"));
+                        self.notice_coded(
+                            kind,
+                            format!("Import failed · {err}"),
+                            Some(NoticeCode::ImportFailed),
+                            vec![NoticeParam::new("error", err.to_string())],
+                        );
                     }
                 }
             }
@@ -492,8 +514,8 @@ impl Coordinator {
                         std::sync::Arc::clone(&self.playlists.live_covers),
                     );
                 }
-                let (kind, text) = format_zip_import_notice(&report);
-                self.notice(kind, text);
+                let (kind, text, code, params) = format_zip_import_notice(&report);
+                self.notice_coded(kind, text, Some(code), params);
             }
             PlaylistIoDone::Zip {
                 result: Err((err, written_paths)),
@@ -514,7 +536,12 @@ impl Coordinator {
                     self.flush_persist().await;
                     spawn_covers_gc(urls, std::sync::Arc::clone(&self.playlists.live_covers));
                 }
-                self.notice(NoticeKind::Error, format!("Import failed · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Import failed · {err}"),
+                    Some(NoticeCode::ImportFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
             }
         }
     }

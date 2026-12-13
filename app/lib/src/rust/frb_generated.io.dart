@@ -120,6 +120,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BitPerfectKind dco_decode_bit_perfect_kind(dynamic raw);
 
   @protected
+  BitPerfectReason dco_decode_bit_perfect_reason(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -219,7 +222,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MissingTracksDto dco_decode_box_autoadd_missing_tracks_dto(dynamic raw);
 
   @protected
+  NoticeCode dco_decode_box_autoadd_notice_code(dynamic raw);
+
+  @protected
   NoticeDto dco_decode_box_autoadd_notice_dto(dynamic raw);
+
+  @protected
+  OutputDeviceLostDto dco_decode_box_autoadd_output_device_lost_dto(
+    dynamic raw,
+  );
 
   @protected
   PaletteDto dco_decode_box_autoadd_palette_dto(dynamic raw);
@@ -444,6 +455,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ArtistSummary> dco_decode_list_artist_summary(dynamic raw);
 
   @protected
+  List<BitPerfectReason> dco_decode_list_bit_perfect_reason(dynamic raw);
+
+  @protected
   List<Bucket> dco_decode_list_bucket(dynamic raw);
 
   @protected
@@ -460,6 +474,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MatchedRemoteTrack> dco_decode_list_matched_remote_track(dynamic raw);
+
+  @protected
+  List<NoticeParamDto> dco_decode_list_notice_param_dto(dynamic raw);
 
   @protected
   List<OnlineCoverCandidate> dco_decode_list_online_cover_candidate(
@@ -528,6 +545,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TrackSummary> dco_decode_list_track_summary(dynamic raw);
 
   @protected
+  List<UiStateEntryDto> dco_decode_list_ui_state_entry_dto(dynamic raw);
+
+  @protected
+  List<UiStatePatchDto> dco_decode_list_ui_state_patch_dto(dynamic raw);
+
+  @protected
   List<UnmatchedRemoteTrack> dco_decode_list_unmatched_remote_track(
     dynamic raw,
   );
@@ -575,10 +598,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MissingTracksDto dco_decode_missing_tracks_dto(dynamic raw);
 
   @protected
+  NoticeCode dco_decode_notice_code(dynamic raw);
+
+  @protected
   NoticeDto dco_decode_notice_dto(dynamic raw);
 
   @protected
   NoticeKind dco_decode_notice_kind(dynamic raw);
+
+  @protected
+  NoticeParamDto dco_decode_notice_param_dto(dynamic raw);
 
   @protected
   OnlineCoverCandidate dco_decode_online_cover_candidate(dynamic raw);
@@ -696,7 +725,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MissingTracksDto? dco_decode_opt_box_autoadd_missing_tracks_dto(dynamic raw);
 
   @protected
+  NoticeCode? dco_decode_opt_box_autoadd_notice_code(dynamic raw);
+
+  @protected
   NoticeDto? dco_decode_opt_box_autoadd_notice_dto(dynamic raw);
+
+  @protected
+  OutputDeviceLostDto? dco_decode_opt_box_autoadd_output_device_lost_dto(
+    dynamic raw,
+  );
 
   @protected
   PaletteDto? dco_decode_opt_box_autoadd_palette_dto(dynamic raw);
@@ -797,6 +834,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SmartPlaylistDataDto>? dco_decode_opt_list_smart_playlist_data_dto(
     dynamic raw,
   );
+
+  @protected
+  OutputDeviceLostDto dco_decode_output_device_lost_dto(dynamic raw);
 
   @protected
   PaletteDto dco_decode_palette_dto(dynamic raw);
@@ -994,6 +1034,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_u_8(dynamic raw);
 
   @protected
+  UiStateEntryDto dco_decode_ui_state_entry_dto(dynamic raw);
+
+  @protected
+  UiStatePatchDto dco_decode_ui_state_patch_dto(dynamic raw);
+
+  @protected
   UndoAvailableDto dco_decode_undo_available_dto(dynamic raw);
 
   @protected
@@ -1034,6 +1080,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YtmVideoState dco_decode_ytm_video_state(dynamic raw);
+
+  @protected
+  ZipArchiveSummary dco_decode_zip_archive_summary(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -1117,6 +1166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BitPerfectKind sse_decode_bit_perfect_kind(SseDeserializer deserializer);
+
+  @protected
+  BitPerfectReason sse_decode_bit_perfect_reason(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -1250,7 +1302,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NoticeCode sse_decode_box_autoadd_notice_code(SseDeserializer deserializer);
+
+  @protected
   NoticeDto sse_decode_box_autoadd_notice_dto(SseDeserializer deserializer);
+
+  @protected
+  OutputDeviceLostDto sse_decode_box_autoadd_output_device_lost_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PaletteDto sse_decode_box_autoadd_palette_dto(SseDeserializer deserializer);
@@ -1533,6 +1593,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BitPerfectReason> sse_decode_list_bit_perfect_reason(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Bucket> sse_decode_list_bucket(SseDeserializer deserializer);
 
   @protected
@@ -1555,6 +1620,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MatchedRemoteTrack> sse_decode_list_matched_remote_track(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<NoticeParamDto> sse_decode_list_notice_param_dto(
     SseDeserializer deserializer,
   );
 
@@ -1647,6 +1717,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<UiStateEntryDto> sse_decode_list_ui_state_entry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<UiStatePatchDto> sse_decode_list_ui_state_patch_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<UnmatchedRemoteTrack> sse_decode_list_unmatched_remote_track(
     SseDeserializer deserializer,
   );
@@ -1704,10 +1784,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MissingTracksDto sse_decode_missing_tracks_dto(SseDeserializer deserializer);
 
   @protected
+  NoticeCode sse_decode_notice_code(SseDeserializer deserializer);
+
+  @protected
   NoticeDto sse_decode_notice_dto(SseDeserializer deserializer);
 
   @protected
   NoticeKind sse_decode_notice_kind(SseDeserializer deserializer);
+
+  @protected
+  NoticeParamDto sse_decode_notice_param_dto(SseDeserializer deserializer);
 
   @protected
   OnlineCoverCandidate sse_decode_online_cover_candidate(
@@ -1865,7 +1951,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NoticeCode? sse_decode_opt_box_autoadd_notice_code(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NoticeDto? sse_decode_opt_box_autoadd_notice_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OutputDeviceLostDto? sse_decode_opt_box_autoadd_output_device_lost_dto(
     SseDeserializer deserializer,
   );
 
@@ -2018,6 +2114,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SmartPlaylistDataDto>? sse_decode_opt_list_smart_playlist_data_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OutputDeviceLostDto sse_decode_output_device_lost_dto(
     SseDeserializer deserializer,
   );
 
@@ -2229,6 +2330,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
+  UiStateEntryDto sse_decode_ui_state_entry_dto(SseDeserializer deserializer);
+
+  @protected
+  UiStatePatchDto sse_decode_ui_state_patch_dto(SseDeserializer deserializer);
+
+  @protected
   UndoAvailableDto sse_decode_undo_available_dto(SseDeserializer deserializer);
 
   @protected
@@ -2273,6 +2380,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YtmVideoState sse_decode_ytm_video_state(SseDeserializer deserializer);
+
+  @protected
+  ZipArchiveSummary sse_decode_zip_archive_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   void sse_encode_AnyhowException(
@@ -2376,6 +2488,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bit_perfect_kind(
     BitPerfectKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bit_perfect_reason(
+    BitPerfectReason self,
     SseSerializer serializer,
   );
 
@@ -2548,8 +2666,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_notice_code(
+    NoticeCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_notice_dto(
     NoticeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_output_device_lost_dto(
+    OutputDeviceLostDto self,
     SseSerializer serializer,
   );
 
@@ -2941,6 +3071,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bit_perfect_reason(
+    List<BitPerfectReason> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bucket(List<Bucket> self, SseSerializer serializer);
 
   @protected
@@ -2967,6 +3103,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_matched_remote_track(
     List<MatchedRemoteTrack> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_notice_param_dto(
+    List<NoticeParamDto> self,
     SseSerializer serializer,
   );
 
@@ -3091,6 +3233,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ui_state_entry_dto(
+    List<UiStateEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ui_state_patch_dto(
+    List<UiStatePatchDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_unmatched_remote_track(
     List<UnmatchedRemoteTrack> self,
     SseSerializer serializer,
@@ -3166,10 +3320,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_notice_code(NoticeCode self, SseSerializer serializer);
+
+  @protected
   void sse_encode_notice_dto(NoticeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_notice_kind(NoticeKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_notice_param_dto(
+    NoticeParamDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_online_cover_candidate(
@@ -3355,8 +3518,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_notice_code(
+    NoticeCode? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_notice_dto(
     NoticeDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_output_device_lost_dto(
+    OutputDeviceLostDto? self,
     SseSerializer serializer,
   );
 
@@ -3543,6 +3718,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_smart_playlist_data_dto(
     List<SmartPlaylistDataDto>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_output_device_lost_dto(
+    OutputDeviceLostDto self,
     SseSerializer serializer,
   );
 
@@ -3808,6 +3989,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ui_state_entry_dto(
+    UiStateEntryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ui_state_patch_dto(
+    UiStatePatchDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_undo_available_dto(
     UndoAvailableDto self,
     SseSerializer serializer,
@@ -3863,6 +4056,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_ytm_video_state(YtmVideoState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_zip_archive_summary(
+    ZipArchiveSummary self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

@@ -85,6 +85,12 @@ abstract final class AlbumActions {
     // TODO(WP5.6): the tag editor (O5) owns Tags::Save.
     gap: 'WP5.6: Tags::Save through the tag editor',
   );
+  static const CatalogueAction scanReplayGain = CatalogueAction(
+    id: 'album.scanReplayGain',
+    labelKey: 'actionScanReplayGain',
+    icon: AzuroseIcons.equalizer,
+    group: CatalogueGroup.library,
+  );
   static const CatalogueAction removeFromLibrary = CatalogueAction(
     id: 'album.removeFromLibrary',
     labelKey: 'actionRemoveFromLibrary',
@@ -105,6 +111,7 @@ abstract final class AlbumActions {
     addToPlaylist,
     goToArtist,
     editTags,
+    scanReplayGain,
     open,
     removeFromLibrary,
   ];
@@ -131,6 +138,8 @@ abstract final class AlbumActions {
           confirmation: l10n.snackAddedToQueue(target.trackCount),
         ),
       ),
+      scanReplayGain.id: () =>
+          unawaited(commands.scanReplayGainAlbum(target.albumKey)),
       if (target.onOpen != null) open.id: target.onOpen!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,
     };

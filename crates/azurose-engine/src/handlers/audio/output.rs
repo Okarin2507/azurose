@@ -12,7 +12,7 @@ use super::device::{device_option, direct_failure_message, output_request};
 use crate::backend::{OutputError, OutputId, OutputChange, VolumeApply};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 impl Coordinator {
     pub(crate) async fn initialize_audio_output(&mut self) {
@@ -54,13 +54,20 @@ impl Coordinator {
                     );
                     match self.backend.select_output(fallback).await {
                         Ok(change) => self.apply_output_change(change),
-                        Err(err) => self.notice(
+                        Err(err) => self.notice_coded(
                             NoticeKind::Error,
                             format!("Audio engine failed · {err}"),
+                            Some(NoticeCode::AudioEngineFailed),
+                            vec![NoticeParam::new("error", err.to_string())],
                         ),
                     }
                 } else {
-                    self.notice(NoticeKind::Error, format!("Audio engine failed · {err}"));
+                    self.notice_coded(
+                        NoticeKind::Error,
+                        format!("Audio engine failed · {err}"),
+                        Some(NoticeCode::AudioEngineFailed),
+                        vec![NoticeParam::new("error", err.to_string())],
+                    );
                 }
             }
         }
@@ -100,9 +107,14 @@ impl Coordinator {
         if self.backend.ensure_running() {
             true
         } else {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
                 "Audio engine failed · the audio engine could not be started",
+                Some(NoticeCode::AudioEngineFailed),
+                vec![NoticeParam::new(
+                    "error",
+                    "the audio engine could not be started",
+                )],
             );
             false
         }
@@ -148,8 +160,9 @@ impl Coordinator {
     pub(crate) async fn refresh_devices(&mut self) {
         let infos = self.backend.outputs().await;
         let opts: Vec<_> = infos.iter().map(device_option).collect();
-        self.last_devices = opts.clone();
-        self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts)));
+        let prev_devices = std::mem::replace(&mut self.last_devices, opts.clone());
+        self.emit(EventKind::Audio(event::audio::Event::DevicesUpdated(opts.clone())));
+        self.note_output_device_lost(&prev_devices, &opts);
     }
 
     /// Applies the app volume through the backend (mpv, the Direct hardware control or the
@@ -179,9 +192,11 @@ impl Coordinator {
             return;
         }
         self.volume_lock_told = true;
-        self.notice(
+        self.notice_coded(
             NoticeKind::Info,
             "Direct output · this card has no volume control: volume stays at 100%, use the DAC's own volume",
+            Some(NoticeCode::DirectVolumeLocked),
+            Vec::new(),
         );
     }
 
@@ -238,7 +253,15 @@ impl Coordinator {
                     OutputError::Backend(_) => format!("Audio output failed · {err}"),
                 };
                 warn!(error = %err, device = id.as_setting(), "Could not switch output");
-                self.notice(NoticeKind::Warn, message);
+                self.notice_coded(
+                    NoticeKind::Warn,
+                    message.clone(),
+                    Some(NoticeCode::OutputSwitchFailed),
+                    vec![
+                        NoticeParam::new("error", message),
+                        NoticeParam::new("device", id.as_setting()),
+                    ],
+                );
                 self.emit(EventKind::Settings(event::settings::Event::Saved(
                     Box::new(self.settings.clone()),
                 )));
