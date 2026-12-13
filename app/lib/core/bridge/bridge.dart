@@ -13,6 +13,9 @@ enum BridgeBackend {
 
   /// The silent backend: no audio, deterministic, used by tests.
   silent,
+
+  /// A platform foreign backend (Android Media3, iOS AVAudioEngine) adopted at init.
+  foreign,
 }
 
 /// What `Bridge.init` produced.

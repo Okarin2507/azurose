@@ -24,6 +24,11 @@
 //! * [`api::peq`] — precomputed PEQ response points and the saved profiles.
 //! * [`api::settings`] — the typed settings snapshot and save (unknown keys and PEQ data are
 //!   preserved by the engine).
+//! * [`uniffi_api`] — the uniffi (Kotlin/Swift) face of the same library (WP6.2): the
+//!   `MobilePlaybackBackend` foreign trait, the engine singleton twins the Android media
+//!   service uses without Dart, and the USB/DSD/R128 wrappers. Both faces share the one
+//!   engine slot (see [`api::engine::init_bridge`]); uniffi-exported symbols live in the
+//!   `azurose_bridge` namespace, disjoint from frb's.
 //!
 //! [`preinit`] (Linux) is the runner's pre-GTK half of the same crate: the single-instance check,
 //! allocator and graphics policy, and the first-frame light/dark probe (WP4.3).
@@ -55,6 +60,16 @@
 //! fails CI when they are stale; never edit either by hand.
 
 pub mod api;
+
+/// The UniFFI (Kotlin/Swift) face of the same native library (WP6.2, D-12/V-01): the
+/// `MobilePlaybackBackend` foreign trait, the engine singleton twins the Android media
+/// service uses without Dart, and the USB/DSD/R128 wrappers. One `libazurose_bridge` carries
+/// both binding systems; their generated symbols live in disjoint namespaces.
+pub mod uniffi_api;
+
+// UniFFI scaffolding for the `azurose_bridge` namespace (the crate name, hyphens as
+// underscores). Must sit at the crate root; frb's generated code uses disjoint symbol names.
+uniffi::setup_scaffolding!();
 
 /// The Linux runner's pre-GTK startup (WP4.3): single instance, allocator, graphics policy and
 /// the first-frame colour scheme. Linux only; the C ABI is called from `app/linux/runner`.
