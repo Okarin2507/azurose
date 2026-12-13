@@ -223,9 +223,11 @@ service, or the iOS app delegate. Bridge calls only enqueue commands or read sna
 Dart UI thread.
 
 **Attach protocol (avoids races):**
-1. Dart subscribes to the event stream.
-2. Dart calls `snapshot()`, which returns the full state with sequence number `seq`.
-3. Dart applies the snapshot and drops buffered events with `seq ≤ snapshot.seq`.
+1. Dart calls `events()`. The bridge calls `Engine::attach()`, which subscribes before it takes the snapshot.
+2. The stream's first item is the snapshot (`kind = Snapshot`, full state with sequence number `seq`); every following
+   `kind = Event` item has `seq > snapshot.seq`.
+3. A lagging subscriber gets one `kind = Resync` item carrying a fresh snapshot, which Dart applies in place. A newer
+   `events()` call retires the previous stream. `snapshot()` stays for ad-hoc reads only (WP4.1).
 
 Every `Event` carries a monotonically increasing `seq`.
 
@@ -720,10 +722,13 @@ app/lib/
 
 **Enforcement** (in CI, with no extra dependencies)
 - `tools/lint/check_dart_imports.dart` checks Dart rule 1 and the file-size limits.
-- `tools/lint/check_crate_deps.sh` uses `cargo tree` to catch forbidden edges, such as `core` depending on
+- `tools/lint/check_crate_deps.sh` reads `cargo metadata --locked --no-deps` (direct workspace edges, including dev,
+  build and target-specific ones) to catch forbidden edges, such as `core` depending on
   `azurose-engine`, `flutter_rust_bridge` or `uniffi`, or any crate depending on iced. Core already depends on `tokio`
   unconditionally; WP2.8 makes it optional "where possible", and only after that is "core → tokio without the feature" added as a check.
 - A check that every feature has a README.
+- Allowlists (`tools/lint/dart_allowlist.txt`, `tools/lint/rust_size_allowlist.txt`) list existing offenders only; an
+  entry that no longer matches a finding fails the check, and the Dart check enforces the full §3.8 directory tree.
 - The cross-review (`AGENTS.md` review brief) checks Dart rules 2–5 and rule 8 on every WP.
 
 **Documentation that keeps it maintainable**
@@ -1057,6 +1062,9 @@ addition, the UX audit and UX spec are approved (gate G2), and the code-structur
 - [ ] **WP4.6 Perf harness in CI.** A Linux job runs the app under Xvfb with a seed `AZUROSE_APPDIR`, records PSS and
   startup with `tools/perf/linux-measure.sh`, and posts the result to the job summary. It fails when the result exceeds
   budget + 10 %.
+  - Budgets live in one file, `tools/perf/budgets.json`. Cold start under Xvfb/llvmpipe is compared but **not gated**
+    (`ci_enforced: false`): the §7.2 number is for the owner's GPU session. A separate CI ceiling, taken from real
+    runner runs, needs owner approval. PSS stays report-only until D-21 sets its budget.
 - [ ] **WP4.7 Linux CI build.** `flutter.yml`: `flutter analyze`, `flutter test`, golden tests, and `flutter build linux --release`.
 - [x] **WP4.8 UX audit** (analysis only; it can start in parallel with WP4.1). Deliverable: `docs/UX_AUDIT.md`.
   - Build iced 1.0.0 from the tag `legacy-desktop-1.0.0` in a separate worktree, with a seeded `AZUROSE_APPDIR`.
@@ -1591,7 +1599,7 @@ These keep their `O-` IDs so that references elsewhere in this plan still resolv
 | File | Purpose |
 |---|---|
 | `rust.yml` | tests, clippy feature matrix, cross-target `cargo check` (android, windows, ios) |
-| `flutter.yml` | analyze, test, goldens, codegen freshness, Linux bundle |
+| `flutter.yml` | `changes` (path filter), `structure` (§3.8 lint tools and their self-tests), `frb-codegen` (codegen freshness; needs the Dart SDK), `flutter` (analyze, test, goldens), `linux-build` (release bundle artifact), `perf` (WP4.6) |
 | `android.yml` | APK build (split ABIs), plugin unit tests |
 | `windows.yml` (P8) | Windows build and Inno Setup |
 | `ios.yml` (P9) | unsigned IPA |
