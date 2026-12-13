@@ -19,6 +19,7 @@ final class SnackMessage {
     this.onAction,
     this.isError = false,
     this.isUndo = false,
+    this.undoToken,
   });
 
   final String text;
@@ -32,6 +33,9 @@ final class SnackMessage {
 
   /// This message carries the Undo action; `UndoExpired` dismisses it.
   final bool isUndo;
+
+  /// The exact engine token this Undo action restores.
+  final int? undoToken;
 }
 
 /// The queue behind [ActionSnackBarHost].
@@ -56,12 +60,15 @@ final class ActionSnackBarService {
     }
   }
 
-  /// Withdraws an Undo message when its token expires.
-  void dismissUndo() {
-    if (_disposed || current.value?.isUndo != true) {
+  /// Withdraws only the Undo message bound to [token].
+  void dismissUndo(int token) {
+    if (_disposed) {
       return;
     }
-    current.value = _pending.isEmpty ? null : _pending.removeFirst();
+    if (current.value?.undoToken == token) {
+      current.value = _pending.isEmpty ? null : _pending.removeFirst();
+    }
+    _pending.removeWhere((SnackMessage message) => message.undoToken == token);
   }
 
   /// The host finished showing [message]; advance to the next one, if any.

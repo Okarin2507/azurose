@@ -46,9 +46,17 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   /// Owns the grid's scroll position for the life of the page, across a reload and a resize.
   final ScrollController _scrollController = ScrollController();
 
+  /// One menu controller per album, so an `itemBuilder` rebuild never reallocates it.
+  final Map<String, ActionMenuController> _menuControllers =
+      <String, ActionMenuController>{};
+
+  ActionMenuController _menuControllerFor(String albumKey) =>
+      _menuControllers.putIfAbsent(albumKey, ActionMenuController.new);
+
   @override
   void dispose() {
     _scrollController.dispose();
+    _menuControllers.clear();
     super.dispose();
   }
 
@@ -116,8 +124,9 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                   .read(libraryPlaybackProvider)
                   .playAlbum(album.key)
                   .ignore();
-              final ActionMenuController menuController =
-                  ActionMenuController();
+              final ActionMenuController menuController = _menuControllerFor(
+                album.key,
+              );
               return AlbumCard(
                 title: album.name,
                 subtitle: album.year > 0

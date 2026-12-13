@@ -106,7 +106,9 @@ final class FrbBridge implements Bridge {
               trackCount: a.trackCount,
               durationS: a.durationS,
               coverThumbPath: a.coverThumb,
-              quality: a.quality,
+              quality: (a.quality == null || a.quality!.isEmpty)
+                  ? null
+                  : a.quality,
             ),
           )
           .toList(growable: false),

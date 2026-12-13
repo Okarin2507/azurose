@@ -65,6 +65,7 @@ void main() {
     final SnackBar bar = tester.widget<SnackBar>(find.byType(SnackBar));
     expect(bar.persist, isTrue);
     expect(bar.duration, const Duration(seconds: 6));
+    expect(bar.dismissDirection, DismissDirection.none);
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
@@ -123,6 +124,58 @@ void main() {
     expect(find.text('First'), findsOneWidget);
   });
 
+  testWidgets('dismissing a hovered bar does not pause the next one', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await _pumpHost(tester);
+    final ActionSnackBarService service = container.read(
+      actionSnackBarProvider,
+    );
+    service.show(const SnackMessage(text: 'First'));
+    await tester.pump();
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('First')));
+    await tester.pump();
+
+    service.completed(service.current.value!);
+    await tester.pump();
+    await mouse.moveTo(const Offset(2, 2));
+    await tester.pump();
+    service.show(const SnackMessage(text: 'Second'));
+    await tester.pump();
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Second'), findsNothing);
+  });
+
+  testWidgets('mouse exit while focused keeps the bar paused', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await _pumpHost(tester);
+    container
+        .read(actionSnackBarProvider)
+        .show(const SnackMessage(text: 'First', actionLabel: 'Undo'));
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('First')));
+    await mouse.moveTo(const Offset(2, 2));
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.text('First'), findsOneWidget);
+  });
+
   testWidgets('an error is held while the window is unfocused', (
     WidgetTester tester,
   ) async {
@@ -160,6 +213,7 @@ void main() {
             text: 'Removed',
             actionLabel: 'Undo',
             isUndo: true,
+            undoToken: 9,
           ),
         );
     await tester.pump();

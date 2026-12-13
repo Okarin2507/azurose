@@ -291,11 +291,28 @@ void main() {
       final ActionSnackBarService snackBar = container.read(
         actionSnackBarProvider,
       );
+      // The bridge send is fire-and-forget: no Undo until the engine arms one.
+      expect(snackBar.current.value, isNull);
+
+      container.read(projectionProvider);
+      await _settle();
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          undo: UndoAvailable(
+            kind: UndoKind.deletePlaylist,
+            token: 4,
+            expiresAtMs: 1000,
+          ),
+        ),
+      );
+      await _settle();
       expect(
         snackBar.current.value!.text,
         l10n.snackDeletedPlaylist('Road trip'),
       );
       expect(snackBar.current.value!.actionLabel, l10n.snackUndo);
+      expect(snackBar.current.value!.undoToken, 4);
     },
   );
 
@@ -352,9 +369,9 @@ void main() {
     final ActionSnackBarService snackBar = container.read(
       actionSnackBarProvider,
     );
-    expect(snackBar.current.value!.actionLabel, l10n.snackUndo);
+    // Never an Undo button before the engine announces its token.
+    expect(snackBar.current.value, isNull);
 
-    // The engine announces the token; the snackbar's Undo uses it.
     container.read(projectionProvider);
     await _settle();
     bridge.emit(
@@ -367,25 +384,109 @@ void main() {
         ),
       ),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(container.read(undoAvailableProvider), isNotNull);
+    await _settle();
+    expect(container.read(undoAvailableProvider)?.token, 42);
+    expect(snackBar.current.value!.actionLabel, l10n.snackUndo);
+    expect(snackBar.current.value!.undoToken, 42);
     snackBar.current.value!.onAction!();
     await _settle();
     expect(bridge.calls.last.name, 'undo');
     expect(bridge.calls.last.argument, 42);
   });
 
-  test('Clear queue sends Upcoming and offers Undo', () async {
+  test('an engine no-op never shows a dead Undo button', () async {
+    final List<UiMenuSection> sections = QueueActions.clearMenu(commands, l10n);
+    _action(sections, 'queue.clear').onSelected();
+    await _settle();
+    expect(bridge.calls.last.name, 'clearQueue');
+    // Nothing upcoming: the engine emits no UndoAvailable, so no Undo appears.
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(container.read(actionSnackBarProvider).current.value, isNull);
+  });
+
+  test('back-to-back edits bind Undo to the newest token', () async {
+    final List<UiMenuSection> sections = QueueActions.menu(
+      commands,
+      l10n,
+      const QueueTarget(
+        title: 'First Light',
+        section: QueueSection.playNext,
+        index: 0,
+      ),
+    );
+    final ActionSnackBarService snackBar = container.read(
+      actionSnackBarProvider,
+    );
+
+    _action(sections, 'queue.remove').onSelected();
+    await _settle();
+    container.read(projectionProvider);
+    await _settle();
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        undo: UndoAvailable(
+          kind: UndoKind.removeFromQueue,
+          token: 1,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await _settle();
+    expect(snackBar.current.value!.undoToken, 1);
+
+    // The second edit replaces the engine slot: UndoExpired(1) arrives before
+    // UndoAvailable(2). It must not swallow the new confirmation.
+    _action(sections, 'queue.remove').onSelected();
+    await _settle();
+    bridge.emit(const ProjectionEvent(seq: 3, undoExpiredToken: 1));
+    await _settle();
+    expect(snackBar.current.value, isNull);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 4,
+        undo: UndoAvailable(
+          kind: UndoKind.removeFromQueue,
+          token: 2,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await _settle();
+    expect(snackBar.current.value!.undoToken, 2);
+    snackBar.current.value!.onAction!();
+    await _settle();
+    expect(bridge.calls.last.name, 'undo');
+    expect(bridge.calls.last.argument, 2);
+  });
+
+  test('Clear queue sends Upcoming and offers Undo when armed', () async {
     final List<UiMenuSection> sections = QueueActions.clearMenu(commands, l10n);
     expect(_ids(sections), <String>['queue.clear']);
     _action(sections, 'queue.clear').onSelected();
     await _settle();
     expect(bridge.calls.last.name, 'clearQueue');
     expect(bridge.calls.last.argument, 'upcoming');
-    expect(
-      container.read(actionSnackBarProvider).current.value!.text,
-      l10n.snackClearedQueue,
+    final ActionSnackBarService snackBar = container.read(
+      actionSnackBarProvider,
     );
+    expect(snackBar.current.value, isNull);
+
+    container.read(projectionProvider);
+    await _settle();
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        undo: UndoAvailable(
+          kind: UndoKind.clearQueue,
+          token: 7,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await _settle();
+    expect(snackBar.current.value!.text, l10n.snackClearedQueue);
+    expect(snackBar.current.value!.undoToken, 7);
   });
 
   test('Selection Play sends all keys as one library source', () async {
@@ -443,9 +544,14 @@ void main() {
     expect(service.current.value, isNull);
 
     service.show(
-      const SnackMessage(text: 'Removed', actionLabel: 'Undo', isUndo: true),
+      const SnackMessage(
+        text: 'Removed',
+        actionLabel: 'Undo',
+        isUndo: true,
+        undoToken: 42,
+      ),
     );
-    service.dismissUndo();
+    service.dismissUndo(42);
     expect(service.current.value, isNull);
   });
 }

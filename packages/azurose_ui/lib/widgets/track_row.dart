@@ -150,7 +150,7 @@ class _TrackRowState extends State<TrackRow> {
         widget.onAddToQueue!();
         return KeyEventResult.handled;
       }
-      if (!control && !shift) {
+      if (!control && !shift && !keyboard.isAltPressed) {
         final VoidCallback? play = widget.onPlay ?? widget.onTap;
         if (play != null) {
           play();

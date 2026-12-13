@@ -533,8 +533,11 @@ fontTools 4.69.1, so a regeneration is byte-identical.
 **Queue and undo.** `QueueScope::Upcoming` clears everything unplayed while the current track keeps
 playing, and `MoveInQueue` crosses the two sections. A queue edit or a playlist delete opens the
 single undo slot: the engine emits `UndoAvailable { kind, token, expires_at_ms }`, the app shows
-Undo, `undo(token)` restores it, and `UndoExpired` withdraws the action. The projection store keeps
-the live token; `ProjectionStatus::Stopped` is the early-SIGTERM terminal state before a snapshot.
+Undo, `undo(token)` restores it, and `UndoExpired` withdraws the action. The confirmation is queued
+before the send and shown only when the token arrives, so an engine no-op (nothing to clear) never
+shows a dead Undo action; `UndoExpired(token)` withdraws only that token's bar. The projection store
+keeps the live token; `ProjectionStatus::Stopped` is the early-SIGTERM terminal state before a
+snapshot.
 
 `legacy/desktop-iced/src/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) keep the old app layout —
 `app/`, `controller/`, `playback/`, `media/`, `theme/`, `motion/`, `ui/`, `overlays/`, `features/` — and are

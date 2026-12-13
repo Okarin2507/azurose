@@ -274,7 +274,7 @@ class _AlbumCardState extends State<AlbumCard> {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                  if (widget.quality != null)
+                  if (widget.quality != null && widget.quality!.isNotEmpty)
                     Text(
                       widget.quality!,
                       maxLines: 1,

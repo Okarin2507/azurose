@@ -7,6 +7,7 @@
 library;
 
 import 'package:azurose/core/actions/snackbar_service.dart';
+import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -21,6 +22,7 @@ final class CatalogueCommands {
 
   Bridge get _bridge => _ref.read(bridgeProvider);
   ActionSnackBarService get _snackBar => _ref.read(actionSnackBarProvider);
+  UndoCoordinator get _undo => _ref.read(undoCoordinatorProvider);
 
   Future<void> playAlbum(String albumKey, {int? start, bool shuffle = false}) =>
       _guard(
@@ -117,61 +119,74 @@ final class CatalogueCommands {
     'moveInQueue',
   );
 
-  /// Removes a queue row and offers the engine's undo token.
+  /// Removes a queue row; Undo appears when the engine arms its slot.
   Future<void> removeFromQueue({
     required QueueSection section,
     required int index,
     required String confirmation,
     required String undoLabel,
-  }) async {
-    if (await _guard(
-      () => _bridge.removeFromQueue(section: section, index: index),
-      'removeFromQueue',
-    )) {
-      _showUndo(confirmation, undoLabel);
-    }
-  }
+  }) => _undoable(
+    UndoKind.removeFromQueue,
+    confirmation,
+    undoLabel,
+    () => _bridge.removeFromQueue(section: section, index: index),
+    'removeFromQueue',
+  );
 
+  /// Clears the queue; Undo appears only if the engine changed something.
   Future<void> clearQueue(
     QueueClearScope scope, {
     required String confirmation,
     required String undoLabel,
-  }) async {
-    if (await _guard(() => _bridge.clearQueue(scope), 'clearQueue')) {
-      _showUndo(confirmation, undoLabel);
-    }
-  }
+  }) => _undoable(
+    UndoKind.clearQueue,
+    confirmation,
+    undoLabel,
+    () => _bridge.clearQueue(scope),
+    'clearQueue',
+  );
 
   Future<void> deletePlaylist(
     int id, {
     required bool smart,
     required String confirmation,
     required String undoLabel,
-  }) async {
-    final bool ok = smart
-        ? await _guard(
-            () => _bridge.deleteSmartPlaylist(id),
-            'deleteSmartPlaylist',
-          )
-        : await _guard(() => _bridge.deletePlaylist(id), 'deletePlaylist');
-    if (ok) {
-      _showUndo(confirmation, undoLabel);
+  }) => _undoable(
+    UndoKind.deletePlaylist,
+    confirmation,
+    undoLabel,
+    smart
+        ? () => _bridge.deleteSmartPlaylist(id)
+        : () => _bridge.deletePlaylist(id),
+    smart ? 'deleteSmartPlaylist' : 'deletePlaylist',
+  );
+
+  /// Registers the confirmation before the send, then drops it if the send
+  /// failed before the engine could arm an undo slot.
+  Future<void> _undoable(
+    UndoKind kind,
+    String text,
+    String undoLabel,
+    Future<void> Function() action,
+    String name,
+  ) async {
+    final PendingUndo pending = _undo.request(
+      kind: kind,
+      text: text,
+      actionLabel: undoLabel,
+    );
+    if (!await _guard(action, name)) {
+      pending.cancel();
     }
   }
 
-  void _showUndo(String text, String undoLabel) {
-    _snackBar.show(
-      SnackMessage(
-        text: text,
-        actionLabel: undoLabel,
-        isUndo: true,
-        onAction: () => _ref.read(projectionProvider.notifier).undo(),
-      ),
-    );
+  /// Applies the current undo slot; exposed for tests and `Ctrl+Z`.
+  Future<void> undo() async {
+    final int? token = _ref.read(projectionProvider).undo?.token;
+    if (token != null) {
+      await _ref.read(projectionProvider.notifier).undo(token);
+    }
   }
-
-  /// The current undo slot token; exposed for tests and `Ctrl+Z`.
-  Future<void> undo() => _ref.read(projectionProvider.notifier).undo();
 
   /// Shows a message the caller already localised.
   void notify(SnackMessage message) => _snackBar.show(message);

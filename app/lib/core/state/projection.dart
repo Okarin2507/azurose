@@ -28,6 +28,7 @@ final class ProjectionState {
       error = null,
       notice = null,
       undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -35,6 +36,7 @@ final class ProjectionState {
     AppSnapshot this.snapshot, {
     this.notice,
     this.undo,
+    this.undoExpiredToken,
     this.quitRequested = false,
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
@@ -50,6 +52,7 @@ final class ProjectionState {
       error = null,
       notice = null,
       undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = true;
 
@@ -58,6 +61,7 @@ final class ProjectionState {
       snapshot = null,
       notice = null,
       undo = null,
+      undoExpiredToken = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -70,6 +74,9 @@ final class ProjectionState {
 
   /// The live undo slot, if any; cleared by `UndoExpired`.
   final UndoAvailable? undo;
+
+  /// The last token the engine expired, for the snackbar coordinator.
+  final int? undoExpiredToken;
 
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;
@@ -208,12 +215,16 @@ final class ProjectionController extends Notifier<ProjectionState> {
     final bool quitRequested = state.quitRequested || event.quitRequested;
     final bool engineStopped = state.engineStopped || event.engineStopped;
     UndoAvailable? undo = state.undo;
+    int? undoExpiredToken = state.undoExpiredToken;
     if (event.undo != null) {
       undo = event.undo;
+      undoExpiredToken = null;
     }
-    if (event.undoExpiredToken != null &&
-        undo?.token == event.undoExpiredToken) {
-      undo = null;
+    if (event.undoExpiredToken != null) {
+      if (undo?.token == event.undoExpiredToken) {
+        undo = null;
+      }
+      undoExpiredToken = event.undoExpiredToken;
     }
 
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
@@ -258,6 +269,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       ),
       notice: event.notice ?? state.notice,
       undo: undo,
+      undoExpiredToken: undoExpiredToken,
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
@@ -299,12 +311,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = const ProjectionState.failed('the engine event stream ended');
   }
 
-  /// Sends the current undo token; the engine answers with `UndoExpired`.
-  Future<void> undo() async {
-    final int? token = state.undo?.token;
-    if (token == null) {
-      return;
-    }
+  /// Applies [token]; the engine answers with `UndoExpired`.
+  Future<void> undo(int token) async {
     try {
       await ref.read(bridgeProvider).undo(token);
     } on Object catch (error) {
@@ -343,7 +351,6 @@ final Provider<ValueNotifier<double>> playbackPositionProvider =
       return notifier;
     }, name: 'playbackPosition');
 
-/// The library generation; the album grid reloads when it changes.
 /// The live undo slot, if any.
 final Provider<UndoAvailable?> undoAvailableProvider = Provider<UndoAvailable?>(
   (Ref ref) =>

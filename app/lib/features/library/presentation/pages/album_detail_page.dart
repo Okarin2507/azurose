@@ -25,7 +25,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The album detail route, keyed by the album's percent-encoded opaque key.
-class AlbumDetailPage extends ConsumerWidget {
+class AlbumDetailPage extends ConsumerStatefulWidget {
   const AlbumDetailPage({required this.albumKey, super.key});
 
   /// The opaque `AlbumSummary.key`, already decoded exactly once by go_router.
@@ -34,7 +34,21 @@ class AlbumDetailPage extends ConsumerWidget {
   /// Prefetch the next page when this many pixels of list remain below the viewport.
   static const double _loadMoreThreshold = 600;
 
-  void _play(WidgetRef ref, {int? start}) {
+  @override
+  ConsumerState<AlbumDetailPage> createState() => _AlbumDetailPageState();
+}
+
+class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
+  /// One menu controller per track, so an `itemBuilder` rebuild never reallocates it.
+  final Map<String, ActionMenuController> _menuControllers =
+      <String, ActionMenuController>{};
+
+  ActionMenuController _menuControllerFor(String trackKey) =>
+      _menuControllers.putIfAbsent(trackKey, ActionMenuController.new);
+
+  String get albumKey => widget.albumKey;
+
+  void _play({int? start}) {
     ref
         .read(libraryPlaybackProvider)
         .playAlbum(albumKey, start: start)
@@ -42,7 +56,13 @@ class AlbumDetailPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _menuControllers.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumTracksState> tracks = ref.watch(
       albumTracksProvider(albumKey),
@@ -79,7 +99,7 @@ class AlbumDetailPage extends ConsumerWidget {
           // the bar's action foreground (onSurfaceVariant) instead of onPrimary, which made the
           // glyph nearly invisible on the dark scheme; the real button keeps its own tokens.
           FilledButton.icon(
-            onPressed: hasTracks ? () => _play(ref) : null,
+            onPressed: hasTracks ? () => _play() : null,
             icon: const Icon(AzuroseIcons.playArrow),
             label: Text(l10n.playerPlay),
           ),
@@ -136,8 +156,9 @@ class AlbumDetailPage extends ConsumerWidget {
                   albumKey: albumKey,
                   albumStart: index,
                 );
-                final ActionMenuController menuController =
-                    ActionMenuController();
+                final ActionMenuController menuController = _menuControllerFor(
+                  track.key,
+                );
                 return ui.TrackRow(
                   title: track.title,
                   subtitle: track.artist,
@@ -145,8 +166,8 @@ class AlbumDetailPage extends ConsumerWidget {
                   durationLabel: formatDuration(track.durationS),
                   isPlaying: playingKey == track.key,
                   playingSemanticLabel: l10n.trackPlaying,
-                  onTap: () => _play(ref, start: index),
-                  onPlay: () => _play(ref, start: index),
+                  onTap: () => _play(start: index),
+                  onPlay: () => _play(start: index),
                   onPlayNext: () => unawaited(
                     commands.playNext(<String>[
                       track.key,

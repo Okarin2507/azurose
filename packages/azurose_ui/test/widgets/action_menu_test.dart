@@ -101,6 +101,41 @@ void main() {
     );
   });
 
+  testWidgets('opening an empty menu does nothing at either width', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ActionMenuController controller = ActionMenuController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ActionMenuButton(
+              controller: controller,
+              tooltip: 'More options',
+              sections: const <UiMenuSection>[
+                UiMenuSection(actions: <UiMenuAction>[]),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    controller.open();
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pumpAndSettle();
+    controller.open();
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
   testWidgets('compact windows open the modal bottom sheet', (
     WidgetTester tester,
   ) async {

@@ -69,19 +69,6 @@ swaps the navigation component.
 shell puts its player bar there so it spans the whole window (UX_SPEC §2.4). Supporting panes and app bars still
 belong to the app shell (`app/lib/app/shell/`, WP4.2 and P5).
 
-### Composites (WP5.0)
-
-| API | Purpose |
-|---|---|
-| `CoverImage` | A cover from the Rust cover-cache path, decoded at `laid-out size × device pixel ratio`; letter tile or icon placeholder and an error fallback. |
-| `AlbumCard` | A filled `Card` with cover, title, subtitle and the engine's quality label; hover/focus play button, optional selection checkbox and menu slot; `Enter` plays, `Alt+Enter` opens. |
-| `TrackRow` | A `ListTile` row with number/cover, title, artist, duration, the playing equalizer, `ListTile.selected`, and slots for the catalogue's actions and overflow menu; `Enter`, `Ctrl+Enter`, `Shift+Enter` and `Space` reach the callbacks. |
-| `NowPlayingSurface` | The cover + title/artist block for the player bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
-| `ActionMenuButton` and `UiMenuSection`/`UiMenuAction` | The one menu presenter: `MenuAnchor` on wide windows and an official modal bottom sheet on compact; entries keep the catalogue's order and danger group. |
-
-These take plain data, localised strings and callbacks, never bridge models or commands;
-`app/lib/core/actions/` builds their menus. No Material component is reimplemented.
-
 ### Shared composite widgets (WP5.0)
 
 These are the only custom widgets §3.6 allows, because Material has no component for them. They are

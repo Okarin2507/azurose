@@ -123,7 +123,8 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
   }
 
   void _open(Offset? globalPosition) {
-    if (!mounted) {
+    if (!mounted ||
+        widget.sections.every((UiMenuSection s) => s.actions.isEmpty)) {
       return;
     }
     if (_isCompact(context)) {

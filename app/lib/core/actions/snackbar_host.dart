@@ -10,8 +10,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
-import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,14 +37,19 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
   ActionSnackBarService? _service;
   SnackMessage? _showing;
   Timer? _timer;
-  bool _paused = false;
+  bool _hovered = false;
+  bool _focused = false;
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
+
+  bool get _paused => _hovered || _focused;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _service = ref.read(actionSnackBarProvider);
+    // Ensure the coordinator is alive before the first catalogue command.
+    ref.read(undoCoordinatorProvider);
     _service!.current.addListener(_onMessage);
     // A message queued before this host mounted still appears (remount case).
     _onMessage();
@@ -86,6 +90,8 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
     final SnackMessage? message = service.current.value;
     if (message == null) {
       if (_showing != null) {
+        _hovered = false;
+        _focused = false;
         setState(() => _showing = null);
       }
       _timer?.cancel();
@@ -112,14 +118,12 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
     _timer = Timer(_durationFor(message), _dismiss);
   }
 
-  void _pause() {
-    _paused = true;
-    _timer?.cancel();
-  }
-
-  void _resume() {
-    _paused = false;
-    _restartTimer();
+  void _applyPause() {
+    if (_paused) {
+      _timer?.cancel();
+    } else {
+      _restartTimer();
+    }
   }
 
   void _dismiss() {
@@ -128,20 +132,16 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
     if (message == null) {
       return;
     }
+    // The next message must not inherit a latch from this one's pointer or
+    // focus state.
+    _hovered = false;
+    _focused = false;
     setState(() => _showing = null);
     _service?.completed(message);
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<UndoAvailable?>(undoAvailableProvider, (
-      UndoAvailable? previous,
-      UndoAvailable? next,
-    ) {
-      if (previous != null && next == null) {
-        ref.read(actionSnackBarProvider).dismissUndo();
-      }
-    });
     final SnackMessage? message = _showing;
     return Stack(
       children: <Widget>[
@@ -158,12 +158,23 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
                   child: MouseRegion(
-                    onEnter: (_) => _pause(),
-                    onExit: (_) => _resume(),
+                    onEnter: (_) {
+                      _hovered = true;
+                      _applyPause();
+                    },
+                    onExit: (_) {
+                      _hovered = false;
+                      _applyPause();
+                    },
                     child: Focus(
-                      onFocusChange: (bool focused) =>
-                          focused ? _pause() : _resume(),
+                      onFocusChange: (bool focused) {
+                        _focused = focused;
+                        _applyPause();
+                      },
                       child: SnackBar(
+                        // The host owns dismissal; the default Dismissible
+                        // needs a ScaffoldMessenger this widget does not use.
+                        dismissDirection: DismissDirection.none,
                         // material_ui 1.13 persists an action bar by default;
                         // the host timer is the only thing that dismisses it.
                         persist: true,
