@@ -273,7 +273,7 @@ flowchart LR
   - **Undo journal (GAP-E4).** One slot in the coordinator (`crate::undo`) remembers the state a
     remove, clear or move replaced, or a deleted playlist (data, list index and cover path), for
     8 s (`UNDO_WINDOW`; the snackbar is 6 s). `Engine::Undo { token }` applies it once. The slot
-    is dropped by a newer journaled edit, a changed queue revision / collections generation,
+    is dropped by any queue change, a newer journaled edit, a changed collections generation,
     expiry, or shutdown. The UI learns about it through `Engine::UndoAvailable { kind, token,
     expires_at_ms }` and withdraws a stale button on `Engine::UndoExpired { token }`. Queue undo
     restores both sections, the current index and the played boundary, but never resumes playback
