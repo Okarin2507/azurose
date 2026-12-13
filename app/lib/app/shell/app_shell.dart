@@ -8,8 +8,11 @@ library;
 
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +30,21 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ProjectionState projection = ref.watch(projectionProvider);
+    // The bridge stream broke or the engine crashed: one official state surface with a retry
+    // (which re-subscribes; every subscription starts with a fresh snapshot). A clean shutdown is
+    // `engineStopped`, not a failure, and the app is about to exit.
+    if (projection.status == ProjectionStatus.failed) {
+      return Scaffold(
+        body: StateMessage(
+          icon: AzuroseIcons.close,
+          title: l10n.engineDisconnected,
+          body: l10n.engineDisconnectedHint,
+          actionLabel: l10n.libraryRetry,
+          onAction: () => ref.read(projectionProvider.notifier).reconnect(),
+        ),
+      );
+    }
     final int selected = destinationIndexFor(location);
     return AdaptiveScaffold(
       destinations: buildDestinations(l10n),

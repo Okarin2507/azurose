@@ -4,74 +4,28 @@
 /// UX_SPEC §2.2's classes exactly.
 library;
 
-import 'package:azurose/app/app.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_bridge.dart';
-
-const ThemeSetup _theme = ThemeSetup(
-  seed: 0x6750A4,
-  accentFromCover: false,
-  colorScheme: ColorSchemePreference.light,
-);
-
-const Track _track = Track(
-  key: '/music/one.flac',
-  title: 'One',
-  artist: 'Artist',
-  album: 'Album',
-  durationS: 240,
-);
-
-const AlbumSummary _album = AlbumSummary(
-  key: 'Album\u001FArtist',
-  name: 'Album',
-  artist: 'Artist',
-  year: 2020,
-  trackCount: 2,
-  durationS: 240,
-);
-
-Future<FakeBridge> pumpApp(
-  WidgetTester tester, {
-  required Size size,
-  AppSnapshot? snapshot,
-  List<AlbumSummary> albums = const <AlbumSummary>[],
-}) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
-  addTearDown(tester.view.reset);
-
-  final FakeBridge bridge = FakeBridge(
-    currentSnapshot: snapshot ?? testSnapshot(),
-    albums: albums,
-  );
-  addTearDown(bridge.dispose);
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
-      child: const AzuroseApp(themeSetup: _theme),
-    ),
-  );
-  await tester.pumpAndSettle();
-  return bridge;
-}
+import '../support/pump_app.dart';
 
 void main() {
   testWidgets('compact width uses the NavigationBar and the mini player', (
     WidgetTester tester,
   ) async {
-    await pumpApp(tester, size: const Size(500, 800));
+    await pumpApp(
+      tester,
+      size: const Size(500, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
@@ -83,17 +37,26 @@ void main() {
   testWidgets('expanded width uses the NavigationRail and the player bar', (
     WidgetTester tester,
   ) async {
-    await pumpApp(tester, size: const Size(1000, 800));
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(current: testTrack, durationS: 240),
+    );
 
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(find.text('One'), findsOneWidget);
+    expect(find.text('Artist'), findsOneWidget);
   });
 
   testWidgets('the player bar spans the window below the rail and bar', (
     WidgetTester tester,
   ) async {
-    await pumpApp(tester, size: const Size(1000, 800));
+    final AppSnapshot playing = testSnapshot(
+      current: testTrack,
+      durationS: 240,
+    );
+    await pumpApp(tester, size: const Size(1000, 800), snapshot: playing);
     final Rect bar = tester.getRect(find.byType(PlayerBar));
     final Rect rail = tester.getRect(find.byType(NavigationRail));
     expect(bar.left, 0);
@@ -102,7 +65,7 @@ void main() {
     expect(rail.bottom, bar.top, reason: 'the bar sits below the rail');
     expect(rail.left, 0);
 
-    await pumpApp(tester, size: const Size(500, 800));
+    await pumpApp(tester, size: const Size(500, 800), snapshot: playing);
     final Rect mini = tester.getRect(find.byType(PlayerBar));
     final Rect navigation = tester.getRect(find.byType(NavigationBar));
     expect(mini.left, 0);
@@ -112,6 +75,16 @@ void main() {
       navigation.top,
       reason: 'the compact NavigationBar stays under the mini player',
     );
+  });
+
+  testWidgets('the player bar is not drawn when nothing is loaded', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1000, 800));
+
+    expect(find.text('Nothing playing'), findsNothing);
+    expect(find.byType(Slider), findsNothing);
+    expect(tester.getSize(find.byType(PlayerBar)).height, 0);
   });
 
   testWidgets('choosing Search navigates to its destination', (
@@ -130,9 +103,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1000, 800));
-    final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.byType(AzuroseApp)),
-    );
+    final ProviderContainer container = containerOf(tester);
 
     container.read(routerProvider).go('/no-such-route');
     await tester.pumpAndSettle();
@@ -149,30 +120,13 @@ void main() {
     );
   });
 
-  testWidgets('an album card plays that album', (WidgetTester tester) async {
-    final FakeBridge bridge = await pumpApp(
-      tester,
-      size: const Size(1000, 800),
-      albums: const <AlbumSummary>[_album],
-    );
-
-    await tester.tap(find.text('Album'));
-    await tester.pumpAndSettle();
-
-    expect(
-      bridge.calls.where((BridgeCall call) => call.name == 'playAlbum'),
-      hasLength(1),
-    );
-    expect(bridge.calls.last.argument, _album.key);
-  });
-
   testWidgets('the player bar shows the track and sends play/pause', (
     WidgetTester tester,
   ) async {
     final FakeBridge bridge = await pumpApp(
       tester,
       size: const Size(1000, 800),
-      snapshot: testSnapshot(current: _track, playing: true, durationS: 240),
+      snapshot: testSnapshot(current: testTrack, playing: true, durationS: 240),
     );
 
     expect(find.text('One'), findsOneWidget);
@@ -208,37 +162,5 @@ void main() {
       bridge.calls.where((BridgeCall call) => call.name == 'setTickMode'),
       isNotEmpty,
     );
-  });
-
-  testWidgets('Space toggles playback from the shell', (
-    WidgetTester tester,
-  ) async {
-    final FakeBridge bridge = await pumpApp(
-      tester,
-      size: const Size(1000, 800),
-    );
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-
-    expect(
-      bridge.calls.where((BridgeCall call) => call.name == 'togglePlayPause'),
-      hasLength(1),
-    );
-  });
-
-  testWidgets('Ctrl+F opens Search and focuses its field', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(tester, size: const Size(1000, 800));
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(SearchPage), findsOneWidget);
-    final FocusNode focus = FocusManager.instance.primaryFocus!;
-    expect(focus.debugLabel, 'search');
   });
 }

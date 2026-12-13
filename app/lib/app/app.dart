@@ -4,6 +4,7 @@ library;
 
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shutdown.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -30,8 +31,8 @@ class AzuroseApp extends ConsumerWidget {
       brightness: Brightness.light,
     );
     final ThemeData dark = buildTheme(seed: seed, brightness: Brightness.dark);
-    return AppLifecycleObserver(
-      child: AppShortcuts(
+    return AppShutdownObserver(
+      child: AppLifecycleObserver(
         child: MaterialApp.router(
           onGenerateTitle: (BuildContext context) =>
               AppLocalizations.of(context).appTitle,
@@ -46,6 +47,14 @@ class AzuroseApp extends ConsumerWidget {
           supportedLocales: AppLocalizations.supportedLocales,
           routerConfig: ref.watch(routerProvider),
           debugShowCheckedModeBanner: false,
+          // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
+          // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport
+          // bindings never fire. The builder wraps the Navigator, so every route is covered.
+          // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
+          // keeps its editing keys because our tier-1 actions disable themselves when an
+          // interactive widget has focus, so the key falls through to the field.
+          builder: (BuildContext context, Widget? child) =>
+              AppShortcuts(child: child ?? const SizedBox.shrink()),
         ),
       ),
     );

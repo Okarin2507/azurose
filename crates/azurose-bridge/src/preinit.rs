@@ -10,8 +10,10 @@
 //!    display-backend environment from the stored settings, before GTK or any other library
 //!    reads it.
 //! 4. **First frame.** [`prefers_dark_blocking`] asks the XDG colour-scheme portal with a 250 ms
-//!    timeout (UX budget); the runner paints the window background from the answer until Flutter
-//!    shows its own first frame. `None` (no portal, headless Xvfb) means light.
+//!    timeout (UX budget) when the stored `ColorScheme` setting is `System`; a stored `Dark` or
+//!    `Light` skips the probe and wins, as in iced. The runner paints the window background from
+//!    the answer until Flutter shows its own first frame. `None` (no portal, headless Xvfb) means
+//!    light.
 //!
 //! Panics never cross the C ABI (D-11): [`azurose_preinit`] catches them, logs to
 //! `native-error.log` and lets the app start without the pre-init work.
@@ -32,6 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use azurose_core::settings::ColorSchemePref;
 use azurose_core::{AppSettings, CoverPaths};
 use azurose_platform_linux::{
     SingleInstance, SingleInstanceCommand, SingleInstanceGuard, SingleInstanceOutcome,
@@ -113,7 +116,10 @@ pub(crate) fn collect_launch_args(argc: c_int, argv: *const *const c_char) -> Ve
 
 /// Runs the single-instance check for [app_dir] and, when primary, keeps listening.
 pub(crate) fn claim(app_dir: &Path, args: &[String]) -> Claim {
-    match SingleInstance::acquire(app_dir, args) {
+    // A secondary instance's relative paths must mean the same file in the primary: resolve them
+    // against *this* process's working directory before they cross the socket (iced did the same).
+    let args = absolute_forward_args(args);
+    match SingleInstance::acquire(app_dir, &args) {
         Ok(SingleInstanceOutcome::Primary(guard, mut receiver)) => {
             let forwarded = ForwardedArgs::default();
             let queue = forwarded.clone();
@@ -123,8 +129,9 @@ pub(crate) fn claim(app_dir: &Path, args: &[String]) -> Claim {
                     while let Some(command) = receiver.blocking_recv() {
                         match command {
                             SingleInstanceCommand::OpenUris(uris) => queue.push(uris),
-                            // P5 raises the window through PlatformEvent; the primary is this
-                            // process either way.
+                            // TODO(P5): raise the existing window through
+                            // `PlatformEvent::WindowAction(Raise)` (a runner bridge call); the
+                            // consumer of the forwarded queue is `take_forwarded_open_args`.
                             SingleInstanceCommand::Raise => {}
                         }
                     }
@@ -144,6 +151,40 @@ pub(crate) fn claim(app_dir: &Path, args: &[String]) -> Claim {
 /// Whether the first Flutter frame should be dark; an unavailable portal is light.
 pub(crate) fn dark_from(portal: Option<bool>) -> bool {
     portal.unwrap_or(false)
+}
+
+/// The stored `ColorScheme` setting wins over the portal (iced honoured it); `System` asks the
+/// portal with the 250 ms budget.
+pub(crate) fn first_frame_dark(preference: ColorSchemePref, portal: Option<bool>) -> bool {
+    match preference {
+        ColorSchemePref::Dark => true,
+        ColorSchemePref::Light => false,
+        ColorSchemePref::System => dark_from(portal),
+    }
+}
+
+/// Resolves the filesystem paths a secondary launch forwards against its own working directory.
+///
+/// Flags (a leading `-`), URI-shaped arguments (`file://`, `http://`, …) and absolute paths pass
+/// through unchanged; only plain relative paths are joined with the current directory. Nothing is
+/// canonicalised: a symlink or a file that no longer exists must still reach the primary as the
+/// path the user named. When the current directory is unavailable the argument is kept as it is.
+pub(crate) fn absolute_forward_args(args: &[String]) -> Vec<String> {
+    let cwd = std::env::current_dir().ok();
+    args.iter()
+        .map(|arg| {
+            if arg.starts_with('-')
+                || arg.contains("://")
+                || Path::new(arg).is_absolute()
+            {
+                return arg.clone();
+            }
+            match &cwd {
+                Some(cwd) => cwd.join(arg).to_string_lossy().into_owned(),
+                None => arg.clone(),
+            }
+        })
+        .collect()
 }
 
 fn run(argc: c_int, argv: *const *const c_char) -> c_int {
@@ -169,8 +210,12 @@ fn run(argc: c_int, argv: *const *const c_char) -> c_int {
     // that exists is the single-instance listener, which never touches the environment.
     let _ = unsafe { apply_startup_graphics_policy(&settings) };
 
-    // 4. First-frame light/dark, bounded to the 250 ms budget.
-    let dark = dark_from(prefers_dark_blocking(COLOUR_SCHEME_TIMEOUT));
+    // 4. First-frame light/dark, bounded to the 250 ms budget. A stored Dark/Light choice needs no
+    //    portal round-trip at all, and wins over the desktop preference like it did in iced.
+    let dark = match settings.color_scheme {
+        ColorSchemePref::System => dark_from(prefers_dark_blocking(COLOUR_SCHEME_TIMEOUT)),
+        stored => first_frame_dark(stored, None),
+    };
 
     let _ = STATE.set(PreinitState {
         dark,

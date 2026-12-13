@@ -10,6 +10,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +30,11 @@ class PlayerBar extends ConsumerWidget {
       projectionProvider.select((ProjectionState s) => s.snapshot?.playback),
     );
     final Track? track = playback?.current;
+    // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop bar has nothing to
+    // show either, and an empty 88 dp strip would only push the page up.
+    if (track == null) {
+      return const SizedBox.shrink();
+    }
 
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainer,
@@ -154,8 +160,9 @@ class _DesktopPlayerBar extends ConsumerWidget {
             const SizedBox(width: 16),
             Expanded(
               flex: 5,
-              child: _SeekBar(
+              child: SeekBar(
                 controller: controller,
+                trackKey: track?.key ?? '',
                 durationS: duration,
                 semanticLabel: l10n.playerSeek,
               ),
@@ -196,54 +203,6 @@ class _TrackTitle extends StatelessWidget {
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
       ],
-    );
-  }
-}
-
-/// The seek slider and its elapsed / remaining labels, driven by the position notifier so ticks
-/// never rebuild the bar (§7.3 rule 4).
-class _SeekBar extends ConsumerWidget {
-  const _SeekBar({
-    required this.controller,
-    required this.durationS,
-    required this.semanticLabel,
-  });
-
-  final PlayerController controller;
-  final double durationS;
-  final String semanticLabel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
-    final TextTheme text = Theme.of(context).textTheme;
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double value, Widget? _) {
-        final double max = durationS > 0 ? durationS : 1;
-        final double clamped = clampDouble(value, 0, max);
-        return Row(
-          children: <Widget>[
-            Text(formatDuration(value), style: text.labelSmall),
-            Expanded(
-              child: Slider(
-                value: clamped,
-                max: max,
-                semanticFormatterCallback: (double v) =>
-                    '$semanticLabel ${formatDuration(v)}',
-                onChanged: durationS <= 0
-                    ? null
-                    : (double v) => position.value = v,
-                onChangeEnd: durationS <= 0 ? null : controller.seek,
-              ),
-            ),
-            Text(
-              '-${formatDuration((durationS - clamped).clamp(0, durationS))}',
-              style: text.labelSmall,
-            ),
-          ],
-        );
-      },
     );
   }
 }

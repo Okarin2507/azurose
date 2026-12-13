@@ -1,9 +1,10 @@
 /// Every route in one place (O-16, UX_SPEC §2.3).
 ///
 /// Top-level destinations are siblings inside the shell; detail screens are children. Album and
-/// artist keys contain U+001F, so route parameters are percent-encoded here and decoded by the
-/// page. Unknown locations fall back to Library (the back rule's step 3) instead of an error
-/// screen.
+/// artist keys contain U+001F, so `LibraryRoutes` percent-encodes them exactly once when it builds
+/// a location; go_router 18 decodes each path parameter exactly once while matching, so the page
+/// receives the original key and must not decode it again. Unknown locations fall back to Library
+/// (the back rule's step 3) instead of an error screen.
 library;
 
 import 'package:azurose/app/shell/app_shell.dart';
@@ -33,11 +34,11 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: 'albums/:key',
+                // go_router already ran `Uri.decodeComponent` on the matched segment; decoding
+                // again would turn a literal `%25` into `%` and a `%` into an error (I9).
                 builder: (BuildContext context, GoRouterState state) =>
                     AlbumDetailPage(
-                      albumKey: Uri.decodeComponent(
-                        state.pathParameters['key'] ?? '',
-                      ),
+                      albumKey: state.pathParameters['key'] ?? '',
                     ),
               ),
             ],

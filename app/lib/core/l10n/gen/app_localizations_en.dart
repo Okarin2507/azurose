@@ -135,4 +135,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get startupFailedHint =>
       'Restart the app. Details are in native-error.log in the app data folder.';
+
+  @override
+  String get albumEmpty => 'This album has no tracks';
+
+  @override
+  String get engineDisconnected => 'Lost the connection to the player engine';
+
+  @override
+  String get engineDisconnectedHint =>
+      'Try again. If it keeps happening, restart Azurose; details are in native-error.log.';
 }

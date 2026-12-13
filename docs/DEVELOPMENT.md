@@ -445,6 +445,7 @@ The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap
 | `AZUROSE_PERF_LOG=<file>` | `first_frame <epoch_ns>` log for `tools/perf/linux-measure.sh` cold-start runs; the Flutter app does not write it yet, `--first-window` covers it |
 | `AZUROSE_THEME=dark\|light\|material-dark\|material-light` | force the color scheme (screenshot harness) |
 | `AZUROSE_SHOT`, `AZUROSE_SHOT_STEPS` | screenshot harness (§6) |
+| `AZUROSE_PERF_LOG=<file>` | Flutter app: append one `first_frame <epoch_ns>` line when the album grid is first painted (`tools/perf/linux-measure.sh --cmd` reads it for the cold start) |
 | `AZUROSE_RECAP=month\|year\|YYYY\|YYYY-MM` | force a recap overlay at startup |
 | `AZUROSE_MPV_LOG=<file>` | mpv's verbose log (caution: contains signed `googlevideo.com` URLs during YTM playback — do not share publicly) |
 | `AZUROSE_SCROLL_LOG=<file>` | one line per scroll-glide frame: `ms offset target` |

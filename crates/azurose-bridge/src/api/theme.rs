@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use azurose_core::{CoverPalette, extract_cover_palette, scheme_seed};
+use azurose_core::{AppSettings, CoverPalette, extract_cover_palette, scheme_seed};
 
 use crate::api::engine::BridgeError;
 use crate::api::settings::ColorSchemePref;
@@ -56,12 +56,37 @@ pub struct ColorPreferences {
 }
 
 /// Reads the colour preferences from the engine's live settings.
+///
+/// For changes after startup: the first frame must not wait for the coordinator, so it uses
+/// [`startup_color_preferences`] instead.
 pub async fn color_preferences() -> Result<ColorPreferences, BridgeError> {
     let settings = crate::api::settings::current_settings().await?;
     Ok(ColorPreferences {
         accent_from_cover: settings.accent_from_cover,
         color_scheme: settings.color_scheme,
     })
+}
+
+/// The colour preferences for the **first frame**, read straight from `native-settings.json`.
+///
+/// No engine call, no library, no audio backend: the coordinator only answers after the library
+/// and audio setup, and the window must paint the stored scheme before that (I4). The read is
+/// [`AppSettings::load`], which returns the defaults for a missing or damaged file and never
+/// fails, so the caller always gets a usable colour scheme.
+///
+/// The Flutter app reads this once at bootstrap; it does not re-theme a running app yet.
+/// TODO(P5): the appearance slice re-reads [`color_preferences`] and [`cover_seed`] on
+/// `Settings::Saved` and `Transport::CurrentChanged`.
+pub async fn startup_color_preferences() -> ColorPreferences {
+    startup_color_preferences_from(&AppSettings::load())
+}
+
+/// The pure half of [`startup_color_preferences`], for tests.
+pub(crate) fn startup_color_preferences_from(settings: &AppSettings) -> ColorPreferences {
+    ColorPreferences {
+        accent_from_cover: settings.accent_from_cover,
+        color_scheme: settings.color_scheme,
+    }
 }
 
 /// The Material 3 roles `material_scheme` computes, for WP4.4's Rust/Dart cross-check.

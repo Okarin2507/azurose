@@ -238,6 +238,27 @@ void main() {
     expect(bridge.eventsCalls, 1);
   });
 
+  test('a stream end is a failure, and reconnect re-subscribes', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+
+    await bridge.endEvents();
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).status == ProjectionStatus.failed,
+      'the failed state',
+    );
+
+    container.read(projectionProvider.notifier).reconnect();
+    await _waitFor(() => bridge.eventsCalls == 2, 'the new subscription');
+    await _waitFor(
+      () => container.read(projectionProvider).status == ProjectionStatus.ready,
+      'the fresh snapshot',
+    );
+  });
+
   test('library and settings events update their generation', () async {
     final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
     addTearDown(bridge.dispose);
