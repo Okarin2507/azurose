@@ -110,6 +110,7 @@ class _AlbumCardState extends State<AlbumCard> {
                         visible: _showActions,
                         maintainSize: true,
                         maintainAnimation: true,
+                        maintainState: true,
                         child: IconButton.filled(
                           icon: const Icon(AzuroseIcons.playArrow),
                           tooltip: widget.playTooltip,
@@ -125,6 +126,7 @@ class _AlbumCardState extends State<AlbumCard> {
                         visible: _showActions,
                         maintainSize: true,
                         maintainAnimation: true,
+                        maintainState: true,
                         child: widget.menu!,
                       ),
                     ),

@@ -3,15 +3,17 @@
 /// One widget for every width: the shell stacks it under the page content, and the bar itself
 /// picks the compact mini layout (< 600 dp) or the desktop bar. It is dumb: it reads the
 /// projection store, calls [PlayerController], and never touches the bridge (§3.8 Dart rule 2).
+/// The cover + title/artist block is the shared [NowPlayingSurface], so the bar, the mini player
+/// and the full player cannot drift apart.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,14 +27,13 @@ class PlayerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
     final PlaybackState? playback = ref.watch(
       projectionProvider.select((ProjectionState s) => s.snapshot?.playback),
     );
     final Track? track = playback?.current;
     // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop bar has nothing to
     // show either, and an empty 88 dp strip would only push the page up.
-    if (track == null) {
+    if (playback == null || track == null) {
       return const SizedBox.shrink();
     }
 
@@ -43,13 +44,9 @@ class PlayerBar extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             if (constraints.maxWidth < 600) {
-              return _MiniPlayer(l10n: l10n, track: track, playback: playback);
+              return _MiniPlayer(playback: playback);
             }
-            return _DesktopPlayerBar(
-              l10n: l10n,
-              track: track,
-              playback: playback,
-            );
+            return _DesktopPlayerBar(playback: playback);
           },
         ),
       ),
@@ -58,55 +55,40 @@ class PlayerBar extends ConsumerWidget {
 }
 
 class _MiniPlayer extends ConsumerWidget {
-  const _MiniPlayer({
-    required this.l10n,
-    required this.track,
-    required this.playback,
-  });
+  const _MiniPlayer({required this.playback});
 
-  final AppLocalizations l10n;
-  final Track? track;
-  final PlaybackState? playback;
+  final PlaybackState playback;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool playing = playback?.playing ?? false;
-    final double duration = playback?.durationS ?? 0;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final PlayerController controller = ref.read(playerControllerProvider);
+    final bool playing = playback.playing;
+    final Track? track = playback.current;
     return SizedBox(
       height: PlayerBar.miniHeight,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: <Widget>[
-          _ProgressLine(durationS: duration),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _TrackTitle(l10n: l10n, track: track),
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-                    ),
-                    tooltip: playing
-                        ? l10n.playerPauseTooltip
-                        : l10n.playerPlayTooltip,
-                    onPressed: () => _run(
-                      ref.read(playerControllerProvider).togglePlayPause(),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(AzuroseIcons.skipNext),
-                    tooltip: l10n.playerNextTooltip,
-                    onPressed: () =>
-                        _run(ref.read(playerControllerProvider).next()),
-                  ),
-                ],
-              ),
+            child: NowPlayingSurface(
+              layout: NowPlayingLayout.mini,
+              title: track?.title ?? l10n.playerNothingPlaying,
+              artist: track?.artist,
+              position: ref.watch(playbackPositionProvider),
+              durationS: playback.durationS,
             ),
           ),
+          IconButton(
+            icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow),
+            tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
+            onPressed: () => _run(controller.togglePlayPause()),
+          ),
+          IconButton(
+            icon: const Icon(AzuroseIcons.skipNext),
+            tooltip: l10n.playerNextTooltip,
+            onPressed: () => _run(controller.next()),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
     );
@@ -114,21 +96,16 @@ class _MiniPlayer extends ConsumerWidget {
 }
 
 class _DesktopPlayerBar extends ConsumerWidget {
-  const _DesktopPlayerBar({
-    required this.l10n,
-    required this.track,
-    required this.playback,
-  });
+  const _DesktopPlayerBar({required this.playback});
 
-  final AppLocalizations l10n;
-  final Track? track;
-  final PlaybackState? playback;
+  final PlaybackState playback;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
-    final bool playing = playback?.playing ?? false;
-    final double duration = playback?.durationS ?? 0;
+    final bool playing = playback.playing;
+    final Track? track = playback.current;
 
     return SizedBox(
       height: PlayerBar.barHeight,
@@ -138,7 +115,12 @@ class _DesktopPlayerBar extends ConsumerWidget {
           children: <Widget>[
             Expanded(
               flex: 3,
-              child: _TrackTitle(l10n: l10n, track: track),
+              // TODO(P5.1): the playback Track carries no cover path yet; the
+              // bridge snapshot gains one with the shell's cover work.
+              child: NowPlayingSurface(
+                title: track?.title ?? l10n.playerNothingPlaying,
+                artist: track?.artist,
+              ),
             ),
             IconButton(
               icon: const Icon(AzuroseIcons.skipPrevious),
@@ -163,67 +145,13 @@ class _DesktopPlayerBar extends ConsumerWidget {
               child: SeekBar(
                 controller: controller,
                 trackKey: track?.key ?? '',
-                durationS: duration,
+                durationS: playback.durationS,
                 semanticLabel: l10n.playerSeek,
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _TrackTitle extends StatelessWidget {
-  const _TrackTitle({required this.l10n, required this.track});
-
-  final AppLocalizations l10n;
-  final Track? track;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Track? current = track;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          current?.title ?? l10n.playerNothingPlaying,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: text.titleSmall,
-        ),
-        if (current != null)
-          Text(
-            current.artist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-      ],
-    );
-  }
-}
-
-/// The thin progress line along the mini player's top edge (UX_SPEC §2.4).
-class _ProgressLine extends ConsumerWidget {
-  const _ProgressLine({required this.durationS});
-
-  final double durationS;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double value, Widget? _) =>
-          LinearProgressIndicator(
-            // Determinate even when nothing plays: an indeterminate bar would animate forever.
-            value: durationS <= 0 ? 0 : clampDouble(value / durationS, 0, 1),
-            minHeight: 2,
-          ),
     );
   }
 }

@@ -7,6 +7,9 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -15,6 +18,8 @@ import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +46,11 @@ class AlbumDetailPage extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumTracksState> tracks = ref.watch(
       albumTracksProvider(albumKey),
+    );
+    final String? playingKey = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.playback.current?.key,
+      ),
     );
     final List<TrackRow>? rows = tracks.value?.tracks;
     final bool hasTracks = rows?.isNotEmpty ?? false;
@@ -117,44 +127,37 @@ class AlbumDetailPage extends ConsumerWidget {
               itemCount: state.tracks.length,
               itemBuilder: (BuildContext context, int index) {
                 final TrackRow track = state.tracks[index];
-                return ListTile(
+                final CatalogueCommands commands = ref.read(
+                  catalogueCommandsProvider,
+                );
+                final TrackTarget target = TrackTarget(
+                  trackKey: track.key,
+                  title: track.title,
+                  albumKey: albumKey,
+                  albumStart: index,
+                );
+                return ui.TrackRow(
+                  title: track.title,
+                  subtitle: track.artist,
+                  number: track.trackNumber > 0 ? track.trackNumber : null,
+                  durationLabel: formatDuration(track.durationS),
+                  isPlaying: playingKey == track.key,
+                  playingSemanticLabel: l10n.trackPlaying,
                   onTap: () => _play(ref, start: index),
-                  leading: SizedBox(
-                    width: 32,
-                    child: Center(
-                      child: track.trackNumber > 0
-                          ? Text(
-                              '${track.trackNumber}',
-                              textAlign: TextAlign.end,
-                              style: Theme.of(context).textTheme.labelMedium,
-                            )
-                          : const Icon(AzuroseIcons.musicNote, size: 20),
-                    ),
+                  onPlay: () => _play(ref, start: index),
+                  onPlayNext: () => unawaited(
+                    commands.playNext(<String>[
+                      track.key,
+                    ], confirmation: l10n.snackPlaysNext(1)),
                   ),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  onAddToQueue: () => unawaited(
+                    commands.addToQueue(<String>[
+                      track.key,
+                    ], confirmation: l10n.snackAddedToQueue(1)),
                   ),
-                  subtitle: Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        formatDuration(track.durationS),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(AzuroseIcons.playArrow),
-                        tooltip: l10n.playerPlay,
-                        onPressed: () => _play(ref, start: index),
-                      ),
-                    ],
+                  menu: ActionMenuButton(
+                    tooltip: l10n.actionMoreOptions,
+                    sections: TrackActions.menu(commands, l10n, target),
                   ),
                 );
               },
