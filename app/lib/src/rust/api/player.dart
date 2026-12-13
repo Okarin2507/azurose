@@ -65,7 +65,7 @@ Future<void> playAlbum({required String albumKey, int? start, bool? shuffle}) =>
 /// rejected when it is past its end.
 Future<void> playScope({
   required TrackScopeDto scope,
-  required LibrarySort sort,
+  LibrarySort? sort,
   required TrackFilter filter,
   int? start,
   bool? shuffle,
@@ -80,7 +80,7 @@ Future<void> playScope({
 /// Inserts a key-based scope at the front of the user "Play next" section (GAP-B1).
 Future<void> insertPlayNextScope({
   required TrackScopeDto scope,
-  required LibrarySort sort,
+  LibrarySort? sort,
   required TrackFilter filter,
 }) => RustLib.instance.api.crateApiPlayerInsertPlayNextScope(
   scope: scope,
@@ -91,7 +91,7 @@ Future<void> insertPlayNextScope({
 /// Appends a key-based scope to the end of the user "Play next" section (GAP-B1).
 Future<void> addScopeToQueue({
   required TrackScopeDto scope,
-  required LibrarySort sort,
+  LibrarySort? sort,
   required TrackFilter filter,
 }) => RustLib.instance.api.crateApiPlayerAddScopeToQueue(
   scope: scope,

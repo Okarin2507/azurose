@@ -510,3 +510,5 @@ fn cache_is_invalidated_by_a_library_generation_change() {
 mod cache_keys;
 mod perf;
 mod wp516b;
+mod wp516b_scopes;
+mod wp516b_support;

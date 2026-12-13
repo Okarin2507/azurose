@@ -89,7 +89,7 @@ fn bridge_end_to_end() {
         TrackScopeDto {
             kind: TrackScopeKind::Album,
             key: Some(album.key.clone()),
-            id: None,
+            ..TrackScopeDto::default()
         },
         LibrarySort::NameAsc,
         TrackFilter::all(),
@@ -104,8 +104,7 @@ fn bridge_end_to_end() {
     let capped = block_on(library::tracks_page(
         TrackScopeDto {
             kind: TrackScopeKind::All,
-            key: None,
-            id: None,
+            ..TrackScopeDto::default()
         },
         LibrarySort::NameAsc,
         TrackFilter::all(),
@@ -146,8 +145,7 @@ fn bridge_end_to_end() {
     let filtered_tracks = block_on(library::tracks_page(
         TrackScopeDto {
             kind: TrackScopeKind::All,
-            key: None,
-            id: None,
+            ..TrackScopeDto::default()
         },
         LibrarySort::NameAsc,
         TrackFilter {
@@ -262,22 +260,19 @@ fn bridge_end_to_end() {
         None,
     ))
     .expect("play_source with a repeated id");
-    wait_for(&mut stream, |kind| {
-        matches!(
-            kind,
-            EngineEventKind::Transport(
-                azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
-            )
-        )
+    // A previous play leaves its CurrentChanged unread; poll the snapshot for the state this
+    // play must reach instead of matching the next event (the pre-existing end-to-end flake).
+    let snapshot = super::end_to_end_scopes::wait_for_snapshot(&running, |snapshot| {
+        snapshot.queue.current
+            == Some(azurose_engine::protocol::types::QueueRef::Source(2))
+            && snapshot.playback.current.as_ref().is_some_and(|track| {
+                track.key == "/m/one/01.flac"
+            })
     });
-    let snapshot = block_on(engine::snapshot()).expect("snapshot");
     assert_eq!(snapshot.queue.source.len, 4);
     assert_eq!(
         snapshot.queue.current,
-        Some(player::QueueRefDto {
-            section: QueueSectionDto::Source,
-            index: 2,
-        }),
+        Some(azurose_engine::protocol::types::QueueRef::Source(2)),
         "a repeated id starts at the requested occurrence"
     );
     assert_eq!(

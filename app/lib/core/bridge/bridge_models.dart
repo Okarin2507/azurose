@@ -1,0 +1,239 @@
+/// Plain app-side state models shared by the bridge interface and the projection store.
+///
+/// No generated `src/rust` type appears here (§3.8 Dart rule 1); `frb_bridge.dart` maps the DTOs.
+library;
+
+/// The audio backend the bridge built at `init`.
+enum BridgeBackend {
+  /// The real desktop backend (`libmpv`, Direct ALSA, the PipeWire bridge).
+  mpv,
+
+  /// The silent backend: no audio, deterministic, used by tests.
+  silent,
+}
+
+/// What `Bridge.init` produced.
+final class BridgeInfo {
+  const BridgeInfo({
+    required this.appDir,
+    required this.backend,
+    required this.reused,
+  });
+
+  /// The app data directory this process reads and writes.
+  final String appDir;
+  final BridgeBackend backend;
+
+  /// The engine was already running and this call returned it.
+  final bool reused;
+}
+
+/// One track, as much as the app needs to draw it.
+final class Track {
+  const Track({
+    required this.key,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationS,
+  });
+
+  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
+  final String key;
+  final String title;
+  final String artist;
+  final String album;
+  final double durationS;
+}
+
+/// Repeat mode of the playback source.
+enum RepeatMode { off, all, one }
+
+/// The playback state the player bar and the projection store fold events into.
+final class PlaybackState {
+  const PlaybackState({
+    this.current,
+    required this.playing,
+    required this.positionS,
+    required this.durationS,
+    required this.buffering,
+  });
+
+  final Track? current;
+  final bool playing;
+
+  /// The position the snapshot was taken at; live ticks go to the position notifier.
+  final double positionS;
+  final double durationS;
+  final bool buffering;
+
+  PlaybackState copyWith({
+    Track? current,
+    bool clearCurrent = false,
+    bool? playing,
+    double? positionS,
+    double? durationS,
+    bool? buffering,
+  }) => PlaybackState(
+    current: clearCurrent ? null : (current ?? this.current),
+    playing: playing ?? this.playing,
+    positionS: positionS ?? this.positionS,
+    durationS: durationS ?? this.durationS,
+    buffering: buffering ?? this.buffering,
+  );
+}
+
+/// Counts and cursors of the two-section queue; never the list itself (§8).
+final class QueueState {
+  const QueueState({
+    required this.revision,
+    required this.playNextLen,
+    required this.sourceLen,
+    required this.playNextPos,
+    required this.shuffle,
+    required this.repeat,
+    required this.canNext,
+    required this.canPrevious,
+  });
+
+  final int revision;
+  final int playNextLen;
+  final int sourceLen;
+  final int playNextPos;
+  final bool shuffle;
+  final RepeatMode repeat;
+  final bool canNext;
+  final bool canPrevious;
+}
+
+/// Whether the device receives the signal unchanged (UX_SPEC §2.4, output chip).
+enum BitPerfect { unknown, perfect, direct, notPerfect, inactive }
+
+/// The audio state, as far as the player bar needs it.
+final class AudioState {
+  const AudioState({
+    required this.volume,
+    required this.muted,
+    this.outputLabel,
+    this.bitPerfectStatus,
+    required this.isDirect,
+    required this.bitPerfectKind,
+  });
+
+  final double volume;
+  final bool muted;
+
+  /// The output device's display name, from the snapshot and `Audio::DirectStatusUpdated`.
+  final String? outputLabel;
+
+  /// The bit-perfect verdict text of the current stream, when the engine reported one.
+  ///
+  /// Separate from [outputLabel]: the device name and the verdict are two different things, and a
+  /// verdict event must not overwrite the device with its sentence.
+  final String? bitPerfectStatus;
+  final bool isDirect;
+  final BitPerfect bitPerfectKind;
+}
+
+/// Library counts and generation.
+final class LibraryMeta {
+  const LibraryMeta({
+    required this.generation,
+    required this.albumCount,
+    required this.trackCount,
+    required this.restoredFromBackup,
+  });
+
+  final int generation;
+  final int albumCount;
+  final int trackCount;
+  final bool restoredFromBackup;
+}
+
+/// The attach state: everything a fresh UI needs, with `seq` (plan §3.2).
+final class AppSnapshot {
+  const AppSnapshot({
+    required this.seq,
+    required this.playback,
+    required this.queue,
+    required this.audio,
+    required this.libraryMeta,
+    required this.settingsGeneration,
+    required this.collectionsGeneration,
+    required this.statsGeneration,
+  });
+
+  final int seq;
+  final PlaybackState playback;
+  final QueueState queue;
+  final AudioState audio;
+  final LibraryMeta libraryMeta;
+  final int settingsGeneration;
+  final int collectionsGeneration;
+  final int statsGeneration;
+
+  AppSnapshot copyWith({
+    int? seq,
+    PlaybackState? playback,
+    QueueState? queue,
+    AudioState? audio,
+    LibraryMeta? libraryMeta,
+    int? settingsGeneration,
+    int? collectionsGeneration,
+    int? statsGeneration,
+  }) => AppSnapshot(
+    seq: seq ?? this.seq,
+    playback: playback ?? this.playback,
+    queue: queue ?? this.queue,
+    audio: audio ?? this.audio,
+    libraryMeta: libraryMeta ?? this.libraryMeta,
+    settingsGeneration: settingsGeneration ?? this.settingsGeneration,
+    collectionsGeneration: collectionsGeneration ?? this.collectionsGeneration,
+    statsGeneration: statsGeneration ?? this.statsGeneration,
+  );
+}
+
+/// A partial audio-state update from one audio event.
+final class AudioPatch {
+  const AudioPatch({
+    this.volume,
+    this.muted,
+    this.outputChanged = false,
+    this.outputLabel,
+    this.bitPerfectStatus,
+    this.isDirect,
+    this.bitPerfectKind,
+  });
+
+  final double? volume;
+  final bool? muted;
+
+  /// The event carried a new output/stream selection; [outputLabel] may be null.
+  final bool outputChanged;
+  final String? outputLabel;
+
+  /// The verdict text that belongs with [outputLabel] (never stored in its place).
+  final String? bitPerfectStatus;
+  final bool? isDirect;
+  final BitPerfect? bitPerfectKind;
+}
+
+/// The colour-scheme preference stored in the settings.
+enum ColorSchemePreference { system, dark, light }
+
+/// The theme inputs read once at bootstrap.
+final class ThemeSetup {
+  const ThemeSetup({
+    required this.seed,
+    required this.accentFromCover,
+    required this.colorScheme,
+  });
+
+  /// `0xRRGGBB`: the cover accent when usable, otherwise the default accent.
+  final int seed;
+  final bool accentFromCover;
+  final ColorSchemePreference colorScheme;
+}
+
+/// How often the engine emits position ticks (plan §3.2, tick throttling).
+enum TickMode { active, unfocused, paused }

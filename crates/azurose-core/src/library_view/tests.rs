@@ -387,6 +387,8 @@ fn fold_removes_latin_diacritics_and_compatibility_forms() {
     assert_eq!(fold("ＢＥＹＯＮＣＥ"), "beyonce");
     assert_eq!(fold("ＦＵＬＬ　ＷＩＤＴＨ"), "full width");
     assert_eq!(fold("İstanbul"), "istanbul");
+    // Stacked marks after a Latin base must all be dropped, not just the first.
+    assert_eq!(fold("q\u{0307}\u{0303}"), "q");
     // NFKC folds half-width katakana to full-width kana, then kana folds to Katakana.
     assert_eq!(fold("ｶﾞｯｺｳ"), "ガッコウ");
     assert_eq!(fold("さくら"), fold("サクラ"));
@@ -422,4 +424,41 @@ fn word_and_matching_requires_every_term_in_some_field() {
     // Every term may match a different field, and an empty query matches everything.
     assert!(matches_terms(&folded_terms("beyonce"), &["lemonade", "beyonce"]));
     assert!(matches_terms(&[], &["anything"]));
+}
+
+#[test]
+fn artist_identity_stays_on_the_1_0_lowercase_key() {
+    // Custom artist pictures and misses.json are keyed by this exact string (1.0), so folding
+    // diacritics or kana here would orphan them.
+    assert_eq!(artist_key("Beyoncé"), "beyoncé");
+    assert_eq!(artist_key("  Beyoncé  "), "beyoncé");
+    let albums = vec![
+        mk_album("A", "Beyonce", 2020, 1, "a"),
+        mk_album("B", "Beyoncé", 2020, 2, "b"),
+        mk_album("C", "さくら", 2020, 3, "c"),
+        mk_album("D", "サクラ", 2020, 4, "d"),
+    ];
+    let artists = group_artists(&albums);
+    assert_eq!(artists.len(), 4);
+    assert_eq!(
+        artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+        ["Beyonce", "Beyoncé", "さくら", "サクラ"]
+    );
+    // Sort order does use the search fold (coordinator decision 2026-12-14): "Élan" reads as
+    // "elan" and hiragana/katakana compare equal.
+    let sorted = vec![
+        mk_album("Zebra", "z", 0, 0, "z"),
+        mk_album("Élan", "e", 0, 0, "e"),
+        mk_album("apple", "a", 0, 0, "a"),
+        mk_album("さくら", "k", 0, 0, "k"),
+        mk_album("サクラ", "k", 0, 0, "k"),
+    ];
+    let order = sort_albums(&sorted, LibrarySort::NameAsc, &PlayStats::default());
+    assert_eq!(
+        order
+            .iter()
+            .map(|&i| sorted[i].name.as_str())
+            .collect::<Vec<_>>(),
+        ["apple", "Élan", "Zebra", "さくら", "サクラ"]
+    );
 }

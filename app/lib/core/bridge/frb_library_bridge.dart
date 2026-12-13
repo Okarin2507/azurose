@@ -79,13 +79,13 @@ mixin FrbLibraryQueries implements Bridge {
   @override
   Future<void> playScope(
     TrackScope scope, {
-    LibrarySort sort = LibrarySort.nameAsc,
+    LibrarySort? sort,
     TrackFilter filter = const TrackFilter(),
     int? start,
     bool? shuffle,
   }) => rust_player.playScope(
     scope: _scope(scope),
-    sort: _sort(sort),
+    sort: sort == null ? null : _sort(sort),
     filter: _trackFilter(filter),
     start: start,
     shuffle: shuffle,
@@ -94,22 +94,22 @@ mixin FrbLibraryQueries implements Bridge {
   @override
   Future<void> playNextScope(
     TrackScope scope, {
-    LibrarySort sort = LibrarySort.nameAsc,
+    LibrarySort? sort,
     TrackFilter filter = const TrackFilter(),
   }) => rust_player.insertPlayNextScope(
     scope: _scope(scope),
-    sort: _sort(sort),
+    sort: sort == null ? null : _sort(sort),
     filter: _trackFilter(filter),
   );
 
   @override
   Future<void> addScopeToQueue(
     TrackScope scope, {
-    LibrarySort sort = LibrarySort.nameAsc,
+    LibrarySort? sort,
     TrackFilter filter = const TrackFilter(),
   }) => rust_player.addScopeToQueue(
     scope: _scope(scope),
-    sort: _sort(sort),
+    sort: sort == null ? null : _sort(sort),
     filter: _trackFilter(filter),
   );
 
@@ -160,18 +160,46 @@ rust.TrackFilter _trackFilter(TrackFilter filter) => rust.TrackFilter(
   recentlyAdded: filter.recentlyAdded,
 );
 
-rust.TrackScopeDto _scope(TrackScope scope) => rust.TrackScopeDto(
-  kind: switch (scope.kind) {
-    TrackScopeKind.all => rust.TrackScopeKind.all,
-    TrackScopeKind.album => rust.TrackScopeKind.album,
-    TrackScopeKind.artist => rust.TrackScopeKind.artist,
-    TrackScopeKind.playlist => rust.TrackScopeKind.playlist,
-    TrackScopeKind.liked => rust.TrackScopeKind.liked,
-    TrackScopeKind.smartPlaylist => rust.TrackScopeKind.smartPlaylist,
-  },
-  key: scope.key,
-  id: scope.id,
-);
+rust.TrackScopeDto _scope(TrackScope scope) => switch (scope.kind) {
+  TrackScopeKind.all => const rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.all,
+    keys: <String>[],
+  ),
+  TrackScopeKind.album => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.album,
+    key: scope.key,
+    keys: const <String>[],
+  ),
+  TrackScopeKind.artist => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.artist,
+    key: scope.key,
+    keys: const <String>[],
+  ),
+  TrackScopeKind.playlist => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.playlist,
+    id: scope.id,
+    keys: const <String>[],
+  ),
+  TrackScopeKind.liked => const rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.liked,
+    keys: <String>[],
+  ),
+  TrackScopeKind.smartPlaylist => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.smartPlaylist,
+    id: scope.id,
+    keys: const <String>[],
+  ),
+  TrackScopeKind.albums => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.albums,
+    sort: _sort(scope.sort!),
+    filter: _albumFilter(scope.filter ?? const AlbumFilter()),
+    keys: const <String>[],
+  ),
+  TrackScopeKind.albumKeys => rust.TrackScopeDto(
+    kind: rust.TrackScopeKind.albumKeys,
+    keys: scope.keys ?? const <String>[],
+  ),
+};
 
 AlbumSummary _albumSummary(rust.AlbumSummary album) => AlbumSummary(
   key: album.key,

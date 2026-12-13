@@ -84,22 +84,24 @@ impl Engine {
         limit: u32,
     ) -> Result<Page<TrackSummary>, QueryError> {
         self.query_library(move |state, feed| {
-            pages::tracks_page(state, feed, &scope, sort, &filter, offset, limit)
+            super::pages::tracks_page(state, feed, &scope, sort, &filter, offset, limit)
         })
         .await
     }
 
-    /// Every track of a `scope`, ordered and filtered like [`Engine::tracks_page`], with its
-    /// playback source descriptor, for key-based playback and queue commands (GAP-B1). Only the
-    /// resolved `PlayableTrack`s leave the engine; no track list is sent in from a host.
+    /// Every track of a `scope`, ordered and filtered with its playback source descriptor, for
+    /// key-based playback and queue commands (GAP-B1). `sort = None` keeps the scope's natural
+    /// order (album stored order, artist albums oldest first, collection order); `Albums` and
+    /// `AlbumKeys` carry their own order. Only the resolved `PlayableTrack`s leave the engine; no
+    /// track list is sent in from a host.
     pub async fn scope_tracks(
         &self,
         scope: TrackScope,
-        sort: LibrarySort,
+        sort: Option<LibrarySort>,
         filter: TrackFilter,
     ) -> Result<ResolvedScope, QueryError> {
         self.query_library(move |state, feed| {
-            pages::scope_tracks(state, feed, &scope, sort, &filter)
+            super::scope::scope_tracks(state, feed, &scope, sort, &filter)
         })
         .await
     }
@@ -109,7 +111,7 @@ impl Engine {
         let query = query.into();
         self.query_library(move |state, feed| {
             let dataset = state.dataset(feed);
-            pages::search(&dataset, feed, &query)
+            super::search::search(&dataset, feed, &query)
         })
         .await
     }

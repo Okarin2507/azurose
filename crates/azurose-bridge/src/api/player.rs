@@ -135,15 +135,17 @@ pub async fn play_album(
         }),
     )
 }
-/// Starts playback of a key-based scope (artist, playlist, smart playlist, liked list, album or
-/// the whole library), building the track list in Rust (GAP-B1).
+/// Starts playback of a key-based scope (artist, playlist, smart playlist, favorites, album, the
+/// whole library, the Albums tab grid or an explicit album selection), building the track list in
+/// Rust (GAP-B1).
 ///
-/// `sort` and `filter` are the Tracks-page order/filter; playlist, liked and smart-playlist scopes
-/// keep their stored order and ignore them. A `start` index addresses the resolved list and is
-/// rejected when it is past its end.
+/// `sort` is the Tracks-page order, or `None` for the natural order (album stored order, artist
+/// albums oldest first, collection order). `filter` applies to library scopes; playlists,
+/// favorites, smart playlists, `Albums` and `AlbumKeys` keep their own order. A `start` index
+/// addresses the resolved list and is rejected when it is past its end.
 pub async fn play_scope(
     scope: TrackScopeDto,
-    sort: LibrarySort,
+    sort: Option<LibrarySort>,
     filter: TrackFilter,
     start: Option<u32>,
     shuffle: Option<bool>,
@@ -174,7 +176,7 @@ pub async fn play_scope(
 /// Inserts a key-based scope at the front of the user "Play next" section (GAP-B1).
 pub async fn insert_play_next_scope(
     scope: TrackScopeDto,
-    sort: LibrarySort,
+    sort: Option<LibrarySort>,
     filter: TrackFilter,
 ) -> Result<(), BridgeError> {
     let engine = engine()?;
@@ -191,7 +193,7 @@ pub async fn insert_play_next_scope(
 /// Appends a key-based scope to the end of the user "Play next" section (GAP-B1).
 pub async fn add_scope_to_queue(
     scope: TrackScopeDto,
-    sort: LibrarySort,
+    sort: Option<LibrarySort>,
     filter: TrackFilter,
 ) -> Result<(), BridgeError> {
     let engine = engine()?;

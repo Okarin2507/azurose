@@ -1,0 +1,117 @@
+/// One item of the bridge's attach stream, in the app's own vocabulary.
+library;
+
+import 'package:azurose/core/bridge/bridge_models.dart';
+
+/// A `Notice` the engine raised (errors, scan results, …).
+final class Notice {
+  const Notice({required this.level, required this.text});
+
+  final NoticeLevel level;
+  final String text;
+}
+
+/// Severity of a [Notice].
+enum NoticeLevel { info, success, warn, error }
+
+/// What one [ProjectionEvent] item is.
+///
+/// Read [ProjectionEvent.kind] first, exactly like the bridge's own item kind.
+enum ProjectionEventKind {
+  /// One sequenced engine event; the payload fields of [ProjectionEvent] are set.
+  event,
+
+  /// The stream's first item: apply [ProjectionEvent.snapshot] before folding any event.
+  snapshot,
+
+  /// The subscriber lagged; the bridge already re-attached and the item carries the fresh
+  /// snapshot. Apply it and continue with the events that follow.
+  resync,
+
+  /// The engine stopped before this subscription could attach: there is no state, only the
+  /// terminal shutdown result. The app exits through its normal shutdown path.
+  engineStopped,
+}
+
+/// One item of the attach stream, in the app's own vocabulary.
+///
+/// For [ProjectionEventKind.event] every payload field is optional: an event carries only the
+/// domain it belongs to. `seq` is the engine's sequence number. A snapshot or resync item carries
+/// the full state in [snapshot] and its `seq`; the payload fields are then unused.
+final class ProjectionEvent {
+  const ProjectionEvent({
+    this.kind = ProjectionEventKind.event,
+    required this.seq,
+    this.snapshot,
+    this.resyncSkipped,
+    this.current,
+    this.currentChanged = false,
+    this.playing,
+    this.durationS,
+    this.buffering,
+    this.positionS,
+    this.queue,
+    this.audio,
+    this.libraryMeta,
+    this.settingsChanged = false,
+    this.collectionsChanged = false,
+    this.statsChanged = false,
+    this.notice,
+    this.quitRequested = false,
+    this.engineStopped = false,
+  });
+
+  /// An attach stream's first item.
+  ProjectionEvent.snapshot(AppSnapshot snapshot)
+    : this(
+        kind: ProjectionEventKind.snapshot,
+        seq: snapshot.seq,
+        snapshot: snapshot,
+      );
+
+  /// The re-attach marker; [snapshot] is the fresh state and [skipped] the dropped event count.
+  ProjectionEvent.resync(AppSnapshot snapshot, {required int skipped})
+    : this(
+        kind: ProjectionEventKind.resync,
+        seq: snapshot.seq,
+        snapshot: snapshot,
+        resyncSkipped: skipped,
+      );
+
+  final ProjectionEventKind kind;
+  final int seq;
+
+  /// The full state on a snapshot or resync item.
+  final AppSnapshot? snapshot;
+
+  /// Resync: how many events the bridge's buffer dropped before the re-attach.
+  final int? resyncSkipped;
+
+  /// Set when the current track changed; [current] is then null for "stopped".
+  final bool currentChanged;
+  final Track? current;
+  final bool? playing;
+  final double? durationS;
+  final bool? buffering;
+
+  /// A position tick; it goes to the `ValueNotifier`, never through a provider rebuild.
+  final double? positionS;
+
+  final QueueState? queue;
+  final AudioPatch? audio;
+  final LibraryMeta? libraryMeta;
+  final bool settingsChanged;
+  final bool collectionsChanged;
+  final bool statsChanged;
+  final Notice? notice;
+
+  /// `WindowCommand(Quit)`: the engine (or the tray / media session) asks the host to close.
+  ///
+  /// The engine may already be shutting down: send `Engine::Shutdown` if it has not been sent,
+  /// then wait for [engineStopped] before ending the process.
+  final bool quitRequested;
+
+  /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
+  /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.
+  final bool engineStopped;
+}

@@ -222,11 +222,23 @@ flowchart LR
       stores album names/album artists, artist names and track title/artist; a track's album name is
       referenced through the album entry instead of copied. A warm 20k–25k-track search is under
       the 50 ms release budget (see the query perf test).
+    - **Artist identity stays on the 1.0 key (owner decision 2026-12-14).** `artist_key` and
+      `group_artists` use a separate `identity_fold` = `to_lowercase` only, exactly like iced 1.0
+      and Android 1.0.1. `Beyonce`/`Beyoncé` and `さくら`/`サクラ` stay distinct artists; artist
+      pictures (`artists/{a_,c_}<sha256(key)>.jpg`) and `misses.json` keep finding their files.
+      Sort orders *may* use the search `fold` (better reading order, nothing persisted), so
+      `Élan` orders as `elan` and hiragana/katakana compare equal; the query tests pin this.
     - **Key-based playback (GAP-B1).** `Engine::scope_tracks(scope, sort, filter)` resolves a scope
       to every `PlayableTrack` in play order plus its `SourceDescriptor` (the display title comes
       from the library). The bridge uses it for `play_scope`, `insert_play_next_scope` and
       `add_scope_to_queue`, so an artist key, playlist id or smart-playlist id crosses the FFI and
-      no track list is ever sent in.
+      no track list is ever sent in. A null `sort` is the natural order: album → stored disc/track;
+      artist → albums oldest first (unknown year last, ties by added time, the iced detail order),
+      each in stored order; All → library order; playlists/favorites/smart keep their stored or
+      rule order. `TrackScope::Albums { sort, filter }` plays the Albums tab's filtered/sorted grid
+      (an album shown by the Favorites or quality chip plays all of its tracks) and
+      `TrackScope::AlbumKeys` plays an explicit album selection in the caller's order. The
+      favorites source title is "Favorites".
     - An album key is unique within a generation even when two artists share an album name (or
       several albums are `Unknown Album`): it is `name + U+001F + album artist`, and
       `TrackScope::Album` takes exactly that key.

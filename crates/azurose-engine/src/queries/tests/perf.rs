@@ -206,3 +206,96 @@ fn a_page_query_on_25k_tracks_stays_well_under_budget() {
     }
     assert!(filter_ms < budget, "filtered tracks page took {filter_ms:.2} ms");
 }
+
+/// 1 000 Japanese + 1 000 Vietnamese albums × 10 tracks = 20 000 tracks.
+fn multilingual_library() -> Vec<Album> {
+    let mut albums = Vec::with_capacity(2_000);
+    for i in 0..1_000 {
+        let titles: Vec<String> = (0..10)
+            .map(|t| {
+                if i % 2 == 0 {
+                    format!("さくらのうた {i}-{t}")
+                } else {
+                    format!("サクラのうた {i}-{t}")
+                }
+            })
+            .collect();
+        let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+        albums.push(album(
+            &format!("さくら {i:04}"),
+            "宇多田 ヒカル",
+            2000 + (i % 20),
+            i as i64,
+            &refs,
+        ));
+    }
+    for i in 0..1_000 {
+        let titles: Vec<String> = (0..10)
+            .map(|t| format!("Đường xa {i}-{t}"))
+            .collect();
+        let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+        albums.push(album(
+            &format!("Tiếng Việt {i:04}"),
+            &format!("Ca Sĩ {}", i % 50),
+            1990 + (i % 30),
+            i as i64,
+            &refs,
+        ));
+    }
+    albums
+}
+
+#[test]
+fn multilingual_search_folds_japanese_and_vietnamese_under_budget() {
+    let albums = multilingual_library();
+    assert_eq!(albums.iter().map(|a| a.tracks.len()).sum::<usize>(), 20_000);
+    let mut state = cache(albums.clone());
+    let feed = feed(albums);
+    let dataset = state.dataset(&feed);
+    let started = Instant::now();
+    let index = dataset.search_index();
+    let build_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let bytes = index.heap_bytes();
+
+    let timed = |query: &str| {
+        let started = Instant::now();
+        let hits = pages::search(&dataset, &feed, query);
+        (
+            hits.albums.len() + hits.tracks.len(),
+            started.elapsed().as_secs_f64() * 1000.0,
+        )
+    };
+    // Hiragana matches both syllabaries; the unique suffix makes a full 20k scan with few hits.
+    let (kana_hits, kana_ms) = timed("さくら");
+    let (katakana_hits, katakana_ms) = timed("サクラ");
+    let (unique_kana_hits, unique_kana_ms) = timed("さくらのうた 999");
+    let (viet_hits, viet_ms) = timed("duong xa 999-9");
+    let (viet_folded_hits, viet_folded_ms) = timed("tieng viet 999");
+    assert!(kana_hits > 0 && katakana_hits > 0);
+    assert!(unique_kana_hits >= 10);
+    assert_eq!(viet_hits, 1);
+    assert!(viet_folded_hits > 0);
+
+    let build = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    eprintln!(
+        "20k multilingual tracks ({build} build): index {bytes} bytes in {build_ms:.1} ms; \
+         さくら {kana_ms:.2} ms ({kana_hits}), サクラ {katakana_ms:.2} ms ({katakana_hits}), \
+         さくら…999 {unique_kana_ms:.2} ms ({unique_kana_hits}), \
+         duong xa…999-9 {viet_ms:.2} ms ({viet_hits}), \
+         tieng viet…999 {viet_folded_ms:.2} ms ({viet_folded_hits})"
+    );
+    let budget = if cfg!(debug_assertions) { 3_000.0 } else { 50.0 };
+    for (query, ms) in [
+        ("さくら", kana_ms),
+        ("サクラ", katakana_ms),
+        ("さくらのうた 999", unique_kana_ms),
+        ("duong xa 999-9", viet_ms),
+        ("tieng viet 999", viet_folded_ms),
+    ] {
+        assert!(ms < budget, "{query} took {ms:.2} ms");
+    }
+}

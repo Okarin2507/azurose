@@ -72,24 +72,35 @@ pub struct QueuePage {
 }
 
 /// Which tracks [`tracks_page`] covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TrackScopeKind {
+    #[default]
     All,
     Album,
     Artist,
     Playlist,
     Liked,
     SmartPlaylist,
+    /// The filtered/sorted album grid (GAP-B1); needs `sort` and optionally `filter`.
+    Albums,
+    /// An explicit album selection in `keys` order.
+    AlbumKeys,
 }
 
-/// A track scope: the kind plus the key or id that kind needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A track scope: the kind plus the key, id or album list that kind needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrackScopeDto {
     pub kind: TrackScopeKind,
     /// `Album` and `Artist` scopes: the opaque key from the matching summary row.
     pub key: Option<String>,
     /// `Playlist` and `SmartPlaylist` scopes.
     pub id: Option<i64>,
+    /// `Albums` scope: the album-grid sort.
+    pub sort: Option<LibrarySort>,
+    /// `Albums` scope: the album-grid text/chip filter.
+    pub filter: Option<AlbumFilter>,
+    /// `AlbumKeys` scope: album keys in the caller's order.
+    pub keys: Vec<String>,
 }
 
 impl TrackScopeDto {
@@ -115,6 +126,13 @@ impl TrackScopeDto {
                 self.id
                     .ok_or_else(|| BridgeError::invalid("a smart playlist scope needs its id"))?,
             ),
+            TrackScopeKind::Albums => TrackScope::Albums {
+                sort: self
+                    .sort
+                    .ok_or_else(|| BridgeError::invalid("an albums scope needs its sort"))?,
+                filter: self.filter.clone().unwrap_or_else(AlbumFilter::all),
+            },
+            TrackScopeKind::AlbumKeys => TrackScope::AlbumKeys(self.keys.clone()),
         })
     }
 }

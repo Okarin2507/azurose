@@ -89,7 +89,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 83839381;
+  int get rustContentHash => 1747583398;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -105,7 +105,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiPlayerAddScopeToQueue({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
   });
 
@@ -175,7 +175,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiPlayerInsertPlayNextScope({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
   });
 
@@ -221,7 +221,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiPlayerPlayScope({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
     int? start,
     bool? shuffle,
@@ -289,6 +289,10 @@ abstract class RustLibApi extends BaseApi {
 
   Future<TagsEventKind> crateApiEventTagsTagsEventKindDefault();
 
+  Future<TrackScopeDto> crateApiLibraryTrackScopeDtoDefault();
+
+  Future<TrackScopeKind> crateApiLibraryTrackScopeKindDefault();
+
   Future<TrackPage> crateApiLibraryTracksPage({
     required TrackScopeDto scope,
     required LibrarySort sort,
@@ -350,7 +354,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<void> crateApiPlayerAddScopeToQueue({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
   }) {
     return handler.executeNormal(
@@ -358,7 +362,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_track_scope_dto(scope, serializer);
-          sse_encode_library_sort(sort, serializer);
+          sse_encode_opt_box_autoadd_library_sort(sort, serializer);
           sse_encode_box_autoadd_track_filter(filter, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -1070,7 +1074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<void> crateApiPlayerInsertPlayNextScope({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
   }) {
     return handler.executeNormal(
@@ -1078,7 +1082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_track_scope_dto(scope, serializer);
-          sse_encode_library_sort(sort, serializer);
+          sse_encode_opt_box_autoadd_library_sort(sort, serializer);
           sse_encode_box_autoadd_track_filter(filter, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -1495,7 +1499,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<void> crateApiPlayerPlayScope({
     required TrackScopeDto scope,
-    required LibrarySort sort,
+    LibrarySort? sort,
     required TrackFilter filter,
     int? start,
     bool? shuffle,
@@ -1505,7 +1509,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_track_scope_dto(scope, serializer);
-          sse_encode_library_sort(sort, serializer);
+          sse_encode_opt_box_autoadd_library_sort(sort, serializer);
           sse_encode_box_autoadd_track_filter(filter, serializer);
           sse_encode_opt_box_autoadd_u_32(start, serializer);
           sse_encode_opt_box_autoadd_bool(shuffle, serializer);
@@ -2158,6 +2162,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "tags_event_kind_default", argNames: []);
 
   @override
+  Future<TrackScopeDto> crateApiLibraryTrackScopeDtoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 62,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_track_scope_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLibraryTrackScopeDtoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLibraryTrackScopeDtoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "track_scope_dto_default", argNames: []);
+
+  @override
+  Future<TrackScopeKind> crateApiLibraryTrackScopeKindDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 63,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_track_scope_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLibraryTrackScopeKindDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLibraryTrackScopeKindDefaultConstMeta =>
+      const TaskConstMeta(debugName: "track_scope_kind_default", argNames: []);
+
+  @override
   Future<TrackPage> crateApiLibraryTracksPage({
     required TrackScopeDto scope,
     required LibrarySort sort,
@@ -2177,7 +2235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 64,
             port: port_,
           );
         },
@@ -2206,7 +2264,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 65,
             port: port_,
           );
         },
@@ -2233,7 +2291,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2264,7 +2322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 67,
             port: port_,
           );
         },
@@ -2291,7 +2349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 68,
             port: port_,
           );
         },
@@ -2318,7 +2376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 69,
             port: port_,
           );
         },
@@ -2694,6 +2752,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LibraryEvent dco_decode_box_autoadd_library_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_library_event(raw);
+  }
+
+  @protected
+  LibrarySort dco_decode_box_autoadd_library_sort(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_library_sort(raw);
   }
 
   @protected
@@ -3684,6 +3748,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AlbumFilter? dco_decode_opt_box_autoadd_album_filter(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_album_filter(raw);
+  }
+
+  @protected
   AudioEvent? dco_decode_opt_box_autoadd_audio_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_audio_event(raw);
@@ -3769,6 +3839,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LibraryEvent? dco_decode_opt_box_autoadd_library_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_library_event(raw);
+  }
+
+  @protected
+  LibrarySort? dco_decode_opt_box_autoadd_library_sort(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_library_sort(raw);
   }
 
   @protected
@@ -4811,12 +4887,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TrackScopeDto dco_decode_track_scope_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return TrackScopeDto(
       kind: dco_decode_track_scope_kind(arr[0]),
       key: dco_decode_opt_String(arr[1]),
       id: dco_decode_opt_CastedPrimitive_i_64(arr[2]),
+      sort: dco_decode_opt_box_autoadd_library_sort(arr[3]),
+      filter: dco_decode_opt_box_autoadd_album_filter(arr[4]),
+      keys: dco_decode_list_String(arr[5]),
     );
   }
 
@@ -5407,6 +5486,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_library_event(deserializer));
+  }
+
+  @protected
+  LibrarySort sse_decode_box_autoadd_library_sort(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_library_sort(deserializer));
   }
 
   @protected
@@ -6726,6 +6813,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AlbumFilter? sse_decode_opt_box_autoadd_album_filter(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_album_filter(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   AudioEvent? sse_decode_opt_box_autoadd_audio_event(
     SseDeserializer deserializer,
   ) {
@@ -6894,6 +6994,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_library_event(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  LibrarySort? sse_decode_opt_box_autoadd_library_sort(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_library_sort(deserializer));
     } else {
       return null;
     }
@@ -8304,7 +8417,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_kind = sse_decode_track_scope_kind(deserializer);
     var var_key = sse_decode_opt_String(deserializer);
     var var_id = sse_decode_opt_CastedPrimitive_i_64(deserializer);
-    return TrackScopeDto(kind: var_kind, key: var_key, id: var_id);
+    var var_sort = sse_decode_opt_box_autoadd_library_sort(deserializer);
+    var var_filter = sse_decode_opt_box_autoadd_album_filter(deserializer);
+    var var_keys = sse_decode_list_String(deserializer);
+    return TrackScopeDto(
+      kind: var_kind,
+      key: var_key,
+      id: var_id,
+      sort: var_sort,
+      filter: var_filter,
+      keys: var_keys,
+    );
   }
 
   @protected
@@ -8902,6 +9025,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_library_event(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_library_sort(
+    LibrarySort self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_library_sort(self, serializer);
   }
 
   @protected
@@ -10127,6 +10259,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_album_filter(
+    AlbumFilter? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_album_filter(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_audio_event(
     AudioEvent? self,
     SseSerializer serializer,
@@ -10296,6 +10441,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_library_event(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_library_sort(
+    LibrarySort? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_library_sort(self, serializer);
     }
   }
 
@@ -11466,6 +11624,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_track_scope_kind(self.kind, serializer);
     sse_encode_opt_String(self.key, serializer);
     sse_encode_opt_CastedPrimitive_i_64(self.id, serializer);
+    sse_encode_opt_box_autoadd_library_sort(self.sort, serializer);
+    sse_encode_opt_box_autoadd_album_filter(self.filter, serializer);
+    sse_encode_list_String(self.keys, serializer);
   }
 
   @protected

@@ -167,6 +167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LibraryEvent dco_decode_box_autoadd_library_event(dynamic raw);
 
   @protected
+  LibrarySort dco_decode_box_autoadd_library_sort(dynamic raw);
+
+  @protected
   LikedChangedDto dco_decode_box_autoadd_liked_changed_dto(dynamic raw);
 
   @protected
@@ -542,6 +545,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccentDto? dco_decode_opt_box_autoadd_accent_dto(dynamic raw);
 
   @protected
+  AlbumFilter? dco_decode_opt_box_autoadd_album_filter(dynamic raw);
+
+  @protected
   AudioEvent? dco_decode_opt_box_autoadd_audio_event(dynamic raw);
 
   @protected
@@ -584,6 +590,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryEvent? dco_decode_opt_box_autoadd_library_event(dynamic raw);
+
+  @protected
+  LibrarySort? dco_decode_opt_box_autoadd_library_sort(dynamic raw);
 
   @protected
   LikedChangedDto? dco_decode_opt_box_autoadd_liked_changed_dto(dynamic raw);
@@ -1097,6 +1106,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LibrarySort sse_decode_box_autoadd_library_sort(SseDeserializer deserializer);
+
+  @protected
   LikedChangedDto sse_decode_box_autoadd_liked_changed_dto(
     SseDeserializer deserializer,
   );
@@ -1578,6 +1590,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AlbumFilter? sse_decode_opt_box_autoadd_album_filter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AudioEvent? sse_decode_opt_box_autoadd_audio_event(
     SseDeserializer deserializer,
   );
@@ -1636,6 +1653,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryEvent? sse_decode_opt_box_autoadd_library_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibrarySort? sse_decode_opt_box_autoadd_library_sort(
     SseDeserializer deserializer,
   );
 
@@ -2262,6 +2284,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_library_event(
     LibraryEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_library_sort(
+    LibrarySort self,
     SseSerializer serializer,
   );
 
@@ -2911,6 +2939,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_album_filter(
+    AlbumFilter? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_audio_event(
     AudioEvent? self,
     SseSerializer serializer,
@@ -2982,6 +3016,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_library_event(
     LibraryEvent? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_library_sort(
+    LibrarySort? self,
     SseSerializer serializer,
   );
 

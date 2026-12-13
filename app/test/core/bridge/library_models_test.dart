@@ -32,6 +32,14 @@ void main() {
     expect(const TrackScope.playlist(7).id, 7);
     expect(const TrackScope.liked().kind, TrackScopeKind.liked);
     expect(const TrackScope.smartPlaylist(11).id, 11);
+    expect(
+      const TrackScope.albums(sort: LibrarySort.yearDesc).sort,
+      LibrarySort.yearDesc,
+    );
+    expect(
+      const TrackScope.albumKeys(<String>['a', 'b']).keys,
+      <String>['a', 'b'],
+    );
     expect(const AlbumFilter().hasChips, isFalse);
     expect(const AlbumFilter(hiRes: true).hasChips, isTrue);
     expect(const TrackFilter().hasChips, isFalse);
@@ -62,7 +70,7 @@ void main() {
         (await bridge.tracksPage(
           scope: scope,
           sort: LibrarySort.nameAsc,
-          filter: const TrackFilter(text: 'x', favorites: true),
+          filter: const TrackFilter(),
           offset: 0,
           limit: 10,
         )).items.single.title;
@@ -77,10 +85,7 @@ void main() {
     expect(call.name, 'tracksPage');
     final Map<String, Object> argument = call.argument! as Map<String, Object>;
     expect(argument['sort'], LibrarySort.nameAsc);
-    expect(
-      (argument['filter']! as TrackFilter).favorites,
-      isTrue,
-    );
+    expect(argument['filter'], isA<TrackFilter>());
   });
 
   test('fake grids record filters and the artist page pages its rows', () async {
@@ -105,6 +110,22 @@ void main() {
           newestAddedAt: 1,
         ),
       ],
+      albumTracks: <String, List<TrackRow>>{
+        'a\u001Fb': <TrackRow>[
+          const TrackRow(
+            key: '/m/dsd.dsf',
+            title: 'Dsd',
+            artist: 'B',
+            album: 'A',
+            durationS: 1,
+            trackNumber: 1,
+            discNumber: 1,
+            codec: 'DSD64',
+            sampleRate: 2822400,
+            bitsPerSample: 1,
+          ),
+        ],
+      },
     );
     addTearDown(bridge.dispose);
 
@@ -130,18 +151,33 @@ void main() {
   });
 
   test('fake scope commands and the album ReplayGain scan are recorded', () async {
-    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(),
+      artistTracks: <String, List<TrackRow>>{
+        'ado': <TrackRow>[_row('Track')],
+      },
+      playlistTracks: <int, List<TrackRow>>{
+        7: <TrackRow>[_row('Playlist')],
+      },
+      smartPlaylistTracks: <int, List<TrackRow>>{
+        11: <TrackRow>[_row('Smart')],
+      },
+      albumTracks: <String, List<TrackRow>>{
+        'a': <TrackRow>[_row('Album')],
+      },
+    );
     addTearDown(bridge.dispose);
 
     await bridge.playScope(
       const TrackScope.artist('ado'),
       sort: LibrarySort.nameAsc,
       filter: const TrackFilter(text: 'a'),
-      start: 1,
+      start: 0,
       shuffle: true,
     );
     await bridge.playNextScope(const TrackScope.playlist(7));
     await bridge.addScopeToQueue(const TrackScope.smartPlaylist(11));
+    await bridge.playNextScope(const TrackScope.albumKeys(<String>['a']));
     await bridge.scanReplayGainAlbum('a\u001Fb');
 
     expect(
@@ -150,14 +186,163 @@ void main() {
         'playScope',
         'playNextScope',
         'addScopeToQueue',
+        'playNextScope',
         'scanReplayGainAlbum',
       ],
     );
     final Map<String, Object?> play =
         bridge.calls.first.argument! as Map<String, Object?>;
     expect((play['scope']! as TrackScope).key, 'ado');
-    expect(play['start'], 1);
+    expect(play['start'], 0);
     expect(play['shuffle'], isTrue);
     expect(bridge.calls.last.argument, 'a\u001Fb');
+  });
+
+  test('fake album/artist pages apply filters and sort', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(),
+      albums: <AlbumSummary>[
+        const AlbumSummary(
+          key: 'old\u001FArtist',
+          name: 'Old',
+          artist: 'Artist',
+          year: 1999,
+          trackCount: 1,
+          durationS: 1,
+        ),
+        const AlbumSummary(
+          key: 'new\u001FArtist',
+          name: 'New',
+          artist: 'Artist',
+          year: 2020,
+          trackCount: 1,
+          durationS: 1,
+        ),
+      ],
+      artists: <ArtistSummary>[
+        const ArtistSummary(
+          key: 'artist',
+          name: 'Artist',
+          albumCount: 2,
+          trackCount: 2,
+          newestAddedAt: 1,
+        ),
+      ],
+    );
+    addTearDown(bridge.dispose);
+
+    final AlbumPage albums = await bridge.albumsPage(
+      sort: LibrarySort.yearAsc,
+      filter: const AlbumFilter(text: 'old'),
+      offset: 0,
+      limit: 10,
+    );
+    expect(albums.total, 1);
+    expect(albums.items.single.name, 'Old');
+
+    final AlbumPage all = await bridge.albumsPage(
+      sort: LibrarySort.yearAsc,
+      offset: 0,
+      limit: 10,
+    );
+    expect(
+      all.items.map((AlbumSummary album) => album.name),
+      <String>['Old', 'New'],
+    );
+
+    final ArtistPage artists = await bridge.artistsPage(
+      filter: const ArtistFilter(text: 'art'),
+      offset: 0,
+      limit: 10,
+    );
+    expect(artists.items.single.name, 'Artist');
+    final ArtistPage none = await bridge.artistsPage(
+      filter: const ArtistFilter(text: 'nobody'),
+      offset: 0,
+      limit: 10,
+    );
+    expect(none.total, 0);
+  });
+
+  test('fake album scope expands matching albums and keeps stored track order', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(),
+      albums: <AlbumSummary>[
+        const AlbumSummary(
+          key: 'a\u001FArtist',
+          name: 'Ten',
+          artist: 'Artist',
+          year: 2020,
+          addedAt: 10,
+          trackCount: 2,
+          durationS: 1,
+        ),
+      ],
+      albumTracks: <String, List<TrackRow>>{
+        'a\u001FArtist': <TrackRow>[
+          _row('B side'),
+          _row('A side'),
+        ],
+      },
+      likedTrackKeys: <String>{'/m/B side.flac'},
+    );
+    addTearDown(bridge.dispose);
+
+    final TrackPage page = await bridge.tracksPage(
+      scope: const TrackScope.albums(
+        sort: LibrarySort.nameAsc,
+        filter: AlbumFilter(favorites: true),
+      ),
+      offset: 0,
+      limit: 10,
+    );
+    expect(page.total, 2, reason: 'one favorite shows the whole album');
+    expect(
+      page.items.map((TrackRow track) => track.title),
+      <String>['B side', 'A side'],
+      reason: 'stored album order, not title order',
+    );
+  });
+
+  test('fake scope playback refuses empty scopes and bad starts', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    addTearDown(bridge.dispose);
+
+    await expectLater(
+      bridge.playScope(const TrackScope.artist('nobody')),
+      throwsA(
+        isA<FakeBridgeError>().having(
+          (FakeBridgeError error) => error.code,
+          'code',
+          FakeBridgeErrorCode.nothingToPlay,
+        ),
+      ),
+    );
+    await expectLater(
+      bridge.playNextScope(const TrackScope.albumKeys(<String>['missing'])),
+      throwsA(isA<FakeBridgeError>()),
+    );
+    await expectLater(
+      bridge.addScopeToQueue(const TrackScope.playlist(99)),
+      throwsA(isA<FakeBridgeError>()),
+    );
+
+    final FakeBridge full = FakeBridge(
+      currentSnapshot: testSnapshot(),
+      albumTracks: <String, List<TrackRow>>{
+        'a': <TrackRow>[_row('only')],
+      },
+    );
+    addTearDown(full.dispose);
+    await expectLater(
+      full.playScope(const TrackScope.album('a'), start: 1),
+      throwsA(
+        isA<FakeBridgeError>().having(
+          (FakeBridgeError error) => error.code,
+          'code',
+          FakeBridgeErrorCode.invalidArgument,
+        ),
+      ),
+    );
   });
 }

@@ -120,7 +120,7 @@ impl AlbumSummary {
 /// One artist row of a library page, grouped from the album artists like the artist grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtistSummary {
-    /// Page key ([`azurose_core::library_view::artist_key`], case-folded).
+    /// Page key ([`azurose_core::library_view::artist_key`], 1.0 Unicode-lowercase identity).
     pub key: String,
     pub name: String,
     pub album_count: u32,
@@ -202,14 +202,22 @@ pub enum TrackScope {
     All,
     /// One album, keyed by [`AlbumSummary::key`] (name + U+001F + album artist).
     Album(String),
-    /// The albums of one artist, keyed by [`ArtistSummary::key`] (folded with `artist_key`).
+    /// The albums of one artist, keyed by [`ArtistSummary::key`] (1.0 identity key).
     Artist(String),
     /// A custom playlist, in its stored (drag) order.
     Playlist(i64),
-    /// Liked Songs, in its stored order.
+    /// Favorites, in their stored order.
     Liked,
     /// A smart playlist, evaluated with the saved rules, sort and limit.
     SmartPlaylist(i64),
+    /// The filtered/sorted album grid the Albums tab currently shows (GAP-B1):
+    /// every track of every matching album, each album in stored disc/track order.
+    Albums {
+        sort: LibrarySort,
+        filter: AlbumFilter,
+    },
+    /// An explicit album selection, in the caller's order; each album in stored disc/track order.
+    AlbumKeys(Vec<String>),
 }
 
 /// A resolved track scope: its playback source descriptor and every track, in play order.

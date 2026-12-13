@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 83839381;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1747583398;
 
 // Section: executor
 
@@ -107,7 +107,8 @@ fn wire__crate__api__player__add_scope_to_queue_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_scope = <crate::api::library::TrackScopeDto>::sse_decode(&mut deserializer);
-            let api_sort = <crate::api::library::LibrarySort>::sse_decode(&mut deserializer);
+            let api_sort =
+                <Option<crate::api::library::LibrarySort>>::sse_decode(&mut deserializer);
             let api_filter = <crate::api::library::TrackFilter>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -950,7 +951,8 @@ fn wire__crate__api__player__insert_play_next_scope_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_scope = <crate::api::library::TrackScopeDto>::sse_decode(&mut deserializer);
-            let api_sort = <crate::api::library::LibrarySort>::sse_decode(&mut deserializer);
+            let api_sort =
+                <Option<crate::api::library::LibrarySort>>::sse_decode(&mut deserializer);
             let api_filter = <crate::api::library::TrackFilter>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1438,7 +1440,8 @@ fn wire__crate__api__player__play_scope_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_scope = <crate::api::library::TrackScopeDto>::sse_decode(&mut deserializer);
-            let api_sort = <crate::api::library::LibrarySort>::sse_decode(&mut deserializer);
+            let api_sort =
+                <Option<crate::api::library::LibrarySort>>::sse_decode(&mut deserializer);
             let api_filter = <crate::api::library::TrackFilter>::sse_decode(&mut deserializer);
             let api_start = <Option<u32>>::sse_decode(&mut deserializer);
             let api_shuffle = <Option<bool>>::sse_decode(&mut deserializer);
@@ -2191,6 +2194,70 @@ fn wire__crate__api__event__tags__tags_event_kind_default_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Ok::<_, ()>(crate::api::event::tags::TagsEventKind::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__library__track_scope_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "track_scope_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::library::TrackScopeDto::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__library__track_scope_kind_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "track_scope_kind_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::library::TrackScopeKind::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -4125,6 +4192,17 @@ impl SseDecode for Option<crate::api::event::transport::AccentDto> {
     }
 }
 
+impl SseDecode for Option<crate::api::library::AlbumFilter> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::library::AlbumFilter>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::event::audio::AudioEvent> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4293,6 +4371,17 @@ impl SseDecode for Option<crate::api::event::library::LibraryEvent> {
             return Some(<crate::api::event::library::LibraryEvent>::sse_decode(
                 deserializer,
             ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::library::LibrarySort> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::library::LibrarySort>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -5876,10 +5965,16 @@ impl SseDecode for crate::api::library::TrackScopeDto {
         let mut var_kind = <crate::api::library::TrackScopeKind>::sse_decode(deserializer);
         let mut var_key = <Option<String>>::sse_decode(deserializer);
         let mut var_id = <Option<i64>>::sse_decode(deserializer);
+        let mut var_sort = <Option<crate::api::library::LibrarySort>>::sse_decode(deserializer);
+        let mut var_filter = <Option<crate::api::library::AlbumFilter>>::sse_decode(deserializer);
+        let mut var_keys = <Vec<String>>::sse_decode(deserializer);
         return crate::api::library::TrackScopeDto {
             kind: var_kind,
             key: var_key,
             id: var_id,
+            sort: var_sort,
+            filter: var_filter,
+            keys: var_keys,
         };
     }
 }
@@ -5895,6 +5990,8 @@ impl SseDecode for crate::api::library::TrackScopeKind {
             3 => crate::api::library::TrackScopeKind::Playlist,
             4 => crate::api::library::TrackScopeKind::Liked,
             5 => crate::api::library::TrackScopeKind::SmartPlaylist,
+            6 => crate::api::library::TrackScopeKind::Albums,
+            7 => crate::api::library::TrackScopeKind::AlbumKeys,
             _ => unreachable!("Invalid variant for TrackScopeKind: {}", inner),
         };
     }
@@ -6351,24 +6448,36 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        62 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__event__transport__transport_event_default_impl(
+        62 => wire__crate__api__library__track_scope_dto_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__event__transport__transport_event_kind_default_impl(
+        63 => wire__crate__api__library__track_scope_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        65 => wire__crate__api__engine__undo_impl(port, ptr, rust_vec_len, data_len),
-        66 => {
+        64 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__event__transport__transport_event_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        66 => wire__crate__api__event__transport__transport_event_kind_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        67 => wire__crate__api__engine__undo_impl(port, ptr, rust_vec_len, data_len),
+        68 => {
             wire__crate__api__event__ytm__ytm_event_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        67 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
+        69 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
@@ -9189,6 +9298,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::TrackScopeDto {
             self.kind.into_into_dart().into_dart(),
             self.key.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
+            self.sort.into_into_dart().into_dart(),
+            self.filter.into_into_dart().into_dart(),
+            self.keys.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9214,6 +9326,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::library::TrackScopeKind {
             Self::Playlist => 3.into_dart(),
             Self::Liked => 4.into_dart(),
             Self::SmartPlaylist => 5.into_dart(),
+            Self::Albums => 6.into_dart(),
+            Self::AlbumKeys => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -10785,6 +10899,16 @@ impl SseEncode for Option<crate::api::event::transport::AccentDto> {
     }
 }
 
+impl SseEncode for Option<crate::api::library::AlbumFilter> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::library::AlbumFilter>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::event::audio::AudioEvent> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10921,6 +11045,16 @@ impl SseEncode for Option<crate::api::event::library::LibraryEvent> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::event::library::LibraryEvent>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::library::LibrarySort> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::library::LibrarySort>::sse_encode(value, serializer);
         }
     }
 }
@@ -12089,6 +12223,9 @@ impl SseEncode for crate::api::library::TrackScopeDto {
         <crate::api::library::TrackScopeKind>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.key, serializer);
         <Option<i64>>::sse_encode(self.id, serializer);
+        <Option<crate::api::library::LibrarySort>>::sse_encode(self.sort, serializer);
+        <Option<crate::api::library::AlbumFilter>>::sse_encode(self.filter, serializer);
+        <Vec<String>>::sse_encode(self.keys, serializer);
     }
 }
 
@@ -12103,6 +12240,8 @@ impl SseEncode for crate::api::library::TrackScopeKind {
                 crate::api::library::TrackScopeKind::Playlist => 3,
                 crate::api::library::TrackScopeKind::Liked => 4,
                 crate::api::library::TrackScopeKind::SmartPlaylist => 5,
+                crate::api::library::TrackScopeKind::Albums => 6,
+                crate::api::library::TrackScopeKind::AlbumKeys => 7,
                 _ => {
                     unimplemented!("");
                 }

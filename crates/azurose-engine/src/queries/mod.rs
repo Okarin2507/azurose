@@ -30,8 +30,11 @@
 mod cache;
 mod dataset;
 mod engine;
+mod filters;
 mod pages;
 mod requests;
+mod scope;
+mod search;
 
 pub(crate) use cache::{FeedCell, LibraryFeed, QueryCache};
 pub(crate) use requests::QueryRequest;

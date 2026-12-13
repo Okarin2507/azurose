@@ -29,11 +29,11 @@ pub fn fold(s: &str) -> String {
     for c in lowered.chars() {
         if is_combining_mark(c) {
             // A mark left by lowercasing (`İ` → `i` + U+0307) belongs to the Latin base and is
-            // dropped; a non-Latin mark (Thai, Arabic, Japanese) stays significant.
+            // dropped; a non-Latin mark (Thai, Arabic, Japanese) stays significant. Keep
+            // `after_latin` set so a stacked second mark is dropped too.
             if !after_latin {
                 out.push(c);
             }
-            after_latin = false;
             continue;
         }
         if c.is_ascii() {
@@ -142,10 +142,22 @@ pub fn contains_folded(haystack: &str, folded_needle: &str) -> bool {
     fold(haystack).contains(folded_needle)
 }
 
-/// The artist key an artist page is opened with.
+/// The 1.0 artist identity key: Unicode lowercase only.
+///
+/// Artist identity is deliberately *not* diacritic- or kana-folded: artist pictures
+/// (`artists/{a_,c_}<sha256(key)>.jpg`), `misses.json` and the artist page key all depend on the
+/// exact 1.0 key, and `さくら`/`サクラ` or `Beyonce`/`Beyoncé` stay distinct artists. This matches
+/// `legacy/desktop-iced/src/playback/library_view.rs` and
+/// `legacy/android/rust/azurose-core/src/library_view.rs`, whose `fold` was `to_lowercase`. Search
+/// and sort use [`fold`] instead.
+pub(super) fn identity_fold(s: &str) -> String {
+    s.to_lowercase()
+}
+
+/// The artist key an artist page is opened with (1.0 identity, `to_lowercase`).
 pub fn artist_key(name: &str) -> String {
     let trimmed = name.trim();
-    fold(if trimmed.is_empty() {
+    identity_fold(if trimmed.is_empty() {
         UNKNOWN_ARTIST
     } else {
         trimmed

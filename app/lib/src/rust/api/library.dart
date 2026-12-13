@@ -543,7 +543,7 @@ class TrackPage {
           generation == other.generation;
 }
 
-/// A track scope: the kind plus the key or id that kind needs.
+/// A track scope: the kind plus the key, id or album list that kind needs.
 class TrackScopeDto {
   final TrackScopeKind kind;
 
@@ -553,10 +553,35 @@ class TrackScopeDto {
   /// `Playlist` and `SmartPlaylist` scopes.
   final int? id;
 
-  const TrackScopeDto({required this.kind, this.key, this.id});
+  /// `Albums` scope: the album-grid sort.
+  final LibrarySort? sort;
+
+  /// `Albums` scope: the album-grid text/chip filter.
+  final AlbumFilter? filter;
+
+  /// `AlbumKeys` scope: album keys in the caller's order.
+  final List<String> keys;
+
+  const TrackScopeDto({
+    required this.kind,
+    this.key,
+    this.id,
+    this.sort,
+    this.filter,
+    required this.keys,
+  });
+
+  static Future<TrackScopeDto> default_() =>
+      RustLib.instance.api.crateApiLibraryTrackScopeDtoDefault();
 
   @override
-  int get hashCode => kind.hashCode ^ key.hashCode ^ id.hashCode;
+  int get hashCode =>
+      kind.hashCode ^
+      key.hashCode ^
+      id.hashCode ^
+      sort.hashCode ^
+      filter.hashCode ^
+      keys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -565,11 +590,30 @@ class TrackScopeDto {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           key == other.key &&
-          id == other.id;
+          id == other.id &&
+          sort == other.sort &&
+          filter == other.filter &&
+          keys == other.keys;
 }
 
 /// Which tracks [`tracks_page`] covers.
-enum TrackScopeKind { all, album, artist, playlist, liked, smartPlaylist }
+enum TrackScopeKind {
+  all,
+  album,
+  artist,
+  playlist,
+  liked,
+  smartPlaylist,
+
+  /// The filtered/sorted album grid (GAP-B1); needs `sort` and optionally `filter`.
+  albums,
+
+  /// An explicit album selection in `keys` order.
+  albumKeys;
+
+  static Future<TrackScopeKind> default_() =>
+      RustLib.instance.api.crateApiLibraryTrackScopeKindDefault();
+}
 
 class TrackSummary {
   /// `Track.id` (the absolute file path for local files); pass it to the play/queue commands.
