@@ -191,4 +191,22 @@ fn every_event_domain_has_a_projection() {
     );
     let event = platform.platform.expect("platform payload");
     assert_eq!(event.dark, Some(true));
+
+    // B1: `WindowCommand(Quit)` is the signal-handler trigger. It must reach the platform DTO
+    // with its action intact, or Dart never starts the shutdown.
+    let quit = project(
+        13,
+        EngineEventKind::Platform(engine_event::platform::Event::WindowCommand(
+            azurose_engine::protocol::types::WindowAction::Quit,
+        )),
+    );
+    let event = quit.platform.expect("quit payload");
+    assert_eq!(
+        event.kind,
+        crate::api::event::platform::PlatformEventKind::WindowCommand
+    );
+    assert_eq!(
+        event.window,
+        Some(azurose_engine::protocol::types::WindowAction::Quit)
+    );
 }
