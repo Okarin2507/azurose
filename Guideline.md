@@ -76,6 +76,7 @@ Use this table to jump straight to the right module before searching the repo:
 | **Lyrics** | `crates/azurose-engine/src/handlers/lyrics{,/batch}.rs`, `crates/azurose-core/src/lyrics.rs`, `crates/azurose-online/src/lyrics_lookup/` |
 | **YouTube Music (audio, MV, cookies, lyrics)** | `crates/azurose-engine/src/handlers/{ytm,ytm_video}.rs`, `crates/azurose-online/src/ytm/` (feature `ytm`), `crates/azurose-core/src/ytm_contract.rs` |
 | **Desktop integration (MPRIS, tray, power, portals, GPU, RPC)** | `crates/azurose-platform-linux/src/{linux_platform,mpris,tray,portal,gpu_policy,power_profile,single_instance,malloc_tuning}.rs`, `crates/azurose-engine/src/handlers/integrations.rs`, `crates/azurose-online/src/discord_rpc/`, `crates/azurose-audio-linux/src/device_reservation.rs` |
+| **Flutter theme layer (`azurose_ui`, P4–P7)** | `packages/azurose_ui/lib/{theme,adaptive,icons}/` (theme, adaptive scaffold, Material Symbols constants), `packages/azurose_ui/README.md`, bundled font subsets with `tool/subset_roboto.sh` and `tool/subset_symbols.sh` |
 | **Frozen 1.0 apps (iced desktop, Compose Android)** | `legacy/desktop-iced/src/`, `legacy/android/` — reference only; not built from `dev` |
 | **Screenshot harness & packaging** | `legacy/desktop-iced/src/devshot.rs` (tag `legacy-desktop-1.0.0` only), `packaging/linux/` |
 

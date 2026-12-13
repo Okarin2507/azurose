@@ -1,0 +1,6 @@
+# Dart/Flutter tool output. Packages do not commit pubspec.lock (Dart convention).
+.dart_tool/
+build/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
