@@ -3,31 +3,38 @@
 /// Checked here:
 ///   - Dart rule 1 (import direction): `app -> features -> core / azurose_ui`; `core` never
 ///     imports `app` or `features`; a feature imports another feature only through that
-///     feature's barrel `<feature>.dart`; only `core/bridge` imports `src/rust`.
+///     feature's barrel `<feature>.dart`; only `core/bridge` imports `src/rust`. Every quoted
+///     URI of an `import`/`export` directive is checked, including conditional
+///     (`if (dart.library.io) '...'`), wrapped and same-line directives; comments are ignored.
 ///   - Dart rule 3 (file size): soft limit 300 lines (warned), hard limit 500 lines (fails).
 ///     Generated code is exempt.
 ///   - Dart rule 4 (naming), where mechanical: `snake_case.dart`; `presentation/pages/*`
 ///     ends in `_page.dart`; `presentation/sections/*` ends in `_section.dart`;
 ///     `application/*` ends in `_controller.dart` or `_notifier.dart`.
-///   - The §3.8 tree (file placement): only `main.dart` directly in `app/lib/`; feature code
-///     under `features/<feature>/` with only the `<feature>.dart` barrel at its root; core code
-///     in a named subdirectory; only the generated bindings under `src/`; only the
-///     `azurose_ui.dart` barrel directly in the package.
+///   - The §3.8 tree (file placement): only `main.dart` directly in `app/lib/`; `app/lib/` only
+///     holds `app/`, `core/`, `features/` and `src/`; core code only in `bridge/`, `state/`,
+///     `actions/`, `platform/`, `l10n/` or `util/`; feature code under
+///     `features/<feature>/{application,presentation}` with only the `<feature>.dart` barrel at
+///     its root; `presentation/` only holds `pages/`, `sections/`, `widgets/` and `layouts/`;
+///     `src/` only holds the generated `rust/` bindings; `azurose_ui/lib/` only holds `theme/`,
+///     `adaptive/`, `widgets/`, `icons/` and the `azurose_ui.dart` barrel.
 ///   - Dart rule 6 (package imports): no relative imports outside generated code.
 ///
 /// Usage:
 ///   dart tools/lint/check_dart_imports.dart [--root DIR] [--allowlist FILE] [--strict]
 ///   dart tools/lint/check_dart_imports.dart --self-test
 ///
-/// Prints every finding as `path:line: rule: message` (paths relative to the root). Exits 0 when
-/// only allowlisted findings remain, 1 on violations, 2 on bad usage.
+/// Prints every finding as `path:line: rule: message [detail: <detail>]` (paths relative to the
+/// root). Exits 0 when only allowlisted findings remain, 1 on violations or stale allowlist
+/// entries, 2 on bad usage.
 ///
 /// `--strict` ignores the allowlist, for when a file is about to be fixed. The allowlist
 /// (`tools/lint/dart_allowlist.txt`) records pre-existing findings so new ones fail CI:
 ///
 ///     <path> | <rule> | <detail> | <why it is allowed>
 ///
-/// One entry per finding; comments start with `#`. Remove an entry when the finding is fixed.
+/// One entry per finding; comments start with `#`. An entry whose finding no longer exists is
+/// stale and fails the check. Remove an entry when the finding is fixed.
 library;
 
 import 'dart:convert';
@@ -41,10 +48,39 @@ const List<String> _sourceRoots = <String>[
   'packages/azurose_ui/lib',
 ];
 
-final RegExp _importPattern = RegExp(
-  r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-);
+final RegExp _directiveKeywordPattern = RegExp(r'\b(import|export)\b');
+final RegExp _quotedUriPattern = RegExp(r'''(['"])([^'"]*)\1''');
 final RegExp _snakeCasePattern = RegExp(r'^[a-z0-9]+(?:_[a-z0-9]+)*\.dart$');
+final RegExp _identifierCharPattern = RegExp(r'[\w$]');
+
+/// Directory names §3.8 allows directly under each root.
+const Set<String> _appLibDirectories = <String>{
+  'app',
+  'core',
+  'features',
+  'src',
+};
+const Set<String> _coreDirectories = <String>{
+  'bridge',
+  'state',
+  'actions',
+  'platform',
+  'l10n',
+  'util',
+};
+const Set<String> _featureDirectories = <String>{'application', 'presentation'};
+const Set<String> _presentationDirectories = <String>{
+  'pages',
+  'sections',
+  'widgets',
+  'layouts',
+};
+const Set<String> _uiDirectories = <String>{
+  'theme',
+  'adaptive',
+  'widgets',
+  'icons',
+};
 
 void main(List<String> arguments) {
   String root = _repositoryRoot();
@@ -84,8 +120,11 @@ void main(List<String> arguments) {
   );
   final report = _check(absoluteRoot, allowlist: allowlist, strict: strict);
   _printReport(report);
-  exitCode = report.violations.isEmpty ? 0 : 1;
+  exitCode = _exitCode(report);
 }
+
+int _exitCode(Report report) =>
+    report.violations.isEmpty && report.stale.isEmpty ? 0 : 1;
 
 /// A single finding. `detail` is the allowlist key below the path; it is stable.
 final class Finding {
@@ -106,15 +145,18 @@ final class Finding {
   String get key => '$path|$rule|$detail';
 
   @override
-  String toString() => '$path:$line: $rule: $message';
+  String toString() => '$path:$line: $rule: $message [detail: $detail]';
 }
 
 final class Report {
-  Report(this.violations, this.allowed, this.warnings);
+  Report(this.violations, this.allowed, this.warnings, this.stale);
 
   final List<Finding> violations;
   final List<Finding> allowed;
   final List<Finding> warnings;
+
+  /// Allowlist keys with no matching finding (only populated outside `--strict`).
+  final List<String> stale;
 }
 
 /// Runs all checks under [root] and returns the findings, sorted by path and line.
@@ -126,8 +168,10 @@ Report _check(
   final violations = <Finding>[];
   final allowed = <Finding>[];
   final warnings = <Finding>[];
+  final seenKeys = <String>{};
 
   void add(Finding finding) {
+    seenKeys.add(finding.key);
     final reason = allowlist[finding.key];
     if (reason != null && !strict) {
       allowed.add(finding);
@@ -148,7 +192,7 @@ Report _check(
       }
       final content = file.readAsStringSync();
       final lines = const LineSplitter().convert(content);
-      _checkImports(relative, lines, add);
+      _checkImports(relative, content, add);
       _checkFileSize(relative, lines.length, add, warnings);
       _checkNaming(relative, add);
       _checkPlacement(relative, add);
@@ -163,50 +207,224 @@ Report _check(
   violations.sort(compare);
   allowed.sort(compare);
   warnings.sort(compare);
-  return Report(violations, allowed, warnings);
+  final stale = strict
+      ? <String>[]
+      : (allowlist.keys.where((key) => !seenKeys.contains(key)).toList()
+          ..sort());
+  return Report(violations, allowed, warnings, stale);
 }
 
-void _checkImports(
-  String path,
-  List<String> lines,
-  void Function(Finding) add,
-) {
+void _checkImports(String path, String content, void Function(Finding) add) {
   final layer = _layerOf(path);
-  for (var i = 0; i < lines.length; i++) {
-    final match = _importPattern.firstMatch(lines[i]);
-    if (match == null) {
-      continue;
-    }
-    final uri = match.group(1)!;
-    final line = i + 1;
+  final stripped = _stripComments(content);
+  for (final directive in _directives(stripped)) {
+    for (final match in _quotedUriPattern.allMatches(directive.text)) {
+      final uri = match.group(2)!;
+      final line = _lineAt(stripped, directive.start + match.start);
 
-    if (!uri.contains(':')) {
-      add(
-        Finding(
-          path: path,
-          line: line,
-          rule: 'package-import',
-          detail: 'relative:$uri',
-          message:
-              'use a package: import instead of the relative "$uri" '
-              '(§3.8 Dart rule 6)',
-        ),
-      );
-      continue;
+      if (!uri.contains(':')) {
+        add(
+          Finding(
+            path: path,
+            line: line,
+            rule: 'package-import',
+            detail: 'relative:$uri',
+            message:
+                'use a package: import instead of the relative "$uri" '
+                '(§3.8 Dart rule 6)',
+          ),
+        );
+        continue;
+      }
+      if (uri.startsWith('dart:')) {
+        continue;
+      }
+      if (uri.startsWith('package:azurose/')) {
+        _checkAppImport(path, layer, uri, line, add);
+        continue;
+      }
+      if (uri.startsWith('package:azurose_ui/')) {
+        // The theme package, the app and its features may all import it (app -> azurose_ui).
+        continue;
+      }
+      // Every other package: import is an external dependency, allowed.
     }
-    if (uri.startsWith('dart:')) {
-      continue;
-    }
-    if (uri.startsWith('package:azurose/')) {
-      _checkAppImport(path, layer, uri, line, add);
-      continue;
-    }
-    if (uri.startsWith('package:azurose_ui/')) {
-      // The theme package, the app and its features may all import it (app -> azurose_ui).
-      continue;
-    }
-    // Every other package: import is an external dependency, allowed.
   }
+}
+
+/// One `import` or `export` directive, from its keyword to its terminating `;` (or the end of the
+/// file when the directive is malformed). `start` is its offset in the comment-stripped source.
+final class _Directive {
+  const _Directive(this.start, this.text);
+
+  final int start;
+  final String text;
+}
+
+/// Finds import/export directives, including wrapped ones and several on one line. Directives are
+/// top-level, so a keyword is accepted only outside string literals and at the start of the file
+/// or after a `;`/`}`.
+Iterable<_Directive> _directives(String source) sync* {
+  final code = _codePositions(source);
+  for (final match in _directiveKeywordPattern.allMatches(source)) {
+    if (!code[match.start]) {
+      continue;
+    }
+    var before = match.start - 1;
+    while (before >= 0 && _isWhitespace(source[before])) {
+      before--;
+    }
+    if (before >= 0 && source[before] != ';' && source[before] != '}') {
+      continue;
+    }
+
+    var end = match.end;
+    String? quote;
+    while (end < source.length) {
+      final char = source[end];
+      if (quote == null) {
+        if (char == ';') {
+          break;
+        }
+        if (char == "'" || char == '"') {
+          quote = char;
+        }
+      } else if (char == '\\') {
+        // Skip the escaped character so a quote inside the URI cannot end the directive.
+        end++;
+      } else if (char == quote) {
+        quote = null;
+      }
+      end++;
+    }
+    yield _Directive(match.start, source.substring(match.start, end));
+  }
+}
+
+/// Marks every byte that is outside a string literal, so a keyword inside a string cannot be
+/// mistaken for a directive.
+List<bool> _codePositions(String source) {
+  final code = List<bool>.filled(source.length, true);
+  var i = 0;
+  while (i < source.length) {
+    final char = source[i];
+    if (char == "'" || char == '"') {
+      final end = _stringEnd(source, i);
+      for (var j = i; j < end; j++) {
+        code[j] = false;
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return code;
+}
+
+/// Blanks out Dart comments while keeping every byte offset and newline in place, so line numbers
+/// and directive offsets stay valid. String literals are copied through untouched (a `//` inside
+/// a string is not a comment), and block comments nest as in Dart.
+String _stripComments(String source) {
+  final out = StringBuffer();
+  var i = 0;
+  while (i < source.length) {
+    final char = source[i];
+    final next = i + 1 < source.length ? source[i + 1] : '';
+
+    if (char == '/' && next == '/') {
+      while (i < source.length && source[i] != '\n') {
+        out.write(' ');
+        i++;
+      }
+      continue;
+    }
+
+    if (char == '/' && next == '*') {
+      var depth = 1;
+      out.write('  ');
+      i += 2;
+      while (i < source.length && depth > 0) {
+        if (source[i] == '/' && i + 1 < source.length && source[i + 1] == '*') {
+          depth++;
+          out.write('  ');
+          i += 2;
+        } else if (source[i] == '*' &&
+            i + 1 < source.length &&
+            source[i + 1] == '/') {
+          depth--;
+          out.write('  ');
+          i += 2;
+        } else {
+          out.write(source[i] == '\n' ? '\n' : ' ');
+          i++;
+        }
+      }
+      continue;
+    }
+
+    if (char == "'" || char == '"') {
+      final end = _stringEnd(source, i);
+      out.write(source.substring(i, end));
+      i = end;
+      continue;
+    }
+
+    out.write(char);
+    i++;
+  }
+  return out.toString();
+}
+
+/// The index just past the string literal that starts at [quoteIndex].
+int _stringEnd(String source, int quoteIndex) {
+  final quote = source[quoteIndex];
+  final triple =
+      quoteIndex + 2 < source.length &&
+      source[quoteIndex + 1] == quote &&
+      source[quoteIndex + 2] == quote;
+  final delimiter = triple ? '$quote$quote$quote' : quote;
+  final raw = _isRawString(source, quoteIndex);
+  var i = quoteIndex + delimiter.length;
+  while (i < source.length) {
+    if (!raw && source[i] == '\\' && i + 1 < source.length) {
+      i += 2;
+      continue;
+    }
+    if (source.startsWith(delimiter, i)) {
+      return i + delimiter.length;
+    }
+    i++;
+  }
+  return source.length;
+}
+
+bool _isRawString(String source, int quoteIndex) {
+  if (quoteIndex == 0 || source[quoteIndex - 1] != 'r') {
+    return false;
+  }
+  if (quoteIndex == 1) {
+    return true;
+  }
+  return !_identifierCharPattern.hasMatch(source[quoteIndex - 2]);
+}
+
+bool _isWhitespace(String char) =>
+    char == ' ' ||
+    char == '\t' ||
+    char == '\r' ||
+    char == '\n' ||
+    char == '\f' ||
+    char == '\v';
+
+int _lineAt(String source, int index) {
+  var line = 1;
+  final end = index < source.length ? index : source.length;
+  for (var i = 0; i < end; i++) {
+    if (source[i] == '\n') {
+      line++;
+    }
+  }
+  return line;
 }
 
 void _checkAppImport(
@@ -419,9 +637,9 @@ void _checkNaming(String path, void Function(Finding) add) {
   }
 }
 
-/// The §3.8 tree, as far as it is mechanical: a Dart file at a layer root is reachable from every
-/// layer and would escape the import-direction rules above, so each root only allows its barrel
-/// (or `main.dart`).
+/// The §3.8 tree, as far as it is mechanical. A Dart file at a layer root is reachable from every
+/// layer and would escape the import-direction rules above, so each root only allows the
+/// directories §3.8 names, plus its barrel (or `main.dart`).
 void _checkPlacement(String path, void Function(Finding) add) {
   final parts = path.split('/');
 
@@ -440,32 +658,109 @@ void _checkPlacement(String path, void Function(Finding) add) {
   if (path == 'app/lib/main.dart') {
     return;
   }
-  if (path.startsWith('app/lib/') && parts.length == 3) {
-    flag(
-      'app-root:${parts[2]}',
-      'only main.dart may sit directly in app/lib/ (§3.8 Dart app layout); '
-          'move ${parts[2]} into app/, core/, features/ or src/',
-    );
-  } else if (path.startsWith('app/lib/core/') && parts.length == 4) {
+
+  if (path.startsWith('app/lib/')) {
+    final top = parts[2];
+    if (!_appLibDirectories.contains(top)) {
+      flag(
+        'app-root:$top',
+        'app/lib/ only holds main.dart and the app/, core/, features/ and src/ '
+            'directories (§3.8 Dart app layout); move $top under one of them',
+      );
+      return;
+    }
+    switch (top) {
+      case 'core':
+        _checkCorePlacement(parts, flag);
+      case 'features':
+        _checkFeaturePlacement(parts, flag);
+      case 'src':
+        _checkSrcPlacement(parts, flag);
+    }
+    return;
+  }
+
+  if (path.startsWith('packages/azurose_ui/lib/')) {
+    if (parts.length == 4) {
+      if (parts[3] != 'azurose_ui.dart') {
+        flag(
+          'ui-root:${parts[3]}',
+          'only azurose_ui.dart may sit directly in packages/azurose_ui/lib/ '
+              '(§3.8 package layout); move ${parts[3]} into theme/, adaptive/, '
+              'widgets/ or icons/',
+        );
+      }
+      return;
+    }
+    final directory = parts[3];
+    if (!_uiDirectories.contains(directory)) {
+      flag(
+        'ui-dir:$directory',
+        'packages/azurose_ui/lib/ only holds theme/, adaptive/, widgets/ and '
+            'icons/ (§3.8 package layout), not $directory/',
+      );
+    }
+  }
+}
+
+void _checkCorePlacement(
+  List<String> parts,
+  void Function(String, String) flag,
+) {
+  if (parts.length == 4) {
     flag(
       'core-root:${parts[3]}',
       'core/ code lives in bridge/, state/, actions/, platform/, l10n/ or '
           'util/ (§3.8 Dart app layout), not directly in core/',
     );
-  } else if (path.startsWith('app/lib/src/') && parts.length == 4) {
+    return;
+  }
+  final directory = parts[3];
+  if (!_coreDirectories.contains(directory)) {
+    flag(
+      'core-dir:$directory',
+      'core/ code lives in bridge/, state/, actions/, platform/, l10n/ or '
+          'util/ (§3.8 Dart app layout), not $directory/',
+    );
+  }
+}
+
+void _checkSrcPlacement(
+  List<String> parts,
+  void Function(String, String) flag,
+) {
+  if (parts.length == 4) {
     flag(
       'src-root:${parts[3]}',
       'app/lib/src/ only holds the generated rust/ bindings (§3.8); move '
           '${parts[3]} elsewhere',
     );
-  } else if (path.startsWith('app/lib/features/') && parts.length == 4) {
+    return;
+  }
+  if (parts[3] != 'rust') {
+    flag(
+      'src-dir:${parts[3]}',
+      'app/lib/src/ only holds the generated rust/ bindings (§3.8); move '
+          '${parts[3]}/ elsewhere',
+    );
+  }
+}
+
+void _checkFeaturePlacement(
+  List<String> parts,
+  void Function(String, String) flag,
+) {
+  if (parts.length == 4) {
     flag(
       'features-root:${parts[3]}',
       'app/lib/features/ holds one directory per feature (§3.8); '
           '${parts[3]} must live in features/<feature>/',
     );
-  } else if (path.startsWith('app/lib/features/') && parts.length == 5) {
-    final feature = parts[3];
+    return;
+  }
+
+  final feature = parts[3];
+  if (parts.length == 5) {
     final name = parts[4];
     if (name != '$feature.dart') {
       flag(
@@ -474,15 +769,38 @@ void _checkPlacement(String path, void Function(Finding) add) {
             '$feature.dart (§3.8); move $name into application/ or presentation/',
       );
     }
-  } else if (path.startsWith('packages/azurose_ui/lib/') && parts.length == 4) {
-    if (parts[3] != 'azurose_ui.dart') {
-      flag(
-        'ui-root:${parts[3]}',
-        'only azurose_ui.dart may sit directly in packages/azurose_ui/lib/ '
-            '(§3.8 package layout); move ${parts[3]} into theme/, adaptive/, '
-            'widgets/ or icons/',
-      );
-    }
+    return;
+  }
+
+  final directory = parts[4];
+  if (!_featureDirectories.contains(directory)) {
+    flag(
+      'feature-dir:$directory',
+      'features/$feature/ only holds application/ and presentation/, plus its '
+          '$feature.dart barrel and README.md (§3.8); move $directory/ under '
+          'one of them',
+    );
+    return;
+  }
+
+  if (directory != 'presentation') {
+    return;
+  }
+  if (parts.length == 6) {
+    flag(
+      'presentation-root:${parts[5]}',
+      'presentation/ only holds pages/, sections/, widgets/ and layouts/ '
+          '(§3.8); move ${parts[5]} into one of them',
+    );
+    return;
+  }
+  final presentationDirectory = parts[5];
+  if (!_presentationDirectories.contains(presentationDirectory)) {
+    flag(
+      'presentation-dir:$presentationDirectory',
+      'presentation/ only holds pages/, sections/, widgets/ and layouts/ '
+          '(§3.8); move $presentationDirectory/ under one of them',
+    );
   }
 }
 
@@ -569,10 +887,18 @@ void _printReport(Report report) {
   for (final finding in report.violations) {
     stdout.writeln('$finding');
   }
+  for (final key in report.stale) {
+    stdout.writeln(
+      'allowlist-stale: $key\n'
+      '  no finding matches this tools/lint/dart_allowlist.txt entry; '
+      'remove it',
+    );
+  }
   final summary =
       'check_dart_imports: ${report.violations.length} violation(s), '
-      '${report.allowed.length} allowlisted, ${report.warnings.length} warning(s)';
-  if (report.violations.isEmpty) {
+      '${report.allowed.length} allowlisted, ${report.warnings.length} '
+      'warning(s), ${report.stale.length} stale allowlist entry/entries';
+  if (_exitCode(report) == 0) {
     stdout.writeln('$summary - OK');
   } else {
     stdout.writeln('$summary - FAILED');
@@ -618,6 +944,13 @@ int _selfTest(String toolsLintDir) {
         'package:azurose/features/player/application/player_controller.dart',
     'app/lib/features/library/presentation/widgets/album_card.dart|'
         'import-direction|rust:package:azurose/src/rust/api/engine.dart',
+    'app/lib/core/util/conditional.dart|import-direction|'
+        'core-features:package:azurose/features/player/player.dart',
+    'app/lib/core/util/wrapped.dart|import-direction|'
+        'core-features:package:azurose/features/library/library.dart',
+    'app/lib/core/util/wrapped.dart|package-import|relative:format.dart',
+    'app/lib/core/util/wrapped.dart|package-import|relative:second.dart',
+    'app/lib/core/util/exported.dart|package-import|relative:../util/format.dart',
     'app/lib/features/library/application/focus.dart|naming|application-suffix',
     'app/lib/features/library/presentation/pages/bad.dart|naming|page-suffix',
     'app/lib/features/library/presentation/sections/bad.dart|naming|'
@@ -625,12 +958,19 @@ int _selfTest(String toolsLintDir) {
     'app/lib/features/library/presentation/widgets/Bad_Card.dart|naming|'
         'snake-case',
     'app/lib/loose.dart|file-placement|app-root:loose.dart',
+    'app/lib/helpers/h.dart|file-placement|app-root:helpers',
     'app/lib/src/loose.dart|file-placement|src-root:loose.dart',
     'app/lib/features/loose.dart|file-placement|features-root:loose.dart',
     'app/lib/core/stray.dart|file-placement|core-root:stray.dart',
+    'app/lib/core/widgets/x.dart|file-placement|core-dir:widgets',
     'app/lib/features/library/helpers.dart|file-placement|'
         'feature-root:helpers.dart',
+    'app/lib/features/library/domain/y.dart|file-placement|feature-dir:domain',
+    'app/lib/features/library/presentation/z.dart|file-placement|'
+        'presentation-root:z.dart',
     'packages/azurose_ui/lib/misc.dart|file-placement|ui-root:misc.dart',
+    'packages/azurose_ui/lib/components/c.dart|file-placement|'
+        'ui-dir:components',
     'packages/azurose_ui/lib/theme/bad.dart|import-direction|'
         'ui-app:package:azurose/core/util/format.dart',
     'packages/azurose_ui/lib/theme/bad.dart|package-import|relative:color.dart',
@@ -672,8 +1012,25 @@ int _selfTest(String toolsLintDir) {
   expect(
     '--strict ignores the allowlist',
     strict.violations.length == dirty.violations.length &&
-        strict.allowed.isEmpty,
+        strict.allowed.isEmpty &&
+        strict.stale.isEmpty,
   );
+
+  final stale = _check(
+    _join(fixtureRoot, 'violations'),
+    allowlist: <String, String?>{
+      'app/lib/loose.dart|file-placement|app-root:loose.dart': 'self-test',
+      'app/lib/features/library/domain/y.dart|naming|snake-case': 'self-test',
+    },
+  );
+  expect(
+    'an allowlist entry with no finding is reported stale',
+    stale.stale.length == 1 &&
+        stale.stale.single ==
+            'app/lib/features/library/domain/y.dart|naming|snake-case',
+    stale.stale.join('; '),
+  );
+  expect('a stale allowlist entry fails the check', _exitCode(stale) == 1);
 
   final temp = Directory.systemTemp.createTempSync('azurose-dart-lint-');
   try {

@@ -1,0 +1,3 @@
+{"packages": [
+  {"name": "azurose-core", "dependencies": [{"name": "uniffi_core", "kind": null, "target": null}]}
+]}

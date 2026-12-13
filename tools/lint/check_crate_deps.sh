@@ -10,12 +10,13 @@
 #     lives there.
 #   - Only the hosts azurose-bridge and azurose-cli depend on audio/platform crates; nothing
 #     depends on a host.
-#   - No crate depends on iced. Only azurose-bridge carries flutter_rust_bridge (and, from P6,
-#     uniffi).
+#   - No crate depends on iced or an iced_* crate. Only azurose-bridge carries flutter_rust_bridge
+#     and uniffi (including their _* crates; uniffi lands in P6).
 #
 # File size (§3.8 Rust rule 4): the soft limit is 600 lines. Files already above it are listed in
-# tools/lint/rust_size_allowlist.txt with a comment; a NEW file above the limit fails. Generated
-# code (frb_generated.rs) is exempt.
+# tools/lint/rust_size_allowlist.txt with a comment; a NEW file above the limit fails, and an entry
+# that no longer matches an oversized file is stale and fails too. Generated code
+# (frb_generated.rs) is exempt.
 #
 # Usage:
 #   tools/lint/check_crate_deps.sh [--strict]
@@ -90,10 +91,15 @@ def category($n):
 def reason($importer; $dep; $kind; $target):
   (category($importer)) as $ic
   | (category($dep)) as $dc
-  | if $dep == "iced" then
-      "no crate depends on iced; the iced app lives in legacy/desktop-iced (§3.8 Rust rule 1)"
-    elif ($dep == "flutter_rust_bridge" or $dep == "uniffi") and $importer != "azurose-bridge" then
+  | if ($dep == "iced" or ($dep | startswith("iced_"))) then
+      "no crate depends on iced or iced_*; the iced app lives in legacy/desktop-iced (§3.8 Rust rule 1)"
+    elif ($dep == "flutter_rust_bridge" or ($dep | startswith("flutter_rust_bridge_"))
+          or $dep == "uniffi" or ($dep | startswith("uniffi_")))
+         and $importer != "azurose-bridge" then
       "only azurose-bridge carries the frb/uniffi bindings (§3.8 Rust rule 1)"
+    elif $dep == "azurose-audio-linux" and $importer == "azurose-audio-mpv"
+         and (($target | test("target_os\\s*=\\s*\"linux\"")) | not) then
+      "azurose-audio-mpv must depend on azurose-audio-linux only behind cfg(target_os = \"linux\") (§3.8 Rust rule 1)"
     elif $dc == "external" then empty
     elif $ic == "core" then
       "azurose-core depends on no other workspace crate (§3.8 Rust rule 1)"
@@ -106,7 +112,8 @@ def reason($importer; $dep; $kind; $target):
       "only the hosts azurose-bridge and azurose-cli depend on audio/platform crates (§3.8 Rust rule 1)"
     elif ($ic == "audio" or $ic == "platform" or $ic == "online")
          and $dc != "core"
-         and ($importer != "azurose-audio-mpv" or $dep != "azurose-audio-linux") then
+         and (($importer == "azurose-audio-mpv" and $dep == "azurose-audio-linux"
+               and ($target | test("target_os\\s*=\\s*\"linux\""))) | not) then
       "audio/platform/online crates depend only on azurose-core; audio-mpv -> audio-linux is the one documented Linux edge (§3.8 Rust rule 1)"
     else empty end;
 
@@ -146,6 +153,7 @@ run_size_scan() {
   local root=${1:-$SIZE_ROOT}
   local allowlist=${2:-$SIZE_ALLOWLIST}
   local -A allowed=()
+  local -A used=()
   local line path
 
   if (( STRICT == 0 )) && [[ -f $allowlist ]]; then
@@ -165,10 +173,23 @@ run_size_scan() {
     SIZED_FILES=$((SIZED_FILES + 1))
     if (( STRICT == 0 )) && [[ -n ${allowed[$path]+x} ]]; then
       ALLOWED=$((ALLOWED + 1))
+      used["$path"]=1
       continue
     fi
     add_violation "$path:1: file-size: $lines lines exceeds the 600-line soft limit (§3.8 Rust rule 4); split it when a WP touches it"
   done < <(find "$root" -type f -name '*.rs' -not -path '*/target/*' -print0 | sort -z)
+
+  # An allowlist entry that no longer matches an oversized file is stale: fail instead of letting
+  # the list grow into a list of files that were already split. Skipped with --strict, which
+  # ignores the allowlist entirely.
+  if (( STRICT == 0 )) && (( ${#allowed[@]} > 0 )); then
+    local key
+    for key in "${!allowed[@]}"; do
+      if [[ -z ${used[$key]+x} ]]; then
+        add_violation "tools/lint/rust_size_allowlist.txt:1: allowlist-stale: '$key' matches no file over 600 lines; remove the entry"
+      fi
+    done
+  fi
 }
 
 print_report() {
@@ -226,10 +247,14 @@ self_test() {
   run_case "engine -> audio" "$fixtures/engine_audio.json" 1 "azurose-engine must not depend on azurose-audio-mpv"
   run_case "core -> engine" "$fixtures/core_engine.json" 1 "azurose-core must not depend on azurose-engine"
   run_case "any -> iced" "$fixtures/iced.json" 1 "no crate depends on iced"
+  run_case "any -> iced_*" "$fixtures/iced_prefix.json" 1 "no crate depends on iced"
   run_case "core -> flutter_rust_bridge" "$fixtures/frb.json" 1 "only azurose-bridge carries"
+  run_case "core -> uniffi_*" "$fixtures/uniffi_prefix.json" 1 "only azurose-bridge carries"
   run_case "engine -> bridge" "$fixtures/host_dep.json" 1 "no crate depends on them"
   run_case "audio -> engine" "$fixtures/audio_engine.json" 1 "depend only on azurose-core"
   run_case "platform -> audio" "$fixtures/platform_audio.json" 1 "only the hosts"
+  run_case "audio-mpv -> audio-linux without a Linux gate" \
+    "$fixtures/audio_linux_ungated.json" 1 "only behind cfg(target_os = \"linux\")"
 
   local temp
   temp=$(mktemp -d "${TMPDIR:-/tmp}/azurose-crate-deps.XXXXXX")
@@ -267,6 +292,17 @@ self_test() {
     "${VIOLATIONS[*]:-}"
   expect "600 lines and generated code are allowed" \
     "$([[ ${#VIOLATIONS[@]} -eq 1 ]] && printf 1 || printf 0)" "${VIOLATIONS[*]:-}"
+
+  printf '%s\n' "$temp/crates/a/src/big.rs" "$temp/crates/a/src/gone.rs" \
+    >"$temp/allow-stale.txt"
+  VIOLATIONS=()
+  ALLOWED=0
+  SIZED_FILES=0
+  run_size_scan "$temp/crates" "$temp/allow-stale.txt"
+  local stale_text="${VIOLATIONS[*]:-}"
+  expect "a size allowlist entry with no oversized file is stale" \
+    "$([[ ${#VIOLATIONS[@]} -eq 1 && $stale_text == *"allowlist-stale"* && $stale_text == *"gone.rs"* ]] && printf 1 || printf 0)" \
+    "$stale_text"
 
   if (( failures == 0 )); then
     printf 'check_crate_deps: self-test OK\n'
