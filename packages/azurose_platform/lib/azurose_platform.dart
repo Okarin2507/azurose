@@ -24,6 +24,14 @@ class AzurosePlatform {
     return _channel.invokeMethod<bool>('ensureEngine');
   }
 
+  /// Re-gathers the MediaStore/SAF library feed on the Kotlin side, pushes it to the
+  /// engine, and rescans through it (WP6.4 review fix 4: every user rescan on Android
+  /// must go through here, not a bare engine Rescan, so permission grants and file
+  /// changes since start-up are seen). Returns true when a fresh feed is in place.
+  static Future<bool?> refreshLibraryFeed() {
+    return _channel.invokeMethod<bool>('refreshLibraryFeed');
+  }
+
   /// The running engine's instance id on the Kotlin side. Log it next to the frb
   /// `instanceId()` value: they must match within the process.
   static Future<int?> engineInstanceId() {

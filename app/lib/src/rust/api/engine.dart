@@ -24,7 +24,7 @@ import 'settings.dart';
 import 'snapshot.dart';
 import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine_ptr`, `engine`, `init_bridge`, `invalid`, `is_running`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
+// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine_opt`, `engine_ptr`, `engine`, `init_bridge`, `invalid`, `is_running`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Starts the engine, or returns the one already running.

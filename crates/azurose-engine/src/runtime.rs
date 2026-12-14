@@ -49,6 +49,15 @@ pub struct EngineOptions {
     /// How long an undo slot stays valid. [`crate::undo::UNDO_WINDOW`] outside tests; a test or
     /// embedding host may shorten it to observe expiry without waiting eight seconds.
     pub undo_window: std::time::Duration,
+    /// The platform file opener for `content://` documents (Android SAF/MediaStore, WP6.4).
+    /// Desktop hosts leave it `None`: real paths need no opener.
+    pub uri_opener: Option<Arc<dyn azurose_core::scanner::UriOpener>>,
+    /// The host feeds library entries from a platform source (`ExternalFeed`, Android)
+    /// instead of walking only `library_folders` (WP6.4 review). Set at init — before the
+    /// first feed snapshot arrives — so even the startup scan never derives walker roots
+    /// from stored track parents (which would prune on a revoked permission, downgrade a
+    /// deleted folder to suspect, and import files the platform feed excluded).
+    pub external_feed_expected: bool,
 }
 
 impl EngineOptions {
@@ -63,6 +72,8 @@ impl EngineOptions {
             platform: Box::new(NullPlatform),
             open_uris: Vec::new(),
             undo_window: crate::undo::UNDO_WINDOW,
+            uri_opener: None,
+            external_feed_expected: false,
         }
     }
 
@@ -81,6 +92,26 @@ impl EngineOptions {
     /// Paths / URIs from the launching command line, opened once the engine is up.
     pub fn with_open_uris(mut self, uris: Vec<String>) -> Self {
         self.open_uris = uris;
+        self
+    }
+
+    /// The platform opener for `content://` documents (Android, WP6.4). `None` keeps any
+    /// opener already set (registration may have happened before engine start).
+    pub fn with_uri_opener(
+        mut self,
+        opener: Option<Arc<dyn azurose_core::scanner::UriOpener>>,
+    ) -> Self {
+        if opener.is_some() {
+            self.uri_opener = opener;
+        }
+        self
+    }
+
+    /// Declares that the host will feed library entries from a platform source
+    /// (`ExternalFeed`) rather than folder walks alone (WP6.4 review): scan roots then
+    /// come only from `settings.library_folders`, never from stored track parents.
+    pub fn with_external_feed_expected(mut self, expected: bool) -> Self {
+        self.external_feed_expected = expected;
         self
     }
 

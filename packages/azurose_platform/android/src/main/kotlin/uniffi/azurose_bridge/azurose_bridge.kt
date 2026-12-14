@@ -740,6 +740,12 @@ internal interface UniffiCallbackInterfaceEngineEventSinkMethod0 : com.sun.jna.C
 internal interface UniffiCallbackInterfaceEngineEventSinkMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceUriOpenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceUriOpenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onEvent")
 internal open class UniffiVTableCallbackInterfaceEngineBackendEventSink(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -878,6 +884,28 @@ internal open class UniffiVTableCallbackInterfaceEngineEventSink(
     }
 
 }
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "openFd", "openRwFd")
+internal open class UniffiVTableCallbackInterfaceUriOpener(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `openFd`: UniffiCallbackInterfaceUriOpenerMethod0? = null,
+    @JvmField internal var `openRwFd`: UniffiCallbackInterfaceUriOpenerMethod1? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `openFd`: UniffiCallbackInterfaceUriOpenerMethod0? = null,
+        `openRwFd`: UniffiCallbackInterfaceUriOpenerMethod1? = null,
+    ): UniffiVTableCallbackInterfaceUriOpener(`uniffiFree`,`uniffiClone`,`openFd`,`openRwFd`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceUriOpener) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `openFd` = other.`openFd`
+        `openRwFd` = other.`openRwFd`
+    }
+
+}
 
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
@@ -955,6 +983,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_azurose_bridge_checksum_func_tracks_page(
     ): Int
+    external fun uniffi_azurose_bridge_checksum_func_engine_apply_replay_gain(
+    ): Int
+    external fun uniffi_azurose_bridge_checksum_func_engine_register_uri_opener(
+    ): Int
+    external fun uniffi_azurose_bridge_checksum_func_engine_set_library_feed(
+    ): Int
     external fun uniffi_azurose_bridge_checksum_func_usb_inspect_interfaces(
     ): Int
     external fun uniffi_azurose_bridge_checksum_method_enginebackendeventsink_on_event(
@@ -1022,6 +1056,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_azurose_bridge_checksum_method_engineeventsink_on_snapshot(
     ): Int
     external fun uniffi_azurose_bridge_checksum_method_engineeventsink_on_engine_stopped(
+    ): Int
+    external fun uniffi_azurose_bridge_checksum_method_uriopener_open_fd(
+    ): Int
+    external fun uniffi_azurose_bridge_checksum_method_uriopener_open_rw_fd(
     ): Int
     external fun uniffi_azurose_bridge_checksum_method_r128batchscanner_begin_track(
     ): Int
@@ -1106,6 +1144,7 @@ internal object UniffiLib {
         uniffiCallbackInterfaceEngineBackendEventSink.register(this)
         uniffiCallbackInterfaceEngineEventSink.register(this)
         uniffiCallbackInterfaceMobilePlaybackBackend.register(this)
+        uniffiCallbackInterfaceUriOpener.register(this)
         
     }
 
@@ -1200,6 +1239,16 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_azurose_bridge_fn_method_engineeventsink_on_engine_stopped(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_azurose_bridge_fn_clone_uriopener(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_azurose_bridge_fn_free_uriopener(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_azurose_bridge_fn_init_callback_vtable_uriopener(`vtable`: UniffiVTableCallbackInterfaceUriOpener,
+    ): Unit
+    external fun uniffi_azurose_bridge_fn_method_uriopener_open_fd(`ptr`: Long,`uri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_azurose_bridge_fn_method_uriopener_open_rw_fd(`ptr`: Long,`uri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_azurose_bridge_fn_clone_r128batchscanner(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_azurose_bridge_fn_free_r128batchscanner(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1322,6 +1371,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_azurose_bridge_fn_func_tracks_page(`scopeKind`: RustBuffer.ByValue,`scopeKey`: RustBuffer.ByValue,`scopeId`: RustBuffer.ByValue,`sort`: RustBuffer.ByValue,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_azurose_bridge_fn_func_engine_apply_replay_gain(`jobs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_azurose_bridge_fn_func_engine_register_uri_opener(`opener`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_azurose_bridge_fn_func_engine_set_library_feed(`feed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_azurose_bridge_fn_func_usb_inspect_interfaces(`rawDescriptors`: RustBuffer.ByValue,`preferredConfig`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_azurose_bridge_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1521,6 +1576,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_azurose_bridge_checksum_func_tracks_page() and 0xFFFF) != 64910) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_azurose_bridge_checksum_func_engine_apply_replay_gain() and 0xFFFF) != 43372) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_func_engine_register_uri_opener() and 0xFFFF) != 40189) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_func_engine_set_library_feed() and 0xFFFF) != 52013) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_azurose_bridge_checksum_func_usb_inspect_interfaces() and 0xFFFF) != 12517) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1621,6 +1685,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_azurose_bridge_checksum_method_engineeventsink_on_engine_stopped() and 0xFFFF) != 10366) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_method_uriopener_open_fd() and 0xFFFF) != 9118) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_method_uriopener_open_rw_fd() and 0xFFFF) != 24583) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_azurose_bridge_checksum_method_r128batchscanner_begin_track() and 0xFFFF) != 60351) {
@@ -4885,6 +4955,365 @@ public object FfiConverterTypeR128BatchScanner: FfiConverter<R128BatchScanner, L
 
 
 /**
+ * Hands Rust an fd for a `content://` URI (the WP6.1 classified `UriOpener`).
+ *
+ * `open_fd` must transfer ownership (`ParcelFileDescriptor.detachFd()`): Rust wraps the
+ * fd in a `File` and closes it. `open_rw_fd` is the same door in `"rw"` mode for the
+ * tag/ReplayGain fd backend ( SAF documents and MediaStore rows the app may rewrite).
+ * Both arrive on engine/scan worker threads: implement them as quick resolver calls,
+ * never call back into the engine synchronously.
+ */
+public interface UriOpener {
+    
+    fun `openFd`(`uri`: kotlin.String): kotlin.Int?
+    
+    fun `openRwFd`(`uri`: kotlin.String): kotlin.Int?
+    
+    companion object
+}
+
+/**
+ * Hands Rust an fd for a `content://` URI (the WP6.1 classified `UriOpener`).
+ *
+ * `open_fd` must transfer ownership (`ParcelFileDescriptor.detachFd()`): Rust wraps the
+ * fd in a `File` and closes it. `open_rw_fd` is the same door in `"rw"` mode for the
+ * tag/ReplayGain fd backend ( SAF documents and MediaStore rows the app may rewrite).
+ * Both arrive on engine/scan worker threads: implement them as quick resolver calls,
+ * never call back into the engine synchronously.
+ */
+open class UriOpenerImpl: Disposable, AutoCloseable, UriOpener
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_azurose_bridge_fn_free_uriopener(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_azurose_bridge_fn_clone_uriopener(handle, status)
+        }
+    }
+
+    override fun `openFd`(`uri`: kotlin.String): kotlin.Int? {
+            return FfiConverterOptionalInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_method_uriopener_open_fd(
+        it,
+        
+        FfiConverterString.lower(`uri`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `openRwFd`(`uri`: kotlin.String): kotlin.Int? {
+            return FfiConverterOptionalInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_method_uriopener_open_rw_fd(
+        it,
+        
+        FfiConverterString.lower(`uri`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceUriOpener {
+    internal object `openFd`: UniffiCallbackInterfaceUriOpenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeUriOpener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`openFd`(
+                    FfiConverterString.lift(`uri`),
+                )
+            }
+            val writeReturn = { value: kotlin.Int? -> uniffiOutReturn.setValue(FfiConverterOptionalInt.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `openRwFd`: UniffiCallbackInterfaceUriOpenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uri`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeUriOpener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`openRwFd`(
+                    FfiConverterString.lift(`uri`),
+                )
+            }
+            val writeReturn = { value: kotlin.Int? -> uniffiOutReturn.setValue(FfiConverterOptionalInt.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeUriOpener.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeUriOpener.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceUriOpener.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `openFd`,
+        `openRwFd`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_azurose_bridge_fn_init_callback_vtable_uriopener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUriOpener: FfiConverter<UriOpener, Long> {
+    internal val handleMap = UniffiHandleMap<UriOpener>()
+
+    override fun lower(value: UriOpener): Long {
+        if (value is UriOpenerImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): UriOpener {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return UriOpenerImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): UriOpener {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: UriOpener) = 8UL
+
+    override fun write(value: UriOpener, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * Native bit-perfect UAC1/UAC2 USB audio driver session.
  *
  * State is split so slow EP0 control transfers (hardware volume / ReplayGain: 500–1000 ms on some
@@ -6176,6 +6605,100 @@ public object FfiConverterTypeDspChainU: FfiConverterRustBuffer<DspChainU> {
 
 
 /**
+ * A volume root or SAF tree root with its observed status (core `FeedRoot`).
+ */
+data class FeedRootU (
+    var `root`: kotlin.String
+    , 
+    var `status`: RootStatusU
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFeedRootU: FfiConverterRustBuffer<FeedRootU> {
+    override fun read(buf: ByteBuffer): FeedRootU {
+        return FeedRootU(
+            FfiConverterString.read(buf),
+            FfiConverterTypeRootStatusU.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FeedRootU) = (
+            FfiConverterString.allocationSize(value.`root`) +
+            FfiConverterTypeRootStatusU.allocationSize(value.`status`)
+    )
+
+    override fun write(value: FeedRootU, buf: ByteBuffer) {
+            FfiConverterString.write(value.`root`, buf)
+            FfiConverterTypeRootStatusU.write(value.`status`, buf)
+    }
+}
+
+
+
+/**
+ * One gathered platform snapshot: MediaStore files + volume roots, SAF documents + tree
+ * roots. Empty MediaStore roots mean "not queried" (permission missing/failed): the
+ * engine keeps those tracks (core `ExternalFeed` root-evidence rules).
+ */
+data class LibraryFeedU (
+    var `files`: List<kotlin.String>
+    , 
+    var `roots`: List<FeedRootU>
+    , 
+    var `safFiles`: List<SafDocumentU>
+    , 
+    var `safRoots`: List<FeedRootU>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryFeedU: FfiConverterRustBuffer<LibraryFeedU> {
+    override fun read(buf: ByteBuffer): LibraryFeedU {
+        return LibraryFeedU(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeFeedRootU.read(buf),
+            FfiConverterSequenceTypeSafDocumentU.read(buf),
+            FfiConverterSequenceTypeFeedRootU.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryFeedU) = (
+            FfiConverterSequenceString.allocationSize(value.`files`) +
+            FfiConverterSequenceTypeFeedRootU.allocationSize(value.`roots`) +
+            FfiConverterSequenceTypeSafDocumentU.allocationSize(value.`safFiles`) +
+            FfiConverterSequenceTypeFeedRootU.allocationSize(value.`safRoots`)
+    )
+
+    override fun write(value: LibraryFeedU, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`files`, buf)
+            FfiConverterSequenceTypeFeedRootU.write(value.`roots`, buf)
+            FfiConverterSequenceTypeSafDocumentU.write(value.`safFiles`, buf)
+            FfiConverterSequenceTypeFeedRootU.write(value.`safRoots`, buf)
+    }
+}
+
+
+
+/**
  * One playable item handed to the foreign backend by the engine.
  */
 data class MediaItemU (
@@ -6620,6 +7143,13 @@ data class R128TrackSummaryDto (
     var `peak`: kotlin.Float
     , 
     var `integratedLufs`: kotlin.Float
+    , 
+    /**
+     * Per-400 ms gating-block energies (core `R128TrackResult::block_energies`, WP6.4):
+     * the engine re-pools the album gain from these exact values when it applies the
+     * results, instead of trusting a gain computed on the platform side.
+     */
+    var `blockEnergies`: List<kotlin.Double>
     
 ){
     
@@ -6640,6 +7170,7 @@ public object FfiConverterTypeR128TrackSummaryDto: FfiConverterRustBuffer<R128Tr
             FfiConverterFloat.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterFloat.read(buf),
+            FfiConverterSequenceDouble.read(buf),
         )
     }
 
@@ -6647,7 +7178,8 @@ public object FfiConverterTypeR128TrackSummaryDto: FfiConverterRustBuffer<R128Tr
             FfiConverterString.allocationSize(value.`trackId`) +
             FfiConverterFloat.allocationSize(value.`gainDb`) +
             FfiConverterFloat.allocationSize(value.`peak`) +
-            FfiConverterFloat.allocationSize(value.`integratedLufs`)
+            FfiConverterFloat.allocationSize(value.`integratedLufs`) +
+            FfiConverterSequenceDouble.allocationSize(value.`blockEnergies`)
     )
 
     override fun write(value: R128TrackSummaryDto, buf: ByteBuffer) {
@@ -6655,6 +7187,7 @@ public object FfiConverterTypeR128TrackSummaryDto: FfiConverterRustBuffer<R128Tr
             FfiConverterFloat.write(value.`gainDb`, buf)
             FfiConverterFloat.write(value.`peak`, buf)
             FfiConverterFloat.write(value.`integratedLufs`, buf)
+            FfiConverterSequenceDouble.write(value.`blockEnergies`, buf)
     }
 }
 
@@ -6706,6 +7239,171 @@ public object FfiConverterTypeReplayGainTagsU: FfiConverterRustBuffer<ReplayGain
             FfiConverterOptionalDouble.write(value.`trackPeak`, buf)
             FfiConverterOptionalDouble.write(value.`albumGainDb`, buf)
             FfiConverterOptionalDouble.write(value.`albumPeak`, buf)
+    }
+}
+
+
+
+/**
+ * One album (or track-only) batch of platform measurements (WP6.4).
+ */
+data class RgAlbumJobU (
+    /**
+     * `true`: pooled album gain; `false`: track-only (`Unknown Album` tracks).
+     */
+    var `albumMode`: kotlin.Boolean
+    , 
+    var `tracks`: List<RgTrackMeasureU>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRgAlbumJobU: FfiConverterRustBuffer<RgAlbumJobU> {
+    override fun read(buf: ByteBuffer): RgAlbumJobU {
+        return RgAlbumJobU(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeRgTrackMeasureU.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RgAlbumJobU) = (
+            FfiConverterBoolean.allocationSize(value.`albumMode`) +
+            FfiConverterSequenceTypeRgTrackMeasureU.allocationSize(value.`tracks`)
+    )
+
+    override fun write(value: RgAlbumJobU, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`albumMode`, buf)
+            FfiConverterSequenceTypeRgTrackMeasureU.write(value.`tracks`, buf)
+    }
+}
+
+
+
+/**
+ * One platform-measured track for [`super::library_feed::engine_apply_replay_gain`]
+ * (WP6.4): a decoded measurement (`ok`, carrying the R128 result incl. block energies so
+ * the engine re-pools album gain exactly) or a decode failure (`error` text). The legacy
+ * `apply_replay_gain_results` setter (gains cached to `library.json` only) is deleted per
+ * the WP6.1 classification — the engine writes the tags itself (ADR 0003 R4).
+ */
+data class RgTrackMeasureU (
+    var `id`: kotlin.String
+    , 
+    var `ok`: kotlin.Boolean
+    , 
+    var `error`: kotlin.String?
+    , 
+    var `gainDb`: kotlin.Float
+    , 
+    var `peak`: kotlin.Float
+    , 
+    var `integratedLufs`: kotlin.Float
+    , 
+    var `blockEnergies`: List<kotlin.Double>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRgTrackMeasureU: FfiConverterRustBuffer<RgTrackMeasureU> {
+    override fun read(buf: ByteBuffer): RgTrackMeasureU {
+        return RgTrackMeasureU(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterSequenceDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RgTrackMeasureU) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterBoolean.allocationSize(value.`ok`) +
+            FfiConverterOptionalString.allocationSize(value.`error`) +
+            FfiConverterFloat.allocationSize(value.`gainDb`) +
+            FfiConverterFloat.allocationSize(value.`peak`) +
+            FfiConverterFloat.allocationSize(value.`integratedLufs`) +
+            FfiConverterSequenceDouble.allocationSize(value.`blockEnergies`)
+    )
+
+    override fun write(value: RgTrackMeasureU, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterBoolean.write(value.`ok`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+            FfiConverterFloat.write(value.`gainDb`, buf)
+            FfiConverterFloat.write(value.`peak`, buf)
+            FfiConverterFloat.write(value.`integratedLufs`, buf)
+            FfiConverterSequenceDouble.write(value.`blockEnergies`, buf)
+    }
+}
+
+
+
+/**
+ * One SAF document from a Kotlin tree walk (core `SafFile`).
+ */
+data class SafDocumentU (
+    var `documentId`: kotlin.String
+    , 
+    var `uri`: kotlin.String
+    , 
+    var `mtimeMs`: kotlin.Long
+    , 
+    var `size`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSafDocumentU: FfiConverterRustBuffer<SafDocumentU> {
+    override fun read(buf: ByteBuffer): SafDocumentU {
+        return SafDocumentU(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SafDocumentU) = (
+            FfiConverterString.allocationSize(value.`documentId`) +
+            FfiConverterString.allocationSize(value.`uri`) +
+            FfiConverterLong.allocationSize(value.`mtimeMs`) +
+            FfiConverterLong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: SafDocumentU, buf: ByteBuffer) {
+            FfiConverterString.write(value.`documentId`, buf)
+            FfiConverterString.write(value.`uri`, buf)
+            FfiConverterLong.write(value.`mtimeMs`, buf)
+            FfiConverterLong.write(value.`size`, buf)
     }
 }
 
@@ -8541,6 +9239,46 @@ public object FfiConverterTypeQueueSectionU: FfiConverterRustBuffer<QueueSection
 
 
 /**
+ * A feed root's observed status (core `RootStatus`).
+ */
+
+enum class RootStatusU {
+    
+    COMPLETE,
+    PARTIAL,
+    UNREADABLE,
+    ABSENT,
+    EMPTY_SUSPECT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRootStatusU: FfiConverterRustBuffer<RootStatusU> {
+    override fun read(buf: ByteBuffer) = try {
+        RootStatusU.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RootStatusU) = 4UL
+
+    override fun write(value: RootStatusU, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * How often the engine emits position ticks (mirrors the frb `PlaybackTickMode`).
  */
 
@@ -9571,6 +10309,34 @@ public object FfiConverterSequenceTypeArtistSummaryU: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFeedRootU: FfiConverterRustBuffer<List<FeedRootU>> {
+    override fun read(buf: ByteBuffer): List<FeedRootU> {
+        val len = buf.getInt()
+        return List<FeedRootU>(len) {
+            FfiConverterTypeFeedRootU.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FeedRootU>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFeedRootU.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FeedRootU>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFeedRootU.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeOutputInfoU: FfiConverterRustBuffer<List<OutputInfoU>> {
     override fun read(buf: ByteBuffer): List<OutputInfoU> {
         val len = buf.getInt()
@@ -9645,6 +10411,90 @@ public object FfiConverterSequenceTypeR128TrackSummaryDto: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeR128TrackSummaryDto.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRgAlbumJobU: FfiConverterRustBuffer<List<RgAlbumJobU>> {
+    override fun read(buf: ByteBuffer): List<RgAlbumJobU> {
+        val len = buf.getInt()
+        return List<RgAlbumJobU>(len) {
+            FfiConverterTypeRgAlbumJobU.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RgAlbumJobU>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRgAlbumJobU.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RgAlbumJobU>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRgAlbumJobU.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRgTrackMeasureU: FfiConverterRustBuffer<List<RgTrackMeasureU>> {
+    override fun read(buf: ByteBuffer): List<RgTrackMeasureU> {
+        val len = buf.getInt()
+        return List<RgTrackMeasureU>(len) {
+            FfiConverterTypeRgTrackMeasureU.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RgTrackMeasureU>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRgTrackMeasureU.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RgTrackMeasureU>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRgTrackMeasureU.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSafDocumentU: FfiConverterRustBuffer<List<SafDocumentU>> {
+    override fun read(buf: ByteBuffer): List<SafDocumentU> {
+        val len = buf.getInt()
+        return List<SafDocumentU>(len) {
+            FfiConverterTypeSafDocumentU.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SafDocumentU>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSafDocumentU.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SafDocumentU>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSafDocumentU.write(it, buf)
         }
     }
 }
@@ -10089,6 +10939,54 @@ public object FfiConverterSequenceTypeTrackDetailU: FfiConverterRustBuffer<List<
 }
     )
     }
+    
+
+        /**
+         * Applies loudness measured by the platform decoder (MediaCodec → `R128BatchScanner`):
+         * the engine writes the tags and caches them (legacy `apply_replay_gain_results` deleted
+         * per classification; ADR 0003 R4). Fire-and-forget like other commands: the outcome
+         * arrives as an engine notice/library change, not this call's return beyond acceptance.
+         */
+    @Throws(EngineErrorU::class) fun `engineApplyReplayGain`(`jobs`: List<RgAlbumJobU>)
+        = 
+    uniffiRustCallWithError(EngineErrorU) { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_func_engine_apply_replay_gain(
+    
+        
+        FfiConverterSequenceTypeRgAlbumJobU.lower(`jobs`),_status)
+}
+    
+    
+
+        /**
+         * Registers `opener` (see module docs): parked for the next engine start, or sent to the
+         * running engine. Returns `false` only when another opener is already parked pre-start
+         * (first registration wins, like the backend).
+         */ fun `engineRegisterUriOpener`(`opener`: UriOpener): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_func_engine_register_uri_opener(
+    
+        
+        FfiConverterTypeUriOpener.lower(`opener`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Pushes one gathered snapshot (module docs). The currently registered opener rides
+         * along; register the opener first (the plugin/service do, at attach/init).
+         */
+    @Throws(EngineErrorU::class) fun `engineSetLibraryFeed`(`feed`: LibraryFeedU)
+        = 
+    uniffiRustCallWithError(EngineErrorU) { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_func_engine_set_library_feed(
+    
+        
+        FfiConverterTypeLibraryFeedU.lower(`feed`),_status)
+}
+    
     
 
         /**

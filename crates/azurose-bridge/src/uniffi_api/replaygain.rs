@@ -17,6 +17,10 @@ pub struct R128TrackSummaryDto {
     pub gain_db: f32,
     pub peak: f32,
     pub integrated_lufs: f32,
+    /// Per-400 ms gating-block energies (core `R128TrackResult::block_energies`, WP6.4):
+    /// the engine re-pools the album gain from these exact values when it applies the
+    /// results, instead of trusting a gain computed on the platform side.
+    pub block_energies: Vec<f64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -24,6 +28,74 @@ pub struct R128AlbumSummaryDto {
     pub album_gain_db: f32,
     pub album_peak: f32,
     pub tracks: Vec<R128TrackSummaryDto>,
+}
+
+/// One platform-measured track for [`super::library_feed::engine_apply_replay_gain`]
+/// (WP6.4): a decoded measurement (`ok`, carrying the R128 result incl. block energies so
+/// the engine re-pools album gain exactly) or a decode failure (`error` text). The legacy
+/// `apply_replay_gain_results` setter (gains cached to `library.json` only) is deleted per
+/// the WP6.1 classification — the engine writes the tags itself (ADR 0003 R4).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RgTrackMeasureU {
+    pub id: String,
+    pub ok: bool,
+    pub error: Option<String>,
+    pub gain_db: f32,
+    pub peak: f32,
+    pub integrated_lufs: f32,
+    pub block_energies: Vec<f64>,
+}
+
+impl From<RgTrackMeasureU> for azurose_core::RgTrackMeasure {
+    fn from(m: RgTrackMeasureU) -> Self {
+        if m.ok {
+            azurose_core::RgTrackMeasure::measured(
+                m.id,
+                azurose_core::r128::R128TrackResult {
+                    gain_db: m.gain_db,
+                    peak: m.peak,
+                    integrated_lufs: m.integrated_lufs,
+                    block_energies: m.block_energies,
+                },
+            )
+        } else {
+            azurose_core::RgTrackMeasure::failed(
+                m.id,
+                m.error.unwrap_or_else(|| "decode failed".to_owned()),
+            )
+        }
+    }
+}
+
+/// One album (or track-only) batch of platform measurements (WP6.4).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RgAlbumJobU {
+    /// `true`: pooled album gain; `false`: track-only (`Unknown Album` tracks).
+    pub album_mode: bool,
+    pub tracks: Vec<RgTrackMeasureU>,
+}
+
+impl From<RgAlbumJobU> for azurose_core::RgAlbumJob {
+    fn from(job: RgAlbumJobU) -> Self {
+        azurose_core::RgAlbumJob {
+            album_mode: job.album_mode,
+            tracks: job.tracks.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<&R128TrackSummaryDto> for RgTrackMeasureU {
+    fn from(t: &R128TrackSummaryDto) -> Self {
+        Self {
+            id: t.track_id.clone(),
+            ok: true,
+            error: None,
+            gain_db: t.gain_db,
+            peak: t.peak,
+            integrated_lufs: t.integrated_lufs,
+            block_energies: t.block_energies.clone(),
+        }
+    }
 }
 
 struct R128BatchState {
@@ -98,6 +170,7 @@ impl R128BatchScanner {
             gain_db: res.gain_db,
             peak: res.peak,
             integrated_lufs: res.integrated_lufs,
+            block_energies: res.block_energies.clone(),
         };
         g.finished.push((id, res));
         Some(summary)
@@ -115,6 +188,7 @@ impl R128BatchScanner {
                 gain_db: r.gain_db,
                 peak: r.peak,
                 integrated_lufs: r.integrated_lufs,
+                block_energies: r.block_energies.clone(),
             })
             .collect();
         R128AlbumSummaryDto {

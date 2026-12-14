@@ -242,7 +242,8 @@ fn external_feed_reports_platform_root_status_and_stamps() {
 
     let mut feed = ExternalFeed::new();
     feed.add_file(file.clone());
-    feed.add_volume_root("/storage/emulated/0", RootStatus::Complete);
+    let volume = base.to_string_lossy().into_owned();
+    feed.add_volume_root(volume.clone(), RootStatus::Complete);
     feed.add_volume_root("/storage/ABCD-1234", RootStatus::Absent);
     feed.add_saf_root("primary:Music", RootStatus::Unreadable);
 
@@ -256,10 +257,37 @@ fn external_feed_reports_platform_root_status_and_stamps() {
             .find(|evidence| evidence.root == root)
             .map(|evidence| evidence.status)
     };
-    assert_eq!(status("/storage/emulated/0"), Some(RootStatus::Complete));
+    assert_eq!(status(&volume), Some(RootStatus::Complete));
     assert_eq!(status("/storage/ABCD-1234"), Some(RootStatus::Absent));
     assert_eq!(status("/saf/primary:Music"), Some(RootStatus::Unreadable));
     assert_eq!(status("/saf/primary:Music/A"), None);
+}
+
+#[test]
+fn complete_volume_root_on_a_vanished_directory_is_absent_not_decisive() {
+    // WP6.4 review blocker: a stored feed gathered before an SD eject must not keep
+    // reporting Complete — its files fail stat() and Safe prune would remove them.
+    let base = TempDir::new("feed-vanished");
+    let file = base.join("01.flac");
+    fs::write(&file, b"1234").unwrap();
+    let volume = base.to_string_lossy().into_owned();
+
+    let mut feed = ExternalFeed::new();
+    feed.add_file(file.clone());
+    feed.add_volume_root(volume.clone(), RootStatus::Complete);
+    let before = feed.walk(&|| false);
+    assert_eq!(
+        before.roots.iter().find(|e| e.root == volume).unwrap().status,
+        RootStatus::Complete
+    );
+
+    fs::remove_dir_all(base.path()).unwrap();
+    let after = feed.walk(&|| false);
+    assert_eq!(
+        after.roots.iter().find(|e| e.root == volume).unwrap().status,
+        RootStatus::Absent,
+        "a Complete root whose directory vanished must never be decisive"
+    );
 }
 
 #[test]

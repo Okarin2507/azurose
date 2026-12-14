@@ -216,7 +216,10 @@ pub fn init(
         #[cfg(target_os = "linux")]
         let pair = if silent_backend {
             match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (EngineOptions::new(backend), BridgeBackend::Foreign),
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
                 None => (
                     EngineOptions::new(Box::new(SilentBackend::new()))
                         .with_platform(Box::new(NullPlatform)),
@@ -240,7 +243,10 @@ pub fn init(
             let _ = silent_backend;
             let _ = &dir; // only the Linux branch builds a platform from the data dir
             match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (EngineOptions::new(backend), BridgeBackend::Foreign),
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
                 None => (
                     EngineOptions::new(Box::new(SilentBackend::new()))
                         .with_platform(Box::new(NullPlatform)),
@@ -249,7 +255,11 @@ pub fn init(
             }
         };
         let (options, backend) = pair;
-        (options.with_open_uris(open_uris), backend)
+        // WP6.4: adopt a pre-registered Android opener (plugin attach ran first).
+        let options = options
+            .with_open_uris(open_uris)
+            .with_uri_opener(crate::uniffi_api::library_feed::take_registered_uri_opener());
+        (options, backend)
     })
 }
 
@@ -300,6 +310,23 @@ pub(crate) fn init_bridge(
         });
     }
     let _ = BACKEND.set(backend);
+    // WP6.4: a library feed pushed before the engine started applies to the fresh engine.
+    if let Some(feed) = crate::uniffi_api::library_feed::take_registered_feed() {
+        let _ = engine.send(Command::Library(
+            azurose_engine::protocol::command::library::Command::SetExternalFeed(
+                azurose_engine::protocol::command::library::ExternalFeedUpdate(feed),
+            ),
+        ));
+    }
+    // An opener registered while this start was in flight (after the options take) is
+    // adopted the same way instead of being parked forever.
+    if let Some(opener) = crate::uniffi_api::library_feed::take_registered_uri_opener() {
+        let _ = engine.send(Command::Library(
+            azurose_engine::protocol::command::library::Command::SetUriOpener(
+                azurose_engine::protocol::command::library::UriOpenerUpdate(opener),
+            ),
+        ));
+    }
     Ok(BridgeInfo {
         app_dir: engine.app_dir().to_string_lossy().into_owned(),
         backend,
@@ -327,6 +354,11 @@ pub(crate) fn engine_ptr() -> u64 {
 /// Whether a bridge-inited engine exists and has not stopped.
 pub(crate) fn is_running() -> bool {
     engine().is_ok()
+}
+
+/// The running engine, if one is up (the uniffi register/set twins park instead).
+pub(crate) fn engine_opt() -> Option<Arc<Engine>> {
+    engine().ok()
 }
 
 /// The running engine, or `NotInitialized`.
