@@ -23,38 +23,84 @@ class BackupSection extends ConsumerWidget {
 
   bool _show(String id) => onlyRowIds == null || onlyRowIds!.contains(id);
 
+  /// The typed-path fallback when the platform has no picker (WP5.8).
+  Future<String?> _typedPath(
+    BuildContext context, {
+    required String title,
+    String? initialValue,
+  }) => SettingsTextEntryDialog.show(
+    context,
+    title: title,
+    label: AppLocalizations.of(context).settingsFilePath,
+    confirmLabel: title,
+    initialValue: initialValue ?? '',
+  );
+
   Future<void> _exportBackup(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? path = await SettingsTextEntryDialog.show(
-      context,
-      title: l10n.settingsExportBackup,
-      label: l10n.settingsFilePath,
-      confirmLabel: l10n.settingsExportBackup,
-      initialValue: 'azurose-backup.zip',
-    );
-    if (path == null || !context.mounted) {
-      return;
-    }
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
-    await runSettingsSave(context, () => actions.exportBackup(path));
+    final String? path;
+    try {
+      path = await actions.pickBackupExportFile();
+    } on PickerUnavailable {
+      if (!context.mounted) {
+        return;
+      }
+      final String? typed = await _typedPath(
+        context,
+        title: l10n.settingsExportBackup,
+        initialValue: 'azurose-backup.zip',
+      );
+      if (typed == null || !context.mounted) {
+        return;
+      }
+      final String chosen = typed;
+      await runSettingsSave(context, () => actions.exportBackup(chosen));
+      return;
+    }
+    if (path == null || !context.mounted) {
+      return;
+    }
+    final String chosen = path;
+    await runSettingsSave(context, () => actions.exportBackup(chosen));
   }
 
   Future<void> _importBackup(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? path = await SettingsTextEntryDialog.show(
-      context,
-      title: l10n.settingsImportBackup,
-      label: l10n.settingsFilePath,
-      confirmLabel: l10n.settingsImportBackup,
-    );
-    if (path == null || !context.mounted) {
-      return;
-    }
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
+    final String? picked;
+    try {
+      picked = await actions.pickPlaylistImportFile();
+    } on PickerUnavailable {
+      if (!context.mounted) {
+        return;
+      }
+      final String? typed = await _typedPath(
+        context,
+        title: l10n.settingsImportBackup,
+      );
+      if (typed == null || !context.mounted) {
+        return;
+      }
+      await _dispatchImport(context, actions, typed);
+      return;
+    }
+    if (picked == null || !context.mounted) {
+      return;
+    }
+    await _dispatchImport(context, actions, picked);
+  }
+
+  Future<void> _dispatchImport(
+    BuildContext context,
+    SettingsController actions,
+    String path,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String lower = path.toLowerCase();
     if (lower.endsWith('.zip')) {
       await runSettingsSave(context, () => actions.importBackup(path));

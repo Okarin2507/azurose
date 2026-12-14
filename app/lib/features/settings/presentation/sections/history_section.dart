@@ -26,36 +26,80 @@ class HistorySection extends ConsumerWidget {
 
   Future<void> _importHistory(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? path = await SettingsTextEntryDialog.show(
-      context,
-      title: l10n.settingsImportHistory,
-      label: l10n.settingsFilePath,
-      confirmLabel: l10n.settingsImportHistory,
-    );
-    if (path == null || !context.mounted) {
-      return;
-    }
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
-    await runSettingsSave(context, () => actions.importHistory(<String>[path]));
+    final List<String> paths;
+    try {
+      paths = await actions.pickListenHistoryFiles();
+    } on PickerUnavailable {
+      if (!context.mounted) {
+        return;
+      }
+      final String? path = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.settingsImportHistory,
+        label: l10n.settingsFilePath,
+        confirmLabel: l10n.settingsImportHistory,
+      );
+      if (path == null || !context.mounted) {
+        return;
+      }
+      await runSettingsSave(
+        context,
+        () => actions.importHistory(<String>[path]),
+      );
+      return;
+    }
+    if (paths.isEmpty || !context.mounted) {
+      return;
+    }
+    await runSettingsSave(context, () => actions.importHistory(paths));
   }
 
   Future<void> _exportHistory(BuildContext context, WidgetRef ref) async {
-    final ({String path, bool csv})? picked =
-        await showDialog<({String path, bool csv})>(
-          context: context,
-          builder: (BuildContext context) => const _ExportHistoryDialog(),
-        );
-    if (picked == null || !context.mounted) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool? csv = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => const _ExportHistoryDialog(),
+    );
+    if (csv == null || !context.mounted) {
       return;
     }
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
+    final String? path;
+    try {
+      path = await actions.pickListenExportFile(csv: csv);
+    } on PickerUnavailable {
+      if (!context.mounted) {
+        return;
+      }
+      final String? typed = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.settingsExportHistory,
+        label: l10n.settingsFilePath,
+        confirmLabel: l10n.settingsExportHistory,
+        initialValue: csv ? 'azurose-listens.csv' : 'azurose-listens.jsonl',
+      );
+      if (typed == null || !context.mounted) {
+        return;
+      }
+      final String chosen = typed;
+      await runSettingsSave(
+        context,
+        () => actions.exportHistory(chosen, csv: csv),
+      );
+      return;
+    }
+    if (path == null || !context.mounted) {
+      return;
+    }
+    final String chosen = path;
     await runSettingsSave(
       context,
-      () => actions.exportHistory(picked.path, csv: picked.csv),
+      () => actions.exportHistory(chosen, csv: csv),
     );
   }
 
@@ -158,7 +202,8 @@ class HistorySection extends ConsumerWidget {
   }
 }
 
-/// Path + format picker for the history export.
+/// Format picker for the history export; the destination comes from the portal save
+/// dialog (WP5.8) or the typed-path fallback.
 class _ExportHistoryDialog extends StatefulWidget {
   const _ExportHistoryDialog();
 
@@ -167,14 +212,7 @@ class _ExportHistoryDialog extends StatefulWidget {
 }
 
 class _ExportHistoryDialogState extends State<_ExportHistoryDialog> {
-  final TextEditingController _path = TextEditingController();
   bool _csv = false;
-
-  @override
-  void dispose() {
-    _path.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,15 +223,6 @@ class _ExportHistoryDialogState extends State<_ExportHistoryDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          TextField(
-            key: const ValueKey<String>('exportHistoryPath'),
-            controller: _path,
-            autofocus: true,
-            decoration: InputDecoration(labelText: l10n.settingsFilePath),
-            textInputAction: TextInputAction.done,
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
               return DropdownMenu<bool>(
@@ -227,11 +256,7 @@ class _ExportHistoryDialogState extends State<_ExportHistoryDialog> {
           child: Text(l10n.commonCancel),
         ),
         FilledButton(
-          onPressed: _path.text.trim().isEmpty
-              ? null
-              : () =>
-                    Navigator.of(context)
-                        .pop((path: _path.text.trim(), csv: _csv)),
+          onPressed: () => Navigator.of(context).pop(_csv),
           child: Text(l10n.settingsExportHistory),
         ),
       ],

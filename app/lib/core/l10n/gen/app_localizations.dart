@@ -1855,6 +1855,36 @@ abstract class AppLocalizations {
   /// **'Quit'**
   String get settingsCloseQuit;
 
+  /// Title of the first-close prompt (UX_SPEC overlay O11, legacy wording).
+  ///
+  /// In en, this message translates to:
+  /// **'Background play'**
+  String get closePromptTitle;
+
+  /// Body of the first-close prompt (UX_SPEC overlay O11, legacy wording).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.'**
+  String get closePromptBody;
+
+  /// Checkbox of the first-close prompt: persist the chosen close behavior.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember my choice'**
+  String get closePromptRemember;
+
+  /// Minimize button of the first-close prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get closePromptMinimize;
+
+  /// Quit button of the first-close prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get closePromptQuit;
+
   /// Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7).
   ///
   /// In en, this message translates to:

@@ -1016,6 +1016,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsCloseQuit => 'Quit';
 
   @override
+  String get closePromptTitle => 'Background play';
+
+  @override
+  String get closePromptBody =>
+      'Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.';
+
+  @override
+  String get closePromptRemember => 'Remember my choice';
+
+  @override
+  String get closePromptMinimize => 'Minimize';
+
+  @override
+  String get closePromptQuit => 'Quit';
+
+  @override
   String get settingsEnableDiscordRpc => 'Show what I\'m playing on Discord';
 
   @override

@@ -1,9 +1,12 @@
-/// Clean exit (WP4.2 B1/I1): window close, `WindowCommand(Quit)` and `ShutdownComplete`.
+/// Clean exit (WP4.2 B1/I1) and desktop window requests (WP5.8): window close,
+/// `WindowCommand` (Quit / Raise / Toggle / ToggleMiniPlayer) and `ShutdownComplete`.
 ///
 /// The Linux embedder turns the window's close button into `System.requestAppExit`; Flutter asks
 /// `AppLifecycleListener.onExitRequested`, and this widget keeps the window up while the engine
-/// flushes. A SIGTERM / SIGINT arrives instead as `WindowCommand(Quit)` followed by
-/// `ShutdownComplete` from the engine's signal handler.
+/// flushes — unless the close means "hide to the tray" (settings + tray availability, see
+/// `close_to_tray.dart`), which cancels the exit and hides the runner window instead. A
+/// SIGTERM / SIGINT arrives instead as `WindowCommand(Quit)` followed by `ShutdownComplete`
+/// from the engine's signal handler.
 ///
 /// Both paths must wait for `ShutdownComplete`, never exit on the quit request alone: the
 /// coordinator writes the session, listens and settings just before it emits that event. Exiting
@@ -14,6 +17,9 @@ library;
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:azurose/app/close_to_tray.dart';
+import 'package:azurose/app/shell/window_controls.dart';
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/services.dart';
@@ -67,11 +73,69 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
   }
 
   /// The window close button, via the embedder's cancelable `System.requestAppExit`.
+  ///
+  /// Close-to-tray (WP5.8) intercepts the close when the setting and a live tray say so:
+  /// hide the window and cancel the exit, engine untouched. Anything else keeps the
+  /// flush-then-exit contract (B1): the engine writes its files before `ShutdownComplete`,
+  /// and only then may the embedder quit.
   Future<AppExitResponse> _onExitRequested() async {
     _closeInFlight = true;
-    await _stopEngineAndWait();
-    // The engine has stopped (or the timeout expired): allow the embedder to quit.
-    return AppExitResponse.exit;
+    try {
+      final Bridge bridge = ref.read(bridgeProvider);
+      AppSettings? settings;
+      try {
+        settings = await bridge.settings();
+      } on Object catch (error) {
+        debugPrint('Azurose close: settings unreadable, quitting: $error');
+      }
+      final bool trayAvailable =
+          ref.read(projectionProvider).snapshot?.platform.trayAvailable ??
+          false;
+      final CloseAction action = resolveCloseAction(
+        minimizeToTray: settings?.minimizeToTray,
+        trayAvailable: trayAvailable,
+      );
+      if (action == CloseAction.hideToTray) {
+        await ref.read(windowControlsProvider).hide();
+        return AppExitResponse.cancel;
+      }
+      if (action == CloseAction.ask && settings != null) {
+        final CloseChoice? choice = await showClosePrompt();
+        // Dismissed (Esc / barrier), or the engine stopped under the prompt (SIGTERM):
+        // stay open on dismissal, exit when the flush already happened.
+        if (choice == null && !ref.read(projectionProvider).engineStopped) {
+          return AppExitResponse.cancel;
+        }
+        if (choice != null) {
+          if (choice.remember) {
+            await _rememberCloseChoice(bridge, settings, choice.minimize);
+          }
+          if (choice.minimize && !ref.read(projectionProvider).engineStopped) {
+            await ref.read(windowControlsProvider).hide();
+            return AppExitResponse.cancel;
+          }
+        }
+      }
+      await _stopEngineAndWait();
+      // The engine has stopped (or the timeout expired): allow the embedder to quit.
+      return AppExitResponse.exit;
+    } finally {
+      _closeInFlight = false;
+    }
+  }
+
+  /// Persists the first-close answer so the next close never asks again (legacy parity).
+  /// A failed save must not trap the window open: the choice still applies to this close.
+  Future<void> _rememberCloseChoice(
+    Bridge bridge,
+    AppSettings settings,
+    bool minimize,
+  ) async {
+    try {
+      await bridge.saveSettings(settings.copyWith(minimizeToTray: minimize));
+    } on Object catch (error) {
+      debugPrint('Azurose close: could not remember the choice: $error');
+    }
   }
 
   /// `WindowCommand(Quit)`: SIGTERM/SIGINT, the tray or the media session asked to close.
@@ -84,6 +148,23 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
   }
 
   void _onProjection(ProjectionState? previous, ProjectionState next) {
+    // WP5.8 window requests: every WindowCommand is an edge (windowActionSeq), so a
+    // repeated Raise/Toggle from the tray, MPRIS or a second launch acts again. Quit
+    // keeps its own bool path below and through _onQuitRequested.
+    if (next.windowActionSeq != (previous?.windowActionSeq ?? 0)) {
+      switch (next.windowAction) {
+        case WindowAction.raise:
+          unawaited(ref.read(windowControlsProvider).raise());
+        case WindowAction.toggle:
+          unawaited(ref.read(windowControlsProvider).toggleVisible());
+        case WindowAction.toggleMiniPlayer:
+          // No separate mini-player window yet (UX-D8 parity window; see handoff):
+          // raising the main window is the visible half of the legacy toggle.
+          unawaited(ref.read(windowControlsProvider).raise());
+        case WindowAction.quit || null:
+          break;
+      }
+    }
     if (next.engineStopped && !(previous?.engineStopped ?? false)) {
       if (!_engineStopped.isCompleted) {
         _engineStopped.complete();

@@ -21,6 +21,8 @@ final class ProjectionState {
       scanFinishedCancelled = null,
       artistPictureChanged = null,
       quitRequested = false,
+      windowAction = null,
+      windowActionSeq = 0,
       engineStopped = false;
 
   const ProjectionState.ready(
@@ -34,6 +36,8 @@ final class ProjectionState {
     this.scanFinishedCancelled,
     this.artistPictureChanged,
     this.quitRequested = false,
+    this.windowAction,
+    this.windowActionSeq = 0,
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
        error = null;
@@ -55,6 +59,8 @@ final class ProjectionState {
       scanFinishedCancelled = null,
       artistPictureChanged = null,
       quitRequested = false,
+      windowAction = null,
+      windowActionSeq = 0,
       engineStopped = true;
 
   const ProjectionState.failed(String this.error)
@@ -69,6 +75,8 @@ final class ProjectionState {
       scanFinishedCancelled = null,
       artistPictureChanged = null,
       quitRequested = false,
+      windowAction = null,
+      windowActionSeq = 0,
       engineStopped = false;
 
   final ProjectionStatus status;
@@ -108,6 +116,13 @@ final class ProjectionState {
 
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;
+
+  /// The last window request (`Platform::WindowCommand`, WP5.8) and how many have been
+  /// applied: a repeated Raise must stay a fresh edge for the shutdown observer, so it
+  /// compares [windowActionSeq] instead of the action itself. A snapshot carries no
+  /// window action and preserves both fields.
+  final WindowAction? windowAction;
+  final int windowActionSeq;
 
   /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
   final bool engineStopped;

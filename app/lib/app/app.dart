@@ -9,6 +9,7 @@ import 'package:azurose/app/shutdown.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
@@ -32,6 +33,15 @@ class AzuroseApp extends ConsumerWidget {
     // System preference follows the platform's reported dark mode when the
     // engine has one (the portal report can precede Flutter's own).
     final AppThemeState effective = ref.watch(appThemeProvider(themeSetup));
+    // WP5.8 power tier: animations follow the setting, the announced render tier
+    // (power-saver pauses them, legacy parity) and the system's reduce-motion flag.
+    // The engine already applies the tier's poll interval and scan threads; the
+    // animation half lands here as a MediaQuery override the framework honours.
+    final bool animationsSetting = ref.watch(enableAnimationsSettingProvider);
+    final bool tierAnimations =
+        ref.watch(snapshotProvider)?.platform.power?.tier.enableAnimations ??
+        true;
+    final bool animationsEnabled = animationsSetting && tierAnimations;
     final Color seed = Color(0xFF000000 | effective.seed);
     final ThemeData light = buildTheme(
       seed: seed,
@@ -65,8 +75,16 @@ class AzuroseApp extends ConsumerWidget {
           // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
           // keeps its editing keys because our tier-1 actions disable themselves when an
           // interactive widget has focus, so the key falls through to the field.
-          builder: (BuildContext context, Widget? child) =>
-              AppShortcuts(child: child ?? const SizedBox.shrink()),
+          builder: (BuildContext context, Widget? child) {
+            final MediaQueryData mediaQuery = MediaQuery.of(context);
+            return MediaQuery(
+              data: mediaQuery.copyWith(
+                disableAnimations:
+                    mediaQuery.disableAnimations || !animationsEnabled,
+              ),
+              child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+            );
+          },
         ),
       ),
     );

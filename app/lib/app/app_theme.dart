@@ -201,3 +201,53 @@ final appThemeProvider =
       AppThemeController.new,
       name: 'appTheme',
     );
+
+/// The saved `EnableAnimations` setting, refreshed on every settings save (WP5.8).
+///
+/// Deliberately separate from the settings feature's controller: the composition root
+/// reads this one bool for the power-tier animation gate, and watching the whole
+/// settings controller here would force its load (and stale copy) at app start.
+final class EnableAnimationsController extends Notifier<bool> {
+  bool _disposed = false;
+  int? _handledSettingsGeneration;
+
+  @override
+  bool build() {
+    ref.onDispose(() => _disposed = true);
+    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    scheduleMicrotask(() {
+      if (!_disposed) {
+        _onProjection(null, ref.read(projectionProvider));
+      }
+    });
+    return true;
+  }
+
+  void _onProjection(ProjectionState? previous, ProjectionState next) {
+    final int? generation = next.snapshot?.settingsGeneration;
+    if (generation == null || generation == _handledSettingsGeneration) {
+      return;
+    }
+    _handledSettingsGeneration = generation;
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final AppSettings settings = await ref.read(bridgeProvider).settings();
+      if (!_disposed && settings.enableAnimations != state) {
+        state = settings.enableAnimations;
+      }
+    } on Object catch (error) {
+      // A failed re-read keeps the previous value; the next save retries.
+      debugPrint('EnableAnimationsController: settings failed: $error');
+    }
+  }
+}
+
+/// The live `EnableAnimations` setting (default true until the first read lands).
+final enableAnimationsSettingProvider =
+    NotifierProvider<EnableAnimationsController, bool>(
+      EnableAnimationsController.new,
+      name: 'enableAnimationsSetting',
+    );

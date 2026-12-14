@@ -10,6 +10,9 @@ appearance, online, integrations, history, backup, advanced, about).
 engine-owned fields (`setReplayGain`, `setCrossfadeSeconds`, `setEqEnabled`,
 `selectOutput`); PEQ apply/save/delete/import/export; library folder, scan, ReplayGain
 and cover actions; backup and history import/export/clear — all through `Bridge`.
+File choices use the portal pickers (WP5.8: `pickFolders`/`pickMusicFiles`,
+backup/history/PEQ import + export) with the typed-path dialog as the no-portal
+fallback (`PickerUnavailable` from the controller).
 
 **Events read.** `Settings::Saved` (as a settings-generation bump in the projection
 store) re-reads the settings; device and Direct events feed the audio group, Discord

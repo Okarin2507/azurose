@@ -121,27 +121,51 @@ class EqualizerSection extends ConsumerWidget {
     }
 
     Future<void> importFile() async {
-      final String? path = await SettingsTextEntryDialog.show(
-        context,
-        title: l10n.settingsPeqImport,
-        label: l10n.settingsFilePath,
-        confirmLabel: l10n.settingsPeqImport,
+      final SettingsController settingsActions = ref.read(
+        settingsControllerProvider.notifier,
       );
+      String? path;
+      try {
+        path = await settingsActions.pickPeqImportFile();
+      } on PickerUnavailable {
+        if (!context.mounted) {
+          return;
+        }
+        path = await SettingsTextEntryDialog.show(
+          context,
+          title: l10n.settingsPeqImport,
+          label: l10n.settingsFilePath,
+          confirmLabel: l10n.settingsPeqImport,
+        );
+      }
       if (path != null && context.mounted) {
-        await runSettingsSave(context, () => peq.importFile(path));
+        final String chosen = path;
+        await runSettingsSave(context, () => peq.importFile(chosen));
       }
     }
 
     Future<void> exportFile() async {
-      final String? path = await SettingsTextEntryDialog.show(
-        context,
-        title: l10n.settingsPeqExport,
-        label: l10n.settingsFilePath,
-        confirmLabel: l10n.settingsPeqExport,
-        initialValue: '${state.draft.name}.apo',
+      final SettingsController settingsActions = ref.read(
+        settingsControllerProvider.notifier,
       );
+      String? path;
+      try {
+        path = await settingsActions.pickPeqExportFile(state.draft.name);
+      } on PickerUnavailable {
+        if (!context.mounted) {
+          return;
+        }
+        path = await SettingsTextEntryDialog.show(
+          context,
+          title: l10n.settingsPeqExport,
+          label: l10n.settingsFilePath,
+          confirmLabel: l10n.settingsPeqExport,
+          initialValue: '${state.draft.name}.apo',
+        );
+      }
       if (path != null && context.mounted) {
-        await runSettingsSave(context, () => peq.exportFile(path));
+        final String chosen = path;
+        await runSettingsSave(context, () => peq.exportFile(chosen));
       }
     }
 
