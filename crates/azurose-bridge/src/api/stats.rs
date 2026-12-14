@@ -50,6 +50,29 @@ pub async fn recap(request: u64) -> Result<Option<RecapSummaryDto>, BridgeError>
     Ok(summary.map(RecapSummaryDto::from_engine))
 }
 
+/// Asks the engine to aggregate `period` off-thread (`History::ComputeRecap`, WP5.7).
+///
+/// The summary is cached under `request` and announced with `History::RecapReady`; the host then
+/// reads it with [`recap`]. Fire-and-forget like every command: the ready event is the answer.
+pub fn compute_recap(request: u64, period: RecapPeriodDto) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::ComputeRecap {
+            request,
+            period: period.into(),
+        }),
+    )
+}
+
+/// Marks a monthly/yearly recap as shown (`History::MarkRecapSeen`, WP5.7) so the engine
+/// does not offer it again automatically.
+pub fn mark_recap_seen(period: RecapPeriodDto) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::MarkRecapSeen(period.into())),
+    )
+}
+
 /// Merges listening history from provider export files (`History::ImportListens`):
 /// the settings screen's and the Stats menu's import action.
 pub fn import_listens(paths: Vec<String>) -> Result<(), BridgeError> {
@@ -86,6 +109,19 @@ pub fn clear_listens() -> Result<(), BridgeError> {
     send_or_closed(
         &engine()?,
         Command::History(history::Command::ClearListens { source: None }),
+    )
+}
+
+/// Deletes only the listens imported from one source (`History::ClearListens` with a filter,
+/// WP5.7): the Stats History tab's per-source remove action. Local listens stay.
+///
+/// Irreversible: the Stats screen confirms with the source's listen count first.
+pub fn clear_listens_from(source: ListenSource) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::ClearListens {
+            source: Some(source),
+        }),
     )
 }
 
@@ -142,6 +178,25 @@ impl From<azurose_core::listens::RecapPeriod> for RecapPeriodDto {
                 year: 0,
                 month: 0,
             },
+        }
+    }
+}
+
+impl From<RecapPeriodDto> for azurose_core::listens::RecapPeriod {
+    fn from(dto: RecapPeriodDto) -> Self {
+        use azurose_core::listens::RecapPeriod as P;
+        match dto.kind {
+            RecapPeriodKind::Month => P::Month {
+                year: dto.year,
+                // A malformed month (0 or > 12) clamps to January; the host only sends
+                // months its picker offered, so this is a defensive bound, not a path.
+                month: dto.month.clamp(1, 12),
+            },
+            RecapPeriodKind::Year => P::Year(dto.year),
+            RecapPeriodKind::ThisWeek => P::ThisWeek,
+            RecapPeriodKind::Last4Weeks => P::Last4Weeks,
+            RecapPeriodKind::Last6Months => P::Last6Months,
+            RecapPeriodKind::Lifetime => P::Lifetime,
         }
     }
 }

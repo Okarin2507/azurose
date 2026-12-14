@@ -8,6 +8,7 @@
 library;
 
 import 'package:azurose/app/shell/app_shell.dart';
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
@@ -16,6 +17,7 @@ import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:material_ui/material_ui.dart' show MaterialPage;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -93,6 +95,24 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             ],
           ),
         ],
+      ),
+      // S15 (WP5.7): the recap story as a fullscreen dialog page on every size
+      // class (UX_SPEC §4.9), outside the shell so it covers the whole window;
+      // an unknown segment lands on the not-found state inside the story.
+      GoRoute(
+        path: '/stats/recap/:period',
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final period = RecapPeriod.fromRouteSegment(
+            state.pathParameters['period'] ?? '',
+          );
+          final bool fromDue = state.uri.queryParameters['fromDue'] == '1';
+          return MaterialPage(
+            fullscreenDialog: true,
+            child: period == null
+                ? const RecapNotFoundPage()
+                : RecapPage(period: period, fromDue: fromDue),
+          );
+        },
       ),
       // S11 on compact: the full player is a route, not a layer.
       GoRoute(

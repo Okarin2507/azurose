@@ -1583,6 +1583,98 @@ final class FakeBridge implements Bridge {
     return listensTotalValue;
   }
 
+  /// The summaries [recapSummary] serves, keyed by compute request id (WP5.7 tests).
+  final Map<int, RecapSummary> recapSummaries = <int, RecapSummary>{};
+
+  /// When set, [recapSummary] waits for it (a recap loading test).
+  Completer<void>? recapGate;
+
+  /// When true, [computeRecap] or [recapSummary] throws (a stats error test).
+  bool failStats = false;
+
+  @override
+  Future<void> computeRecap({
+    required int request,
+    required RecapPeriod period,
+  }) async {
+    calls.add(
+      BridgeCall('computeRecap', <String, Object>{
+        'request': request,
+        'period': period,
+      }),
+    );
+    if (failStats) {
+      throw StateError('computeRecap failed (fake)');
+    }
+  }
+
+  @override
+  Future<RecapSummary?> recapSummary(int request) async {
+    calls.add(BridgeCall('recapSummary', request));
+    if (failStats) {
+      throw StateError('recapSummary failed (fake)');
+    }
+    final Completer<void>? gate = recapGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    return recapSummaries[request];
+  }
+
+  /// Every period [markRecapSeen] was called with, in order.
+  final List<RecapPeriod> markedRecapSeen = <RecapPeriod>[];
+
+  @override
+  Future<void> markRecapSeen(RecapPeriod period) async {
+    calls.add(BridgeCall('markRecapSeen', period));
+    markedRecapSeen.add(period);
+  }
+
+  @override
+  Future<void> clearListensSource(ListenSource source) async {
+    calls.add(BridgeCall('clearListensSource', source));
+  }
+
+  /// WP5.7 test helper: registers [summary] for the last `computeRecap` request and
+  /// emits its `RecapReady`, the way the engine answers off-thread.
+  void answerLastRecap(RecapSummary summary) {
+    final BridgeCall call = calls.lastWhere(
+      (BridgeCall c) => c.name == 'computeRecap',
+    );
+    final int request =
+        (call.argument! as Map<String, Object>)['request']! as int;
+    recapSummaries[request] = summary;
+    emit(
+      ProjectionEvent(
+        seq: ++_autoSeq,
+        recapReady: RecapReady(
+          request: request,
+          period: summary.period ?? const RecapPeriod.last4Weeks(),
+        ),
+      ),
+    );
+  }
+
+  /// WP5.7 test helper: emits a `RecapDue` for [period].
+  void emitRecapDue(RecapPeriod period) {
+    emit(ProjectionEvent(seq: ++_autoSeq, recapDue: period));
+  }
+
+  /// WP5.7 test helper: emits a `ListensChanged`.
+  void emitListensChanged({required int version, required int count}) {
+    emit(
+      ProjectionEvent(
+        seq: ++_autoSeq,
+        listensChanged: ListensChanged(version: version, count: count),
+      ),
+    );
+  }
+
+  /// WP5.7 test helper: emits a `ListenImportDone` with [done]'s report.
+  void emitImportDone(ListenImportDone done) {
+    emit(ProjectionEvent(seq: ++_autoSeq, listenImportDone: done));
+  }
+
   /// Closes the event stream; call it from `addTearDown`.
   Future<void> dispose() => endEvents();
 }

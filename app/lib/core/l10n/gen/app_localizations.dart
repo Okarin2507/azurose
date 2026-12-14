@@ -2812,6 +2812,845 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The system folder picker isn\'t available here.'**
   String get libraryAddMusicUnavailable;
+
+  /// Stats rolling range: this week (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Week'**
+  String get statsRangeWeek;
+
+  /// Stats rolling range: the last four weeks (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'4 weeks'**
+  String get statsRange4Weeks;
+
+  /// Stats rolling range: the last six months (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'6 months'**
+  String get statsRange6Months;
+
+  /// Stats rolling range: all recorded listening (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Lifetime'**
+  String get statsRangeLifetime;
+
+  /// Button that opens the month/year picker (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Pick month or year…'**
+  String get statsPickMonthOrYear;
+
+  /// Title of the month/year picker dialog (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Pick month or year'**
+  String get statsPickTitle;
+
+  /// Month dropdown label in the stats picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Month'**
+  String get statsMonthLabel;
+
+  /// Year dropdown label in the stats picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get statsYearLabel;
+
+  /// Stats chip stepper: previous month (UX_SPEC §4.9 wireframe).
+  ///
+  /// In en, this message translates to:
+  /// **'Previous month'**
+  String get statsPreviousMonth;
+
+  /// Stats chip stepper: next month (UX_SPEC §4.9 wireframe).
+  ///
+  /// In en, this message translates to:
+  /// **'Next month'**
+  String get statsNextMonth;
+
+  /// Stats chip stepper: previous year (UX_SPEC §4.9 wireframe).
+  ///
+  /// In en, this message translates to:
+  /// **'Previous year'**
+  String get statsPreviousYear;
+
+  /// Stats chip stepper: next year (UX_SPEC §4.9 wireframe).
+  ///
+  /// In en, this message translates to:
+  /// **'Next year'**
+  String get statsNextYear;
+
+  /// Confirm action of the month/year picker dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get statsShow;
+
+  /// Stats tab: the overview (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Overview'**
+  String get statsTabOverview;
+
+  /// Stats tab: top tracks (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Tracks'**
+  String get statsTabTracks;
+
+  /// Stats tab: top artists (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get statsTabArtists;
+
+  /// Stats tab: top albums (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get statsTabAlbums;
+
+  /// Stats tab: recent listens (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get statsTabHistory;
+
+  /// Button that opens the recap story (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Open recap'**
+  String get statsOpenRecap;
+
+  /// Title of the due-recap card on Stats (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'{period} recap'**
+  String statsDueRecapTitle(String period);
+
+  /// Stats KPI tile: total listening time in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time'**
+  String get statsKpiListenTime;
+
+  /// Stats KPI tile: play count in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays'**
+  String get statsKpiPlays;
+
+  /// Stats KPI tile: distinct tracks in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracks'**
+  String get statsKpiTracks;
+
+  /// Stats KPI tile: distinct artists in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get statsKpiArtists;
+
+  /// Stats KPI tile: distinct albums in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get statsKpiAlbums;
+
+  /// Stats KPI tile: days with listening in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'Active days'**
+  String get statsKpiActiveDays;
+
+  /// Stats KPI sub-line: longest run of active days.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}-day best streak'**
+  String statsKpiBestStreak(int count);
+
+  /// Stats KPI sub-line: change against the previous period, preformatted with its sign.
+  ///
+  /// In en, this message translates to:
+  /// **'{change} vs previous period'**
+  String statsDeltaVsPrevious(String change);
+
+  /// Stats chart panel: listening time over the period (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Activity'**
+  String get statsActivity;
+
+  /// Stats activity chart caption for day-granularity periods.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time per day'**
+  String get statsActivityPerDay;
+
+  /// Stats activity chart caption for month-granularity periods.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time per month'**
+  String get statsActivityPerMonth;
+
+  /// Stats activity chart caption for lifetime periods.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time per year'**
+  String get statsActivityPerYear;
+
+  /// Stats chart panel: listening time by hour of day (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'When you listen'**
+  String get statsWhenYouListen;
+
+  /// Stats chart panel: listening time by weekday (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Weekdays'**
+  String get statsWeekdays;
+
+  /// Stats panel: the period's most played artists.
+  ///
+  /// In en, this message translates to:
+  /// **'Top artists'**
+  String get statsTopArtists;
+
+  /// Stats panel: the period's most played tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Top tracks'**
+  String get statsTopTracks;
+
+  /// Stats panel: the period's most played albums.
+  ///
+  /// In en, this message translates to:
+  /// **'Top albums'**
+  String get statsTopAlbums;
+
+  /// Stats overview: open the full ranked list tab.
+  ///
+  /// In en, this message translates to:
+  /// **'See all'**
+  String get statsSeeAll;
+
+  /// Ranked row sub-line: plays and listening time, time preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{plays, plural, =1{1 play} other{{plays} plays}} · {time}'**
+  String statsPlaysLine(int plays, String time);
+
+  /// Stats panel title for the derived listener persona.
+  ///
+  /// In en, this message translates to:
+  /// **'Listener type'**
+  String get statsListenerType;
+
+  /// Stats persona panel line: the period's busiest day, both parts preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest day: {date} · {time}'**
+  String statsBusiestDay(String date, String time);
+
+  /// Stats persona panel line: artists first heard in the period.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 new artist discovered} other{{count} new artists discovered}}'**
+  String statsNewArtists(int count);
+
+  /// Stats panel: where the period's listens came from.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources'**
+  String get statsSources;
+
+  /// Stats sources legend line; numbers preformatted by the caller.
+  ///
+  /// In en, this message translates to:
+  /// **'{source} · {count} ({pct}%)'**
+  String statsSourceLine(String source, String count, int pct);
+
+  /// Semantics label for the sources segmented bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Where your listens come from'**
+  String get statsSourcesLabel;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'Night owl'**
+  String get statsPersonaNightOwl;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'Most of your music plays after dark.'**
+  String get statsPersonaNightOwlDescription;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'Early bird'**
+  String get statsPersonaEarlyBird;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'You start the day with music already playing.'**
+  String get statsPersonaEarlyBirdDescription;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'The loyalist'**
+  String get statsPersonaLoyalist;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'You know what you love and you keep coming back to it.'**
+  String get statsPersonaLoyalistDescription;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'The explorer'**
+  String get statsPersonaExplorer;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'Always digging for something you haven\'t heard.'**
+  String get statsPersonaExplorerDescription;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'The marathoner'**
+  String get statsPersonaMarathoner;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'Long sessions, barely a pause.'**
+  String get statsPersonaMarathonerDescription;
+
+  /// Listener persona name (engine-derived).
+  ///
+  /// In en, this message translates to:
+  /// **'The eclectic'**
+  String get statsPersonaEclectic;
+
+  /// Listener persona blurb.
+  ///
+  /// In en, this message translates to:
+  /// **'No single sound holds you for long.'**
+  String get statsPersonaEclecticDescription;
+
+  /// Listen source label: played in Azurose (engine ListenSource::Local).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose'**
+  String get statsSourceLocal;
+
+  /// Listen source label: imported from Spotify.
+  ///
+  /// In en, this message translates to:
+  /// **'Spotify'**
+  String get statsSourceSpotify;
+
+  /// Listen source label: imported from Apple Music.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple Music'**
+  String get statsSourceAppleMusic;
+
+  /// Listen source label: imported from Last.fm.
+  ///
+  /// In en, this message translates to:
+  /// **'Last.fm'**
+  String get statsSourceLastFm;
+
+  /// Listen source label: imported from ListenBrainz.
+  ///
+  /// In en, this message translates to:
+  /// **'ListenBrainz'**
+  String get statsSourceListenBrainz;
+
+  /// Listen source label: imported from YouTube Music.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music'**
+  String get statsSourceYouTubeMusic;
+
+  /// Stats loading line for a big history (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Calculating…'**
+  String get statsCalculating;
+
+  /// Stats empty state title: the history holds no listens (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'No listens yet'**
+  String get statsNoListensTitle;
+
+  /// Stats empty state body: when a listen counts and how to fill the page (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'A listen counts when you play at least half of a track or four minutes of it. Plays in Azurose are recorded here automatically, or import your history from another service.'**
+  String get statsNoListensBody;
+
+  /// Stats period-empty panel title: no listens in the chosen period.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here'**
+  String get statsNoListensPeriodTitle;
+
+  /// Stats period-empty panel body.
+  ///
+  /// In en, this message translates to:
+  /// **'No listens in this period. Pick another period above.'**
+  String get statsNoListensPeriodBody;
+
+  /// Stats history-off state title (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Listening history is off'**
+  String get statsHistoryOffTitle;
+
+  /// Stats history-off state body (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Turn it on to see your stats. New plays are not recorded while it is off; existing history stays.'**
+  String get statsHistoryOffBody;
+
+  /// Stats history-off action: writes the ListeningStats setting (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on listening history'**
+  String get statsTurnOnHistory;
+
+  /// Stats error state title (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t read your history'**
+  String get statsErrorTitle;
+
+  /// Stats error state body (UX_SPEC §8.2 rule 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Your listening history could not be read. Try again.'**
+  String get statsErrorBody;
+
+  /// Stats banner while a history import runs (UX_SPEC §8.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Importing {file}…'**
+  String statsImporting(String file);
+
+  /// Stats History tab panel title.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent listens'**
+  String get statsRecentListens;
+
+  /// Stats History tab: the period holds no listens to list.
+  ///
+  /// In en, this message translates to:
+  /// **'No listens yet.'**
+  String get statsNoRecentListens;
+
+  /// Stats History tab section: per-source imported listens with a remove action (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Imported listens'**
+  String get statsImportedListens;
+
+  /// Stats History tab: remove one source's imported listens.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get statsClearSourceAction;
+
+  /// Confirmation title for clearing one source's imported listens.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove imported listens?'**
+  String get statsClearSourceTitle;
+
+  /// Confirmation body for a per-source clear: count and source preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'This deletes all {count} listens imported from {source}. Export first if you want a copy.'**
+  String statsClearSourceBody(String count, String source);
+
+  /// Stats panel heading above the latest import report.
+  ///
+  /// In en, this message translates to:
+  /// **'Last import'**
+  String get statsLastImport;
+
+  /// Import report line: a file whose format the engine did not detect.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown format'**
+  String get statsImportFileUnknownFormat;
+
+  /// Import report per-file line; numbers preformatted by the caller.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} · {format} · {listens} listens · {skipped} skipped'**
+  String statsImportFileLine(
+    String name,
+    String format,
+    String listens,
+    String skipped,
+  );
+
+  /// Import report totals line; numbers preformatted by the caller.
+  ///
+  /// In en, this message translates to:
+  /// **'{added} added · {duplicates} duplicates · {matched} linked to library tracks'**
+  String statsImportSummary(String added, String duplicates, String matched);
+
+  /// Recent-listen relative time: under a minute ago.
+  ///
+  /// In en, this message translates to:
+  /// **'just now'**
+  String get statsJustNow;
+
+  /// Recent-listen relative time.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min ago'**
+  String statsMinutesAgo(int minutes);
+
+  /// Recent-listen relative time.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h ago'**
+  String statsHoursAgo(int hours);
+
+  /// Recent-listen relative time.
+  ///
+  /// In en, this message translates to:
+  /// **'{days} d ago'**
+  String statsDaysAgo(int days);
+
+  /// Short weekday label (chart tick), Monday first.
+  ///
+  /// In en, this message translates to:
+  /// **'Mon'**
+  String get statsWeekdayMon;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Tue'**
+  String get statsWeekdayTue;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Wed'**
+  String get statsWeekdayWed;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Thu'**
+  String get statsWeekdayThu;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Fri'**
+  String get statsWeekdayFri;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Sat'**
+  String get statsWeekdaySat;
+
+  /// Short weekday label (chart tick).
+  ///
+  /// In en, this message translates to:
+  /// **'Sun'**
+  String get statsWeekdaySun;
+
+  /// Semantics label for the activity bar chart; unit and peak preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity chart: listening time per {unit}. Busiest: {peak}.'**
+  String statsActivityChartLabel(String unit, String peak);
+
+  /// Semantics label for the hour-of-day chart; both parts preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening clock chart: busiest hour {hour}, {time}.'**
+  String statsClockChartLabel(String hour, String time);
+
+  /// Semantics label for the weekday chart; both parts preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekdays chart: busiest day {day}, {time}.'**
+  String statsWeekdaysChartLabel(String day, String time);
+
+  /// Recap loading state (UX_SPEC §8.1 S15).
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing your recap'**
+  String get statsRecapPreparing;
+
+  /// Recap empty state title (UX_SPEC §8.1 S15).
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough listening yet'**
+  String get statsRecapEmptyTitle;
+
+  /// Recap empty state body.
+  ///
+  /// In en, this message translates to:
+  /// **'Play some music and your recap fills in.'**
+  String get statsRecapEmptyBody;
+
+  /// Recap error state title (UX_SPEC §8.1 S15).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t build the recap'**
+  String get statsRecapErrorTitle;
+
+  /// Recap error state body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your recap could not be prepared. Try again.'**
+  String get statsRecapErrorBody;
+
+  /// Semantics label for the story progress strip.
+  ///
+  /// In en, this message translates to:
+  /// **'Recap slide {current} of {total}'**
+  String statsRecapProgressLabel(int current, int total);
+
+  /// Recap story: go to the previous slide (also the left tap zone's label).
+  ///
+  /// In en, this message translates to:
+  /// **'Previous slide'**
+  String get statsRecapPreviousSlide;
+
+  /// Recap story: go to the next slide (also the right tap zone's label).
+  ///
+  /// In en, this message translates to:
+  /// **'Next slide'**
+  String get statsRecapNextSlide;
+
+  /// Recap story close button tooltip; Esc closes too (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Close recap'**
+  String get statsRecapCloseTooltip;
+
+  /// Recap story intro title; period preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {period} recap'**
+  String statsRecapYourRecap(String period);
+
+  /// Recap story intro line; numbers and period preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{plays} plays across {artists} artists. Here is how your {period} sounded.'**
+  String statsRecapIntroBody(String plays, String artists, String period);
+
+  /// Recap story hint under the intro slide (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Tap right to continue, left to go back. Esc closes.'**
+  String get statsRecapTapHint;
+
+  /// Recap minutes slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes listened'**
+  String get statsRecapMinutesLabel;
+
+  /// Recap minutes slide sub-line; days preformatted with one decimal.
+  ///
+  /// In en, this message translates to:
+  /// **'that\'s {days} days of music'**
+  String statsRecapDaysOfMusic(String days);
+
+  /// Recap minutes slide sub-line; hours preformatted with one decimal.
+  ///
+  /// In en, this message translates to:
+  /// **'that\'s {hours} hours of music'**
+  String statsRecapHoursOfMusic(String hours);
+
+  /// Recap minutes slide line; count preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} different tracks'**
+  String statsRecapDifferentTracks(String count);
+
+  /// Recap first-listen slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'First listen'**
+  String get statsRecapFirstListenKicker;
+
+  /// Recap top-artist slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your most played artist'**
+  String get statsRecapTopArtistKicker;
+
+  /// Recap top-track slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your most played track'**
+  String get statsRecapTopTrackKicker;
+
+  /// Recap top-albums slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Top albums'**
+  String get statsRecapTopAlbumsKicker;
+
+  /// Recap monthly-top slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Month by month'**
+  String get statsRecapMonthByMonthKicker;
+
+  /// Recap monthly-top slide headline; month name preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was your biggest month'**
+  String statsRecapBiggestMonth(String name);
+
+  /// Recap clock slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening clock'**
+  String get statsRecapClockKicker;
+
+  /// Recap clock slide line; hour preformatted two-digit.
+  ///
+  /// In en, this message translates to:
+  /// **'You listen most around {hour}:00'**
+  String statsRecapClockBody(String hour);
+
+  /// Recap habits slide kicker.
+  ///
+  /// In en, this message translates to:
+  /// **'How you listened'**
+  String get statsRecapHabitsKicker;
+
+  /// Recap habit tile label; time preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'busiest day · {time}'**
+  String statsHabitBusiestDay(String time);
+
+  /// Recap habit tile label.
+  ///
+  /// In en, this message translates to:
+  /// **'longest streak in a row'**
+  String get statsHabitLongestStreak;
+
+  /// Recap habit tile label.
+  ///
+  /// In en, this message translates to:
+  /// **'days with music'**
+  String get statsHabitDaysWithMusic;
+
+  /// Recap habit tile label.
+  ///
+  /// In en, this message translates to:
+  /// **'new artists discovered'**
+  String get statsHabitNewArtists;
+
+  /// Recap summary slide kicker; period preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{period} in review'**
+  String statsRecapInReview(String period);
+
+  /// Recap summary slide action: close the story and show Stats.
+  ///
+  /// In en, this message translates to:
+  /// **'Open stats'**
+  String get statsRecapOpenStats;
+
+  /// Recap summary slide action: close the story.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get statsRecapDone;
+
+  /// Tooltip of the due-recap card's dismiss button; also marks it seen (UX_SPEC §4.9).
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss recap'**
+  String get statsDismissRecapCard;
+
+  /// Snackbar when writing the ListeningStats setting from Stats fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t turn on listening history. Try again.'**
+  String get statsTurnOnFailed;
+
+  /// Generic snackbar for a failed history tool action on Stats.
+  ///
+  /// In en, this message translates to:
+  /// **'That didn\'t work. Try again.'**
+  String get statsActionFailed;
+
+  /// Unit word in the activity chart semantics label for day-granularity periods.
+  ///
+  /// In en, this message translates to:
+  /// **'day'**
+  String get statsUnitDay;
+
+  /// Unit word in the activity chart semantics label for month-granularity periods.
+  ///
+  /// In en, this message translates to:
+  /// **'month'**
+  String get statsUnitMonth;
+
+  /// Unit word in the activity chart semantics label for lifetime periods.
+  ///
+  /// In en, this message translates to:
+  /// **'year'**
+  String get statsUnitYear;
+
+  /// Period label for the this-week recap range.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get statsPeriodThisWeek;
+
+  /// Period label for the last-four-weeks recap range.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 4 weeks'**
+  String get statsPeriodLast4Weeks;
+
+  /// Period label for the last-six-months recap range.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 6 months'**
+  String get statsPeriodLast6Months;
 }
 
 class _AppLocalizationsDelegate

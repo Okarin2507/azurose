@@ -4,6 +4,7 @@ library;
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/core/bridge/lyrics_models.dart';
 import 'package:azurose/core/bridge/online_models.dart';
+import 'package:azurose/core/bridge/stats_models.dart';
 
 /// A `Notice` the engine raised (errors, scan results, …).
 final class Notice {
@@ -169,6 +170,10 @@ final class ProjectionEvent {
     this.settingsChanged = false,
     this.collectionsChanged = false,
     this.statsChanged = false,
+    this.listensChanged,
+    this.recapDue,
+    this.recapReady,
+    this.listenImportDone,
     this.notice,
     this.outputDeviceLost,
     this.undo,
@@ -243,6 +248,21 @@ final class ProjectionEvent {
   final bool settingsChanged;
   final bool collectionsChanged;
   final bool statsChanged;
+
+  /// `History::ListensChanged` (WP5.7): the listening history changed; stats surfaces
+  /// reload their summary.
+  final ListensChanged? listensChanged;
+
+  /// `History::RecapDue` (WP5.7): a monthly/yearly recap should be offered now.
+  final RecapPeriod? recapDue;
+
+  /// `History::RecapReady` (WP5.7): a `ComputeRecap` request finished; the summary is read
+  /// with the recap query.
+  final RecapReady? recapReady;
+
+  /// `History::ListenImportDone` (WP5.7): a history import finished, with its report.
+  final ListenImportDone? listenImportDone;
+
   final Notice? notice;
 
   /// `Audio::OutputDeviceLost` (GAP-E9): the selected device vanished mid-playback.

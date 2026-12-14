@@ -1605,4 +1605,505 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get libraryAddMusicUnavailable =>
       'The system folder picker isn\'t available here.';
+
+  @override
+  String get statsRangeWeek => 'Week';
+
+  @override
+  String get statsRange4Weeks => '4 weeks';
+
+  @override
+  String get statsRange6Months => '6 months';
+
+  @override
+  String get statsRangeLifetime => 'Lifetime';
+
+  @override
+  String get statsPickMonthOrYear => 'Pick month or year…';
+
+  @override
+  String get statsPickTitle => 'Pick month or year';
+
+  @override
+  String get statsMonthLabel => 'Month';
+
+  @override
+  String get statsYearLabel => 'Year';
+
+  @override
+  String get statsPreviousMonth => 'Previous month';
+
+  @override
+  String get statsNextMonth => 'Next month';
+
+  @override
+  String get statsPreviousYear => 'Previous year';
+
+  @override
+  String get statsNextYear => 'Next year';
+
+  @override
+  String get statsShow => 'Show';
+
+  @override
+  String get statsTabOverview => 'Overview';
+
+  @override
+  String get statsTabTracks => 'Tracks';
+
+  @override
+  String get statsTabArtists => 'Artists';
+
+  @override
+  String get statsTabAlbums => 'Albums';
+
+  @override
+  String get statsTabHistory => 'History';
+
+  @override
+  String get statsOpenRecap => 'Open recap';
+
+  @override
+  String statsDueRecapTitle(String period) {
+    return '$period recap';
+  }
+
+  @override
+  String get statsKpiListenTime => 'Listening time';
+
+  @override
+  String get statsKpiPlays => 'Plays';
+
+  @override
+  String get statsKpiTracks => 'Tracks';
+
+  @override
+  String get statsKpiArtists => 'Artists';
+
+  @override
+  String get statsKpiAlbums => 'Albums';
+
+  @override
+  String get statsKpiActiveDays => 'Active days';
+
+  @override
+  String statsKpiBestStreak(int count) {
+    return '$count-day best streak';
+  }
+
+  @override
+  String statsDeltaVsPrevious(String change) {
+    return '$change vs previous period';
+  }
+
+  @override
+  String get statsActivity => 'Activity';
+
+  @override
+  String get statsActivityPerDay => 'Listening time per day';
+
+  @override
+  String get statsActivityPerMonth => 'Listening time per month';
+
+  @override
+  String get statsActivityPerYear => 'Listening time per year';
+
+  @override
+  String get statsWhenYouListen => 'When you listen';
+
+  @override
+  String get statsWeekdays => 'Weekdays';
+
+  @override
+  String get statsTopArtists => 'Top artists';
+
+  @override
+  String get statsTopTracks => 'Top tracks';
+
+  @override
+  String get statsTopAlbums => 'Top albums';
+
+  @override
+  String get statsSeeAll => 'See all';
+
+  @override
+  String statsPlaysLine(int plays, String time) {
+    String _temp0 = intl.Intl.pluralLogic(
+      plays,
+      locale: localeName,
+      other: '$plays plays',
+      one: '1 play',
+    );
+    return '$_temp0 · $time';
+  }
+
+  @override
+  String get statsListenerType => 'Listener type';
+
+  @override
+  String statsBusiestDay(String date, String time) {
+    return 'Busiest day: $date · $time';
+  }
+
+  @override
+  String statsNewArtists(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new artists discovered',
+      one: '1 new artist discovered',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get statsSources => 'Sources';
+
+  @override
+  String statsSourceLine(String source, String count, int pct) {
+    return '$source · $count ($pct%)';
+  }
+
+  @override
+  String get statsSourcesLabel => 'Where your listens come from';
+
+  @override
+  String get statsPersonaNightOwl => 'Night owl';
+
+  @override
+  String get statsPersonaNightOwlDescription =>
+      'Most of your music plays after dark.';
+
+  @override
+  String get statsPersonaEarlyBird => 'Early bird';
+
+  @override
+  String get statsPersonaEarlyBirdDescription =>
+      'You start the day with music already playing.';
+
+  @override
+  String get statsPersonaLoyalist => 'The loyalist';
+
+  @override
+  String get statsPersonaLoyalistDescription =>
+      'You know what you love and you keep coming back to it.';
+
+  @override
+  String get statsPersonaExplorer => 'The explorer';
+
+  @override
+  String get statsPersonaExplorerDescription =>
+      'Always digging for something you haven\'t heard.';
+
+  @override
+  String get statsPersonaMarathoner => 'The marathoner';
+
+  @override
+  String get statsPersonaMarathonerDescription =>
+      'Long sessions, barely a pause.';
+
+  @override
+  String get statsPersonaEclectic => 'The eclectic';
+
+  @override
+  String get statsPersonaEclecticDescription =>
+      'No single sound holds you for long.';
+
+  @override
+  String get statsSourceLocal => 'Azurose';
+
+  @override
+  String get statsSourceSpotify => 'Spotify';
+
+  @override
+  String get statsSourceAppleMusic => 'Apple Music';
+
+  @override
+  String get statsSourceLastFm => 'Last.fm';
+
+  @override
+  String get statsSourceListenBrainz => 'ListenBrainz';
+
+  @override
+  String get statsSourceYouTubeMusic => 'YouTube Music';
+
+  @override
+  String get statsCalculating => 'Calculating…';
+
+  @override
+  String get statsNoListensTitle => 'No listens yet';
+
+  @override
+  String get statsNoListensBody =>
+      'A listen counts when you play at least half of a track or four minutes of it. Plays in Azurose are recorded here automatically, or import your history from another service.';
+
+  @override
+  String get statsNoListensPeriodTitle => 'Nothing here';
+
+  @override
+  String get statsNoListensPeriodBody =>
+      'No listens in this period. Pick another period above.';
+
+  @override
+  String get statsHistoryOffTitle => 'Listening history is off';
+
+  @override
+  String get statsHistoryOffBody =>
+      'Turn it on to see your stats. New plays are not recorded while it is off; existing history stays.';
+
+  @override
+  String get statsTurnOnHistory => 'Turn on listening history';
+
+  @override
+  String get statsErrorTitle => 'Can\'t read your history';
+
+  @override
+  String get statsErrorBody =>
+      'Your listening history could not be read. Try again.';
+
+  @override
+  String statsImporting(String file) {
+    return 'Importing $file…';
+  }
+
+  @override
+  String get statsRecentListens => 'Recent listens';
+
+  @override
+  String get statsNoRecentListens => 'No listens yet.';
+
+  @override
+  String get statsImportedListens => 'Imported listens';
+
+  @override
+  String get statsClearSourceAction => 'Remove';
+
+  @override
+  String get statsClearSourceTitle => 'Remove imported listens?';
+
+  @override
+  String statsClearSourceBody(String count, String source) {
+    return 'This deletes all $count listens imported from $source. Export first if you want a copy.';
+  }
+
+  @override
+  String get statsLastImport => 'Last import';
+
+  @override
+  String get statsImportFileUnknownFormat => 'unknown format';
+
+  @override
+  String statsImportFileLine(
+    String name,
+    String format,
+    String listens,
+    String skipped,
+  ) {
+    return '$name · $format · $listens listens · $skipped skipped';
+  }
+
+  @override
+  String statsImportSummary(String added, String duplicates, String matched) {
+    return '$added added · $duplicates duplicates · $matched linked to library tracks';
+  }
+
+  @override
+  String get statsJustNow => 'just now';
+
+  @override
+  String statsMinutesAgo(int minutes) {
+    return '$minutes min ago';
+  }
+
+  @override
+  String statsHoursAgo(int hours) {
+    return '$hours h ago';
+  }
+
+  @override
+  String statsDaysAgo(int days) {
+    return '$days d ago';
+  }
+
+  @override
+  String get statsWeekdayMon => 'Mon';
+
+  @override
+  String get statsWeekdayTue => 'Tue';
+
+  @override
+  String get statsWeekdayWed => 'Wed';
+
+  @override
+  String get statsWeekdayThu => 'Thu';
+
+  @override
+  String get statsWeekdayFri => 'Fri';
+
+  @override
+  String get statsWeekdaySat => 'Sat';
+
+  @override
+  String get statsWeekdaySun => 'Sun';
+
+  @override
+  String statsActivityChartLabel(String unit, String peak) {
+    return 'Activity chart: listening time per $unit. Busiest: $peak.';
+  }
+
+  @override
+  String statsClockChartLabel(String hour, String time) {
+    return 'Listening clock chart: busiest hour $hour, $time.';
+  }
+
+  @override
+  String statsWeekdaysChartLabel(String day, String time) {
+    return 'Weekdays chart: busiest day $day, $time.';
+  }
+
+  @override
+  String get statsRecapPreparing => 'Preparing your recap';
+
+  @override
+  String get statsRecapEmptyTitle => 'Not enough listening yet';
+
+  @override
+  String get statsRecapEmptyBody => 'Play some music and your recap fills in.';
+
+  @override
+  String get statsRecapErrorTitle => 'Couldn\'t build the recap';
+
+  @override
+  String get statsRecapErrorBody =>
+      'Your recap could not be prepared. Try again.';
+
+  @override
+  String statsRecapProgressLabel(int current, int total) {
+    return 'Recap slide $current of $total';
+  }
+
+  @override
+  String get statsRecapPreviousSlide => 'Previous slide';
+
+  @override
+  String get statsRecapNextSlide => 'Next slide';
+
+  @override
+  String get statsRecapCloseTooltip => 'Close recap';
+
+  @override
+  String statsRecapYourRecap(String period) {
+    return 'Your $period recap';
+  }
+
+  @override
+  String statsRecapIntroBody(String plays, String artists, String period) {
+    return '$plays plays across $artists artists. Here is how your $period sounded.';
+  }
+
+  @override
+  String get statsRecapTapHint =>
+      'Tap right to continue, left to go back. Esc closes.';
+
+  @override
+  String get statsRecapMinutesLabel => 'Minutes listened';
+
+  @override
+  String statsRecapDaysOfMusic(String days) {
+    return 'that\'s $days days of music';
+  }
+
+  @override
+  String statsRecapHoursOfMusic(String hours) {
+    return 'that\'s $hours hours of music';
+  }
+
+  @override
+  String statsRecapDifferentTracks(String count) {
+    return '$count different tracks';
+  }
+
+  @override
+  String get statsRecapFirstListenKicker => 'First listen';
+
+  @override
+  String get statsRecapTopArtistKicker => 'Your most played artist';
+
+  @override
+  String get statsRecapTopTrackKicker => 'Your most played track';
+
+  @override
+  String get statsRecapTopAlbumsKicker => 'Top albums';
+
+  @override
+  String get statsRecapMonthByMonthKicker => 'Month by month';
+
+  @override
+  String statsRecapBiggestMonth(String name) {
+    return '$name was your biggest month';
+  }
+
+  @override
+  String get statsRecapClockKicker => 'Listening clock';
+
+  @override
+  String statsRecapClockBody(String hour) {
+    return 'You listen most around $hour:00';
+  }
+
+  @override
+  String get statsRecapHabitsKicker => 'How you listened';
+
+  @override
+  String statsHabitBusiestDay(String time) {
+    return 'busiest day · $time';
+  }
+
+  @override
+  String get statsHabitLongestStreak => 'longest streak in a row';
+
+  @override
+  String get statsHabitDaysWithMusic => 'days with music';
+
+  @override
+  String get statsHabitNewArtists => 'new artists discovered';
+
+  @override
+  String statsRecapInReview(String period) {
+    return '$period in review';
+  }
+
+  @override
+  String get statsRecapOpenStats => 'Open stats';
+
+  @override
+  String get statsRecapDone => 'Done';
+
+  @override
+  String get statsDismissRecapCard => 'Dismiss recap';
+
+  @override
+  String get statsTurnOnFailed =>
+      'Couldn\'t turn on listening history. Try again.';
+
+  @override
+  String get statsActionFailed => 'That didn\'t work. Try again.';
+
+  @override
+  String get statsUnitDay => 'day';
+
+  @override
+  String get statsUnitMonth => 'month';
+
+  @override
+  String get statsUnitYear => 'year';
+
+  @override
+  String get statsPeriodThisWeek => 'This week';
+
+  @override
+  String get statsPeriodLast4Weeks => 'Last 4 weeks';
+
+  @override
+  String get statsPeriodLast6Months => 'Last 6 months';
 }

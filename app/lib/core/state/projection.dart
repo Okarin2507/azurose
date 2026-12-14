@@ -116,6 +116,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
       artistPictureChanged: state.artistPictureChanged,
+      listensVersion: state.listensVersion,
+      listensCount: state.listensCount,
+      recapDue: state.recapDue,
+      recapReady: state.recapReady,
+      listenImportDone: state.listenImportDone,
       quitRequested: state.quitRequested,
       engineStopped: state.engineStopped,
     );
@@ -263,6 +268,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
           : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
       artistPictureChanged:
           event.artistPictureChanged ?? state.artistPictureChanged,
+      listensVersion: event.listensChanged?.version ?? state.listensVersion,
+      listensCount: event.listensChanged?.count ?? state.listensCount,
+      recapDue: event.recapDue ?? state.recapDue,
+      recapReady: event.recapReady ?? state.recapReady,
+      listenImportDone: event.listenImportDone ?? state.listenImportDone,
       quitRequested: quitRequested,
       engineStopped: engineStopped,
     );
@@ -314,6 +324,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
         undoExpiredToken: current.undoExpiredToken,
         scanProgress: current.scanProgress,
         artistPictureChanged: current.artistPictureChanged,
+        listensVersion: current.listensVersion,
+        listensCount: current.listensCount,
+        recapDue: current.recapDue,
+        recapReady: current.recapReady,
+        listenImportDone: current.listenImportDone,
         quitRequested: current.quitRequested,
         engineStopped: current.engineStopped,
       );
@@ -336,6 +351,10 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.settingsChanged ||
       event.collectionsChanged ||
       event.statsChanged ||
+      event.listensChanged != null ||
+      event.recapDue != null ||
+      event.recapReady != null ||
+      event.listenImportDone != null ||
       event.notice != null ||
       event.outputDeviceLost != null ||
       event.undo != null ||

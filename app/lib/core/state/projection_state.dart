@@ -20,6 +20,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -33,6 +38,11 @@ final class ProjectionState {
     this.scanProgress,
     this.scanFinishedCancelled,
     this.artistPictureChanged,
+    this.listensVersion = 0,
+    this.listensCount,
+    this.recapDue,
+    this.recapReady,
+    this.listenImportDone,
     this.quitRequested = false,
     this.engineStopped = false,
   }) : status = ProjectionStatus.ready,
@@ -54,6 +64,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       engineStopped = true;
 
@@ -68,6 +83,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       engineStopped = false;
 
@@ -105,6 +125,25 @@ final class ProjectionState {
 
   /// The last token the engine expired, for the snackbar coordinator.
   final int? undoExpiredToken;
+
+  /// The listening-history store version (`History::ListensChanged`, WP5.7); stats
+  /// surfaces reload their summary when it changes.
+  final int listensVersion;
+
+  /// The history store length from the last `ListensChanged`, or null before the first.
+  final int? listensCount;
+
+  /// The latest `History::RecapDue` period (WP5.7), kept until a newer due replaces it;
+  /// the Stats surface decides whether it is still unseen.
+  final RecapPeriod? recapDue;
+
+  /// The latest `History::RecapReady` (WP5.7): a compute request finished; the summary is
+  /// read with the recap query.
+  final RecapReady? recapReady;
+
+  /// The latest `History::ListenImportDone` (WP5.7), kept so a mounted Stats page can
+  /// show the import report and clear its importing banner.
+  final ListenImportDone? listenImportDone;
 
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;

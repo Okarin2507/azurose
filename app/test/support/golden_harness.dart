@@ -404,6 +404,9 @@ Future<GoldenApp> pumpGoldenApp(
   Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
   List<PlaylistHit> searchPlaylists = const <PlaylistHit>[],
   ThemeSetup theme = testTheme,
+  Map<int, RecapSummary> recapSummaries = const <int, RecapSummary>{},
+  int listensTotal = 0,
+  AppSettings? appSettings,
 }) async {
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: snapshot ?? testSnapshot(),
@@ -414,6 +417,11 @@ Future<GoldenApp> pumpGoldenApp(
     artistTracks: artistTracks,
     searchPlaylists: searchPlaylists,
   );
+  bridge.recapSummaries.addAll(recapSummaries);
+  bridge.listensTotalValue = listensTotal;
+  if (appSettings != null) {
+    bridge.appSettings = appSettings;
+  }
   addTearDown(bridge.dispose);
   final GlobalKey boundaryKey = await pumpInBoundary(
     tester,

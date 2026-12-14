@@ -162,6 +162,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   }
 
   final rust_transport.TransportEvent? transport = dto.transport;
+  final rust_history_event.HistoryEvent? history = dto.history;
   final rust_lyrics_event.LyricsEvent? lyricsEvent = dto.lyrics;
   final rust_audio.AudioEvent? audio = dto.audio;
   final rust_library_event.LibraryEvent? libraryEvents = dto.libraryEvents;
@@ -219,6 +220,40 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
         collections?.kind == rust_collections.CollectionsEventKind.likedChanged,
     statsChanged:
         collections?.kind == rust_collections.CollectionsEventKind.statsUpdated,
+    listensChanged: history?.listensChanged == null
+        ? null
+        : ListensChanged(
+            version: history!.listensChanged!.version,
+            count: history.listensChanged!.count,
+          ),
+    recapDue: history?.recapDue == null
+        ? null
+        : recapPeriodFromDto(history!.recapDue!),
+    recapReady: history?.recapReady == null
+        ? null
+        : RecapReady(
+            request: history!.recapReady!.request,
+            period: recapPeriodFromDto(history.recapReady!.period),
+          ),
+    listenImportDone: history?.importDone == null
+        ? null
+        : ListenImportDone(
+            files: history!.importDone!.files
+                .map(
+                  (rust_history_event.ImportFileReport file) =>
+                      ImportFileReport(
+                        name: file.name,
+                        format: file.format,
+                        listens: file.listens,
+                        skipped: file.skipped,
+                        error: file.error,
+                      ),
+                )
+                .toList(growable: false),
+            added: history.importDone!.added,
+            duplicates: history.importDone!.duplicates,
+            matched: history.importDone!.matched,
+          ),
     // B1: the engine's signal handlers emit `WindowCommand(Quit)` and then
     // `ShutdownComplete`. Both must reach the app: the first drives the shutdown, the second is
     // the point where session/listen/settings files are written and the process may exit.
