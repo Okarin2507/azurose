@@ -109,10 +109,22 @@ check_binary_package() {
     has "$list" "/$rel" file || fail "$name is missing /$rel"
   done
   # Directory entries matter for clean removal (portable RPMs used to omit them).
-  for rel in usr/bin usr/lib usr/lib/azurose usr/lib/azurose/lib usr/lib/azurose/data \
+  # RPMs must only own package-private dirs (not shared /usr/bin or /usr/lib owned by `filesystem`).
+  for rel in usr/lib/azurose usr/lib/azurose/lib usr/lib/azurose/data \
     usr/lib/azurose/data/flutter_assets usr/lib/azurose/data/fontconfig; do
     has "$list" "/$rel" dir || fail "$name is missing the /$rel directory entry"
   done
+  if [ "$name" = ".rpm" ]; then
+    for rel in usr usr/bin usr/lib usr/share; do
+      if has "$list" "/$rel" dir; then
+        fail ".rpm must not own shared system directory /$rel"
+      fi
+    done
+  else
+    for rel in usr/bin usr/lib; do
+      has "$list" "/$rel" dir || fail "$name is missing the /$rel directory entry"
+    done
+  fi
   has_link_to "$list" "/usr/bin/azurose" "../lib/azurose/azurose" ||
     fail "$name has no /usr/bin/azurose -> ../lib/azurose/azurose symlink"
   has_link_to "$list" "/usr/lib/azurose/lib/libapp.so.1" "libapp.so" ||
@@ -155,6 +167,11 @@ case "$2" in
   */lib/libazurose_bridge.so)
     echo "0000000000000000      DF *UND* 0000000000000000  GLIBC_2.39 g_once_init_enter_pointer"
     echo "0000000000000000      DF *UND* 0000000000000000  GLIB_2.80 g_once_init_enter_pointer"
+    i=0
+    while [ "$i" -lt 2500 ]; do
+      echo "0000000000000000      DF *UND* 0000000000000000  GLIBC_2.2.5 padding_symbol_$i"
+      i=$((i + 1))
+    done
     ;;
 esac
 EOF
@@ -190,7 +207,7 @@ grep -qE '^Requires:[[:space:]]+gtk3$' "$HERE/azurose.spec" ||
   fail "azurose.spec does not require gtk3"
 grep -q "makedepends=('rustup'" "$HERE/PKGBUILD" ||
   fail "PKGBUILD does not build with rustup (Cargokit needs it on PATH)"
-ok "RPM source metadata (spec and PKGBUILD) declares gtk3 and rustup"
+ok "spec and PKGBUILD metadata declare gtk3 and rustup"
 
 # --- .pkg.tar.zst --------------------------------------------------------------------------
 ARCH_LIST="$WORK/arch.entries"

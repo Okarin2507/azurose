@@ -29,7 +29,7 @@ if command -v objdump >/dev/null 2>&1; then
   )
   for f in "$BINARY" "$BUNDLE"/lib/*; do
     [ -f "$f" ] || continue
-    if objdump -T "$f" 2>/dev/null | grep -q 'g_once_init_enter_pointer'; then
+    if { objdump -T "$f" 2>/dev/null || true; } | grep -F 'g_once_init_enter_pointer' >/dev/null; then
       GLIB_280=1
       break
     fi

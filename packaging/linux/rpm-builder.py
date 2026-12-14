@@ -157,13 +157,21 @@ def build_cpio(root: Path, mtime: int):
             sha256_hex = ""
             cpio_name = "." + rel
         elif path.is_dir():
-            # Directory entries are part of the payload so `rpm -e` removes the empty
-            # /usr/lib/azurose tree instead of leaving it behind.
+            # Emit only package-owned directories (matching azurose.spec) so `rpm -e`
+            # removes /usr/lib/azurose without conflicting with Fedora's `filesystem`
+            # package on shared system directories like /usr/bin or /usr/lib.
+            if not (
+                rel == "/usr/lib/azurose"
+                or rel.startswith("/usr/lib/azurose/")
+                or rel == "/usr/share/licenses/azurose"
+                or rel.startswith("/usr/share/licenses/azurose/")
+            ):
+                continue
             st = path.lstat()
             mode = stat.S_IFDIR | stat.S_IMODE(st.st_mode)
             data = b""
             sha256_hex = ""
-            cpio_name = "." + rel + "/"
+            cpio_name = "." + rel
         elif path.is_file():
             st = path.stat()
             mode = stat.S_IFREG | stat.S_IMODE(st.st_mode)
