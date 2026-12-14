@@ -226,8 +226,17 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
               onGoToArtist: artistKey == null
                   ? null
                   : () => context.go(LibraryRoutes.artist(artistKey)),
-              onAddToPlaylist: addToPlaylist,
-              onEditTags: editTags,
+              onAddToPlaylist: () => unawaited(
+                showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+              ),
+              onEditTags: () => unawaited(
+                showTagEditor(
+                  context,
+                  paths: <String>[track.key],
+                  seed: seed,
+                  trackCount: 1,
+                ),
+              ),
             ),
           ),
         ),

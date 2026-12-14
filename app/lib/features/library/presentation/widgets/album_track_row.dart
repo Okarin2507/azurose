@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -74,70 +75,89 @@ class AlbumTrackRow extends ConsumerWidget {
         .playAlbum(albumKey, start: index)
         .ignore();
     final List<String> dragKeys = dragTrackKeys ?? <String>[track.key];
-    return CatalogueDragSource(
-      drag: dragKeys.length == 1
-          ? CatalogueDrag(
-              trackKeys: dragKeys,
-              title: track.title,
-              subtitle: track.artist,
-              count: 1,
-            )
-          : CatalogueDrag(
-              trackKeys: dragKeys,
-              title: l10n.playlistSongs(dragKeys.length),
-              count: dragKeys.length,
-            ),
-      child: ui.TrackRow(
-        title: track.title,
-        subtitle: subtitle.isEmpty ? null : subtitle,
-        number: track.trackNumber > 0 ? track.trackNumber : null,
-        durationLabel: formatDuration(track.durationS),
-        isPlaying: isPlaying,
-        isSelected: isSelected,
-        playingSemanticLabel: l10n.trackPlaying,
-        onTap: onTap,
-        onPlay: play,
-        onToggleSelected: onToggleSelected,
-        onPlayNext: () => unawaited(
-          commands.playNext(<String>[
-            track.key,
-          ], confirmation: l10n.snackPlaysNext(1)),
+    final TagEditorSeed seed = TagEditorSeed(
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      year: track.year > 0 ? track.year : null,
+      track: track.trackNumber > 0 ? track.trackNumber : null,
+      disc: track.discNumber > 0 ? track.discNumber : null,
+    );
+    return CatalogueKeyShortcuts(
+      onAddToFavorites: () => unawaited(commands.toggleLikeTracks(dragKeys)),
+      onAddToPlaylist: () =>
+          unawaited(showAddToPlaylist(context, ref, trackKeys: dragKeys)),
+      onEditTags: () => unawaited(
+        showTagEditor(
+          context,
+          paths: dragKeys,
+          albumKey: albumKey,
+          seed: dragKeys.length == 1 ? seed : null,
+          trackCount: dragKeys.length,
         ),
-        onAddToQueue: () => unawaited(
-          commands.addToQueue(<String>[
-            track.key,
-          ], confirmation: l10n.snackAddedToQueue(1)),
-        ),
-        menuController: menuController,
-        menu: ActionMenuButton(
-          controller: menuController,
-          tooltip: l10n.actionMoreOptions,
-          sections: TrackActions.menu(
-            commands,
-            l10n,
-            TrackTarget(
-              trackKey: track.key,
-              title: track.title,
-              albumKey: albumKey,
-              albumStart: index,
-              onGoToArtist: artistKey == null
-                  ? null
-                  : () => context.go(LibraryRoutes.artist(artistKey)),
-              onAddToPlaylist: () => unawaited(
-                showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+      ),
+      child: CatalogueDragSource(
+        drag: dragKeys.length == 1
+            ? CatalogueDrag(
+                trackKeys: dragKeys,
+                title: track.title,
+                subtitle: track.artist,
+                count: 1,
+              )
+            : CatalogueDrag(
+                trackKeys: dragKeys,
+                title: l10n.playlistSongs(dragKeys.length),
+                count: dragKeys.length,
               ),
-              onEditTags: () => unawaited(
-                showTagEditor(
-                  context,
-                  paths: <String>[track.key],
-                  albumKey: albumKey,
-                  seed: TagEditorSeed(
-                    title: track.title,
-                    artist: track.artist,
-                    album: track.album,
-                    year: track.year > 0 ? track.year : null,
-                    track: track.trackNumber > 0 ? track.trackNumber : null,
-                    disc: track.discNumber > 0 ? track.discNumber : null,
+        child: ui.TrackRow(
+          title: track.title,
+          subtitle: subtitle.isEmpty ? null : subtitle,
+          number: track.trackNumber > 0 ? track.trackNumber : null,
+          durationLabel: formatDuration(track.durationS),
+          isPlaying: isPlaying,
+          isSelected: isSelected,
+          playingSemanticLabel: l10n.trackPlaying,
+          onTap: onTap,
+          onPlay: play,
+          onToggleSelected: onToggleSelected,
+          onPlayNext: () => unawaited(
+            commands.playNext(<String>[
+              track.key,
+            ], confirmation: l10n.snackPlaysNext(1)),
+          ),
+          onAddToQueue: () => unawaited(
+            commands.addToQueue(<String>[
+              track.key,
+            ], confirmation: l10n.snackAddedToQueue(1)),
+          ),
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: l10n.actionMoreOptions,
+            sections: TrackActions.menu(
+              commands,
+              l10n,
+              TrackTarget(
+                trackKey: track.key,
+                title: track.title,
+                albumKey: albumKey,
+                albumStart: index,
+                onGoToArtist: artistKey == null
+                    ? null
+                    : () => context.go(LibraryRoutes.artist(artistKey)),
+                onAddToPlaylist: () => unawaited(
+                  showAddToPlaylist(
+                    context,
+                    ref,
+                    trackKeys: <String>[track.key],
+                  ),
+                ),
+                onEditTags: () => unawaited(
+                  showTagEditor(
+                    context,
+                    paths: <String>[track.key],
+                    albumKey: albumKey,
+                    seed: seed,
                   ),
                 ),
               ),

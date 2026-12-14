@@ -155,6 +155,22 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
       if (album.quality != null && album.quality!.isNotEmpty) album.quality!,
       l10n.albumTrackCount(album.trackCount),
     ].join(' \u00b7 ');
+    final List<AlbumSummary> draggedAlbums =
+        _selection.contains(index) && _selection.length > 1
+        ? <AlbumSummary>[
+            for (final int i in _selection.ordered)
+              if (i >= 0 && i < state.albums.length) state.albums[i],
+          ]
+        : const <AlbumSummary>[];
+    final List<String>? dragAlbumKeys = draggedAlbums.length > 1
+        ? <String>[for (final AlbumSummary a in draggedAlbums) a.key]
+        : null;
+    final int? dragCount = draggedAlbums.length > 1
+        ? draggedAlbums.fold<int>(
+            0,
+            (int sum, AlbumSummary a) => sum + a.trackCount,
+          )
+        : null;
     return CatalogueKeyShortcuts(
       // §9.3 keys the card/list row does not consume itself; the album scope
       // answers Ctrl+Enter / Shift+Enter and Shift+Delete asks to remove it.
@@ -180,6 +196,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
         durationLabel: formatDuration(album.durationS),
         selected: _selection.contains(index),
         selectionMode: _selection.isNotEmpty,
+        dragAlbumKeys: dragAlbumKeys,
+        dragCount: dragCount,
         onOpen: () => _handleTap(index, album),
         onPlay: () =>
             ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),

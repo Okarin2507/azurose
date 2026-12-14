@@ -87,8 +87,6 @@ class ArtistTrackRow extends ConsumerWidget {
             track.key,
           ], confirmation: l10n.snackAddedToQueue(1)),
         ),
-        onToggleFavorite: () =>
-            unawaited(commands.toggleLikeTracks(<String>[track.key])),
         menuController: menuController,
         menu: ActionMenuButton(
           controller: menuController,
