@@ -60,6 +60,11 @@ pub enum BridgeErrorCode {
     OnlineFailed,
     /// Anything else; `message` says what happened.
     Internal,
+    /// The system folder picker is unavailable (no FileChooser portal on
+    /// Linux); `message` says what the platform reported. Separate from
+    /// `Internal` so the UI can say the picker is unavailable instead of
+    /// offering a retry that cannot work (WP5.13 review).
+    FolderPickerUnavailable,
 }
 
 /// A bridge failure. `code` is the stable part; `message` is human-readable.

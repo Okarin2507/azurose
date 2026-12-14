@@ -378,4 +378,104 @@ void main() {
       expect(find.byType(SupportingPane), findsNothing);
     });
   });
+
+  group('restored from backup (UX_SPEC §8.4)', () {
+    testWidgets('shows the one-time dialog and Rescan rescans', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(restoredFromBackup: true),
+      );
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Library restored from a backup'), findsOneWidget);
+      expect(
+        find.textContaining('Your library file was damaged'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Rescan'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall call) => call.name == 'rescanLibrary'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('Dismiss closes it and it does not come back this session', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(restoredFromBackup: true),
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.tap(find.text('Dismiss'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall call) => call.name == 'rescanLibrary'),
+        isEmpty,
+      );
+
+      // A later rebuild (another snapshot) must not re-show it.
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          libraryMeta: LibraryMeta(
+            generation: 2,
+            albumCount: 0,
+            trackCount: 0,
+            restoredFromBackup: true,
+            folderCount: 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('no dialog without a restore', (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1000, 800));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('dismissing, visiting the full player and coming back does not '
+        're-show it', (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(restoredFromBackup: true),
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.tap(find.text('Dismiss'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // /player lives outside the ShellRoute: the shell unmounts here,
+      // so a State-local flag would re-arm (WP5.13 review).
+      containerOf(tester).read(routerProvider).go(PlayerRoutes.fullPlayer);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      containerOf(tester).read(routerProvider).go('/library');
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(AlertDialog),
+        findsNothing,
+        reason: 'coming back from the full player must not re-show it',
+      );
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'rescanLibrary'),
+        isEmpty,
+      );
+    });
+  });
 }

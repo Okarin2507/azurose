@@ -7,6 +7,7 @@
 library;
 
 export 'package:azurose/core/bridge/bridge_api.dart';
+export 'package:azurose/core/bridge/bridge_error_format.dart';
 export 'package:azurose/core/bridge/bridge_models.dart';
 export 'package:azurose/core/bridge/bridge_settings_api.dart';
 export 'package:azurose/core/bridge/bridge_platform.dart';

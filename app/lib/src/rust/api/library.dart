@@ -79,10 +79,13 @@ Future<void> cancelReplayGain() =>
 Future<void> resyncCovers() =>
     RustLib.instance.api.crateApiLibraryResyncCovers();
 
-/// Adds library folders and scans them (`Library::ScanFolders`, the settings screen's
-/// "Add folders" action). `library_folders` is engine-owned, so a settings save cannot do this.
-Future<void> scanFolders({required List<String> paths}) =>
-    RustLib.instance.api.crateApiLibraryScanFolders(paths: paths);
+/// Adds `folders` to the configured library folders and starts a scan of all
+/// of them (`Library::ScanFolders`, onboarding / "Add music").
+///
+/// An empty list is a no-op in the engine; the UI treats an empty picker
+/// result as "cancelled" and does not call this at all.
+Future<void> scanFolders({required List<String> folders}) =>
+    RustLib.instance.api.crateApiLibraryScanFolders(folders: folders);
 
 /// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
 Future<void> scanFiles({required List<String> paths}) =>
@@ -91,6 +94,20 @@ Future<void> scanFiles({required List<String> paths}) =>
 /// Removes one library folder (`Library::RemoveFolder`).
 Future<void> removeFolder({required String path}) =>
     RustLib.instance.api.crateApiLibraryRemoveFolder(path: path);
+
+/// Opens the native music-folder picker and returns the chosen folder paths.
+///
+/// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
+/// (the same one the iced settings screen used); cancelling returns an empty
+/// list. The platform classifies the failure by error type
+/// (`FolderPickError::is_unavailable`): only a missing portal/service/
+/// interface (or a build without portal support) maps to
+/// [`BridgeErrorCode::FolderPickerUnavailable`]; every other failure —
+/// notably a transient response — is `Internal`, so the UI keeps its retry.
+/// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// return an empty list, which the UI reads as "cancelled".
+Future<List<String>> pickMusicFolders() =>
+    RustLib.instance.api.crateApiLibraryPickMusicFolders();
 
 /// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
 /// Candidates keep provider order; an empty list means every provider answered, none matched.
@@ -253,6 +270,9 @@ class AlbumSummary {
   final String key;
   final String name;
   final String artist;
+
+  /// The album artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final int year;
   final int addedAt;
   final int trackCount;
@@ -265,6 +285,7 @@ class AlbumSummary {
     required this.key,
     required this.name,
     required this.artist,
+    this.artistKey,
     required this.year,
     required this.addedAt,
     required this.trackCount,
@@ -279,6 +300,7 @@ class AlbumSummary {
       key.hashCode ^
       name.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       year.hashCode ^
       addedAt.hashCode ^
       trackCount.hashCode ^
@@ -295,6 +317,7 @@ class AlbumSummary {
           key == other.key &&
           name == other.name &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           year == other.year &&
           addedAt == other.addedAt &&
           trackCount == other.trackCount &&
@@ -755,6 +778,9 @@ class TrackSummary {
   final String key;
   final String title;
   final String artist;
+
+  /// The track artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final String album;
   final double durationS;
   final int trackNumber;
@@ -776,6 +802,7 @@ class TrackSummary {
     required this.key,
     required this.title,
     required this.artist,
+    this.artistKey,
     required this.album,
     required this.durationS,
     required this.trackNumber,
@@ -795,6 +822,7 @@ class TrackSummary {
       key.hashCode ^
       title.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       album.hashCode ^
       durationS.hashCode ^
       trackNumber.hashCode ^
@@ -816,6 +844,7 @@ class TrackSummary {
           key == other.key &&
           title == other.title &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           album == other.album &&
           durationS == other.durationS &&
           trackNumber == other.trackNumber &&

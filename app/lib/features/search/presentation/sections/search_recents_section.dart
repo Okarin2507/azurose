@@ -1,0 +1,64 @@
+/// The idle Search page (UX_SPEC §4.5, §8.1 S8): recent searches — up to
+/// ten, each removable, plus "Clear recent searches" — or the
+/// "Search your library" state when there are none yet.
+library;
+
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Recent searches, or the empty-query state.
+class SearchRecentsSection extends StatelessWidget {
+  const SearchRecentsSection({
+    required this.recents,
+    required this.onSelect,
+    required this.onRemove,
+    required this.onClearAll,
+    super.key,
+  });
+
+  final List<String> recents;
+
+  /// Runs the tapped recent search again.
+  final ValueChanged<String> onSelect;
+
+  /// Removes one recent search.
+  final ValueChanged<String> onRemove;
+
+  /// Removes every recent search.
+  final VoidCallback onClearAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    if (recents.isEmpty) {
+      return StateMessage(icon: AzuroseIcons.search, title: l10n.searchHint);
+    }
+    final TextTheme text = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: <Widget>[
+        Text(l10n.searchRecentTitle, style: text.titleSmall),
+        for (final String recent in recents)
+          ListTile(
+            leading: const Icon(AzuroseIcons.history),
+            title: Text(recent, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: IconButton(
+              icon: const Icon(AzuroseIcons.close),
+              tooltip: l10n.searchRemoveRecent,
+              onPressed: () => onRemove(recent),
+            ),
+            onTap: () => onSelect(recent),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: onClearAll,
+            child: Text(l10n.searchClearRecents),
+          ),
+        ),
+      ],
+    );
+  }
+}

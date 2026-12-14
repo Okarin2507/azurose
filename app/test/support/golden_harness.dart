@@ -402,6 +402,7 @@ Future<GoldenApp> pumpGoldenApp(
   List<TrackRow> libraryTracks = const <TrackRow>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
   Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
+  List<PlaylistHit> searchPlaylists = const <PlaylistHit>[],
   ThemeSetup theme = testTheme,
 }) async {
   final FakeBridge bridge = FakeBridge(
@@ -411,13 +412,17 @@ Future<GoldenApp> pumpGoldenApp(
     libraryTracks: libraryTracks,
     albumTracks: albumTracks,
     artistTracks: artistTracks,
+    searchPlaylists: searchPlaylists,
   );
   addTearDown(bridge.dispose);
   final GlobalKey boundaryKey = await pumpInBoundary(
     tester,
     size: size,
     child: ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+      ],
       child: AzuroseApp(themeSetup: theme),
     ),
   );

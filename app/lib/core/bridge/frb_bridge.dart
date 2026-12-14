@@ -1,8 +1,10 @@
 /// The `flutter_rust_bridge` implementation of [Bridge].
 ///
-/// This is the **only** file outside generated code that imports `src/rust` (§3.8 Dart rule 1).
-/// It maps the generated DTOs to the app models in `bridge.dart`, so no widget or notifier ever
-/// sees a `BridgeError` code, a `SnapshotDto` or an frb enum.
+/// With its sibling bridge files (the library/online queries and the error
+/// formatter), this is the **only** place outside generated code that imports
+/// `src/rust` (§3.8 Dart rule 1). It maps the generated DTOs to the app
+/// models in `bridge.dart`, so no widget or notifier ever sees a
+/// `BridgeError` code, a `SnapshotDto` or an frb enum.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';

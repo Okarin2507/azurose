@@ -2,11 +2,13 @@
 /// it shows the phase and counts with a Cancel action; when the scan finishes
 /// it turns into the up-to-date (or cancelled) line for five seconds.
 ///
-/// The five-second expiry lives in the projection store (which outlives this
+/// A global state (§8.4), so it lives in the shell rather than in Library:
+/// it shows above every destination's content (never in the player bar),
+/// and rows keep loading behind it as the library generation changes. The
+/// five-second expiry lives in the projection store (which outlives this
 /// widget), so navigating away and back never resurrects an expired banner.
 /// Progress arrives through the projection store, which folds scan events
-/// without rebuilding the lists behind the banner. The banner never blocks:
-/// rows keep loading as the library generation changes.
+/// without rebuilding the lists behind the banner.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -16,7 +18,7 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The scan banner at the top of the Library destination.
+/// The scan banner above the shell's content area.
 class ScanBanner extends ConsumerWidget {
   const ScanBanner({super.key});
 

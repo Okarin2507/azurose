@@ -256,6 +256,7 @@ impl Coordinator {
             generation: self.library_generation,
             album_count: self.albums.len() as u32,
             track_count: track_count as u32,
+            library_folder_count: self.library_folder_count(),
             restored_from_backup: LibraryStore::restored_from_backup(),
         }));
     }

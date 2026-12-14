@@ -18,6 +18,14 @@ final class BridgeCall {
   String toString() => 'BridgeCall($name, $argument)';
 }
 
+/// The info [FakeBridge.init] returns; the pump harnesses also install it as
+/// the `bridgeInfoProvider` override, like bootstrap does for the real one.
+const BridgeInfo testBridgeInfo = BridgeInfo(
+  appDir: '/tmp/azurose-test',
+  backend: BridgeBackend.silent,
+  reused: false,
+);
+
 /// Why the fake refused a playback command.
 enum FakeBridgeErrorCode { nothingToPlay, invalidArgument }
 
@@ -46,6 +54,7 @@ final class FakeBridge implements Bridge {
     Map<int, List<TrackRow>>? smartPlaylistTracks,
     List<TrackRow>? likedTracks,
     Set<String>? likedTrackKeys,
+    List<PlaylistHit>? searchPlaylists,
     this.startsStopped = false,
   }) : albums = albums ?? <AlbumSummary>[],
        artists = artists ?? <ArtistSummary>[],
@@ -55,7 +64,8 @@ final class FakeBridge implements Bridge {
        playlistTracks = playlistTracks ?? <int, List<TrackRow>>{},
        smartPlaylistTracks = smartPlaylistTracks ?? <int, List<TrackRow>>{},
        likedTracks = likedTracks ?? <TrackRow>[],
-       likedTrackKeys = likedTrackKeys ?? <String>{};
+       likedTrackKeys = likedTrackKeys ?? <String>{},
+       searchPlaylists = searchPlaylists ?? <PlaylistHit>[];
 
   /// When true, [events] yields the terminal `engineStopped` item before any snapshot and ends:
   /// the engine shut down before Dart attached.
@@ -90,6 +100,15 @@ final class FakeBridge implements Bridge {
 
   /// The favorite track keys the fake's Favorites chip and track filter check.
   final Set<String> likedTrackKeys;
+
+  /// The playlists `search` matches against (name only, like the engine).
+  List<PlaylistHit> searchPlaylists;
+
+  /// When set, `search` waits for it (a stale-query / loading test).
+  Completer<void>? searchGate;
+
+  /// When set, `search` throws it after its gate completes.
+  Object? searchError;
 
   /// The candidates `searchOnlineLyrics` serves (WP5.16c picker tests).
   List<OnlineLyricCandidate> onlineLyricsCandidates =
@@ -184,11 +203,7 @@ final class FakeBridge implements Bridge {
     List<String> openUris = const <String>[],
   }) async {
     calls.add(const BridgeCall('init'));
-    return const BridgeInfo(
-      appDir: '/tmp/azurose-test',
-      backend: BridgeBackend.silent,
-      reused: false,
-    );
+    return testBridgeInfo;
   }
 
   @override
@@ -219,9 +234,20 @@ final class FakeBridge implements Bridge {
     return coverPaths[trackKey];
   }
 
+  /// When true, [events] never emits (the projection stays `loading`).
+  bool hangEvents = false;
+
+  /// When set, [uiState] waits for it (the onboarding skip flag still
+  /// loading, WP5.13 review gate-safety tests).
+  Completer<Map<String, String>>? uiStateGate;
+
   @override
   Stream<ProjectionEvent> events() async* {
     eventsCalls++;
+    if (hangEvents) {
+      await Completer<void>().future;
+      return;
+    }
     final StreamController<ProjectionEvent> controller =
         StreamController<ProjectionEvent>.broadcast();
     _events = controller;
@@ -410,6 +436,66 @@ final class FakeBridge implements Bridge {
       offset: offset,
       total: tracks.length,
       generation: currentSnapshot.libraryMeta.generation,
+    );
+  }
+
+  @override
+  Future<SearchResults> search(String query) async {
+    calls.add(BridgeCall('search', query));
+    await searchGate?.future;
+    final Object? error = searchError;
+    if (error != null) {
+      throw error;
+    }
+    if (query.trim().isEmpty) {
+      return const SearchResults(
+        tracks: <TrackRow>[],
+        albums: <AlbumSummary>[],
+        artists: <ArtistSummary>[],
+        playlists: <PlaylistHit>[],
+      );
+    }
+    final List<TrackRow> allTracks = libraryTracks.isNotEmpty
+        ? libraryTracks
+        : <TrackRow>{
+            for (final List<TrackRow> rows in albumTracks.values) ...rows,
+          }.toList(growable: false);
+    final List<TrackRow> tracks = allTracks
+        .where(
+          (TrackRow track) => _matchesText(query, <String>[
+            track.title,
+            track.artist,
+            track.album,
+          ]),
+        )
+        .toList(growable: false);
+    final List<AlbumSummary> matchedAlbums = albums
+        .where(
+          (AlbumSummary album) =>
+              _matchesText(query, <String>[album.name, album.artist]),
+        )
+        .toList(growable: false);
+    final List<ArtistSummary> matchedArtists = artists
+        .where(
+          (ArtistSummary artist) => _matchesText(query, <String>[artist.name]),
+        )
+        .toList(growable: false);
+    final List<PlaylistHit> matchedPlaylists = searchPlaylists
+        .where(
+          (PlaylistHit playlist) =>
+              _matchesText(query, <String>[playlist.name]),
+        )
+        .toList(growable: false);
+    return SearchResults(
+      tracks: tracks.take(200).toList(growable: false),
+      albums: matchedAlbums.take(60).toList(growable: false),
+      artists: matchedArtists.take(60).toList(growable: false),
+      playlists: matchedPlaylists,
+      truncated: SearchTruncation(
+        tracks: tracks.length > 200,
+        albums: matchedAlbums.length > 60,
+        artists: matchedArtists.length > 60,
+      ),
     );
   }
 
@@ -751,6 +837,42 @@ final class FakeBridge implements Bridge {
     calls.add(const BridgeCall('cancelScan'));
   }
 
+  /// The folders [pickMusicFolders] returns; empty simulates cancelling the
+  /// portal dialog, exactly like the real picker.
+  List<String> pickedFolders = const <String>[];
+
+  /// When set, [pickMusicFolders] throws it (the onboarding failure state).
+  Object? pickFoldersError;
+
+  /// When set, [pickMusicFolders] waits for it (the picker is "open"), so a
+  /// test can act while a pick is in flight.
+  Completer<List<String>>? pickGate;
+
+  @override
+  Future<List<String>> pickMusicFolders() async {
+    calls.add(const BridgeCall('pickMusicFolders'));
+    final Completer<List<String>>? gate = pickGate;
+    if (gate != null) {
+      return gate.future;
+    }
+    final Object? error = pickFoldersError;
+    if (error != null) {
+      throw error;
+    }
+    return pickedFolders;
+  }
+
+  @override
+  Future<void> scanFolders(List<String> folders) async {
+    calls.add(BridgeCall('scanFolders', folders));
+    appSettings = appSettings.copyWith(
+      libraryFolders: <String>{
+        ...appSettings.libraryFolders,
+        ...folders,
+      }.toList(growable: false),
+    );
+  }
+
   @override
   Future<void> seek(double seconds) async {
     calls.add(BridgeCall('seek', seconds));
@@ -777,6 +899,10 @@ final class FakeBridge implements Bridge {
   @override
   Future<Map<String, String>> uiState() async {
     calls.add(const BridgeCall('uiState'));
+    final Completer<Map<String, String>>? gate = uiStateGate;
+    if (gate != null) {
+      return gate.future;
+    }
     final List<String> keys = uiStateStore.keys.toList()..sort();
     return <String, String>{
       for (final String key in keys) key: uiStateStore[key]!,
@@ -1230,17 +1356,6 @@ final class FakeBridge implements Bridge {
   }
 
   @override
-  Future<void> scanFolders(List<String> paths) async {
-    calls.add(BridgeCall('scanFolders', paths));
-    appSettings = appSettings.copyWith(
-      libraryFolders: <String>{
-        ...appSettings.libraryFolders,
-        ...paths,
-      }.toList(growable: false),
-    );
-  }
-
-  @override
   Future<void> scanFiles(List<String> paths) async {
     calls.add(BridgeCall('scanFiles', paths));
   }
@@ -1431,6 +1546,10 @@ List<PeqCurvePoint> fakePeqCurve(
 }
 
 /// A snapshot with neutral values; override what a test cares about.
+///
+/// [libraryFolderCount] defaults to 1 (an upgraded install with folders), so
+/// the onboarding gate stays out of tests that are not about first run; the
+/// WP5.13 tests pass 0 explicitly for the fresh-install state.
 AppSnapshot testSnapshot({
   int seq = 1,
   Track? current,
@@ -1439,6 +1558,9 @@ AppSnapshot testSnapshot({
   double durationS = 0,
   int libraryGeneration = 1,
   int albumCount = 0,
+  int libraryFolderCount = 1,
+  int libraryTrackCount = 0,
+  bool restoredFromBackup = false,
   QueueState? queue,
   AudioState? audio,
   PlatformState platform = const PlatformState.empty(),
@@ -1474,8 +1596,9 @@ AppSnapshot testSnapshot({
   libraryMeta: LibraryMeta(
     generation: libraryGeneration,
     albumCount: albumCount,
-    trackCount: 0,
-    restoredFromBackup: false,
+    trackCount: libraryTrackCount,
+    restoredFromBackup: restoredFromBackup,
+    folderCount: libraryFolderCount,
   ),
   settingsGeneration: 0,
   collectionsGeneration: 0,

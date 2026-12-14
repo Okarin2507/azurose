@@ -9,6 +9,8 @@ library;
 
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
@@ -98,11 +100,42 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         builder: (BuildContext context, GoRouterState state) =>
             const FullPlayerPage(),
       ),
+      // S16: onboarding is a bare full screen, outside the shell's chrome.
+      GoRoute(
+        path: OnboardingRoutes.onboarding,
+        builder: (BuildContext context, GoRouterState state) =>
+            const OnboardingPage(),
+      ),
     ],
     // A stale link must not show a crash: the back rule sends top-level misses to Library.
     onException: (BuildContext context, GoRouterState state, GoRouter router) =>
         router.go(LibraryRoutes.library),
+    // First run (UX_SPEC §4.10 S16): while onboarding is required every
+    // location is the welcome screen; once it ends (folders chosen or
+    // skipped) the welcome route lands in Library. This redirect covers
+    // manual navigation; the listen below covers the requirement flipping
+    // while the user stays on one location (the first snapshot arriving,
+    // a folder pick finishing, Skip).
+    redirect: (BuildContext context, GoRouterState state) {
+      final bool required = ref.read(onboardingRequiredProvider);
+      final bool onWelcome = state.uri.path == OnboardingRoutes.onboarding;
+      if (required && !onWelcome) {
+        return OnboardingRoutes.onboarding;
+      }
+      if (!required && onWelcome) {
+        return LibraryRoutes.library;
+      }
+      return null;
+    },
   );
+  ref.listen<bool>(onboardingRequiredProvider, (bool? previous, bool next) {
+    final String current = router.routerDelegate.currentConfiguration.uri.path;
+    if (next && current != OnboardingRoutes.onboarding) {
+      router.go(OnboardingRoutes.onboarding);
+    } else if (!next && current == OnboardingRoutes.onboarding) {
+      router.go(LibraryRoutes.library);
+    }
+  });
   ref.onDispose(router.dispose);
   return router;
 }, name: 'router');

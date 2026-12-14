@@ -120,10 +120,6 @@ mixin FrbSettingsBridge implements Bridge {
   Future<void> resyncCovers() => rust_library.resyncCovers();
 
   @override
-  Future<void> scanFolders(List<String> paths) =>
-      rust_library.scanFolders(paths: paths);
-
-  @override
   Future<void> scanFiles(List<String> paths) =>
       rust_library.scanFiles(paths: paths);
 

@@ -10,6 +10,8 @@ pub enum Event {
         generation: u64,
         album_count: u32,
         track_count: u32,
+        /// Configured library folders (see `LibraryMeta::library_folder_count`).
+        library_folder_count: u32,
         restored_from_backup: bool,
     },
     ScanProgress {

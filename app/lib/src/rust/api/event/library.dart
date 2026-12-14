@@ -42,12 +42,16 @@ class LibraryChangedDto {
   final int generation;
   final int albumCount;
   final int trackCount;
+
+  /// Configured library folders; zero means no library source (first run).
+  final int libraryFolderCount;
   final bool restoredFromBackup;
 
   const LibraryChangedDto({
     required this.generation,
     required this.albumCount,
     required this.trackCount,
+    required this.libraryFolderCount,
     required this.restoredFromBackup,
   });
 
@@ -56,6 +60,7 @@ class LibraryChangedDto {
       generation.hashCode ^
       albumCount.hashCode ^
       trackCount.hashCode ^
+      libraryFolderCount.hashCode ^
       restoredFromBackup.hashCode;
 
   @override
@@ -66,6 +71,7 @@ class LibraryChangedDto {
           generation == other.generation &&
           albumCount == other.albumCount &&
           trackCount == other.trackCount &&
+          libraryFolderCount == other.libraryFolderCount &&
           restoredFromBackup == other.restoredFromBackup;
 }
 

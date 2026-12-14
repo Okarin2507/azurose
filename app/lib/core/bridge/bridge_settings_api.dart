@@ -84,9 +84,6 @@ abstract interface class SettingsBridge {
   /// Drops cached album covers and extracts them again (`Library::ResyncCovers`).
   Future<void> resyncCovers();
 
-  /// Adds library folders and scans them (`Library::ScanFolders`).
-  Future<void> scanFolders(List<String> paths);
-
   /// Adds audio files and scans them (`Library::ScanFiles`).
   Future<void> scanFiles(List<String> paths);
 

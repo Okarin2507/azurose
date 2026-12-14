@@ -27,7 +27,7 @@ Future<void> main(List<String> args) async {
 
   final Bridge bridge = FrbBridge();
   try {
-    await bridge.init(
+    final BridgeInfo bridgeInfo = await bridge.init(
       silentBackend: _readSilentBackend(),
       openUris: args
           .where((String arg) => arg.isNotEmpty && !arg.startsWith('-'))
@@ -39,7 +39,10 @@ Future<void> main(List<String> args) async {
         // §3.8 rule 8: Riverpod 3 retries failed providers by default. Engine commands are not
         // idempotent, so the whole app opts out and surfaces the error state instead.
         retry: (int retryCount, Object error) => null,
-        overrides: [bridgeProvider.overrideWithValue(bridge)],
+        overrides: [
+          bridgeProvider.overrideWithValue(bridge),
+          bridgeInfoProvider.overrideWithValue(bridgeInfo),
+        ],
         child: shotPlan == null
             ? AzuroseApp(themeSetup: themeSetup)
             : ShotHost(plan: shotPlan, themeSetup: themeSetup),

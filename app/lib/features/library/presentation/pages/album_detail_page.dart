@@ -12,6 +12,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -156,11 +157,17 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
           error: (Object error, StackTrace stack) => StateMessage(
             icon: AzuroseIcons.close,
             title: l10n.libraryLoadError,
-            secondaryLabel: l10n.libraryRetry,
-            onSecondary: () => ref
+            body: l10n.libraryLoadErrorBody,
+            actionLabel: l10n.libraryRetry,
+            onAction: () => ref
                 .read(albumTracksProvider(albumKey).notifier)
                 .refresh()
                 .ignore(),
+            detail: formatBridgeError(
+              error,
+              libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+            ),
+            copyDetailLabel: l10n.commonCopyDetails,
           ),
           data: (AlbumTracksState state) {
             if (state.tracks.isEmpty) {

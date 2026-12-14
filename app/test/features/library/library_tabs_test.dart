@@ -7,6 +7,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
+import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
@@ -303,7 +304,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Scanning scanning · 4 of 9'), findsOneWidget);
+    expect(find.text('Reading tags · 4 of 9'), findsOneWidget);
     await tester.tap(find.text('Cancel scan'));
     await tester.pumpAndSettle();
     expect(_call(bridge, 'cancelScan'), isNotNull);
@@ -329,6 +330,59 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(find.textContaining('Library up to date'), findsNothing);
+  });
+
+  testWidgets('the albums error copies the formatted bridge detail', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpLibrary(tester);
+
+    // The next albums reload fails with a real generated BridgeError.
+    bridge.albumsPageError = const rust_engine.BridgeError(
+      code: rust_engine.BridgeErrorCode.libraryUnavailable,
+      message: 'library.json is unreadable',
+    );
+    bridge.setSnapshot(testSnapshot(libraryGeneration: 2));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 2,
+          albumCount: 3,
+          trackCount: 3,
+          restoredFromBackup: false,
+          folderCount: 1,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("Can't read your library"), findsOneWidget);
+    expect(find.text('Copy details'), findsOneWidget);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.tap(find.text('Copy details'));
+    await tester.pumpAndSettle();
+    expect(
+      copied,
+      'libraryUnavailable: library.json is unreadable\n'
+      '/tmp/azurose-test/library.json',
+    );
   });
 
   testWidgets('Ctrl+A in the filter field selects text, not albums', (
