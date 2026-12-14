@@ -19,11 +19,13 @@ import 'package:azurose/core/actions/queue_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// An upcoming queue row with its catalogue menu and remove button.
@@ -101,6 +103,12 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               index: rowRef.index,
               canMoveUp: widget.canMoveUp,
               canMoveDown: widget.canMoveDown,
+              onGoToAlbum: track.albumKey == null
+                  ? null
+                  : () => context.go(LibraryRoutes.album(track.albumKey!)),
+              onGoToArtist: track.artistKey == null
+                  ? null
+                  : () => context.go(LibraryRoutes.artist(track.artistKey!)),
               onAddToPlaylist: addToPlaylist,
             ),
           ),

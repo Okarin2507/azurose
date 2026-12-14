@@ -66,7 +66,15 @@ void main() {
   ) async {
     final FakeBridge bridge = await _openPlaylists(tester);
 
-    await tester.tap(find.byIcon(AzuroseIcons.moreVert).last);
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Road trip'),
+          matching: find.byType(ListTile),
+        ),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename'));
     await tester.pumpAndSettle();
