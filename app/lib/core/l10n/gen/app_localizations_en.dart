@@ -91,6 +91,64 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerSeek => 'Seek';
 
   @override
+  String get playerTabPlaying => 'Playing';
+
+  @override
+  String get playerAudio => 'Audio';
+
+  @override
+  String playerArtistAlbum(String artist, String album) {
+    return '$artist · $album';
+  }
+
+  @override
+  String fullPlayerTitle(String album) {
+    return 'Now playing · $album';
+  }
+
+  @override
+  String get playerCloseFull => 'Close full player (Esc)';
+
+  @override
+  String get playerNothingPlayingBody =>
+      'Play something from your library and it will show here.';
+
+  @override
+  String get playerPlaybackFailed => 'Can\'t play this file';
+
+  @override
+  String get playerSkipTrack => 'Skip';
+
+  @override
+  String playerSpecStream(String codec, String rate, int bitrate) {
+    return '$codec · $rate kHz · $bitrate kbps';
+  }
+
+  @override
+  String playerSpecLocalFull(String codec, String rate, int bits, int bitrate) {
+    return '$codec · $rate kHz · $bits-bit · $bitrate kbps';
+  }
+
+  @override
+  String playerSpecLocalNoBitrate(String codec, String rate, int bits) {
+    return '$codec · $rate kHz · $bits-bit';
+  }
+
+  @override
+  String playerSpecLocalLossy(String codec, String rate, int bitrate) {
+    return '$codec · $rate kHz · $bitrate kbps';
+  }
+
+  @override
+  String playerSpecLocalRateOnly(String codec, String rate) {
+    return '$codec · $rate kHz';
+  }
+
+  @override
+  String get playerCoverSwipeHint =>
+      'Swipe sideways to change track, down to close';
+
+  @override
   String get placeholderTitle => 'Coming soon';
 
   @override

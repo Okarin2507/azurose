@@ -7,7 +7,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
-import 'package:azurose/features/player/presentation/widgets/queue_entry_tile.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 
 /// Maps a reorder to its engine target ref, by the drop **gap**.
 ///

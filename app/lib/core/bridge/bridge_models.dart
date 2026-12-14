@@ -4,11 +4,13 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_platform.dart';
+import 'package:azurose/core/bridge/track_model.dart';
 
 // The platform types and the projection-event item live in sibling files
 // (file-size rule, §3.8 Dart rule 3); they are part of this library's public
 // surface, re-exported so `bridge.dart` consumers see one vocabulary.
 export 'package:azurose/core/bridge/bridge_platform.dart';
+export 'package:azurose/core/bridge/track_model.dart';
 
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
@@ -33,24 +35,6 @@ final class BridgeInfo {
 
   /// The engine was already running and this call returned it.
   final bool reused;
-}
-
-/// One track, as much as the app needs to draw it.
-final class Track {
-  const Track({
-    required this.key,
-    required this.title,
-    required this.artist,
-    required this.album,
-    required this.durationS,
-  });
-
-  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
-  final String key;
-  final String title;
-  final String artist;
-  final String album;
-  final double durationS;
 }
 
 /// Repeat mode of the playback source.

@@ -9,6 +9,8 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_bridge.dart';
@@ -136,5 +138,29 @@ void main() {
     await tester.pumpAndSettle();
 
     await app.expectGolden(tester, 'player/lyrics_pane.png');
+  });
+
+  testWidgets('fullscreen layer, library 1440x900', (
+    WidgetTester tester,
+  ) async {
+    final GoldenApp app = await _pumpPane(tester);
+    containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'player/full_player_wide.png');
+  });
+
+  testWidgets('fullscreen route, compact 400x800', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: compactSize,
+      snapshot: goldenPlayingSnapshot(),
+      albums: goldenAlbums,
+      albumTracks: goldenAlbumTracks,
+    );
+    containerOf(tester).read(routerProvider).go(PlayerRoutes.fullPlayer);
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'player/full_player_compact.png');
   });
 }

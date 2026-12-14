@@ -60,11 +60,16 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _service?.current.removeListener(_onMessage);
-    // Always advance the queue: an unmount must not strand the next message.
+    // Always advance the queue: an unmount must not strand the next
+    // message. Deferred to a microtask (WP5.3 review round 2, fix 3):
+    // completing synchronously here notified listeners mid-tree-lock
+    // when a route host unmounted during a pop. The app now mounts one
+    // host, but the deferral keeps any future short-lived host safe.
     final SnackMessage? showing = _showing;
     _showing = null;
     if (showing != null) {
-      _service?.completed(showing);
+      final service = _service;
+      scheduleMicrotask(() => service?.completed(showing));
     }
     super.dispose();
   }

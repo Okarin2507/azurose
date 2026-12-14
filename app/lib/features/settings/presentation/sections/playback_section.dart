@@ -136,7 +136,12 @@ class _CrossfadeRow extends StatelessWidget {
           if (constraints.maxWidth < 600) {
             return DropdownMenu<int>(
               key: ValueKey<int>(selected),
-              width: constraints.maxWidth,
+              // Clamped (round 2 nit): a zero/unbounded width during a
+              // resize or route-transition frame asserts inside
+              // DropdownMenu; 160 dp is the narrowest usable field.
+              width: constraints.maxWidth.isFinite
+                  ? constraints.maxWidth.clamp(160.0, 560.0)
+                  : 280.0,
               initialSelection: selected,
               enabled: !disabled,
               label: Text(l10n.settingsCrossfade),

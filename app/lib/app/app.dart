@@ -6,6 +6,7 @@ import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shutdown.dart';
+import 'package:azurose/app/shell/app_snackbar_host.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -91,6 +92,9 @@ class AzuroseApp extends ConsumerWidget {
           // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
           // keeps its editing keys because our tier-1 actions disable themselves when an
           // interactive widget has focus, so the key falls through to the field.
+          // One snackbar host for every route, above the Navigator
+          // (WP5.3 review round 2, fix 3), inside the power-tier
+          // MediaQuery override (WP5.8).
           builder: (BuildContext context, Widget? child) {
             final MediaQueryData mediaQuery = MediaQuery.of(context);
             return MediaQuery(
@@ -98,7 +102,9 @@ class AzuroseApp extends ConsumerWidget {
                 disableAnimations:
                     mediaQuery.disableAnimations || !animationsEnabled,
               ),
-              child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+              child: AppSnackBarHost(
+                child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+              ),
             );
           },
         ),

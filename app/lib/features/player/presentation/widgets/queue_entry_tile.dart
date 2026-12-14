@@ -8,75 +8,11 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_now_playing_row.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_tile.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// What a flat pane entry is.
-enum QueueEntryKind { nowPlaying, playNextHeader, row, sourceHeader, showMore }
-
-/// One entry of the pane's flat list.
-final class QueueFlatEntry {
-  const QueueFlatEntry(this.kind, {this.item, this.ref, this.section});
-
-  final QueueEntryKind kind;
-  final QueueItem? item;
-
-  /// The playing row's ref (Now playing entries only).
-  final QueueRef? ref;
-
-  /// Section a show-more entry loads (show-more entries only).
-  final QueueSection? section;
-}
-
-/// Builds the pane's flat entry list from the queue state and loaded pages:
-/// Now playing, the Play next block, then the source block, each header
-/// followed by its loaded upcoming rows and a show-more entry when paged.
-List<QueueFlatEntry> buildQueueFlatEntries(
-  QueueState queue,
-  Track? current,
-  QueuePaneState pane,
-) {
-  final List<QueueFlatEntry> entries = <QueueFlatEntry>[];
-  if (current != null) {
-    entries.add(
-      QueueFlatEntry(QueueEntryKind.nowPlaying, ref: queue.currentRef),
-    );
-  }
-  // The Play next block exists only while it holds upcoming items: with
-  // none upcoming (all played, or the only user track is playing) a
-  // "Play next · 0" header would be noise (WP5.4 review).
-  if (pane.playNextTotal > 0) {
-    entries.add(const QueueFlatEntry(QueueEntryKind.playNextHeader));
-    for (final QueueItem item in pane.playNextItems) {
-      entries.add(QueueFlatEntry(QueueEntryKind.row, item: item));
-    }
-    if (pane.hasMorePlayNext) {
-      entries.add(
-        const QueueFlatEntry(
-          QueueEntryKind.showMore,
-          section: QueueSection.playNext,
-        ),
-      );
-    }
-  }
-  if (queue.sourceLen > 0) {
-    entries.add(const QueueFlatEntry(QueueEntryKind.sourceHeader));
-    for (final QueueItem item in pane.sourceItems) {
-      entries.add(QueueFlatEntry(QueueEntryKind.row, item: item));
-    }
-    if (pane.hasMoreSource) {
-      entries.add(
-        const QueueFlatEntry(
-          QueueEntryKind.showMore,
-          section: QueueSection.source,
-        ),
-      );
-    }
-  }
-  return entries;
-}
 
 /// Renders one flat pane entry.
 class QueueEntryTile extends StatelessWidget {
@@ -93,6 +29,7 @@ class QueueEntryTile extends StatelessWidget {
     required this.onRowKey,
     required this.onClearPlayNext,
     required this.onShowMore,
+    this.swipeToDismiss = false,
     super.key,
   });
 
@@ -108,6 +45,11 @@ class QueueEntryTile extends StatelessWidget {
   final KeyEventResult Function(KeyEvent event, QueueRef rowRef) onRowKey;
   final VoidCallback onClearPlayNext;
   final ValueChanged<QueueSection> onShowMore;
+
+  /// Compact/Medium rows (fix 11): wrap upcoming rows in a
+  /// swipe-to-dismiss `Dismissible` that removes through the same
+  /// [onRemoveRow] (catalogue Undo snackbar) as the remove button.
+  final bool swipeToDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +129,7 @@ class QueueEntryTile extends StatelessWidget {
         final int start = isSource ? pane.sourceStart : pane.playNextStart;
         final int lastIndex =
             (isSource ? queue.sourceLen : queue.playNextLen) - 1;
-        return KeyedSubtree(
+        final Widget rowWidget = KeyedSubtree(
           key: ValueKey<QueueRef>(itemRef),
           child: Builder(
             builder: (BuildContext rowContext) => Focus(
@@ -212,6 +154,32 @@ class QueueEntryTile extends StatelessWidget {
               ),
             ),
           ),
+        );
+        if (!swipeToDismiss) {
+          return rowWidget;
+        }
+        // Swipe-to-dismiss (UX_SPEC §4.6 Compact/Medium): dispatch the
+        // removal (Undo snackbar via the catalogue) and return false so
+        // the row stays until the engine's revision reload drops it —
+        // the list is provider-driven, never locally mutated.
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return Dismissible(
+          // Keyed by (ref, track): a QueueRef is renumbered when the
+          // Play next head drains mid-swipe, and the same index would
+          // then dismiss the wrong track (round 2, fix 2).
+          key: ValueKey<(QueueRef, String)>((itemRef, item.track.key)),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            color: scheme.errorContainer,
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 16),
+            child: Icon(AzuroseIcons.close, color: scheme.onErrorContainer),
+          ),
+          confirmDismiss: (DismissDirection direction) async {
+            onRemoveRow(itemRef, item.track.title);
+            return false;
+          },
+          child: rowWidget,
         );
       case QueueEntryKind.showMore:
         return KeyedSubtree(

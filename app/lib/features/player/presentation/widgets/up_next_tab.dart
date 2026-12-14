@@ -22,7 +22,7 @@ import 'package:azurose/features/player/presentation/sections/queue_footer_secti
 import 'package:azurose/features/player/presentation/sections/queue_overflow_section.dart';
 import 'package:azurose/features/player/presentation/sections/queue_selection_section.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_entries_view.dart';
-import 'package:azurose/features/player/presentation/widgets/queue_entry_tile.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/save_queue_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -33,7 +33,12 @@ import 'package:material_ui/material_ui.dart';
 
 /// The queue tab: Now playing, Play next, Next from {source}.
 class UpNextTab extends ConsumerStatefulWidget {
-  const UpNextTab({super.key});
+  const UpNextTab({this.swipeToDismiss = false, super.key});
+
+  /// Compact/Medium full-player tabs (UX_SPEC §4.6): rows dismiss by
+  /// swipe (WP5.3 review round 1, fix 11) in addition to the remove
+  /// button; wide pane/layer rows keep the button only.
+  final bool swipeToDismiss;
 
   @override
   ConsumerState<UpNextTab> createState() => _UpNextTabState();
@@ -71,119 +76,128 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
     final List<QueueFlatEntry> entries = pane != null && queue != null
         ? buildQueueFlatEntries(queue, current, pane)
         : const <QueueFlatEntry>[];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (_selection.isEmpty)
-          QueueOverflowSection(
-            queue: queue,
-            pane: pane,
-            canSave: canSave,
-            onSave: () => unawaited(_saveFlow(l10n)),
-            onGoToCurrent: _goToCurrent,
-          )
-        else
-          QueueSelectionSection(
-            selectedCount: _selection.length,
-            onRemoveSelected: () => unawaited(
-              removeSelectedQueueRows(
-                ref: ref,
-                selection: _selection,
-                l10n: l10n,
-                titleFor: (QueueRef rowRef) =>
-                    _titleFor(rowRef, queue, current),
-                onCleared: () => setState(() {}),
+    // Low heights (stacked wide layer at 900x500, fix 8): the fixed
+    // header + footer alone overflow the tab, so the footer drops out
+    // under 180dp of tab height instead of throwing a RenderFlex error.
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (_selection.isEmpty)
+            QueueOverflowSection(
+              queue: queue,
+              pane: pane,
+              canSave: canSave,
+              onSave: () => unawaited(_saveFlow(l10n)),
+              onGoToCurrent: _goToCurrent,
+            )
+          else
+            QueueSelectionSection(
+              selectedCount: _selection.length,
+              onRemoveSelected: () => unawaited(
+                removeSelectedQueueRows(
+                  ref: ref,
+                  selection: _selection,
+                  l10n: l10n,
+                  titleFor: (QueueRef rowRef) =>
+                      _titleFor(rowRef, queue, current),
+                  onCleared: () => setState(() {}),
+                ),
               ),
+              onClearSelection: () => setState(_selection.clear),
             ),
-            onClearSelection: () => setState(_selection.clear),
-          ),
-        Expanded(
-          child: async.hasError && pane == null
-              ? StateMessage(
-                  icon: AzuroseIcons.queueMusic,
-                  title: l10n.queueLoadError,
-                  actionLabel: l10n.libraryRetry,
-                  onAction: () => ref.read(queuePaneProvider.notifier).retry(),
-                )
-              : pane == null
-              ? const _LoadingBar()
-              : queue == null || (current == null && pane.isEmpty)
-              ? StateMessage(
-                  icon: AzuroseIcons.queueMusic,
-                  title: l10n.queueEmptyTitle,
-                  actionLabel: l10n.queueEmptyAction,
-                  onAction: () => context.go(LibraryRoutes.library),
-                )
-              : QueueEntriesView(
-                  entries: entries,
-                  queue: queue,
-                  current: current,
-                  pane: pane,
-                  selection: _selection.selection,
-                  scrollController: _scrollController,
-                  onReorderItem: (int oldIndex, int newIndex) =>
-                      handleQueueReorder(
-                        ref: ref,
-                        l10n: l10n,
-                        entries: entries,
-                        oldIndex: oldIndex,
-                        newIndex: newIndex,
-                        queue: queue,
+          Expanded(
+            child: async.hasError && pane == null
+                ? StateMessage(
+                    icon: AzuroseIcons.queueMusic,
+                    title: l10n.queueLoadError,
+                    actionLabel: l10n.libraryRetry,
+                    onAction: () =>
+                        ref.read(queuePaneProvider.notifier).retry(),
+                  )
+                : pane == null
+                ? const _LoadingBar()
+                : queue == null || (current == null && pane.isEmpty)
+                ? StateMessage(
+                    icon: AzuroseIcons.queueMusic,
+                    title: l10n.queueEmptyTitle,
+                    actionLabel: l10n.queueEmptyAction,
+                    onAction: () => context.go(LibraryRoutes.library),
+                  )
+                : QueueEntriesView(
+                    swipeToDismiss: widget.swipeToDismiss,
+                    entries: entries,
+                    queue: queue,
+                    current: current,
+                    pane: pane,
+                    selection: _selection.selection,
+                    scrollController: _scrollController,
+                    onReorderItem: (int oldIndex, int newIndex) =>
+                        handleQueueReorder(
+                          ref: ref,
+                          l10n: l10n,
+                          entries: entries,
+                          oldIndex: oldIndex,
+                          newIndex: newIndex,
+                          queue: queue,
+                          pane: pane,
+                        ),
+                    onTapRow: (QueueRef rowRef) => setState(
+                      () => queueRowTap(
+                        rowRef: rowRef,
                         pane: pane,
-                      ),
-                  onTapRow: (QueueRef rowRef) => setState(
-                    () => queueRowTap(
-                      rowRef: rowRef,
-                      pane: pane,
-                      selection: _selection,
-                      jump: (QueueRef target) => unawaited(
-                        ref
-                            .read(catalogueCommandsProvider)
-                            .jumpToQueue(
-                              section: target.section,
-                              index: target.index,
-                            ),
+                        selection: _selection,
+                        jump: (QueueRef target) => unawaited(
+                          ref
+                              .read(catalogueCommandsProvider)
+                              .jumpToQueue(
+                                section: target.section,
+                                index: target.index,
+                              ),
+                        ),
                       ),
                     ),
-                  ),
-                  onToggleRow: (QueueRef rowRef) =>
-                      setState(() => _selection.toggle(rowRef)),
-                  onRemoveRow: (QueueRef rowRef, String title) =>
-                      unawaited(_removeRow(rowRef, title, l10n)),
-                  onRowKey: (KeyEvent event, QueueRef rowRef) =>
-                      handleQueueRowKey(
-                        event: event,
-                        rowRef: rowRef,
-                        queue: queue,
-                        pane: pane,
-                        l10n: l10n,
-                        ref: ref,
-                        titleFor: (QueueRef target) =>
-                            _titleFor(target, queue, current),
-                        removeRow: (QueueRef target, String title) =>
-                            _removeRow(target, title, l10n),
-                      ),
-                  onClearPlayNext: () => unawaited(
-                    ref
-                        .read(catalogueCommandsProvider)
-                        .clearQueue(
-                          QueueClearScope.playNext,
-                          confirmation: l10n.snackClearedQueue,
-                          undoLabel: l10n.snackUndo,
+                    onToggleRow: (QueueRef rowRef) =>
+                        setState(() => _selection.toggle(rowRef)),
+                    onRemoveRow: (QueueRef rowRef, String title) =>
+                        unawaited(_removeRow(rowRef, title, l10n)),
+                    onRowKey: (KeyEvent event, QueueRef rowRef) =>
+                        handleQueueRowKey(
+                          event: event,
+                          rowRef: rowRef,
+                          queue: queue,
+                          pane: pane,
+                          l10n: l10n,
+                          ref: ref,
+                          titleFor: (QueueRef target) =>
+                              _titleFor(target, queue, current),
+                          removeRow: (QueueRef target, String title) =>
+                              _removeRow(target, title, l10n),
                         ),
+                    onClearPlayNext: () => unawaited(
+                      ref
+                          .read(catalogueCommandsProvider)
+                          .clearQueue(
+                            QueueClearScope.playNext,
+                            confirmation: l10n.snackClearedQueue,
+                            undoLabel: l10n.snackUndo,
+                          ),
+                    ),
+                    onShowMore: (QueueSection section) => unawaited(
+                      ref.read(queuePaneProvider.notifier).loadMore(section),
+                    ),
                   ),
-                  onShowMore: (QueueSection section) => unawaited(
-                    ref.read(queuePaneProvider.notifier).loadMore(section),
-                  ),
-                ),
-        ),
-        if (pane != null && (current != null || !pane.isEmpty))
-          QueueFooterSection(
-            pane: pane,
-            canSave: canSave,
-            onSave: () => unawaited(_saveFlow(l10n)),
           ),
-      ],
+          if (pane != null &&
+              (current != null || !pane.isEmpty) &&
+              constraints.maxHeight >= 180)
+            QueueFooterSection(
+              pane: pane,
+              canSave: canSave,
+              onSave: () => unawaited(_saveFlow(l10n)),
+            ),
+        ],
+      ),
     );
   }
 

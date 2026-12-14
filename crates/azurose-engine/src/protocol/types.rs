@@ -142,10 +142,20 @@ pub struct TrackRef {
     pub album: String,
     pub duration_s: f64,
     pub is_local: bool,
+    /// Canonical short codec label (`FLAC`, `MP3`, …) for local files;
+    /// empty for streams (their `StreamInfo` carries the codec).
+    pub codec: String,
+    /// Sample rate in Hz; 0 when unknown (streams).
+    pub sample_rate: i32,
+    /// Bits per sample; 0 when unknown or lossy (D-28 spec chip).
+    pub bits_per_sample: i32,
+    /// Average bitrate in kbps; 0 when unknown (streams).
+    pub bitrate_kbps: i32,
 }
 
 impl From<&PlayableTrack> for TrackRef {
     fn from(track: &PlayableTrack) -> Self {
+        let local = track.local_track();
         Self {
             key: track.runtime_key().to_owned(),
             title: track.title().to_owned(),
@@ -153,6 +163,13 @@ impl From<&PlayableTrack> for TrackRef {
             album: track.album().to_owned(),
             duration_s: track.duration(),
             is_local: track.is_local(),
+            codec: local
+                .map(azurose_core::Track::short_codec)
+                .filter(|c| c != "AUDIO")
+                .unwrap_or_default(),
+            sample_rate: local.map(|t| t.sample_rate).unwrap_or(0),
+            bits_per_sample: local.map(|t| t.bits_per_sample).unwrap_or(0),
+            bitrate_kbps: local.map(|t| t.bitrate_kbps).unwrap_or(0),
         }
     }
 }
@@ -487,4 +504,69 @@ pub struct ImportFileReport {
     pub listens: usize,
     pub skipped: usize,
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use azurose_core::{Track, YtmTrack};
+
+    use super::*;
+
+    #[test]
+    fn track_ref_carries_local_spec_fields() {
+        let track = PlayableTrack::Local(Track {
+            id: "/m/a.flac".to_owned(),
+            title: "A".to_owned(),
+            codec: "FLAC".to_owned(),
+            sample_rate: 44_100,
+            bits_per_sample: 16,
+            bitrate_kbps: 1_000,
+            ..Track::default()
+        });
+        let reference = TrackRef::from(&track);
+        assert!(reference.is_local);
+        assert_eq!(reference.codec, "FLAC");
+        assert_eq!(reference.sample_rate, 44_100);
+        assert_eq!(reference.bits_per_sample, 16);
+        assert_eq!(reference.bitrate_kbps, 1_000);
+    }
+
+    #[test]
+    fn track_ref_normalizes_local_codec_names_and_drops_unknown_audio() {
+        for (raw, expected) in [
+            ("MPEG 1 Layer 3", "MP3"),
+            ("Vorbis I", "OGG"),
+            ("PCM", "WAV"),
+            ("Windows Media Audio", "WMA"),
+            ("AUDIO", ""),
+        ] {
+            let track = PlayableTrack::Local(Track {
+                id: format!("/m/{raw}.bin"),
+                codec: raw.to_owned(),
+                ..Track::default()
+            });
+            assert_eq!(TrackRef::from(&track).codec, expected, "raw={raw}");
+        }
+    }
+
+    #[test]
+    fn track_ref_zeroes_spec_fields_for_streams() {
+        let track = PlayableTrack::YouTubeMusic(YtmTrack::new(
+            "dQw4w9WgXcQ",
+            "Song",
+            "Artist",
+            "Album",
+            213.0,
+            None,
+            None,
+            None,
+            None,
+        ));
+        let reference = TrackRef::from(&track);
+        assert!(!reference.is_local);
+        assert_eq!(reference.codec, "");
+        assert_eq!(reference.sample_rate, 0);
+        assert_eq!(reference.bits_per_sample, 0);
+        assert_eq!(reference.bitrate_kbps, 0);
+    }
 }

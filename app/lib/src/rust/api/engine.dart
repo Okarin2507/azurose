@@ -315,6 +315,10 @@ class TrackRef {
   final String album;
   final double durationS;
   final bool isLocal;
+  final String codec;
+  final int sampleRate;
+  final int bitsPerSample;
+  final int bitrateKbps;
 
   const TrackRef({
     required this.key,
@@ -323,6 +327,10 @@ class TrackRef {
     required this.album,
     required this.durationS,
     required this.isLocal,
+    required this.codec,
+    required this.sampleRate,
+    required this.bitsPerSample,
+    required this.bitrateKbps,
   });
 
   @override
@@ -332,7 +340,11 @@ class TrackRef {
       artist.hashCode ^
       album.hashCode ^
       durationS.hashCode ^
-      isLocal.hashCode;
+      isLocal.hashCode ^
+      codec.hashCode ^
+      sampleRate.hashCode ^
+      bitsPerSample.hashCode ^
+      bitrateKbps.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -344,7 +356,11 @@ class TrackRef {
           artist == other.artist &&
           album == other.album &&
           durationS == other.durationS &&
-          isLocal == other.isLocal;
+          isLocal == other.isLocal &&
+          codec == other.codec &&
+          sampleRate == other.sampleRate &&
+          bitsPerSample == other.bitsPerSample &&
+          bitrateKbps == other.bitrateKbps;
 }
 
 enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }

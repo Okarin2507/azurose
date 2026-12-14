@@ -23,6 +23,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/search/application/search_activation_controller.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
@@ -49,12 +50,24 @@ final Provider<FocusNode> titleSearchFocusProvider = Provider<FocusNode>((
 
 /// The borderless title bar: app name, wide search field, window buttons.
 class TitleBar extends ConsumerStatefulWidget {
-  const TitleBar({required this.showWindowButtons, super.key});
+  const TitleBar({
+    required this.showWindowButtons,
+    this.showSearchField = true,
+    super.key,
+  });
 
   /// Whether the minimise / maximise / close buttons show (`ShowTitlebar`).
   ///
   /// The drag area stays either way (UX_SPEC §4.1).
   final bool showWindowButtons;
+
+  /// Whether the wide search field builds. The full-player route mounts
+  /// its own title bar over the shell's while the shell's is still in
+  /// the tree below the pushed route — two fields sharing the one
+  /// `titleSearchFocusProvider` node would fight over focus (and swallow
+  /// Esc), so the route's bar is drag + window buttons only (WP5.3
+  /// review round 1).
+  final bool showSearchField;
 
   /// The bar's height in dp (UX_SPEC §4.1 wireframe).
   static const double height = 48;
@@ -111,6 +124,10 @@ class _TitleBarState extends ConsumerState<TitleBar> {
   }
 
   void _goToSearch() {
+    // Same-location case (already on /search): the router listener
+    // cannot see a `go` to the current path, so close the layer
+    // explicitly or it stays covering the results (round 2, fix 4).
+    ref.read(fullPlayerProvider.notifier).closeLayer();
     final GoRouter router = ref.read(routerProvider);
     if (router.routerDelegate.currentConfiguration.uri.path != '/search') {
       router.go('/search');
@@ -254,7 +271,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     final double width = MediaQuery.sizeOf(context).width;
     // §2.5: the field lives in the title bar on medium and wide windows; a
     // compact desktop window keeps only the name, drag area and buttons.
-    final bool showSearch = width >= 600;
+    final bool showSearch = widget.showSearchField && width >= 600;
 
     final Widget windowButtons = Row(
       mainAxisSize: MainAxisSize.min,

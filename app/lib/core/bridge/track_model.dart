@@ -1,0 +1,39 @@
+/// The track model of the bridge vocabulary (split out of
+/// `bridge_models.dart` for the §3.8 file-size limit, WP5.3 round 2;
+/// re-exported there so `bridge.dart` consumers see one vocabulary).
+library;
+
+/// One track, as much as the app needs to draw it.
+final class Track {
+  const Track({
+    required this.key,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationS,
+    this.codec = '',
+    this.sampleRate = 0,
+    this.bitsPerSample = 0,
+    this.bitrateKbps = 0,
+  });
+
+  /// `Track.id`: the absolute file path for local files. Engine commands take it back.
+  final String key;
+  final String title;
+  final String artist;
+  final String album;
+  final double durationS;
+
+  /// Short codec label for local files (`FLAC`, `MP3`, …); empty for
+  /// streams, whose spec chip reads `StreamInfo` instead (D-28).
+  final String codec;
+
+  /// Sample rate in Hz; 0 when unknown.
+  final int sampleRate;
+
+  /// Bits per sample; 0 when unknown or lossy.
+  final int bitsPerSample;
+
+  /// Average bitrate in kbps; 0 when unknown.
+  final int bitrateKbps;
+}
