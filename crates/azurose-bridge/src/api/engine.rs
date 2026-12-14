@@ -458,6 +458,10 @@ pub struct _TrackRef {
     pub album: String,
     pub duration_s: f64,
     pub is_local: bool,
+    pub codec: String,
+    pub sample_rate: i32,
+    pub bits_per_sample: i32,
+    pub bitrate_kbps: i32,
 }
 
 #[frb(mirror(SourceDescriptor))]

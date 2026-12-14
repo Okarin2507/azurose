@@ -158,7 +158,9 @@ flowchart LR
   receives `EventStreamError::ResyncRequired { skipped }` instead of silently losing events and
   must attach again for a fresh snapshot.
 - **Snapshot shape** (`protocol::snapshot`): playback (current `TrackRef` + its `QueueRef` origin,
-  playing, position, duration, buffering), queue summary (revision, `play_next_len`/`pos`,
+  playing, position, duration, buffering; `TrackRef` also carries the local file's spec fields —
+  codec, sample rate, bits per sample, bitrate kbps, zero/empty for streams — for the full player's
+  spec chip, D-28), queue summary (revision, `play_next_len`/`pos`,
   source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
   id/label, direct, bit-perfect kind and coded reasons), library meta (generation, album/track counts,
   configured library-folder count — zero means no library source exists, which the Flutter UI uses

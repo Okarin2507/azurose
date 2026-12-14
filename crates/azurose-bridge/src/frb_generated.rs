@@ -4159,6 +4159,10 @@ const _: fn() = || {
         let _: String = TrackRef.album;
         let _: f64 = TrackRef.duration_s;
         let _: bool = TrackRef.is_local;
+        let _: String = TrackRef.codec;
+        let _: i32 = TrackRef.sample_rate;
+        let _: i32 = TrackRef.bits_per_sample;
+        let _: i32 = TrackRef.bitrate_kbps;
     }
     {
         let TrackSummary = None::<crate::api::library::TrackSummary>.unwrap();
@@ -7933,6 +7937,10 @@ impl SseDecode for crate::api::engine::TrackRef {
         let mut var_album = <String>::sse_decode(deserializer);
         let mut var_durationS = <f64>::sse_decode(deserializer);
         let mut var_isLocal = <bool>::sse_decode(deserializer);
+        let mut var_codec = <String>::sse_decode(deserializer);
+        let mut var_sampleRate = <i32>::sse_decode(deserializer);
+        let mut var_bitsPerSample = <i32>::sse_decode(deserializer);
+        let mut var_bitrateKbps = <i32>::sse_decode(deserializer);
         return crate::api::engine::TrackRef {
             key: var_key,
             title: var_title,
@@ -7940,6 +7948,10 @@ impl SseDecode for crate::api::engine::TrackRef {
             album: var_album,
             duration_s: var_durationS,
             is_local: var_isLocal,
+            codec: var_codec,
+            sample_rate: var_sampleRate,
+            bits_per_sample: var_bitsPerSample,
+            bitrate_kbps: var_bitrateKbps,
         };
     }
 }
@@ -11791,6 +11803,10 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::engine::TrackRef> 
             self.0.album.into_into_dart().into_dart(),
             self.0.duration_s.into_into_dart().into_dart(),
             self.0.is_local.into_into_dart().into_dart(),
+            self.0.codec.into_into_dart().into_dart(),
+            self.0.sample_rate.into_into_dart().into_dart(),
+            self.0.bits_per_sample.into_into_dart().into_dart(),
+            self.0.bitrate_kbps.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -15207,6 +15223,10 @@ impl SseEncode for crate::api::engine::TrackRef {
         <String>::sse_encode(self.album, serializer);
         <f64>::sse_encode(self.duration_s, serializer);
         <bool>::sse_encode(self.is_local, serializer);
+        <String>::sse_encode(self.codec, serializer);
+        <i32>::sse_encode(self.sample_rate, serializer);
+        <i32>::sse_encode(self.bits_per_sample, serializer);
+        <i32>::sse_encode(self.bitrate_kbps, serializer);
     }
 }
 

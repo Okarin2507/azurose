@@ -6591,8 +6591,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TrackRef dco_decode_track_ref(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return TrackRef(
       key: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -6600,6 +6600,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       album: dco_decode_String(arr[3]),
       durationS: dco_decode_f_64(arr[4]),
       isLocal: dco_decode_bool(arr[5]),
+      codec: dco_decode_String(arr[6]),
+      sampleRate: dco_decode_i_32(arr[7]),
+      bitsPerSample: dco_decode_i_32(arr[8]),
+      bitrateKbps: dco_decode_i_32(arr[9]),
     );
   }
 
@@ -10626,6 +10630,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_album = sse_decode_String(deserializer);
     var var_durationS = sse_decode_f_64(deserializer);
     var var_isLocal = sse_decode_bool(deserializer);
+    var var_codec = sse_decode_String(deserializer);
+    var var_sampleRate = sse_decode_i_32(deserializer);
+    var var_bitsPerSample = sse_decode_i_32(deserializer);
+    var var_bitrateKbps = sse_decode_i_32(deserializer);
     return TrackRef(
       key: var_key,
       title: var_title,
@@ -10633,6 +10641,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       album: var_album,
       durationS: var_durationS,
       isLocal: var_isLocal,
+      codec: var_codec,
+      sampleRate: var_sampleRate,
+      bitsPerSample: var_bitsPerSample,
+      bitrateKbps: var_bitrateKbps,
     );
   }
 
@@ -14282,6 +14294,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.album, serializer);
     sse_encode_f_64(self.durationS, serializer);
     sse_encode_bool(self.isLocal, serializer);
+    sse_encode_String(self.codec, serializer);
+    sse_encode_i_32(self.sampleRate, serializer);
+    sse_encode_i_32(self.bitsPerSample, serializer);
+    sse_encode_i_32(self.bitrateKbps, serializer);
   }
 
   @protected

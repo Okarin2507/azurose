@@ -131,6 +131,10 @@ Track _trackFromDto(rust.TrackRef dto) => Track(
   artist: dto.artist,
   album: dto.album,
   durationS: dto.durationS,
+  codec: dto.codec,
+  sampleRate: dto.sampleRate,
+  bitsPerSample: dto.bitsPerSample,
+  bitrateKbps: dto.bitrateKbps,
 );
 
 BitPerfect _bitPerfect(rust.BitPerfectKind kind) => switch (kind) {
