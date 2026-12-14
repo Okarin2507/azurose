@@ -138,4 +138,85 @@ void main() {
     expect(find.text('Go to artist'), findsNothing);
     expect(find.text('Add to playlist…'), findsWidgets);
   });
+
+  testWidgets(
+    'album detail header uses summary.artistKey and does not fall back to first track on a collaboration album',
+    (WidgetTester tester) async {
+      const AlbumSummary collabAlbum = AlbumSummary(
+        key: 'collab-album',
+        name: 'Duet',
+        artist: 'Alice & Bob',
+        year: 2024,
+        trackCount: 1,
+        durationS: 240,
+      );
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        albums: const <AlbumSummary>[collabAlbum],
+        albumTracks: <String, List<TrackRow>>{
+          collabAlbum.key: const <TrackRow>[_track],
+        },
+      );
+      // Visit library first so the album summary is cached, then open the album.
+      containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
+      await tester.pumpAndSettle();
+      containerOf(tester)
+          .read(routerProvider)
+          .go(LibraryRoutes.album(collabAlbum.key));
+      await tester.pumpAndSettle();
+
+      // Header overflow menu (first moreVert) must NOT link to the solo first track's artist.
+      await tester.tap(find.byIcon(AzuroseIcons.moreVert).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Go to artist'), findsNothing);
+    },
+  );
+
+  testWidgets('album detail header links with summary.artistKey when present', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      albums: const <AlbumSummary>[_album],
+      albumTracks: <String, List<TrackRow>>{
+        _album.key: const <TrackRow>[_track],
+      },
+    );
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
+    await tester.pumpAndSettle();
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.album(_album.key));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(AzuroseIcons.moreVert).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Go to artist'), findsOneWidget);
+    await tester.tap(find.text('Go to artist'));
+    await tester.pumpAndSettle();
+    expect(_path(tester), '/library/artists/engine-beyonce');
+  });
+
+  testWidgets('tracks tab row links with the engine artist key', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      libraryTracks: const <TrackRow>[_track],
+    );
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(AzuroseIcons.moreVert).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Go to artist'), findsOneWidget);
+    await tester.tap(find.text('Go to artist'));
+    await tester.pumpAndSettle();
+    expect(_path(tester), '/library/artists/engine-beyonce');
+  });
 }
