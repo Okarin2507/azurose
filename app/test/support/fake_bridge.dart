@@ -305,6 +305,10 @@ final class FakeBridge implements Bridge {
   /// loading, WP5.13 review gate-safety tests).
   Completer<Map<String, String>>? uiStateGate;
 
+  /// FIFO gates awaited by [setUiState] when non-empty (overlapping write
+  /// rollback tests, WP5.17).
+  final List<Completer<void>> setUiStateGates = <Completer<void>>[];
+
   @override
   Stream<ProjectionEvent> events() async* {
     eventsCalls++;
@@ -1257,6 +1261,9 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> setUiState(Map<String, String?> patch) async {
     calls.add(BridgeCall('setUiState', patch));
+    if (setUiStateGates.isNotEmpty) {
+      await setUiStateGates.removeAt(0).future;
+    }
     // The real bridge rejects the whole patch before sending; the fake mirrors that.
     for (final MapEntry<String, String?> entry in patch.entries) {
       if (!entry.key.startsWith('ui.') || entry.key.length <= 3) {

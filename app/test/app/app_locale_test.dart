@@ -2,6 +2,7 @@
 /// `MaterialApp.locale` wiring and the live re-read on `Settings::Saved`.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:azurose/core/state/app_language.dart';
@@ -164,7 +165,7 @@ void main() {
   });
 
   test(
-    'the controller loads the stored choice before the first save',
+    'the controller loads the stored choice once before the first save',
     () async {
       final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
       bridge.uiStateStore[languageUiKey] = _stored('vi');
@@ -177,6 +178,78 @@ void main() {
       expect(container.read(appLanguageProvider), AppLanguage.system);
       await pumpEventQueue();
       expect(container.read(appLanguageProvider), AppLanguage.vietnamese);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'uiState'),
+        hasLength(1),
+      );
     },
   );
+
+  test('select rolls back to the last confirmed value on failure and ignores superseded errors', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    bridge.uiStateStore[languageUiKey] = _stored('vi');
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+
+    container.read(appLanguageProvider);
+    await pumpEventQueue();
+    expect(container.read(appLanguageProvider), AppLanguage.vietnamese);
+
+    // Single failing write rolls back to confirmed Vietnamese.
+    final Completer<void> failWrite = Completer<void>();
+    bridge.setUiStateGates.add(failWrite);
+    final Future<bool> single = container
+        .read(appLanguageProvider.notifier)
+        .select(AppLanguage.english);
+    expect(container.read(appLanguageProvider), AppLanguage.english);
+    failWrite.completeError(StateError('disk full'));
+    expect(await single, isFalse);
+    expect(container.read(appLanguageProvider), AppLanguage.vietnamese);
+
+    // Overlapping writes: older fails after newer succeeds -> newer stays.
+    final Completer<void> older = Completer<void>();
+    final Completer<void> newer = Completer<void>();
+    bridge.setUiStateGates.addAll(<Completer<void>>[older, newer]);
+    final Future<bool> first = container
+        .read(appLanguageProvider.notifier)
+        .select(AppLanguage.system);
+    final Future<bool> second = container
+        .read(appLanguageProvider.notifier)
+        .select(AppLanguage.english);
+    newer.complete();
+    expect(await second, isTrue);
+    older.completeError(StateError('stale write failed'));
+    expect(await first, isFalse);
+    expect(container.read(appLanguageProvider), AppLanguage.english);
+  });
+
+  test('a slow startup read does not overwrite a newer local select', () async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+    final Completer<Map<String, String>> slowRead =
+        Completer<Map<String, String>>();
+    bridge.uiStateGate = slowRead;
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+
+    // Trigger startup load (blocked on slowRead).
+    container.read(appLanguageProvider);
+    expect(
+      await container
+          .read(appLanguageProvider.notifier)
+          .select(AppLanguage.vietnamese),
+      isTrue,
+    );
+    expect(container.read(appLanguageProvider), AppLanguage.vietnamese);
+
+    // Slow startup read finishes with English; must be ignored.
+    slowRead.complete(<String, String>{languageUiKey: _stored('en')});
+    await pumpEventQueue();
+    expect(container.read(appLanguageProvider), AppLanguage.vietnamese);
+  });
 }

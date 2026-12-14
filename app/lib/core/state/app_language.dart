@@ -60,6 +60,12 @@ final class AppLanguageController extends Notifier<AppLanguage> {
   /// write cannot land afterwards and revert the switch.
   int _writeGeneration = 0;
 
+  /// Last language confirmed from disk (loaded or persisted) and its write
+  /// generation, so an out-of-order failure rolls back to the persisted value
+  /// without clobbering a newer write.
+  AppLanguage _confirmed = AppLanguage.system;
+  int _confirmedGeneration = 0;
+
   @override
   AppLanguage build() {
     ref.onDispose(() => _disposed = true);
@@ -78,27 +84,37 @@ final class AppLanguageController extends Notifier<AppLanguage> {
     if (generation == null || generation == _handledSettingsGeneration) {
       return;
     }
+    final bool firstSnapshot = _handledSettingsGeneration == null;
     _handledSettingsGeneration = generation;
+    // `build()` already started the initial `uiState()` read; only re-read on
+    // subsequent `Settings::Saved` bumps.
+    if (firstSnapshot) {
+      return;
+    }
     unawaited(_load());
   }
 
   /// Stores [language]; null-equivalent [AppLanguage.system] deletes the key so
-  /// the platform locale applies again. On failure the previous choice stays
-  /// and false is returned for the surface's Retry snackbar.
+  /// the platform locale applies again. On failure the last confirmed choice
+  /// stays (unless a newer write superseded this one) and false is returned for
+  /// the surface's Retry snackbar.
   Future<bool> select(AppLanguage language) async {
-    final AppLanguage previous = state;
-    _writeGeneration++;
+    final int writeGen = ++_writeGeneration;
     state = language;
     try {
       final String? code = language.storedCode;
       await ref.read(bridgeProvider).setUiState(<String, String?>{
         languageUiKey: code == null ? null : jsonEncode(code),
       });
+      if (!_disposed && writeGen >= _confirmedGeneration) {
+        _confirmed = language;
+        _confirmedGeneration = writeGen;
+      }
       return true;
     } on Object catch (error) {
       debugPrint('AppLanguageController.select failed: $error');
-      if (!_disposed) {
-        state = previous;
+      if (!_disposed && writeGen == _writeGeneration) {
+        state = _confirmed;
       }
       return false;
     }
@@ -116,6 +132,8 @@ final class AppLanguageController extends Notifier<AppLanguage> {
       final AppLanguage language = AppLanguage.fromStoredCode(
         _decode(stored[languageUiKey]),
       );
+      _confirmed = language;
+      _confirmedGeneration = generation;
       if (language != state) {
         state = language;
       }
