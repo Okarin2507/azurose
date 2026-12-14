@@ -10,7 +10,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
@@ -283,12 +283,16 @@ void main() {
     );
     containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
     await tester.pumpAndSettle();
+    // WP5.19b: the wide header's primary actions folded into the ⋮
+    // catalogue menu (the compact route keeps its +pl button).
     await tester.tap(
       find.descendant(
         of: find.byType(FullPlayerActions),
-        matching: find.byIcon(AzuroseIcons.playlistPlay),
+        matching: find.byIcon(AzuroseIcons.moreVert),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to playlist…'));
     await tester.pumpAndSettle();
 
     CheckboxListTile checkbox = tester.widget<CheckboxListTile>(
@@ -319,7 +323,14 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byType(OutputChip));
+    // WP5.19b: the bar's tune button replaced the output chip as the
+    // panel's entry point.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byIcon(AzuroseIcons.tune),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(AudioPanel), findsOneWidget);
     final DropdownMenu<int> crossfade = tester.widget<DropdownMenu<int>>(

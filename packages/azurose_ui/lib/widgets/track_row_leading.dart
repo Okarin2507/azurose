@@ -32,6 +32,7 @@ class TrackRowLeading extends StatelessWidget {
     if (isPlaying) {
       return Icon(
         AzuroseIcons.equalizer,
+        fill: 1,
         color: playingColor,
         semanticLabel: playingSemanticLabel,
       );

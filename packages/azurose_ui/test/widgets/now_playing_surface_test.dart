@@ -122,6 +122,29 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 
+  testWidgets('the bar title wraps to two lines and tooltips in full', (
+    WidgetTester tester,
+  ) async {
+    const String longTitle =
+        '夜の走り書き — a very long Vietnamese title カラオケ phiên bản đầy đủ';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 160,
+            child: NowPlayingSurface(title: longTitle, artist: 'The Lanterns'),
+          ),
+        ),
+      ),
+    );
+
+    final Text title = tester.widget<Text>(find.text(longTitle));
+    expect(title.maxLines, 2);
+    expect(title.overflow, TextOverflow.ellipsis);
+    expect(title.style?.height, 1.2);
+    expect(find.byTooltip(longTitle), findsOneWidget);
+  });
+
   testWidgets('the bar layout has no progress line', (
     WidgetTester tester,
   ) async {

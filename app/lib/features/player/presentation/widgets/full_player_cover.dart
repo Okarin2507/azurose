@@ -1,10 +1,11 @@
 /// The full player's large cover (WP5.3, UX_SPEC §4.7).
 ///
-/// Tonal surface, no blur (§3.6, §7.3): the cover fills an official
-/// `MaterialShapes.square` clip (through `Material`'s shape, `azurose_ui`'s
-/// shape catalogue) and `CoverImage` decodes it at the size actually shown.
-/// On Compact a horizontal swipe changes track and a swipe down asks the
-/// caller to close (§4.7); wide layouts pass no swipe callbacks.
+/// The cover fills an official `MaterialShapes.square` clip (through
+/// `Material`'s shape, `azurose_ui`'s shape catalogue) and `CoverImage`
+/// decodes it at the size actually shown. On Compact a horizontal swipe
+/// changes track and a swipe down asks the caller to close (§4.7); wide
+/// layouts pass no swipe callbacks. WP5.19b: the wide one-block layout
+/// asks for a 16 dp radius and a soft elevation shadow instead.
 library;
 
 import 'dart:async';
@@ -22,6 +23,7 @@ class FullPlayerCover extends ConsumerWidget {
     required this.coverLetter,
     required this.coverSemanticLabel,
     this.extent,
+    this.cornerRadius,
     this.onSwipePrevious,
     this.onSwipeNext,
     this.onSwipeDown,
@@ -36,6 +38,9 @@ class FullPlayerCover extends ConsumerWidget {
   /// Square edge length; null lets the parent size the cover.
   final double? extent;
 
+  /// Corner radius in dp; null keeps the `MaterialShapes.square` clip.
+  final double? cornerRadius;
+
   final VoidCallback? onSwipePrevious;
   final VoidCallback? onSwipeNext;
   final VoidCallback? onSwipeDown;
@@ -46,11 +51,16 @@ class FullPlayerCover extends ConsumerWidget {
     final PlayerController controller = ref.read(playerControllerProvider);
     final bool swipable =
         onSwipeNext != null || onSwipePrevious != null || onSwipeDown != null;
+    final double? radius = cornerRadius;
     final Widget cover = Semantics(
       label: coverSemanticLabel,
       hint: swipable ? l10n.playerCoverSwipeHint : null,
       child: Material(
-        shape: MaterialShapeBorder(shape: MaterialShapes.square),
+        shape: radius == null
+            ? MaterialShapeBorder(shape: MaterialShapes.square)
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius),
+              ),
         clipBehavior: Clip.antiAlias,
         child: CoverImage(
           path: coverPath,
@@ -59,9 +69,26 @@ class FullPlayerCover extends ConsumerWidget {
         ),
       ),
     );
-    final Widget sized = extent == null
+    // The wide block lifts its cover with a soft shadow (a plain
+    // elevated Material paints a hard dark edge in the goldens).
+    final Widget lifted = radius == null
         ? cover
-        : SizedBox.square(dimension: extent, child: cover);
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: cover,
+          );
+    final Widget sized = extent == null
+        ? lifted
+        : SizedBox.square(dimension: extent, child: lifted);
     if (onSwipePrevious == null && onSwipeNext == null && onSwipeDown == null) {
       return sized;
     }
