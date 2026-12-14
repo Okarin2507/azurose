@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -103,6 +104,31 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
     setState(() => _selection = _selection.cleared());
   }
 
+  /// Shift+Delete (§9.3): the album's remove-from-library confirmation; the
+  /// grid reloads on the library generation bump (same flow as the detail header).
+  Future<void> _removeFromLibrary(
+    BuildContext context,
+    AlbumSummary album,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: l10n.confirmRemoveAlbumsTitle(1),
+      body: l10n.confirmRemoveAlbumsBody,
+      confirmLabel: l10n.commonRemove,
+      cancelLabel: l10n.commonCancel,
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    await ref.read(catalogueCommandsProvider).deleteAlbums(
+      <({String name, String artist})>[
+        (name: album.name, artist: album.artist),
+      ],
+    );
+  }
+
   /// The Albums toolbar (also kept above the no-matches state, so typing
   /// never loses the filter field's focus).
   Widget _toolbarSection(AlbumsState state) => AlbumToolbarSection(
@@ -128,33 +154,57 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
       if (album.quality != null && album.quality!.isNotEmpty) album.quality!,
       l10n.albumTrackCount(album.trackCount),
     ].join(' \u00b7 ');
-    return AlbumEntry(
-      album: album,
-      grid: _viewMode == LibraryViewMode.grid,
-      cardSubtitle: cardSubtitle,
-      listSubtitle: listSubtitle,
-      durationLabel: formatDuration(album.durationS),
-      selected: _selection.contains(index),
-      selectionMode: _selection.isNotEmpty,
-      onOpen: () => _handleTap(index, album),
-      onPlay: () =>
-          ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
-      onToggleSelected: () =>
-          setState(() => _selection = _selection.toggled(index)),
-      onPlayNext: () => unawaited(
-        commands.insertPlayNextAlbum(
-          album.key,
-          confirmation: l10n.snackPlaysNext(album.trackCount),
+    return CallbackShortcuts(
+      // §9.3 keys the card itself does not consume: Alt+Enter opens the list
+      // row too, and the album scope answers Ctrl+Enter / Shift+Enter.
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.enter, alt: true): () =>
+            context.go(LibraryRoutes.album(album.key)),
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
+            unawaited(
+              commands.insertPlayNextAlbum(
+                album.key,
+                confirmation: l10n.snackPlaysNext(album.trackCount),
+              ),
+            ),
+        const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
+            unawaited(
+              commands.addAlbumToQueue(
+                album.key,
+                confirmation: l10n.snackAddedToQueue(album.trackCount),
+              ),
+            ),
+        const SingleActivator(LogicalKeyboardKey.delete, shift: true): () =>
+            unawaited(_removeFromLibrary(context, album)),
+      },
+      child: AlbumEntry(
+        album: album,
+        grid: _viewMode == LibraryViewMode.grid,
+        cardSubtitle: cardSubtitle,
+        listSubtitle: listSubtitle,
+        durationLabel: formatDuration(album.durationS),
+        selected: _selection.contains(index),
+        selectionMode: _selection.isNotEmpty,
+        onOpen: () => _handleTap(index, album),
+        onPlay: () =>
+            ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
+        onToggleSelected: () =>
+            setState(() => _selection = _selection.toggled(index)),
+        onPlayNext: () => unawaited(
+          commands.insertPlayNextAlbum(
+            album.key,
+            confirmation: l10n.snackPlaysNext(album.trackCount),
+          ),
         ),
-      ),
-      onAddToQueue: () => unawaited(
-        commands.addAlbumToQueue(
-          album.key,
-          confirmation: l10n.snackAddedToQueue(album.trackCount),
+        onAddToQueue: () => unawaited(
+          commands.addAlbumToQueue(
+            album.key,
+            confirmation: l10n.snackAddedToQueue(album.trackCount),
+          ),
         ),
+        artistKey: libraryArtistKey(album.artist),
+        menuController: _menuControllerFor(album.key),
       ),
-      artistKey: libraryArtistKey(album.artist),
-      menuController: _menuControllerFor(album.key),
     );
   }
 
@@ -289,7 +339,13 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                     }
                     return false;
                   },
-                  child: list,
+                  // §9.3: a 2D grid moves focus in two dimensions. The reading-order
+                  // policy is the MaterialApp default; stating it here keeps the grid's
+                  // diagonal/arrow traversal stable if the app policy ever changes.
+                  child: FocusTraversalGroup(
+                    policy: ReadingOrderTraversalPolicy(),
+                    child: list,
+                  ),
                 ),
               ),
             ],

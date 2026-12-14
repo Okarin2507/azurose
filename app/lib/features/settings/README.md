@@ -26,5 +26,5 @@ and `snapshotProvider` (platform state) drive catalogue visibility and search.
 the PEQ controller with its pure state (`peq_controller.dart`/`peq_state.dart`, D-28) and
 About data; `presentation/` holds the page, layouts, sections and row/graph/dialog widgets.
 
-**P5 TODO.** The O6 batch-lyrics and O9 missing-tracks dialogs (WP5.6), the `?`
-shortcuts sheet generation (WP5.9), Android USB rows (P6), and everything YTM (P10).
+**P5 TODO.** O6 batch-lyrics/O9 missing-tracks dialogs (WP5.6), Android USB rows (P6),
+YTM (P10). The `?` sheet and About table share `aboutShortcutRows` (WP5.9).

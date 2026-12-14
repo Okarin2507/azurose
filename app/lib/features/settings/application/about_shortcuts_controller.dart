@@ -2,8 +2,13 @@
 ///
 /// Key combinations are shortcut definitions, not prose (UX_SPEC §10.2 rule 4): they live
 /// here as data, while every action label comes from ARB. The single interactive copy of
-/// the map (the `?` sheet, O10) is WP5.9's; this table is the same §9 map rendered as
-/// reference text, including rows whose bindings land with WP5.9.
+/// the map (the `?` sheet, O10, WP5.9) renders these rows too, so the reference table and
+/// the sheet can never disagree.
+///
+/// Every row here is backed by a binding or an item surface (WP5.9). `F6` region focus,
+/// the `Ctrl+M` mini-player window and `F2` playlist rename are deliberately absent until
+/// the shell region markers, the separate mini-player window and the playlist row bindings
+/// exist; claiming them would be a dead shortcut.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -50,19 +55,9 @@ const List<ShortcutRowDef> aboutShortcutRows = <ShortcutRowDef>[
     ShortcutSection.global,
     shortcutLabelFocusSearch,
   ),
-  ShortcutRowDef(
-    'F6 / Shift+F6',
-    ShortcutSection.global,
-    shortcutLabelFocusRegions,
-  ),
   ShortcutRowDef('Q', ShortcutSection.global, shortcutLabelToggleQueuePane),
   ShortcutRowDef('L', ShortcutSection.global, shortcutLabelToggleLyricsPane),
   ShortcutRowDef('F', ShortcutSection.global, shortcutLabelToggleFullPlayer),
-  ShortcutRowDef(
-    'Ctrl+M',
-    ShortcutSection.global,
-    shortcutLabelToggleMiniPlayer,
-  ),
   ShortcutRowDef('F5', ShortcutSection.global, shortcutLabelRescanLibrary),
   ShortcutRowDef('?', ShortcutSection.global, shortcutLabelShortcutsSheet),
   ShortcutRowDef('Ctrl+Q', ShortcutSection.global, shortcutLabelQuit),
@@ -122,7 +117,6 @@ const List<ShortcutRowDef> aboutShortcutRows = <ShortcutRowDef>[
     shortcutLabelContextMenu,
   ),
   ShortcutRowDef('Alt+↑ / Alt+↓', ShortcutSection.lists, shortcutLabelMoveItem),
-  ShortcutRowDef('F2', ShortcutSection.lists, shortcutLabelRenamePlaylist),
 ];
 
 String shortcutLabelGoLibrary(AppLocalizations l10n) =>
@@ -135,8 +129,6 @@ String shortcutLabelLibraryTab(AppLocalizations l10n) =>
       l10n.libraryArtistsTab,
       l10n.libraryTracksTab,
     );
-String shortcutLabelFocusRegions(AppLocalizations l10n) =>
-    l10n.settingsShortcutFocusRegions;
 String shortcutLabelFocusSearch(AppLocalizations l10n) =>
     l10n.settingsShortcutFocusSearch;
 String shortcutLabelToggleQueuePane(AppLocalizations l10n) =>
@@ -145,8 +137,6 @@ String shortcutLabelToggleLyricsPane(AppLocalizations l10n) =>
     l10n.settingsShortcutToggleLyricsPane;
 String shortcutLabelToggleFullPlayer(AppLocalizations l10n) =>
     l10n.settingsShortcutToggleFullPlayer;
-String shortcutLabelToggleMiniPlayer(AppLocalizations l10n) =>
-    l10n.settingsShortcutToggleMiniPlayer;
 String shortcutLabelRescanLibrary(AppLocalizations l10n) =>
     l10n.settingsShortcutRescanLibrary;
 String shortcutLabelShortcutsSheet(AppLocalizations l10n) =>
@@ -200,5 +190,3 @@ String shortcutLabelMoveItem(AppLocalizations l10n) =>
       l10n.settingsShortcutMoveItemUp,
       l10n.settingsShortcutMoveItemDown,
     );
-String shortcutLabelRenamePlaylist(AppLocalizations l10n) =>
-    l10n.settingsShortcutRenamePlaylist;

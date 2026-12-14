@@ -84,6 +84,17 @@ final class UndoCoordinator {
     await _ref.read(projectionProvider.notifier).undo(token);
   }
 
+  /// Whether an undoable edit is live (Ctrl+Z, UX_SPEC §9.2).
+  bool get canUndo => _active != null;
+
+  /// Ctrl+Z: applies the live token, if any.
+  Future<void> undoLast() async {
+    final UndoAvailable? active = _active;
+    if (active != null) {
+      await undo(active.token);
+    }
+  }
+
   void _onAvailable(UndoAvailable available) {
     _active = available;
     final int index = _pending.indexWhere(
