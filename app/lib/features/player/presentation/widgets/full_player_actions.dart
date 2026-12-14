@@ -24,10 +24,21 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The heart, add-to-playlist and overflow actions of one playing track.
+///
+/// WP5.19b: with [primaryActions] false only the catalogue overflow (⋮)
+/// renders — the wide layer's minimal header keeps its heart in the head
+/// block and its secondary menu here.
 class FullPlayerActions extends ConsumerStatefulWidget {
-  const FullPlayerActions({required this.track, super.key});
+  const FullPlayerActions({
+    required this.track,
+    this.primaryActions = true,
+    super.key,
+  });
 
   final Track track;
+
+  /// False renders only the overflow menu (the wide layer's header).
+  final bool primaryActions;
 
   @override
   ConsumerState<FullPlayerActions> createState() => _FullPlayerActionsState();
@@ -43,28 +54,35 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
         ref.watch(likedTrackProvider(widget.track.key)).value ?? false;
     final String? albumKey = widget.track.albumKey;
     final String? artistKey = widget.track.artistKey;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        IconButton(
-          icon: Icon(liked ? AzuroseIcons.favorite : AzuroseIcons.favorite),
-          isSelected: liked,
-          tooltip: liked
-              ? l10n.actionRemoveFromFavorites
-              : l10n.actionAddToFavorites,
-          onPressed: () => ref.read(catalogueCommandsProvider).toggleLikeTracks(
-            <String>[widget.track.key],
+        if (widget.primaryActions) ...<Widget>[
+          IconButton(
+            icon: Icon(
+              AzuroseIcons.favorite,
+              fill: liked ? 1 : 0,
+              color: liked ? scheme.tertiary : null,
+            ),
+            isSelected: liked,
+            tooltip: liked
+                ? l10n.actionRemoveFromFavorites
+                : l10n.actionAddToFavorites,
+            onPressed: () => ref
+                .read(catalogueCommandsProvider)
+                .toggleLikeTracks(<String>[widget.track.key]),
           ),
-        ),
-        IconButton(
-          icon: const Icon(AzuroseIcons.playlistPlay),
-          tooltip: l10n.actionAddToPlaylist,
-          onPressed: () => showAddToPlaylist(
-            context,
-            ref,
-            trackKeys: <String>[widget.track.key],
+          IconButton(
+            icon: const Icon(AzuroseIcons.playlistPlay),
+            tooltip: l10n.actionAddToPlaylist,
+            onPressed: () => showAddToPlaylist(
+              context,
+              ref,
+              trackKeys: <String>[widget.track.key],
+            ),
           ),
-        ),
+        ],
         ActionMenuButton(
           controller: _menuController,
           tooltip: l10n.actionMoreOptions,

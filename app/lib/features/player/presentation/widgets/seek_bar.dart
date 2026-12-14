@@ -25,6 +25,7 @@ class SeekBar extends ConsumerStatefulWidget {
     required this.trackKey,
     required this.durationS,
     required this.semanticLabel,
+    this.labelColor,
     super.key,
   });
 
@@ -34,6 +35,12 @@ class SeekBar extends ConsumerStatefulWidget {
   final String trackKey;
   final double durationS;
   final String semanticLabel;
+
+  /// Colour for the elapsed/remaining labels; null keeps the theme role.
+  /// The wide full player passes its on-media foreground over the blurred
+  /// backdrop (WP5.19b), where the scheme's on-surface role would be dark
+  /// on dark in the light scheme.
+  final Color? labelColor;
 
   @override
   ConsumerState<SeekBar> createState() => _SeekBarState();
@@ -76,9 +83,12 @@ class _SeekBarState extends ConsumerState<SeekBar> {
             builder: (BuildContext context, BoxConstraints constraints) {
               final bool showRemaining =
                   constraints.maxWidth >= _bothLabelsMinWidth;
+              final TextStyle? labelStyle = text.labelSmall?.copyWith(
+                color: widget.labelColor,
+              );
               return Row(
                 children: <Widget>[
-                  Text(formatDuration(shown), style: text.labelSmall),
+                  Text(formatDuration(shown), style: labelStyle),
                   Expanded(
                     child: Slider(
                       value: shown,
@@ -108,7 +118,7 @@ class _SeekBarState extends ConsumerState<SeekBar> {
                   if (showRemaining)
                     Text(
                       '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
-                      style: text.labelSmall,
+                      style: labelStyle,
                     ),
                 ],
               );

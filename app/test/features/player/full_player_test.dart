@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
@@ -15,6 +17,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_tabs.dart';
 import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -105,6 +108,96 @@ void main() {
     expect(_calls(bridge, 'toggleShuffle'), hasLength(1));
     expect(_calls(bridge, 'next'), hasLength(1));
     expect(_calls(bridge, 'toggleMute'), hasLength(1));
+  });
+
+  testWidgets('wide: cover and tabs bottom out flush in one block', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    // WP5.19b: the right column is exactly as tall as the square cover,
+    // so the glass card's bottom edge aligns with the cover's bottom.
+    final Rect cover = tester.getRect(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(FullPlayerCover),
+      ),
+    );
+    final Rect tabs = tester.getRect(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(FullPlayerTabs),
+      ),
+    );
+    expect(cover.bottom, closeTo(tabs.bottom, 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide: a resolved cover drives the blurred backdrop', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    bridge.coverPaths[testTrack.key] = '/covers/one.png';
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 2,
+          albumCount: 1,
+          trackCount: 1,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    // WP5.19b: the immersive backdrop blurs the cover at sigma 28 under
+    // the dark scrim (the file need not exist: the placeholder tile is
+    // what actually renders behind the blur in this harness).
+    final ImageFiltered backdrop = tester.widget<ImageFiltered>(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(ImageFiltered),
+      ),
+    );
+    expect(backdrop.imageFilter, isA<ImageFilter>());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide: the head heart fills in tertiary when liked', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    bridge.collectionsResult = CollectionsSnapshot(
+      generation: 2,
+      liked: <String>[testTrack.key],
+      playlists: const <PlaylistData>[],
+      smart: const <SmartPlaylistData>[],
+    );
+    bridge.emit(const ProjectionEvent(seq: 2, collectionsChanged: true));
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    final Icon heart = tester.widget<Icon>(
+      _inLayer(find.byIcon(AzuroseIcons.favorite)),
+    );
+    expect(heart.fill, 1);
+    expect(
+      heart.color,
+      Theme.of(tester.element(find.byType(FullPlayerLayer)))
+          .colorScheme
+          .tertiary,
+    );
   });
 
   testWidgets('wide: Esc closes the layer, F toggles it', (
@@ -231,13 +324,9 @@ void main() {
       find.textContaining('Play something from your library'),
       findsOneWidget,
     );
-    final IconButton play = tester.widget(
-      find.ancestor(
-        of: _inLayer(find.byIcon(AzuroseIcons.playArrow)),
-        matching: find.byType(IconButton),
-      ),
-    );
-    expect(play.onPressed, isNull);
+    // WP5.19b: with nothing loaded the one-block layout (and its
+    // transport) does not render at all — only the empty state.
+    expect(_inLayer(find.byIcon(AzuroseIcons.playArrow)), findsNothing);
   });
 
   testWidgets('compact: mini tap opens the route on Playing with tabs', (
@@ -570,7 +659,8 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
     await _pressKey(tester, LogicalKeyboardKey.keyF);
-    await tester.tap(_inLayer(find.text('Audio')));
+    // WP5.19b: the header tune button (tooltip "Audio") opens the panel.
+    await tester.tap(_inLayer(find.byIcon(AzuroseIcons.tune)));
     await tester.pumpAndSettle();
 
     // WP5.6: the chip opens the audio panel, not the Settings destination.
@@ -1183,14 +1273,15 @@ void main() {
     expect(find.text('MP3 · 44.1 kHz · 320 kbps'), findsOneWidget);
   });
 
-  testWidgets('D-28/O4: player-bar chip opens the audio panel', (
+  testWidgets('D-28/O4: player-bar tune button opens the audio panel', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    // WP5.19b: the chip left the bar; the tune button opens the panel.
     await tester.tap(
       find.descendant(
         of: find.byType(PlayerBar),
-        matching: find.text('Shared output'),
+        matching: find.byIcon(AzuroseIcons.tune),
       ),
     );
     await tester.pumpAndSettle();

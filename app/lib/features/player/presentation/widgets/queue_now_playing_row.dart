@@ -49,6 +49,7 @@ class QueueNowPlayingRow extends ConsumerWidget {
             ? CoverImage(path: coverPath, letter: track.album)
             : Icon(
                 AzuroseIcons.equalizer,
+                fill: 1,
                 color: scheme.primary,
                 semanticLabel: l10n.trackPlaying,
               ),

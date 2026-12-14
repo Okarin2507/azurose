@@ -9,6 +9,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -207,6 +208,27 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
         final TextStyle? style = active
             ? text.titleMedium?.copyWith(color: scheme.primary)
             : text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant);
+        // The active line carries the filled music-note glyph in a subtle
+        // rounded highlight pill (WP5.19b); inactive lines keep the same
+        // text inset (an invisible icon slot) so the column never shifts.
+        final Widget row = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (active) ...<Widget>[
+              Icon(
+                AzuroseIcons.musicNote,
+                fill: 1,
+                size: 16,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 8),
+            ] else
+              const SizedBox(width: 24),
+            Expanded(
+              child: Text(line.text.isEmpty ? ' ' : line.text, style: style),
+            ),
+          ],
+        );
         return Semantics(
           selected: active,
           child: InkWell(
@@ -215,8 +237,28 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                 : null,
             child: Padding(
               key: _keyFor(index),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
-              child: Text(line.text.isEmpty ? ' ' : line.text, style: style),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: active
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: row,
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: row,
+                    ),
             ),
           ),
         );

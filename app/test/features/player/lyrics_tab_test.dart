@@ -12,6 +12,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog.dart';
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 
 import 'dart:async';
 
@@ -113,6 +114,17 @@ void main() {
     ).colorScheme;
     expect(_lineColor(tester, 'Second line'), scheme.primary);
     expect(_lineColor(tester, 'First line'), isNot(scheme.primary));
+    // WP5.19b: the active line's pill carries the filled music-note glyph
+    // (never a raw note character), exactly once in the view.
+    final Icon note = tester.widget<Icon>(
+      find.descendant(
+        of: find.byType(SyncedLyricsView),
+        matching: find.byIcon(AzuroseIcons.musicNote),
+      ),
+    );
+    expect(note.fill, 1);
+    expect(note.size, 16);
+    expect(note.color, scheme.primary);
     expect(find.text('Source: LRC · Synced'), findsOneWidget);
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'reloadLyrics'),
