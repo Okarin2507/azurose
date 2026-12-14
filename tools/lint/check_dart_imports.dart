@@ -10,7 +10,8 @@
 ///     Generated code is exempt.
 ///   - Dart rule 4 (naming), where mechanical: `snake_case.dart`; `presentation/pages/*`
 ///     ends in `_page.dart`; `presentation/sections/*` ends in `_section.dart`;
-///     `application/*` ends in `_controller.dart` or `_notifier.dart`.
+///     `application/*` ends in `_controller.dart`, `_notifier.dart` or `_state.dart` (pure
+///     state and helpers, D-28).
 ///   - The §3.8 tree (file placement): only `main.dart` directly in `app/lib/`; `app/lib/` only
 ///     holds `app/`, `core/`, `features/` and `src/`; core code only in `bridge/`, `state/`,
 ///     `actions/`, `platform/`, `l10n/` or `util/`; feature code under
@@ -622,7 +623,8 @@ void _checkNaming(String path, void Function(Finding) add) {
   if (path.startsWith('app/lib/features/') &&
       path.contains('/application/') &&
       !name.endsWith('_controller.dart') &&
-      !name.endsWith('_notifier.dart')) {
+      !name.endsWith('_notifier.dart') &&
+      !name.endsWith('_state.dart')) {
     add(
       Finding(
         path: path,
@@ -630,8 +632,8 @@ void _checkNaming(String path, void Function(Finding) add) {
         rule: 'naming',
         detail: 'application-suffix',
         message:
-            'files in application/ must end in _controller.dart or '
-            '_notifier.dart (§3.8 Dart rule 4)',
+            'files in application/ must end in _controller.dart, '
+            '_notifier.dart or _state.dart (§3.8 Dart rule 4)',
       ),
     );
   }
