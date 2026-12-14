@@ -154,6 +154,33 @@ Map<Type, Action<Intent>> buildShortcutActions(
         return null;
       },
     ),
+    // §9.3: the focused row/card already handled the chord if it could; the
+    // shell fallback acts on the current track (§9.3, WP5.15b).
+    CatalogueAddToPlaylistIntent: _GuardedAction<CatalogueAddToPlaylistIntent>(
+      enabled: (CatalogueAddToPlaylistIntent intent) =>
+          handlers.catalogue.fallbackEnabled(),
+      onInvoke: (CatalogueAddToPlaylistIntent intent) {
+        handlers.catalogue.addCurrentToPlaylist();
+        return null;
+      },
+    ),
+    CatalogueToggleFavoriteIntent:
+        _GuardedAction<CatalogueToggleFavoriteIntent>(
+          enabled: (CatalogueToggleFavoriteIntent intent) =>
+              handlers.catalogue.fallbackEnabled(),
+          onInvoke: (CatalogueToggleFavoriteIntent intent) {
+            handlers.catalogue.toggleCurrentFavorite();
+            return null;
+          },
+        ),
+    CatalogueEditTagsIntent: _GuardedAction<CatalogueEditTagsIntent>(
+      enabled: (CatalogueEditTagsIntent intent) =>
+          handlers.catalogue.editTagsEnabled(),
+      onInvoke: (CatalogueEditTagsIntent intent) {
+        handlers.catalogue.editCurrentTags();
+        return null;
+      },
+    ),
   };
 }
 

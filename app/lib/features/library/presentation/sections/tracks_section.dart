@@ -34,7 +34,6 @@ import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -213,6 +212,17 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
           ], confirmation: l10n.snackAddedToQueue(1)),
         ),
         menuController: _menuControllerFor(track.key),
+        // §4.2: (+) appears on hover/focus, so T3b is two steps for a pointer
+        // user: hover the row, click (+), pick the playlist (WP5.15b).
+        actions: <Widget>[
+          IconButton(
+            icon: const Icon(AzuroseIcons.playlistPlay),
+            tooltip: l10n.actionAddToPlaylist,
+            onPressed: () => unawaited(
+              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+            ),
+          ),
+        ],
         menu: ActionMenuButton(
           controller: _menuControllerFor(track.key),
           tooltip: l10n.actionMoreOptions,

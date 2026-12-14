@@ -9,8 +9,11 @@ import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
+import 'package:azurose/features/tag_editor/presentation/widgets/tag_editor_dialog.dart'
+    show TagEditorDialog;
 import 'package:azurose_ui/widgets/album_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -340,5 +343,103 @@ void main() {
 
     expect(_calls(bridge, 'togglePlayPause'), isEmpty);
     expect(_calls(bridge, 'toggleShuffle'), isEmpty);
+  });
+
+  group('catalogue chords fall back to the current track (§9.3, WP5.15b)', () {
+    testWidgets('Ctrl+L toggles the current track in Favorites', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+      );
+
+      await _press(tester, LogicalKeyboardKey.keyL, control: true);
+
+      expect(_calls(bridge, 'toggleLikeTracks').single.argument, <String>[
+        testTrack.key,
+      ], reason: 'nothing has focus, so the loaded track is the target');
+    });
+
+    testWidgets('Ctrl+P opens the picker for the current track', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+      );
+
+      await _press(tester, LogicalKeyboardKey.keyP, control: true);
+
+      expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+      expect(
+        tester
+            .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
+            .trackKeys,
+        <String>[testTrack.key],
+      );
+    });
+
+    testWidgets('Ctrl+E opens the tag editor for the current track', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+      );
+
+      await _press(tester, LogicalKeyboardKey.keyE, control: true);
+
+      expect(find.byType(TagEditorDialog), findsOneWidget);
+    });
+
+    testWidgets('a focused catalogue row wins over the fallback', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+        libraryTracks: <TrackRow>[
+          const TrackRow(
+            key: '/music/row.flac',
+            title: 'Row Track',
+            artist: 'Artist',
+            album: 'Album',
+            durationS: 120,
+            trackNumber: 1,
+            discNumber: 1,
+          ),
+        ],
+      );
+      await tester.tap(find.text('Tracks'));
+      await tester.pumpAndSettle();
+
+      Focus.of(tester.element(find.text('Row Track'))).requestFocus();
+      await tester.pump();
+      await _press(tester, LogicalKeyboardKey.keyL, control: true);
+
+      expect(_calls(bridge, 'toggleLikeTracks').single.argument, <String>[
+        '/music/row.flac',
+      ], reason: 'the focused row consumes Ctrl+L before the global fallback');
+    });
+
+    testWidgets('the fallback stays quiet without a current track', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+      );
+
+      await _press(tester, LogicalKeyboardKey.keyL, control: true);
+      await _press(tester, LogicalKeyboardKey.keyP, control: true);
+
+      expect(_calls(bridge, 'toggleLikeTracks'), isEmpty);
+      expect(find.byType(AddToPlaylistPicker), findsNothing);
+    });
   });
 }

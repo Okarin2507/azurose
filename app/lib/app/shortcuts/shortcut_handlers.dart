@@ -15,6 +15,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
 import 'package:azurose/core/actions/focus_guards.dart';
 import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -248,6 +249,12 @@ final class ShortcutHandlers {
       _ref.read(undoCoordinatorProvider).canUndo;
 
   void undo() => _ref.read(undoCoordinatorProvider).undoLast().ignore();
+
+  /// The §9.3 catalogue chords, acting on the current track when no focused
+  /// row or card consumed the key (WP5.15b).
+  late final CatalogueShortcutHandlers catalogue = CatalogueShortcutHandlers(
+    _ref,
+  );
 
   /// Ctrl+Q (§9.2): send the clean shutdown command; the shutdown observer
   /// exits once the engine reports `ShutdownComplete`, like the title-bar close.
