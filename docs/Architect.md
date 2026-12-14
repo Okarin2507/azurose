@@ -68,7 +68,7 @@ flowchart TB
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points and the typed settings read/save. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
-| **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
+| **`app/`** (Flutter) | The Linux app (P4–P5) and the Android runner (WP6.9): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK; `android/` is the Flutter Android runner (`MainActivity` plus the Gradle signing and multi-APK versionCode semantics carried from the legacy app), and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`) for Linux and Android. | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
 
 ### Cargo Feature Flags
 
@@ -633,7 +633,7 @@ crates/
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
 
-app/                             # Flutter Linux app (P4–P5)
+app/                             # Flutter app: Linux (P4–P5) and Android runner (WP6.9)
 ├── lib/main.dart                #   bootstrap: Bridge.init, theme inputs, runApp
 ├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart
 ├── lib/core/                    #   bridge/ (the only src/rust importer) · state/ (projection store) ·
@@ -642,6 +642,8 @@ app/                             # Flutter Linux app (P4–P5)
 │                                #   (barrel + README, application/, presentation/{pages,sections,widgets,layouts})
 ├── lib/src/rust/                #   frb-generated Dart, committed, never edited
 ├── linux/runner/                #   main.cc → azurose_preinit before gtk_init · my_application.cc
+├── android/                     #   Flutter Android runner: MainActivity · app/build.gradle.kts
+│                                #   (legacy signing semantics, split-APK versionCodes, targetSdk 35)
 └── rust_builder/                #   vendored Cargokit → crates/azurose-bridge (profile release-ffi)
 
 packages/
