@@ -91,7 +91,7 @@ class _PlaylistLinkImportDialogState
       }
       setState(() => _busy = false);
       if (!created) {
-        setState(() => _error = l10n.playlistLinkImportEmpty);
+        setState(() => _error = l10n.playlistLinkImportFailed);
         return;
       }
       Navigator.of(context).pop(name);

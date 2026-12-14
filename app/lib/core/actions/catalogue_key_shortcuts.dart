@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
 class CatalogueKeyShortcuts extends StatefulWidget {
   const CatalogueKeyShortcuts({
     required this.child,
+    this.onPlay,
     this.onOpen,
     this.onAddToFavorites,
     this.onAddToPlaylist,
@@ -38,6 +39,9 @@ class CatalogueKeyShortcuts extends StatefulWidget {
   });
 
   final Widget child;
+
+  /// `Enter`: play the item (for rows such as `ListTile` whose `onTap` opens).
+  final VoidCallback? onPlay;
 
   /// `Alt+Enter`: open the item's detail page.
   final VoidCallback? onOpen;
@@ -117,6 +121,11 @@ class _CatalogueKeyShortcutsState extends State<CatalogueKeyShortcuts> {
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
     final List<(SingleActivator, VoidCallback?)> bindings =
         <(SingleActivator, VoidCallback?)>[
+          (const SingleActivator(LogicalKeyboardKey.enter), widget.onPlay),
+          (
+            const SingleActivator(LogicalKeyboardKey.numpadEnter),
+            widget.onPlay,
+          ),
           (
             const SingleActivator(LogicalKeyboardKey.enter, alt: true),
             widget.onOpen,

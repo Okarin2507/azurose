@@ -321,7 +321,7 @@ void main() {
     );
     expect(
       _calls(harness.bridge, 'pickPlaylistExportFile').first.argument,
-      <String, Object>{'suggestedName': 'Road trip', 'isZip': false},
+      <String, Object>{'suggestedName': 'Road trip.m3u8', 'isZip': false},
     );
 
     await tester.tap(find.byTooltip('More options').first);
@@ -335,7 +335,7 @@ void main() {
     );
     expect(
       _calls(harness.bridge, 'pickPlaylistExportFile').last.argument,
-      <String, Object>{'suggestedName': 'Road trip', 'isZip': true},
+      <String, Object>{'suggestedName': 'Road trip.zip', 'isZip': true},
     );
   });
 

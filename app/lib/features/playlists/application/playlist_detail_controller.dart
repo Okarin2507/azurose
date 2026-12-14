@@ -115,7 +115,10 @@ final class PlaylistDetailActions {
   ) async {
     final String? dest;
     try {
-      dest = await _commands.pickPlaylistExportFile(name, isZip: false);
+      dest = await _commands.pickPlaylistExportFile(
+        _suggestedExportFilename(name, 'm3u8'),
+        isZip: false,
+      );
     } on Object catch (error) {
       debugPrint('PlaylistDetailActions M3U8 picker failed: $error');
       _pickerFailed(l10n);
@@ -145,7 +148,10 @@ final class PlaylistDetailActions {
   ) async {
     final String? dest;
     try {
-      dest = await _commands.pickPlaylistExportFile(name, isZip: true);
+      dest = await _commands.pickPlaylistExportFile(
+        _suggestedExportFilename(name, 'zip'),
+        isZip: true,
+      );
     } on Object catch (error) {
       debugPrint('PlaylistDetailActions ZIP picker failed: $error');
       _pickerFailed(l10n);
@@ -155,6 +161,22 @@ final class PlaylistDetailActions {
       return;
     }
     await _commands.exportPlaylistZip(playlistId: playlist.id!, dest: dest);
+  }
+
+  static final RegExp _unsafeFileChars = RegExp(r'[<>:"/\\|?*\x00-\x1F]');
+
+  /// Sanitizes a playlist title for the save-dialog suggested filename and
+  /// appends `.$extension` when absent (the portal-returned path itself is
+  /// never mutated afterwards).
+  static String _suggestedExportFilename(String name, String extension) {
+    final String cleaned = name
+        .replaceAll(_unsafeFileChars, '_')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'^\.+|\.+$'), '');
+    final String stem = cleaned.isEmpty ? 'playlist' : cleaned;
+    final String suffix = '.$extension';
+    return stem.toLowerCase().endsWith(suffix) ? stem : '$stem$suffix';
   }
 
   void _pickerFailed(AppLocalizations l10n) => _ref

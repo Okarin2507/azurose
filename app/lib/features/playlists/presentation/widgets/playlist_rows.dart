@@ -51,6 +51,7 @@ class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
     const PlaylistRef target = PlaylistRef.liked();
     const TrackScope scope = TrackScope.liked();
     return CatalogueKeyShortcuts(
+      onPlay: () => commands.playScope(scope),
       onOpen: () => widget.onSelect(target),
       onOpenMenu: _menu.open,
       onPlayNext: () =>
@@ -127,6 +128,7 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
     final PlaylistRef target = PlaylistRef.custom(widget.playlist.id);
     final TrackScope scope = target.scope;
     return CatalogueKeyShortcuts(
+      onPlay: () => commands.playScope(scope),
       onOpen: () => widget.onSelect(target),
       onOpenMenu: _menu.open,
       onRename: () => widget.onRename(widget.playlist),
@@ -224,6 +226,7 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
     final PlaylistRef target = PlaylistRef.smart(widget.playlist.id);
     final TrackScope scope = target.scope;
     return CatalogueKeyShortcuts(
+      onPlay: () => commands.playScope(scope),
       onOpen: () => widget.onSelect(target),
       onOpenMenu: _menu.open,
       onEditTags: () => widget.onEditSmart(widget.playlist),
