@@ -1885,6 +1885,12 @@ abstract class AppLocalizations {
   /// **'Quit'**
   String get closePromptQuit;
 
+  /// Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the file picker.'**
+  String get settingsPickerFailed;
+
   /// Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7).
   ///
   /// In en, this message translates to:

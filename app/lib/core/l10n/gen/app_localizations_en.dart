@@ -1032,6 +1032,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get closePromptQuit => 'Quit';
 
   @override
+  String get settingsPickerFailed => 'Couldn\'t open the file picker.';
+
+  @override
   String get settingsEnableDiscordRpc => 'Show what I\'m playing on Discord';
 
   @override

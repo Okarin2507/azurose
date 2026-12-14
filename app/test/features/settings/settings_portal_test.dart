@@ -98,6 +98,31 @@ void main() {
     );
   });
 
+  testWidgets('an internal picker failure shows the failure snackbar', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1920, 1080),
+    );
+    bridge.pickFoldersError = const rust_engine.BridgeError(
+      code: rust_engine.BridgeErrorCode.internal,
+      message: 'portal exploded',
+    );
+
+    containerOf(tester).read(routerProvider).go('/settings/library');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add folders…'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Couldn\'t open the file picker.'), findsOneWidget);
+    expect(find.byType(SettingsTextEntryDialog), findsNothing);
+    expect(
+      bridge.calls.where((BridgeCall call) => call.name == 'scanFolders'),
+      isEmpty,
+    );
+  });
+
   testWidgets('a cancelled picker does nothing', (WidgetTester tester) async {
     final FakeBridge bridge = await pumpApp(
       tester,
@@ -136,6 +161,17 @@ void main() {
     expect(await controller.pickBackupExportFile(), '/out/azurose-backup.zip');
     expect(await controller.pickListenHistoryFiles(), <String>['/hist.jsonl']);
     expect(await controller.pickPeqImportFile(), '/music/list.m3u8');
+    expect(
+      await controller.pickPeqExportFile('Flat'),
+      '/out/azurose-backup.zip',
+    );
+    expect(
+      bridge.calls
+          .singleWhere((BridgeCall call) => call.name == 'pickPeqExportFile')
+          .argument,
+      'Flat.txt',
+      reason: 'the portal appends .txt itself; suggesting .apo made .apo.txt',
+    );
 
     bridge.pickersError = _unavailable;
     await expectLater(

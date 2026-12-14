@@ -38,16 +38,32 @@ class AzuroseApp extends ConsumerWidget {
     // The engine already applies the tier's poll interval and scan threads; the
     // animation half lands here as a MediaQuery override the framework honours.
     final bool animationsSetting = ref.watch(enableAnimationsSettingProvider);
-    final bool tierAnimations =
-        ref.watch(snapshotProvider)?.platform.power?.tier.enableAnimations ??
-        true;
+    // Review r1: select only the tier's animation flag — watching the whole snapshot
+    // here rebuilt MaterialApp (and both themes) on every play/pause (§7.3).
+    final bool tierAnimations = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? snapshot) =>
+            snapshot?.platform.power?.tier.enableAnimations ?? true,
+      ),
+    );
     final bool animationsEnabled = animationsSetting && tierAnimations;
     final Color seed = Color(0xFF000000 | effective.seed);
+    // Review r1: the MediaQuery override alone left page transitions animating; the
+    // theme's builder returns pages unanimated when animations are disabled.
+    final PageTransitionsTheme pageTransitions = PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        for (final TargetPlatform platform in TargetPlatform.values)
+          platform: const AnimationsAwarePageTransitionsBuilder(),
+      },
+    );
     final ThemeData light = buildTheme(
       seed: seed,
       brightness: Brightness.light,
-    );
-    final ThemeData dark = buildTheme(seed: seed, brightness: Brightness.dark);
+    ).copyWith(pageTransitionsTheme: pageTransitions);
+    final ThemeData dark = buildTheme(
+      seed: seed,
+      brightness: Brightness.dark,
+    ).copyWith(pageTransitionsTheme: pageTransitions);
     return AppShutdownObserver(
       child: AppLifecycleObserver(
         child: MaterialApp.router(

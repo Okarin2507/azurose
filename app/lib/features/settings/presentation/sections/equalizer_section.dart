@@ -137,6 +137,12 @@ class EqualizerSection extends ConsumerWidget {
           label: l10n.settingsFilePath,
           confirmLabel: l10n.settingsPeqImport,
         );
+      } on Object catch (error) {
+        debugPrint('EqualizerSection import picker failed: $error');
+        if (context.mounted) {
+          showSettingsPickerFailure(context, importFile);
+        }
+        return;
       }
       if (path != null && context.mounted) {
         final String chosen = path;
@@ -162,6 +168,12 @@ class EqualizerSection extends ConsumerWidget {
           confirmLabel: l10n.settingsPeqExport,
           initialValue: '${state.draft.name}.apo',
         );
+      } on Object catch (error) {
+        debugPrint('EqualizerSection export picker failed: $error');
+        if (context.mounted) {
+          showSettingsPickerFailure(context, exportFile);
+        }
+        return;
       }
       if (path != null && context.mounted) {
         final String chosen = path;

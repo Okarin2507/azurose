@@ -12,9 +12,9 @@
 /// Every call fails soft: on a platform without the channel (tests, Windows
 /// before P8) the invoke raises `MissingPluginException` and the control
 /// becomes a no-op instead of an error surface. Closing is deliberately not
-/// here: the title bar's close button goes through `SystemNavigator.pop`,
-/// which is the embedder's cancelable exit request the shutdown observer
-/// already handles (session flush before exit).
+/// here: the title bar's close button runs the cancelable exit request the
+/// shutdown observer handles (close-to-tray decision, then session flush
+/// before exit; review r1).
 library;
 
 import 'dart:async';
@@ -73,8 +73,14 @@ final class WindowControls {
     }
   }
 
-  /// Minimises the window.
-  Future<void> minimize() => _invoke('minimize');
+  /// Minimises the window. A minimised window counts as not shown for the tray
+  /// Toggle (review r1): clicking the tray then restores it instead of hiding it.
+  /// The runner reports no visibility change for iconify, so track it here; our own
+  /// raise() marks it shown again.
+  Future<void> minimize() async {
+    visible.value = false;
+    await _invoke('minimize');
+  }
 
   /// Shows, de-iconifies and presents the window (raise / second launch / tray Show).
   Future<void> raise() async {

@@ -187,8 +187,10 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<String?> pickPeqImportFile() => _pick(_bridge.pickPeqImportFile);
 
   /// Picks the PEQ export destination for a profile named [suggestedName].
+  /// The portal save dialog appends `.txt` itself when missing (review r1), so the
+  /// suggestion carries `.txt` — never `.apo.txt`.
   Future<String?> pickPeqExportFile(String suggestedName) =>
-      _pick(() => _bridge.pickPeqExportFile('$suggestedName.apo'));
+      _pick(() => _bridge.pickPeqExportFile('$suggestedName.txt'));
 
   Future<T> _pick<T>(Future<T> Function() action) async {
     try {

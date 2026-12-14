@@ -50,6 +50,12 @@ class HistorySection extends ConsumerWidget {
         () => actions.importHistory(<String>[path]),
       );
       return;
+    } on Object catch (error) {
+      debugPrint('HistorySection import picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(context, () => _importHistory(context, ref));
+      }
+      return;
     }
     if (paths.isEmpty || !context.mounted) {
       return;
@@ -91,6 +97,12 @@ class HistorySection extends ConsumerWidget {
         context,
         () => actions.exportHistory(chosen, csv: csv),
       );
+      return;
+    } on Object catch (error) {
+      debugPrint('HistorySection export picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(context, () => _exportHistory(context, ref));
+      }
       return;
     }
     if (path == null || !context.mounted) {

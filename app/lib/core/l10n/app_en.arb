@@ -1364,6 +1364,10 @@
   "@closePromptQuit": {
     "description": "Quit button of the first-close prompt."
   },
+  "settingsPickerFailed": "Couldn't open the file picker.",
+  "@settingsPickerFailed": {
+    "description": "Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1)."
+  },
   "settingsEnableDiscordRpc": "Show what I'm playing on Discord",
   "@settingsEnableDiscordRpc": {
     "description": "Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7)."

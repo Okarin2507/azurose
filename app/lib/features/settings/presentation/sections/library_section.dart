@@ -56,6 +56,17 @@ class LibrarySection extends ConsumerWidget {
         return;
       }
       paths = <String>[path];
+    } on Object catch (error) {
+      // A picker failure that is not "unavailable" (review r1): say so instead of
+      // silently doing nothing.
+      debugPrint('LibrarySection picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(
+          context,
+          () => _addPaths(context, ref, folders: folders),
+        );
+      }
+      return;
     }
     if (paths.isEmpty || !context.mounted) {
       return;

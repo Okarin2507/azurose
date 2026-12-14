@@ -21,12 +21,46 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The default accent (`CoverPalette::DEFAULT` in Rust, §3.6 colour): the
 /// seed when accent-from-cover is off or the cover has no vivid hue.
 const int defaultAccentSeed = 0xFF6B35;
+
+/// Page transitions that honour `MediaQuery.disableAnimations` (WP5.8 power tier,
+/// review r1): the composition root forces the flag when animations are off (setting
+/// or power saver), and this builder returns the page unanimated instead of delegating
+/// to the stock FadeForwards transition. Dialogs keep their own short entrance except
+/// where a call site zeroes it (the close prompt); material-internal micro-animations
+/// (ripples, switches) are framework behaviour the flag cannot reach.
+final class AnimationsAwarePageTransitionsBuilder
+    extends PageTransitionsBuilder {
+  const AnimationsAwarePageTransitionsBuilder();
+
+  static const FadeForwardsPageTransitionsBuilder _delegate =
+      FadeForwardsPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return _delegate.buildTransitions(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+}
 
 /// The effective theme the app builds its schemes from.
 final class AppThemeState {

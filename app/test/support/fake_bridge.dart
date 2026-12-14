@@ -1026,8 +1026,8 @@ final class FakeBridge implements Bridge {
   /// When set, every WP5.8 picker throws it (the typed-path fallback tests).
   Object? pickersError;
 
-  Future<T> _picked<T>(String name, T result) async {
-    calls.add(BridgeCall(name));
+  Future<T> _picked<T>(String name, T result, [Object? argument]) async {
+    calls.add(BridgeCall(name, argument));
     final Object? error = pickersError;
     if (error != null) {
       throw error;
@@ -1045,7 +1045,7 @@ final class FakeBridge implements Bridge {
 
   @override
   Future<String?> pickBackupExportFile(String suggestedName) =>
-      _picked<String?>('pickBackupExportFile', pickedExportFile);
+      _picked<String?>('pickBackupExportFile', pickedExportFile, suggestedName);
 
   @override
   Future<List<String>> pickListenHistoryFiles() =>
@@ -1055,7 +1055,8 @@ final class FakeBridge implements Bridge {
   Future<String?> pickListenExportFile(
     String suggestedName, {
     required bool csv,
-  }) => _picked<String?>('pickListenExportFile', pickedExportFile);
+  }) =>
+      _picked<String?>('pickListenExportFile', pickedExportFile, suggestedName);
 
   @override
   Future<String?> pickPeqImportFile() =>
@@ -1063,7 +1064,7 @@ final class FakeBridge implements Bridge {
 
   @override
   Future<String?> pickPeqExportFile(String suggestedName) =>
-      _picked<String?>('pickPeqExportFile', pickedExportFile);
+      _picked<String?>('pickPeqExportFile', pickedExportFile, suggestedName);
 
   @override
   Future<void> scanFolders(List<String> folders) async {

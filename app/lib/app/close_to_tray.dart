@@ -54,17 +54,32 @@ final class CloseChoice {
 /// or null when dismissed (Esc / barrier), which the caller reads as "stay open".
 ///
 /// The shutdown observer lives above `MaterialApp`, so it has no route context of its
-/// own; the router's navigator key is the one context that is always mounted.
+/// own; the router's navigator key is the one context that is always mounted. When
+/// animations are disabled (setting off / power saver, WP5.8 r1) the dialog's entrance
+/// animation is zeroed instead of playing.
 Future<CloseChoice?> showClosePrompt() {
   final BuildContext? context = appNavigatorKey.currentContext;
   if (context == null) {
     return Future<CloseChoice?>.value(null);
   }
+  final bool animationsDisabled = MediaQuery.disableAnimationsOf(context);
   return showDialog<CloseChoice>(
     context: context,
+    animationStyle: animationsDisabled
+        ? const AnimationStyle(duration: Duration.zero)
+        : null,
     builder: (BuildContext context) => const _ClosePromptDialog(),
   );
 }
+
+/// Dismisses a showing close prompt without a choice (review r1: the engine stopped
+/// underneath it). The dialog's own navigator is tracked at build time, so this pops
+/// exactly the prompt route and never a page underneath it.
+void dismissClosePrompt() {
+  _promptNavigator?.pop();
+}
+
+NavigatorState? _promptNavigator;
 
 class _ClosePromptDialog extends StatefulWidget {
   const _ClosePromptDialog();
@@ -75,6 +90,18 @@ class _ClosePromptDialog extends StatefulWidget {
 
 class _ClosePromptDialogState extends State<_ClosePromptDialog> {
   bool _remember = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _promptNavigator = Navigator.of(context);
+  }
+
+  @override
+  void dispose() {
+    _promptNavigator = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

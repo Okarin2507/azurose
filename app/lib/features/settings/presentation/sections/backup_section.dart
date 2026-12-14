@@ -59,6 +59,12 @@ class BackupSection extends ConsumerWidget {
       final String chosen = typed;
       await runSettingsSave(context, () => actions.exportBackup(chosen));
       return;
+    } on Object catch (error) {
+      debugPrint('BackupSection export picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(context, () => _exportBackup(context, ref));
+      }
+      return;
     }
     if (path == null || !context.mounted) {
       return;
@@ -87,6 +93,12 @@ class BackupSection extends ConsumerWidget {
         return;
       }
       await _dispatchImport(context, actions, typed);
+      return;
+    } on Object catch (error) {
+      debugPrint('BackupSection import picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(context, () => _importBackup(context, ref));
+      }
       return;
     }
     if (picked == null || !context.mounted) {

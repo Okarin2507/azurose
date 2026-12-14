@@ -51,7 +51,13 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
   final Completer<void> _engineStopped = Completer<void>();
 
   Future<void>? _shutdownRequest;
-  bool _closeInFlight = false;
+
+  /// The one close request in flight (review r1): a second close (window button while
+  /// the first-close prompt is open) joins this future instead of stacking a second
+  /// prompt or running the decision twice.
+  Future<AppExitResponse>? _closeFuture;
+
+  bool get _closeInFlight => _closeFuture != null;
   bool _exitSent = false;
 
   @override
@@ -78,8 +84,10 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
   /// hide the window and cancel the exit, engine untouched. Anything else keeps the
   /// flush-then-exit contract (B1): the engine writes its files before `ShutdownComplete`,
   /// and only then may the embedder quit.
-  Future<AppExitResponse> _onExitRequested() async {
-    _closeInFlight = true;
+  Future<AppExitResponse> _onExitRequested() =>
+      _closeFuture ??= _runCloseRequest();
+
+  Future<AppExitResponse> _runCloseRequest() async {
     try {
       final Bridge bridge = ref.read(bridgeProvider);
       AppSettings? settings;
@@ -100,15 +108,15 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
         return AppExitResponse.cancel;
       }
       if (action == CloseAction.ask && settings != null) {
-        final CloseChoice? choice = await showClosePrompt();
-        // Dismissed (Esc / barrier), or the engine stopped under the prompt (SIGTERM):
-        // stay open on dismissal, exit when the flush already happened.
+        final CloseChoice? choice = await _promptUnlessStopped();
+        // Dismissed (Esc / barrier), or the engine stopped under the prompt (SIGTERM
+        // quit racing the close): stay open on dismissal, exit when the flush happened.
         if (choice == null && !ref.read(projectionProvider).engineStopped) {
           return AppExitResponse.cancel;
         }
         if (choice != null) {
           if (choice.remember) {
-            await _rememberCloseChoice(bridge, settings, choice.minimize);
+            await _rememberCloseChoice(bridge, choice.minimize);
           }
           if (choice.minimize && !ref.read(projectionProvider).engineStopped) {
             await ref.read(windowControlsProvider).hide();
@@ -120,19 +128,43 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
       // The engine has stopped (or the timeout expired): allow the embedder to quit.
       return AppExitResponse.exit;
     } finally {
-      _closeInFlight = false;
+      _closeFuture = null;
     }
   }
 
+  /// Shows the first-close prompt, but loses the race gracefully when the engine stops
+  /// underneath it (review r1: tray Exit / SIGTERM while the prompt is open): the dialog
+  /// is dismissed and null returns, which the caller reads via `engineStopped` as exit.
+  Future<CloseChoice?> _promptUnlessStopped() async {
+    bool promptCompleted = false;
+    final Future<CloseChoice?> prompt = showClosePrompt().then((
+      CloseChoice? choice,
+    ) {
+      promptCompleted = true;
+      return choice;
+    });
+    final CloseChoice? choice = await Future.any<CloseChoice?>(
+      <Future<CloseChoice?>>[
+        prompt,
+        _engineStopped.future.then<CloseChoice?>((_) => null),
+      ],
+    );
+    if (!promptCompleted && _engineStopped.isCompleted) {
+      dismissClosePrompt();
+    }
+    return choice;
+  }
+
   /// Persists the first-close answer so the next close never asks again (legacy parity).
-  /// A failed save must not trap the window open: the choice still applies to this close.
-  Future<void> _rememberCloseChoice(
-    Bridge bridge,
-    AppSettings settings,
-    bool minimize,
-  ) async {
+  ///
+  /// Re-reads the settings right before saving (review r1): the copy read before the
+  /// prompt would revert changes made while it was open (e.g. the tray's Watch folders
+  /// toggle). A failed save must not trap the window open: the choice still applies to
+  /// this close.
+  Future<void> _rememberCloseChoice(Bridge bridge, bool minimize) async {
     try {
-      await bridge.saveSettings(settings.copyWith(minimizeToTray: minimize));
+      final AppSettings fresh = await bridge.settings();
+      await bridge.saveSettings(fresh.copyWith(minimizeToTray: minimize));
     } on Object catch (error) {
       debugPrint('Azurose close: could not remember the choice: $error');
     }
