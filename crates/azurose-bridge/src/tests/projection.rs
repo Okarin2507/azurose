@@ -36,11 +36,42 @@ fn bridge_dto_conversions() {
 
     // A flat profile is 0 dB across the whole band, and the graph gets the requested points.
     let curve = peq::response_curve(peq::flat_profile(), 64, 20.0, 20_000.0).expect("curve");
-    assert_eq!(curve.len(), 64);
-    assert!(curve.iter().all(|point| point.db.abs() < 0.001));
-    assert!(curve[0].freq_hz < curve[63].freq_hz);
+    assert_eq!(curve.points.len(), 64);
+    assert!(curve.points.iter().all(|point| point.db.abs() < 0.001));
+    assert!(curve.points[0].freq_hz < curve.points[63].freq_hz);
+    assert_eq!(curve.effective_preamp, 0.0);
     let clamped = peq::response_curve(peq::flat_profile(), 0, -1.0, f64::NAN).expect("curve");
-    assert_eq!(clamped.len(), 2);
+    assert_eq!(clamped.points.len(), 2);
+
+    // Auto preamp is computed from the summed curve, not the largest single band:
+    // two overlapping +3 dB peaks at 1 kHz sum to ≈ +6 dB, so the effective
+    // preamp is ≈ −6 dB while the points themselves exclude the preamp.
+    let band = peq::PeqBandDto {
+        enabled: true,
+        filter_type: peq::PeqFilterType::Pk,
+        freq: 1000.0,
+        gain: 3.0,
+        q: 1.41,
+    };
+    let boosted = peq::PeqProfileDto {
+        name: "OVERLAP".to_owned(),
+        preamp: 0.0,
+        auto_preamp: true,
+        effective_preamp: 0.0,
+        bands: vec![band.clone(), band],
+    };
+    let curve = peq::response_curve(boosted, 64, 20.0, 20_000.0).expect("curve");
+    let peak = curve
+        .points
+        .iter()
+        .map(|point| point.db)
+        .fold(f64::MIN, f64::max);
+    assert!((peak - 6.0).abs() < 0.2, "summed peak is {peak}");
+    assert!(
+        (curve.effective_preamp + 6.0).abs() < 0.15,
+        "auto preamp is {}",
+        curve.effective_preamp
+    );
 }
 
 #[test]

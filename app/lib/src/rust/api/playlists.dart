@@ -59,6 +59,28 @@ Future<void> deletePlaylist({required int id}) =>
 Future<void> deleteSmartPlaylist({required int id}) =>
     RustLib.instance.api.crateApiPlaylistsDeleteSmartPlaylist(id: id);
 
+/// Writes a full backup ZIP (playlists, favorites, stats, settings and listens) to `dest`
+/// (`Playlists::ExportCollectionsZip`, the settings screen's backup action).
+Future<void> exportCollectionsZip({required String dest}) =>
+    RustLib.instance.api.crateApiPlaylistsExportCollectionsZip(dest: dest);
+
+/// Imports a backup ZIP (`Playlists::ImportCollectionsZip`).
+///
+/// `replace` false merges what is missing; true replaces every collection and the UI must
+/// confirm first (UX_SPEC §6.2 group 9). Until the ZIP kind is inspectable from Dart
+/// (GAP-B5), the settings screen merges every ZIP and never offers replace.
+Future<void> importCollectionsZip({
+  required String path,
+  required bool replace,
+}) => RustLib.instance.api.crateApiPlaylistsImportCollectionsZip(
+  path: path,
+  replace: replace,
+);
+
+/// Imports one M3U/M3U8 playlist file (`Playlists::ImportPlaylistM3u`).
+Future<void> importPlaylistM3U({required String path}) =>
+    RustLib.instance.api.crateApiPlaylistsImportPlaylistM3U(path: path);
+
 class CollectionsDataDto {
   final List<String> liked;
   final List<PlaylistDataDto> playlists;

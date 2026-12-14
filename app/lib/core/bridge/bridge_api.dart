@@ -1,14 +1,16 @@
 /// The bridge surface, split by domain so each interface file stays small.
 ///
-/// [Bridge] composes the three interfaces; `FrbBridge` implements them and tests implement them
-/// with the fake. Every method is async and must not be called from a widget's `build` (§3.8 Dart
-/// rule 2): the `application/` layer calls it and the projection store folds the results.
+/// [Bridge] composes the domain interfaces; `FrbBridge` implements them and tests implement
+/// them with the fake. Every method is async and must not be called from a widget's `build`
+/// (§3.8 Dart rule 2): the `application/` layer calls it and the projection store folds the
+/// results.
 library;
 
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/core/bridge/event_models.dart';
 import 'package:azurose/core/bridge/library_models.dart';
 import 'package:azurose/core/bridge/online_models.dart';
+import 'package:azurose/core/bridge/bridge_settings_api.dart';
 import 'package:azurose/core/bridge/track_scope.dart';
 
 /// Engine lifecycle and the attach stream.
@@ -292,4 +294,9 @@ abstract interface class OnlineBridge {
 
 /// The bridge surface the app depends on.
 abstract interface class Bridge
-    implements EngineBridge, LibraryBridge, PlayerBridge, OnlineBridge {}
+    implements
+        EngineBridge,
+        LibraryBridge,
+        PlayerBridge,
+        OnlineBridge,
+        SettingsBridge {}
