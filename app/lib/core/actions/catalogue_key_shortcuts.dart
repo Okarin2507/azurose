@@ -32,6 +32,8 @@ class CatalogueKeyShortcuts extends StatefulWidget {
     this.onOpenMenu,
     this.onRename,
     this.onDelete,
+    this.onMoveUp,
+    this.onMoveDown,
     super.key,
   });
 
@@ -66,6 +68,12 @@ class CatalogueKeyShortcuts extends StatefulWidget {
 
   /// `Delete`: delete a playlist (Undo-only).
   final VoidCallback? onDelete;
+
+  /// `Alt+↑`: move the row up (queue and playlist rows).
+  final VoidCallback? onMoveUp;
+
+  /// `Alt+↓`: move the row down (queue and playlist rows).
+  final VoidCallback? onMoveDown;
 
   @override
   State<CatalogueKeyShortcuts> createState() => _CatalogueKeyShortcutsState();
@@ -147,6 +155,14 @@ class _CatalogueKeyShortcutsState extends State<CatalogueKeyShortcuts> {
           ),
           (const SingleActivator(LogicalKeyboardKey.f2), widget.onRename),
           (const SingleActivator(LogicalKeyboardKey.delete), widget.onDelete),
+          (
+            const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true),
+            widget.onMoveUp,
+          ),
+          (
+            const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true),
+            widget.onMoveDown,
+          ),
         ];
     for (final (SingleActivator activator, VoidCallback? callback)
         in bindings) {

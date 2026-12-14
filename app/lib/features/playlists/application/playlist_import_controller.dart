@@ -24,11 +24,11 @@ final class PlaylistImportActions {
   Future<ZipArchiveSummary> inspect(String path) =>
       _commands.inspectBackupZip(path);
 
-  /// Imports one M3U/M3U8 playlist file.
-  Future<void> importM3u(String path) => _commands.importPlaylistM3u(path);
+  /// Imports one M3U/M3U8 playlist file. False = the send failed.
+  Future<bool> importM3u(String path) => _commands.importPlaylistM3u(path);
 
-  /// Imports a backup ZIP; [replace] replaces every collection.
-  Future<void> importZip(String path, {required bool replace}) =>
+  /// Imports a backup ZIP; [replace] replaces every collection. False = the send failed.
+  Future<bool> importZip(String path, {required bool replace}) =>
       _commands.importBackupZip(path, replace: replace);
 
   /// Fetches a link's tracks and matches them against the library (GAP-B4).
@@ -43,11 +43,10 @@ final class PlaylistImportActions {
     if (trackIds.isEmpty) {
       return false;
     }
-    await _commands.createPlaylistFromLinkImport(
+    return _commands.createPlaylistFromLinkImport(
       name: name,
       trackIds: trackIds,
     );
-    return true;
   }
 }
 

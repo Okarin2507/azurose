@@ -141,6 +141,9 @@ final class FakeBridge implements Bridge {
     smart: <SmartPlaylistData>[],
   );
 
+  /// When set, `collections()` throws it (S5/S6 error-state tests).
+  Object? collectionsError;
+
   /// The path `pickCoverImage` returns; null = cancelled.
   String? pickedCoverImage;
 
@@ -966,6 +969,10 @@ final class FakeBridge implements Bridge {
   @override
   Future<CollectionsSnapshot> collections() async {
     calls.add(const BridgeCall('collections'));
+    final Object? error = collectionsError;
+    if (error != null) {
+      throw error;
+    }
     return collectionsResult;
   }
 
@@ -1252,6 +1259,16 @@ final class FakeBridge implements Bridge {
   @override
   Future<String?> pickBackupExportFile(String suggestedName) =>
       _picked<String?>('pickBackupExportFile', pickedExportFile, suggestedName);
+
+  @override
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  }) => _picked<String?>(
+    'pickPlaylistExportFile',
+    pickedExportFile,
+    <String, Object>{'suggestedName': suggestedName, 'isZip': isZip},
+  );
 
   @override
   Future<List<String>> pickListenHistoryFiles() =>

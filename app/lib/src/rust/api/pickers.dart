@@ -34,6 +34,19 @@ Future<String?> pickBackupExportFile({required String suggestedName}) => RustLib
 Future<List<String>> pickListenHistoryFiles() =>
     RustLib.instance.api.crateApiPickersPickListenHistoryFiles();
 
+/// Opens the native save dialog for a playlist export (`None` = cancelled).
+///
+/// [is_zip] selects the ZIP filter and title (a playlist ZIP vs an M3U8 file); the portal
+/// returns the granted destination path, which the caller passes back unchanged so the
+/// sandboxed portal grant stays valid.
+Future<String?> pickPlaylistExportFile({
+  required String suggestedName,
+  required bool isZip,
+}) => RustLib.instance.api.crateApiPickersPickPlaylistExportFile(
+  suggestedName: suggestedName,
+  isZip: isZip,
+);
+
 /// Opens the native save dialog for a listening-history export (`None` = cancelled).
 Future<String?> pickListenExportFile({
   required String suggestedName,

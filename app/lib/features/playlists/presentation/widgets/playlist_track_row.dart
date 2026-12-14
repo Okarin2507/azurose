@@ -15,6 +15,7 @@ import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/add_to_playlist_dialog.dart';
+import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -31,6 +32,8 @@ class PlaylistTrackRow extends ConsumerWidget {
     required this.isPlaying,
     required this.onTap,
     this.onRemove,
+    this.onMoveUp,
+    this.onMoveDown,
     this.menuController,
     super.key,
   });
@@ -47,6 +50,10 @@ class PlaylistTrackRow extends ConsumerWidget {
 
   /// Per-row remove; null on a smart playlist (read-only).
   final VoidCallback? onRemove;
+
+  /// `Alt+↑` / `Alt+↓` on an editable row; null at the list edges or when read-only.
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
   final ActionMenuController? menuController;
 
   @override
@@ -55,6 +62,15 @@ class PlaylistTrackRow extends ConsumerWidget {
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final List<String> keys = <String>[track.key];
     final bool editable = !playlist.isSmart;
+    final TagEditorSeed seed = TagEditorSeed(
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      year: track.year > 0 ? track.year : null,
+      track: track.trackNumber > 0 ? track.trackNumber : null,
+      disc: track.discNumber > 0 ? track.discNumber : null,
+    );
+    void editTags() => showTagEditor(context, paths: keys, seed: seed);
     final Widget? handle = editable
         ? ReorderableDragStartListener(
             index: index,
@@ -78,7 +94,10 @@ class PlaylistTrackRow extends ConsumerWidget {
           commands.playNext(keys, confirmation: l10n.snackPlaysNext(1)),
       onAddToQueue: () =>
           commands.addToQueue(keys, confirmation: l10n.snackAddedToQueue(1)),
-      onRemove: onRemove,
+      onDelete: onRemove,
+      onMoveUp: onMoveUp,
+      onMoveDown: onMoveDown,
+      onEditTags: editTags,
       child: ui.TrackRow(
         title: track.title,
         subtitle: track.artist,
@@ -121,6 +140,7 @@ class PlaylistTrackRow extends ConsumerWidget {
               onAddToPlaylist: () =>
                   showAddToPlaylist(context, ref, trackKeys: keys),
               onRemoveFromPlaylist: onRemove,
+              onEditTags: editTags,
               onGoToArtist: track.artistKey == null
                   ? null
                   : () => context.go(LibraryRoutes.artist(track.artistKey!)),

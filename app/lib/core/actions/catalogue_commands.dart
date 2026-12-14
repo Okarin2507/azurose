@@ -375,8 +375,8 @@ final class CatalogueCommands {
   Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url) =>
       _bridge.previewPlaylistLinkImport(url);
 
-  /// Creates the playlist a link-import preview matched (GAP-B4).
-  Future<void> createPlaylistFromLinkImport({
+  /// Creates the playlist a link-import preview matched (GAP-B4). False = the send failed.
+  Future<bool> createPlaylistFromLinkImport({
     required String name,
     required List<String> trackIds,
   }) => _guard(
@@ -384,8 +384,8 @@ final class CatalogueCommands {
     'createPlaylistFromLinkImport',
   );
 
-  /// Imports one M3U/M3U8 playlist file.
-  Future<void> importPlaylistM3u(String path) =>
+  /// Imports one M3U/M3U8 playlist file. False = the send failed.
+  Future<bool> importPlaylistM3u(String path) =>
       _guard(() => _bridge.importPlaylistM3u(path), 'importPlaylistM3u');
 
   /// Reads a backup / single-playlist ZIP before importing it (GAP-B5).
@@ -393,7 +393,8 @@ final class CatalogueCommands {
       _bridge.inspectBackupZip(path);
 
   /// Imports a backup ZIP; [replace] replaces every collection and must be confirmed first.
-  Future<void> importBackupZip(String path, {required bool replace}) => _guard(
+  /// False = the send failed.
+  Future<bool> importBackupZip(String path, {required bool replace}) => _guard(
     () => _bridge.importBackupZip(path, replace: replace),
     'importBackupZip',
   );
@@ -404,9 +405,14 @@ final class CatalogueCommands {
   /// Opens the native import picker for a playlist / backup file; null means cancelled.
   Future<String?> pickPlaylistImportFile() => _bridge.pickPlaylistImportFile();
 
-  /// Opens the native save dialog; null means cancelled.
-  Future<String?> pickSavePath(String suggestedName) =>
-      _bridge.pickBackupExportFile(suggestedName);
+  /// Opens the native save dialog for a playlist export; null means cancelled.
+  ///
+  /// [isZip] selects the ZIP filter; the returned path is the portal grant and must not be
+  /// rewritten by the caller.
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  }) => _bridge.pickPlaylistExportFile(suggestedName, isZip: isZip);
 
   Future<void> deletePlaylist(
     int id, {

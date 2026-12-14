@@ -141,6 +141,41 @@ void main() {
     expect(_calls(bridge, 'deletePlaylist').single.argument, 7);
   });
 
+  testWidgets('Ctrl+Enter and Shift+Enter use the key-based playlist scope', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpPage(tester);
+    await _focusRow(tester, 'Road trip');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'playNextScope'), hasLength(1));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'addScopeToQueue'), hasLength(1));
+  });
+
+  testWidgets('a focused row menu carries shuffle, export and cover', (
+    WidgetTester tester,
+  ) async {
+    await _pumpPage(tester);
+    await _focusRow(tester, 'Road trip');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Shuffle'), findsWidgets);
+    expect(find.text('Export as M3U8'), findsOneWidget);
+    expect(find.text('Change cover…'), findsOneWidget);
+  });
+
   testWidgets('Ctrl+E edits a focused smart row rules', (
     WidgetTester tester,
   ) async {

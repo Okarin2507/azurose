@@ -30,6 +30,7 @@ class PlaylistDetailPage extends ConsumerStatefulWidget {
   const PlaylistDetailPage({
     required this.playlist,
     this.embedded = false,
+    this.onResetSelection,
     super.key,
   });
 
@@ -38,6 +39,9 @@ class PlaylistDetailPage extends ConsumerStatefulWidget {
 
   /// True inside the Expanded master-detail pane: no Scaffold or back button.
   final bool embedded;
+
+  /// Expanded pane only: reset the master selection when the playlist disappears.
+  final VoidCallback? onResetSelection;
 
   @override
   ConsumerState<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
@@ -135,14 +139,14 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       onRename: widget.playlist.isCustom ? () => _rename(name) : null,
       onEditRules: widget.playlist.isSmart ? _editRules : null,
       onChangeCover: widget.playlist.isCustom
-          ? () => fire(actions.changeCover(widget.playlist))
+          ? () => fire(actions.changeCover(widget.playlist, l10n))
           : null,
       onRemoveCover: widget.playlist.isCustom && cover != null
           ? () => fire(actions.removeCover(widget.playlist))
           : null,
-      onExportM3u8: () => fire(actions.exportM3u8(widget.playlist, name)),
+      onExportM3u8: () => fire(actions.exportM3u8(widget.playlist, name, l10n)),
       onExportZip: widget.playlist.isCustom
-          ? () => fire(actions.exportZip(widget.playlist, name))
+          ? () => fire(actions.exportZip(widget.playlist, name, l10n))
           : null,
     );
   }
@@ -165,8 +169,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         leading: IconButton(
           icon: const Icon(AzuroseIcons.arrowBack),
           tooltip: l10n.backTo(l10n.navPlaylists),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/playlists'),
+          onPressed: () => context.canPop()
+              ? context.pop()
+              : context.go(PlaylistsRoutes.playlists),
         ),
       ),
       body: content,
@@ -185,9 +190,17 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         title: l10n.playlistDetailLoadError,
         body: l10n.playlistDetailLoadErrorBody,
         actionLabel: l10n.libraryRetry,
-        onAction: () => ref
-            .read(playlistTracksProvider(widget.playlist).notifier)
-            .refresh(),
+        onAction: () {
+          if (collections.hasError) {
+            ref.read(collectionsProvider.notifier).refresh().ignore();
+          }
+          if (tracks.hasError) {
+            ref
+                .read(playlistTracksProvider(widget.playlist).notifier)
+                .refresh()
+                .ignore();
+          }
+        },
       );
     }
     final CollectionsSnapshot? data = collections.value;
@@ -204,7 +217,13 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         title: l10n.playlistDetailNotFound,
         body: l10n.playlistDetailNotFoundBody,
         actionLabel: l10n.backTo(l10n.navPlaylists),
-        onAction: () => context.go('/playlists'),
+        onAction: () {
+          if (widget.embedded && widget.onResetSelection != null) {
+            widget.onResetSelection!();
+          } else {
+            context.go(PlaylistsRoutes.playlists);
+          }
+        },
       );
     }
     final PlaylistTracksState? rows = tracks.value;

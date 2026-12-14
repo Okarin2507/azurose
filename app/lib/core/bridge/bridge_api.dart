@@ -405,6 +405,14 @@ abstract interface class PortalBridge {
   /// Opens the native save dialog for a backup ZIP; null means cancelled.
   Future<String?> pickBackupExportFile(String suggestedName);
 
+  /// Opens the native save dialog for a playlist export; [isZip] selects the ZIP filter (a
+  /// custom-playlist ZIP) instead of M3U8. Null means cancelled. The returned path is already
+  /// the portal-granted destination and must be passed to the engine unchanged.
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  });
+
   /// Opens the native listening-history import picker; an empty list means cancelled.
   Future<List<String>> pickListenHistoryFiles();
 

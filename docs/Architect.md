@@ -461,7 +461,9 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `create_playlist_from_link_import`, and `create_playlist_with_tracks` for
   `Collections::CreatePlaylistWithTracks`, WP5.4's save-queue-as-playlist) are thin projections of the engine commands/queries above. WP5.6 completes the overlay surface: `api/library.rs`
   adds `set_album_cover_from_file`/`reset_album_cover`/`prune_missing`/`delete_albums`;
-  `api/pickers.rs` adds `pick_cover_image` (the same XDG portal dialog, image filter);
+  `api/pickers.rs` adds `pick_cover_image` (the same XDG portal dialog, image filter) and
+  `pick_playlist_export_file(suggested_name, is_zip)` (the playlist M3U8 / ZIP save dialog; the
+  portal-granted path is handed back to the engine unchanged);
   `api/tags.rs` exposes `save_tags` with a path-based `TagEditDto` (no bytes cross FFI);
   `api/playlists.rs` adds `collections()`, `create_playlist`, `rename_playlist`,
   `add_tracks_to_playlist`, `toggle_playlist_tracks`, `remove_track_from_playlist`,

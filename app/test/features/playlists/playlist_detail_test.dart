@@ -13,6 +13,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/pages/playlist_detail_page.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -146,6 +147,20 @@ Future<void> _dragHandle(WidgetTester tester, Offset offset) async {
   }
   await gesture.up();
   await tester.pumpAndSettle();
+}
+
+/// Focuses a track row by `Tab` traversal (the detail header's buttons come
+/// first, then the rows).
+Future<void> _focusTrack(WidgetTester tester, String title) async {
+  for (int step = 0; step < 20; step++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final BuildContext context = tester.element(find.text(title).first);
+    if (Focus.maybeOf(context)?.hasFocus ?? false) {
+      return;
+    }
+  }
+  fail('could not focus the "$title" row');
 }
 
 List<BridgeCall> _calls(FakeBridge bridge, String name) =>
@@ -299,8 +314,14 @@ void main() {
       <String, Object?>{
         'kind': PlaylistExportKind.custom,
         'playlistId': 7,
-        'dest': '/tmp/road trip.m3u8',
+        // The portal-granted path is passed back unchanged: no extension is
+        // appended in Dart (the portal grant would be lost).
+        'dest': '/tmp/road trip',
       },
+    );
+    expect(
+      _calls(harness.bridge, 'pickPlaylistExportFile').first.argument,
+      <String, Object>{'suggestedName': 'Road trip', 'isZip': false},
     );
 
     await tester.tap(find.byTooltip('More options').first);
@@ -310,7 +331,11 @@ void main() {
 
     expect(
       _calls(harness.bridge, 'exportPlaylistZip').single.argument,
-      <String, Object>{'playlistId': 7, 'dest': '/tmp/road trip.zip'},
+      <String, Object>{'playlistId': 7, 'dest': '/tmp/road trip'},
+    );
+    expect(
+      _calls(harness.bridge, 'pickPlaylistExportFile').last.argument,
+      <String, Object>{'suggestedName': 'Road trip', 'isZip': true},
     );
   });
 
@@ -376,6 +401,107 @@ void main() {
     expect(find.text('This playlist is not here any more'), findsOneWidget);
   });
 
+  testWidgets('Delete on a focused row removes it from the playlist', (
+    WidgetTester tester,
+  ) async {
+    final _Harness harness = await _pump(
+      tester,
+      playlist: const PlaylistRef.custom(7),
+    );
+    await _focusTrack(tester, 'One');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+
+    expect(
+      _calls(harness.bridge, 'removeTrackFromPlaylist').single.argument,
+      '<7:/music/one.flac>',
+    );
+  });
+
+  testWidgets('Alt+Down moves a focused row down', (WidgetTester tester) async {
+    final _Harness harness = await _pump(
+      tester,
+      playlist: const PlaylistRef.custom(7),
+    );
+    await _focusTrack(tester, 'One');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+
+    expect(
+      _calls(harness.bridge, 'setPlaylistOrder').single.argument,
+      <String, Object>{
+        'playlistId': 7,
+        'trackIds': <String>['/music/two.flac', '/music/one.flac'],
+      },
+    );
+  });
+
+  testWidgets('Ctrl+E opens the tag editor for a focused row', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, playlist: const PlaylistRef.custom(7));
+    await _focusTrack(tester, 'One');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit tags'), findsOneWidget);
+  });
+
+  testWidgets('a picker failure shows an error snackbar', (
+    WidgetTester tester,
+  ) async {
+    final _Harness harness = await _pump(
+      tester,
+      playlist: const PlaylistRef.custom(7),
+    );
+    harness.bridge.pickersError = FakeBridgeError(
+      FakeBridgeErrorCode.invalidArgument,
+      'no portal',
+    );
+
+    await tester.tap(find.byTooltip('More options').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change cover…'));
+    await tester.pumpAndSettle();
+
+    expect(_calls(harness.bridge, 'setPlaylistCover'), isEmpty);
+    expect(
+      harness.container.read(actionSnackBarProvider).current.value!.text,
+      "Couldn't open the file picker",
+    );
+  });
+
+  testWidgets('a duplicate track id renders twice without a key clash', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      playlist: const PlaylistRef.custom(7),
+      playlistTracks: <int, List<TrackRow>>{
+        7: <TrackRow>[_rows.first, _rows.first],
+      },
+      collections: _collections(
+        playlists: const <PlaylistData>[
+          PlaylistData(
+            id: 7,
+            name: 'Road trip',
+            trackIds: <String>['/music/one.flac', '/music/one.flac'],
+          ),
+        ],
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('One'), findsNWidgets(2));
+  });
+
   testWidgets('a failed track read offers Retry', (WidgetTester tester) async {
     await _pump(
       tester,
@@ -385,5 +511,85 @@ void main() {
 
     expect(find.text("Can't load this playlist"), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets('Retry refreshes a failed collections read', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    bridge.collectionsResult = _collections();
+    bridge.collectionsError = FakeBridgeError(
+      FakeBridgeErrorCode.invalidArgument,
+      'read failed',
+    );
+    addTearDown(bridge.dispose);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PlaylistDetailPage(playlist: PlaylistRef.custom(7)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("Can't load this playlist"), findsOneWidget);
+    final int reads = _calls(bridge, 'collections').length;
+    bridge.collectionsError = null;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(_calls(bridge, 'collections').length, greaterThan(reads));
+  });
+
+  testWidgets('an embedded missing playlist resets the selection', (
+    WidgetTester tester,
+  ) async {
+    bool reset = false;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
+    bridge.collectionsResult = _collections(playlists: const <PlaylistData>[]);
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PlaylistDetailPage(
+            playlist: const PlaylistRef.custom(99),
+            embedded: true,
+            onResetSelection: () => reset = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('This playlist is not here any more'), findsOneWidget);
+    await tester.tap(find.text('Back to Playlists'));
+    await tester.pumpAndSettle();
+    expect(reset, isTrue);
   });
 }

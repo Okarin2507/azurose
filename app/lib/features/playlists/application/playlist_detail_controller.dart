@@ -7,8 +7,10 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -83,8 +85,18 @@ final class PlaylistDetailActions {
       _commands.renamePlaylist(playlist.id!, name);
 
   /// Picks an image and sets it as the custom playlist's cover.
-  Future<void> changeCover(PlaylistRef playlist) async {
-    final String? path = await _commands.pickCoverImage();
+  ///
+  /// A missing portal (or a picker failure) becomes an error snackbar instead of an unhandled
+  /// exception in the fire-and-forget callback.
+  Future<void> changeCover(PlaylistRef playlist, AppLocalizations l10n) async {
+    final String? path;
+    try {
+      path = await _commands.pickCoverImage();
+    } on Object catch (error) {
+      debugPrint('PlaylistDetailActions.pickCoverImage failed: $error');
+      _pickerFailed(l10n);
+      return;
+    }
     if (path == null) {
       return;
     }
@@ -96,11 +108,24 @@ final class PlaylistDetailActions {
       _commands.removePlaylistCover(playlist.id!);
 
   /// Picks a destination and exports the playlist as M3U8.
-  Future<void> exportM3u8(PlaylistRef playlist, String name) async {
-    final String? dest = await _commands.pickSavePath('$name.m3u8');
+  Future<void> exportM3u8(
+    PlaylistRef playlist,
+    String name,
+    AppLocalizations l10n,
+  ) async {
+    final String? dest;
+    try {
+      dest = await _commands.pickPlaylistExportFile(name, isZip: false);
+    } on Object catch (error) {
+      debugPrint('PlaylistDetailActions M3U8 picker failed: $error');
+      _pickerFailed(l10n);
+      return;
+    }
     if (dest == null) {
       return;
     }
+    // The portal granted this exact path; never rewrite it (a sandboxed
+    // document URI loses its grant when the string changes).
     await _commands.exportPlaylistM3u8(
       kind: switch (playlist.kind) {
         PlaylistDetailKind.liked => PlaylistExportKind.liked,
@@ -108,27 +133,33 @@ final class PlaylistDetailActions {
         PlaylistDetailKind.smart => PlaylistExportKind.smart,
       },
       playlistId: playlist.id,
-      dest: _withExtension(dest, '.m3u8'),
+      dest: dest,
     );
   }
 
   /// Picks a destination and exports a custom playlist as a ZIP.
-  Future<void> exportZip(PlaylistRef playlist, String name) async {
-    final String? dest = await _commands.pickSavePath('$name.zip');
+  Future<void> exportZip(
+    PlaylistRef playlist,
+    String name,
+    AppLocalizations l10n,
+  ) async {
+    final String? dest;
+    try {
+      dest = await _commands.pickPlaylistExportFile(name, isZip: true);
+    } on Object catch (error) {
+      debugPrint('PlaylistDetailActions ZIP picker failed: $error');
+      _pickerFailed(l10n);
+      return;
+    }
     if (dest == null) {
       return;
     }
-    await _commands.exportPlaylistZip(
-      playlistId: playlist.id!,
-      dest: _withExtension(dest, '.zip'),
-    );
+    await _commands.exportPlaylistZip(playlistId: playlist.id!, dest: dest);
   }
 
-  /// The save dialog may hand back a path without the extension the engine writes.
-  static String _withExtension(String path, String extension) {
-    final String lower = path.toLowerCase();
-    return lower.endsWith(extension) ? path : '$path$extension';
-  }
+  void _pickerFailed(AppLocalizations l10n) => _ref
+      .read(actionSnackBarProvider)
+      .show(SnackMessage(text: l10n.playlistImportPickerFailed, isError: true));
 }
 
 /// The S6 command layer.

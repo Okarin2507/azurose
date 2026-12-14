@@ -109,8 +109,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
     }
     final String lower = path.toLowerCase();
     if (lower.endsWith('.m3u') || lower.endsWith('.m3u8')) {
-      await actions.importM3u(path);
-      if (mounted) {
+      if (await actions.importM3u(path) && mounted) {
         _notify(_l10n.playlistImportStarted);
       }
       return;
@@ -140,8 +139,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
       }
       replace = choice;
     }
-    await actions.importZip(path, replace: replace);
-    if (mounted) {
+    if (await actions.importZip(path, replace: replace) && mounted) {
       _notify(_l10n.playlistImportStarted);
     }
   }
@@ -263,6 +261,9 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                       : PlaylistDetailPage(
                           playlist: _selected!,
                           embedded: true,
+                          onResetSelection: () => setState(
+                            () => _selected = const PlaylistRef.liked(),
+                          ),
                         ),
                 ),
               ],

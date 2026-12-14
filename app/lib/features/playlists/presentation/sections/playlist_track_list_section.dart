@@ -53,6 +53,21 @@ class _PlaylistTrackListSectionState
   ActionMenuController _menuControllerFor(String trackKey) =>
       _menuControllers.putIfAbsent(trackKey, ActionMenuController.new);
 
+  /// A playlist may hold the same track id twice; key each row (and its menu
+  /// controller) by the id and its occurrence so Flutter never sees a duplicate
+  /// key.
+  List<({TrackRow track, int occurrence})> _entries() {
+    final List<({TrackRow track, int occurrence})> entries =
+        <({TrackRow track, int occurrence})>[];
+    final Map<String, int> seen = <String, int>{};
+    for (final TrackRow track in widget.state.tracks) {
+      final int occurrence = seen[track.key] ?? 0;
+      seen[track.key] = occurrence + 1;
+      entries.add((track: track, occurrence: occurrence));
+    }
+    return entries;
+  }
+
   @override
   void dispose() {
     _menuControllers.clear();
@@ -89,6 +104,19 @@ class _PlaylistTrackListSectionState
     fire(_actions.reorder(widget.playlist, keys));
   }
 
+  /// `Alt+↑` / `Alt+↓`: move one row by keyboard (UX_SPEC §9.3).
+  void _move(int oldIndex, int newIndex) {
+    final List<String> keys = widget.state.tracks
+        .map((TrackRow row) => row.key)
+        .toList(growable: true);
+    if (newIndex < 0 || newIndex >= keys.length) {
+      return;
+    }
+    final String moved = keys.removeAt(oldIndex);
+    keys.insert(newIndex, moved);
+    fire(_actions.reorder(widget.playlist, keys));
+  }
+
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.extentAfter < _loadMoreThreshold) {
       ref.read(playlistTracksProvider(widget.playlist).notifier).loadMore();
@@ -106,30 +134,37 @@ class _PlaylistTrackListSectionState
     smartRules: widget.smartRules,
   );
 
-  Widget _row(int index) {
+  Widget _row(int index, int occurrence) {
     final TrackRow track = widget.state.tracks[index];
+    final bool editable = !widget.playlist.isSmart;
     return PlaylistTrackRow(
       track: track,
       index: index,
       playlist: widget.playlist,
       isPlaying: widget.playingKey == track.key,
       onTap: () => _play(index),
-      onRemove: widget.playlist.isSmart ? null : () => _remove(track),
-      menuController: _menuControllerFor(track.key),
+      onRemove: editable ? () => _remove(track) : null,
+      onMoveUp: editable && index > 0 ? () => _move(index, index - 1) : null,
+      onMoveDown: editable && index < widget.state.tracks.length - 1
+          ? () => _move(index, index + 1)
+          : null,
+      menuController: _menuControllerFor('${track.key}#$occurrence'),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final int count = widget.state.tracks.length;
+    final List<({TrackRow track, int occurrence})> entries = _entries();
+    final int count = entries.length;
     if (widget.playlist.isSmart) {
       return NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: ListView.builder(
           padding: const EdgeInsets.only(bottom: 16),
           itemCount: count + 1,
-          itemBuilder: (BuildContext context, int index) =>
-              index == 0 ? _header() : _row(index - 1),
+          itemBuilder: (BuildContext context, int index) => index == 0
+              ? _header()
+              : _row(index - 1, entries[index - 1].occurrence),
         ),
       );
     }
@@ -145,8 +180,11 @@ class _PlaylistTrackListSectionState
         itemCount: count,
         onReorderItem: _reorder,
         itemBuilder: (BuildContext context, int index) => KeyedSubtree(
-          key: ValueKey<String>(widget.state.tracks[index].key),
-          child: _row(index),
+          key: ValueKey<(String, int)>((
+            entries[index].track.key,
+            entries[index].occurrence,
+          )),
+          child: _row(index, entries[index].occurrence),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/playlists/application/playlist_detail_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_row_menu.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_rule_row.dart';
@@ -19,7 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Favorites row.
-class PlaylistFavoritesRow extends ConsumerWidget {
+class PlaylistFavoritesRow extends ConsumerStatefulWidget {
   const PlaylistFavoritesRow({
     required this.likedCount,
     required this.selected,
@@ -32,41 +33,62 @@ class PlaylistFavoritesRow extends ConsumerWidget {
   final ValueChanged<PlaylistRef> onSelect;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistFavoritesRow> createState() =>
+      _PlaylistFavoritesRowState();
+}
+
+class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
+  /// One controller for the row's menu, shared with `Menu` / `Shift+F10`.
+  final ActionMenuController _menu = ActionMenuController();
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final PlaylistDetailActions actions = ref.read(
+      playlistDetailActionsProvider,
+    );
     const PlaylistRef target = PlaylistRef.liked();
-    final ActionMenuController menu = ActionMenuController();
+    const TrackScope scope = TrackScope.liked();
     return CatalogueKeyShortcuts(
-      onOpen: () => onSelect(target),
-      onOpenMenu: menu.open,
+      onOpen: () => widget.onSelect(target),
+      onOpenMenu: _menu.open,
+      onPlayNext: () =>
+          commands.playNextScope(scope, confirmation: l10n.snackPlaysNext(1)),
+      onAddToQueue: () => commands.addScopeToQueue(
+        scope,
+        confirmation: l10n.snackAddedToQueue(1),
+      ),
       child: ListTile(
-        selected: selected,
+        selected: widget.selected,
         leading: Icon(
           AzuroseIcons.favorite,
           color: Theme.of(context).colorScheme.primary,
         ),
         title: Text(l10n.playlistsFavorites),
-        subtitle: Text(l10n.playlistSongs(likedCount)),
-        onTap: () => onSelect(target),
+        subtitle: Text(l10n.playlistSongs(widget.likedCount)),
+        onTap: () => widget.onSelect(target),
         trailing: PlaylistRowMenu(
           target: PlaylistTarget(
             name: l10n.playlistsFavorites,
             kind: PlaylistKind.liked,
-            onOpen: () => onSelect(target),
-            onPlay: () => commands.playScope(const TrackScope.liked()),
+            onOpen: () => widget.onSelect(target),
+            onPlay: () => commands.playScope(scope),
+            onShuffle: () => commands.playScope(scope, shuffle: true),
             onPlayNext: () => commands.playNextScope(
-              const TrackScope.liked(),
+              scope,
               confirmation: l10n.snackPlaysNext(1),
             ),
             onAddToQueue: () => commands.addScopeToQueue(
-              const TrackScope.liked(),
+              scope,
               confirmation: l10n.snackAddedToQueue(1),
             ),
+            onExportM3u8: () =>
+                fire(actions.exportM3u8(target, l10n.playlistsFavorites, l10n)),
           ),
           commands: commands,
           tooltip: l10n.actionMoreOptions,
-          controller: menu,
+          controller: _menu,
         ),
       ),
     );
@@ -74,7 +96,7 @@ class PlaylistFavoritesRow extends ConsumerWidget {
 }
 
 /// One custom playlist row.
-class PlaylistCustomRow extends ConsumerWidget {
+class PlaylistCustomRow extends ConsumerStatefulWidget {
   const PlaylistCustomRow({
     required this.playlist,
     required this.selected,
@@ -89,44 +111,60 @@ class PlaylistCustomRow extends ConsumerWidget {
   final ValueChanged<PlaylistData> onRename;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistCustomRow> createState() => _PlaylistCustomRowState();
+}
+
+class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
+  final ActionMenuController _menu = ActionMenuController();
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    final PlaylistRef target = PlaylistRef.custom(playlist.id);
+    final PlaylistDetailActions actions = ref.read(
+      playlistDetailActionsProvider,
+    );
+    final PlaylistRef target = PlaylistRef.custom(widget.playlist.id);
     final TrackScope scope = target.scope;
-    final ActionMenuController menu = ActionMenuController();
     return CatalogueKeyShortcuts(
-      onOpen: () => onSelect(target),
-      onOpenMenu: menu.open,
-      onRename: () => onRename(playlist),
+      onOpen: () => widget.onSelect(target),
+      onOpenMenu: _menu.open,
+      onRename: () => widget.onRename(widget.playlist),
       onDelete: () => unawaited(
         commands.deletePlaylist(
-          playlist.id,
+          widget.playlist.id,
           smart: false,
-          confirmation: l10n.snackDeletedPlaylist(playlist.name),
+          confirmation: l10n.snackDeletedPlaylist(widget.playlist.name),
           undoLabel: l10n.snackUndo,
         ),
       ),
+      onPlayNext: () =>
+          commands.playNextScope(scope, confirmation: l10n.snackPlaysNext(1)),
+      onAddToQueue: () => commands.addScopeToQueue(
+        scope,
+        confirmation: l10n.snackAddedToQueue(1),
+      ),
       child: ListTile(
-        selected: selected,
+        selected: widget.selected,
         leading: SizedBox.square(
           dimension: 40,
           child: CoverImage(
-            path: playlist.coverArt,
-            letter: playlist.name,
-            semanticLabel: playlist.name,
+            path: widget.playlist.coverArt,
+            letter: widget.playlist.name,
+            semanticLabel: widget.playlist.name,
           ),
         ),
-        title: Text(playlist.name),
-        subtitle: Text(l10n.playlistSongs(playlist.trackIds.length)),
-        onTap: () => onSelect(target),
+        title: Text(widget.playlist.name),
+        subtitle: Text(l10n.playlistSongs(widget.playlist.trackIds.length)),
+        onTap: () => widget.onSelect(target),
         trailing: PlaylistRowMenu(
           target: PlaylistTarget(
-            name: playlist.name,
+            name: widget.playlist.name,
             kind: PlaylistKind.custom,
-            playlistId: playlist.id,
-            onOpen: () => onSelect(target),
+            playlistId: widget.playlist.id,
+            onOpen: () => widget.onSelect(target),
             onPlay: () => commands.playScope(scope),
+            onShuffle: () => commands.playScope(scope, shuffle: true),
             onPlayNext: () => commands.playNextScope(
               scope,
               confirmation: l10n.snackPlaysNext(1),
@@ -135,11 +173,19 @@ class PlaylistCustomRow extends ConsumerWidget {
               scope,
               confirmation: l10n.snackAddedToQueue(1),
             ),
-            onRename: () => onRename(playlist),
+            onRename: () => widget.onRename(widget.playlist),
+            onChangeCover: () => fire(actions.changeCover(target, l10n)),
+            onRemoveCover: widget.playlist.coverArt == null
+                ? null
+                : () => fire(actions.removeCover(target)),
+            onExportM3u8: () =>
+                fire(actions.exportM3u8(target, widget.playlist.name, l10n)),
+            onExportZip: () =>
+                fire(actions.exportZip(target, widget.playlist.name, l10n)),
           ),
           commands: commands,
           tooltip: l10n.actionMoreOptions,
-          controller: menu,
+          controller: _menu,
         ),
       ),
     );
@@ -147,7 +193,7 @@ class PlaylistCustomRow extends ConsumerWidget {
 }
 
 /// One smart playlist row.
-class PlaylistSmartRow extends ConsumerWidget {
+class PlaylistSmartRow extends ConsumerStatefulWidget {
   const PlaylistSmartRow({
     required this.playlist,
     required this.selected,
@@ -162,42 +208,58 @@ class PlaylistSmartRow extends ConsumerWidget {
   final ValueChanged<SmartPlaylistData> onEditSmart;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistSmartRow> createState() => _PlaylistSmartRowState();
+}
+
+class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
+  final ActionMenuController _menu = ActionMenuController();
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    final PlaylistRef target = PlaylistRef.smart(playlist.id);
+    final PlaylistDetailActions actions = ref.read(
+      playlistDetailActionsProvider,
+    );
+    final PlaylistRef target = PlaylistRef.smart(widget.playlist.id);
     final TrackScope scope = target.scope;
-    final ActionMenuController menu = ActionMenuController();
     return CatalogueKeyShortcuts(
-      onOpen: () => onSelect(target),
-      onOpenMenu: menu.open,
-      onEditTags: () => onEditSmart(playlist),
+      onOpen: () => widget.onSelect(target),
+      onOpenMenu: _menu.open,
+      onEditTags: () => widget.onEditSmart(widget.playlist),
       onDelete: () => unawaited(
         commands.deletePlaylist(
-          playlist.id,
+          widget.playlist.id,
           smart: true,
-          confirmation: l10n.snackDeletedPlaylist(playlist.name),
+          confirmation: l10n.snackDeletedPlaylist(widget.playlist.name),
           undoLabel: l10n.snackUndo,
         ),
       ),
+      onPlayNext: () =>
+          commands.playNextScope(scope, confirmation: l10n.snackPlaysNext(1)),
+      onAddToQueue: () => commands.addScopeToQueue(
+        scope,
+        confirmation: l10n.snackAddedToQueue(1),
+      ),
       child: ListTile(
-        selected: selected,
+        selected: widget.selected,
         leading: const Icon(AzuroseIcons.tune),
-        title: Text(playlist.name),
+        title: Text(widget.playlist.name),
         subtitle: Text(
-          smartRulesSummary(l10n, playlist.rules),
+          smartRulesSummary(l10n, widget.playlist.rules),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        onTap: () => onSelect(target),
+        onTap: () => widget.onSelect(target),
         trailing: PlaylistRowMenu(
           target: PlaylistTarget(
-            name: playlist.name,
+            name: widget.playlist.name,
             kind: PlaylistKind.smart,
-            playlistId: playlist.id,
-            onOpen: () => onSelect(target),
-            onEditRules: () => onEditSmart(playlist),
+            playlistId: widget.playlist.id,
+            onOpen: () => widget.onSelect(target),
+            onEditRules: () => widget.onEditSmart(widget.playlist),
             onPlay: () => commands.playScope(scope),
+            onShuffle: () => commands.playScope(scope, shuffle: true),
             onPlayNext: () => commands.playNextScope(
               scope,
               confirmation: l10n.snackPlaysNext(1),
@@ -206,10 +268,12 @@ class PlaylistSmartRow extends ConsumerWidget {
               scope,
               confirmation: l10n.snackAddedToQueue(1),
             ),
+            onExportM3u8: () =>
+                fire(actions.exportM3u8(target, widget.playlist.name, l10n)),
           ),
           commands: commands,
           tooltip: l10n.actionMoreOptions,
-          controller: menu,
+          controller: _menu,
         ),
       ),
     );
