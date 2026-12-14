@@ -8,9 +8,12 @@
 library;
 
 import 'package:azurose/app/shell/app_shell.dart';
+import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
@@ -94,11 +97,25 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           ),
         ],
       ),
-      // S11 on compact: the full player is a route, not a layer.
+      // S11 on compact: the full player is a route, not a layer. The
+      // router (app layer) injects the desktop title bar — drag area and
+      // window buttons — because the borderless window has no other
+      // chrome on this route, and features may not import `app/`
+      // (WP5.3 review round 1). No search field: the shell's own title
+      // bar is still in the tree under the pushed route.
       GoRoute(
         path: PlayerRoutes.fullPlayer,
-        builder: (BuildContext context, GoRouterState state) =>
-            const FullPlayerPage(),
+        builder: (BuildContext context, GoRouterState state) => Consumer(
+          builder: (BuildContext context, WidgetRef ref, Widget? child) =>
+              FullPlayerPage(
+                titleBar: ref.watch(capabilitiesProvider).isDesktop
+                    ? const TitleBar(
+                        showWindowButtons: true,
+                        showSearchField: false,
+                      )
+                    : null,
+              ),
+        ),
       ),
       // S16: onboarding is a bare full screen, outside the shell's chrome.
       GoRoute(
@@ -128,6 +145,34 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       return null;
     },
   );
+  // WP5.3 review round 1 (fix 5): any navigation away from the player
+  // route closes the wide layer — including navigations made while the
+  // shell is unmounted under `/player` (its Audio button → Settings),
+  // which no shell-side hook can see. Same-location `go` calls change
+  // no location and fire no notification; the shortcut handlers and
+  // destination selection close the layer explicitly for those.
+  String lastPath = router.routerDelegate.currentConfiguration.uri.path;
+  void closeLayerOnNavigation() {
+    final String path = router.routerDelegate.currentConfiguration.uri.path;
+    // Navigations *from* the player route keep the layer state: the
+    // wide-route handoff pops into the shell and opens the layer there,
+    // and explicit same-action closes (Audio button, Ctrl+F,
+    // destinations) cover player→Settings/Search. Every other
+    // navigation away closes it.
+    final bool fromPlayer = lastPath == PlayerRoutes.fullPlayer;
+    lastPath = path;
+    if (!fromPlayer &&
+        path != PlayerRoutes.fullPlayer &&
+        ref.read(fullPlayerProvider).layerOpen) {
+      ref.read(fullPlayerProvider.notifier).closeLayer();
+    }
+  }
+
+  router.routerDelegate.addListener(closeLayerOnNavigation);
+  ref.onDispose(
+    () => router.routerDelegate.removeListener(closeLayerOnNavigation),
+  );
+
   ref.listen<bool>(onboardingRequiredProvider, (bool? previous, bool next) {
     final String current = router.routerDelegate.currentConfiguration.uri.path;
     if (next && current != OnboardingRoutes.onboarding) {

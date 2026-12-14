@@ -25,6 +25,7 @@ import 'dart:async';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
+import 'package:azurose/app/shell/shell_navigation.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
@@ -75,10 +76,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// read (review WP5.1 Nit 4).
   int? _handledSettingsGeneration;
 
-  /// Guards against scheduling the restored-from-backup dialog twice from
-  /// this mount; the once-per-session claim itself lives in
-  /// `restoredDialogShownProvider`, which outlives the shell (review WP5.13).
-  bool _restoredDialogShowing = false;
+  /// The restored-from-backup dialog flow (§8.4, WP5.13; extracted to
+  /// `restored_dialog.dart` for the size limit, review round 1).
+  late final RestoredDialogFlow _restoredDialog = RestoredDialogFlow(ref);
 
   @override
   void initState() {
@@ -109,94 +109,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
   }
 
-  @override
-  void didUpdateWidget(covariant AppShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Navigating away (rail, title-bar search, a deep link) closes the
-    // wide full-player layer: it covers the page, so a destination change
-    // underneath it would strand the user (§4.7). Deferred a frame so no
-    // provider is mutated mid-build.
-    if (oldWidget.location != widget.location &&
-        ref.read(fullPlayerProvider).layerOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref.read(fullPlayerProvider.notifier).closeLayer();
-        }
-      });
-    }
-  }
+  void _onPaneKey(SupportingPaneTab tab) => paneKeyAction(context, ref, tab);
 
-  void _onPaneKey(SupportingPaneTab tab) {
-    final double width = MediaQuery.sizeOf(context).width;
-    final FullPlayerTab playerTab = tab == SupportingPaneTab.lyrics
-        ? FullPlayerTab.lyrics
-        : FullPlayerTab.upNext;
-    if (width >= 840) {
-      // Q/L inside the wide layer switches its tab (§9.2); with the layer
-      // closed it toggles the supporting pane as before.
-      if (ref.read(fullPlayerProvider).layerOpen) {
-        ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
-      } else {
-        ref.read(supportingPaneProvider.notifier).toggle(tab);
-      }
-    } else {
-      // Medium/compact: the route opens on the requested tab (§4.6/§9.2).
-      ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
-      context.go(PlayerRoutes.fullPlayer);
-    }
-  }
-
-  /// Cover tap / overflow "Full player": the wide layer on wide windows
-  /// (UX-D7), the route below them; both reopen on the last tab (§4.7).
-  void _openFullPlayer() {
-    final double width = MediaQuery.sizeOf(context).width;
-    if (width >= 840) {
-      ref.read(fullPlayerProvider.notifier).openLayer();
-    } else {
-      context.go(PlayerRoutes.fullPlayer);
-    }
-  }
-
-  /// The one-time restored-from-backup dialog (§8.4): the library file was
-  /// damaged and the last good copy restored, so offer a rescan to pick up
-  /// recent changes. Shown once per session (the claim lives in
-  /// `restoredDialogShownProvider`, not in this State, so leaving the shell
-  /// for the full-player route cannot re-arm it); Dismiss only closes it
-  /// for this session.
-  void _maybeShowRestoredDialog(bool restored) {
-    if (!restored || _restoredDialogShowing) {
-      return;
-    }
-    if (ref.read(restoredDialogShownProvider)) {
-      return;
-    }
-    _restoredDialogShowing = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        _restoredDialogShowing = false;
-        return;
-      }
-      unawaited(_showRestoredDialog());
-    });
-  }
-
-  Future<void> _showRestoredDialog() async {
-    // Claim before showing: another mount must not claim it again.
-    if (!ref.read(restoredDialogShownProvider.notifier).claim()) {
-      _restoredDialogShowing = false;
-      return;
-    }
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    bool? rescan;
-    try {
-      rescan = await showRestoredFromBackupDialog(context, l10n);
-    } finally {
-      _restoredDialogShowing = false;
-    }
-    if (rescan == true && mounted) {
-      ref.read(libraryPlaybackProvider).rescanLibrary().ignore();
-    }
-  }
+  /// Cover tap / overflow "Full player" (UX-D7; `shell_navigation.dart`).
+  void _openFullPlayer() => openFullPlayerAction(context, ref);
 
   @override
   Widget build(BuildContext context) {
@@ -220,11 +136,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         unawaited(_loadShellSettings());
       }
     });
-    // Restored-from-backup (§8.4): checked on every build (the shell rebuilds
-    // on projection changes, including the first ready snapshot); the
-    // showing/done guards in _maybeShowRestoredDialog keep it one-time.
-    _maybeShowRestoredDialog(
+    // Restored-from-backup (§8.4): checked on every build; the flow's
+    // guards keep it one-time per session.
+    _restoredDialog.maybeShow(
+      context,
       projection.snapshot?.libraryMeta.restoredFromBackup ?? false,
+      mounted: () => mounted,
+      onRescan: () =>
+          ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
     );
     // The bridge stream broke or the engine crashed: one official state
     // surface with a retry (which re-subscribes; every subscription starts
@@ -253,10 +172,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     final SupportingPaneState pane = ref.watch(supportingPaneProvider);
     final FullPlayerState fullPlayer = ref.watch(fullPlayerProvider);
-    // The wide layer (UX-D7): only Expanded/Large render it; narrowed
-    // below 840 dp the page and bar simply come back (the layer state is
-    // kept, so widening again restores it — no navigation on resize).
-    final bool layerVisible = fullPlayer.layerOpen && width >= 840;
+    // The wide layer (UX-D7): only Expanded/Large render it (the one
+    // predicate, review round 1); narrowed below 840 dp the page and bar
+    // simply come back (the layer state is kept, widening restores it).
+    final bool layerVisible = fullPlayerLayerVisible(fullPlayer, width);
     // §2.2 pane rule: inline while the content keeps ≥ 480 dp (80 dp rail +
     // 360 dp pane + 480 dp = 920 dp), a modal side sheet below that. The
     // layer carries the same tabs, so the pane hides while it shows.
@@ -277,9 +196,19 @@ class _AppShellState extends ConsumerState<AppShell> {
           children: <Widget>[
             // The page stays mounted under the layer (its scroll/tab
             // state survives opening the player); §7.3 rule 5 stops its
-            // tickers while hidden.
+            // tickers while hidden, and focus/semantics leave with it so
+            // Tab cannot reach the covered page (review round 1, fix 7).
             Expanded(
-              child: TickerMode(enabled: !layerVisible, child: widget.child),
+              child: TickerMode(
+                enabled: !layerVisible,
+                child: ExcludeSemantics(
+                  excluding: layerVisible,
+                  child: ExcludeFocus(
+                    excluding: layerVisible,
+                    child: widget.child,
+                  ),
+                ),
+              ),
             ),
             if (paneInline) const SupportingPane(),
           ],

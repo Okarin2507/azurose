@@ -90,7 +90,7 @@ final class ShotDriver {
         if (_logicalWidth >= 840) {
           _ref.read(fullPlayerProvider.notifier).openLayer();
         } else {
-          _router.go(PlayerRoutes.fullPlayer);
+          _router.push(PlayerRoutes.fullPlayer);
         }
       case 'settings':
         _router.go(SettingsRoutes.settings);
@@ -167,7 +167,16 @@ final class ShotDriver {
             throw StateError('player step did not open the wide layer');
           }
         } else {
-          _expectPath(PlayerRoutes.fullPlayer);
+          // Pushed route (fix 9): uri.path stays at the page underneath;
+          // the top match's location is the player.
+          final matches = _router.routerDelegate.currentConfiguration.matches;
+          if (matches.isEmpty ||
+              matches.last.matchedLocation != PlayerRoutes.fullPlayer) {
+            throw StateError(
+              'player step did not push the player route '
+              '(top: ${matches.lastOrNull?.matchedLocation})',
+            );
+          }
         }
       case 'settings':
         _expectPath(SettingsRoutes.settings);

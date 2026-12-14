@@ -1,0 +1,187 @@
+/// The actions behind the global keyboard map (UX_SPEC §9, WP5.3 review
+/// round 1): navigation, search focus, the pane/full-player toggles and
+/// the one-layer-at-a-time close. Extracted from `app_shortcuts.dart` so
+/// the bindings and the wiring stay readable at the §3.8 size limits.
+///
+/// Full-player rules (fixes 3–5, 9): the current route is checked before
+/// the window width (a widened `/player` route hands off to the layer —
+/// see `FullPlayerPage`); layer decisions use the one
+/// [fullPlayerLayerVisible] predicate, never `layerOpen` alone; opening
+/// the route *pushes* it (close pops back to the page the user was on,
+/// system back closes it — §4.7) and never pushes a second copy.
+library;
+
+import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shortcuts/focus_guards.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/search/application/search_focus_controller.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+/// Keyboard-map handlers bound to one `AppShortcuts` element.
+final class ShortcutHandlers {
+  ShortcutHandlers(this._context, this._ref);
+
+  final BuildContext _context;
+  final WidgetRef _ref;
+
+  GoRouter get _router => _ref.read(routerProvider);
+
+  double get _width => MediaQuery.sizeOf(_context).width;
+
+  String get _currentPath =>
+      _router.routerDelegate.currentConfiguration.uri.path;
+
+  /// On the player route: the top match's location, not `uri.path` —
+  /// a *pushed* route leaves `uri.path` at the page underneath (fix 9).
+  bool get _onPlayerRoute {
+    final matches = _router.routerDelegate.currentConfiguration.matches;
+    if (matches.isNotEmpty &&
+        matches.last.matchedLocation == PlayerRoutes.fullPlayer) {
+      return true;
+    }
+    return _currentPath == PlayerRoutes.fullPlayer;
+  }
+
+  bool get _layerVisible =>
+      fullPlayerLayerVisible(_ref.read(fullPlayerProvider), _width);
+
+  /// Closes the wide layer (explicit same-location navigations: the
+  /// router listener in `router.dart` cannot see a `go` to the path the
+  /// router is already on — fix 5).
+  void _closeLayerExplicitly() =>
+      _ref.read(fullPlayerProvider.notifier).closeLayer();
+
+  /// Pushes the full-player route (fix 9); never a second copy.
+  void _pushPlayerRoute() {
+    if (!_onPlayerRoute) {
+      _router.push(PlayerRoutes.fullPlayer);
+    }
+  }
+
+  /// Leaves the full-player route: pop to the page underneath, or fall
+  /// back to Library for a deep link with nothing to pop.
+  void _leavePlayerRoute() {
+    if (_router.canPop()) {
+      _router.pop();
+    } else {
+      _router.go('/library');
+    }
+  }
+
+  /// Ctrl+F / tier-1 `/` (§2.5): go to Search and focus its field.
+  void focusSearch() {
+    _closeLayerExplicitly();
+    _router.go('/search');
+    // Medium/wide desktop has exactly one search field — the title bar's.
+    // Compact/touch uses the Search page's field (the counter). Review
+    // WP5.1 I4: two frames out, so the navigation's own autofocus lands
+    // first; the node is captured now and re-checked for attachment.
+    final bool titleField =
+        _width >= 600 && _ref.read(capabilitiesProvider).isDesktop;
+    if (titleField) {
+      final FocusNode titleNode = _ref.read(titleSearchFocusProvider);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_context.mounted &&
+              (titleNode.context?.mounted ?? false) &&
+              titleNode.enclosingScope != null) {
+            titleNode.requestFocus();
+          }
+        });
+      });
+    } else {
+      _ref.read(searchFocusProvider.notifier).request();
+    }
+  }
+
+  /// Ctrl+1…5 / Ctrl+, (§9.2). Closes the layer explicitly: going to the
+  /// destination already shown changes no location (fix 5).
+  void goToDestination(int index) {
+    _closeLayerExplicitly();
+    _router.go(destinationPaths[index]);
+  }
+
+  /// Q / L (§2.4, §9.2): toggle the pane on wide windows, select the
+  /// matching tab inside the full player, open the route (pushed) below
+  /// wide. The route check comes first (fix 4): on `/player` the width
+  /// decides nothing.
+  void togglePane(SupportingPaneTab tab) {
+    final FullPlayerTab playerTab = tab == SupportingPaneTab.lyrics
+        ? FullPlayerTab.lyrics
+        : FullPlayerTab.upNext;
+    if (_onPlayerRoute) {
+      _ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+      return;
+    }
+    if (_width >= 840) {
+      if (_layerVisible) {
+        _ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+      } else {
+        _ref.read(supportingPaneProvider.notifier).toggle(tab);
+      }
+    } else {
+      _ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+      _pushPlayerRoute();
+    }
+  }
+
+  /// F (§9.2): toggle the full player — layer on wide windows (UX-D7),
+  /// pushed route below them; on the route itself F leaves it (fix 4/9).
+  void toggleFullPlayer() {
+    if (_onPlayerRoute) {
+      _leavePlayerRoute();
+      return;
+    }
+    if (_width >= 840) {
+      _ref.read(fullPlayerProvider.notifier).toggleLayer();
+    } else {
+      _pushPlayerRoute();
+    }
+  }
+
+  /// Alt+← (§2.3): close the top layer first, then pop a detail route,
+  /// then go to Library, then nothing on desktop.
+  void back() {
+    if (_layerVisible) {
+      _ref.read(fullPlayerProvider.notifier).closeLayer();
+    } else if (_ref.read(supportingPaneProvider).isOpen) {
+      _ref.read(supportingPaneProvider.notifier).close();
+    } else if (_router.canPop()) {
+      _router.pop();
+    } else if (_currentPath != '/library') {
+      _router.go('/library');
+    }
+  }
+
+  /// Esc (§2.3): enabled only when a closable layer is actually showing
+  /// (visible layer, open pane, or the player route) and no modal sits
+  /// above it — dialogs/menus/drawers keep their own Esc (fix 2/3).
+  bool closeTopLayerEnabled() {
+    if (!notInTextField() || modalLayerOpen()) {
+      return false;
+    }
+    return _layerVisible ||
+        _ref.read(supportingPaneProvider).isOpen ||
+        _onPlayerRoute;
+  }
+
+  /// Esc closes one transient layer and never switches destination —
+  /// except the full-player route, which it exits to Library when there
+  /// is nothing to pop.
+  void closeTopLayer() {
+    if (_layerVisible) {
+      _ref.read(fullPlayerProvider.notifier).closeLayer();
+    } else if (_ref.read(supportingPaneProvider).isOpen) {
+      _ref.read(supportingPaneProvider.notifier).close();
+    } else if (_onPlayerRoute) {
+      _leavePlayerRoute();
+    }
+  }
+}

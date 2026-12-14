@@ -11,6 +11,8 @@
 /// from the player would show the dialog — and rescan — again.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +39,61 @@ restoredDialogShownProvider =
       RestoredDialogShownController.new,
       name: 'restoredDialogShown',
     );
+
+/// The shell-side flow that shows the dialog once per session (extracted
+/// from `app_shell.dart`, WP5.3 review round 1): claim in
+/// [restoredDialogShownProvider], show post-frame, rescan on choice.
+final class RestoredDialogFlow {
+  RestoredDialogFlow(this._ref);
+
+  final WidgetRef _ref;
+  bool _showing = false;
+
+  /// Shows the dialog when [restored] first reports true this session.
+  /// [mounted] answers for the calling State; [onRescan] runs on Rescan.
+  void maybeShow(
+    BuildContext context,
+    bool restored, {
+    required bool Function() mounted,
+    required VoidCallback onRescan,
+  }) {
+    if (!restored || _showing) {
+      return;
+    }
+    if (_ref.read(restoredDialogShownProvider)) {
+      return;
+    }
+    _showing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted()) {
+        return;
+      }
+      unawaited(_show(context, mounted: mounted, onRescan: onRescan));
+    });
+  }
+
+  Future<void> _show(
+    BuildContext context, {
+    required bool Function() mounted,
+    required VoidCallback onRescan,
+  }) async {
+    // Claim before showing: another mount must not claim it again.
+    if (!_ref.read(restoredDialogShownProvider.notifier).claim()) {
+      _showing = false;
+      return;
+    }
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    bool? rescan;
+    try {
+      rescan = await showRestoredFromBackupDialog(context, l10n);
+    } finally {
+      _showing = false;
+    }
+    if (rescan == true && mounted()) {
+      onRescan();
+    }
+  }
+}
 
 /// Shows the dialog and resolves the user's choice.
 Future<bool?> showRestoredFromBackupDialog(
