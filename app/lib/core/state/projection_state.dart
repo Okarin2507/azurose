@@ -21,6 +21,12 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      missingTracks = null,
+      tagSaved = null,
+      tagSavedSeq = 0,
+      lyricsBatchJobId = null,
+      lyricsBatchProgress = null,
+      lyricsBatchFinished = null,
       artistPictureChanged = null,
       listensVersion = 0,
       listensCount = null,
@@ -43,6 +49,12 @@ final class ProjectionState {
     this.playbackFailedDismissed = false,
     this.scanProgress,
     this.scanFinishedCancelled,
+    this.missingTracks,
+    this.tagSaved,
+    this.tagSavedSeq = 0,
+    this.lyricsBatchJobId,
+    this.lyricsBatchProgress,
+    this.lyricsBatchFinished,
     this.artistPictureChanged,
     this.listensVersion = 0,
     this.listensCount,
@@ -73,6 +85,12 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      missingTracks = null,
+      tagSaved = null,
+      tagSavedSeq = 0,
+      lyricsBatchJobId = null,
+      lyricsBatchProgress = null,
+      lyricsBatchFinished = null,
       artistPictureChanged = null,
       listensVersion = 0,
       listensCount = null,
@@ -96,6 +114,12 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      missingTracks = null,
+      tagSaved = null,
+      tagSavedSeq = 0,
+      lyricsBatchJobId = null,
+      lyricsBatchProgress = null,
+      lyricsBatchFinished = null,
       artistPictureChanged = null,
       listensVersion = 0,
       listensCount = null,
@@ -124,6 +148,28 @@ final class ProjectionState {
   /// Whether the last finished scan was cancelled; null when no scan has finished (or a new
   /// scan is running).
   final bool? scanFinishedCancelled;
+
+  /// The last `Library::MissingTracks` (GAP-E5): the O9 banner shows until reviewed or
+  /// dismissed. Null when the last scan found nothing missing.
+  final MissingTracks? missingTracks;
+
+  /// The latest `Tags::Saved` (O5), kept so a mounted editor can show its failures.
+  final TagSaved? tagSaved;
+
+  /// A monotonic counter bumped only by a `Tags::Saved` event. A save dialog compares it before
+  /// and after its command, so an unrelated event can never complete a later save with the
+  /// previous report.
+  final int tagSavedSeq;
+
+  /// The job id of the running (or most recently reported) lyrics batch, so a summary from an
+  /// older run is never shown as this one's result.
+  final int? lyricsBatchJobId;
+
+  /// The running lyrics batch's latest progress, or null when none started (O6).
+  final LyricsBatchProgress? lyricsBatchProgress;
+
+  /// The last finished lyrics batch's summary, or null (O6).
+  final LyricsBatchSummary? lyricsBatchFinished;
 
   /// The latest `ArtistPictureChanged` (GAP-B3), kept so a mounted artist page can apply the
   /// live picture without re-querying.
@@ -185,9 +231,23 @@ final class ProjectionState {
   /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
   final bool engineStopped;
 
-  /// Returns a ready copy with [playbackFailedDismissed] set to true, preserving
-  /// every other field.
-  ProjectionState withPlaybackFailureDismissed() => ProjectionState.ready(
+  /// Returns a ready copy with [missingTracks] cleared (the O9 banner's "Dismiss").
+  ProjectionState withoutMissingTracks() => _copy(clearMissingTracks: true);
+
+  /// Returns a ready copy with the five-second finished-scan line cleared.
+  ProjectionState withScanFinishCleared() => _copy(clearScanFinished: true);
+
+  /// Returns a ready copy with [playbackFailedDismissed] set to true.
+  ProjectionState withPlaybackFailureDismissed() =>
+      _copy(playbackFailedDismissed: true);
+
+  /// One place that copies every ready field; new state fields must be added here or they
+  /// would silently reset on a dismissal (WP5.6 review r1, finding 7).
+  ProjectionState _copy({
+    bool clearMissingTracks = false,
+    bool clearScanFinished = false,
+    bool? playbackFailedDismissed,
+  }) => ProjectionState.ready(
     snapshot!,
     notice: notice,
     lyrics: lyrics,
@@ -195,9 +255,16 @@ final class ProjectionState {
     undo: undo,
     undoExpiredToken: undoExpiredToken,
     playbackFailedTrackKey: playbackFailedTrackKey,
-    playbackFailedDismissed: true,
+    playbackFailedDismissed:
+        playbackFailedDismissed ?? this.playbackFailedDismissed,
     scanProgress: scanProgress,
-    scanFinishedCancelled: scanFinishedCancelled,
+    scanFinishedCancelled: clearScanFinished ? null : scanFinishedCancelled,
+    missingTracks: clearMissingTracks ? null : missingTracks,
+    tagSaved: tagSaved,
+    tagSavedSeq: tagSavedSeq,
+    lyricsBatchJobId: lyricsBatchJobId,
+    lyricsBatchProgress: lyricsBatchProgress,
+    lyricsBatchFinished: lyricsBatchFinished,
     artistPictureChanged: artistPictureChanged,
     listensVersion: listensVersion,
     listensCount: listensCount,
@@ -223,6 +290,10 @@ bool eventChangesProjectionState(ProjectionEvent event) =>
     event.libraryMeta != null ||
     event.scanProgress != null ||
     event.scanFinishedCancelled != null ||
+    event.missingTracks != null ||
+    event.tagSaved != null ||
+    event.lyricsBatchProgress != null ||
+    event.lyricsBatchFinished != null ||
     event.artistPictureChanged != null ||
     event.settingsChanged ||
     event.collectionsChanged ||

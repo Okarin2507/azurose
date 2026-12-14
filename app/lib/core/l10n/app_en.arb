@@ -113,15 +113,24 @@
   "@playerArtistAlbum": {
     "description": "Artist and album line of the full player (UX_SPEC §4.7).",
     "placeholders": {
-      "artist": {"type": "String", "example": "The Lanterns"},
-      "album": {"type": "String", "example": "Afterglow"}
+      "artist": {
+        "type": "String",
+        "example": "The Lanterns"
+      },
+      "album": {
+        "type": "String",
+        "example": "Afterglow"
+      }
     }
   },
   "fullPlayerTitle": "Now playing · {album}",
   "@fullPlayerTitle": {
     "description": "Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).",
     "placeholders": {
-      "album": {"type": "String", "example": "Afterglow"}
+      "album": {
+        "type": "String",
+        "example": "Afterglow"
+      }
     }
   },
   "playerCloseFull": "Close full player (Esc)",
@@ -144,45 +153,90 @@
   "@playerSpecStream": {
     "description": "Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).",
     "placeholders": {
-      "codec": {"type": "String", "example": "AAC"},
-      "rate": {"type": "String", "example": "44.1"},
-      "bitrate": {"type": "int", "example": "256"}
+      "codec": {
+        "type": "String",
+        "example": "AAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "256"
+      }
     }
   },
   "playerSpecLocalFull": "{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps",
   "@playerSpecLocalFull": {
     "description": "Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).",
     "placeholders": {
-      "codec": {"type": "String", "example": "FLAC"},
-      "rate": {"type": "String", "example": "44.1"},
-      "bits": {"type": "int", "example": "16"},
-      "bitrate": {"type": "int", "example": "124"}
+      "codec": {
+        "type": "String",
+        "example": "FLAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bits": {
+        "type": "int",
+        "example": "16"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "124"
+      }
     }
   },
   "playerSpecLocalNoBitrate": "{codec} · {rate} kHz · {bits}-bit",
   "@playerSpecLocalNoBitrate": {
     "description": "Spec chip for a local file with known bit depth but unknown bitrate (D-28).",
     "placeholders": {
-      "codec": {"type": "String", "example": "FLAC"},
-      "rate": {"type": "String", "example": "44.1"},
-      "bits": {"type": "int", "example": "16"}
+      "codec": {
+        "type": "String",
+        "example": "FLAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bits": {
+        "type": "int",
+        "example": "16"
+      }
     }
   },
   "playerSpecLocalLossy": "{codec} · {rate} kHz · {bitrate} kbps",
   "@playerSpecLocalLossy": {
     "description": "Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).",
     "placeholders": {
-      "codec": {"type": "String", "example": "MP3"},
-      "rate": {"type": "String", "example": "44.1"},
-      "bitrate": {"type": "int", "example": "320"}
+      "codec": {
+        "type": "String",
+        "example": "MP3"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "320"
+      }
     }
   },
   "playerSpecLocalRateOnly": "{codec} · {rate} kHz",
   "@playerSpecLocalRateOnly": {
     "description": "Spec chip for a local file with only codec and sample rate known (D-28).",
     "placeholders": {
-      "codec": {"type": "String", "example": "WAV"},
-      "rate": {"type": "String", "example": "44.1"}
+      "codec": {
+        "type": "String",
+        "example": "WAV"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      }
     }
   },
   "playerCoverSwipeHint": "Swipe sideways to change track, down to close",
@@ -223,22 +277,32 @@
   "@searchGroupHeading": {
     "description": "Heading of one search result group, with its hit count (UX_SPEC §4.5).",
     "placeholders": {
-      "name": {"type": "String", "example": "Tracks"},
-      "count": {"type": "int"}
+      "name": {
+        "type": "String",
+        "example": "Tracks"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchShowAll": "Show all {count}",
   "@searchShowAll": {
     "description": "Expands one search group to all its returned hits (UX_SPEC §4.5).",
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchNothingMatches": "Nothing matches “{query}”",
   "@searchNothingMatches": {
     "description": "No-hits title of global search (UX_SPEC §8.1 S8).",
     "placeholders": {
-      "query": {"type": "String", "example": "ast"}
+      "query": {
+        "type": "String",
+        "example": "ast"
+      }
     }
   },
   "searchTryFewerWords": "Try fewer words",
@@ -253,7 +317,9 @@
   "@searchTruncated": {
     "description": "Partial state of a search group the engine capped (UX_SPEC §4.5, §8.1 S8).",
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchRecentTitle": "Recent searches",
@@ -272,9 +338,18 @@
   "@searchKeyboardHint": {
     "description": "Keyboard hint under the search results; each placeholder is a formatted shortcut (UX_SPEC §4.5).",
     "placeholders": {
-      "play": {"type": "String", "example": "Enter"},
-      "queue": {"type": "String", "example": "Shift+Enter"},
-      "down": {"type": "String", "example": "↓"}
+      "play": {
+        "type": "String",
+        "example": "Enter"
+      },
+      "queue": {
+        "type": "String",
+        "example": "Shift+Enter"
+      },
+      "down": {
+        "type": "String",
+        "example": "↓"
+      }
     }
   },
   "playerShuffle": "Shuffle",
@@ -2960,5 +3035,780 @@
         "type": "String"
       }
     }
+  },
+  "commonSave": "Save",
+  "@commonSave": {
+    "description": "Saves the dialog's edits."
+  },
+  "commonCreate": "Create",
+  "@commonCreate": {
+    "description": "Creates the item the dialog describes."
+  },
+  "commonKeep": "Keep",
+  "@commonKeep": {
+    "description": "Leaves the files in the library (O9 Review)."
+  },
+  "commonRemove": "Remove",
+  "@commonRemove": {
+    "description": "Removes the listed items (O9 Review)."
+  },
+  "commonDiscard": "Discard",
+  "@commonDiscard": {
+    "description": "Discards unsaved edits (O5)."
+  },
+  "commonClose": "Close",
+  "@commonClose": {
+    "description": "Closes the dialog without changes."
+  },
+  "commonReset": "Reset",
+  "@commonReset": {
+    "description": "Restores the default (cover, picture)."
+  },
+  "commonChooseImage": "Choose image…",
+  "@commonChooseImage": {
+    "description": "Opens the native image picker."
+  },
+  "commonSearchOnline": "Search online",
+  "@commonSearchOnline": {
+    "description": "Runs a provider search."
+  },
+  "commonAdded": "Added",
+  "@commonAdded": {
+    "description": "The O3 picker's row state after adding."
+  },
+  "commonRemoved": "Removed",
+  "@commonRemoved": {
+    "description": "The O3 picker's row state after removing."
+  },
+  "commonNoMatches": "No matches",
+  "@commonNoMatches": {
+    "description": "An empty search result line."
+  },
+  "commonSaveFailed": "Something went wrong. Try again.",
+  "@commonSaveFailed": {
+    "description": "Fallback failure line for an overlay action."
+  },
+  "missingTracksBanner": "{count, plural, =1{1 track is missing from your folders} other{{count} tracks are missing from your folders}}",
+  "@missingTracksBanner": {
+    "description": "The O9 banner line after a scan found missing files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "missingTracksReview": "Review",
+  "@missingTracksReview": {
+    "description": "Opens the O9 Review dialog."
+  },
+  "missingTracksDialogTitle": "Remove missing tracks?",
+  "@missingTracksDialogTitle": {
+    "description": "O9 Review dialog title (UX_SPEC §4.11)."
+  },
+  "missingTracksDialogBody": "Azurose can't find these files any more. Removing them also removes them from playlists. Your other files are not touched.",
+  "@missingTracksDialogBody": {
+    "description": "O9 Review dialog body (UX_SPEC §4.11)."
+  },
+  "missingTracksRoots": "Searched these folders:",
+  "@missingTracksRoots": {
+    "description": "Label above the roots the engine reported."
+  },
+  "missingTracksKept": "Missing tracks kept",
+  "@missingTracksKept": {
+    "description": "Confirmation after Keep."
+  },
+  "coverPickerTitle": "Change cover",
+  "@coverPickerTitle": {
+    "description": "O5 album cover picker title."
+  },
+  "coverPickerArtist": "Artist",
+  "@coverPickerArtist": {
+    "description": "Cover picker artist field."
+  },
+  "coverPickerAlbum": "Album",
+  "@coverPickerAlbum": {
+    "description": "Cover picker album field."
+  },
+  "coverPickerSearch": "Search the enabled services for this album's cover",
+  "@coverPickerSearch": {
+    "description": "Cover picker search button tooltip."
+  },
+  "coverPickerSearching": "Searching…",
+  "@coverPickerSearching": {
+    "description": "Cover picker while a search runs."
+  },
+  "coverPickerFound": "{count, plural, =0{No covers found} =1{1 cover found} other{{count} covers found}}",
+  "@coverPickerFound": {
+    "description": "Cover picker result count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "coverPickerChooseFile": "Choose image…",
+  "@coverPickerChooseFile": {
+    "description": "Cover picker: use a local image file."
+  },
+  "coverPickerReset": "Reset cover",
+  "@coverPickerReset": {
+    "description": "Cover picker: remove the cached cover."
+  },
+  "coverPickerResetDescription": "Removes the cached cover so the file's own art is used again.",
+  "@coverPickerResetDescription": {
+    "description": "Cover picker reset description."
+  },
+  "coverPickerApplyFailed": "Could not set the cover.",
+  "@coverPickerApplyFailed": {
+    "description": "Cover picker failure line."
+  },
+  "lyricPickerTitle": "Choose lyrics",
+  "@lyricPickerTitle": {
+    "description": "O5 track lyric picker title."
+  },
+  "lyricPickerNoResults": "No lyrics found for this track.",
+  "@lyricPickerNoResults": {
+    "description": "Lyric picker empty state."
+  },
+  "lyricPickerSynced": "Synced",
+  "@lyricPickerSynced": {
+    "description": "Candidate carries timestamps."
+  },
+  "lyricPickerPlain": "Plain text",
+  "@lyricPickerPlain": {
+    "description": "Candidate has no timestamps."
+  },
+  "lyricPickerInstrumental": "Instrumental",
+  "@lyricPickerInstrumental": {
+    "description": "Candidate is marked instrumental."
+  },
+  "lyricPickerApply": "Use these lyrics",
+  "@lyricPickerApply": {
+    "description": "Applies the chosen candidate."
+  },
+  "lyricPickerApplied": "Lyrics saved",
+  "@lyricPickerApplied": {
+    "description": "Confirmation after applying lyrics."
+  },
+  "lyricPickerFailed": "Could not save the lyrics.",
+  "@lyricPickerFailed": {
+    "description": "Lyric picker failure line."
+  },
+  "lyricPickerFetch": "Fetch lyrics…",
+  "@lyricPickerFetch": {
+    "description": "Opens the O5 lyric picker."
+  },
+  "lyricsBatchTitle": "Fetch lyrics for the library",
+  "@lyricsBatchTitle": {
+    "description": "O6 lyrics batch dialog title."
+  },
+  "lyricsBatchBody": "Azurose searches the enabled providers for every track in these folders.",
+  "@lyricsBatchBody": {
+    "description": "O6 description."
+  },
+  "lyricsBatchFolders": "Folders",
+  "@lyricsBatchFolders": {
+    "description": "O6 targets label."
+  },
+  "lyricsBatchAddFolder": "Add folder…",
+  "@lyricsBatchAddFolder": {
+    "description": "O6 target picker button."
+  },
+  "lyricsBatchNoProviders": "Enable at least one lyrics provider in Online sources first.",
+  "@lyricsBatchNoProviders": {
+    "description": "O6 with no provider enabled."
+  },
+  "lyricsBatchNoTargets": "Add at least one folder.",
+  "@lyricsBatchNoTargets": {
+    "description": "O6 validation line."
+  },
+  "lyricsBatchSaveTarget": "Write lyrics to",
+  "@lyricsBatchSaveTarget": {
+    "description": "O6 save target label."
+  },
+  "lyricsBatchSidecar": "A .lrc file beside each track",
+  "@lyricsBatchSidecar": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchEmbed": "The file's lyrics tag",
+  "@lyricsBatchEmbed": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchBoth": "Both",
+  "@lyricsBatchBoth": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchSkip": "Skip tracks that already have lyrics",
+  "@lyricsBatchSkip": {
+    "description": "O6 option."
+  },
+  "lyricsBatchStart": "Start",
+  "@lyricsBatchStart": {
+    "description": "O6 start button."
+  },
+  "lyricsBatchCancel": "Cancel batch",
+  "@lyricsBatchCancel": {
+    "description": "O6 cancel button."
+  },
+  "lyricsBatchDiscovering": "Discovering audio files…",
+  "@lyricsBatchDiscovering": {
+    "description": "O6 phase line."
+  },
+  "lyricsBatchProgress": "{processed} of {total}",
+  "@lyricsBatchProgress": {
+    "description": "O6 progress line.",
+    "placeholders": {
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchRunning": "Fetching lyrics · {processed} of {total}",
+  "@lyricsBatchRunning": {
+    "description": "O6 banner line while running.",
+    "placeholders": {
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchFinishedTitle": "Lyrics batch finished",
+  "@lyricsBatchFinishedTitle": {
+    "description": "O6 summary title."
+  },
+  "lyricsBatchCancelledTitle": "Lyrics batch cancelled",
+  "@lyricsBatchCancelledTitle": {
+    "description": "O6 summary title when cancelled."
+  },
+  "lyricsBatchSummary": "{synced} synced · {plain} plain · {skipped} skipped · {notFound} not found · {failed} failed",
+  "@lyricsBatchSummary": {
+    "description": "O6 summary counts.",
+    "placeholders": {
+      "synced": {
+        "type": "int"
+      },
+      "plain": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      },
+      "notFound": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchMinimize": "Minimize",
+  "@lyricsBatchMinimize": {
+    "description": "O6 hides the dialog into a banner."
+  },
+  "tagEditorTitle": "Edit tags",
+  "@tagEditorTitle": {
+    "description": "O5 tag editor title."
+  },
+  "tagEditorTitleCount": "Edit tags · {count} tracks",
+  "@tagEditorTitleCount": {
+    "description": "O5 tag editor title for an album.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagEditorDescription": "Only changed fields are written into the files.",
+  "@tagEditorDescription": {
+    "description": "O5 helper line."
+  },
+  "tagFieldTitle": "Title",
+  "@tagFieldTitle": {
+    "description": "O5 field label."
+  },
+  "tagFieldArtist": "Artist",
+  "@tagFieldArtist": {
+    "description": "O5 field label."
+  },
+  "tagFieldAlbum": "Album",
+  "@tagFieldAlbum": {
+    "description": "O5 field label."
+  },
+  "tagFieldAlbumArtist": "Album artist",
+  "@tagFieldAlbumArtist": {
+    "description": "O5 field label."
+  },
+  "tagFieldYear": "Year",
+  "@tagFieldYear": {
+    "description": "O5 field label."
+  },
+  "tagFieldTrack": "Track number",
+  "@tagFieldTrack": {
+    "description": "O5 field label."
+  },
+  "tagFieldDisc": "Disc number",
+  "@tagFieldDisc": {
+    "description": "O5 field label."
+  },
+  "tagFieldCover": "Cover",
+  "@tagFieldCover": {
+    "description": "O5 field group label."
+  },
+  "tagFieldLyrics": "Lyrics",
+  "@tagFieldLyrics": {
+    "description": "O5 field group label."
+  },
+  "tagLyricsClear": "Clear lyrics",
+  "@tagLyricsClear": {
+    "description": "O5 clears the staged lyrics."
+  },
+  "tagSaveFailed": "Some files could not be saved:",
+  "@tagSaveFailed": {
+    "description": "O5 lists per-file failures."
+  },
+  "tagSaved": "{count, plural, =1{Tag saved} other{# tags saved}}",
+  "@tagSaved": {
+    "description": "O5 confirmation.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagDiscardTitle": "Discard your changes?",
+  "@tagDiscardTitle": {
+    "description": "O5 discard confirmation title (§8.3)."
+  },
+  "tagDiscardBody": "Unsaved edits will be lost.",
+  "@tagDiscardBody": {
+    "description": "O5 discard confirmation body."
+  },
+  "tagDiscardKeep": "Keep editing",
+  "@tagDiscardKeep": {
+    "description": "O5 discard confirmation: stay."
+  },
+  "tagInvalidNumber": "Enter a whole number.",
+  "@tagInvalidNumber": {
+    "description": "O5 numeric field error."
+  },
+  "tagNothingChanged": "Nothing to save.",
+  "@tagNothingChanged": {
+    "description": "O5 with no edits."
+  },
+  "smartEditorNew": "New smart playlist",
+  "@smartEditorNew": {
+    "description": "S7 title."
+  },
+  "smartEditorEdit": "Edit smart playlist",
+  "@smartEditorEdit": {
+    "description": "S7 title when editing."
+  },
+  "smartName": "Name",
+  "@smartName": {
+    "description": "S7 name field."
+  },
+  "smartNameRequired": "Enter a name",
+  "@smartNameRequired": {
+    "description": "S7 validation under the name field."
+  },
+  "smartMatch": "Match",
+  "@smartMatch": {
+    "description": "S7 match-all/any label."
+  },
+  "smartMatchAll": "All",
+  "@smartMatchAll": {
+    "description": "S7 match all."
+  },
+  "smartMatchAny": "Any",
+  "@smartMatchAny": {
+    "description": "S7 match any."
+  },
+  "smartMatchSuffix": "of these rules",
+  "@smartMatchSuffix": {
+    "description": "S7 after the match choice."
+  },
+  "smartAddRule": "Add rule",
+  "@smartAddRule": {
+    "description": "S7 button."
+  },
+  "smartRemoveRule": "Remove this rule",
+  "@smartRemoveRule": {
+    "description": "S7 per-rule button."
+  },
+  "smartOrder": "Order",
+  "@smartOrder": {
+    "description": "S7 sort label."
+  },
+  "smartLimit": "Limit",
+  "@smartLimit": {
+    "description": "S7 limit label."
+  },
+  "smartLimitNone": "None",
+  "@smartLimitNone": {
+    "description": "S7 limit placeholder."
+  },
+  "smartSortAlbum": "Album order",
+  "@smartSortAlbum": {
+    "description": "S7 sort option."
+  },
+  "smartSortAddedDesc": "Recently added",
+  "@smartSortAddedDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortPlaysDesc": "Most played",
+  "@smartSortPlaysDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortPlayedDesc": "Recently played",
+  "@smartSortPlayedDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortTitle": "Title (A–Z)",
+  "@smartSortTitle": {
+    "description": "S7 sort option."
+  },
+  "smartSortRandom": "Random",
+  "@smartSortRandom": {
+    "description": "S7 sort option."
+  },
+  "smartFieldTitle": "Title",
+  "@smartFieldTitle": {
+    "description": "Smart rule field."
+  },
+  "smartFieldArtist": "Artist",
+  "@smartFieldArtist": {
+    "description": "Smart rule field."
+  },
+  "smartFieldAlbum": "Album",
+  "@smartFieldAlbum": {
+    "description": "Smart rule field."
+  },
+  "smartFieldCodec": "Format",
+  "@smartFieldCodec": {
+    "description": "Smart rule field."
+  },
+  "smartFieldBits": "Bit depth",
+  "@smartFieldBits": {
+    "description": "Smart rule field."
+  },
+  "smartFieldRate": "Sample rate",
+  "@smartFieldRate": {
+    "description": "Smart rule field."
+  },
+  "smartFieldYear": "Year",
+  "@smartFieldYear": {
+    "description": "Smart rule field."
+  },
+  "smartFieldDuration": "Length",
+  "@smartFieldDuration": {
+    "description": "Smart rule field."
+  },
+  "smartFieldPlays": "Plays",
+  "@smartFieldPlays": {
+    "description": "Smart rule field."
+  },
+  "smartFieldPlayed": "Last played",
+  "@smartFieldPlayed": {
+    "description": "Smart rule field."
+  },
+  "smartFieldAdded": "Added",
+  "@smartFieldAdded": {
+    "description": "Smart rule field."
+  },
+  "smartFieldLiked": "Favorite",
+  "@smartFieldLiked": {
+    "description": "Smart rule field."
+  },
+  "smartOpContains": "contains",
+  "@smartOpContains": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNotContains": "does not contain",
+  "@smartOpNotContains": {
+    "description": "Smart rule operator."
+  },
+  "smartOpIs": "is",
+  "@smartOpIs": {
+    "description": "Smart rule operator."
+  },
+  "smartOpIsNot": "is not",
+  "@smartOpIsNot": {
+    "description": "Smart rule operator."
+  },
+  "smartOpGte": "at least",
+  "@smartOpGte": {
+    "description": "Smart rule operator."
+  },
+  "smartOpLte": "at most",
+  "@smartOpLte": {
+    "description": "Smart rule operator."
+  },
+  "smartOpEq": "equals",
+  "@smartOpEq": {
+    "description": "Smart rule operator."
+  },
+  "smartOpWithin": "within",
+  "@smartOpWithin": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNotWithin": "not within",
+  "@smartOpNotWithin": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNever": "never",
+  "@smartOpNever": {
+    "description": "Smart rule operator."
+  },
+  "smartOpYes": "yes",
+  "@smartOpYes": {
+    "description": "Smart rule operator for the favorite field."
+  },
+  "smartOpNo": "no",
+  "@smartOpNo": {
+    "description": "Smart rule operator for the favorite field."
+  },
+  "smartRuleValue": "Value",
+  "@smartRuleValue": {
+    "description": "Smart rule value field."
+  },
+  "playlistsSmartSection": "Smart playlists",
+  "@playlistsSmartSection": {
+    "description": "S5 master list section heading."
+  },
+  "playlistsCustomSection": "Playlists",
+  "@playlistsCustomSection": {
+    "description": "S5 master list section heading."
+  },
+  "playlistsEmpty": "No playlists yet",
+  "@playlistsEmpty": {
+    "description": "S5 empty state title."
+  },
+  "playlistsEmptyBody": "Create one with New playlist.",
+  "@playlistsEmptyBody": {
+    "description": "S5 empty state body."
+  },
+  "playlistCreateTitle": "New playlist",
+  "@playlistCreateTitle": {
+    "description": "O7 create dialog title."
+  },
+  "playlistRenameTitle": "Rename playlist",
+  "@playlistRenameTitle": {
+    "description": "O7 rename dialog title."
+  },
+  "playlistName": "Playlist name",
+  "@playlistName": {
+    "description": "O7 name field."
+  },
+  "playlistDeleteTitle": "Delete “{name}”?",
+  "@playlistDeleteTitle": {
+    "description": "§8.3 delete-playlist confirmation title.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistDeleteBody": "The playlist is removed; your music files stay where they are.",
+  "@playlistDeleteBody": {
+    "description": "§8.3 delete-playlist confirmation body."
+  },
+  "playlistSongs": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}}",
+  "@playlistSongs": {
+    "description": "Playlist row subtitle.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shortcutsDialogTitle": "Keyboard shortcuts",
+  "@shortcutsDialogTitle": {
+    "description": "O10 dialog title."
+  },
+  "shortcutsSearch": "Search shortcuts",
+  "@shortcutsSearch": {
+    "description": "O10 search field."
+  },
+  "shortcutsNoMatches": "No matching shortcuts",
+  "@shortcutsNoMatches": {
+    "description": "O10 empty search result."
+  },
+  "shortcutsOpen": "Open the shortcuts sheet",
+  "@shortcutsOpen": {
+    "description": "Settings → About action label."
+  },
+  "shortcutsSheetDescription": "Every action, in one searchable list.",
+  "@shortcutsSheetDescription": {
+    "description": "Settings → About description."
+  },
+  "audioPanelTitle": "Audio",
+  "@audioPanelTitle": {
+    "description": "O4 audio panel title."
+  },
+  "audioPanelBitPerfect": "Bit-perfect status",
+  "@audioPanelBitPerfect": {
+    "description": "O4 status line label."
+  },
+  "audioPanelRefresh": "Refresh devices",
+  "@audioPanelRefresh": {
+    "description": "O4 device refresh button."
+  },
+  "audioPanelEqualizer": "Open the equalizer",
+  "@audioPanelEqualizer": {
+    "description": "O4 link to Settings → Equalizer."
+  },
+  "audioPanelOpenSettings": "Audio settings",
+  "@audioPanelOpenSettings": {
+    "description": "O4 full settings link."
+  },
+  "audioPanelNotDirect": "Shared output",
+  "@audioPanelNotDirect": {
+    "description": "O4 when the output is not direct."
+  },
+  "audioPanelDirect": "Direct output",
+  "@audioPanelDirect": {
+    "description": "O4 when the output is direct."
+  },
+  "lyricsBatchOpen": "Fetch lyrics…",
+  "@lyricsBatchOpen": {
+    "description": "Settings → Online sources action label."
+  },
+  "lyricsBatchOpenDescription": "Search the enabled providers for every track in your folders.",
+  "@lyricsBatchOpenDescription": {
+    "description": "Settings → Online sources action description."
+  },
+  "confirmRemoveAlbumsTitle": "Remove {count, plural, =1{this album} other{# albums}} from your library?",
+  "@confirmRemoveAlbumsTitle": {
+    "description": "§8.3 remove-from-library title.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirmRemoveAlbumsBody": "Your music files stay where they are. If the folder is still in your library, a rescan adds them back.",
+  "@confirmRemoveAlbumsBody": {
+    "description": "§8.3 remove-from-library body."
+  },
+  "addToPlaylistTitle": "Add to playlist",
+  "@addToPlaylistTitle": {
+    "description": "O3 picker title."
+  },
+  "addToPlaylistNew": "New playlist…",
+  "@addToPlaylistNew": {
+    "description": "O3 first row."
+  },
+  "addToPlaylistSearch": "Search playlists",
+  "@addToPlaylistSearch": {
+    "description": "O3 search field."
+  },
+  "addToPlaylistAdded": "Added “{name}”",
+  "@addToPlaylistAdded": {
+    "description": "O3 polite announcement.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addToPlaylistRemoved": "Removed from “{name}”",
+  "@addToPlaylistRemoved": {
+    "description": "O3 polite announcement.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonDelete": "Delete",
+  "@commonDelete": {
+    "description": "Confirms the destructive action."
+  },
+  "playlistDeleted": "Deleted “{name}”",
+  "@playlistDeleted": {
+    "description": "Undo snackbar text after deleting a playlist.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistsFavorites": "Favorites",
+  "@playlistsFavorites": {
+    "description": "The S5 Favorites row title."
+  },
+  "pickerTypeImagePath": "Enter the image path",
+  "@pickerTypeImagePath": {
+    "description": "Typed-path fallback title when the image picker is unavailable."
+  },
+  "pickerImagePathLabel": "Image path",
+  "@pickerImagePathLabel": {
+    "description": "Field label for the typed image path."
+  },
+  "pickerTypeFolderPath": "Enter the folder path",
+  "@pickerTypeFolderPath": {
+    "description": "Typed-path fallback title when the folder picker is unavailable."
+  },
+  "pickerFolderPathLabel": "Folder path",
+  "@pickerFolderPathLabel": {
+    "description": "Field label for the typed folder path."
+  },
+  "pickerUnavailableBody": "The system picker isn't available here.",
+  "@pickerUnavailableBody": {
+    "description": "Shown before the typed-path fallback."
+  },
+  "coverPickerSearchFailed": "Could not search for covers.",
+  "@coverPickerSearchFailed": {
+    "description": "Cover picker when the provider search failed."
+  },
+  "lyricPickerSearchFailed": "Could not search for lyrics.",
+  "@lyricPickerSearchFailed": {
+    "description": "Lyric picker when the provider search failed."
+  },
+  "bitPerfectReasonVolume": "Volume is applied digitally",
+  "@bitPerfectReasonVolume": {
+    "description": "O4 reason: the volume stage alters the signal."
+  },
+  "bitPerfectReasonEqualizer": "Equalizer is active",
+  "@bitPerfectReasonEqualizer": {
+    "description": "O4 reason: the equalizer alters the signal."
+  },
+  "bitPerfectReasonReplayGain": "ReplayGain is applied",
+  "@bitPerfectReasonReplayGain": {
+    "description": "O4 reason: ReplayGain alters the level."
+  },
+  "bitPerfectReasonResampling": "The sample rate is resampled",
+  "@bitPerfectReasonResampling": {
+    "description": "O4 reason: resampling alters the stream."
+  },
+  "bitPerfectReasonChannelMixing": "Channels are mixed",
+  "@bitPerfectReasonChannelMixing": {
+    "description": "O4 reason: channel mixing alters the stream."
+  },
+  "bitPerfectReasonBitDepthReduction": "The bit depth is reduced",
+  "@bitPerfectReasonBitDepthReduction": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonLossyCodec": "The source is lossy",
+  "@bitPerfectReasonLossyCodec": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonSharedOutput": "The output is shared",
+  "@bitPerfectReasonSharedOutput": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonHardwareUnavailable": "Direct hardware is unavailable",
+  "@bitPerfectReasonHardwareUnavailable": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonOther": "Another stage alters the signal",
+  "@bitPerfectReasonOther": {
+    "description": "O4 reason fallback."
   }
 }

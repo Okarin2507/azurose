@@ -445,7 +445,7 @@ impl Coordinator {
         // it has not switched to yet).
         self.emit(EventKind::Transport(
             event::transport::Event::CurrentChanged {
-                track: Some((&track).into()),
+                track: Some(self.track_ref(&track)),
             },
         ));
         self.load_lyrics_async(&track);

@@ -151,11 +151,39 @@ pub struct TrackRef {
     pub bits_per_sample: i32,
     /// Average bitrate in kbps; 0 when unknown (streams).
     pub bitrate_kbps: i32,
+    /// The opaque album key (`name + U+001F + album artist`) used by the library routes, or
+    /// null for streams and tracks with no album (WP5.6: full-player "Go to album").
+    pub album_key: Option<String>,
+    /// The artist page key for [`artist`](Self::artist), or null for streams (WP5.6:
+    /// full-player "Go to artist").
+    pub artist_key: Option<String>,
 }
 
 impl From<&PlayableTrack> for TrackRef {
     fn from(track: &PlayableTrack) -> Self {
+        Self::from_playable(track, None)
+    }
+}
+
+impl TrackRef {
+    /// Builds the reference, resolving the album key against the album's own artist when the
+    /// host knows it: a track's `artist` may differ from its album's (compilations), while the
+    /// library route keys albums by `(name, album artist)`.
+    pub(crate) fn from_playable(track: &PlayableTrack, album_artist: Option<&str>) -> Self {
         let local = track.local_track();
+        // The album key is only trustworthy when the host resolved the containing album: the
+        // track's own artist differs from the album artist on compilations, and a fallback key
+        // would route to an album that does not exist (WP5.6 review r1, finding 3).
+        let album_key = local
+            .filter(|t| !t.album.trim().is_empty())
+            .and_then(|t| {
+                album_artist
+                    .map(|artist| super::query::album_key(&t.album, artist))
+            });
+        // Artist pages key on the single-artist form: a collaboration credit has no page key.
+        let artist_key = local
+            .filter(|t| !t.artist.trim().is_empty())
+            .and_then(|t| azurose_core::library_view::single_artist_key(&t.artist));
         Self {
             key: track.runtime_key().to_owned(),
             title: track.title().to_owned(),
@@ -170,6 +198,8 @@ impl From<&PlayableTrack> for TrackRef {
             sample_rate: local.map(|t| t.sample_rate).unwrap_or(0),
             bits_per_sample: local.map(|t| t.bits_per_sample).unwrap_or(0),
             bitrate_kbps: local.map(|t| t.bitrate_kbps).unwrap_or(0),
+            album_key,
+            artist_key,
         }
     }
 }
@@ -507,66 +537,4 @@ pub struct ImportFileReport {
 }
 
 #[cfg(test)]
-mod tests {
-    use azurose_core::{Track, YtmTrack};
-
-    use super::*;
-
-    #[test]
-    fn track_ref_carries_local_spec_fields() {
-        let track = PlayableTrack::Local(Track {
-            id: "/m/a.flac".to_owned(),
-            title: "A".to_owned(),
-            codec: "FLAC".to_owned(),
-            sample_rate: 44_100,
-            bits_per_sample: 16,
-            bitrate_kbps: 1_000,
-            ..Track::default()
-        });
-        let reference = TrackRef::from(&track);
-        assert!(reference.is_local);
-        assert_eq!(reference.codec, "FLAC");
-        assert_eq!(reference.sample_rate, 44_100);
-        assert_eq!(reference.bits_per_sample, 16);
-        assert_eq!(reference.bitrate_kbps, 1_000);
-    }
-
-    #[test]
-    fn track_ref_normalizes_local_codec_names_and_drops_unknown_audio() {
-        for (raw, expected) in [
-            ("MPEG 1 Layer 3", "MP3"),
-            ("Vorbis I", "OGG"),
-            ("PCM", "WAV"),
-            ("Windows Media Audio", "WMA"),
-            ("AUDIO", ""),
-        ] {
-            let track = PlayableTrack::Local(Track {
-                id: format!("/m/{raw}.bin"),
-                codec: raw.to_owned(),
-                ..Track::default()
-            });
-            assert_eq!(TrackRef::from(&track).codec, expected, "raw={raw}");
-        }
-    }
-
-    #[test]
-    fn track_ref_zeroes_spec_fields_for_streams() {
-        let track = PlayableTrack::YouTubeMusic(YtmTrack::new(
-            "dQw4w9WgXcQ",
-            "Song",
-            "Artist",
-            "Album",
-            213.0,
-            None,
-            None,
-            None,
-            None,
-        ));
-        let reference = TrackRef::from(&track);
-        assert!(!reference.is_local);
-        assert_eq!(reference.codec, "");
-        assert_eq!(reference.sample_rate, 0);
-        assert_eq!(reference.bits_per_sample, 0);
-        assert_eq!(reference.bitrate_kbps, 0);
-    }
-}
+mod tests;

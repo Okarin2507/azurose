@@ -10,7 +10,7 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::lyrics;
 use flutter_rust_bridge::frb;
 
-use crate::api::engine::{BridgeError, LyricsSaveTarget, engine, send_or_closed};
+use crate::api::engine::{BridgeError, LyricSaveMode, LyricsSaveTarget, engine, send_or_closed};
 
 pub use azurose_engine::protocol::query::OnlineLyricCandidate;
 
@@ -56,6 +56,42 @@ pub fn apply_lyrics(
             text,
             target,
         }),
+    )
+}
+
+/// Starts the O6 lyrics batch over the given folders/files (`Lyrics::StartBatch`), with the
+/// provider switches from the live settings.
+///
+/// Progress arrives as `Lyrics::BatchProgress` and the summary as `Lyrics::BatchFinished`;
+/// the returned job id is the one both carry, so a dialog ignores a stale run.
+#[frb]
+pub async fn start_lyrics_batch(
+    targets: Vec<String>,
+    save_mode: LyricSaveMode,
+    skip_existing: bool,
+) -> Result<u64, BridgeError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
+    let settings = crate::api::settings::current_settings().await?;
+    let job_id = NEXT_JOB.fetch_add(1, Ordering::Relaxed);
+    send_or_closed(
+        &engine()?,
+        Command::Lyrics(lyrics::Command::StartBatch {
+            job_id,
+            targets: targets.into_iter().map(std::path::PathBuf::from).collect(),
+            save_mode,
+            skip_existing,
+            providers: azurose_engine::protocol::types::LyricProviders::from_settings(&settings),
+        }),
+    )?;
+    Ok(job_id)
+}
+
+/// Stops the running lyrics batch (`Lyrics::CancelBatch`); `Lyrics::BatchFinished` reports it.
+pub fn cancel_lyrics_batch() -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Lyrics(lyrics::Command::CancelBatch),
     )
 }
 

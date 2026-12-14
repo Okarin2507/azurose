@@ -63,8 +63,6 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.tune,
     group: CatalogueGroup.library,
     shortcut: 'F2',
-    // TODO(GAP-B1): no bridge wrapper for Collections::RenamePlaylist.
-    gap: 'GAP-B1: Collections::RenamePlaylist bridge call',
   );
   static const CatalogueAction changeCover = CatalogueAction(
     id: 'playlist.changeCover',
@@ -151,6 +149,8 @@ abstract final class PlaylistActions {
     l10n: l10n,
     callbacks: <String, VoidCallback>{
       if (target.onOpen != null) 'playlist.open': target.onOpen!,
+      if (target.kind == PlaylistKind.custom && target.onRename != null)
+        'playlist.rename': target.onRename!,
       if (target.kind == PlaylistKind.smart && target.onEditRules != null)
         'playlist.editRules': target.onEditRules!,
       if (target.kind != PlaylistKind.liked && target.playlistId != null)

@@ -120,13 +120,30 @@ impl Coordinator {
             QueueSection::PlayNext => self.queue.play_next_tracks(),
             QueueSection::Source => self.queue.source_tracks(),
         };
+        // One pass over the albums builds the track -> album-artist index for this page; a
+        // per-row album scan would be quadratic on large libraries (WP5.6 review r1, finding 16).
+        let album_artists: std::collections::HashMap<&str, &str> = self
+            .albums
+            .iter()
+            .flat_map(|album| {
+                album
+                    .tracks
+                    .iter()
+                    .map(move |track| (track.id.as_str(), album.artist.as_str()))
+            })
+            .collect();
         let items = queue_window(tracks.len(), offset, limit)
             .map(|index| QueueItem {
                 position: match section {
                     QueueSection::PlayNext => QueueRef::PlayNext(index as u32),
                     QueueSection::Source => QueueRef::Source(index as u32),
                 },
-                track: TrackRef::from(&tracks[index]),
+                track: TrackRef::from_playable(
+                    &tracks[index],
+                    album_artists
+                        .get(tracks[index].runtime_key())
+                        .copied(),
+                ),
             })
             .collect();
         Page {

@@ -345,7 +345,9 @@ void main() {
     await tester.pumpAndSettle();
     for (int i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 10));
-      if (bridge.calls.where((BridgeCall c) => c.name == 'computeRecap').length >=
+      if (bridge.calls
+              .where((BridgeCall c) => c.name == 'computeRecap')
+              .length >=
           2) {
         break;
       }

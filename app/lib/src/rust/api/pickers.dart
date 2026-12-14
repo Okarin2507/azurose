@@ -14,6 +14,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<List<String>> pickMusicFiles() =>
     RustLib.instance.api.crateApiPickersPickMusicFiles();
 
+/// Opens the native image picker for a cover / artist picture (JPEG, PNG, WebP; `None` =
+/// cancelled). WP5.6 cover and artist-picture pickers.
+Future<String?> pickCoverImage() =>
+    RustLib.instance.api.crateApiPickersPickCoverImage();
+
 /// Opens the native import picker for a playlist / backup file (`.m3u`, `.m3u8`, `.zip`;
 /// `None` = cancelled).
 Future<String?> pickPlaylistImportFile() =>

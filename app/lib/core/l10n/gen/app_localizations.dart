@@ -3801,6 +3801,1050 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{minutes} min'**
   String statsDurationMinutes(String minutes);
+
+  /// Saves the dialog's edits.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get commonSave;
+
+  /// Creates the item the dialog describes.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get commonCreate;
+
+  /// Leaves the files in the library (O9 Review).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep'**
+  String get commonKeep;
+
+  /// Removes the listed items (O9 Review).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get commonRemove;
+
+  /// Discards unsaved edits (O5).
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get commonDiscard;
+
+  /// Closes the dialog without changes.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get commonClose;
+
+  /// Restores the default (cover, picture).
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get commonReset;
+
+  /// Opens the native image picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose image…'**
+  String get commonChooseImage;
+
+  /// Runs a provider search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search online'**
+  String get commonSearchOnline;
+
+  /// The O3 picker's row state after adding.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get commonAdded;
+
+  /// The O3 picker's row state after removing.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed'**
+  String get commonRemoved;
+
+  /// An empty search result line.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches'**
+  String get commonNoMatches;
+
+  /// Fallback failure line for an overlay action.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again.'**
+  String get commonSaveFailed;
+
+  /// The O9 banner line after a scan found missing files.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 track is missing from your folders} other{{count} tracks are missing from your folders}}'**
+  String missingTracksBanner(int count);
+
+  /// Opens the O9 Review dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get missingTracksReview;
+
+  /// O9 Review dialog title (UX_SPEC §4.11).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove missing tracks?'**
+  String get missingTracksDialogTitle;
+
+  /// O9 Review dialog body (UX_SPEC §4.11).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can\'t find these files any more. Removing them also removes them from playlists. Your other files are not touched.'**
+  String get missingTracksDialogBody;
+
+  /// Label above the roots the engine reported.
+  ///
+  /// In en, this message translates to:
+  /// **'Searched these folders:'**
+  String get missingTracksRoots;
+
+  /// Confirmation after Keep.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing tracks kept'**
+  String get missingTracksKept;
+
+  /// O5 album cover picker title.
+  ///
+  /// In en, this message translates to:
+  /// **'Change cover'**
+  String get coverPickerTitle;
+
+  /// Cover picker artist field.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get coverPickerArtist;
+
+  /// Cover picker album field.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get coverPickerAlbum;
+
+  /// Cover picker search button tooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Search the enabled services for this album\'s cover'**
+  String get coverPickerSearch;
+
+  /// Cover picker while a search runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching…'**
+  String get coverPickerSearching;
+
+  /// Cover picker result count.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No covers found} =1{1 cover found} other{{count} covers found}}'**
+  String coverPickerFound(int count);
+
+  /// Cover picker: use a local image file.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose image…'**
+  String get coverPickerChooseFile;
+
+  /// Cover picker: remove the cached cover.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset cover'**
+  String get coverPickerReset;
+
+  /// Cover picker reset description.
+  ///
+  /// In en, this message translates to:
+  /// **'Removes the cached cover so the file\'s own art is used again.'**
+  String get coverPickerResetDescription;
+
+  /// Cover picker failure line.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not set the cover.'**
+  String get coverPickerApplyFailed;
+
+  /// O5 track lyric picker title.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose lyrics'**
+  String get lyricPickerTitle;
+
+  /// Lyric picker empty state.
+  ///
+  /// In en, this message translates to:
+  /// **'No lyrics found for this track.'**
+  String get lyricPickerNoResults;
+
+  /// Candidate carries timestamps.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced'**
+  String get lyricPickerSynced;
+
+  /// Candidate has no timestamps.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain text'**
+  String get lyricPickerPlain;
+
+  /// Candidate is marked instrumental.
+  ///
+  /// In en, this message translates to:
+  /// **'Instrumental'**
+  String get lyricPickerInstrumental;
+
+  /// Applies the chosen candidate.
+  ///
+  /// In en, this message translates to:
+  /// **'Use these lyrics'**
+  String get lyricPickerApply;
+
+  /// Confirmation after applying lyrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics saved'**
+  String get lyricPickerApplied;
+
+  /// Lyric picker failure line.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the lyrics.'**
+  String get lyricPickerFailed;
+
+  /// Opens the O5 lyric picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch lyrics…'**
+  String get lyricPickerFetch;
+
+  /// O6 lyrics batch dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch lyrics for the library'**
+  String get lyricsBatchTitle;
+
+  /// O6 description.
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose searches the enabled providers for every track in these folders.'**
+  String get lyricsBatchBody;
+
+  /// O6 targets label.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders'**
+  String get lyricsBatchFolders;
+
+  /// O6 target picker button.
+  ///
+  /// In en, this message translates to:
+  /// **'Add folder…'**
+  String get lyricsBatchAddFolder;
+
+  /// O6 with no provider enabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable at least one lyrics provider in Online sources first.'**
+  String get lyricsBatchNoProviders;
+
+  /// O6 validation line.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least one folder.'**
+  String get lyricsBatchNoTargets;
+
+  /// O6 save target label.
+  ///
+  /// In en, this message translates to:
+  /// **'Write lyrics to'**
+  String get lyricsBatchSaveTarget;
+
+  /// O6 save mode.
+  ///
+  /// In en, this message translates to:
+  /// **'A .lrc file beside each track'**
+  String get lyricsBatchSidecar;
+
+  /// O6 save mode.
+  ///
+  /// In en, this message translates to:
+  /// **'The file\'s lyrics tag'**
+  String get lyricsBatchEmbed;
+
+  /// O6 save mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Both'**
+  String get lyricsBatchBoth;
+
+  /// O6 option.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip tracks that already have lyrics'**
+  String get lyricsBatchSkip;
+
+  /// O6 start button.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get lyricsBatchStart;
+
+  /// O6 cancel button.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel batch'**
+  String get lyricsBatchCancel;
+
+  /// O6 phase line.
+  ///
+  /// In en, this message translates to:
+  /// **'Discovering audio files…'**
+  String get lyricsBatchDiscovering;
+
+  /// O6 progress line.
+  ///
+  /// In en, this message translates to:
+  /// **'{processed} of {total}'**
+  String lyricsBatchProgress(int processed, int total);
+
+  /// O6 banner line while running.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetching lyrics · {processed} of {total}'**
+  String lyricsBatchRunning(int processed, int total);
+
+  /// O6 summary title.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics batch finished'**
+  String get lyricsBatchFinishedTitle;
+
+  /// O6 summary title when cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics batch cancelled'**
+  String get lyricsBatchCancelledTitle;
+
+  /// O6 summary counts.
+  ///
+  /// In en, this message translates to:
+  /// **'{synced} synced · {plain} plain · {skipped} skipped · {notFound} not found · {failed} failed'**
+  String lyricsBatchSummary(
+    int synced,
+    int plain,
+    int skipped,
+    int notFound,
+    int failed,
+  );
+
+  /// O6 hides the dialog into a banner.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get lyricsBatchMinimize;
+
+  /// O5 tag editor title.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit tags'**
+  String get tagEditorTitle;
+
+  /// O5 tag editor title for an album.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit tags · {count} tracks'**
+  String tagEditorTitleCount(int count);
+
+  /// O5 helper line.
+  ///
+  /// In en, this message translates to:
+  /// **'Only changed fields are written into the files.'**
+  String get tagEditorDescription;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get tagFieldTitle;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get tagFieldArtist;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get tagFieldAlbum;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Album artist'**
+  String get tagFieldAlbumArtist;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get tagFieldYear;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Track number'**
+  String get tagFieldTrack;
+
+  /// O5 field label.
+  ///
+  /// In en, this message translates to:
+  /// **'Disc number'**
+  String get tagFieldDisc;
+
+  /// O5 field group label.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover'**
+  String get tagFieldCover;
+
+  /// O5 field group label.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics'**
+  String get tagFieldLyrics;
+
+  /// O5 clears the staged lyrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear lyrics'**
+  String get tagLyricsClear;
+
+  /// O5 lists per-file failures.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files could not be saved:'**
+  String get tagSaveFailed;
+
+  /// O5 confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Tag saved} other{# tags saved}}'**
+  String tagSaved(int count);
+
+  /// O5 discard confirmation title (§8.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes?'**
+  String get tagDiscardTitle;
+
+  /// O5 discard confirmation body.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved edits will be lost.'**
+  String get tagDiscardBody;
+
+  /// O5 discard confirmation: stay.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get tagDiscardKeep;
+
+  /// O5 numeric field error.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number.'**
+  String get tagInvalidNumber;
+
+  /// O5 with no edits.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to save.'**
+  String get tagNothingChanged;
+
+  /// S7 title.
+  ///
+  /// In en, this message translates to:
+  /// **'New smart playlist'**
+  String get smartEditorNew;
+
+  /// S7 title when editing.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit smart playlist'**
+  String get smartEditorEdit;
+
+  /// S7 name field.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get smartName;
+
+  /// S7 validation under the name field.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name'**
+  String get smartNameRequired;
+
+  /// S7 match-all/any label.
+  ///
+  /// In en, this message translates to:
+  /// **'Match'**
+  String get smartMatch;
+
+  /// S7 match all.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get smartMatchAll;
+
+  /// S7 match any.
+  ///
+  /// In en, this message translates to:
+  /// **'Any'**
+  String get smartMatchAny;
+
+  /// S7 after the match choice.
+  ///
+  /// In en, this message translates to:
+  /// **'of these rules'**
+  String get smartMatchSuffix;
+
+  /// S7 button.
+  ///
+  /// In en, this message translates to:
+  /// **'Add rule'**
+  String get smartAddRule;
+
+  /// S7 per-rule button.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this rule'**
+  String get smartRemoveRule;
+
+  /// S7 sort label.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get smartOrder;
+
+  /// S7 limit label.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit'**
+  String get smartLimit;
+
+  /// S7 limit placeholder.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get smartLimitNone;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Album order'**
+  String get smartSortAlbum;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently added'**
+  String get smartSortAddedDesc;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Most played'**
+  String get smartSortPlaysDesc;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently played'**
+  String get smartSortPlayedDesc;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Title (A–Z)'**
+  String get smartSortTitle;
+
+  /// S7 sort option.
+  ///
+  /// In en, this message translates to:
+  /// **'Random'**
+  String get smartSortRandom;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get smartFieldTitle;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get smartFieldArtist;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get smartFieldAlbum;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get smartFieldCodec;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit depth'**
+  String get smartFieldBits;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample rate'**
+  String get smartFieldRate;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get smartFieldYear;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Length'**
+  String get smartFieldDuration;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays'**
+  String get smartFieldPlays;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Last played'**
+  String get smartFieldPlayed;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get smartFieldAdded;
+
+  /// Smart rule field.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite'**
+  String get smartFieldLiked;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'contains'**
+  String get smartOpContains;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'does not contain'**
+  String get smartOpNotContains;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'is'**
+  String get smartOpIs;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'is not'**
+  String get smartOpIsNot;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'at least'**
+  String get smartOpGte;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'at most'**
+  String get smartOpLte;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'equals'**
+  String get smartOpEq;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'within'**
+  String get smartOpWithin;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'not within'**
+  String get smartOpNotWithin;
+
+  /// Smart rule operator.
+  ///
+  /// In en, this message translates to:
+  /// **'never'**
+  String get smartOpNever;
+
+  /// Smart rule operator for the favorite field.
+  ///
+  /// In en, this message translates to:
+  /// **'yes'**
+  String get smartOpYes;
+
+  /// Smart rule operator for the favorite field.
+  ///
+  /// In en, this message translates to:
+  /// **'no'**
+  String get smartOpNo;
+
+  /// Smart rule value field.
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get smartRuleValue;
+
+  /// S5 master list section heading.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart playlists'**
+  String get playlistsSmartSection;
+
+  /// S5 master list section heading.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists'**
+  String get playlistsCustomSection;
+
+  /// S5 empty state title.
+  ///
+  /// In en, this message translates to:
+  /// **'No playlists yet'**
+  String get playlistsEmpty;
+
+  /// S5 empty state body.
+  ///
+  /// In en, this message translates to:
+  /// **'Create one with New playlist.'**
+  String get playlistsEmptyBody;
+
+  /// O7 create dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'New playlist'**
+  String get playlistCreateTitle;
+
+  /// O7 rename dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename playlist'**
+  String get playlistRenameTitle;
+
+  /// O7 name field.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist name'**
+  String get playlistName;
+
+  /// §8.3 delete-playlist confirmation title.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete “{name}”?'**
+  String playlistDeleteTitle(String name);
+
+  /// §8.3 delete-playlist confirmation body.
+  ///
+  /// In en, this message translates to:
+  /// **'The playlist is removed; your music files stay where they are.'**
+  String get playlistDeleteBody;
+
+  /// Playlist row subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}}'**
+  String playlistSongs(int count);
+
+  /// O10 dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcuts'**
+  String get shortcutsDialogTitle;
+
+  /// O10 search field.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shortcuts'**
+  String get shortcutsSearch;
+
+  /// O10 empty search result.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching shortcuts'**
+  String get shortcutsNoMatches;
+
+  /// Settings → About action label.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the shortcuts sheet'**
+  String get shortcutsOpen;
+
+  /// Settings → About description.
+  ///
+  /// In en, this message translates to:
+  /// **'Every action, in one searchable list.'**
+  String get shortcutsSheetDescription;
+
+  /// O4 audio panel title.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get audioPanelTitle;
+
+  /// O4 status line label.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit-perfect status'**
+  String get audioPanelBitPerfect;
+
+  /// O4 device refresh button.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh devices'**
+  String get audioPanelRefresh;
+
+  /// O4 link to Settings → Equalizer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the equalizer'**
+  String get audioPanelEqualizer;
+
+  /// O4 full settings link.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio settings'**
+  String get audioPanelOpenSettings;
+
+  /// O4 when the output is not direct.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared output'**
+  String get audioPanelNotDirect;
+
+  /// O4 when the output is direct.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct output'**
+  String get audioPanelDirect;
+
+  /// Settings → Online sources action label.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch lyrics…'**
+  String get lyricsBatchOpen;
+
+  /// Settings → Online sources action description.
+  ///
+  /// In en, this message translates to:
+  /// **'Search the enabled providers for every track in your folders.'**
+  String get lyricsBatchOpenDescription;
+
+  /// §8.3 remove-from-library title.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {count, plural, =1{this album} other{# albums}} from your library?'**
+  String confirmRemoveAlbumsTitle(int count);
+
+  /// §8.3 remove-from-library body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your music files stay where they are. If the folder is still in your library, a rescan adds them back.'**
+  String get confirmRemoveAlbumsBody;
+
+  /// O3 picker title.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to playlist'**
+  String get addToPlaylistTitle;
+
+  /// O3 first row.
+  ///
+  /// In en, this message translates to:
+  /// **'New playlist…'**
+  String get addToPlaylistNew;
+
+  /// O3 search field.
+  ///
+  /// In en, this message translates to:
+  /// **'Search playlists'**
+  String get addToPlaylistSearch;
+
+  /// O3 polite announcement.
+  ///
+  /// In en, this message translates to:
+  /// **'Added “{name}”'**
+  String addToPlaylistAdded(String name);
+
+  /// O3 polite announcement.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from “{name}”'**
+  String addToPlaylistRemoved(String name);
+
+  /// Confirms the destructive action.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get commonDelete;
+
+  /// Undo snackbar text after deleting a playlist.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted “{name}”'**
+  String playlistDeleted(String name);
+
+  /// The S5 Favorites row title.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorites'**
+  String get playlistsFavorites;
+
+  /// Typed-path fallback title when the image picker is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the image path'**
+  String get pickerTypeImagePath;
+
+  /// Field label for the typed image path.
+  ///
+  /// In en, this message translates to:
+  /// **'Image path'**
+  String get pickerImagePathLabel;
+
+  /// Typed-path fallback title when the folder picker is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the folder path'**
+  String get pickerTypeFolderPath;
+
+  /// Field label for the typed folder path.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder path'**
+  String get pickerFolderPathLabel;
+
+  /// Shown before the typed-path fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'The system picker isn\'t available here.'**
+  String get pickerUnavailableBody;
+
+  /// Cover picker when the provider search failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not search for covers.'**
+  String get coverPickerSearchFailed;
+
+  /// Lyric picker when the provider search failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not search for lyrics.'**
+  String get lyricPickerSearchFailed;
+
+  /// O4 reason: the volume stage alters the signal.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume is applied digitally'**
+  String get bitPerfectReasonVolume;
+
+  /// O4 reason: the equalizer alters the signal.
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer is active'**
+  String get bitPerfectReasonEqualizer;
+
+  /// O4 reason: ReplayGain alters the level.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain is applied'**
+  String get bitPerfectReasonReplayGain;
+
+  /// O4 reason: resampling alters the stream.
+  ///
+  /// In en, this message translates to:
+  /// **'The sample rate is resampled'**
+  String get bitPerfectReasonResampling;
+
+  /// O4 reason: channel mixing alters the stream.
+  ///
+  /// In en, this message translates to:
+  /// **'Channels are mixed'**
+  String get bitPerfectReasonChannelMixing;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The bit depth is reduced'**
+  String get bitPerfectReasonBitDepthReduction;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The source is lossy'**
+  String get bitPerfectReasonLossyCodec;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The output is shared'**
+  String get bitPerfectReasonSharedOutput;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct hardware is unavailable'**
+  String get bitPerfectReasonHardwareUnavailable;
+
+  /// O4 reason fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Another stage alters the signal'**
+  String get bitPerfectReasonOther;
 }
 
 class _AppLocalizationsDelegate

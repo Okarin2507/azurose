@@ -20,6 +20,7 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
+import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -175,6 +176,12 @@ final class ShortcutHandlers {
     }
     return _layerVisible || _paneVisible || _onPlayerRoute;
   }
+
+  /// `?` opens the O10 sheet; a text field keeps its `?`, and an open modal layer keeps
+  /// its own keys (the guard in the action is the same rule as tier 1).
+  bool showShortcutsEnabled() => notInTextField() && !modalLayerOpen();
+
+  void showShortcuts() => showShortcutsDialog(_context);
 
   /// Esc closes one transient layer and never switches destination —
   /// except the full-player route, which it exits to Library when there

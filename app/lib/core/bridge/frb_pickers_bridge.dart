@@ -35,4 +35,7 @@ mixin FrbPickersBridge implements Bridge {
   @override
   Future<String?> pickPeqExportFile(String suggestedName) =>
       rust.pickPeqExportFile(suggestedName: suggestedName);
+
+  @override
+  Future<String?> pickCoverImage() => rust.pickCoverImage();
 }

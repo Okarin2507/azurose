@@ -180,6 +180,10 @@ SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
         title: l10n.settingsLyricsOvh,
         description: l10n.settingsLyricsProvidersDescription,
       ),
+      'lyricsBatch' => (
+        title: l10n.lyricsBatchOpen,
+        description: l10n.lyricsBatchOpenDescription,
+      ),
       'apiKeys' => (
         title: l10n.settingsApiKeys,
         description: l10n.settingsApiKeysDescription,

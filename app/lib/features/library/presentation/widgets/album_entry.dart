@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/widgets/cover_picker_dialog.dart';
 
 /// An album, in grid ([grid] true) or list form.
 class AlbumEntry extends ConsumerWidget {
@@ -81,6 +82,12 @@ class AlbumEntry extends ConsumerWidget {
           onGoToArtist: artistKey == null
               ? null
               : () => context.go(LibraryRoutes.artist(artistKey!)),
+          onChangeCover: () => showCoverPicker(
+            context,
+            albumKey: album.key,
+            albumName: album.name,
+            artistName: album.artist,
+          ),
         ),
       ),
     );

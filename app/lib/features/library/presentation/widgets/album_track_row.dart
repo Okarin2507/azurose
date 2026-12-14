@@ -13,6 +13,8 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter/widgets.dart';
@@ -100,6 +102,24 @@ class AlbumTrackRow extends ConsumerWidget {
             onGoToArtist: artistKey == null
                 ? null
                 : () => context.go(LibraryRoutes.artist(artistKey)),
+            onAddToPlaylist: () => unawaited(
+              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+            ),
+            onEditTags: () => unawaited(
+              showTagEditor(
+                context,
+                paths: <String>[track.key],
+                albumKey: albumKey,
+                seed: TagEditorSeed(
+                  title: track.title,
+                  artist: track.artist,
+                  album: track.album,
+                  year: track.year > 0 ? track.year : null,
+                  track: track.trackNumber > 0 ? track.trackNumber : null,
+                  disc: track.discNumber > 0 ? track.discNumber : null,
+                ),
+              ),
+            ),
           ),
         ),
       ),

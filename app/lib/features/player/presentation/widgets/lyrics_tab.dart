@@ -6,21 +6,19 @@
 /// ("Loading lyrics"), load error ("Can't read the lyrics file" + Reload),
 /// empty ("No lyrics for this track" + Search online), partial (plain
 /// lyrics labelled "Not synced") and offline (the search snackbar).
-/// Search online applies the best provider candidate (the lyric picker
-/// dialog is WP5.6's); Reload re-reads the file. A search is bound to the
-/// track it started on: switching tracks re-enables the button and the
-/// stale outcome is dropped silently (WP5.4 review).
+/// Search online opens the O5 lyric picker (WP5.6): it lists the provider candidates, previews
+/// the chosen text and applies it to a sidecar `.lrc`. Reload re-reads the file.
 library;
 
 import 'dart:async';
 
-import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/application/lyrics_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog.dart';
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/scheduler.dart';
@@ -36,9 +34,6 @@ class LyricsTab extends ConsumerStatefulWidget {
 }
 
 class _LyricsTabState extends ConsumerState<LyricsTab> {
-  /// Track key a Search online attempt is running for, if any.
-  String? _searchingKey;
-
   /// Track key whose lyrics load command failed (the error state).
   String? _loadFailedKey;
 
@@ -80,38 +75,8 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
     });
   }
 
-  Future<void> _searchOnline(AppLocalizations l10n, String key) async {
-    if (_searchingKey == key) {
-      return;
-    }
-    setState(() => _searchingKey = key);
-    final LyricsSearchOutcome outcome = await ref
-        .read(lyricsControllerProvider)
-        .searchOnlineAndApplyBest();
-    if (!mounted) {
-      return;
-    }
-    if (_searchingKey == key) {
-      setState(() => _searchingKey = null);
-    }
-    // A stale outcome (track changed mid-search) never surfaces here.
-    if (outcome == LyricsSearchOutcome.staleTrack ||
-        ref.read(snapshotProvider)?.playback.current?.key != key) {
-      return;
-    }
-    final ActionSnackBarService snackBar = ref.read(actionSnackBarProvider);
-    switch (outcome) {
-      case LyricsSearchOutcome.applied:
-        break; // The engine announces the saved doc and a notice.
-      case LyricsSearchOutcome.noneFound:
-        snackBar.show(SnackMessage(text: l10n.lyricsSearchNone));
-      case LyricsSearchOutcome.unreachable:
-        snackBar.show(
-          SnackMessage(text: l10n.lyricsSearchUnreachable, isError: true),
-        );
-      case LyricsSearchOutcome.staleTrack:
-        break;
-    }
+  void _openPicker(Track track) {
+    unawaited(showLyricPicker(context, track: track));
   }
 
   Future<void> _reload(String? currentKey) async {
@@ -154,12 +119,11 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
         lyrics?.trackId == current.key || lyrics?.trackId == null;
     final LyricsDoc? doc = appliesToCurrent ? lyrics?.doc : null;
     final bool resolved = appliesToCurrent && lyrics != null;
-    final bool searchingThis = _searchingKey == current.key;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (doc != null) _header(l10n, doc, current.key, searchingThis),
+        if (doc != null) _header(l10n, doc, current.key, current),
         Expanded(
           child: _loadFailedKey == current.key && doc == null
               ? StateMessage(
@@ -175,9 +139,7 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
                   icon: AzuroseIcons.lyrics,
                   title: l10n.lyricsNoneTitle,
                   actionLabel: l10n.lyricsSearchOnline,
-                  onAction: searchingThis
-                      ? null
-                      : () => unawaited(_searchOnline(l10n, current.key)),
+                  onAction: () => _openPicker(current),
                   secondaryLabel: l10n.lyricsReload,
                   onSecondary: () => unawaited(_reload(current.key)),
                 )
@@ -197,7 +159,7 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
     AppLocalizations l10n,
     LyricsDoc doc,
     String currentKey,
-    bool searchingThis,
+    Track current,
   ) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -215,9 +177,7 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
             ),
           ),
           TextButton(
-            onPressed: searchingThis
-                ? null
-                : () => unawaited(_searchOnline(l10n, currentKey)),
+            onPressed: () => _openPicker(current),
             child: Text(l10n.lyricsSearchOnline),
           ),
           TextButton(

@@ -10,15 +10,14 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
-import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 /// The desktop player bar (UX_SPEC §2.4 rule 1, §4.1 collapse rules).
@@ -194,9 +193,8 @@ class DesktopPlayerBar extends ConsumerWidget {
                       status: platform.directStatus,
                       audioKind: audioState.bitPerfectKind,
                       streamInfo: platform.streamInfo,
-                      // Settings → Audio output (D-28, round 2 scope B).
-                      onPressed: () =>
-                          context.go(SettingsRoutes.group('audio')),
+                      // O4 (WP5.6): the audio panel, in place.
+                      onPressed: () => showAudioPanel(context),
                     ),
                     if (!medium) volumeControls,
                     if (!medium)

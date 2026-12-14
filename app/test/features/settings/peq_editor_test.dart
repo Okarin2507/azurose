@@ -748,14 +748,14 @@ void main() {
     (WidgetTester tester) async {
       final FakeBridge bridge = await _openEqualizer(tester);
       final double storedGain = bridge.peqCurrent.bands[1].gain;
-      final PeqController controller = containerOf(
-        tester,
-      ).read(peqControllerProvider.notifier);
+      final PeqController controller = containerOf(tester)
+          .read(peqControllerProvider.notifier);
 
       // Start a debounced edit, then activate direct output before the 200 ms debounce fires.
-      final PeqProfile currentDraft = containerOf(
-        tester,
-      ).read(peqControllerProvider).value!.draft;
+      final PeqProfile currentDraft = containerOf(tester)
+          .read(peqControllerProvider)
+          .value!
+          .draft;
       controller.editDraft(
         currentDraft.withBand(
           1,
@@ -763,7 +763,12 @@ void main() {
         )!,
       );
       expect(
-        containerOf(tester).read(peqControllerProvider).value!.draft.bands[1].gain,
+        containerOf(tester)
+            .read(peqControllerProvider)
+            .value!
+            .draft
+            .bands[1]
+            .gain,
         storedGain + 6,
       );
 
@@ -779,7 +784,12 @@ void main() {
         reason: 'debounced apply must be cancelled on direct output',
       );
       expect(
-        containerOf(tester).read(peqControllerProvider).value!.draft.bands[1].gain,
+        containerOf(tester)
+            .read(peqControllerProvider)
+            .value!
+            .draft
+            .bands[1]
+            .gain,
         storedGain,
         reason: 'draft must resync to the authoritative engine profile',
       );

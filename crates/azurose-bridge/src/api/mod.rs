@@ -8,6 +8,7 @@ pub mod audio;
 pub mod engine;
 pub mod event;
 pub mod library;
+pub mod library_overlays;
 pub mod lyrics;
 pub mod peq;
 pub mod pickers;

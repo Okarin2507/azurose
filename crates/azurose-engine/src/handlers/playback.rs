@@ -403,7 +403,7 @@ impl Coordinator {
         self.sync_mpv_next();
         self.emit(EventKind::Transport(
             event::transport::Event::CurrentChanged {
-                track: Some((&track).into()),
+                track: Some(self.track_ref(&track)),
             },
         ));
         self.emit_playback();

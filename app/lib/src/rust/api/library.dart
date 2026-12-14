@@ -129,6 +129,21 @@ Future<void> setAlbumCoverFromUrls({
   urls: urls,
 );
 
+/// Sets one album's cover from a local image file (WP5.6 cover picker). Same sanity limits and
+/// store path as a downloaded cover; the library reloads and a notice reports the result.
+Future<void> setAlbumCoverFromFile({
+  required String albumKey,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiLibrarySetAlbumCoverFromFile(
+  albumKey: albumKey,
+  imagePath: imagePath,
+);
+
+/// Removes one album's cached cover so the file's own art takes over on the next rescan
+/// (WP5.6 cover picker "Reset").
+Future<void> resetAlbumCover({required String albumKey}) =>
+    RustLib.instance.api.crateApiLibraryResetAlbumCover(albumKey: albumKey);
+
 /// The picture currently resolved for one artist (GAP-B3), custom before auto-fetched, or `None`
 /// when the artist has none. The key is canonicalized with the 1.0 `artist_key` in the engine.
 Future<ArtistPictureInfo?> artistPicture({required String artistKey}) =>

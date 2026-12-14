@@ -284,6 +284,11 @@ const List<SettingsRowDef> settingsCatalog = <SettingsRowDef>[
     keywords: <String>['lyrics.ovh', 'musixmatch', 'lyrics'],
   ),
   SettingsRowDef(
+    'lyricsBatch',
+    SettingsGroupId.online,
+    keywords: <String>['lyrics', 'batch', 'fetch', 'download'],
+  ),
+  SettingsRowDef(
     'apiKeys',
     SettingsGroupId.online,
     keywords: <String>[

@@ -233,6 +233,8 @@ impl Coordinator {
             }
             LibraryCommand::CancelScan => self.cancel_scan(),
             LibraryCommand::SetAlbumCoverFromUrls { album_key, urls } => self.start_set_album_cover(album_key, urls),
+            LibraryCommand::SetAlbumCoverFromFile { album_key, image_path } => self.start_set_album_cover_from_file(album_key, image_path),
+            LibraryCommand::ResetAlbumCover { album_key } => self.start_reset_album_cover(album_key),
             LibraryCommand::ChangeArtistPicture { artist_key, image_path } => self.start_change_artist_picture(artist_key, image_path),
             LibraryCommand::ResetArtistPicture { artist_key } => self.start_reset_artist_picture(artist_key),
             LibraryCommand::RefreshArtistPicture { artist_key, artist_name } => self.start_refresh_artist_picture(artist_key, artist_name),
@@ -309,7 +311,7 @@ impl Coordinator {
                 if let Some(cur) = self.queue.current().cloned() {
                     self.emit(EventKind::Transport(
                         event::transport::Event::CurrentChanged {
-                            track: Some((&cur).into()),
+                            track: Some(self.track_ref(&cur)),
                         },
                     ));
                     self.load_accent_async(Some(&cur));

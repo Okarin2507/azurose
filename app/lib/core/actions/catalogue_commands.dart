@@ -178,6 +178,56 @@ final class CatalogueCommands {
     'refreshArtistPicture',
   );
 
+  /// Toggles Favorites for [trackKeys] (`Collections::ToggleLikeTracks`, WP5.6).
+  Future<void> toggleLikeTracks(List<String> trackKeys) =>
+      _guard(() => _bridge.toggleLikeTracks(trackKeys), 'toggleLikeTracks');
+
+  /// Adds [trackKeys] to one playlist (the O3 picker's multi path).
+  Future<void> addTracksToPlaylist(int playlistId, List<String> trackKeys) =>
+      _guard(
+        () => _bridge.addTracksToPlaylist(playlistId, trackKeys),
+        'addTracksToPlaylist',
+      );
+
+  /// Toggles [trackKeys] in one playlist (the O3 picker's single-track path).
+  Future<void> togglePlaylistTracks(int playlistId, List<String> trackKeys) =>
+      _guard(
+        () => _bridge.togglePlaylistTracks(playlistId, trackKeys),
+        'togglePlaylistTracks',
+      );
+
+  /// Writes the O5 tag edits into [paths]. Failures arrive as `Tags::Saved`, so this only
+  /// reports whether the command was accepted.
+  Future<void> saveTags({
+    required List<String> paths,
+    String? albumKey,
+    required TagEditDraft edit,
+  }) => _guard(
+    () => _bridge.saveTags(paths: paths, albumKey: albumKey, edit: edit),
+    'saveTags',
+  );
+
+  /// Prunes the missing tracks the user confirmed in O9 (GAP-E5).
+  Future<void> pruneMissing(List<String> roots) =>
+      _guard(() => _bridge.pruneMissing(roots), 'pruneMissing');
+
+  /// Removes albums after the §8.3 dialog confirmed (no Undo; a rescan adds them back).
+  /// False keeps the page where it is instead of navigating away from a failed delete.
+  Future<bool> deleteAlbums(List<({String name, String artist})> albums) =>
+      _guard(() => _bridge.deleteAlbums(albums), 'deleteAlbums');
+
+  /// Creates a custom playlist (O7).
+  Future<void> createPlaylist(String name) =>
+      _guard(() => _bridge.createPlaylist(name), 'createPlaylist');
+
+  /// Renames a custom playlist (O7).
+  Future<void> renamePlaylist(int id, String name) =>
+      _guard(() => _bridge.renamePlaylist(id, name), 'renamePlaylist');
+
+  /// Saves a smart playlist (S7); id 0 creates.
+  Future<bool> saveSmartPlaylist(SmartPlaylistData playlist) =>
+      _guard(() => _bridge.saveSmartPlaylist(playlist), 'saveSmartPlaylist');
+
   Future<void> jumpToQueue({
     required QueueSection section,
     required int index,

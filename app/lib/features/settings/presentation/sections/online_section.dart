@@ -8,6 +8,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_api_key_field.dart';
+import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_dialog.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -189,6 +190,7 @@ class OnlineSection extends ConsumerWidget {
           'lyricsNetease',
           'lyricsKugou',
           'lyricsOvh',
+          'lyricsBatch',
         ])) ...<Widget>[
           ListTile(
             title: Text(l10n.settingsLyricsProviders),
@@ -228,6 +230,13 @@ class OnlineSection extends ConsumerWidget {
             value: s.lyricsOvh,
             change: (AppSettings v, bool next) => v.copyWith(lyricsOvh: next),
           ),
+          if (_show('lyricsBatch'))
+            SettingsActionRow(
+              title: l10n.lyricsBatchOpen,
+              description: l10n.lyricsBatchOpenDescription,
+              actionLabel: l10n.lyricsBatchOpen,
+              onPressed: () => showLyricsBatchDialog(context),
+            ),
         ],
         if (_show('apiKeys'))
           ExpansionTile(

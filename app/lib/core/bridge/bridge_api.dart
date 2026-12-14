@@ -9,9 +9,12 @@ library;
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/core/bridge/bridge_settings_api.dart';
 import 'package:azurose/core/bridge/bridge_stats_api.dart';
+import 'package:azurose/core/bridge/collections_models.dart';
 import 'package:azurose/core/bridge/event_models.dart';
 import 'package:azurose/core/bridge/library_models.dart';
+import 'package:azurose/core/bridge/lyrics_models.dart';
 import 'package:azurose/core/bridge/online_models.dart';
+import 'package:azurose/core/bridge/tag_models.dart';
 import 'package:azurose/core/bridge/track_scope.dart';
 
 /// Engine lifecycle and the attach stream.
@@ -128,6 +131,45 @@ abstract interface class LibraryBridge {
   /// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14):
   /// what the file holds and whether it is a single-playlist export.
   Future<ZipArchiveSummary> inspectBackupZip(String path);
+
+  /// The whole collections file (favorites, custom and smart playlists) for the playlists
+  /// destination and the O3 add-to-playlist picker (WP5.6).
+  Future<CollectionsSnapshot> collections();
+
+  /// Prunes the missing tracks the user confirmed in the O9 Review dialog (GAP-E5).
+  Future<void> pruneMissing(List<String> roots);
+
+  /// Removes albums from the library (Library::DeleteAlbums); the audio files stay (§8.3).
+  Future<void> deleteAlbums(List<({String name, String artist})> albums);
+
+  /// Creates a custom playlist (S5 "New playlist").
+  Future<void> createPlaylist(String name);
+
+  /// Renames a custom playlist.
+  Future<void> renamePlaylist(int id, String name);
+
+  /// Adds tracks to a playlist (O3 multi-track selection).
+  Future<void> addTracksToPlaylist(int playlistId, List<String> trackIds);
+
+  /// Toggles tracks in a playlist (O3 single-track selection).
+  Future<void> togglePlaylistTracks(int playlistId, List<String> trackIds);
+
+  /// Removes one track from one playlist.
+  Future<void> removeTrackFromPlaylist(int playlistId, String trackId);
+
+  /// Toggles tracks in Favorites (the full player's heart, "Add to favorites").
+  Future<void> toggleLikeTracks(List<String> trackIds);
+
+  /// Saves a smart playlist (S7); id 0 creates, an existing id updates in place.
+  Future<void> saveSmartPlaylist(SmartPlaylistData playlist);
+
+  /// Writes [edit] into every file in [paths] (Tags::Save, O5). The outcome arrives as
+  /// `Tags::Saved`; [albumKey] lets the engine refresh that album's cached cover.
+  Future<void> saveTags({
+    required List<String> paths,
+    String? albumKey,
+    required TagEditDraft edit,
+  });
 }
 
 /// Transport, queue and key-based scope playback commands.
@@ -291,6 +333,26 @@ abstract interface class OnlineBridge {
     required String name,
     required List<String> trackIds,
   });
+
+  /// Sets one album's cover from a local image file (the O5 cover picker's "Choose image").
+  Future<void> setAlbumCoverFromFile({
+    required String albumKey,
+    required String imagePath,
+  });
+
+  /// Removes one album's cached cover so the file's own art takes over (cover picker "Reset").
+  Future<void> resetAlbumCover(String albumKey);
+
+  /// Starts the O6 lyrics batch over [targets] (folders or files) with the live provider
+  /// switches; returns the job id its progress events carry.
+  Future<int> startLyricsBatch({
+    required List<String> targets,
+    required LyricsSaveMode saveMode,
+    required bool skipExisting,
+  });
+
+  /// Stops the running lyrics batch.
+  Future<void> cancelLyricsBatch();
 }
 
 /// Thrown by a `pick*` controller helper when the platform has no file picker, so the
@@ -328,6 +390,10 @@ abstract interface class PortalBridge {
 
   /// Opens the native save dialog for a PEQ export; null means cancelled.
   Future<String?> pickPeqExportFile(String suggestedName);
+
+  /// Opens the native image picker for a cover / artist picture (JPEG, PNG, WebP); null means
+  /// cancelled (WP5.6 cover and artist-picture pickers).
+  Future<String?> pickCoverImage();
 }
 
 /// The bridge surface the app depends on.

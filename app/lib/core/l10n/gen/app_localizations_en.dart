@@ -2248,4 +2248,599 @@ class AppLocalizationsEn extends AppLocalizations {
   String statsDurationMinutes(String minutes) {
     return '$minutes min';
   }
+
+  @override
+  String get commonSave => 'Save';
+
+  @override
+  String get commonCreate => 'Create';
+
+  @override
+  String get commonKeep => 'Keep';
+
+  @override
+  String get commonRemove => 'Remove';
+
+  @override
+  String get commonDiscard => 'Discard';
+
+  @override
+  String get commonClose => 'Close';
+
+  @override
+  String get commonReset => 'Reset';
+
+  @override
+  String get commonChooseImage => 'Choose image…';
+
+  @override
+  String get commonSearchOnline => 'Search online';
+
+  @override
+  String get commonAdded => 'Added';
+
+  @override
+  String get commonRemoved => 'Removed';
+
+  @override
+  String get commonNoMatches => 'No matches';
+
+  @override
+  String get commonSaveFailed => 'Something went wrong. Try again.';
+
+  @override
+  String missingTracksBanner(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks are missing from your folders',
+      one: '1 track is missing from your folders',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get missingTracksReview => 'Review';
+
+  @override
+  String get missingTracksDialogTitle => 'Remove missing tracks?';
+
+  @override
+  String get missingTracksDialogBody =>
+      'Azurose can\'t find these files any more. Removing them also removes them from playlists. Your other files are not touched.';
+
+  @override
+  String get missingTracksRoots => 'Searched these folders:';
+
+  @override
+  String get missingTracksKept => 'Missing tracks kept';
+
+  @override
+  String get coverPickerTitle => 'Change cover';
+
+  @override
+  String get coverPickerArtist => 'Artist';
+
+  @override
+  String get coverPickerAlbum => 'Album';
+
+  @override
+  String get coverPickerSearch =>
+      'Search the enabled services for this album\'s cover';
+
+  @override
+  String get coverPickerSearching => 'Searching…';
+
+  @override
+  String coverPickerFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count covers found',
+      one: '1 cover found',
+      zero: 'No covers found',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get coverPickerChooseFile => 'Choose image…';
+
+  @override
+  String get coverPickerReset => 'Reset cover';
+
+  @override
+  String get coverPickerResetDescription =>
+      'Removes the cached cover so the file\'s own art is used again.';
+
+  @override
+  String get coverPickerApplyFailed => 'Could not set the cover.';
+
+  @override
+  String get lyricPickerTitle => 'Choose lyrics';
+
+  @override
+  String get lyricPickerNoResults => 'No lyrics found for this track.';
+
+  @override
+  String get lyricPickerSynced => 'Synced';
+
+  @override
+  String get lyricPickerPlain => 'Plain text';
+
+  @override
+  String get lyricPickerInstrumental => 'Instrumental';
+
+  @override
+  String get lyricPickerApply => 'Use these lyrics';
+
+  @override
+  String get lyricPickerApplied => 'Lyrics saved';
+
+  @override
+  String get lyricPickerFailed => 'Could not save the lyrics.';
+
+  @override
+  String get lyricPickerFetch => 'Fetch lyrics…';
+
+  @override
+  String get lyricsBatchTitle => 'Fetch lyrics for the library';
+
+  @override
+  String get lyricsBatchBody =>
+      'Azurose searches the enabled providers for every track in these folders.';
+
+  @override
+  String get lyricsBatchFolders => 'Folders';
+
+  @override
+  String get lyricsBatchAddFolder => 'Add folder…';
+
+  @override
+  String get lyricsBatchNoProviders =>
+      'Enable at least one lyrics provider in Online sources first.';
+
+  @override
+  String get lyricsBatchNoTargets => 'Add at least one folder.';
+
+  @override
+  String get lyricsBatchSaveTarget => 'Write lyrics to';
+
+  @override
+  String get lyricsBatchSidecar => 'A .lrc file beside each track';
+
+  @override
+  String get lyricsBatchEmbed => 'The file\'s lyrics tag';
+
+  @override
+  String get lyricsBatchBoth => 'Both';
+
+  @override
+  String get lyricsBatchSkip => 'Skip tracks that already have lyrics';
+
+  @override
+  String get lyricsBatchStart => 'Start';
+
+  @override
+  String get lyricsBatchCancel => 'Cancel batch';
+
+  @override
+  String get lyricsBatchDiscovering => 'Discovering audio files…';
+
+  @override
+  String lyricsBatchProgress(int processed, int total) {
+    return '$processed of $total';
+  }
+
+  @override
+  String lyricsBatchRunning(int processed, int total) {
+    return 'Fetching lyrics · $processed of $total';
+  }
+
+  @override
+  String get lyricsBatchFinishedTitle => 'Lyrics batch finished';
+
+  @override
+  String get lyricsBatchCancelledTitle => 'Lyrics batch cancelled';
+
+  @override
+  String lyricsBatchSummary(
+    int synced,
+    int plain,
+    int skipped,
+    int notFound,
+    int failed,
+  ) {
+    return '$synced synced · $plain plain · $skipped skipped · $notFound not found · $failed failed';
+  }
+
+  @override
+  String get lyricsBatchMinimize => 'Minimize';
+
+  @override
+  String get tagEditorTitle => 'Edit tags';
+
+  @override
+  String tagEditorTitleCount(int count) {
+    return 'Edit tags · $count tracks';
+  }
+
+  @override
+  String get tagEditorDescription =>
+      'Only changed fields are written into the files.';
+
+  @override
+  String get tagFieldTitle => 'Title';
+
+  @override
+  String get tagFieldArtist => 'Artist';
+
+  @override
+  String get tagFieldAlbum => 'Album';
+
+  @override
+  String get tagFieldAlbumArtist => 'Album artist';
+
+  @override
+  String get tagFieldYear => 'Year';
+
+  @override
+  String get tagFieldTrack => 'Track number';
+
+  @override
+  String get tagFieldDisc => 'Disc number';
+
+  @override
+  String get tagFieldCover => 'Cover';
+
+  @override
+  String get tagFieldLyrics => 'Lyrics';
+
+  @override
+  String get tagLyricsClear => 'Clear lyrics';
+
+  @override
+  String get tagSaveFailed => 'Some files could not be saved:';
+
+  @override
+  String tagSaved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '# tags saved',
+      one: 'Tag saved',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get tagDiscardTitle => 'Discard your changes?';
+
+  @override
+  String get tagDiscardBody => 'Unsaved edits will be lost.';
+
+  @override
+  String get tagDiscardKeep => 'Keep editing';
+
+  @override
+  String get tagInvalidNumber => 'Enter a whole number.';
+
+  @override
+  String get tagNothingChanged => 'Nothing to save.';
+
+  @override
+  String get smartEditorNew => 'New smart playlist';
+
+  @override
+  String get smartEditorEdit => 'Edit smart playlist';
+
+  @override
+  String get smartName => 'Name';
+
+  @override
+  String get smartNameRequired => 'Enter a name';
+
+  @override
+  String get smartMatch => 'Match';
+
+  @override
+  String get smartMatchAll => 'All';
+
+  @override
+  String get smartMatchAny => 'Any';
+
+  @override
+  String get smartMatchSuffix => 'of these rules';
+
+  @override
+  String get smartAddRule => 'Add rule';
+
+  @override
+  String get smartRemoveRule => 'Remove this rule';
+
+  @override
+  String get smartOrder => 'Order';
+
+  @override
+  String get smartLimit => 'Limit';
+
+  @override
+  String get smartLimitNone => 'None';
+
+  @override
+  String get smartSortAlbum => 'Album order';
+
+  @override
+  String get smartSortAddedDesc => 'Recently added';
+
+  @override
+  String get smartSortPlaysDesc => 'Most played';
+
+  @override
+  String get smartSortPlayedDesc => 'Recently played';
+
+  @override
+  String get smartSortTitle => 'Title (A–Z)';
+
+  @override
+  String get smartSortRandom => 'Random';
+
+  @override
+  String get smartFieldTitle => 'Title';
+
+  @override
+  String get smartFieldArtist => 'Artist';
+
+  @override
+  String get smartFieldAlbum => 'Album';
+
+  @override
+  String get smartFieldCodec => 'Format';
+
+  @override
+  String get smartFieldBits => 'Bit depth';
+
+  @override
+  String get smartFieldRate => 'Sample rate';
+
+  @override
+  String get smartFieldYear => 'Year';
+
+  @override
+  String get smartFieldDuration => 'Length';
+
+  @override
+  String get smartFieldPlays => 'Plays';
+
+  @override
+  String get smartFieldPlayed => 'Last played';
+
+  @override
+  String get smartFieldAdded => 'Added';
+
+  @override
+  String get smartFieldLiked => 'Favorite';
+
+  @override
+  String get smartOpContains => 'contains';
+
+  @override
+  String get smartOpNotContains => 'does not contain';
+
+  @override
+  String get smartOpIs => 'is';
+
+  @override
+  String get smartOpIsNot => 'is not';
+
+  @override
+  String get smartOpGte => 'at least';
+
+  @override
+  String get smartOpLte => 'at most';
+
+  @override
+  String get smartOpEq => 'equals';
+
+  @override
+  String get smartOpWithin => 'within';
+
+  @override
+  String get smartOpNotWithin => 'not within';
+
+  @override
+  String get smartOpNever => 'never';
+
+  @override
+  String get smartOpYes => 'yes';
+
+  @override
+  String get smartOpNo => 'no';
+
+  @override
+  String get smartRuleValue => 'Value';
+
+  @override
+  String get playlistsSmartSection => 'Smart playlists';
+
+  @override
+  String get playlistsCustomSection => 'Playlists';
+
+  @override
+  String get playlistsEmpty => 'No playlists yet';
+
+  @override
+  String get playlistsEmptyBody => 'Create one with New playlist.';
+
+  @override
+  String get playlistCreateTitle => 'New playlist';
+
+  @override
+  String get playlistRenameTitle => 'Rename playlist';
+
+  @override
+  String get playlistName => 'Playlist name';
+
+  @override
+  String playlistDeleteTitle(String name) {
+    return 'Delete “$name”?';
+  }
+
+  @override
+  String get playlistDeleteBody =>
+      'The playlist is removed; your music files stay where they are.';
+
+  @override
+  String playlistSongs(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '1 track',
+      zero: 'No tracks',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get shortcutsDialogTitle => 'Keyboard shortcuts';
+
+  @override
+  String get shortcutsSearch => 'Search shortcuts';
+
+  @override
+  String get shortcutsNoMatches => 'No matching shortcuts';
+
+  @override
+  String get shortcutsOpen => 'Open the shortcuts sheet';
+
+  @override
+  String get shortcutsSheetDescription =>
+      'Every action, in one searchable list.';
+
+  @override
+  String get audioPanelTitle => 'Audio';
+
+  @override
+  String get audioPanelBitPerfect => 'Bit-perfect status';
+
+  @override
+  String get audioPanelRefresh => 'Refresh devices';
+
+  @override
+  String get audioPanelEqualizer => 'Open the equalizer';
+
+  @override
+  String get audioPanelOpenSettings => 'Audio settings';
+
+  @override
+  String get audioPanelNotDirect => 'Shared output';
+
+  @override
+  String get audioPanelDirect => 'Direct output';
+
+  @override
+  String get lyricsBatchOpen => 'Fetch lyrics…';
+
+  @override
+  String get lyricsBatchOpenDescription =>
+      'Search the enabled providers for every track in your folders.';
+
+  @override
+  String confirmRemoveAlbumsTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '# albums',
+      one: 'this album',
+    );
+    return 'Remove $_temp0 from your library?';
+  }
+
+  @override
+  String get confirmRemoveAlbumsBody =>
+      'Your music files stay where they are. If the folder is still in your library, a rescan adds them back.';
+
+  @override
+  String get addToPlaylistTitle => 'Add to playlist';
+
+  @override
+  String get addToPlaylistNew => 'New playlist…';
+
+  @override
+  String get addToPlaylistSearch => 'Search playlists';
+
+  @override
+  String addToPlaylistAdded(String name) {
+    return 'Added “$name”';
+  }
+
+  @override
+  String addToPlaylistRemoved(String name) {
+    return 'Removed from “$name”';
+  }
+
+  @override
+  String get commonDelete => 'Delete';
+
+  @override
+  String playlistDeleted(String name) {
+    return 'Deleted “$name”';
+  }
+
+  @override
+  String get playlistsFavorites => 'Favorites';
+
+  @override
+  String get pickerTypeImagePath => 'Enter the image path';
+
+  @override
+  String get pickerImagePathLabel => 'Image path';
+
+  @override
+  String get pickerTypeFolderPath => 'Enter the folder path';
+
+  @override
+  String get pickerFolderPathLabel => 'Folder path';
+
+  @override
+  String get pickerUnavailableBody =>
+      'The system picker isn\'t available here.';
+
+  @override
+  String get coverPickerSearchFailed => 'Could not search for covers.';
+
+  @override
+  String get lyricPickerSearchFailed => 'Could not search for lyrics.';
+
+  @override
+  String get bitPerfectReasonVolume => 'Volume is applied digitally';
+
+  @override
+  String get bitPerfectReasonEqualizer => 'Equalizer is active';
+
+  @override
+  String get bitPerfectReasonReplayGain => 'ReplayGain is applied';
+
+  @override
+  String get bitPerfectReasonResampling => 'The sample rate is resampled';
+
+  @override
+  String get bitPerfectReasonChannelMixing => 'Channels are mixed';
+
+  @override
+  String get bitPerfectReasonBitDepthReduction => 'The bit depth is reduced';
+
+  @override
+  String get bitPerfectReasonLossyCodec => 'The source is lossy';
+
+  @override
+  String get bitPerfectReasonSharedOutput => 'The output is shared';
+
+  @override
+  String get bitPerfectReasonHardwareUnavailable =>
+      'Direct hardware is unavailable';
+
+  @override
+  String get bitPerfectReasonOther => 'Another stage alters the signal';
 }

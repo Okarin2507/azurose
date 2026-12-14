@@ -96,6 +96,8 @@ class AppShortcuts extends ConsumerWidget {
     ),
     // F toggles the full player (tier 1, shell focus only; §9.2).
     SingleActivator(LogicalKeyboardKey.keyF): ToggleFullPlayerIntent(),
+    // ? opens the one shortcuts sheet (O10, §9.2); a text field keeps its `?`.
+    SingleActivator(LogicalKeyboardKey.question): ShowShortcutsIntent(),
     // Esc closes one transient layer, never a destination (§2.3).
     SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
   };
@@ -172,6 +174,14 @@ class AppShortcuts extends ConsumerWidget {
             enabled: (ToggleFullPlayerIntent intent) => shellHasFocus(),
             onInvoke: (ToggleFullPlayerIntent intent) {
               handlers.toggleFullPlayer();
+              return null;
+            },
+          ),
+          ShowShortcutsIntent: _GuardedAction<ShowShortcutsIntent>(
+            enabled: (ShowShortcutsIntent intent) =>
+                handlers.showShortcutsEnabled(),
+            onInvoke: (ShowShortcutsIntent intent) {
+              handlers.showShortcuts();
               return null;
             },
           ),

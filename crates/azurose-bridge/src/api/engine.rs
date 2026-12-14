@@ -26,7 +26,7 @@ use crate::frb_generated::StreamSink;
 
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    ArtistPictureInfo, BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus,
+    ArtistPictureInfo, BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, LyricSaveMode,
     LyricsSaveTarget, PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind,
     TrackRef, UndoKind,
 };
@@ -473,6 +473,8 @@ pub struct _TrackRef {
     pub sample_rate: i32,
     pub bits_per_sample: i32,
     pub bitrate_kbps: i32,
+    pub album_key: Option<String>,
+    pub artist_key: Option<String>,
 }
 
 #[frb(mirror(SourceDescriptor))]
@@ -563,6 +565,16 @@ pub enum _LyricsSaveTarget {
     Sidecar,
     /// The app-private `lyrics_cache/` entry (mobile).
     Cache,
+}
+
+#[frb(mirror(LyricSaveMode))]
+pub enum _LyricSaveMode {
+    /// A `.lrc` sidecar beside the audio file.
+    SidecarLrc,
+    /// The audio file's own lyrics tag.
+    EmbedTag,
+    /// Both of the above.
+    Both,
 }
 
 #[frb(mirror(ArtistPictureInfo))]

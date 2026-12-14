@@ -104,6 +104,7 @@ void main() {
       'album.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
       'album.goToArtist': ('actionGoToArtist', AzuroseIcons.person),
       'album.editTags': ('actionEditAlbumTags', AzuroseIcons.tune),
+      'album.changeCover': ('actionChangeCover', AzuroseIcons.album),
       'album.scanReplayGain': ('actionScanReplayGain', AzuroseIcons.equalizer),
       'album.open': ('actionOpen', AzuroseIcons.chevronRight),
       'album.removeFromLibrary': (
@@ -179,6 +180,7 @@ void main() {
       'track.play',
       'track.playNext',
       'track.addToQueue',
+      'track.addToFavorites',
     ]);
     expect(sections.first.actions.first.label, l10n.playerPlay);
   });

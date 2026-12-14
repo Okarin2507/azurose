@@ -47,8 +47,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.favorite,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+L',
-    // TODO(GAP-B1): no bridge wrapper for `Collections::ToggleLikeTracks`.
-    gap: 'GAP-B1: Collections::ToggleLikeTracks bridge call',
   );
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'track.addToPlaylist',
@@ -56,8 +54,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.playlistPlay,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
-    // TODO(GAP-B1): no bridge wrapper for the O3 add-to-playlist picker.
-    gap: 'GAP-B1: Collections::AddTracksToPlaylist bridge call',
   );
   static const CatalogueAction removeFromPlaylist = CatalogueAction(
     id: 'track.removeFromPlaylist',
@@ -112,8 +108,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.tune,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+E',
-    // TODO(WP5.6): the tag editor (O5) owns Tags::Save.
-    gap: 'WP5.6: Tags::Save through the tag editor',
   );
 
   /// The catalogue in display order.
@@ -173,6 +167,11 @@ abstract final class TrackActions {
           target.trackKey,
         ], confirmation: l10n.snackAddedToQueue(1)),
       ),
+      addToFavorites.id: () =>
+          unawaited(commands.toggleLikeTracks(<String>[target.trackKey])),
+      if (target.onAddToPlaylist != null)
+        addToPlaylist.id: target.onAddToPlaylist!,
+      if (target.onEditTags != null) editTags.id: target.onEditTags!,
       if (target.onGoToAlbum != null) goToAlbum.id: target.onGoToAlbum!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,
     };

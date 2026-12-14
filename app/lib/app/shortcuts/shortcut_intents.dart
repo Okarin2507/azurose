@@ -89,3 +89,8 @@ class ToggleFullPlayerIntent extends Intent {
 class CloseTopLayerIntent extends Intent {
   const CloseTopLayerIntent();
 }
+
+/// `?` (tier 1): open the O10 keyboard shortcuts sheet (UX_SPEC §9.2).
+class ShowShortcutsIntent extends Intent {
+  const ShowShortcutsIntent();
+}

@@ -24,6 +24,8 @@ import 'dart:async';
 
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
+import 'package:azurose/features/library/presentation/widgets/missing_tracks_banner.dart';
+import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_banner.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/shell_navigation.dart';
 import 'package:azurose/app/shell/title_bar_settings.dart';
@@ -271,6 +273,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         // §8.4 global state: the non-blocking scan banner rides above every
         // destination (and never in the player bar).
         const ScanBanner(),
+        // O9 (GAP-E5): the missing-files banner is non-blocking and sits beside the scan banner.
+        const MissingTracksBanner(),
+        // O6: a running lyrics batch keeps its progress visible after the dialog closes.
+        const LyricsBatchBanner(),
         Expanded(child: scaffold),
       ],
     );

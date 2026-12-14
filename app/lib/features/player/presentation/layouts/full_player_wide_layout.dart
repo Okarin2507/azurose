@@ -14,6 +14,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_tabs.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
@@ -68,7 +69,10 @@ class FullPlayerWideLayout extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              const SizedBox(width: 48),
+              if (track == null)
+                const SizedBox(width: 48)
+              else
+                FullPlayerActions(track: track),
             ],
           ),
         ),

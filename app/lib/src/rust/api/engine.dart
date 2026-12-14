@@ -230,6 +230,17 @@ class BridgeInfo {
           reused == other.reused;
 }
 
+enum LyricSaveMode {
+  /// A `.lrc` sidecar beside the audio file.
+  sidecarLrc,
+
+  /// The audio file's own lyrics tag.
+  embedTag,
+
+  /// Both of the above.
+  both,
+}
+
 enum LyricsSaveTarget {
   /// Beside the audio file as `<audio>.lrc` (desktop).
   sidecar,
@@ -319,6 +330,8 @@ class TrackRef {
   final int sampleRate;
   final int bitsPerSample;
   final int bitrateKbps;
+  final String? albumKey;
+  final String? artistKey;
 
   const TrackRef({
     required this.key,
@@ -331,6 +344,8 @@ class TrackRef {
     required this.sampleRate,
     required this.bitsPerSample,
     required this.bitrateKbps,
+    this.albumKey,
+    this.artistKey,
   });
 
   @override
@@ -344,7 +359,9 @@ class TrackRef {
       codec.hashCode ^
       sampleRate.hashCode ^
       bitsPerSample.hashCode ^
-      bitrateKbps.hashCode;
+      bitrateKbps.hashCode ^
+      albumKey.hashCode ^
+      artistKey.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -360,7 +377,9 @@ class TrackRef {
           codec == other.codec &&
           sampleRate == other.sampleRate &&
           bitsPerSample == other.bitsPerSample &&
-          bitrateKbps == other.bitrateKbps;
+          bitrateKbps == other.bitrateKbps &&
+          albumKey == other.albumKey &&
+          artistKey == other.artistKey;
 }
 
 enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }
