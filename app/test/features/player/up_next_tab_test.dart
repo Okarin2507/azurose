@@ -729,4 +729,29 @@ void main() {
     expect(saved, isFalse);
     expect(bridge.createdPlaylists, isEmpty);
   });
+
+  testWidgets(
+    'Ctrl+P on a focused queue row opens AddToPlaylistPicker for that row',
+    (WidgetTester tester) async {
+      await _pumpUpNext(tester);
+      _focusRow(
+        tester,
+        const QueueRef(section: QueueSection.playNext, index: 0),
+      );
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+      expect(
+        tester
+            .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
+            .trackKeys,
+        <String>[_playNextTracks[0].key],
+      );
+    },
+  );
 }

@@ -4,12 +4,15 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -547,7 +550,7 @@ void main() {
       );
     });
 
-    for (final double width in <double>[840, 1000, 1440, 1920]) {
+    for (final double width in <double>[840, 1000, 1100, 1200, 1440, 1920]) {
       testWidgets('the bar lays out without overflow at ${width.toInt()} dp', (
         WidgetTester tester,
       ) async {
@@ -568,5 +571,48 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets(
+      'heart and add-to-playlist are disabled when no track is loaded',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+        addTearDown(bridge.dispose);
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final AppSnapshot empty = testSnapshot();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [bridgeProvider.overrideWithValue(bridge)],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                bottomNavigationBar: DesktopPlayerBar(
+                  playback: empty.playback,
+                  audio: empty.audio,
+                  platform: empty.platform,
+                  coverPath: null,
+                  queueActive: false,
+                  lyricsActive: false,
+                  onCoverTap: () {},
+                  onQueuePressed: () {},
+                  onLyricsPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final IconButton heart = tester.widget<IconButton>(
+          find.widgetWithIcon(IconButton, AzuroseIcons.favorite),
+        );
+        final IconButton addToPlaylist = tester.widget<IconButton>(
+          find.widgetWithIcon(IconButton, AzuroseIcons.playlistPlay),
+        );
+        expect(heart.onPressed, isNull);
+        expect(addToPlaylist.onPressed, isNull);
+      },
+    );
   });
 }
