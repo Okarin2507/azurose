@@ -16,7 +16,7 @@ use crate::settings::{
 };
 use crate::stats::PlayStat;
 
-use super::DEVICE_LOCAL_SETTINGS_KEYS;
+use super::device_local::is_device_local_key;
 
 fn names_compatible(existing_name: &str, imported_name: &str) -> bool {
     let existing = existing_name.trim();
@@ -153,7 +153,7 @@ pub(super) fn merge_settings(
             && key != "PeqProfiles"
             && key != "RecapSeenMonth"
             && key != "RecapSeenYear"
-            && !DEVICE_LOCAL_SETTINGS_KEYS.contains(&key.as_str())
+            && !is_device_local_key(key)
     });
     let mut updated = dst_value;
     for (key, value) in src_value {

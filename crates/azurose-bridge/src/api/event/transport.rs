@@ -2,7 +2,7 @@
 
 use azurose_engine::protocol::event::transport as transport_events;
 
-use crate::api::engine::{RepeatMode, TrackRef};
+use crate::api::engine::{RepeatMode, SourceSummary, TrackRef};
 use crate::api::player::QueueRefDto;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,6 +46,9 @@ impl From<transport_events::Event> for TransportEvent {
                 play_next_len,
                 source_len,
                 play_next_pos,
+                upcoming_source_start,
+                source_cursor,
+                source,
                 current,
                 shuffle,
                 repeat,
@@ -57,6 +60,9 @@ impl From<transport_events::Event> for TransportEvent {
                     play_next_len,
                     source_len,
                     play_next_pos,
+                    upcoming_source_start,
+                    source_cursor,
+                    source,
                     current: current.map(QueueRefDto::from_engine),
                     shuffle,
                     repeat,
@@ -114,6 +120,12 @@ pub struct QueueChangedDto {
     pub play_next_len: u32,
     pub source_len: u32,
     pub play_next_pos: u32,
+    /// First upcoming source index (see engine `QueueSnapshot`).
+    pub upcoming_source_start: u32,
+    /// The source cursor, when the engine reported one separately.
+    pub source_cursor: Option<u32>,
+    /// The full source summary (descriptor/len/cursor), when present.
+    pub source: Option<SourceSummary>,
     pub current: Option<QueueRefDto>,
     pub shuffle: bool,
     pub repeat: RepeatMode,

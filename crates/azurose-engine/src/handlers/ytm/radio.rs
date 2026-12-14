@@ -222,6 +222,8 @@ impl Coordinator {
                 codec,
                 bitrate_kbps,
                 sample_rate,
+                // A YTM stream is lossy by definition: direct at best, never bit-perfect.
+                bit_perfect_reasons: vec![crate::protocol::types::BitPerfectReason::LossyCodec],
             },
         )));
     }

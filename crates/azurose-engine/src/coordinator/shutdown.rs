@@ -36,12 +36,27 @@ impl Coordinator {
         self.library.watcher = None;
         self.library.watch_rx = None;
 
-        // Snapshot playback session before stopping audio, then release audio & direct bit-perfect
-        // resources FIRST so ALSA PCM, ReserveDevice1, and PipeWire default-sink pinning are freed
-        // well ahead of the UI's ForceExit timer. `shutdown` stops mpv, the spare crossfade
-        // stream and the Direct card/bridge through the backend.
+        // Undo is invalidated by shutdown; a deleted playlist's cover is collected once the
+        // collections file no longer references it (after the flush below).
+        let undo_cover = self
+            .undo
+            .take()
+            .and_then(|slot| slot.action.cover().map(str::to_owned));
+        if let Some(url) = undo_cover.clone() {
+            self.unpin_undo_cover(Some(&url));
+        }
+        // Snapshot the playback session and put it on disk BEFORE stopping the backend. Audio
+        // release can take seconds or wedge (mpv, the spare crossfade stream, Direct ALSA and the
+        // PipeWire bridge); an exit during that window must not lose the queue and position.
         self.finalize_listen();
         let session = self.queue.to_session(self.position_s);
+        let _ = self.persist_tx.send(PersistMsg::SessionQueue(session));
+        if self.settings_dirty_since.take().is_some() {
+            let _ = self
+                .persist_tx
+                .send(PersistMsg::Settings(Box::new(self.settings.clone())));
+        }
+        self.flush_persist().await;
         self.backend.stop();
         self.crossfade.clear();
         // The backend bounds its own stages (mpv + spare 1.5 s, then Direct release and the
@@ -67,8 +82,13 @@ impl Coordinator {
             let mut notices = Vec::new();
             let mut done = None;
             drain_until(&mut self.playlists.io_rx, deadline, |msg| match msg {
-                PlaylistIoDone::Notice { kind, text } => {
-                    notices.push((kind, text));
+                PlaylistIoDone::Notice {
+                    kind,
+                    text,
+                    code,
+                    params,
+                } => {
+                    notices.push((kind, text, code, params));
                     false
                 }
                 terminal => {
@@ -77,8 +97,8 @@ impl Coordinator {
                 }
             })
             .await;
-            for (kind, text) in notices {
-                self.notice(kind, text);
+            for (kind, text, code, params) in notices {
+                self.notice_coded(kind, text, code, params);
             }
             if let Some(done) = done {
                 self.handle_playlist_io_done(done).await;
@@ -100,9 +120,8 @@ impl Coordinator {
             }
         }
 
-        let _ = self
-            .persist_tx
-            .send(PersistMsg::SessionQueue(session));
+        // Anything a drain changed (an import finishing, a saved settings copy) goes out now; the
+        // session itself was already flushed before the audio release above.
         if self.settings_dirty_since.take().is_some() {
             let _ = self
                 .persist_tx
@@ -110,6 +129,11 @@ impl Coordinator {
         }
         self.flush_persist().await;
         self.flush_listens().await;
+        if let Some(url) = undo_cover {
+            self.pending_undo_cover_gc.push(url);
+        }
+        // Covers held by a dropped undo slot are unreferenced after the flush.
+        self.flush_pending_undo_covers().await;
 
         if let Some(rpc) = self.discord_rpc.take() {
             let _ = tokio::time::timeout(Duration::from_secs(1), rpc.shutdown()).await;

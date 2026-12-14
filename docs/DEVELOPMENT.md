@@ -4,9 +4,10 @@
 > `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has eight crates
 > (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
 > `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
-> `cargo build -p azurose-app`, the `AZUROSE_SHOT` harness and
-> the Linux packages applies to a checkout of the tag `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app`
-> (paths below use its new location, `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`).
+> `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` harness applies to a checkout of the tag
+> `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app` (paths below use its new location,
+> `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`), and
+> `packaging/linux/*` now packages the Flutter bundle (§4).
 
 > Tracked in git (public repository): no secrets or personal paths. Covers building, testing, CI, packaging, the
 > `AZUROSE_SHOT` screenshot harness and debugging. Architecture lives in `docs/Architect.md`; agent rules in `AGENTS.md`.
@@ -175,8 +176,8 @@ AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
   are slow (fat LTO, one codegen unit).
 - **Expect cold builds:** on the owner's machine `target/` is cleared periodically.
 - **Don't build release locally to install.** The owner pushes (agents never push), then runs
-  `packaging/linux/install-from-ci.sh`, which installs the GitHub Actions build of the current
-  commit (needs `gh` signed in).
+  `packaging/linux/install-from-ci.sh`, which downloads the `azurose-linux-bundle` artifact from
+  `flutter.yml` for the current commit and installs it (needs `gh` signed in).
 
 ### Structure checks (WP4.10)
 
@@ -391,9 +392,11 @@ restricts the codegen check to `crates/azurose-{bridge,engine,core}/**`, `app/li
 `flutter_rust_bridge.yaml`, `Cargo.toml`, `Cargo.lock` and `tools/ci/**` (the types the bindings
 mirror).
 
-Since G1 the CI no longer builds, packages or releases the iced app; the release build, the `azurose-linux-x64`
-artifact and the tag release job below come back with the Flutter app (P7). In the tag `legacy-desktop-1.0.0` the
-workflow still had them:
+Since G1 the CI no longer builds, packages or releases the iced app, and no tag release job runs
+yet (it comes back with the Flutter app at P7). The `linux-build` job of `flutter.yml` still
+uploads the release bundle as `azurose-linux-bundle`; `packaging/linux/*` packages that bundle,
+and a tag release job can be added at P7. In the tag `legacy-desktop-1.0.0` the workflow still
+had them:
 
 | Trigger (tag `legacy-desktop-1.0.0`) | What ran |
 |---|---|
@@ -414,18 +417,46 @@ workflow still had them:
 
 | Script | Does |
 |---|---|
-| `install.sh` | installs `target/release/azurose` to `~/.local/opt/azurose`, a launcher in `~/.local/bin`, `azurose.desktop` and the hicolor icons. `install.sh uninstall` removes it (data is kept). |
-| `package.sh` | builds and packs `dist/azurose-<version>-linux-<arch>.tar.gz` with its own `install.sh`; `SKIP_BUILD=1` reuses the existing binary. |
+| `lib.sh` | shared helpers: version, architecture, bundle discovery (`BUNDLE_DIR`), staging, and the `SKIP_BUILD` / `DIST_DIR` / `FLUTTER` overrides. |
+| `install.sh` | installs a release bundle in `~/.local/opt/azurose`, a launcher in `~/.local/bin`, `azurose.desktop` and the hicolor icons. It replaces the iced-era `Azurose` binary on upgrade. `install.sh uninstall` removes the app and keeps `~/.azurose`. |
+| `package.sh` | packs the bundle, `install.sh`, desktop entry, icons and licenses into `dist/azurose-<version>-linux-<arch>.tar.gz`. |
 | `package-deb.sh` | builds `dist/azurose_<version>_<arch>.deb` for Debian / Ubuntu / Mint (`ar` + `tar`, no `dpkg-deb` needed). |
 | `package-rpm.sh` | builds `dist/azurose-<version>-1.<arch>.rpm` for Fedora / openSUSE / RHEL (uses `rpmbuild` + `azurose.spec` when available, else portable `rpm-builder.py`). |
-| `package-arch.sh` / `PKGBUILD` | builds `dist/azurose-<version>-1-<arch>.pkg.tar.zst` for Arch Linux (`bsdtar` + `zstd`) or builds from source via `makepkg -si`. |
-| `package-all.sh` | builds once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
-| `install-from-ci.sh` | downloads and installs the CI artifact for the current commit via `gh`. |
+| `package-arch.sh` / `PKGBUILD` / `PKGBUILD-bin` | builds `dist/azurose-<version>-1-<arch>.pkg.tar.zst` for Arch Linux (`bsdtar` + `zstd`) or builds/installs from source or the prebuilt tarball via `makepkg -si`. |
+| `package-all.sh` | builds the bundle once and generates `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`, and `dist/SHA256SUMS.txt`. |
+| `install-from-ci.sh` | downloads the `azurose-linux-bundle` artifact of `flutter.yml` for the current commit and installs it. |
+| `verify-packaging.sh` | packaging smoke test (see below). |
 
-The Flutter bundle (P4+) contains `data/fontconfig/azurose-fonts.conf`; `main.cc` resolves it
-from `/proc/self/exe` and sets `FONTCONFIG_FILE` unless the user already did. WP5.10's packaging
-must keep the bundle's `data/` tree unchanged. The scripts above still package the frozen iced
-binary.
+Every script accepts `SKIP_BUILD=1` (reuse `app/build/linux/*/release/bundle`), `BUNDLE_DIR=`
+(package an existing bundle), `DIST_DIR=` (output directory) and `FLUTTER=` (Flutter executable).
+A release build runs in the foreground with `packaging/linux/package-all.sh`; it needs Flutter
+3.50.3, Rust 1.99.1 and the GTK 3 / `libmpv` / ALSA / PipeWire development packages from §1.
+
+### Installed layout
+
+The scripts install the Flutter bundle **unchanged**:
+
+```
+/usr/lib/azurose/azurose
+/usr/lib/azurose/lib/{libapp.so,libflutter_linux_gtk.so,libazurose_bridge.so}
+/usr/lib/azurose/data/{icudtl.dat,flutter_assets/…,fontconfig/azurose-fonts.conf}
+/usr/bin/azurose -> ../lib/azurose/azurose
+```
+
+`main.cc` resolves `data/fontconfig/azurose-fonts.conf` from `/proc/self/exe` (the kernel follows
+the `/usr/bin` symlink) and sets `FONTCONFIG_FILE` unless the user already did. The whole `data/`
+tree must stay intact, not only that file: the Flutter engine reads `data/icudtl.dat` and
+`data/flutter_assets/` (AOT snapshot, fonts, shaders). `cp -a` also preserves symlinks inside
+`lib/`. Packages add the GTK 3 runtime dependency (`libgtk-3-0t64 | libgtk-3-0`, `gtk3`) next to
+the existing libmpv, ALSA and PipeWire ones. The `azurose` package name, `azurose.desktop` file
+name, MIME types and icon names are unchanged from 1.0.0, so an upgrade happens in place;
+`StartupWMClass` now names the Flutter app id (`dev.okarin.azurose`, which `g_set_prgname` sets).
+
+`packaging/linux/verify-packaging.sh` builds all four formats from a synthetic bundle in a
+`mktemp` directory and checks the layout, the full `data/`/`lib/` tree, the `/usr/bin` symlink,
+the desktop entry and icons, the GTK3 dependency per format, `SHA256SUMS.txt`, and a
+`tar.gz` install/upgrade/uninstall in a scratch `HOME`. It needs no root, no Flutter SDK and
+never touches `~/.azurose`; run it after changing any packaging file.
 
 ### Icons
 
@@ -488,6 +519,11 @@ non-zero before the bridge starts.
 | `next` | next track |
 | `search` | Search destination |
 | `light` / `dark` | force the colour scheme |
+| `pane` | supporting pane open on "Up next" (WP5.1) |
+| `pane-lyrics` | supporting pane open on "Lyrics" (WP5.1) |
+| `player` | full-player route (WP5.1) |
+| `stats` | Stats destination (WP5.7) |
+| `stats-recap` | last year's recap story (WP5.7) |
 
 Window size is not a step: the Linux runner sizes the window once and has no resize channel.
 It opens maximized, falling back to the monitor work area when no window manager honours the
@@ -533,7 +569,10 @@ are real and results do not depend on the machine. Non-Latin scripts use the sys
 through fontconfig; the app ships [`app/linux/azurose-fonts.conf`](../app/linux/azurose-fonts.conf)
 (installed to `data/fontconfig/`), which includes the system config and rejects non-scalable
 (bitmap PCF) fonts, so fontconfig falls through to the installed outline Noto fonts for Thai,
-Arabic, Devanagari, Ethiopic and Tibetan. `main.cc` sets `FONTCONFIG_FILE` to it before GTK or
+Arabic, Devanagari, Ethiopic and Tibetan. Since WP5.17 it also ranks the Japanese-form CJK
+families ahead of the Chinese-form faces for untagged CJK (the owner's library is mostly
+Japanese), keeping the Latin families first, so Han and kana render Japanese forms. `main.cc`
+sets `FONTCONFIG_FILE` to it before GTK or
 Flutter initialise, unless the user already set that variable. The theme deliberately has no
 family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
 800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`

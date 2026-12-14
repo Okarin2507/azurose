@@ -12,11 +12,18 @@ use azurose_core::LibraryStore;
 use super::Coordinator;
 use crate::protocol::snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, PowerTierSnapshot, QueueSnapshot, Snapshot,
-    SourceSummary,
 };
-use crate::protocol::types::TrackRef;
 
 impl Coordinator {
+    /// Configured library folders (non-empty entries); zero on a fresh install.
+    pub(crate) fn library_folder_count(&self) -> u32 {
+        self.settings
+            .library_folders
+            .iter()
+            .filter(|folder| !folder.is_empty())
+            .count() as u32
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         let direct = self.direct_status();
         let track_count: usize = self.albums.iter().map(|album| album.tracks.len()).sum();
@@ -29,7 +36,7 @@ impl Coordinator {
         Snapshot {
             seq: self.emitter.latest_seq(),
             playback: PlaybackSnapshot {
-                current: self.queue.current().map(TrackRef::from),
+                current: self.queue.current().map(|track| self.track_ref(track)),
                 origin: self.queue.current_ref(),
                 playing: self.is_playing,
                 position_s: self.position_s,
@@ -40,11 +47,8 @@ impl Coordinator {
                 revision: self.queue_revision,
                 play_next_len: self.queue.play_next_len() as u32,
                 play_next_pos: self.queue.play_next_pos() as u32,
-                source: SourceSummary {
-                    descriptor: self.queue.source_descriptor().clone(),
-                    len: self.queue.source_len() as u32,
-                    cursor: self.queue.source_cursor() as u32,
-                },
+                source: self.queue.source_summary(),
+                upcoming_source_start: self.queue.upcoming_source_start() as u32,
                 shuffle: self.queue.shuffle(),
                 repeat: self.queue.repeat(),
                 current: self.queue.current_ref(),
@@ -58,11 +62,13 @@ impl Coordinator {
                 output_label,
                 is_direct: direct.direct_active,
                 bit_perfect_kind: direct.bit_perfect_kind,
+                bit_perfect_reasons: direct.bit_perfect_reasons.clone(),
             },
             library: LibraryMeta {
                 generation: self.library_generation,
                 album_count: self.albums.len() as u32,
                 track_count: track_count as u32,
+                library_folder_count: self.library_folder_count(),
                 restored_from_backup: LibraryStore::restored_from_backup(),
             },
             settings_generation: self.settings_generation.load(Ordering::Relaxed),
@@ -126,23 +132,40 @@ mod tests {
                     enable_discord_rpc: false,
                     watch_folders: false,
                     scan_on_startup: false,
+                    // One real folder plus an empty entry: only the real one counts
+                    // (first-run detection must not fire for an upgraded install).
+                    library_folders: vec!["/music".to_owned(), String::new()],
                     ..AppSettings::default()
                 },
             );
-            let coord = super::super::bootstrap::build(&mut startup, emitter, FeedCell::new())
-                .await;
+            let (platform_tx, platform_rx) =
+                tokio::sync::mpsc::unbounded_channel::<azurose_core::platform::PlatformEvent>();
+            let platform_events =
+                azurose_core::platform::PlatformEventSender::new(move |event| {
+                    let _ = platform_tx.send(event);
+                });
+            let coord = super::super::bootstrap::build(
+                &mut startup,
+                emitter,
+                FeedCell::new(),
+                platform_events,
+                platform_rx,
+            )
+            .await;
 
             // Both payloads are sporadic: they may never fire again, so a late attach must see
             // them in the snapshot instead of waiting for the next occurrence.
             let initial = coord.snapshot();
             assert_eq!(initial.accent, None);
             assert_eq!(initial.stream_info, None);
+            assert_eq!(initial.library.library_folder_count, 1);
 
             let stream_info = StreamInfo {
                 key: "ytm:one".to_owned(),
                 codec: "opus".to_owned(),
                 bitrate_kbps: 128,
                 sample_rate: 48_000,
+                bit_perfect_reasons: Vec::new(),
             };
             let accent = AccentSnapshot {
                 palette: Some(azurose_core::CoverPalette::DEFAULT),

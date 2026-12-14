@@ -17,12 +17,18 @@ use azurose_core::{
 use crate::coordinator::Coordinator;
 use crate::protocol::command::collections::Command as CollectionsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
+
+mod delete;
 
 /// Playlist-cover references owned by the coordinator (shared with the off-thread GC).
 pub(crate) struct PlaylistState {
     pub(crate) live_covers: Arc<Mutex<HashSet<PathBuf>>>,
     pub(crate) pending_import_covers: Arc<Mutex<HashSet<PathBuf>>>,
+    /// Covers held by the single undo slot: a deleted playlist may share a content-addressed
+    /// cover with a live one, and the other GC paths must not collect it while the undo can still
+    /// restore it.
+    pub(crate) undo_covers: Arc<Mutex<HashSet<PathBuf>>>,
     pub(crate) io_tx: tokio::sync::mpsc::UnboundedSender<super::playlists::PlaylistIoDone>,
     pub(crate) io_rx:
         Option<tokio::sync::mpsc::UnboundedReceiver<super::playlists::PlaylistIoDone>>,
@@ -35,6 +41,7 @@ impl PlaylistState {
         Self {
             live_covers: Arc::new(Mutex::new(HashSet::new())),
             pending_import_covers: Arc::new(Mutex::new(HashSet::new())),
+            undo_covers: Arc::new(Mutex::new(HashSet::new())),
             io_tx,
             io_rx: Some(io_rx),
             import_in_flight: false,
@@ -42,17 +49,22 @@ impl PlaylistState {
     }
 }
 
-/// Strict lock order: `live` before `pending` (`LibraryStore::write_lock()` -> `live` -> `pending`).
+/// Strict lock order: `live` -> `pending` -> `undo` (`LibraryStore::write_lock()` -> `live`
+/// before all of them).
 pub(crate) fn sync_live_playlist_covers_with_pending(
     collections: &CollectionsData,
     live: &Mutex<HashSet<PathBuf>>,
     pending: &Mutex<HashSet<PathBuf>>,
+    undo: &Mutex<HashSet<PathBuf>>,
 ) {
     let mut set = HashSet::new();
     collect_playlist_cover_paths(collections, &mut set);
     if let Ok(mut live_guard) = live.lock() {
         if let Ok(pending_guard) = pending.lock() {
             set.extend(pending_guard.iter().cloned());
+        }
+        if let Ok(undo_guard) = undo.lock() {
+            set.extend(undo_guard.iter().cloned());
         }
         *live_guard = set;
     }
@@ -62,12 +74,16 @@ pub(crate) fn clear_pending_and_sync_live_covers(
     collections: &CollectionsData,
     live: &Mutex<HashSet<PathBuf>>,
     pending: &Mutex<HashSet<PathBuf>>,
+    undo: &Mutex<HashSet<PathBuf>>,
 ) {
     let mut set = HashSet::new();
     collect_playlist_cover_paths(collections, &mut set);
     if let Ok(mut live_guard) = live.lock() {
         if let Ok(mut pending_guard) = pending.lock() {
             pending_guard.clear();
+        }
+        if let Ok(undo_guard) = undo.lock() {
+            set.extend(undo_guard.iter().cloned());
         }
         *live_guard = set;
     }
@@ -101,7 +117,7 @@ pub(crate) fn spawn_covers_gc(
         let _guard = LibraryStore::write_lock()
             .lock()
             .expect("library write lock poisoned");
-        if let Ok(library) = LibraryStore::load_raw() {
+        if let Ok(library) = LibraryStore::load_raw_locked() {
             let collections = CollectionsStore::load();
             let extra_refs = live_playlist_covers
                 .lock()
@@ -167,7 +183,7 @@ impl Coordinator {
             } => self.set_playlist_cover(playlist_id, image_path).await,
             CollectionsCommand::RemovePlaylistCover(id) => self.remove_playlist_cover(id).await,
             CollectionsCommand::SaveSmartPlaylist(sp) => self.save_smart_playlist(sp),
-            CollectionsCommand::DeleteSmartPlaylist(id) => self.delete_smart_playlist(id),
+            CollectionsCommand::DeleteSmartPlaylist(id) => self.delete_smart_playlist(id).await,
         }
     }
 
@@ -176,6 +192,7 @@ impl Coordinator {
             &self.collections,
             &self.playlists.live_covers,
             &self.playlists.pending_import_covers,
+            &self.playlists.undo_covers,
         );
     }
 
@@ -290,9 +307,11 @@ impl Coordinator {
             .filter(|id| valid_ids.contains(id.as_str()) && seen.insert(id.clone()))
             .collect();
         if kept.is_empty() {
-            self.notice(
+            self.notice_coded(
                 NoticeKind::Error,
                 "Import empty · no matching library tracks".to_owned(),
+                Some(NoticeCode::ImportEmpty),
+                Vec::new(),
             );
             return;
         }
@@ -314,27 +333,16 @@ impl Coordinator {
                 ..Default::default()
             });
         self.persist_collections();
-        self.notice(
+        self.notice_coded(
             NoticeKind::Success,
             format!("Playlist imported · {final_name} ({count} tracks)"),
+            Some(NoticeCode::PlaylistImported),
+            vec![
+                NoticeParam::new("name", final_name.to_owned()),
+                NoticeParam::new("matched", count.to_string()),
+                NoticeParam::new("unmatched", "0".to_owned()),
+            ],
         );
-    }
-
-    pub(crate) async fn delete_playlist(&mut self, id: i64) {
-        let old_cover = self
-            .collections
-            .playlists
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.cover_art.clone());
-        Arc::make_mut(&mut self.collections)
-            .playlists
-            .retain(|p| p.id != id);
-        self.persist_collections();
-        if let Some(url) = old_cover {
-            self.flush_persist().await;
-            spawn_covers_gc(vec![url], Arc::clone(&self.playlists.live_covers));
-        }
     }
 
     pub(crate) fn rename_playlist(&mut self, id: i64, name: &str) {
@@ -482,8 +490,18 @@ impl Coordinator {
                     spawn_covers_gc(vec![url], Arc::clone(&self.playlists.live_covers));
                 }
             }
-            Ok(Err(err)) => self.notice(NoticeKind::Error, format!("Cover failed · {err}")),
-            Err(err) => self.notice(NoticeKind::Error, format!("Cover failed · {err}")),
+            Ok(Err(err)) => self.notice_coded(
+                NoticeKind::Error,
+                format!("Cover failed · {err}"),
+                Some(NoticeCode::CoverFailed),
+                vec![NoticeParam::new("error", err)],
+            ),
+            Err(err) => self.notice_coded(
+                NoticeKind::Error,
+                format!("Cover failed · {err}"),
+                Some(NoticeCode::CoverFailed),
+                vec![NoticeParam::new("error", err.to_string())],
+            ),
         }
     }
 
@@ -517,13 +535,7 @@ impl Coordinator {
         self.persist_collections();
     }
 
-    pub(crate) fn delete_smart_playlist(&mut self, id: i64) {
-        if let Some(list) = &mut Arc::make_mut(&mut self.collections).smart {
-            list.retain(|x| x.id != id);
-            self.persist_collections();
-        }
-    }
-
+    /// Deletes a smart playlist and arms Undo (UX_SPEC §10.4: custom and smart playlists alike).
     /// Ensures the built-in smart-playlist examples exist after a restore.
     pub(crate) fn ensure_smart_playlists(&mut self) -> bool {
         let changed = ensure_default_smart_playlists(Arc::make_mut(&mut self.collections));

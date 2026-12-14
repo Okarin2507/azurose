@@ -83,8 +83,11 @@ verify_source "$src_dir/Roboto-Medium.ttf" "$medium_sha256"
 
 # Basic Latin, Latin-1 Supplement (without C1 controls), Latin Extended-A/B,
 # combining diacritics, Latin Extended Additional (Vietnamese), General
-# Punctuation and Currency Symbols.
-unicode_ranges="U+0020-007E,U+00A0-00FF,U+0100-017F,U+0180-024F,U+0300-036F,U+1E00-1EFF,U+2000-206F,U+20A0-20CF"
+# Punctuation and Currency Symbols. WP5.1 adds the two arrow glyphs the pinned
+# Roboto has (up/down, for the Alt+↑/Alt+↓ shortcut hints) and the minus sign:
+# ←, → and ↵ (U+21B5) do not exist in Roboto 2.001047 at all, so those hints
+# keep relying on system fallback fonts on desktop.
+unicode_ranges="U+0020-007E,U+00A0-00FF,U+0100-017F,U+0180-024F,U+0300-036F,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2191,U+2193,U+2212"
 
 mkdir -p "$out_dir"
 
@@ -128,6 +131,9 @@ samples = {
     0x2014: "EM DASH",
     0x2026: "HORIZONTAL ELLIPSIS",
     0x20AC: "EURO SIGN",
+    0x2191: "UPWARDS ARROW",
+    0x2193: "DOWNWARDS ARROW",
+    0x2212: "MINUS SIGN",
 }
 hinting_tables = {"cvt ", "fpgm", "prep", "hdmx", "LTSH"}
 total = 0

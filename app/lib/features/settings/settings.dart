@@ -2,6 +2,7 @@
 library;
 
 export 'package:azurose/features/settings/presentation/pages/settings_page.dart';
+export 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
 
 /// Settings' routes (UX_SPEC §2.3, §3.1 S13).
 abstract final class SettingsRoutes {

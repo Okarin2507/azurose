@@ -10,15 +10,12 @@ use std::time::Duration;
 
 use azurose_core::{AppSettings, PlayableTrack, Track};
 use azurose_engine::Engine;
-use azurose_engine::engine_start_in_dir;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::transport;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::SourceDescriptor;
 
 use crate::mock::{Call, MockBackend, MockHandle};
-
-
 
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -75,10 +72,22 @@ pub fn track(id: &str, album: &str, duration: f64) -> PlayableTrack {
 
 /// Starts an engine with the mock backend and returns its handle.
 pub fn start(dir: &TempDir, settings: AppSettings) -> (std::sync::Arc<Engine>, MockHandle) {
+    start_with_undo_window(dir, settings, Duration::from_secs(8))
+}
+
+/// Starts an engine with a shortened undo window (expiry tests without an eight-second wait).
+pub fn start_with_undo_window(
+    dir: &TempDir,
+    settings: AppSettings,
+    window: Duration,
+) -> (std::sync::Arc<Engine>, MockHandle) {
     azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
     settings.save();
     let (backend, handle) = MockBackend::new();
-    let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(backend));
+    let engine = azurose_engine::engine_start_in_dir_with(
+        dir.path().to_path_buf(),
+        azurose_engine::EngineOptions::new(Box::new(backend)).with_undo_window(window),
+    );
     (engine, handle)
 }
 
@@ -159,4 +168,3 @@ pub fn shutdown(engine: &Engine) {
         Duration::from_secs(15),
     );
 }
-

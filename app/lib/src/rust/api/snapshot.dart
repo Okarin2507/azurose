@@ -24,6 +24,9 @@ class AudioStateDto {
   final bool isDirect;
   final BitPerfectKind bitPerfectKind;
 
+  /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+  final List<BitPerfectReason> bitPerfectReasons;
+
   const AudioStateDto({
     required this.volume,
     required this.muted,
@@ -31,6 +34,7 @@ class AudioStateDto {
     this.outputLabel,
     required this.isDirect,
     required this.bitPerfectKind,
+    required this.bitPerfectReasons,
   });
 
   @override
@@ -40,7 +44,8 @@ class AudioStateDto {
       outputId.hashCode ^
       outputLabel.hashCode ^
       isDirect.hashCode ^
-      bitPerfectKind.hashCode;
+      bitPerfectKind.hashCode ^
+      bitPerfectReasons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -52,19 +57,24 @@ class AudioStateDto {
           outputId == other.outputId &&
           outputLabel == other.outputLabel &&
           isDirect == other.isDirect &&
-          bitPerfectKind == other.bitPerfectKind;
+          bitPerfectKind == other.bitPerfectKind &&
+          bitPerfectReasons == other.bitPerfectReasons;
 }
 
 class LibraryMetaDto {
   final int generation;
   final int albumCount;
   final int trackCount;
+
+  /// Configured library folders; zero means no library source (first run).
+  final int libraryFolderCount;
   final bool restoredFromBackup;
 
   const LibraryMetaDto({
     required this.generation,
     required this.albumCount,
     required this.trackCount,
+    required this.libraryFolderCount,
     required this.restoredFromBackup,
   });
 
@@ -73,6 +83,7 @@ class LibraryMetaDto {
       generation.hashCode ^
       albumCount.hashCode ^
       trackCount.hashCode ^
+      libraryFolderCount.hashCode ^
       restoredFromBackup.hashCode;
 
   @override
@@ -83,6 +94,7 @@ class LibraryMetaDto {
           generation == other.generation &&
           albumCount == other.albumCount &&
           trackCount == other.trackCount &&
+          libraryFolderCount == other.libraryFolderCount &&
           restoredFromBackup == other.restoredFromBackup;
 }
 
@@ -130,6 +142,9 @@ class QueueStateDto {
   final int playNextLen;
   final int playNextPos;
   final SourceSummary source;
+
+  /// First upcoming source index (see engine `QueueSnapshot`).
+  final int upcomingSourceStart;
   final bool shuffle;
   final RepeatMode repeat;
   final QueueRefDto? current;
@@ -141,6 +156,7 @@ class QueueStateDto {
     required this.playNextLen,
     required this.playNextPos,
     required this.source,
+    required this.upcomingSourceStart,
     required this.shuffle,
     required this.repeat,
     this.current,
@@ -154,6 +170,7 @@ class QueueStateDto {
       playNextLen.hashCode ^
       playNextPos.hashCode ^
       source.hashCode ^
+      upcomingSourceStart.hashCode ^
       shuffle.hashCode ^
       repeat.hashCode ^
       current.hashCode ^
@@ -169,6 +186,7 @@ class QueueStateDto {
           playNextLen == other.playNextLen &&
           playNextPos == other.playNextPos &&
           source == other.source &&
+          upcomingSourceStart == other.upcomingSourceStart &&
           shuffle == other.shuffle &&
           repeat == other.repeat &&
           current == other.current &&

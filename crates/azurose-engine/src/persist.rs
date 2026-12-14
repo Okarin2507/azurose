@@ -18,7 +18,7 @@ use tracing::{info, warn};
 
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use crate::queue::session::{RestoredSession, SavedSession};
 
 pub(crate) enum PersistMsg {
@@ -170,7 +170,12 @@ impl Coordinator {
             }
             Ok(Err(err)) => {
                 warn!(error = %err, "Failed loading library");
-                self.notice(NoticeKind::Error, format!("Library error · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Library error · {err}"),
+                    Some(NoticeCode::LibraryError),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
                 self.albums = Arc::from(Vec::new());
             }
             Err(err) => {
@@ -184,6 +189,7 @@ impl Coordinator {
             generation: self.library_generation,
             album_count: self.albums.len() as u32,
             track_count: track_count as u32,
+            library_folder_count: self.library_folder_count(),
             restored_from_backup: LibraryStore::restored_from_backup(),
         }));
 
@@ -233,7 +239,7 @@ impl Coordinator {
                 // to yet, so announce the track first.
                 self.emit(EventKind::Transport(
                     event::transport::Event::CurrentChanged {
-                        track: Some((&track).into()),
+                        track: Some(self.track_ref(&track)),
                     },
                 ));
                 self.load_lyrics_async(&track);
@@ -254,7 +260,11 @@ impl Coordinator {
     }
 
     /// Persist collections and announce them.
-    pub(crate) fn persist_collections(&self) {
+    ///
+    /// Collections changed: a playlist-delete undo no longer describes the live collections, so
+    /// its slot is withdrawn proactively (the held cover is released after the next flush).
+    pub(crate) fn persist_collections(&mut self) {
+        self.drop_playlist_undo();
         self.sync_live_playlist_covers();
         let data = Arc::clone(&self.collections);
         self.emit(EventKind::Collections(event::collections::Event::Updated));

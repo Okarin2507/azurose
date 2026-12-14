@@ -17,13 +17,17 @@ use azurose_core::{
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
+mod entry;
 mod maintenance;
+pub(crate) mod online;
 mod scan;
+
+pub(crate) use online::OnlineMsg;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::{NoticeKind, SourceDescriptor};
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam, SourceDescriptor};
 
 pub(crate) struct ScanOutcome {
     pub(crate) result: ScanResult,
@@ -68,11 +72,15 @@ pub(crate) struct LibraryState {
     /// `CancelScan` reached the coordinator: the cancelled scan keeps queued full rescans for later.
     pub(crate) cancel_requested_by_user: bool,
     pub(crate) scan_rx: Option<mpsc::UnboundedReceiver<ScanMsg>>,
+    /// GAP-B2/GAP-B3 online operations (album cover set, artist pictures) report here.
+    pub(crate) online_tx: mpsc::UnboundedSender<OnlineMsg>,
+    pub(crate) online_rx: Option<mpsc::UnboundedReceiver<OnlineMsg>>,
     pub(crate) pending_open_play: Vec<PathBuf>,
 }
 
 impl LibraryState {
     pub(crate) fn new() -> Self {
+        let (online_tx, online_rx) = mpsc::unbounded_channel();
         Self {
             watcher: None,
             watch_rx: None,
@@ -87,6 +95,8 @@ impl LibraryState {
             scan_cancel: None,
             cancel_requested_by_user: false,
             scan_rx: None,
+            online_tx,
+            online_rx: Some(online_rx),
             pending_open_play: Vec::new(),
         }
     }
@@ -189,27 +199,6 @@ pub(crate) fn failed_track_rescan_target(
     nearest_watched_ancestor(file_path, &roots)
 }
 
-fn scan_summary(r: &ScanResult) -> String {
-    let mut parts = Vec::new();
-    if r.added_tracks > 0 {
-        parts.push(format!("{} new", r.added_tracks));
-    }
-    if r.updated_tracks > 0 {
-        parts.push(format!("{} updated", r.updated_tracks));
-    }
-    if r.removed_tracks > 0 {
-        parts.push(format!("{} removed", r.removed_tracks));
-    } else if r.removed_albums > 0 {
-        parts.push(format!("{} empty albums removed", r.removed_albums));
-    }
-    if r.covers > 0 {
-        parts.push(format!("{} covers", r.covers));
-    }
-    if r.merged_albums > 0 {
-        parts.push(format!("{} split albums joined", r.merged_albums));
-    }
-    parts.join(", ")
-}
 
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
 
@@ -231,6 +220,7 @@ impl Coordinator {
             LibraryCommand::Rescan => self.rescan_library(),
             LibraryCommand::ResyncCovers => self.resync_covers(),
             LibraryCommand::ScanReplayGain => self.scan_replay_gain_library(),
+            LibraryCommand::ScanReplayGainAlbum(key) => self.scan_replay_gain_album(&key),
             LibraryCommand::CancelReplayGain => self.cancel_replay_gain(),
             LibraryCommand::PruneMissing { roots } => {
                 if !roots.is_empty() {
@@ -242,6 +232,13 @@ impl Coordinator {
                 }
             }
             LibraryCommand::CancelScan => self.cancel_scan(),
+            LibraryCommand::SetAlbumCoverFromUrls { album_key, urls } => self.start_set_album_cover(album_key, urls),
+            LibraryCommand::SetAlbumCoverFromFile { album_key, image_path } => self.start_set_album_cover_from_file(album_key, image_path),
+            LibraryCommand::ResetAlbumCover { album_key } => self.start_reset_album_cover(album_key),
+            LibraryCommand::ChangeArtistPicture { artist_key, image_path } => self.start_change_artist_picture(artist_key, image_path),
+            LibraryCommand::ResetArtistPicture { artist_key } => self.start_reset_artist_picture(artist_key),
+            LibraryCommand::RefreshArtistPicture { artist_key, artist_name } => self.start_refresh_artist_picture(artist_key, artist_name),
+            LibraryCommand::RefreshAllArtistPictures => self.start_refresh_all_artist_pictures(),
         }
     }
 
@@ -261,27 +258,39 @@ impl Coordinator {
             generation: self.library_generation,
             album_count: self.albums.len() as u32,
             track_count: track_count as u32,
+            library_folder_count: self.library_folder_count(),
             restored_from_backup: LibraryStore::restored_from_backup(),
         }));
     }
-
     pub(crate) async fn reload_library(&mut self, reconcile_queue: bool) {
+        let old_ids = self.capture_undo_library_ids();
         let albums = match tokio::task::spawn_blocking(LibraryStore::load).await {
             Ok(Ok(albums)) => Arc::<[Album]>::from(albums),
             Ok(Err(err)) => {
                 warn!(error = %err, "Failed loading library");
-                self.notice(NoticeKind::Error, format!("Library error · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Library error · {err}"),
+                    Some(NoticeCode::LibraryError),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
                 return;
             }
             Err(err) => {
                 warn!(error = %err, "Library load task panicked");
-                self.notice(NoticeKind::Error, format!("Library error · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Library error · {err}"),
+                    Some(NoticeCode::LibraryError),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
                 return;
             }
         };
         info!(albums = albums.len(), "Loaded library");
         self.albums = Arc::clone(&albums);
         self.emit_library_changed();
+        self.drop_undo_for_library_reload(old_ids);
         if reconcile_queue && !self.queue.is_empty() {
             let track_map = build_track_map(&self.albums);
             let (q_changed, cur_removed) =
@@ -302,7 +311,7 @@ impl Coordinator {
                 if let Some(cur) = self.queue.current().cloned() {
                     self.emit(EventKind::Transport(
                         event::transport::Event::CurrentChanged {
-                            track: Some((&cur).into()),
+                            track: Some(self.track_ref(&cur)),
                         },
                     ));
                     self.load_accent_async(Some(&cur));
@@ -383,153 +392,6 @@ impl Coordinator {
                     .cloned()
             })
             .collect()
-    }
-
-    pub(crate) async fn scan_folders(&mut self, folders: Vec<PathBuf>) {
-        if folders.is_empty() {
-            return;
-        }
-        if self.library.scan_cancel.is_some() {
-            self.notice(
-                NoticeKind::Info,
-                "Scan in progress · try again when it is done",
-            );
-            return;
-        }
-        for f in &folders {
-            let s = f.to_string_lossy().into_owned();
-            if !self.settings.library_folders.contains(&s) {
-                self.settings.library_folders.push(s);
-            }
-        }
-        self.save_settings_async();
-        self.emit(EventKind::Settings(event::settings::Event::Saved(
-            Box::new(self.settings.clone()),
-        )));
-        self.sync_folder_watcher().await;
-
-        if self.replaygain.cancel.is_some() {
-            self.library.pending_full_rescan = true;
-            self.notice(NoticeKind::Info, "ReplayGain in progress · scan queued");
-            return;
-        }
-
-        let all_folders: Vec<PathBuf> = self
-            .settings
-            .library_folders
-            .iter()
-            .map(PathBuf::from)
-            .collect();
-        self.start_scan_paths(all_folders, ScanKind::Manual, PrunePolicy::Safe);
-    }
-
-    pub(crate) fn scan_files(&mut self, paths: Vec<PathBuf>) {
-        let to_scan: Vec<PathBuf> = paths
-            .into_iter()
-            .filter(|p| p.is_file() && Scanner::is_audio_file(p))
-            .collect();
-        if to_scan.is_empty() {
-            return;
-        }
-        if self.is_scan_or_rg_busy() {
-            for p in to_scan {
-                if !self.library.pending_manual_paths.contains(&p) {
-                    self.library.pending_manual_paths.push(p);
-                }
-            }
-            self.notice(NoticeKind::Info, "Scan in progress · files queued");
-        } else {
-            self.start_scan_paths(to_scan, ScanKind::Manual, PrunePolicy::Safe);
-        }
-    }
-
-    pub(crate) async fn import_paths(&mut self, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        let mut dirs_added = false;
-        let mut to_scan = Vec::new();
-        for p in paths {
-            if p.is_dir() {
-                let p = std::fs::canonicalize(&p).unwrap_or(p);
-                let already_covered = self.settings.library_folders.iter().any(|f| {
-                    let root = Path::new(f);
-                    let root_canon = std::fs::canonicalize(root).ok();
-                    p.starts_with(root) || root_canon.is_some_and(|rc| p.starts_with(rc))
-                });
-                if !already_covered {
-                    self.settings
-                        .library_folders
-                        .push(p.to_string_lossy().into_owned());
-                    dirs_added = true;
-                }
-                to_scan.push(p);
-            } else if p.is_file() && Scanner::is_audio_file(&p) {
-                to_scan.push(p);
-            }
-        }
-        if dirs_added {
-            self.save_settings_async();
-            self.emit(EventKind::Settings(event::settings::Event::Saved(
-                Box::new(self.settings.clone()),
-            )));
-            self.sync_folder_watcher().await;
-        }
-        if !to_scan.is_empty() {
-            if self.is_scan_or_rg_busy() {
-                for p in to_scan {
-                    if !self.library.pending_manual_paths.contains(&p) {
-                        self.library.pending_manual_paths.push(p);
-                    }
-                }
-            } else {
-                self.start_scan_paths(to_scan, ScanKind::Manual, PrunePolicy::Safe);
-            }
-        }
-    }
-
-    pub(crate) fn start_startup_sync(&mut self) {
-        // Scanning every configured folder on launch is opt-in: large libraries pay seconds of
-        // disk walk just to find nothing new. Cover dedup/sweep still runs (with no roots) so
-        // legacy/oversized covers are migrated, and manual RESCAN / the folder watcher are intact.
-        let roots = if self.settings.scan_on_startup {
-            library_roots(&self.settings.library_folders, &self.albums)
-        } else {
-            Vec::new()
-        };
-        if self.is_scan_or_rg_busy() {
-            self.library.pending_startup_sync = true;
-            return;
-        }
-        self.start_scan_paths(roots, ScanKind::Startup, PrunePolicy::Safe);
-    }
-
-    pub(crate) fn rescan_library(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
-        if roots.is_empty() {
-            self.notice(NoticeKind::Info, "Rescan · library is empty");
-            return;
-        }
-        if self.is_scan_or_rg_busy() {
-            self.library.pending_full_rescan = true;
-            self.notice(NoticeKind::Info, "Scan in progress · rescan queued");
-        } else {
-            self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::Safe);
-        }
-    }
-
-    pub(crate) fn resync_covers(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
-        if roots.is_empty() {
-            self.notice(NoticeKind::Info, "Resync covers · library is empty");
-            return;
-        }
-        if self.is_scan_or_rg_busy() {
-            self.library.pending_cover_resync = true;
-            self.notice(NoticeKind::Info, "Scan in progress · cover resync queued");
-            return;
-        }
-        self.start_scan_paths(roots, ScanKind::CoverResync, PrunePolicy::Never);
     }
 
     pub(crate) async fn sync_folder_watcher(&mut self) {

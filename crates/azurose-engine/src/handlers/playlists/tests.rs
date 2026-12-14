@@ -1,6 +1,6 @@
 use super::super::collections::{sync_live_playlist_covers_with_pending, unique_toggle_ids};
 use super::*;
-use azurose_core::{Album, PlayStat, SmartRule};
+use azurose_core::{Album, BackupImportReport, PlayStat, SmartRule};
 
 #[test]
 fn liked_toggle_delta_filters_and_dedups_in_input_order() {
@@ -28,7 +28,9 @@ fn playlist_import_notices_summarize_counts_and_warn_when_unmatched() {
         unmatched: 0,
         total_entries: 2,
     };
-    let (kind, text) = format_m3u_import_notice(&ok);
+    let (kind, text, code, params) = format_m3u_import_notice(&ok);
+    assert_eq!(code, NoticeCode::PlaylistImported);
+    assert!(params.iter().any(|param| param.key == "name" && param.value == "Roadtrip"));
     assert_eq!(kind, NoticeKind::Success);
     assert_eq!(text, "Imported Roadtrip · 2 matched, 1 remapped");
 
@@ -41,7 +43,7 @@ fn playlist_import_notices_summarize_counts_and_warn_when_unmatched() {
         unmatched: 2,
         total_entries: 3,
     };
-    let (kind, text) = format_m3u_import_notice(&partial);
+    let (kind, text, _code, _params) = format_m3u_import_notice(&partial);
     assert_eq!(kind, NoticeKind::Warn);
     assert_eq!(text, "Imported Mixed · 1 matched, 1 metadata, 2 unmatched");
 
@@ -61,7 +63,9 @@ fn playlist_import_notices_summarize_counts_and_warn_when_unmatched() {
         covers_restored: 2,
         ..Default::default()
     };
-    let (zkind, ztext) = format_zip_import_notice(&zip_report);
+    let (zkind, ztext, zcode, zparams) = format_zip_import_notice(&zip_report);
+    assert_eq!(zcode, NoticeCode::BackupImported);
+    assert!(zparams.iter().any(|param| param.key == "playlists" && param.value == "2"));
     assert_eq!(zkind, NoticeKind::Warn);
     assert_eq!(
         ztext,
@@ -73,7 +77,7 @@ fn playlist_import_notices_summarize_counts_and_warn_when_unmatched() {
         stats_track_count: 5,
         ..Default::default()
     };
-    let (skind, stext) = format_zip_import_notice(&stats_only);
+    let (skind, stext, _scode, _sparams) = format_zip_import_notice(&stats_only);
     assert_eq!(skind, NoticeKind::Success);
     assert_eq!(stext, "Archive imported · 5 play stats");
 }
@@ -108,8 +112,10 @@ fn import_panic_guard_delivers_error_on_panic_and_clears_when_sent() {
 fn pending_import_covers_survive_collection_sync_until_cleared() {
     let live = std::sync::Mutex::new(HashSet::new());
     let pending = std::sync::Mutex::new(HashSet::new());
+    let undo = std::sync::Mutex::new(HashSet::new());
     let existing_path = PathBuf::from("/tmp/covers/c_111111111111111111111111.png");
     let imported_path = PathBuf::from("/tmp/covers/c_222222222222222222222222.png");
+    let held_path = PathBuf::from("/tmp/covers/c_333333333333333333333333.png");
 
     let mut collections = CollectionsData {
         playlists: vec![PlaylistData {
@@ -123,17 +129,23 @@ fn pending_import_covers_survive_collection_sync_until_cleared() {
     };
     live.lock().unwrap().insert(imported_path.clone());
     pending.lock().unwrap().insert(imported_path.clone());
+    undo.lock().unwrap().insert(held_path.clone());
     collections.liked.push("/music/song.flac".to_owned());
 
-    sync_live_playlist_covers_with_pending(&collections, &live, &pending);
+    sync_live_playlist_covers_with_pending(&collections, &live, &pending, &undo);
     let snap = live.lock().unwrap().clone();
-    assert!(snap.contains(&existing_path) && snap.contains(&imported_path));
+    assert!(
+        snap.contains(&existing_path)
+            && snap.contains(&imported_path)
+            && snap.contains(&held_path)
+    );
 
-    clear_pending_and_sync_live_covers(&collections, &live, &pending);
+    clear_pending_and_sync_live_covers(&collections, &live, &pending, &undo);
     let after = live.lock().unwrap().clone();
     assert!(
         pending.lock().unwrap().is_empty()
             && after.contains(&existing_path)
+            && after.contains(&held_path)
             && !after.contains(&imported_path)
     );
 }

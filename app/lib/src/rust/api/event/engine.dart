@@ -4,19 +4,31 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `NoticeParam`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 class EngineEventDto {
   final EngineEventKind kind;
   final NoticeDto? notice;
+  final UndoAvailableDto? undo;
 
-  const EngineEventDto({required this.kind, this.notice});
+  /// `UndoExpired`: the token the UI must withdraw.
+  final int? expiredToken;
+
+  const EngineEventDto({
+    required this.kind,
+    this.notice,
+    this.undo,
+    this.expiredToken,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ notice.hashCode;
+  int get hashCode =>
+      kind.hashCode ^ notice.hashCode ^ undo.hashCode ^ expiredToken.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -24,19 +36,91 @@ class EngineEventDto {
       other is EngineEventDto &&
           runtimeType == other.runtimeType &&
           kind == other.kind &&
-          notice == other.notice;
+          notice == other.notice &&
+          undo == other.undo &&
+          expiredToken == other.expiredToken;
 }
 
-enum EngineEventKind { notice, shutdownComplete }
+enum EngineEventKind {
+  notice,
+  shutdownComplete,
+
+  /// A new undo slot is open; `undo` carries its token and expiry.
+  undoAvailable,
+
+  /// The token can no longer be undone; withdraw the matching button.
+  undoExpired,
+}
+
+enum NoticeCode {
+  scanFinished,
+  scanFailed,
+  scanCancelled,
+  scanInProgress,
+  missingTracks,
+  libraryError,
+  replayGainFinished,
+  replayGainCancelled,
+  replayGainFailed,
+  replayGainNotAvailable,
+  replayGainEmpty,
+  replayGainAlbumNotFound,
+  replayGainStarted,
+  lyricsSaved,
+  lyricsNotSaved,
+  lyricsBatchFinished,
+  lyricsBatchCancelled,
+  coverSet,
+  coverFailed,
+  artistPictureSet,
+  artistPictureReset,
+  artistPictureRefreshed,
+  artistPictureNotFound,
+  artistPictureFailed,
+  artistPicturesCleared,
+  backupExported,
+  playlistExported,
+  exportFailed,
+  backupImported,
+  playlistImported,
+  importFailed,
+  importEmpty,
+  importInProgress,
+  playlistDeleted,
+  outputDeviceLost,
+  outputSwitchFailed,
+  audioEngineFailed,
+  playbackFailed,
+  crossfadeFailed,
+  directVolumeLocked,
+  tracksQueued,
+  tagsSaved,
+  tagsSaveFailed,
+  listensImported,
+  listensExported,
+  listensImportFailed,
+}
 
 class NoticeDto {
   final NoticeKind kind;
   final String text;
 
-  const NoticeDto({required this.kind, required this.text});
+  /// Stable code for localization (GAP-E6); `None` when the notice carries no code.
+  final NoticeCode? code;
+
+  /// Named parameters for the coded message (GAP-E6).
+  final List<NoticeParamDto> params;
+
+  const NoticeDto({
+    required this.kind,
+    required this.text,
+    this.code,
+    required this.params,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ text.hashCode;
+  int get hashCode =>
+      kind.hashCode ^ text.hashCode ^ code.hashCode ^ params.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -44,7 +128,57 @@ class NoticeDto {
       other is NoticeDto &&
           runtimeType == other.runtimeType &&
           kind == other.kind &&
-          text == other.text;
+          text == other.text &&
+          code == other.code &&
+          params == other.params;
 }
 
 enum NoticeKind { info, success, warn, error }
+
+/// One named parameter of a coded notice (GAP-E6).
+class NoticeParamDto {
+  final String key;
+  final String value;
+
+  const NoticeParamDto({required this.key, required this.value});
+
+  @override
+  int get hashCode => key.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NoticeParamDto &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          value == other.value;
+}
+
+class UndoAvailableDto {
+  /// What was edited: remove from queue, clear queue, move in queue or delete playlist.
+  final UndoKind kind;
+
+  /// Pass this to `undo(token)`; it is never reused.
+  final int token;
+
+  /// The monotonic engine clock (ms) at which the slot expires.
+  final int expiresAtMs;
+
+  const UndoAvailableDto({
+    required this.kind,
+    required this.token,
+    required this.expiresAtMs,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ token.hashCode ^ expiresAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UndoAvailableDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          token == other.token &&
+          expiresAtMs == other.expiresAtMs;
+}

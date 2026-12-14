@@ -4,7 +4,7 @@ use flutter_rust_bridge::frb;
 
 use azurose_engine::protocol::event::audio as audio_events;
 
-use crate::api::engine::BitPerfectKind;
+use crate::api::engine::{BitPerfectKind, BitPerfectReason};
 
 pub use azurose_engine::protocol::types::{
     AudioFormat, AudioPath, DeviceOption, DirectStatus, StreamInfo,
@@ -18,6 +18,8 @@ pub enum AudioEventKind {
     DirectStatus,
     StreamInfo,
     ReplayGainStatus,
+    /// The selected output device disappeared mid-playback (GAP-E9).
+    OutputDeviceLost,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -28,6 +30,15 @@ pub struct AudioEvent {
     pub direct_status: Option<DirectStatus>,
     pub stream_info: Option<StreamInfo>,
     pub replay_gain_available: Option<bool>,
+    /// `OutputDeviceLost`: the device that vanished.
+    pub output_device_lost: Option<OutputDeviceLostDto>,
+}
+
+/// The selected output device that disappeared mid-playback (GAP-E9, UX_SPEC §8.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputDeviceLostDto {
+    pub device_id: String,
+    pub device_name: String,
 }
 
 impl AudioEvent {
@@ -63,6 +74,16 @@ impl From<audio_events::Event> for AudioEvent {
                 replay_gain_available: Some(available),
                 ..Self::new(AudioEventKind::ReplayGainStatus)
             },
+            E::OutputDeviceLost {
+                device_id,
+                device_name,
+            } => Self {
+                output_device_lost: Some(OutputDeviceLostDto {
+                    device_id,
+                    device_name,
+                }),
+                ..Self::new(AudioEventKind::OutputDeviceLost)
+            },
         }
     }
 }
@@ -86,6 +107,7 @@ pub struct _StreamInfo {
     pub codec: String,
     pub bitrate_kbps: i32,
     pub sample_rate: i32,
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 #[frb(mirror(AudioFormat))]
@@ -106,6 +128,7 @@ pub struct _DirectStatus {
     pub audio_device: String,
     pub bit_perfect_status: String,
     pub bit_perfect_kind: BitPerfectKind,
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
     pub direct_active: bool,
     pub direct_volume_hint: String,
     pub audio_path: AudioPath,

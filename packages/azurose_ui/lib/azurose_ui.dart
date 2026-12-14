@@ -1,9 +1,9 @@
 /// Azurose's Material 3 Expressive theme layer.
 ///
 /// The app depends on this package for its theme, its adaptive navigation
-/// scaffold and its icon set, and gets every Material widget from
-/// `material_ui`, not from this barrel. Rules live in
-/// `docs/FLUTTER_MIGRATION_PLAN.md` §3.6 and §3.8.
+/// scaffold, its icon set and the shared composite widgets (WP5.0), and gets
+/// every Material widget from `material_ui`, not from this barrel. Rules live
+/// in `docs/FLUTTER_MIGRATION_PLAN.md` §3.6 and §3.8.
 library;
 
 export 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
@@ -14,3 +14,8 @@ export 'package:azurose_ui/theme/color.dart';
 export 'package:azurose_ui/theme/motion.dart';
 export 'package:azurose_ui/theme/shapes.dart';
 export 'package:azurose_ui/theme/typography.dart';
+export 'package:azurose_ui/widgets/action_menu.dart';
+export 'package:azurose_ui/widgets/album_card.dart';
+export 'package:azurose_ui/widgets/cover_image.dart';
+export 'package:azurose_ui/widgets/now_playing_surface.dart';
+export 'package:azurose_ui/widgets/track_row.dart';

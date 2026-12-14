@@ -11,6 +11,7 @@
 //! * [`types`] — ids and payload value types shared by all three.
 
 pub mod command;
+pub mod notice;
 pub mod event;
 pub mod query;
 pub mod snapshot;
@@ -19,18 +20,23 @@ pub mod types;
 pub use command::Command;
 pub use event::{Event, EventKind};
 pub use query::{
-    AlbumFilter, AlbumSummary, ArtistSummary, CollectionsSnapshot, MAX_ALBUM_HITS, MAX_ARTIST_HITS,
-    MAX_PAGE_LIMIT, MAX_QUEUE_PAGE_LIMIT, MAX_TRACK_HITS, Page, PlaylistHit, QueryError, QueueItem,
-    QueueSection, SearchResults, SearchTruncation, StatsSnapshot, TrackPlayStat, TrackScope,
-    TrackSummary,
+    AlbumFilter, AlbumSummary, ArtistSummary, CollectionsSnapshot, LinkImportSource, MAX_ALBUM_HITS,
+    MAX_ARTIST_HITS, MAX_PAGE_LIMIT, MAX_QUEUE_PAGE_LIMIT, MAX_TRACK_HITS, MatchedRemoteTrack,
+    OnlineCoverCandidate, OnlineLookupError, OnlineLyricCandidate, OnlineLyricsQuery, Page,
+    PlaylistHit, PlaylistLinkImportError, QueryError, QueueItem, QueueSection,
+    RemotePlaylistPreview, SearchResults, SearchTruncation, StatsSnapshot, TrackPlayStat,
+    TrackScope, TrackSummary, UnmatchedRemoteTrack,
 };
 pub use snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, QueueSnapshot, Snapshot, SourceSummary,
 };
 pub use types::{
-    AudioFormat, AudioPath, BatchItemOutcome, BatchLogEntry, BitPerfectKind, DeviceOption,
-    DirectStatus, DiscordRpcStatus, ImportFileReport, LyricProviders, LyricSaveMode,
-    LyricsBatchProgress, LyricsBatchSummary, NoticeKind, PlaybackTickMode, PlaylistExportTarget,
-    PowerProfile, QueueRef, QueueScope, RedactedString, RenderTier, RepeatMode, SourceDescriptor,
-    SourceKind, StreamInfo, TrackRef, WindowAction, YtmAuthUiState, YtmVideoState,
+    ArtistPictureInfo, AudioFormat, AudioPath, BatchItemOutcome, BatchLogEntry, BitPerfectKind,
+    BitPerfectReason,
+    DeviceOption, DirectStatus, DiscordRpcStatus, ImportFileReport, LyricProviders, LyricSaveMode,
+    LyricsBatchProgress, LyricsBatchSummary, LyricsSaveTarget, NoticeCode, NoticeKind,
+    NoticeParam, PlaybackTickMode,
+    PlaylistExportTarget, PowerProfile, QueueRef, QueueScope, RedactedString, RenderTier,
+    RepeatMode, SourceDescriptor, SourceKind, StreamInfo, TrackRef, WindowAction, YtmAuthUiState,
+    YtmVideoState,
 };

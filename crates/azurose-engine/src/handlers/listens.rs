@@ -15,7 +15,7 @@ use azurose_core::listens::recap::{self, RecapPeriod, RecapSummary};
 use azurose_core::listens::time::{month_key, to_local};
 use azurose_core::listens::{Listen, ListenSource, ListenStore};
 use azurose_core::{AppSettings, CoverPaths, PlayableTrack, listen_art_cache};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
 mod imports;
@@ -24,7 +24,7 @@ use crate::coordinator::Coordinator;
 use crate::listen_writer::ListenWriterMsg;
 use crate::protocol::command::history::Command as HistoryCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 use imports::ListenImportDone;
 
 pub(crate) enum ListenMsg {
@@ -35,7 +35,12 @@ pub(crate) enum ListenMsg {
         period: RecapPeriod,
         summary: Box<RecapSummary>,
     },
-    Notice { kind: NoticeKind, text: String },
+    Notice {
+        kind: NoticeKind,
+        text: String,
+        code: Option<NoticeCode>,
+        params: Vec<NoticeParam>,
+    },
 }
 
 /// How many computed recaps stay cached for the recap query.
@@ -78,6 +83,9 @@ pub(crate) struct ListenState {
     pub(crate) pending: Vec<Listen>,
     /// History commands that arrived before the load completed.
     pub(crate) deferred: Vec<HistoryCommand>,
+    /// `ListensCount` queries parked until the history has loaded (the store is empty
+    /// until then, so answering early would report 0 listens about to be deleted).
+    pub(crate) pending_counts: Vec<oneshot::Sender<u32>>,
     /// `Some` while an import merges off-thread: local waits here for the merged store.
     pub(crate) import_buffer: Option<Vec<Listen>>,
     /// Bumped by every clear; an import started before it is discarded.
@@ -125,11 +133,25 @@ impl ListenState {
             loaded: false,
             pending: Vec::new(),
             deferred: Vec::new(),
+            pending_counts: Vec::new(),
             import_buffer: None,
             epoch: 0,
             last_due: None,
             recaps: HashMap::new(),
             recap_order: VecDeque::new(),
+        }
+    }
+
+    /// Answers parked `ListensCount` queries once the history is loaded; before that the
+    /// store is still empty and any count would be a lie (the clear-history dialog names
+    /// this number before deleting everything).
+    pub(crate) fn answer_pending_counts(&mut self) {
+        if !self.loaded {
+            return;
+        }
+        let count = self.store.len() as u32;
+        for reply in std::mem::take(&mut self.pending_counts) {
+            let _ = reply.send(count);
         }
     }
 }
@@ -336,6 +358,9 @@ impl Coordinator {
             let _ = self.listen_tx.send(ListenWriterMsg::Append(l));
         }
         self.emit_listens_changed();
+        // Parked count queries answer with the loaded (plus pre-load local) total, before
+        // any deferred command such as a clear runs.
+        self.listens.answer_pending_counts();
         for cmd in std::mem::take(&mut self.listens.deferred) {
             self.run_listen_command(cmd);
         }
@@ -364,7 +389,12 @@ impl Coordinator {
                     period,
                 }));
             }
-            Some(ListenMsg::Notice { kind, text }) => self.notice(kind, text),
+            Some(ListenMsg::Notice {
+                kind,
+                text,
+                code,
+                params,
+            }) => self.notice_coded(kind, text, code, params),
             None => self.listens.msg_rx = None,
         }
     }

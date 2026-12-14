@@ -14,7 +14,7 @@ use azurose_core::{
 };
 
 use super::{ReplayGainKind, ReplayGainOutcome, replay_gain_available};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 /// The platform gate for core's apply pipeline: a plain path backend with a read-only check.
 #[cfg_attr(not(feature = "rg-scan"), allow(dead_code))] // only the in-process apply path builds it
@@ -44,10 +44,19 @@ fn measure_file(_path: &Path) -> Result<azurose_core::r128::R128TrackResult, Str
     Err("the in-process ReplayGain decoder is not compiled in".to_owned())
 }
 
+fn outcome_params(outcome: &ReplayGainOutcome) -> Vec<NoticeParam> {
+    vec![
+        NoticeParam::new("tagged", outcome.tagged_tracks.to_string()),
+        NoticeParam::new("skipped", outcome.skipped_tracks.to_string()),
+        NoticeParam::new("deferred", outcome.deferred_count.to_string()),
+        NoticeParam::new("failed", outcome.failed_tracks.to_string()),
+    ]
+}
+
 pub(crate) fn format_replaygain_notice(
     outcome: &ReplayGainOutcome,
     missing_warned: bool,
-) -> Option<(NoticeKind, String)> {
+) -> Option<(NoticeKind, String, NoticeCode, Vec<NoticeParam>)> {
     if outcome.cancelled {
         // A manual cancel keeps the batches already written: report them as the partial outcome.
         return (outcome.kind == ReplayGainKind::Manual && outcome.tagged_tracks > 0).then(|| {
@@ -57,6 +66,8 @@ pub(crate) fn format_replaygain_notice(
                     "ReplayGain cancelled · {} tagged, changes kept",
                     outcome.tagged_tracks
                 ),
+                NoticeCode::ReplayGainCancelled,
+                vec![NoticeParam::new("tagged", outcome.tagged_tracks.to_string())],
             )
         });
     }
@@ -69,11 +80,15 @@ pub(crate) fn format_replaygain_notice(
             ReplayGainKind::Manual => Some((
                 NoticeKind::Error,
                 "ReplayGain failed · no ReplayGain scanner is compiled in".to_owned(),
+                NoticeCode::ReplayGainNotAvailable,
+                Vec::new(),
             )),
             ReplayGainKind::Auto => (!missing_warned).then(|| {
                 (
                     NoticeKind::Warn,
                     "Automatic ReplayGain · no ReplayGain scanner is compiled in".to_owned(),
+                    NoticeCode::ReplayGainNotAvailable,
+                    Vec::new(),
                 )
             }),
         };
@@ -96,28 +111,44 @@ pub(crate) fn format_replaygain_notice(
                 } else {
                     NoticeKind::Success
                 };
-                Some((kind, format!("ReplayGain complete · {}", parts.join(", "))))
+                Some((
+                    kind,
+                    format!("ReplayGain complete · {}", parts.join(", ")),
+                    NoticeCode::ReplayGainFinished,
+                    outcome_params(outcome),
+                ))
             } else if outcome.failed_tracks > 0 {
                 let detail = outcome
                     .errors
                     .first()
                     .map(String::as_str)
                     .unwrap_or("check logs");
-                Some((NoticeKind::Error, format!("ReplayGain failed · {detail}")))
+                Some((
+                    NoticeKind::Error,
+                    format!("ReplayGain failed · {detail}"),
+                    NoticeCode::ReplayGainFailed,
+                    vec![NoticeParam::new("error", detail.to_owned())],
+                ))
             } else if outcome.deferred_count > 0 {
                 Some((
                     NoticeKind::Info,
                     "ReplayGain · playing album deferred until track changes".to_owned(),
+                    NoticeCode::ReplayGainFinished,
+                    outcome_params(outcome),
                 ))
             } else if outcome.unsupported_tracks > 0 && outcome.total_planned == 0 {
                 Some((
                     NoticeKind::Info,
                     "ReplayGain complete · no supported tracks".to_owned(),
+                    NoticeCode::ReplayGainFinished,
+                    outcome_params(outcome),
                 ))
             } else {
                 Some((
                     NoticeKind::Info,
                     "ReplayGain complete · all tracks already tagged".to_owned(),
+                    NoticeCode::ReplayGainFinished,
+                    outcome_params(outcome),
                 ))
             }
         }
@@ -138,14 +169,24 @@ pub(crate) fn format_replaygain_notice(
                 } else {
                     NoticeKind::Success
                 };
-                Some((kind, format!("ReplayGain applied · {}", parts.join(", "))))
+                Some((
+                    kind,
+                    format!("ReplayGain applied · {}", parts.join(", ")),
+                    NoticeCode::ReplayGainFinished,
+                    outcome_params(outcome),
+                ))
             } else if outcome.failed_tracks > 0 {
                 let detail = outcome
                     .errors
                     .first()
                     .map(String::as_str)
                     .unwrap_or("check logs");
-                Some((NoticeKind::Error, format!("ReplayGain failed · {detail}")))
+                Some((
+                    NoticeKind::Error,
+                    format!("ReplayGain failed · {detail}"),
+                    NoticeCode::ReplayGainFailed,
+                    vec![NoticeParam::new("error", detail.to_owned())],
+                ))
             } else {
                 None
             }

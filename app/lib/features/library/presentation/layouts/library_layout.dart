@@ -1,55 +1,110 @@
-/// The Library destination's frame: its title, the in-page Albums / Artists / Tracks tabs
-/// (UX_SPEC §2.1, §4.2) and the tab bodies.
+/// The Library destination's frame: its title, the in-page Albums / Artists /
+/// Tracks tabs (UX_SPEC §2.1, §4.2) and the tab bodies. (The scan banner is a
+/// shell-level global state since WP5.13, §8.4.)
 ///
-/// P4 fills the Albums tab; Artists and Tracks keep the shared placeholder until P5.
+/// The initial tab comes from the `?tab=` query the router passes (deep
+/// links and the shot harness use it); tapping a tab is plain UI state and
+/// does not rewrite the URL.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/placeholder_body.dart';
+import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
+import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
+import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Library's header, tab bar and tab views.
-class LibraryLayout extends StatelessWidget {
-  const LibraryLayout({super.key});
+class LibraryLayout extends ConsumerStatefulWidget {
+  const LibraryLayout({this.initialTabIndex = 0, super.key});
+
+  /// The tab selected on first build (from the route's `?tab=` query).
+  final int initialTabIndex;
+
+  @override
+  ConsumerState<LibraryLayout> createState() => _LibraryLayoutState();
+}
+
+class _LibraryLayoutState extends ConsumerState<LibraryLayout>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTabIndex != widget.initialTabIndex) {
+      _tabController.index = widget.initialTabIndex.clamp(0, 2);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Text(
-              l10n.navLibrary,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
+    // §9.2 Alt+1…3 and the tab bar share one request: a request is an edge,
+    // so it also switches after a local tap that never touched the URL.
+    ref.listen<LibraryTabRequest>(libraryTabProvider, (
+      LibraryTabRequest? previous,
+      LibraryTabRequest next,
+    ) {
+      if (next.serial == previous?.serial ||
+          _tabController.index == next.index) {
+        return;
+      }
+      _tabController.animateTo(next.index);
+    });
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Text(
+            l10n.navLibrary,
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
-          TabBar(
-            // UX_SPEC §4.2 draws the three in-page tabs left-aligned, not stretched across a
-            // 1920 px window. Scrollable + start keeps their natural width at every size class.
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: <Widget>[
-              Tab(text: l10n.libraryAlbumsTab),
-              Tab(text: l10n.libraryArtistsTab),
-              Tab(text: l10n.libraryTracksTab),
+        ),
+        TabBar(
+          controller: _tabController,
+          // UX_SPEC §4.2 draws the three in-page tabs left-aligned, not stretched across a
+          // 1920 px window. Scrollable + start keeps their natural width at every size class.
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          onTap: (int index) =>
+              ref.read(libraryTabProvider.notifier).select(index),
+          tabs: <Widget>[
+            Tab(text: l10n.libraryAlbumsTab),
+            Tab(text: l10n.libraryArtistsTab),
+            Tab(text: l10n.libraryTracksTab),
+          ],
+        ),
+        // The scan banner is a shell-level global state (§8.4, WP5.13).
+        Expanded(
+          child: TabBarView(
+            controller: _tabController,
+            children: const <Widget>[
+              AlbumGridSection(),
+              ArtistListSection(),
+              TracksSection(),
             ],
           ),
-          const Expanded(
-            child: TabBarView(
-              children: <Widget>[
-                AlbumGridSection(),
-                PlaceholderBody(),
-                PlaceholderBody(),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

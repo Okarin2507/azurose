@@ -119,4 +119,94 @@ void main() {
 
     await app.expectGolden(tester, 'library/album_detail_compact.png');
   });
+
+  testWidgets('artists tab list-detail, 1920x1080', (
+    WidgetTester tester,
+  ) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: desktopSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      artists: goldenArtists,
+      albumTracks: goldenAlbumTracks,
+      artistTracks: goldenArtistTracks,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.libraryTab('artists'));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/library_artists.png');
+  });
+
+  testWidgets('tracks tab, 1920x1080', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: desktopSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      libraryTracks: goldenLibraryTracks,
+      albumTracks: goldenAlbumTracks,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.libraryTab('tracks'));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/library_tracks.png');
+  });
+
+  testWidgets('tracks tab, compact', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: compactSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      libraryTracks: goldenLibraryTracks,
+      albumTracks: goldenAlbumTracks,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.libraryTab('tracks'));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/library_tracks_compact.png');
+  });
+
+  testWidgets('artist detail, 1920x1080', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: desktopSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      artists: goldenArtists,
+      albumTracks: goldenAlbumTracks,
+      artistTracks: goldenArtistTracks,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.artist(goldenArtists.first.key));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/artist_detail.png');
+  });
+
+  testWidgets('artist detail, compact', (WidgetTester tester) async {
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: compactSize,
+      snapshot: goldenLibrarySnapshot(),
+      albums: goldenAlbums,
+      artists: goldenArtists,
+      albumTracks: goldenAlbumTracks,
+      artistTracks: goldenArtistTracks,
+    );
+    containerOf(tester)
+        .read(routerProvider)
+        .go(LibraryRoutes.artist(goldenArtists.first.key));
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'library/artist_detail_compact.png');
+  });
 }

@@ -9,9 +9,11 @@
 //!
 //! * [`Engine`] — the running engine handle: [`Engine::send`], [`Engine::subscribe`],
 //!   [`Engine::snapshot`], [`Engine::attach`], [`Engine::shutdown`], [`Engine::is_closed`],
-//!   [`Engine::spawn`], and the paged queries ([`Engine::albums_page`], [`Engine::tracks_page`],
+//!   [`Engine::spawn`], the paged queries ([`Engine::albums_page`], [`Engine::tracks_page`],
 //!   [`Engine::search`], [`Engine::queue_page`], [`Engine::recap`], [`Engine::collections`],
-//!   [`Engine::stats`], [`Engine::tracks_by_keys`], [`Engine::album_tracks`]).
+//!   [`Engine::stats`], [`Engine::tracks_by_keys`], [`Engine::album_tracks`]) and the online
+//!   lookups ([`Engine::search_online_lyrics`], [`Engine::search_online_album_covers`],
+//!   [`Engine::artist_picture`], [`Engine::preview_playlist_link_import`], WP5.16c).
 //! * [`engine_init`] / [`engine_init_with`] — start the process-wide engine once; [`EngineOptions`]
 //!   carries the host-built audio backend and platform services plus the startup-only inputs
 //!   (initial settings, cold-open URIs). [`engine_start_in_dir`] is the test/embedding constructor
@@ -39,6 +41,7 @@
 
 pub mod attach;
 pub mod backend;
+pub mod early_signal;
 pub mod emit;
 pub mod protocol;
 pub mod runtime;
@@ -51,11 +54,15 @@ pub(crate) mod persist;
 pub(crate) mod playback_policy;
 pub(crate) mod queries;
 pub(crate) mod queue;
+pub(crate) mod undo;
 
 #[cfg(test)]
 pub(crate) mod test_util;
 
 pub use attach::{AttachError, Attached, EventStream, EventStreamError};
+pub use early_signal::{
+    early_shutdown_signal, install_early_shutdown_latch, take_early_shutdown_signal,
+};
 pub use emit::Emitter;
 pub use protocol::*;
 pub use runtime::{

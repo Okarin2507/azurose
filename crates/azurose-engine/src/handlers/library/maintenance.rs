@@ -8,10 +8,10 @@ use std::sync::Arc;
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{LibraryStore, ScanResult, with_album_track_order};
 
-use super::{ScanJob, ScanKind, scan_summary};
+use super::{ScanJob, ScanKind};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 impl Coordinator {
     pub(crate) async fn set_album_order(
@@ -110,6 +110,9 @@ impl Coordinator {
         }
 
         let (q_changed, cur_removed) = self.queue.remove_tracks_by_id(&del_ids);
+        // A snapshot that holds a purged track must not be restored; a slot that does not hold
+        // any of them stays usable.
+        self.drop_undo_for_removed_ids(&del_ids);
         if cur_removed {
             self.crossfade
                 .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
@@ -141,29 +144,46 @@ impl Coordinator {
         match job.kind {
             ScanKind::Startup => {
                 if r.changed() {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Success,
-                        format!("Library synced · {}", scan_summary(r)),
+                        format!("Library synced · {}", super::scan::scan_summary(r)),
+                        Some(NoticeCode::ScanFinished),
+                        vec![NoticeParam::new(
+                            "summary",
+                            super::scan::scan_summary(r),
+                        )],
                     );
                 }
                 if r.missing_tracks > 0 {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Warn,
                         format!(
                             "Missing files · {} track(s) in an offline folder — press F5 to remove",
                             r.missing_tracks
                         ),
+                        Some(NoticeCode::MissingTracks),
+                        vec![NoticeParam::new("count", r.missing_tracks.to_string())],
                     );
                 }
             }
             ScanKind::Manual => {
                 if r.changed() {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Success,
-                        format!("Scan complete · {}", scan_summary(r)),
+                        format!("Scan complete · {}", super::scan::scan_summary(r)),
+                        Some(NoticeCode::ScanFinished),
+                        vec![NoticeParam::new(
+                            "summary",
+                            super::scan::scan_summary(r),
+                        )],
                     );
                 } else if r.missing_tracks == 0 && !r.cancelled {
-                    self.notice(NoticeKind::Info, "Scan complete · no changes");
+                    self.notice_coded(
+                        NoticeKind::Info,
+                        "Scan complete · no changes",
+                        Some(NoticeCode::ScanFinished),
+                        vec![NoticeParam::new("summary", "no changes")],
+                    );
                 }
                 if job.prune != PrunePolicy::ForceAll && r.missing_tracks > 0 {
                     self.emit(EventKind::Library(event::library::Event::MissingTracks {
@@ -174,16 +194,23 @@ impl Coordinator {
             }
             ScanKind::Watch => {
                 if r.changed() {
-                    self.notice(
+                    self.notice_coded(
                         NoticeKind::Success,
-                        format!("Library updated · {}", scan_summary(r)),
+                        format!("Library updated · {}", super::scan::scan_summary(r)),
+                        Some(NoticeCode::ScanFinished),
+                        vec![NoticeParam::new(
+                            "summary",
+                            super::scan::scan_summary(r),
+                        )],
                     );
                 }
             }
             ScanKind::CoverResync => {
-                self.notice(
+                self.notice_coded(
                     NoticeKind::Success,
                     format!("Covers resynced · {} album(s)", r.covers),
+                    Some(NoticeCode::ScanFinished),
+                    vec![NoticeParam::new("covers", r.covers.to_string())],
                 );
             }
         }

@@ -26,8 +26,9 @@ use crate::frb_generated::StreamSink;
 
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
-    SourceDescriptor, SourceKind, TrackRef,
+    ArtistPictureInfo, BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, LyricSaveMode,
+    LyricsSaveTarget, PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind,
+    TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -54,8 +55,16 @@ pub enum BridgeErrorCode {
     NothingToPlay,
     /// The argument cannot be expressed as an engine command (NaN volume, non-finite seek, …).
     InvalidArgument,
+    /// An online lookup (lyrics, covers, playlist link) failed; `message` says what happened
+    /// (no providers enabled, rate-limited, playlist private, …).
+    OnlineFailed,
     /// Anything else; `message` says what happened.
     Internal,
+    /// The system folder picker is unavailable (no FileChooser portal on
+    /// Linux); `message` says what the platform reported. Separate from
+    /// `Internal` so the UI can say the picker is unavailable instead of
+    /// offering a retry that cannot work (WP5.13 review).
+    FolderPickerUnavailable,
 }
 
 /// A bridge failure. `code` is the stable part; `message` is human-readable.
@@ -124,6 +133,26 @@ impl From<azurose_engine::protocol::query::QueryError> for BridgeError {
     }
 }
 
+impl From<azurose_engine::protocol::query::OnlineLookupError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::OnlineLookupError) -> Self {
+        use azurose_engine::protocol::query::OnlineLookupError;
+        match err {
+            OnlineLookupError::InvalidQuery => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
+        }
+    }
+}
+
+impl From<azurose_engine::protocol::query::PlaylistLinkImportError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::PlaylistLinkImportError) -> Self {
+        use azurose_engine::protocol::query::PlaylistLinkImportError;
+        match err {
+            PlaylistLinkImportError::InvalidUrl => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
+        }
+    }
+}
+
 /// The audio backend the bridge built at `init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeBackend {
@@ -188,9 +217,11 @@ pub fn init_app() {
 /// exactly like the CLI host, and every other platform gets the silent backend because its
 /// foreign backend arrives with uniffi later (P6/P9).
 ///
-/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
-/// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
-/// `LinuxPlatform::without_single_instance` like the CLI harness.
+/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
+/// runner's pre-init owns the single-instance socket (a second launch exits there), so the
+/// bridge builds `LinuxPlatform::without_single_instance` and instead drains the pre-init
+/// queue: launches forwarded before `init` merge into the cold-open list, and a forwarder
+/// thread injects later ones as engine platform events (WP5.8).
 ///
 /// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
 /// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
@@ -242,7 +273,16 @@ pub fn init(
         EngineOptions::new(Box::new(SilentBackend::new())).with_platform(Box::new(NullPlatform))
     };
 
+    // A second launch can land between pre-init and here; its paths join the cold open.
+    // A bare Raise this early needs no injection: the window is being shown anyway.
+    let mut open_uris = open_uris;
+    for command in crate::preinit::take_forwarded_commands() {
+        if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+            open_uris.extend(uris);
+        }
+    }
     let engine = engine_init_with(dir, options.with_open_uris(open_uris));
+    crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.
         let stored = ENGINE
@@ -301,45 +341,78 @@ pub async fn snapshot() -> Result<SnapshotDto, BridgeError> {
 /// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
 /// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
-/// `events` call retires it.
+/// `events` call retires it. A call against an already stopped engine yields one
+/// `kind == engineStopped` item (not an error), so a host that attached after an early SIGTERM can
+/// still take its clean-exit path.
 pub fn events(sink: StreamSink<crate::api::event::BridgeEvent>) {
-    let Ok(engine) = engine() else {
+    let Some(engine) = ENGINE.get().cloned() else {
         let _ = sink.add_error(String::from(
             "the Azurose engine is not running; call init first",
         ));
         return;
     };
-    let subscription = crate::api::stream::Subscription::new();
-    // Take the subscription before returning: `attach` subscribes before its first await, and
-    // this poll runs that far synchronously. The snapshot round-trip finishes on the engine
-    // runtime, so no frb worker thread blocks.
-    let started = crate::api::stream::start_attach(Arc::clone(&engine));
     let emitter = sink.clone();
+    let errors = emitter.clone();
+    let _task = start_events(
+        engine,
+        move |event| emitter.add(event).is_ok(),
+        move |message| {
+            let _ = errors.add_error(message);
+        },
+    );
+}
+
+/// Starts the `events()` stream for `engine` and returns its forwarder task.
+///
+/// The terminal branch lives here so a unit test can drive the exact code `events()` uses without
+/// constructing an frb `StreamSink`: a stopped engine emits one `EngineStopped` item and returns
+/// `None`; a live engine returns the spawned forwarder.
+pub(crate) fn start_events(
+    engine: Arc<Engine>,
+    mut emit: impl FnMut(crate::api::event::BridgeEvent) -> bool + Send + 'static,
+    mut on_error: impl FnMut(String) + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    // A stopped engine is not an error for the stream: it is the terminal `engineStopped` item
+    // that lets the app quit cleanly (an early SIGTERM can land before Dart ever attached). A
+    // shutdown that is merely requested but still flushing keeps the live attach path; the
+    // terminal item follows only once `is_closed()` is true.
+    let started = match crate::api::stream::start_stream(&engine) {
+        crate::api::stream::StreamStart::Terminal(event) => {
+            let _ = emit(*event);
+            return None;
+        }
+        crate::api::stream::StreamStart::Attach(started) => started,
+    };
+    let subscription = crate::api::stream::Subscription::new();
     let task_engine = Arc::clone(&engine);
-    let _task = engine.spawn(async move {
+    Some(engine.spawn(async move {
         let attached = match started {
             crate::api::stream::StartedAttach::Pending(future) => match future.await {
                 Ok(attached) => attached,
+                // Shutdown between `events()` and the snapshot reply: deliver the terminal item.
+                Err(azurose_engine::AttachError::Closed) => {
+                    let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
+                    return;
+                }
                 Err(err) => {
-                    let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                    on_error(crate::api::stream::attach_error(err).message);
                     return;
                 }
             },
             crate::api::stream::StartedAttach::Ready(attached) => *attached,
+            crate::api::stream::StartedAttach::Failed(azurose_engine::AttachError::Closed) => {
+                let _ = emit(crate::api::event::BridgeEvent::engine_stopped());
+                return;
+            }
             crate::api::stream::StartedAttach::Failed(err) => {
-                let _ = emitter.add_error(crate::api::stream::attach_error(err).message);
+                on_error(crate::api::stream::attach_error(err).message);
                 return;
             }
         };
-        if let Err(err) =
-            crate::api::stream::forward(task_engine, attached, subscription, |event| {
-                emitter.add(event).is_ok()
-            })
-            .await
-        {
-            let _ = emitter.add_error(err.message);
+        if let Err(err) = crate::api::stream::forward(task_engine, attached, subscription, emit).await {
+            on_error(err.message);
         }
-    });
+    }))
 }
 
 pub(crate) fn send_or_closed(engine: &Arc<Engine>, command: Command) -> Result<(), BridgeError> {
@@ -370,6 +443,20 @@ pub fn shutdown() -> Result<(), BridgeError> {
     }
 }
 
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+pub fn undo(token: u64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Engine(azurose_engine::protocol::command::engine::Command::Undo {
+            token,
+        }),
+    )
+}
+
 // ---------------------------------------------------------------------------------------------
 // Mirrored engine types (the bridge uses them directly; no engine change is needed).
 // ---------------------------------------------------------------------------------------------
@@ -382,6 +469,12 @@ pub struct _TrackRef {
     pub album: String,
     pub duration_s: f64,
     pub is_local: bool,
+    pub codec: String,
+    pub sample_rate: i32,
+    pub bits_per_sample: i32,
+    pub bitrate_kbps: i32,
+    pub album_key: Option<String>,
+    pub artist_key: Option<String>,
 }
 
 #[frb(mirror(SourceDescriptor))]
@@ -421,6 +514,20 @@ pub enum _BitPerfectKind {
     Inactive,
 }
 
+#[frb(mirror(BitPerfectReason))]
+pub enum _BitPerfectReason {
+    Volume,
+    Equalizer,
+    ReplayGain,
+    Resampling,
+    ChannelMixing,
+    BitDepthReduction,
+    LossyCodec,
+    SharedOutput,
+    HardwareUnavailable,
+    Other,
+}
+
 #[frb(mirror(RepeatMode))]
 pub enum _RepeatMode {
     Off,
@@ -440,4 +547,41 @@ pub enum _QueueScope {
     All,
     PlayNext,
     Source,
+    /// Everything that has not played yet; the current track keeps playing.
+    Upcoming,
+}
+
+#[frb(mirror(UndoKind))]
+pub enum _UndoKind {
+    RemoveFromQueue,
+    ClearQueue,
+    MoveInQueue,
+    DeletePlaylist,
+}
+
+#[frb(mirror(LyricsSaveTarget))]
+pub enum _LyricsSaveTarget {
+    /// Beside the audio file as `<audio>.lrc` (desktop).
+    Sidecar,
+    /// The app-private `lyrics_cache/` entry (mobile).
+    Cache,
+}
+
+#[frb(mirror(LyricSaveMode))]
+pub enum _LyricSaveMode {
+    /// A `.lrc` sidecar beside the audio file.
+    SidecarLrc,
+    /// The audio file's own lyrics tag.
+    EmbedTag,
+    /// Both of the above.
+    Both,
+}
+
+#[frb(mirror(ArtistPictureInfo))]
+pub struct _ArtistPictureInfo {
+    /// The canonical 1.0 artist key the picture was resolved for.
+    pub artist_key: String,
+    pub path: String,
+    /// True for a user-customized picture, false for an auto-fetched one.
+    pub custom: bool,
 }

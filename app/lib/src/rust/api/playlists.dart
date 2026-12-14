@@ -8,11 +8,176 @@ import 'engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// All custom playlists, smart playlists and the liked list, plus the generation.
 Future<CollectionsSnapshotDto> collections() =>
     RustLib.instance.api.crateApiPlaylistsCollections();
+
+/// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14).
+///
+/// Reads and validates the archive metadata on a blocking thread and returns the summary the
+/// import dialog follows: a single-playlist export imports with no choice, a full backup
+/// offers Merge/Replace. Pure file work: no engine state is touched, so it also works before
+/// `init` completes.
+Future<ZipArchiveSummary> inspectBackupZip({required String path}) =>
+    RustLib.instance.api.crateApiPlaylistsInspectBackupZip(path: path);
+
+/// Fetches one public Spotify / YouTube Music playlist link and matches its tracks against the
+/// local library (GAP-B4): the structured preview (name, matched and unmatched items) the import
+/// dialog shows before creating anything. The URL is validated before any network work.
+Future<RemotePlaylistPreview> previewPlaylistLinkImport({
+  required String url,
+}) => RustLib.instance.api.crateApiPlaylistsPreviewPlaylistLinkImport(url: url);
+
+/// Creates the playlist a link-import preview matched (GAP-B4). The engine validates the ids
+/// and emits `Collections::Updated` like every collections edit.
+Future<void> createPlaylistFromLinkImport({
+  required String name,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsCreatePlaylistFromLinkImport(
+  name: name,
+  trackIds: trackIds,
+);
+
+/// Creates a custom playlist from track ids already in the app's hands (WP5.4
+/// "Save queue as playlist"). The engine validates and dedupes the ids and
+/// emits `Collections::Updated` like every collections edit.
+Future<void> createPlaylistWithTracks({
+  required String name,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsCreatePlaylistWithTracks(
+  name: name,
+  trackIds: trackIds,
+);
+
+/// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
+Future<void> deletePlaylist({required int id}) =>
+    RustLib.instance.api.crateApiPlaylistsDeletePlaylist(id: id);
+
+/// Deletes one smart playlist; the engine opens the same undo slot.
+Future<void> deleteSmartPlaylist({required int id}) =>
+    RustLib.instance.api.crateApiPlaylistsDeleteSmartPlaylist(id: id);
+
+/// Adds the given tracks to one playlist (`Collections::AddTracksToPlaylist`), the O3
+/// add-to-playlist picker's multi-track path.
+Future<void> addTracksToPlaylist({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsAddTracksToPlaylist(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Toggles the given tracks in one playlist (the O3 picker's single-track path): tracks already
+/// in it are removed, the rest are added.
+Future<void> togglePlaylistTracks({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsTogglePlaylistTracks(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Removes one track from one playlist (`Collections::RemoveTrackFromPlaylist`).
+Future<void> removeTrackFromPlaylist({
+  required int playlistId,
+  required String trackId,
+}) => RustLib.instance.api.crateApiPlaylistsRemoveTrackFromPlaylist(
+  playlistId: playlistId,
+  trackId: trackId,
+);
+
+/// Reorders one custom playlist (`Collections::SetPlaylistOrder`): `track_ids` is the list as
+/// shown after the drag, and the engine keeps every id the new order omitted.
+Future<void> setPlaylistOrder({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsSetPlaylistOrder(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Reorders Favorites (`Collections::SetLikedOrder`): `track_ids` is the list as shown.
+Future<void> setLikedOrder({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiPlaylistsSetLikedOrder(trackIds: trackIds);
+
+/// Sets a custom playlist's cover from a local image (`Collections::SetPlaylistCover`).
+Future<void> setPlaylistCover({
+  required int playlistId,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiPlaylistsSetPlaylistCover(
+  playlistId: playlistId,
+  imagePath: imagePath,
+);
+
+/// Removes a custom playlist's cover (`Collections::RemovePlaylistCover`).
+Future<void> removePlaylistCover({required int playlistId}) => RustLib
+    .instance
+    .api
+    .crateApiPlaylistsRemovePlaylistCover(playlistId: playlistId);
+
+/// Exports one playlist (Favorites, custom or smart) as an M3U8 file (`Playlists::ExportPlaylistM3u8`).
+///
+/// [playlist_id] is ignored for [`PlaylistExportKind::Liked`].
+Future<void> exportPlaylistM3U8({
+  required PlaylistExportKind kind,
+  required int playlistId,
+  required String dest,
+}) => RustLib.instance.api.crateApiPlaylistsExportPlaylistM3U8(
+  kind: kind,
+  playlistId: playlistId,
+  dest: dest,
+);
+
+/// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
+Future<void> exportPlaylistZip({
+  required int playlistId,
+  required String dest,
+}) => RustLib.instance.api.crateApiPlaylistsExportPlaylistZip(
+  playlistId: playlistId,
+  dest: dest,
+);
+
+/// Toggles the given tracks in Favorites (`Collections::ToggleLikeTracks`), the full player's
+/// heart and the catalogue's "Add to favorites".
+Future<void> toggleLikeTracks({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiPlaylistsToggleLikeTracks(trackIds: trackIds);
+
+/// Creates a custom playlist (`Collections::CreatePlaylist`, the S5 "New playlist" action).
+Future<void> createPlaylist({required String name}) =>
+    RustLib.instance.api.crateApiPlaylistsCreatePlaylist(name: name);
+
+/// Renames a custom playlist (`Collections::RenamePlaylist`).
+Future<void> renamePlaylist({required int id, required String name}) =>
+    RustLib.instance.api.crateApiPlaylistsRenamePlaylist(id: id, name: name);
+
+/// Saves a smart playlist (O7/S7): id 0 creates, an existing id updates in place
+/// (`Collections::SaveSmartPlaylist`).
+Future<void> saveSmartPlaylist({required SmartPlaylistDataDto playlist}) =>
+    RustLib.instance.api.crateApiPlaylistsSaveSmartPlaylist(playlist: playlist);
+
+/// Writes a full backup ZIP (playlists, favorites, stats, settings and listens) to `dest`
+/// (`Playlists::ExportCollectionsZip`, the settings screen's backup action).
+Future<void> exportCollectionsZip({required String dest}) =>
+    RustLib.instance.api.crateApiPlaylistsExportCollectionsZip(dest: dest);
+
+/// Imports a backup ZIP (`Playlists::ImportCollectionsZip`).
+///
+/// `replace` false merges what is missing; true replaces every collection and the UI must
+/// confirm first (UX_SPEC §6.2 group 9). Until the ZIP kind is inspectable from Dart
+/// (GAP-B5), the settings screen merges every ZIP and never offers replace.
+Future<void> importCollectionsZip({
+  required String path,
+  required bool replace,
+}) => RustLib.instance.api.crateApiPlaylistsImportCollectionsZip(
+  path: path,
+  replace: replace,
+);
+
+/// Imports one M3U/M3U8 playlist file (`Playlists::ImportPlaylistM3u`).
+Future<void> importPlaylistM3U({required String path}) =>
+    RustLib.instance.api.crateApiPlaylistsImportPlaylistM3U(path: path);
 
 class CollectionsDataDto {
   final List<String> liked;
@@ -65,6 +230,45 @@ class CollectionsSnapshotDto {
           data == other.data;
 }
 
+enum LinkImportSource { spotify, youTubeMusic }
+
+class MatchedRemoteTrack {
+  final String remoteTitle;
+  final String remoteArtist;
+
+  /// `Track.id` of the local match: what the create command stores.
+  final String localTrackId;
+  final String localTitle;
+  final String localArtist;
+
+  const MatchedRemoteTrack({
+    required this.remoteTitle,
+    required this.remoteArtist,
+    required this.localTrackId,
+    required this.localTitle,
+    required this.localArtist,
+  });
+
+  @override
+  int get hashCode =>
+      remoteTitle.hashCode ^
+      remoteArtist.hashCode ^
+      localTrackId.hashCode ^
+      localTitle.hashCode ^
+      localArtist.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MatchedRemoteTrack &&
+          runtimeType == other.runtimeType &&
+          remoteTitle == other.remoteTitle &&
+          remoteArtist == other.remoteArtist &&
+          localTrackId == other.localTrackId &&
+          localTitle == other.localTitle &&
+          localArtist == other.localArtist;
+}
+
 class PlaylistDataDto {
   final int id;
   final String name;
@@ -91,6 +295,41 @@ class PlaylistDataDto {
           name == other.name &&
           coverArt == other.coverArt &&
           trackIds == other.trackIds;
+}
+
+/// Which playlist a bridge export call writes (a fieldless mirror of the engine's
+/// `PlaylistExportTarget`, which the bridge API cannot expose directly because FRB would
+/// require `freezed` for a variant with fields).
+enum PlaylistExportKind { liked, custom, smart }
+
+class RemotePlaylistPreview {
+  final LinkImportSource source;
+
+  /// The remote playlist's own name (the create dialog's default).
+  final String name;
+  final List<MatchedRemoteTrack> matched;
+  final List<UnmatchedRemoteTrack> unmatched;
+
+  const RemotePlaylistPreview({
+    required this.source,
+    required this.name,
+    required this.matched,
+    required this.unmatched,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^ name.hashCode ^ matched.hashCode ^ unmatched.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemotePlaylistPreview &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          name == other.name &&
+          matched == other.matched &&
+          unmatched == other.unmatched;
 }
 
 class SmartPlaylistDataDto {
@@ -154,4 +393,83 @@ class SmartRuleDto {
           field == other.field &&
           op == other.op &&
           value == other.value;
+}
+
+class UnmatchedRemoteTrack {
+  final String title;
+  final String artist;
+  final String album;
+  final double? durationS;
+
+  const UnmatchedRemoteTrack({
+    required this.title,
+    required this.artist,
+    required this.album,
+    this.durationS,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^ artist.hashCode ^ album.hashCode ^ durationS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UnmatchedRemoteTrack &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          artist == other.artist &&
+          album == other.album &&
+          durationS == other.durationS;
+}
+
+class ZipArchiveSummary {
+  final int playlists;
+  final int liked;
+  final int smart;
+  final int statsTracks;
+  final int listenFiles;
+  final bool hasCollections;
+  final bool hasStats;
+  final bool hasSettings;
+  final bool isSinglePlaylistExport;
+
+  const ZipArchiveSummary({
+    required this.playlists,
+    required this.liked,
+    required this.smart,
+    required this.statsTracks,
+    required this.listenFiles,
+    required this.hasCollections,
+    required this.hasStats,
+    required this.hasSettings,
+    required this.isSinglePlaylistExport,
+  });
+
+  @override
+  int get hashCode =>
+      playlists.hashCode ^
+      liked.hashCode ^
+      smart.hashCode ^
+      statsTracks.hashCode ^
+      listenFiles.hashCode ^
+      hasCollections.hashCode ^
+      hasStats.hashCode ^
+      hasSettings.hashCode ^
+      isSinglePlaylistExport.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ZipArchiveSummary &&
+          runtimeType == other.runtimeType &&
+          playlists == other.playlists &&
+          liked == other.liked &&
+          smart == other.smart &&
+          statsTracks == other.statsTracks &&
+          listenFiles == other.listenFiles &&
+          hasCollections == other.hasCollections &&
+          hasStats == other.hasStats &&
+          hasSettings == other.hasSettings &&
+          isSinglePlaylistExport == other.isSinglePlaylistExport;
 }

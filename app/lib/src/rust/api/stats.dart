@@ -9,7 +9,7 @@ import 'engine.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `from_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// One page of play counters, in track-id order.
 ///
@@ -21,6 +21,49 @@ Future<StatsPage> stats({required int offset, required int limit}) =>
 /// The summary of a `compute_recap` request once `RecapReady` arrived; `None` before that.
 Future<RecapSummaryDto?> recap({required int request}) =>
     RustLib.instance.api.crateApiStatsRecap(request: request);
+
+/// Asks the engine to aggregate `period` off-thread (`History::ComputeRecap`, WP5.7).
+///
+/// The summary is cached under `request` and announced with `History::RecapReady`; the host then
+/// reads it with [`recap`]. Fire-and-forget like every command: the ready event is the answer.
+Future<void> computeRecap({
+  required int request,
+  required RecapPeriodDto period,
+}) => RustLib.instance.api.crateApiStatsComputeRecap(
+  request: request,
+  period: period,
+);
+
+/// Marks a monthly/yearly recap as shown (`History::MarkRecapSeen`, WP5.7) so the engine
+/// does not offer it again automatically.
+Future<void> markRecapSeen({required RecapPeriodDto period}) =>
+    RustLib.instance.api.crateApiStatsMarkRecapSeen(period: period);
+
+/// Merges listening history from provider export files (`History::ImportListens`):
+/// the settings screen's and the Stats menu's import action.
+Future<void> importListens({required List<String> paths}) =>
+    RustLib.instance.api.crateApiStatsImportListens(paths: paths);
+
+/// Writes the whole listening history to `dest` as JSON Lines or CSV
+/// (`History::ExportListens`).
+Future<void> exportListens({required String dest, required bool csv}) =>
+    RustLib.instance.api.crateApiStatsExportListens(dest: dest, csv: csv);
+
+/// How many listens the history store holds: the count the clear-history confirmation names,
+/// because `clear_listens` deletes every one of them (not the distinct-track stats rows).
+Future<int> listensCount() => RustLib.instance.api.crateApiStatsListensCount();
+
+/// Deletes the whole listening history (`History::ClearListens` with no source filter).
+///
+/// Irreversible: the settings screen confirms with the listen count first (UX_SPEC §8.3).
+Future<void> clearListens() => RustLib.instance.api.crateApiStatsClearListens();
+
+/// Deletes only the listens imported from one source (`History::ClearListens` with a filter,
+/// WP5.7): the Stats History tab's per-source remove action. Local listens stay.
+///
+/// Irreversible: the Stats screen confirms with the source's listen count first.
+Future<void> clearListensFrom({required ListenSource source}) =>
+    RustLib.instance.api.crateApiStatsClearListensFrom(source: source);
 
 class Bucket {
   final int startMs;

@@ -7,6 +7,7 @@
 /// the shell; the Ctrl chord is tier 2 and works everywhere except in a text field (UX_SPEC §9.1).
 library;
 
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:flutter/widgets.dart';
 
 /// Space / Ctrl+Space (`Transport::TogglePlayPause`).
@@ -68,4 +69,101 @@ class GoToDestinationIntent extends Intent {
 /// Alt+←: the one back rule (UX_SPEC §2.3, steps 2–4).
 class BackIntent extends Intent {
   const BackIntent();
+}
+
+/// Q / L (tier 1): toggle the supporting pane on [tab] (UX_SPEC §2.4, §9.2).
+class TogglePaneIntent extends Intent {
+  const TogglePaneIntent(this.tab);
+
+  final SupportingPaneTab tab;
+}
+
+/// F (tier 1): toggle the full player — the wide layer on wide windows,
+/// the route below them (UX_SPEC §4.7, §9.2, WP5.3).
+class ToggleFullPlayerIntent extends Intent {
+  const ToggleFullPlayerIntent();
+}
+
+/// Esc (tier 1): close the top-most transient layer — the supporting pane,
+/// then the full-player route — and never switch destination (§2.3).
+class CloseTopLayerIntent extends Intent {
+  const CloseTopLayerIntent();
+}
+
+/// `?` (tier 1): open the O10 keyboard shortcuts sheet (UX_SPEC §9.2).
+class ShowShortcutsIntent extends Intent {
+  const ShowShortcutsIntent();
+}
+
+/// M (tier 1): `Audio::ToggleMute` (UX_SPEC §9.2).
+class ToggleMuteIntent extends Intent {
+  const ToggleMuteIntent();
+}
+
+/// ↑ / ↓, K / J and their Ctrl chords (`Audio::SetVolume`, UX_SPEC §9.2).
+///
+/// One 1/15 step per press, like the iced app's `step_volume`; holding the key repeats it.
+class VolumeStepIntent extends Intent {
+  const VolumeStepIntent(this.direction, {this.tier1 = false});
+
+  /// +1 for up, -1 for down.
+  final int direction;
+
+  /// True for the plain key (tier 1), false for the `Ctrl` chord (tier 2).
+  final bool tier1;
+}
+
+/// Ctrl+S: `Transport::ToggleShuffle` (UX_SPEC §9.2).
+class ToggleShuffleIntent extends Intent {
+  const ToggleShuffleIntent();
+}
+
+/// Ctrl+R: `Transport::CycleRepeat` (UX_SPEC §9.2).
+class CycleRepeatIntent extends Intent {
+  const CycleRepeatIntent();
+}
+
+/// F5: rescan the configured music folders (UX_SPEC §9.2).
+class RescanLibraryIntent extends Intent {
+  const RescanLibraryIntent();
+}
+
+/// Ctrl+Q: flush and quit (UX_SPEC §9.2).
+class QuitIntent extends Intent {
+  const QuitIntent();
+}
+
+/// Ctrl+Z: undo the last undoable edit while its slot is live (UX_SPEC §9.2).
+class UndoIntent extends Intent {
+  const UndoIntent();
+}
+
+/// Alt+1 … Alt+3: the Albums / Artists / Tracks tab, only on Library (UX_SPEC §9.2).
+class GoToLibraryTabIntent extends Intent {
+  const GoToLibraryTabIntent(this.index);
+
+  /// 0 = Albums, 1 = Artists, 2 = Tracks.
+  final int index;
+}
+
+/// Ctrl+P (UX_SPEC §9.3): the add-to-playlist picker for the focused catalogue
+/// item, or the current track when no item is focused.
+///
+/// A focused row or card handles the chord in `CatalogueKeyShortcuts` before
+/// the global map sees it, so the fallback only runs when the key reached the
+/// shell (WP5.15b).
+class CatalogueAddToPlaylistIntent extends Intent {
+  const CatalogueAddToPlaylistIntent();
+}
+
+/// Ctrl+L (UX_SPEC §9.3): add to / remove from favorites for the focused
+/// catalogue item, or the current track when no item is focused.
+class CatalogueToggleFavoriteIntent extends Intent {
+  const CatalogueToggleFavoriteIntent();
+}
+
+/// Ctrl+E (UX_SPEC §9.3): edit tags for the focused catalogue item, or the
+/// current local track when no item is focused.
+class CatalogueEditTagsIntent extends Intent {
+  const CatalogueEditTagsIntent();
 }

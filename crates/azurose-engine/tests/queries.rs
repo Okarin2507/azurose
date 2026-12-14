@@ -14,7 +14,9 @@ use azurose_core::PlayableTrack;
 use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::{collections, history, transport};
 use azurose_engine::protocol::event::EventKind;
-use azurose_engine::protocol::query::{AlbumFilter, LibrarySort, QueueSection, TrackScope};
+use azurose_engine::protocol::query::{
+    AlbumFilter, LibrarySort, QueueSection, TrackFilter, TrackScope,
+};
 use azurose_engine::protocol::types::QueueRef;
 
 #[path = "support/mock.rs"]
@@ -112,7 +114,7 @@ fn track_and_search_queries_cover_the_scopes() {
         3
     );
 
-    let all = block_on(engine.tracks_page(TrackScope::All, LibrarySort::NameAsc, 0, 10))
+    let all = block_on(engine.tracks_page(TrackScope::All, LibrarySort::NameAsc, TrackFilter::all(), 0, 10))
         .expect("all tracks");
     assert_eq!(all.total, 3);
     assert_eq!(
@@ -127,6 +129,7 @@ fn track_and_search_queries_cover_the_scopes() {
     let album = block_on(engine.tracks_page(
         TrackScope::Album("Album One\u{1f}Ado".to_owned()),
         LibrarySort::NameDesc,
+        TrackFilter::all(),
         0,
         10,
     ))
@@ -137,6 +140,7 @@ fn track_and_search_queries_cover_the_scopes() {
     let artist = block_on(engine.tracks_page(
         TrackScope::Artist("miles".to_owned()),
         LibrarySort::NameAsc,
+        TrackFilter::all(),
         0,
         10,
     ))
@@ -353,7 +357,7 @@ fn collections_and_stats_queries_match_their_generations() {
     );
 
     // The virtual liked playlist is queryable through the track page.
-    let liked = block_on(engine.tracks_page(TrackScope::Liked, LibrarySort::NameAsc, 0, 10))
+    let liked = block_on(engine.tracks_page(TrackScope::Liked, LibrarySort::NameAsc, TrackFilter::all(), 0, 10))
         .expect("liked tracks");
     assert_eq!(liked.total, 1);
     assert_eq!(liked.items[0].title, "Zebra");
@@ -387,6 +391,7 @@ fn a_query_runs_from_a_thread_without_a_tokio_runtime() {
         outside_runtime_block_on(thread_engine.tracks_page(
             TrackScope::All,
             LibrarySort::NameAsc,
+            TrackFilter::all(),
             0,
             10,
         ))

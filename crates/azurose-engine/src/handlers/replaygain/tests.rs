@@ -397,3 +397,52 @@ fn a_read_only_file_is_reported_as_failed_and_left_untouched() {
 
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 }
+
+#[test]
+fn an_album_scan_queues_behind_a_running_scan_or_tag_write() {
+    use super::{AlbumScanAction, album_scan_action};
+
+    // A library scan or tag write queues the album for the drain instead of dropping it.
+    assert_eq!(
+        album_scan_action(true, false, true, false, true, false),
+        AlbumScanAction::Queue
+    );
+    assert_eq!(
+        album_scan_action(true, false, true, false, false, true),
+        AlbumScanAction::Queue
+    );
+    // Idle starts now, and a running ReplayGain pass reports "in progress" (no second worker).
+    assert_eq!(
+        album_scan_action(true, false, true, false, false, false),
+        AlbumScanAction::Start
+    );
+    assert_eq!(
+        album_scan_action(true, false, true, true, false, false),
+        AlbumScanAction::Running
+    );
+    assert_eq!(
+        album_scan_action(false, false, true, false, false, false),
+        AlbumScanAction::Missing
+    );
+    assert_eq!(
+        album_scan_action(true, true, true, false, false, false),
+        AlbumScanAction::Empty
+    );
+    assert_eq!(
+        album_scan_action(true, false, false, false, false, false),
+        AlbumScanAction::Unavailable
+    );
+}
+
+#[test]
+fn queued_album_targets_are_deduplicated_for_the_drain() {
+    use std::path::PathBuf;
+
+    let mut state = super::ReplayGainState::new();
+    super::queue_manual_paths(
+        &mut state,
+        [PathBuf::from("/m/a.wav"), PathBuf::from("/m/a.wav")],
+    );
+    super::queue_manual_paths(&mut state, [PathBuf::from("/m/a.wav")]);
+    assert_eq!(state.pending_manual_paths, [PathBuf::from("/m/a.wav")]);
+}

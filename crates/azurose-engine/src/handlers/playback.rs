@@ -38,6 +38,9 @@ impl Coordinator {
                 start,
                 shuffle,
             } => {
+                // A new source is a user edit of the queue: an older undo must not bring the
+                // previous source back over it.
+                self.drop_queue_undo();
                 self.play_track_list(source, tracks, start.map(|i| i as usize), shuffle)
                     .await;
             }
@@ -62,6 +65,16 @@ impl Coordinator {
         }
     }
 
+    /// Folds a current-entry move recorded by the queue into `entry_gen`. The queue module is the
+    /// only place that decides whether the current row changed (see `PlaybackQueue::select` and
+    /// `mark_entry_moved`); this is the only writer of `entry_gen`. Called by `emit_queue` (via
+    /// the undo withdrawal), `arm_undo` and `undo`, so a move is never attributed to a later slot.
+    pub(crate) fn sync_entry_gen(&mut self) {
+        if self.queue.take_entry_moved() {
+            self.entry_gen = self.entry_gen.wrapping_add(1);
+        }
+    }
+
     /// Starts a new source. The unplayed user items stay and play after its start track.
     pub(crate) async fn play_track_list(
         &mut self,
@@ -70,6 +83,9 @@ impl Coordinator {
         start_index: Option<usize>,
         shuffle: Option<bool>,
     ) {
+        // Every caller starts a new playback context: PlaySource, an open file/URI, or a radio
+        // start. An undo from before it must not restore the old queue over it.
+        self.drop_queue_undo();
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.cancel_ytm_radio();
@@ -144,6 +160,7 @@ impl Coordinator {
             let seek = self.pending_restore_seek.take().unwrap_or(0.0);
             self.start_current_track(seek).await;
         } else if let Some(first) = self.first_library_track() {
+            self.drop_queue_undo();
             self.queue
                 .set_source(SourceDescriptor::default(), vec![first], Some(0), None);
             self.emit_queue();
@@ -177,9 +194,11 @@ impl Coordinator {
                 self.save_session_state_async();
             }
             self.platform.publish_seek(0);
-        } else if self.queue.step_prev().is_some() {
-            self.emit_queue();
-            self.start_current_track(0.0).await;
+        } else {
+            if self.queue.step_prev().is_some() {
+                self.emit_queue();
+                self.start_current_track(0.0).await;
+            }
         }
     }
 
@@ -188,6 +207,9 @@ impl Coordinator {
     }
 
     pub(crate) async fn set_shuffle_mode(&mut self, enabled: bool) {
+        // Shuffle rebuilds the source order and its user-section gap; an older undo snapshot no
+        // longer describes the queue. (The repeat mode does not change the queue and keeps Undo.)
+        self.drop_queue_undo();
         self.crossfade
             .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
         self.crossfade_attempted_track_id = None;
@@ -302,6 +324,27 @@ impl Coordinator {
         }
     }
 
+    /// Cancels the active crossfade when its target is no longer the slot that plays next, even
+    /// though the track is still queued (a drag moved it).
+    pub(crate) fn cancel_crossfade_if_target_not_next(&mut self) {
+        let Some(tid) = self
+            .crossfade
+            .active_target()
+            .map(|(id, _)| id.to_owned())
+        else {
+            return;
+        };
+        let still_next = self
+            .queue
+            .next_auto()
+            .and_then(|next| self.queue.track_at(next))
+            .is_some_and(|track| track.runtime_key() == tid);
+        if !still_next {
+            self.crossfade
+                .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
+        }
+    }
+
     pub(crate) async fn activate_playing_track(
         &mut self,
         track: PlayableTrack,
@@ -360,7 +403,7 @@ impl Coordinator {
         self.sync_mpv_next();
         self.emit(EventKind::Transport(
             event::transport::Event::CurrentChanged {
-                track: Some((&track).into()),
+                track: Some(self.track_ref(&track)),
             },
         ));
         self.emit_playback();

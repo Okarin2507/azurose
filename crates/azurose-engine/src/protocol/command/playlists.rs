@@ -24,4 +24,10 @@ pub enum Command {
         path: PathBuf,
         replace: bool,
     },
+    /// Creates the playlist a link-import preview matched (GAP-B4): `track_ids` are the preview's
+    /// local matches, in playlist order. Emits `Collections::Updated` like every collections edit.
+    CreatePlaylistFromLinkImport {
+        name: String,
+        track_ids: Vec<String>,
+    },
 }

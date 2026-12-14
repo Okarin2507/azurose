@@ -24,8 +24,8 @@ import 'settings.dart';
 import 'snapshot.dart';
 import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `stopped`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Starts the engine, or returns the one already running.
 ///
@@ -35,9 +35,11 @@ import 'stats.dart';
 /// exactly like the CLI host, and every other platform gets the silent backend because its
 /// foreign backend arrives with uniffi later (P6/P9).
 ///
-/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
-/// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
-/// `LinuxPlatform::without_single_instance` like the CLI harness.
+/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
+/// runner's pre-init owns the single-instance socket (a second launch exits there), so the
+/// bridge builds `LinuxPlatform::without_single_instance` and instead drains the pre-init
+/// queue: launches forwarded before `init` merge into the cold-open list, and a forwarder
+/// thread injects later ones as engine platform events (WP5.8).
 ///
 /// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
 /// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
@@ -69,7 +71,9 @@ Future<SnapshotDto> snapshot() => RustLib.instance.api.crateApiEngineSnapshot();
 /// If the engine drops events for a lagging subscriber, the bridge re-attaches in that same task
 /// and emits one `kind == resync` item with a fresh snapshot; Dart applies it and continues. No
 /// extra call is needed. The stream ends when the sink is cancelled, the engine stops, or a newer
-/// `events` call retires it.
+/// `events` call retires it. A call against an already stopped engine yields one
+/// `kind == engineStopped` item (not an error), so a host that attached after an early SIGTERM can
+/// still take its clean-exit path.
 Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 
 /// Asks for a clean shutdown.
@@ -80,7 +84,55 @@ Stream<BridgeEvent> events() => RustLib.instance.api.crateApiEngineEvents();
 /// process.
 Future<void> shutdown() => RustLib.instance.api.crateApiEngineShutdown();
 
+/// Restores the state before the last undoable edit (remove/clear/move in the queue, delete of a
+/// playlist), if `token` still names the live journal slot.
+///
+/// The engine emits `UndoAvailable` when a slot opens and `UndoExpired` when it goes away; pass
+/// the token from that event. A stale token is refused and never touches a newer edit.
+Future<void> undo({required int token}) =>
+    RustLib.instance.api.crateApiEngineUndo(token: token);
+
+class ArtistPictureInfo {
+  /// The canonical 1.0 artist key the picture was resolved for.
+  final String artistKey;
+  final String path;
+
+  /// True for a user-customized picture, false for an auto-fetched one.
+  final bool custom;
+
+  const ArtistPictureInfo({
+    required this.artistKey,
+    required this.path,
+    required this.custom,
+  });
+
+  @override
+  int get hashCode => artistKey.hashCode ^ path.hashCode ^ custom.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistPictureInfo &&
+          runtimeType == other.runtimeType &&
+          artistKey == other.artistKey &&
+          path == other.path &&
+          custom == other.custom;
+}
+
 enum BitPerfectKind { unknown, perfect, direct, notPerfect, inactive }
+
+enum BitPerfectReason {
+  volume,
+  equalizer,
+  replayGain,
+  resampling,
+  channelMixing,
+  bitDepthReduction,
+  lossyCodec,
+  sharedOutput,
+  hardwareUnavailable,
+  other,
+}
 
 /// The audio backend the bridge built at `init`.
 enum BridgeBackend {
@@ -136,8 +188,18 @@ enum BridgeErrorCode {
   /// The argument cannot be expressed as an engine command (NaN volume, non-finite seek, …).
   invalidArgument,
 
+  /// An online lookup (lyrics, covers, playlist link) failed; `message` says what happened
+  /// (no providers enabled, rate-limited, playlist private, …).
+  onlineFailed,
+
   /// Anything else; `message` says what happened.
   internal,
+
+  /// The system folder picker is unavailable (no FileChooser portal on
+  /// Linux); `message` says what the platform reported. Separate from
+  /// `Internal` so the UI can say the picker is unavailable instead of
+  /// offering a retry that cannot work (WP5.13 review).
+  folderPickerUnavailable,
 }
 
 /// What `init` produced.
@@ -168,9 +230,35 @@ class BridgeInfo {
           reused == other.reused;
 }
 
+enum LyricSaveMode {
+  /// A `.lrc` sidecar beside the audio file.
+  sidecarLrc,
+
+  /// The audio file's own lyrics tag.
+  embedTag,
+
+  /// Both of the above.
+  both,
+}
+
+enum LyricsSaveTarget {
+  /// Beside the audio file as `<audio>.lrc` (desktop).
+  sidecar,
+
+  /// The app-private `lyrics_cache/` entry (mobile).
+  cache,
+}
+
 enum PlaybackTickMode { active, unfocused, paused }
 
-enum QueueScope { all, playNext, source }
+enum QueueScope {
+  all,
+  playNext,
+  source,
+
+  /// Everything that has not played yet; the current track keeps playing.
+  upcoming,
+}
 
 enum RepeatMode { off, all, one }
 
@@ -238,6 +326,12 @@ class TrackRef {
   final String album;
   final double durationS;
   final bool isLocal;
+  final String codec;
+  final int sampleRate;
+  final int bitsPerSample;
+  final int bitrateKbps;
+  final String? albumKey;
+  final String? artistKey;
 
   const TrackRef({
     required this.key,
@@ -246,6 +340,12 @@ class TrackRef {
     required this.album,
     required this.durationS,
     required this.isLocal,
+    required this.codec,
+    required this.sampleRate,
+    required this.bitsPerSample,
+    required this.bitrateKbps,
+    this.albumKey,
+    this.artistKey,
   });
 
   @override
@@ -255,7 +355,13 @@ class TrackRef {
       artist.hashCode ^
       album.hashCode ^
       durationS.hashCode ^
-      isLocal.hashCode;
+      isLocal.hashCode ^
+      codec.hashCode ^
+      sampleRate.hashCode ^
+      bitsPerSample.hashCode ^
+      bitrateKbps.hashCode ^
+      albumKey.hashCode ^
+      artistKey.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -267,5 +373,13 @@ class TrackRef {
           artist == other.artist &&
           album == other.album &&
           durationS == other.durationS &&
-          isLocal == other.isLocal;
+          isLocal == other.isLocal &&
+          codec == other.codec &&
+          sampleRate == other.sampleRate &&
+          bitsPerSample == other.bitsPerSample &&
+          bitrateKbps == other.bitrateKbps &&
+          albumKey == other.albumKey &&
+          artistKey == other.artistKey;
 }
+
+enum UndoKind { removeFromQueue, clearQueue, moveInQueue, deletePlaylist }

@@ -1,4 +1,5 @@
 import 'package:azurose_ui/adaptive/window_size_class.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// One destination of an [AdaptiveScaffold].
@@ -43,6 +44,13 @@ class AdaptiveDestination {
 /// business logic, it only picks the component and forwards [selectedIndex] and
 /// [onDestinationSelected] (§3.8 Dart rule 2). Supporting panes and app bars
 /// belong to the app shell, not here.
+///
+/// WP5.1 adds the Large rail's collapse state (UX-D2, UX-D30): with
+/// [railCollapsed] the extended rail falls back to the 80 dp labelled rail
+/// (the app shell sets it while the supporting pane is open), and an optional
+/// [onRailMenuPressed] puts the official menu `IconButton` at the rail's top
+/// (`leading`) so the user can toggle the state. The menu button exists only
+/// in the extended-rail classes, where collapsing means something.
 class AdaptiveScaffold extends StatefulWidget {
   /// Creates an adaptive navigation scaffold.
   const AdaptiveScaffold({
@@ -51,6 +59,9 @@ class AdaptiveScaffold extends StatefulWidget {
     required this.onDestinationSelected,
     required this.body,
     this.bottomBar,
+    this.railCollapsed = false,
+    this.onRailMenuPressed,
+    this.railMenuTooltip,
     super.key,
   });
 
@@ -69,6 +80,20 @@ class AdaptiveScaffold extends StatefulWidget {
   /// An optional full-width strip below the body and the rail, above the
   /// compact [NavigationBar] (the app puts its player bar here).
   final Widget? bottomBar;
+
+  /// Collapse the extended (Large) rail to the 80 dp labelled rail.
+  ///
+  /// Ignored below the Large class and on the compact bar, where there is no
+  /// extended rail to collapse.
+  final bool railCollapsed;
+
+  /// Called when the rail's menu button is pressed (Large classes only).
+  ///
+  /// Null hides the menu button.
+  final VoidCallback? onRailMenuPressed;
+
+  /// Tooltip of the rail menu button; the app localises it.
+  final String? railMenuTooltip;
 
   @override
   State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
@@ -92,10 +117,14 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
       AdaptiveNavigation.railWithLabels => _buildRail(
         labelType: NavigationRailLabelType.all,
       ),
-      AdaptiveNavigation.extendedRail => _buildRail(
-        labelType: NavigationRailLabelType.none,
-        extended: true,
-      ),
+      AdaptiveNavigation.extendedRail =>
+        widget.railCollapsed
+            ? _buildRail(labelType: NavigationRailLabelType.all, leading: true)
+            : _buildRail(
+                labelType: NavigationRailLabelType.none,
+                extended: true,
+                leading: true,
+              ),
     };
 
     return Scaffold(
@@ -139,12 +168,20 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
   NavigationRail _buildRail({
     required NavigationRailLabelType labelType,
     bool extended = false,
+    bool leading = false,
   }) {
     return NavigationRail(
       selectedIndex: widget.selectedIndex,
       onDestinationSelected: widget.onDestinationSelected,
       extended: extended,
       labelType: labelType,
+      leading: leading && widget.onRailMenuPressed != null
+          ? IconButton(
+              icon: const Icon(AzuroseIcons.menu),
+              tooltip: widget.railMenuTooltip,
+              onPressed: widget.onRailMenuPressed,
+            )
+          : null,
       destinations: <NavigationRailDestination>[
         for (final AdaptiveDestination destination in widget.destinations)
           NavigationRailDestination(

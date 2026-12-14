@@ -9,7 +9,7 @@ import '../engine.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `new`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 class AudioEvent {
   final AudioEventKind kind;
@@ -19,6 +19,9 @@ class AudioEvent {
   final StreamInfo? streamInfo;
   final bool? replayGainAvailable;
 
+  /// `OutputDeviceLost`: the device that vanished.
+  final OutputDeviceLostDto? outputDeviceLost;
+
   const AudioEvent({
     required this.kind,
     this.volume,
@@ -26,6 +29,7 @@ class AudioEvent {
     this.directStatus,
     this.streamInfo,
     this.replayGainAvailable,
+    this.outputDeviceLost,
   });
 
   static Future<AudioEvent> default_() =>
@@ -38,7 +42,8 @@ class AudioEvent {
       devices.hashCode ^
       directStatus.hashCode ^
       streamInfo.hashCode ^
-      replayGainAvailable.hashCode;
+      replayGainAvailable.hashCode ^
+      outputDeviceLost.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -50,7 +55,8 @@ class AudioEvent {
           devices == other.devices &&
           directStatus == other.directStatus &&
           streamInfo == other.streamInfo &&
-          replayGainAvailable == other.replayGainAvailable;
+          replayGainAvailable == other.replayGainAvailable &&
+          outputDeviceLost == other.outputDeviceLost;
 }
 
 enum AudioEventKind {
@@ -58,7 +64,10 @@ enum AudioEventKind {
   devicesUpdated,
   directStatus,
   streamInfo,
-  replayGainStatus;
+  replayGainStatus,
+
+  /// The selected output device disappeared mid-playback (GAP-E9).
+  outputDeviceLost;
 
   static Future<AudioEventKind> default_() =>
       RustLib.instance.api.crateApiEventAudioAudioEventKindDefault();
@@ -134,6 +143,7 @@ class DirectStatus {
   final String audioDevice;
   final String bitPerfectStatus;
   final BitPerfectKind bitPerfectKind;
+  final List<BitPerfectReason> bitPerfectReasons;
   final bool directActive;
   final String directVolumeHint;
   final AudioPath audioPath;
@@ -144,6 +154,7 @@ class DirectStatus {
     required this.audioDevice,
     required this.bitPerfectStatus,
     required this.bitPerfectKind,
+    required this.bitPerfectReasons,
     required this.directActive,
     required this.directVolumeHint,
     required this.audioPath,
@@ -156,6 +167,7 @@ class DirectStatus {
       audioDevice.hashCode ^
       bitPerfectStatus.hashCode ^
       bitPerfectKind.hashCode ^
+      bitPerfectReasons.hashCode ^
       directActive.hashCode ^
       directVolumeHint.hashCode ^
       audioPath.hashCode ^
@@ -170,6 +182,7 @@ class DirectStatus {
           audioDevice == other.audioDevice &&
           bitPerfectStatus == other.bitPerfectStatus &&
           bitPerfectKind == other.bitPerfectKind &&
+          bitPerfectReasons == other.bitPerfectReasons &&
           directActive == other.directActive &&
           directVolumeHint == other.directVolumeHint &&
           audioPath == other.audioPath &&
@@ -177,17 +190,38 @@ class DirectStatus {
           directMixerControl == other.directMixerControl;
 }
 
+/// The selected output device that disappeared mid-playback (GAP-E9, UX_SPEC §8.1).
+class OutputDeviceLostDto {
+  final String deviceId;
+  final String deviceName;
+
+  const OutputDeviceLostDto({required this.deviceId, required this.deviceName});
+
+  @override
+  int get hashCode => deviceId.hashCode ^ deviceName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OutputDeviceLostDto &&
+          runtimeType == other.runtimeType &&
+          deviceId == other.deviceId &&
+          deviceName == other.deviceName;
+}
+
 class StreamInfo {
   final String key;
   final String codec;
   final int bitrateKbps;
   final int sampleRate;
+  final List<BitPerfectReason> bitPerfectReasons;
 
   const StreamInfo({
     required this.key,
     required this.codec,
     required this.bitrateKbps,
     required this.sampleRate,
+    required this.bitPerfectReasons,
   });
 
   @override
@@ -195,7 +229,8 @@ class StreamInfo {
       key.hashCode ^
       codec.hashCode ^
       bitrateKbps.hashCode ^
-      sampleRate.hashCode;
+      sampleRate.hashCode ^
+      bitPerfectReasons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -205,7 +240,8 @@ class StreamInfo {
           key == other.key &&
           codec == other.codec &&
           bitrateKbps == other.bitrateKbps &&
-          sampleRate == other.sampleRate;
+          sampleRate == other.sampleRate &&
+          bitPerfectReasons == other.bitPerfectReasons;
 }
 
 class VolumeDto {

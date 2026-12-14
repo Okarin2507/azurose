@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use azurose_core::platform::{NullPlatform, PlatformServices};
+use azurose_core::platform::{NullPlatform, PlatformEvent, PlatformEventSender, PlatformServices};
 use tokio::runtime::Runtime;
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
@@ -46,6 +46,9 @@ pub struct EngineOptions {
     pub platform: Box<dyn PlatformServices>,
     /// Paths / URIs from the launching command line.
     pub open_uris: Vec<String>,
+    /// How long an undo slot stays valid. [`crate::undo::UNDO_WINDOW`] outside tests; a test or
+    /// embedding host may shorten it to observe expiry without waiting eight seconds.
+    pub undo_window: std::time::Duration,
 }
 
 impl EngineOptions {
@@ -59,6 +62,7 @@ impl EngineOptions {
             settings: None,
             platform: Box::new(NullPlatform),
             open_uris: Vec::new(),
+            undo_window: crate::undo::UNDO_WINDOW,
         }
     }
 
@@ -77,6 +81,14 @@ impl EngineOptions {
     /// Paths / URIs from the launching command line, opened once the engine is up.
     pub fn with_open_uris(mut self, uris: Vec<String>) -> Self {
         self.open_uris = uris;
+        self
+    }
+
+    /// Shortens the undo window (tests observe expiry without waiting the production eight
+    /// seconds). Never set this from a user-facing setting.
+    #[doc(hidden)]
+    pub fn with_undo_window(mut self, window: std::time::Duration) -> Self {
+        self.undo_window = window;
         self
     }
 }
@@ -109,6 +121,9 @@ pub struct Engine {
     /// The engine runtime's handle. Blocking query work is spawned here, so a host may drive a
     /// query future from any executor (or a plain thread) and does not need a Tokio context.
     pub(crate) handle: tokio::runtime::Handle,
+    /// The coordinator's platform-event channel, cloned for the host: events sent here take
+    /// the same arm as a platform implementation's own events (WP5.8).
+    platform_events: PlatformEventSender,
     app_dir: PathBuf,
 }
 
@@ -143,14 +158,42 @@ impl Engine {
         let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
+        // Read (without consuming) the latch before Tokio's handlers exist. A signal that lands
+        // between this read and the registration is the only one Tokio and the latch can both
+        // see; the coordinator drains that duplicate. A signal already latched here is *not*
+        // drained, so a genuine second SIGTERM during startup still force-exits.
+        let early_before_streams = crate::early_signal::early_shutdown_signal();
+        let mut signals = {
+            let _guard = handle.enter();
+            crate::coordinator::ShutdownSignals {
+                sigterm: crate::coordinator::unix_signal(
+                    tokio::signal::unix::SignalKind::terminate(),
+                ),
+                sigint: crate::coordinator::unix_signal(
+                    tokio::signal::unix::SignalKind::interrupt(),
+                ),
+                early: None,
+                early_before_streams,
+            }
+        };
+        signals.early = crate::early_signal::take_early_shutdown_signal();
+        let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
+        let platform_events = PlatformEventSender::new(move |event| {
+            let _ = platform_tx.send(event);
+        });
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
             query_rx,
-            emitter.clone(),
-            Arc::clone(&feed),
-            closed_tx,
-            startup,
+            crate::coordinator::CoordinatorStart {
+                emitter: emitter.clone(),
+                feed: Arc::clone(&feed),
+                closed: closed_tx,
+                startup,
+                signals,
+                platform_events: platform_events.clone(),
+                platform_rx,
+            },
         ));
 
         Arc::new(Self {
@@ -164,6 +207,7 @@ impl Engine {
             closed,
             _runtime: RuntimeGuard(Some(runtime)),
             handle,
+            platform_events,
             app_dir,
         })
     }
@@ -171,6 +215,17 @@ impl Engine {
     /// Queues a command. Returns `false` once the coordinator has exited.
     pub fn send(&self, command: Command) -> bool {
         self.commands.send(command).is_ok()
+    }
+
+    /// Delivers a platform event to the coordinator as if the platform implementation had
+    /// sent it (media keys, tray actions, a second launch's forwarded paths or Raise).
+    ///
+    /// The Flutter runner already owns the single-instance socket in its pre-GTK pre-init
+    /// (the bridge builds `LinuxPlatform::without_single_instance`), so forwarded launches
+    /// reach the engine through here instead of through the platform's own listener
+    /// (WP5.8). After the coordinator exits this is a no-op.
+    pub fn inject_platform_event(&self, event: PlatformEvent) {
+        self.platform_events.send(event);
     }
 
     /// Waits for the next sequenced event. Returns `None` once the coordinator exited and the
@@ -190,7 +245,12 @@ impl Engine {
                 Err(broadcast::error::TryRecvError::Empty) => {}
             }
             if *self.closed.borrow() {
-                break None;
+                // ShutdownComplete may have landed between the empty try_recv and the closed flag.
+                match receiver.try_recv() {
+                    Ok(event) => break Some(event),
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break None,
+                }
             }
             let mut closed = self.closed.clone();
             tokio::select! {

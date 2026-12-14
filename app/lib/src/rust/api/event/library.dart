@@ -8,18 +8,50 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cover_paths`, `new`, `path_strings`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+
+/// `ArtistPictureChanged` payload: the canonical 1.0 artist key and the picture resolved for
+/// them now (`path = None` when the artist has no picture).
+class ArtistPictureChangedDto {
+  final String artistKey;
+  final String? path;
+
+  /// True when `path` is a user-customized picture, false for an auto-fetched one.
+  final bool custom;
+
+  const ArtistPictureChangedDto({
+    required this.artistKey,
+    this.path,
+    required this.custom,
+  });
+
+  @override
+  int get hashCode => artistKey.hashCode ^ path.hashCode ^ custom.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistPictureChangedDto &&
+          runtimeType == other.runtimeType &&
+          artistKey == other.artistKey &&
+          path == other.path &&
+          custom == other.custom;
+}
 
 class LibraryChangedDto {
   final int generation;
   final int albumCount;
   final int trackCount;
+
+  /// Configured library folders; zero means no library source (first run).
+  final int libraryFolderCount;
   final bool restoredFromBackup;
 
   const LibraryChangedDto({
     required this.generation,
     required this.albumCount,
     required this.trackCount,
+    required this.libraryFolderCount,
     required this.restoredFromBackup,
   });
 
@@ -28,6 +60,7 @@ class LibraryChangedDto {
       generation.hashCode ^
       albumCount.hashCode ^
       trackCount.hashCode ^
+      libraryFolderCount.hashCode ^
       restoredFromBackup.hashCode;
 
   @override
@@ -38,6 +71,7 @@ class LibraryChangedDto {
           generation == other.generation &&
           albumCount == other.albumCount &&
           trackCount == other.trackCount &&
+          libraryFolderCount == other.libraryFolderCount &&
           restoredFromBackup == other.restoredFromBackup;
 }
 
@@ -58,6 +92,10 @@ class LibraryEvent {
   /// covers, so the UI must reload every cached cover instead of a list.
   final bool? coversAll;
 
+  /// `ArtistPictureChanged`: the artist and the picture resolved for them (`None` path when
+  /// the artist now has no picture).
+  final ArtistPictureChangedDto? artistPicture;
+
   const LibraryEvent({
     required this.kind,
     this.changed,
@@ -66,6 +104,7 @@ class LibraryEvent {
     this.missingTracks,
     this.covers,
     this.coversAll,
+    this.artistPicture,
   });
 
   static Future<LibraryEvent> default_() =>
@@ -79,7 +118,8 @@ class LibraryEvent {
       scanCancelled.hashCode ^
       missingTracks.hashCode ^
       covers.hashCode ^
-      coversAll.hashCode;
+      coversAll.hashCode ^
+      artistPicture.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -92,7 +132,8 @@ class LibraryEvent {
           scanCancelled == other.scanCancelled &&
           missingTracks == other.missingTracks &&
           covers == other.covers &&
-          coversAll == other.coversAll;
+          coversAll == other.coversAll &&
+          artistPicture == other.artistPicture;
 }
 
 enum LibraryEventKind {
@@ -102,7 +143,10 @@ enum LibraryEventKind {
   missingTracks,
   coversInvalidated,
   coversResynced,
-  albumsDeleteFinished;
+  albumsDeleteFinished,
+
+  /// An artist picture changed (GAP-B3); see `artist_picture`.
+  artistPictureChanged;
 
   static Future<LibraryEventKind> default_() =>
       RustLib.instance.api.crateApiEventLibraryLibraryEventKindDefault();

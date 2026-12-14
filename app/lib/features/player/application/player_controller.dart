@@ -36,6 +36,16 @@ final class PlayerController {
   /// Previous track (`Transport::Previous`).
   Future<void> previous() => _guard(_bridge.previous, 'previous');
 
+  /// Shuffle toggle (`Transport::ToggleShuffle`).
+  Future<void> toggleShuffle() =>
+      _guard(_bridge.toggleShuffle, 'toggleShuffle');
+
+  /// Repeat cycle Off → All → One (`Transport::CycleRepeat`).
+  Future<void> cycleRepeat() => _guard(_bridge.cycleRepeat, 'cycleRepeat');
+
+  /// Mute toggle (`Audio::ToggleMute`).
+  Future<void> toggleMute() => _guard(_bridge.toggleMute, 'toggleMute');
+
   /// Seeks to an absolute position; the bar moves at once and the engine confirms.
   Future<void> seek(double seconds) async {
     final AppSnapshot? snapshot = _ref.read(snapshotProvider);
