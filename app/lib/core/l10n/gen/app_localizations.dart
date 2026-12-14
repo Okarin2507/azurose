@@ -4743,6 +4743,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Favorites'**
   String get playlistsFavorites;
+
+  /// Typed-path fallback title when the image picker is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the image path'**
+  String get pickerTypeImagePath;
+
+  /// Field label for the typed image path.
+  ///
+  /// In en, this message translates to:
+  /// **'Image path'**
+  String get pickerImagePathLabel;
+
+  /// Typed-path fallback title when the folder picker is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the folder path'**
+  String get pickerTypeFolderPath;
+
+  /// Field label for the typed folder path.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder path'**
+  String get pickerFolderPathLabel;
+
+  /// Shown before the typed-path fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'The system picker isn\'t available here.'**
+  String get pickerUnavailableBody;
+
+  /// Cover picker when the provider search failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not search for covers.'**
+  String get coverPickerSearchFailed;
+
+  /// Lyric picker when the provider search failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not search for lyrics.'**
+  String get lyricPickerSearchFailed;
+
+  /// O4 reason: the volume stage alters the signal.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume is applied digitally'**
+  String get bitPerfectReasonVolume;
+
+  /// O4 reason: the equalizer alters the signal.
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer is active'**
+  String get bitPerfectReasonEqualizer;
+
+  /// O4 reason: ReplayGain alters the level.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain is applied'**
+  String get bitPerfectReasonReplayGain;
+
+  /// O4 reason: resampling alters the stream.
+  ///
+  /// In en, this message translates to:
+  /// **'The sample rate is resampled'**
+  String get bitPerfectReasonResampling;
+
+  /// O4 reason: channel mixing alters the stream.
+  ///
+  /// In en, this message translates to:
+  /// **'Channels are mixed'**
+  String get bitPerfectReasonChannelMixing;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The bit depth is reduced'**
+  String get bitPerfectReasonBitDepthReduction;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The source is lossy'**
+  String get bitPerfectReasonLossyCodec;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'The output is shared'**
+  String get bitPerfectReasonSharedOutput;
+
+  /// O4 reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct hardware is unavailable'**
+  String get bitPerfectReasonHardwareUnavailable;
+
+  /// O4 reason fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Another stage alters the signal'**
+  String get bitPerfectReasonOther;
 }
 
 class _AppLocalizationsDelegate

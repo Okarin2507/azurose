@@ -9,6 +9,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/application/cover_picker_controller.dart';
+import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,6 +71,7 @@ class _CoverPickerDialogState extends ConsumerState<CoverPickerDialog> {
   List<OnlineCoverCandidate> _candidates = const <OnlineCoverCandidate>[];
   bool _searching = false;
   bool _searched = false;
+  bool _searchFailed = false;
   bool _busy = false;
 
   @override
@@ -97,14 +99,15 @@ class _CoverPickerDialogState extends ConsumerState<CoverPickerDialog> {
       _searching = true;
       _searched = true;
     });
-    final List<OnlineCoverCandidate> found = await ref
+    final CoverSearchResult found = await ref
         .read(coverPickerActionsProvider)
         .search(artist: _artist.text.trim(), album: _album.text.trim());
     if (!mounted) {
       return;
     }
     setState(() {
-      _candidates = found;
+      _candidates = found.candidates;
+      _searchFailed = found.failed;
       _searching = false;
     });
   }
@@ -125,13 +128,29 @@ class _CoverPickerDialogState extends ConsumerState<CoverPickerDialog> {
   }
 
   Future<void> _chooseFile() async {
-    final String? path = await ref.read(coverPickerActionsProvider).pickImage();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    String? path;
+    try {
+      path = await ref.read(coverPickerActionsProvider).pickImage();
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      path = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.pickerTypeImagePath,
+        label: l10n.pickerImagePathLabel,
+        confirmLabel: l10n.commonSave,
+      );
+    }
     if (path == null || !mounted) {
       return;
     }
+    final String chosen = path;
     await _apply(
-      () =>
-          ref.read(coverPickerActionsProvider).applyFile(widget.albumKey, path),
+      () => ref
+          .read(coverPickerActionsProvider)
+          .applyFile(widget.albumKey, chosen),
     );
   }
 
@@ -224,7 +243,9 @@ class _CoverPickerDialogState extends ConsumerState<CoverPickerDialog> {
                   : _candidates.isEmpty
                   ? Center(
                       child: Text(
-                        _searched
+                        _searchFailed
+                            ? l10n.coverPickerSearchFailed
+                            : _searched
                             ? l10n.coverPickerFound(0)
                             : l10n.coverPickerSearch,
                         textAlign: TextAlign.center,
@@ -244,6 +265,12 @@ class _CoverPickerDialogState extends ConsumerState<CoverPickerDialog> {
                                 : Image.network(
                                     candidate.thumbUrl,
                                     fit: BoxFit.cover,
+                                    cacheWidth:
+                                        (48 *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .round(),
                                     errorBuilder: (
                                       BuildContext context,
                                       Object error,

@@ -26,6 +26,19 @@ final class ArtistPictureCommands {
 
   final Ref _ref;
 
+  /// Opens the portal image picker; null when cancelled, [PickerUnavailable] without a portal.
+  Future<String?> pickPictureFile() async {
+    try {
+      return await _ref.read(bridgeProvider).pickCoverImage();
+    } on Object catch (error) {
+      if (isFolderPickerUnavailable(error)) {
+        throw const PickerUnavailable();
+      }
+      debugPrint('ArtistPictureCommands.pickPictureFile failed: $error');
+      return null;
+    }
+  }
+
   /// Sets the user-customized picture from a local image file.
   Future<void> changePicture({
     required String artistKey,

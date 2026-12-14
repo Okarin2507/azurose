@@ -9,16 +9,21 @@ import 'package:azurose/features/settings/application/about_shortcuts_controller
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens the shortcuts sheet.
-Future<void> showShortcutsDialog(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (BuildContext dialogContext) => Dialog(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 720, maxHeight: 760),
-      child: const ShortcutsDialog(),
-    ),
-  ),
-);
+/// Opens the shortcuts sheet; full screen on Compact (O10).
+Future<void> showShortcutsDialog(BuildContext context) {
+  final bool compact = MediaQuery.sizeOf(context).width < 600;
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => compact
+        ? const Dialog.fullscreen(child: ShortcutsDialog())
+        : Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720, maxHeight: 760),
+              child: const ShortcutsDialog(),
+            ),
+          ),
+  );
+}
 
 /// The sheet's content.
 class ShortcutsDialog extends StatefulWidget {
@@ -115,7 +120,10 @@ class _ShortcutsDialogState extends State<ShortcutsDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   SizedBox(
-                                    width: 240,
+                                    width:
+                                        MediaQuery.sizeOf(context).width < 600
+                                        ? 140
+                                        : 240,
                                     child: Text(
                                       row.keys,
                                       style: text.labelLarge,

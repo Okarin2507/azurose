@@ -7,9 +7,10 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/player/application/audio_panel_controller.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,20 +19,6 @@ import 'package:material_ui/material_ui.dart';
 
 /// The engine's crossfade choices (core `CROSSFADE_CHOICES`).
 const List<int> audioPanelCrossfadeChoices = <int>[0, 2, 4, 6, 8, 10, 12];
-
-/// The live settings the panel edits; re-read when the engine saves any settings.
-final audioPanelSettingsProvider = FutureProvider<AppSettings>(
-  (Ref ref) {
-    ref.watch(
-      projectionProvider.select(
-        (ProjectionState state) => state.snapshot?.settingsGeneration ?? 0,
-      ),
-    );
-    return ref.read(bridgeProvider).settings();
-  },
-  retry: (int retryCount, Object error) => null,
-  name: 'audioPanelSettings',
-);
 
 /// Opens the O4 audio panel.
 Future<void> showAudioPanel(BuildContext context) {
@@ -67,7 +54,7 @@ class AudioPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ThemeData theme = Theme.of(context);
-    final Bridge bridge = ref.read(bridgeProvider);
+    final AudioPanelActions actions = ref.read(audioPanelActionsProvider);
     final AppSettings? settings = ref.watch(audioPanelSettingsProvider).value;
     final PlatformState platform =
         ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
@@ -128,10 +115,10 @@ class AudioPanel extends ConsumerWidget {
                             ? l10n.settingsOutputSystemDefault
                             : audio.outputLabel!,
                       ),
-                      trailing: IconButton(
-                        icon: const Icon(AzuroseIcons.equalizer),
-                        tooltip: l10n.audioPanelRefresh,
-                        onPressed: () => bridge.refreshDevices(),
+                      trailing: TextButton.icon(
+                        icon: const Icon(AzuroseIcons.speaker),
+                        label: Text(l10n.audioPanelRefresh),
+                        onPressed: () => actions.refreshDevices(),
                       ),
                     ),
                     const Divider(),
@@ -165,9 +152,13 @@ class AudioPanel extends ConsumerWidget {
                                       : device.label,
                                 ),
                             ],
-                            onSelected: (String? device) {
-                              if (device != null) {
-                                bridge.selectOutput(device);
+                            onSelected: (String? device) async {
+                              if (device == null) {
+                                return;
+                              }
+                              if (!await actions.selectOutput(device) &&
+                                  context.mounted) {
+                                showAudioPanelFailure(context, l10n);
                               }
                             },
                           ),
@@ -196,9 +187,21 @@ class AudioPanel extends ConsumerWidget {
                       selected: <ReplayGainMode>{
                         settings?.replayGain ?? ReplayGainMode.off,
                       },
-                      onSelectionChanged: (Set<ReplayGainMode> value) =>
-                          bridge.setReplayGain(value.single),
+                      onSelectionChanged: (Set<ReplayGainMode> value) async {
+                        if (!await actions.setReplayGain(value.single) &&
+                            context.mounted) {
+                          showAudioPanelFailure(context, l10n);
+                        }
+                      },
                     ),
+                    if (direct)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          l10n.settingsCrossfadeDirectHint,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
                     const SizedBox(height: 16),
                     Text(
                       l10n.settingsCrossfade,
@@ -212,6 +215,7 @@ class AudioPanel extends ConsumerWidget {
                             BoxConstraints constraints,
                           ) => DropdownMenu<int>(
                             key: ValueKey<int>(settings?.crossfadeSeconds ?? 0),
+                            enabled: !direct,
                             width: constraints.maxWidth,
                             initialSelection:
                                 audioPanelCrossfadeChoices.contains(
@@ -229,11 +233,19 @@ class AudioPanel extends ConsumerWidget {
                                       : l10n.settingsCrossfadeValue(seconds),
                                 ),
                             ],
-                            onSelected: (int? seconds) {
-                              if (seconds != null) {
-                                bridge.setCrossfadeSeconds(seconds);
-                              }
-                            },
+                            onSelected: direct
+                                ? null
+                                : (int? seconds) async {
+                                    if (seconds == null) {
+                                      return;
+                                    }
+                                    if (!await actions.setCrossfadeSeconds(
+                                          seconds,
+                                        ) &&
+                                        context.mounted) {
+                                      showAudioPanelFailure(context, l10n);
+                                    }
+                                  },
                           ),
                     ),
                   ],
@@ -249,6 +261,8 @@ class AudioPanel extends ConsumerWidget {
                   label: Text(l10n.audioPanelEqualizer),
                   onPressed: () {
                     Navigator.of(context).pop();
+                    // A same-location `go` would leave the wide layer covering the page.
+                    ref.read(fullPlayerProvider.notifier).closeLayer();
                     context.go(SettingsRoutes.group('equalizer'));
                   },
                 ),
@@ -260,3 +274,26 @@ class AudioPanel extends ConsumerWidget {
     );
   }
 }
+
+/// Opens a one-line failure message from the panel.
+void showAudioPanelFailure(BuildContext context, AppLocalizations l10n) {
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(l10n.commonSaveFailed)));
+}
+
+/// One localized not-bit-perfect reason (GAP-E8).
+String bitPerfectReasonLabel(AppLocalizations l10n, BitPerfectReason reason) =>
+    switch (reason) {
+      BitPerfectReason.volume => l10n.bitPerfectReasonVolume,
+      BitPerfectReason.equalizer => l10n.bitPerfectReasonEqualizer,
+      BitPerfectReason.replayGain => l10n.bitPerfectReasonReplayGain,
+      BitPerfectReason.resampling => l10n.bitPerfectReasonResampling,
+      BitPerfectReason.channelMixing => l10n.bitPerfectReasonChannelMixing,
+      BitPerfectReason.bitDepthReduction =>
+        l10n.bitPerfectReasonBitDepthReduction,
+      BitPerfectReason.lossyCodec => l10n.bitPerfectReasonLossyCodec,
+      BitPerfectReason.sharedOutput => l10n.bitPerfectReasonSharedOutput,
+      BitPerfectReason.hardwareUnavailable =>
+        l10n.bitPerfectReasonHardwareUnavailable,
+      BitPerfectReason.other => l10n.bitPerfectReasonOther,
+    };

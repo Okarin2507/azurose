@@ -38,6 +38,9 @@ Future<void> showMissingTracksDialog(
   }
   try {
     await ref.read(bridgeProvider).pruneMissing(missing.roots);
+    if (!context.mounted) {
+      return;
+    }
     ref.read(projectionProvider.notifier).dismissMissingTracks();
   } on Object {
     // Leave the banner up: retrying is the only useful next step.

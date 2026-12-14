@@ -86,10 +86,12 @@ class _AlbumDetailHeaderSectionState
       if (!confirmed || !mounted) {
         return;
       }
-      await ref.read(catalogueCommandsProvider).deleteAlbums(
-        <({String name, String artist})>[(name: title, artist: artist)],
-      );
-      if (context.mounted) {
+      final bool deleted = await ref
+          .read(catalogueCommandsProvider)
+          .deleteAlbums(<({String name, String artist})>[
+            (name: title, artist: artist),
+          ]);
+      if (deleted && context.mounted) {
         context.go(LibraryRoutes.library);
       }
     }

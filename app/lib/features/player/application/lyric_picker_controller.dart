@@ -10,6 +10,14 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// One lyrics search: the candidates plus whether any provider failed.
+final class LyricSearchResult {
+  const LyricSearchResult({required this.candidates, required this.failed});
+
+  final List<OnlineLyricCandidate> candidates;
+  final bool failed;
+}
+
 /// The lyric picker operations.
 final class LyricPickerActions {
   LyricPickerActions(this._ref);
@@ -19,22 +27,28 @@ final class LyricPickerActions {
   Bridge get _bridge => _ref.read(bridgeProvider);
 
   /// Searches the enabled lyrics providers for one track's metadata.
-  Future<List<OnlineLyricCandidate>> search({
+  Future<LyricSearchResult> search({
     required String title,
     required String artist,
     required String album,
     double? durationS,
   }) async {
     try {
-      return await _bridge.searchOnlineLyrics(
-        title: title,
-        artist: artist,
-        album: album,
-        durationS: durationS,
+      return LyricSearchResult(
+        candidates: await _bridge.searchOnlineLyrics(
+          title: title,
+          artist: artist,
+          album: album,
+          durationS: durationS,
+        ),
+        failed: false,
       );
     } on Object catch (error) {
       debugPrint('LyricPickerActions.search failed: $error');
-      return const <OnlineLyricCandidate>[];
+      return const LyricSearchResult(
+        candidates: <OnlineLyricCandidate>[],
+        failed: true,
+      );
     }
   }
 

@@ -10,6 +10,7 @@ import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/tag_editor/application/tag_editor_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,7 +107,7 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
   String? _coverPath;
   bool _removeCover = false;
   bool _saving = false;
-  int _seqAtSave = 0;
+  int _tagSavedSeqAtSave = 0;
   List<String> _failures = const <String>[];
   String? _numberError;
 
@@ -166,9 +167,21 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
   int? _numberField(String field) => int.tryParse(_fields[field]!.text.trim());
 
   Future<void> _pickCover() async {
-    final String? path = await ref
-        .read(tagEditorActionsProvider)
-        .pickCoverImage();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    String? path;
+    try {
+      path = await ref.read(tagEditorActionsProvider).pickCoverImage();
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      path = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.pickerTypeImagePath,
+        label: l10n.pickerImagePathLabel,
+        confirmLabel: l10n.commonSave,
+      );
+    }
     if (path == null || !mounted) {
       return;
     }
@@ -182,7 +195,11 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     for (final String field in <String>['year', 'track', 'disc']) {
       final String text = _fields[field]!.text.trim();
-      if (text.isNotEmpty && int.tryParse(text) == null) {
+      if (text.isEmpty) {
+        continue;
+      }
+      final int? parsed = int.tryParse(text);
+      if (parsed == null || parsed <= 0) {
         setState(() => _numberError = l10n.tagInvalidNumber);
         return;
       }
@@ -212,7 +229,7 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
       setState(() => _failures = <String>[l10n.tagNothingChanged]);
       return;
     }
-    _seqAtSave = ref.read(projectionProvider).snapshot?.seq ?? 0;
+    _tagSavedSeqAtSave = ref.read(projectionProvider).tagSavedSeq;
     setState(() => _saving = true);
     final bool accepted = await ref
         .read(tagEditorActionsProvider)
@@ -239,8 +256,7 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
         return;
       }
       final TagSaved? saved = next.tagSaved;
-      final int seq = next.snapshot?.seq ?? 0;
-      if (saved == null || seq <= _seqAtSave) {
+      if (saved == null || next.tagSavedSeq <= _tagSavedSeqAtSave) {
         return;
       }
       setState(() {
@@ -258,160 +274,172 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
     final String title = widget.trackCount > 1
         ? l10n.tagEditorTitleCount(widget.trackCount)
         : l10n.tagEditorTitle;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge,
+    return PopScope(
+      canPop: !_saving && !_dirty,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) {
+          _close();
+        }
+      },
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(AzuroseIcons.close),
+                    tooltip: l10n.commonClose,
+                    onPressed: _saving ? null : _close,
+                  ),
+                ],
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Text(
+                        l10n.tagEditorDescription,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      _field('title', l10n.tagFieldTitle),
+                      _field('artist', l10n.tagFieldArtist),
+                      _field('album', l10n.tagFieldAlbum),
+                      _field('albumArtist', l10n.tagFieldAlbumArtist),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _field(
+                              'year',
+                              l10n.tagFieldYear,
+                              keyboard: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _field(
+                              'track',
+                              l10n.tagFieldTrack,
+                              keyboard: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _field(
+                              'disc',
+                              l10n.tagFieldDisc,
+                              keyboard: TextInputType.number,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_numberError != null)
+                        Text(
+                          _numberError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                      Text(
+                        l10n.tagFieldCover,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          TextButton.icon(
+                            icon: const Icon(AzuroseIcons.folderOpen),
+                            label: Text(l10n.coverPickerChooseFile),
+                            onPressed: _saving ? null : _pickCover,
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(AzuroseIcons.close),
+                            label: Text(l10n.actionRemoveCover),
+                            onPressed: _saving
+                                ? null
+                                : () => setState(() {
+                                    _coverPath = null;
+                                    _removeCover = true;
+                                  }),
+                          ),
+                          if (_coverPath != null)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 280),
+                              child: Text(
+                                _coverPath!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        l10n.tagFieldLyrics,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      _field('lyrics', l10n.tagFieldLyrics, lines: 3),
+                      if (_failures.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                l10n.tagSaveFailed,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                              for (final String line in _failures)
+                                Text(
+                                  line,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(AzuroseIcons.close),
-                  tooltip: l10n.commonClose,
-                  onPressed: _saving ? null : _close,
-                ),
-              ],
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Text(
-                      l10n.tagEditorDescription,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 12),
-                    _field('title', l10n.tagFieldTitle),
-                    _field('artist', l10n.tagFieldArtist),
-                    _field('album', l10n.tagFieldAlbum),
-                    _field('albumArtist', l10n.tagFieldAlbumArtist),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: _field(
-                            'year',
-                            l10n.tagFieldYear,
-                            keyboard: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _field(
-                            'track',
-                            l10n.tagFieldTrack,
-                            keyboard: TextInputType.number,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _field(
-                            'disc',
-                            l10n.tagFieldDisc,
-                            keyboard: TextInputType.number,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_numberError != null)
-                      Text(
-                        _numberError!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    Text(
-                      l10n.tagFieldCover,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    Row(
-                      children: <Widget>[
-                        TextButton.icon(
-                          icon: const Icon(AzuroseIcons.folderOpen),
-                          label: Text(l10n.coverPickerChooseFile),
-                          onPressed: _saving ? null : _pickCover,
-                        ),
-                        TextButton.icon(
-                          icon: const Icon(AzuroseIcons.close),
-                          label: Text(l10n.actionRemoveCover),
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() {
-                                  _coverPath = null;
-                                  _removeCover = true;
-                                }),
-                        ),
-                        if (_coverPath != null)
-                          Expanded(
-                            child: Text(
-                              _coverPath!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      l10n.tagFieldLyrics,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    _field('lyrics', l10n.tagFieldLyrics, lines: 3),
-                    if (_failures.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              l10n.tagSaveFailed,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                            for (final String line in _failures)
-                              Text(
-                                line,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
-              overflowAlignment: OverflowBarAlignment.end,
-              children: <Widget>[
-                TextButton(
-                  onPressed: _saving ? null : _close,
-                  child: Text(l10n.commonCancel),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: _saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(l10n.commonSave),
-                ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 12),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                children: <Widget>[
+                  TextButton(
+                    onPressed: _saving ? null : _close,
+                    child: Text(l10n.commonCancel),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: _saving
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(l10n.commonSave),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

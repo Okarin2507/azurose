@@ -3,6 +3,7 @@
 /// the lyrics cache (mobile).
 library;
 
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/lyric_picker_controller.dart';
@@ -54,6 +55,7 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
   OnlineLyricCandidate? _selected;
   bool _searching = false;
   bool _searched = false;
+  bool _searchFailed = false;
   bool _applying = false;
 
   @override
@@ -74,7 +76,7 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
       _searching = true;
       _searched = true;
     });
-    final List<OnlineLyricCandidate> found = await ref
+    final LyricSearchResult found = await ref
         .read(lyricPickerActionsProvider)
         .search(
           title: widget.track.title,
@@ -86,8 +88,9 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
       return;
     }
     setState(() {
-      _candidates = found;
-      _selected = found.isEmpty ? null : found.first;
+      _candidates = found.candidates;
+      _searchFailed = found.failed;
+      _selected = found.candidates.isEmpty ? null : found.candidates.first;
       _searching = false;
     });
   }
@@ -110,8 +113,9 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
     if (!ok) {
       return;
     }
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(l10n.lyricPickerApplied)));
+    ref
+        .read(actionSnackBarProvider)
+        .show(SnackMessage(text: l10n.lyricPickerApplied));
     Navigator.of(context).pop();
   }
 
@@ -168,61 +172,75 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
                   : _candidates.isEmpty
                   ? Center(
                       child: Text(
-                        _searched
+                        _searchFailed
+                            ? l10n.lyricPickerSearchFailed
+                            : _searched
                             ? l10n.lyricPickerNoResults
                             : l10n.commonSearchOnline,
                         textAlign: TextAlign.center,
                       ),
                     )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        SizedBox(
-                          width: 280,
-                          child: ListView.builder(
-                            itemCount: _candidates.length,
-                            itemBuilder: (BuildContext context, int index) {
-                              final OnlineLyricCandidate candidate =
-                                  _candidates[index];
-                              return ListTile(
-                                selected: candidate == selected,
-                                title: Text(
-                                  candidate.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(
-                                  <String>[
-                                    if (candidate.artist.isNotEmpty)
-                                      candidate.artist,
-                                    candidate.source,
-                                    if (candidate.instrumental)
-                                      l10n.lyricPickerInstrumental
-                                    else if (candidate.synced)
-                                      l10n.lyricPickerSynced
-                                    else
-                                      l10n.lyricPickerPlain,
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onTap: () =>
-                                    setState(() => _selected = candidate),
+                  : LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                            final Widget list = ListView.builder(
+                              itemCount: _candidates.length,
+                              itemBuilder: (BuildContext context, int index) {
+                                final OnlineLyricCandidate candidate =
+                                    _candidates[index];
+                                return ListTile(
+                                  selected: candidate == selected,
+                                  title: Text(
+                                    candidate.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    <String>[
+                                      if (candidate.artist.isNotEmpty)
+                                        candidate.artist,
+                                      candidate.source,
+                                      if (candidate.instrumental)
+                                        l10n.lyricPickerInstrumental
+                                      else if (candidate.synced)
+                                        l10n.lyricPickerSynced
+                                      else
+                                        l10n.lyricPickerPlain,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () =>
+                                      setState(() => _selected = candidate),
+                                );
+                              },
+                            );
+                            final Widget preview = SingleChildScrollView(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                selected?.text ?? l10n.lyricPickerNoResults,
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                            );
+                            if (constraints.maxWidth < 600) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  Flexible(child: list),
+                                  const Divider(height: 1),
+                                  Expanded(child: preview),
+                                ],
                               );
-                            },
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(12),
-                            child: Text(
-                              selected?.text ?? l10n.lyricPickerNoResults,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ),
-                        ),
-                      ],
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                SizedBox(width: 280, child: list),
+                                const VerticalDivider(width: 1),
+                                Expanded(child: preview),
+                              ],
+                            );
+                          },
                     ),
             ),
             const SizedBox(height: 8),

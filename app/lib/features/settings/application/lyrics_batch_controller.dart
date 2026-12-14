@@ -7,6 +7,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,11 +30,15 @@ final class LyricsBatchActions {
     }
   }
 
-  /// Opens the native folder picker; an empty list means cancelled or no portal.
+  /// Opens the native folder picker; empty means cancelled. No portal throws
+  /// [PickerUnavailable] so the dialog can offer a typed path.
   Future<List<String>> pickFolders() async {
     try {
       return await _bridge.pickMusicFolders();
     } on Object catch (error) {
+      if (isFolderPickerUnavailable(error)) {
+        throw const PickerUnavailable();
+      }
       debugPrint('LyricsBatchActions.pickFolders failed: $error');
       return const <String>[];
     }
@@ -70,7 +75,14 @@ final class LyricsBatchActions {
 /// The live settings the batch dialog validates its provider switches against.
 final FutureProvider<AppSettings> settingsForLyricsBatchProvider =
     FutureProvider<AppSettings>(
-      (Ref ref) => ref.read(bridgeProvider).settings(),
+      (Ref ref) {
+        ref.watch(
+          projectionProvider.select(
+            (ProjectionState state) => state.snapshot?.settingsGeneration ?? 0,
+          ),
+        );
+        return ref.read(bridgeProvider).settings();
+      },
       retry: (int retryCount, Object error) => null,
       name: 'settingsForLyricsBatch',
     );

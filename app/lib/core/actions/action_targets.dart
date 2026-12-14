@@ -137,6 +137,7 @@ final class PlaylistTarget {
     this.playlistId,
     this.onOpen,
     this.onEditRules,
+    this.onRename,
   });
 
   final String name;
@@ -148,6 +149,9 @@ final class PlaylistTarget {
 
   /// Smart playlists only: open S7 (Ctrl+E).
   final VoidCallback? onEditRules;
+
+  /// Custom playlists only: open the O7 rename field (F2).
+  final VoidCallback? onRename;
 }
 
 /// One queue row (S9).

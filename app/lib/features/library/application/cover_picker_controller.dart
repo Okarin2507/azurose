@@ -10,6 +10,15 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// One cover search: the candidates plus whether any provider failed, so the picker can say
+/// "Could not search" instead of "No covers found".
+final class CoverSearchResult {
+  const CoverSearchResult({required this.candidates, required this.failed});
+
+  final List<OnlineCoverCandidate> candidates;
+  final bool failed;
+}
+
 /// The cover picker operations.
 final class CoverPickerActions {
   CoverPickerActions(this._ref);
@@ -19,26 +28,36 @@ final class CoverPickerActions {
   Bridge get _bridge => _ref.read(bridgeProvider);
 
   /// Searches the enabled artwork providers for [artist] / [album].
-  Future<List<OnlineCoverCandidate>> search({
+  Future<CoverSearchResult> search({
     required String artist,
     required String album,
   }) async {
     try {
-      return await _bridge.searchOnlineAlbumCovers(
-        artist: artist,
-        album: album,
+      return CoverSearchResult(
+        candidates: await _bridge.searchOnlineAlbumCovers(
+          artist: artist,
+          album: album,
+        ),
+        failed: false,
       );
     } on Object catch (error) {
       debugPrint('CoverPickerActions.search failed: $error');
-      return const <OnlineCoverCandidate>[];
+      return const CoverSearchResult(
+        candidates: <OnlineCoverCandidate>[],
+        failed: true,
+      );
     }
   }
 
-  /// Opens the image picker; null when cancelled or no portal is available.
+  /// Opens the image picker; null when cancelled. A platform without a portal throws
+  /// [PickerUnavailable], which the dialog turns into the typed-path fallback.
   Future<String?> pickImage() async {
     try {
       return await _bridge.pickCoverImage();
     } on Object catch (error) {
+      if (isFolderPickerUnavailable(error)) {
+        throw const PickerUnavailable();
+      }
       debugPrint('CoverPickerActions.pickImage failed: $error');
       return null;
     }

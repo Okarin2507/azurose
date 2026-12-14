@@ -47,12 +47,9 @@
             album: "The Album".to_owned(),
             ..Track::default()
         });
-        // Without the album's own artist the track artist is the fallback.
+        // An unvalidated reference has no album key: only the coordinator knows the album artist.
         let reference = TrackRef::from(&track);
-        assert_eq!(
-            reference.album_key.as_deref(),
-            Some("The Album\u{1f}Track Artist")
-        );
+        assert!(reference.album_key.is_none());
         assert_eq!(reference.artist_key.as_deref(), Some("track artist"));
 
         // The coordinator resolves the real album artist (compilations differ).
@@ -60,6 +57,24 @@
         assert_eq!(
             reference.album_key.as_deref(),
             Some("The Album\u{1f}Various Artists")
+        );
+    }
+
+    #[test]
+    fn track_ref_has_no_artist_key_for_collaboration_credits() {
+        let track = PlayableTrack::Local(Track {
+            id: "/m/a.flac".to_owned(),
+            artist: "Miles Davis feat. John Coltrane".to_owned(),
+            album: "The Album".to_owned(),
+            ..Track::default()
+        });
+        // Artist pages use the single-artist key; a collaboration has no page of its own.
+        assert!(TrackRef::from(&track).artist_key.is_none());
+        assert_eq!(
+            TrackRef::from_playable(&track, Some("Miles Davis"))
+                .album_key
+                .as_deref(),
+            Some("The Album\u{1f}Miles Davis")
         );
     }
 

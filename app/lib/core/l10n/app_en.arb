@@ -3742,5 +3742,73 @@
   "playlistsFavorites": "Favorites",
   "@playlistsFavorites": {
     "description": "The S5 Favorites row title."
+  },
+  "pickerTypeImagePath": "Enter the image path",
+  "@pickerTypeImagePath": {
+    "description": "Typed-path fallback title when the image picker is unavailable."
+  },
+  "pickerImagePathLabel": "Image path",
+  "@pickerImagePathLabel": {
+    "description": "Field label for the typed image path."
+  },
+  "pickerTypeFolderPath": "Enter the folder path",
+  "@pickerTypeFolderPath": {
+    "description": "Typed-path fallback title when the folder picker is unavailable."
+  },
+  "pickerFolderPathLabel": "Folder path",
+  "@pickerFolderPathLabel": {
+    "description": "Field label for the typed folder path."
+  },
+  "pickerUnavailableBody": "The system picker isn't available here.",
+  "@pickerUnavailableBody": {
+    "description": "Shown before the typed-path fallback."
+  },
+  "coverPickerSearchFailed": "Could not search for covers.",
+  "@coverPickerSearchFailed": {
+    "description": "Cover picker when the provider search failed."
+  },
+  "lyricPickerSearchFailed": "Could not search for lyrics.",
+  "@lyricPickerSearchFailed": {
+    "description": "Lyric picker when the provider search failed."
+  },
+  "bitPerfectReasonVolume": "Volume is applied digitally",
+  "@bitPerfectReasonVolume": {
+    "description": "O4 reason: the volume stage alters the signal."
+  },
+  "bitPerfectReasonEqualizer": "Equalizer is active",
+  "@bitPerfectReasonEqualizer": {
+    "description": "O4 reason: the equalizer alters the signal."
+  },
+  "bitPerfectReasonReplayGain": "ReplayGain is applied",
+  "@bitPerfectReasonReplayGain": {
+    "description": "O4 reason: ReplayGain alters the level."
+  },
+  "bitPerfectReasonResampling": "The sample rate is resampled",
+  "@bitPerfectReasonResampling": {
+    "description": "O4 reason: resampling alters the stream."
+  },
+  "bitPerfectReasonChannelMixing": "Channels are mixed",
+  "@bitPerfectReasonChannelMixing": {
+    "description": "O4 reason: channel mixing alters the stream."
+  },
+  "bitPerfectReasonBitDepthReduction": "The bit depth is reduced",
+  "@bitPerfectReasonBitDepthReduction": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonLossyCodec": "The source is lossy",
+  "@bitPerfectReasonLossyCodec": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonSharedOutput": "The output is shared",
+  "@bitPerfectReasonSharedOutput": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonHardwareUnavailable": "Direct hardware is unavailable",
+  "@bitPerfectReasonHardwareUnavailable": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonOther": "Another stage alters the signal",
+  "@bitPerfectReasonOther": {
+    "description": "O4 reason fallback."
   }
 }

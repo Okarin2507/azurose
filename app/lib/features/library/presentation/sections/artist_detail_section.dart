@@ -27,6 +27,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/album_entry.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_detail_header.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_track_row.dart';
+import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,15 +62,31 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
 
   String get artistKey => widget.artistKey;
 
-  /// Opens the image picker and sends the chosen file as the artist picture (GAP-B3).
+  /// Opens the image picker (or the typed-path fallback) and sends the chosen file as the
+  /// artist picture (GAP-B3, WP5.6).
   Future<void> _changePicture(String name) async {
-    final String? path = await ref.read(bridgeProvider).pickCoverImage();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ArtistPictureCommands commands = ref.read(
+      artistPictureCommandsProvider,
+    );
+    String? path;
+    try {
+      path = await commands.pickPictureFile();
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      path = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.pickerTypeImagePath,
+        label: l10n.pickerImagePathLabel,
+        confirmLabel: l10n.commonSave,
+      );
+    }
     if (path == null || !mounted) {
       return;
     }
-    await ref
-        .read(artistPictureCommandsProvider)
-        .changePicture(artistKey: artistKey, imagePath: path);
+    await commands.changePicture(artistKey: artistKey, imagePath: path);
   }
 
   void _play({bool shuffle = false, int? start, LibrarySort? sort}) => ref

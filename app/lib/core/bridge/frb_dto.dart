@@ -120,6 +120,7 @@ Track _trackFromDto(rust.TrackRef dto) => Track(
   bitrateKbps: dto.bitrateKbps,
   albumKey: dto.albumKey,
   artistKey: dto.artistKey,
+  isLocal: dto.isLocal,
 );
 
 BitPerfect _bitPerfect(rust.BitPerfectKind kind) => switch (kind) {

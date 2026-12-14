@@ -14,6 +14,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -85,23 +86,32 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
                   trackKeys: <String>[widget.track.key],
                 ),
               ),
-              onEditTags: () => unawaited(
-                showTagEditor(
-                  context,
-                  paths: <String>[widget.track.key],
-                  seed: TagEditorSeed(
-                    title: widget.track.title,
-                    artist: widget.track.artist,
-                    album: widget.track.album,
-                  ),
-                ),
-              ),
+              onEditTags: !widget.track.isLocal
+                  ? null
+                  : () => unawaited(
+                      showTagEditor(
+                        context,
+                        paths: <String>[widget.track.key],
+                        albumKey: albumKey,
+                        seed: TagEditorSeed(
+                          title: widget.track.title,
+                          artist: widget.track.artist,
+                          album: widget.track.album,
+                        ),
+                      ),
+                    ),
               onGoToAlbum: albumKey == null
                   ? null
-                  : () => context.go(LibraryRoutes.album(albumKey)),
+                  : () {
+                      ref.read(fullPlayerProvider.notifier).closeLayer();
+                      context.go(LibraryRoutes.album(albumKey));
+                    },
               onGoToArtist: artistKey == null
                   ? null
-                  : () => context.go(LibraryRoutes.artist(artistKey)),
+                  : () {
+                      ref.read(fullPlayerProvider.notifier).closeLayer();
+                      context.go(LibraryRoutes.artist(artistKey));
+                    },
             ),
           ),
         ),

@@ -212,7 +212,8 @@ final class CatalogueCommands {
       _guard(() => _bridge.pruneMissing(roots), 'pruneMissing');
 
   /// Removes albums after the §8.3 dialog confirmed (no Undo; a rescan adds them back).
-  Future<void> deleteAlbums(List<({String name, String artist})> albums) =>
+  /// False keeps the page where it is instead of navigating away from a failed delete.
+  Future<bool> deleteAlbums(List<({String name, String artist})> albums) =>
       _guard(() => _bridge.deleteAlbums(albums), 'deleteAlbums');
 
   /// Creates a custom playlist (O7).
@@ -224,7 +225,7 @@ final class CatalogueCommands {
       _guard(() => _bridge.renamePlaylist(id, name), 'renamePlaylist');
 
   /// Saves a smart playlist (S7); id 0 creates.
-  Future<void> saveSmartPlaylist(SmartPlaylistData playlist) =>
+  Future<bool> saveSmartPlaylist(SmartPlaylistData playlist) =>
       _guard(() => _bridge.saveSmartPlaylist(playlist), 'saveSmartPlaylist');
 
   Future<void> jumpToQueue({

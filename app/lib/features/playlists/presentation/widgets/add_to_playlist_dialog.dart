@@ -7,7 +7,6 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -66,8 +65,8 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
   /// Playlist id → the confirmation the row shows after the last toggle.
   final Map<int, String> _feedback = <int, String>{};
 
-  /// Playlists that received tracks in this session (checked even before the event lands).
-  final Set<int> _added = <int>{};
+  /// Optimistic checked state per playlist, applied before the engine event arrives.
+  final Map<int, bool> _overrides = <int, bool>{};
 
   bool _busy = false;
 
@@ -81,42 +80,35 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
     if (_busy) {
       return;
     }
-    setState(() => _busy = true);
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final Bridge bridge = ref.read(bridgeProvider);
     final bool single = widget.trackKeys.length == 1;
     final bool wasAdded =
-        _added.contains(playlist.id) ||
+        _overrides[playlist.id] ??
         (single && playlist.trackIds.contains(widget.trackKeys.single));
-    try {
-      if (single) {
-        await bridge.togglePlaylistTracks(playlist.id, widget.trackKeys);
-      } else if (wasAdded) {
-        for (final String key in widget.trackKeys) {
-          await bridge.removeTrackFromPlaylist(playlist.id, key);
-        }
-      } else {
-        await bridge.addTracksToPlaylist(playlist.id, widget.trackKeys);
-      }
-      if (!mounted) {
+    final CollectionsActions actions = ref.read(collectionsActionsProvider);
+    setState(() {
+      _busy = true;
+      // Optimistic: the row flips before the engine answers.
+      _overrides[playlist.id] = !wasAdded;
+      _feedback.remove(playlist.id);
+    });
+    final bool ok = single
+        ? await actions.toggleTracks(playlist.id, widget.trackKeys)
+        : wasAdded
+        ? await actions.removeTracks(playlist.id, widget.trackKeys)
+        : await actions.addTracks(playlist.id, widget.trackKeys);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      if (!ok) {
+        // Revert the optimistic flip; the row keeps the engine's state.
+        _overrides[playlist.id] = wasAdded;
         return;
       }
-      setState(() {
-        if (wasAdded) {
-          _added.remove(playlist.id);
-          _feedback[playlist.id] = l10n.commonRemoved;
-        } else {
-          _added.add(playlist.id);
-          _feedback[playlist.id] = l10n.commonAdded;
-        }
-      });
-    } on Object {
-      // The engine refuses silently in the UI; the row keeps its prior state.
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
+      _feedback[playlist.id] = wasAdded ? l10n.commonRemoved : l10n.commonAdded;
+    });
   }
 
   Future<void> _createPlaylist() async {
@@ -129,17 +121,18 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
     if (name == null || name.trim().isEmpty) {
       return;
     }
-    try {
-      await ref
-          .read(bridgeProvider)
-          .createPlaylistWithTracks(
-            name: name.trim(),
-            trackIds: widget.trackKeys,
-          );
-    } on Object {
+    final CollectionsActions actions = ref.read(collectionsActionsProvider);
+    final CollectionsController controller = ref.read(
+      collectionsProvider.notifier,
+    );
+    final bool ok = await actions.createWithTracks(
+      name.trim(),
+      widget.trackKeys,
+    );
+    if (!mounted || !ok) {
       return;
     }
-    ref.read(collectionsProvider.notifier).refresh().ignore();
+    await controller.refresh();
   }
 
   @override
@@ -218,7 +211,7 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
                       for (final PlaylistData playlist in playlists)
                         CheckboxListTile(
                           value:
-                              _added.contains(playlist.id) ||
+                              _overrides[playlist.id] ??
                               (widget.trackKeys.length == 1 &&
                                   playlist.trackIds.contains(
                                     widget.trackKeys.single,

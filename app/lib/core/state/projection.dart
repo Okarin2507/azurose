@@ -129,6 +129,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
       // reviews or dismisses it.
       missingTracks: state.missingTracks,
       tagSaved: state.tagSaved,
+      tagSavedSeq: state.tagSavedSeq,
+      lyricsBatchJobId: state.lyricsBatchJobId,
       lyricsBatchProgress: state.lyricsBatchProgress,
       lyricsBatchFinished: state.lyricsBatchFinished,
       artistPictureChanged: state.artistPictureChanged,
@@ -217,6 +219,16 @@ final class ProjectionController extends Notifier<ProjectionState> {
       }
       undoExpiredToken = event.undoExpiredToken;
     }
+
+    // O5: only a Tags::Saved bumps this counter, so an unrelated event can never complete a
+    // later save with the previous report (WP5.6 review r1, finding 1).
+    final int tagSavedSeq =
+        state.tagSavedSeq + (event.tagSaved != null ? 1 : 0);
+    // O6: a progress event for a new job invalidates the previous run's summary.
+    final int? progressJobId = event.lyricsBatchProgress?.jobId;
+    final int? lyricsBatchJobId = progressJobId ?? state.lyricsBatchJobId;
+    final bool staleSummary =
+        progressJobId != null && progressJobId != state.lyricsBatchJobId;
 
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
     // no provider rebuild runs four times a second (§7.3 rule 4).
@@ -321,11 +333,14 @@ final class ProjectionController extends Notifier<ProjectionState> {
           ? null
           : (event.missingTracks ?? state.missingTracks),
       tagSaved: event.tagSaved ?? state.tagSaved,
+      tagSavedSeq: tagSavedSeq,
+      lyricsBatchJobId: lyricsBatchJobId,
       lyricsBatchProgress: event.lyricsBatchFinished != null
           ? null
           : (event.lyricsBatchProgress ?? state.lyricsBatchProgress),
       lyricsBatchFinished:
-          event.lyricsBatchFinished ?? state.lyricsBatchFinished,
+          event.lyricsBatchFinished ??
+          (staleSummary ? null : state.lyricsBatchFinished),
       artistPictureChanged:
           event.artistPictureChanged ?? state.artistPictureChanged,
       listensVersion: event.listensChanged?.version ?? state.listensVersion,
@@ -377,30 +392,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       if (current.scanFinishedCancelled == null) {
         return;
       }
-      state = ProjectionState.ready(
-        current.snapshot!,
-        notice: current.notice,
-        lyrics: current.lyrics,
-        outputDeviceLost: current.outputDeviceLost,
-        undo: current.undo,
-        undoExpiredToken: current.undoExpiredToken,
-        playbackFailedTrackKey: current.playbackFailedTrackKey,
-        playbackFailedDismissed: current.playbackFailedDismissed,
-        scanProgress: current.scanProgress,
-        missingTracks: current.missingTracks,
-        lyricsBatchProgress: current.lyricsBatchProgress,
-        lyricsBatchFinished: current.lyricsBatchFinished,
-        artistPictureChanged: current.artistPictureChanged,
-        listensVersion: current.listensVersion,
-        listensCount: current.listensCount,
-        recapDue: current.recapDue,
-        recapReady: current.recapReady,
-        listenImportDone: current.listenImportDone,
-        quitRequested: current.quitRequested,
-        windowAction: current.windowAction,
-        windowActionSeq: current.windowActionSeq,
-        engineStopped: current.engineStopped,
-      );
+      state = current.withScanFinishCleared();
     });
   }
 

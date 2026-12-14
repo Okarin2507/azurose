@@ -1,7 +1,7 @@
 # Playlists
 
 **Purpose.** Favorites, custom and smart playlists (UX_SPEC §4.4 S5/S6). WP5.6 builds the S5
-master list (three sections, create/rename/delete with the §8.3 confirmation), the S7 smart
+master list (three sections, create/rename and Undo-only delete (§8.3, GAP-E4)), the S7 smart
 editor, the O3 add-to-playlist picker and the O7 one-field dialogs; S6 detail stays the route
 that P5 fills.
 

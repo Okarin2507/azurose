@@ -311,7 +311,7 @@ impl Coordinator {
                 if let Some(cur) = self.queue.current().cloned() {
                     self.emit(EventKind::Transport(
                         event::transport::Event::CurrentChanged {
-                            track: Some((&cur).into()),
+                            track: Some(self.track_ref(&cur)),
                         },
                     ));
                     self.load_accent_async(Some(&cur));

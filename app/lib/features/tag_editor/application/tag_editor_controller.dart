@@ -33,11 +33,15 @@ final class TagEditorActions {
     }
   }
 
-  /// Opens the native image picker; null when cancelled or no portal is available.
+  /// Opens the native image picker; null when cancelled. No portal throws
+  /// [PickerUnavailable] so the editor can offer the typed-path fallback.
   Future<String?> pickCoverImage() async {
     try {
       return await _bridge.pickCoverImage();
     } on Object catch (error) {
+      if (isFolderPickerUnavailable(error)) {
+        throw const PickerUnavailable();
+      }
       debugPrint('TagEditorActions.pickCoverImage failed: $error');
       return null;
     }

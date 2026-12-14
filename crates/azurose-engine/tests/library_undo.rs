@@ -421,3 +421,117 @@ fn an_unrelated_album_purge_keeps_the_undo() {
     assert_eq!(queue_ids(&engine, QueueSection::Source), ["a".to_owned()]);
     shutdown(&engine);
 }
+
+/// WP5.6 review r1 (finding 3): a library reload's `CurrentChanged` carries the validated
+/// album/artist keys, exactly like the initial `CurrentChanged`.
+#[test]
+fn a_library_reload_reannounces_the_current_track_with_route_keys() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("wp56-reload-keys");
+    azurose_core::CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let json = serde_json::json!({
+        "Album": {
+            "name": "Album",
+            "artist": "Artist",
+            "year": 2020,
+            "addedAt": 1,
+            "tracks": [{
+                "id": "a",
+                "title": "a",
+                "artist": "Artist",
+                "album": "Album",
+                "filePath": "/music/a.flac",
+                "duration": 180.0
+            }]
+        },
+        "Other": {
+            "name": "Other",
+            "artist": "Artist",
+            "year": 2021,
+            "addedAt": 2,
+            "tracks": [{
+                "id": "b",
+                "title": "b",
+                "artist": "Artist",
+                "album": "Other",
+                "filePath": "/music/b.flac",
+                "duration": 181.0
+            }]
+        }
+    });
+    std::fs::write(
+        dir.path().join("library.json"),
+        serde_json::to_vec(&json).expect("json"),
+    )
+    .expect("write library");
+    let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    wait_snapshot(&engine, "two library tracks", |snapshot| {
+        snapshot.library.track_count == 2
+    });
+    play(&engine, vec![scanner_track(Path::new("a"))]);
+    assert!(
+        wait_for_call(
+            &handle,
+            |call| matches!(call, mock::Call::Load { .. }),
+            Duration::from_secs(10),
+        )
+        .is_some()
+    );
+
+    let first = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+                )
+            )
+        },
+        Duration::from_secs(10),
+    )
+    .expect("the initial CurrentChanged");
+    assert_current_keys(first, "Album");
+
+    // An additive scan reloads the library with queue reconciliation and re-announces the
+    // current track (the `reload_library` emitter under review).
+    let audio_dir = dir.path().join("audio");
+    std::fs::create_dir_all(&audio_dir).expect("audio dir");
+    let c = audio_dir.join("c.wav");
+    write_silence_wav(&c);
+    assert!(engine.send(Command::Library(library::Command::ScanFiles(vec![c]))));
+    wait_snapshot(&engine, "the scanned track", |snapshot| {
+        snapshot.library.track_count == 2
+    });
+    let reloaded = wait_for_event(
+        &engine,
+        |kind| {
+            matches!(
+                kind,
+                EventKind::Transport(
+                    azurose_engine::protocol::event::transport::Event::CurrentChanged { .. }
+                )
+            )
+        },
+        Duration::from_secs(10),
+    )
+    .expect("the reload CurrentChanged");
+    assert_current_keys(reloaded, "Album");
+    shutdown(&engine);
+}
+
+#[cfg(test)]
+fn assert_current_keys(kind: EventKind, album: &str) {
+    let EventKind::Transport(
+        azurose_engine::protocol::event::transport::Event::CurrentChanged { track },
+    ) = kind
+    else {
+        panic!("not a CurrentChanged event");
+    };
+    let track = track.expect("the current track");
+    assert_eq!(
+        track.album_key.as_deref(),
+        Some(format!("{album}\u{1f}Artist").as_str())
+    );
+    assert_eq!(track.artist_key.as_deref(), Some("artist"));
+}

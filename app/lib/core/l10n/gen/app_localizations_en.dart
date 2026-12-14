@@ -2790,4 +2790,57 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playlistsFavorites => 'Favorites';
+
+  @override
+  String get pickerTypeImagePath => 'Enter the image path';
+
+  @override
+  String get pickerImagePathLabel => 'Image path';
+
+  @override
+  String get pickerTypeFolderPath => 'Enter the folder path';
+
+  @override
+  String get pickerFolderPathLabel => 'Folder path';
+
+  @override
+  String get pickerUnavailableBody =>
+      'The system picker isn\'t available here.';
+
+  @override
+  String get coverPickerSearchFailed => 'Could not search for covers.';
+
+  @override
+  String get lyricPickerSearchFailed => 'Could not search for lyrics.';
+
+  @override
+  String get bitPerfectReasonVolume => 'Volume is applied digitally';
+
+  @override
+  String get bitPerfectReasonEqualizer => 'Equalizer is active';
+
+  @override
+  String get bitPerfectReasonReplayGain => 'ReplayGain is applied';
+
+  @override
+  String get bitPerfectReasonResampling => 'The sample rate is resampled';
+
+  @override
+  String get bitPerfectReasonChannelMixing => 'Channels are mixed';
+
+  @override
+  String get bitPerfectReasonBitDepthReduction => 'The bit depth is reduced';
+
+  @override
+  String get bitPerfectReasonLossyCodec => 'The source is lossy';
+
+  @override
+  String get bitPerfectReasonSharedOutput => 'The output is shared';
+
+  @override
+  String get bitPerfectReasonHardwareUnavailable =>
+      'Direct hardware is unavailable';
+
+  @override
+  String get bitPerfectReasonOther => 'Another stage alters the signal';
 }

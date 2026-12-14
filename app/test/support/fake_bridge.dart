@@ -153,6 +153,9 @@ final class FakeBridge implements Bridge {
   /// Smart playlists `saveSmartPlaylist` was asked to save, in order.
   final List<SmartPlaylistData> savedSmartPlaylists = <SmartPlaylistData>[];
 
+  /// Tag edits `saveTags` received, in order (the tag editor tests read the draft).
+  final List<TagEditDraft> savedTagEdits = <TagEditDraft>[];
+
   /// The lyrics doc `reloadLyrics` answers with (WP5.4): null means the
   /// current track has no lyrics, exactly like the engine's loaded-none.
   /// Tests set this before pumping the Lyrics tab.
@@ -1018,6 +1021,7 @@ final class FakeBridge implements Bridge {
     required TagEditDraft edit,
   }) async {
     calls.add(BridgeCall('saveTags', '<${paths.length}:${albumKey ?? ""}>'));
+    savedTagEdits.add(edit);
     if (tagSaveError != null) {
       throw tagSaveError!;
     }

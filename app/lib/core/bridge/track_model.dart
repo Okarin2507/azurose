@@ -17,6 +17,7 @@ final class Track {
     this.bitrateKbps = 0,
     this.albumKey,
     this.artistKey,
+    this.isLocal = true,
   });
 
   /// `Track.id`: the absolute file path for local files. Engine commands take it back.
@@ -45,4 +46,7 @@ final class Track {
 
   /// The artist page key (WP5.6 full-player "Go to artist"), or null for streams.
   final String? artistKey;
+
+  /// Whether this is a local file (tag editing and file dialogs apply only to local tracks).
+  final bool isLocal;
 }

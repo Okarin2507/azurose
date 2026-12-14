@@ -1183,7 +1183,7 @@ void main() {
     expect(find.text('MP3 · 44.1 kHz · 320 kbps'), findsOneWidget);
   });
 
-  testWidgets('D-28: player-bar chip opens Settings audio', (
+  testWidgets('D-28/O4: player-bar chip opens the audio panel', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
@@ -1194,7 +1194,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsPage), findsOneWidget);
+    // WP5.6: the chip opens the O4 panel in place, not the Settings destination.
+    expect(find.byType(AudioPanel), findsOneWidget);
     expect(
       containerOf(tester)
           .read(routerProvider)
@@ -1202,7 +1203,7 @@ void main() {
           .currentConfiguration
           .uri
           .path,
-      '/settings/audio',
+      '/library',
     );
   });
 }

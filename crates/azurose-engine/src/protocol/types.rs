@@ -171,14 +171,19 @@ impl TrackRef {
     /// library route keys albums by `(name, album artist)`.
     pub(crate) fn from_playable(track: &PlayableTrack, album_artist: Option<&str>) -> Self {
         let local = track.local_track();
+        // The album key is only trustworthy when the host resolved the containing album: the
+        // track's own artist differs from the album artist on compilations, and a fallback key
+        // would route to an album that does not exist (WP5.6 review r1, finding 3).
         let album_key = local
             .filter(|t| !t.album.trim().is_empty())
-            .map(|t| {
-                super::query::album_key(&t.album, album_artist.unwrap_or(t.artist.as_str()))
+            .and_then(|t| {
+                album_artist
+                    .map(|artist| super::query::album_key(&t.album, artist))
             });
+        // Artist pages key on the single-artist form: a collaboration credit has no page key.
         let artist_key = local
             .filter(|t| !t.artist.trim().is_empty())
-            .map(|t| azurose_core::library_view::artist_key(&t.artist));
+            .and_then(|t| azurose_core::library_view::single_artist_key(&t.artist));
         Self {
             key: track.runtime_key().to_owned(),
             title: track.title().to_owned(),

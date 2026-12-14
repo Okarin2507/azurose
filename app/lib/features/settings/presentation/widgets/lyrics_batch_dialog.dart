@@ -10,6 +10,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/lyrics_batch_controller.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -67,9 +68,23 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
   }
 
   Future<void> _addFolder() async {
-    final List<String> picked = await ref
-        .read(lyricsBatchActionsProvider)
-        .pickFolders();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final LyricsBatchActions actions = ref.read(lyricsBatchActionsProvider);
+    List<String> picked;
+    try {
+      picked = await actions.pickFolders();
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      final String? typed = await SettingsTextEntryDialog.show(
+        context,
+        title: l10n.pickerTypeFolderPath,
+        label: l10n.pickerFolderPathLabel,
+        confirmLabel: l10n.commonSave,
+      );
+      picked = typed == null ? const <String>[] : <String>[typed];
+    }
     if (!mounted || picked.isEmpty) {
       return;
     }
@@ -247,7 +262,10 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
                           overflow: TextOverflow.ellipsis,
                         ),
                     ],
-                    if (summary != null && _jobId != null && !running)
+                    if (summary != null &&
+                        _jobId != null &&
+                        summary.jobId == _jobId &&
+                        !running)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Column(
