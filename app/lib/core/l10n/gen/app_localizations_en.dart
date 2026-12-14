@@ -865,6 +865,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPeqGraphLabel => 'Equalizer response graph';
 
   @override
+  String get settingsPeqDirectOutputNotice =>
+      'Equalizer bypassed by bit-perfect output';
+
+  @override
+  String get settingsPeqDirectOutputHint =>
+      'Direct output plays the signal unchanged, so equalizer edits have no effect. Your saved profile is kept.';
+
+  @override
   String get settingsFilePath => 'File path';
 
   @override

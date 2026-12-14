@@ -1176,6 +1176,14 @@
   "@settingsPeqGraphLabel": {
     "description": "Semantics label of the PEQ response graph drawn from the Rust curve points (UX_SPEC §4.8)."
   },
+  "settingsPeqDirectOutputNotice": "Equalizer bypassed by bit-perfect output",
+  "@settingsPeqDirectOutputNotice": {
+    "description": "Title of the notice shown in the equalizer while bit-perfect (direct) output is active (D-28)."
+  },
+  "settingsPeqDirectOutputHint": "Direct output plays the signal unchanged, so equalizer edits have no effect. Your saved profile is kept.",
+  "@settingsPeqDirectOutputHint": {
+    "description": "One-sentence explanation under the bit-perfect notice in the equalizer: direct output bypasses the equalizer and the stored profile is kept (D-28)."
+  },
   "settingsFilePath": "File path",
   "@settingsFilePath": {
     "description": "Label of the path text field in the interim file path dialog (no picker plugin yet)."

@@ -15,6 +15,7 @@ class PeqBandEditor extends StatefulWidget {
     required this.band,
     required this.onChanged,
     required this.onRemove,
+    this.enabled = true,
     super.key,
   });
 
@@ -23,6 +24,10 @@ class PeqBandEditor extends StatefulWidget {
   final PeqBand band;
   final ValueChanged<PeqBand> onChanged;
   final VoidCallback onRemove;
+
+  /// False while bit-perfect (direct) output is active (D-28): every field renders
+  /// disabled and commits/removal are refused, values stay readable.
+  final bool enabled;
 
   @override
   State<PeqBandEditor> createState() => _PeqBandEditorState();
@@ -93,6 +98,9 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
   }
 
   void _removeBand() {
+    if (!widget.enabled) {
+      return;
+    }
     _suppressCommit = true;
     _freqFocus.unfocus();
     _gainFocus.unfocus();
@@ -104,6 +112,9 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
       double.tryParse(controller.text.trim().replaceAll(',', '.'));
 
   void _commit() {
+    if (!widget.enabled) {
+      return;
+    }
     final double? freq = _parse(_freq);
     final double? gain = _parse(_gain);
     final double? q = _parse(_q);
@@ -121,6 +132,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
     return DropdownMenu<PeqFilterType>(
       key: ValueKey<PeqFilterType>(widget.band.filterType),
       initialSelection: widget.band.filterType,
+      enabled: widget.enabled,
       label: showLabel ? Text(l10n.settingsPeqType) : null,
       dropdownMenuEntries: PeqFilterType.values
           .map(
@@ -131,7 +143,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
           )
           .toList(growable: false),
       onSelected: (PeqFilterType? type) {
-        if (type != null) {
+        if (type != null && widget.enabled) {
           widget.onChanged(widget.band.copyWith(filterType: type));
         }
       },
@@ -147,7 +159,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
   }) => TextField(
     controller: controller,
     focusNode: focusNode,
-    enabled: enabled,
+    enabled: enabled && widget.enabled,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     textInputAction: TextInputAction.done,
     decoration: InputDecoration(
@@ -185,8 +197,10 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
           ),
           Switch(
             value: widget.band.enabled,
-            onChanged: (bool value) =>
-                widget.onChanged(widget.band.copyWith(enabled: value)),
+            onChanged: widget.enabled
+                ? (bool value) =>
+                      widget.onChanged(widget.band.copyWith(enabled: value))
+                : null,
           ),
           const SizedBox(width: 8),
           SizedBox(width: 168, child: _typeField(l10n, showLabel: false)),
@@ -226,7 +240,7 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
           IconButton(
             icon: const Icon(AzuroseIcons.close),
             tooltip: l10n.settingsPeqRemoveBand,
-            onPressed: _removeBand,
+            onPressed: widget.enabled ? _removeBand : null,
           ),
         ],
       ),
@@ -240,14 +254,16 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
       trailing: IconButton(
         icon: const Icon(AzuroseIcons.close),
         tooltip: l10n.settingsPeqRemoveBand,
-        onPressed: _removeBand,
+        onPressed: widget.enabled ? _removeBand : null,
       ),
       children: <Widget>[
         SwitchListTile(
           title: Text(l10n.settingsPeqEnableBand),
           value: widget.band.enabled,
-          onChanged: (bool value) =>
-              widget.onChanged(widget.band.copyWith(enabled: value)),
+          onChanged: widget.enabled
+              ? (bool value) =>
+                    widget.onChanged(widget.band.copyWith(enabled: value))
+              : null,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

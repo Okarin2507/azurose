@@ -5,6 +5,7 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/settings/application/peq_controller.dart';
+import 'package:azurose/features/settings/application/peq_state.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_band_editor.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_response_graph.dart';
 
@@ -27,6 +28,53 @@ Future<FakeBridge> _openEqualizer(WidgetTester tester) async {
   await tester.pumpAndSettle();
   return bridge;
 }
+
+/// A Direct status with the given active flag (the player-bar tests' shape).
+DirectStatus _directStatus({required bool active}) => DirectStatus(
+  audioDevice: active ? 'hw:1' : 'auto',
+  bitPerfectStatus: active ? 'Bit-perfect' : 'Not bit-perfect',
+  bitPerfectKind: active ? BitPerfect.perfect : BitPerfect.inactive,
+  directActive: active,
+  directVolumeHint: '',
+  audioPath: const AudioPath(),
+);
+
+/// Opens the equalizer under active bit-perfect (direct) output (D-28).
+///
+/// With [viaAudioOnly] no Direct status has arrived yet, so the audio state's
+/// direct flag alone must disable the editor (the fallback in
+/// `directOutputActive`, as in the playback group's crossfade row).
+Future<FakeBridge> _openEqualizerDirect(
+  WidgetTester tester, {
+  bool viaAudioOnly = false,
+}) async {
+  final FakeBridge bridge = await pumpApp(
+    tester,
+    size: const Size(1920, 1080),
+    snapshot: testSnapshot(
+      audio: const AudioState(
+        volume: 1,
+        muted: false,
+        isDirect: true,
+        bitPerfectKind: BitPerfect.perfect,
+      ),
+      platform: PlatformState(
+        directStatus: viaAudioOnly ? null : _directStatus(active: true),
+      ),
+    ),
+  );
+  bridge.peqCurrent = fakeFlatProfile.copyWith(
+    autoPreamp: false,
+    effectivePreamp: fakeFlatProfile.preamp,
+  );
+  containerOf(tester).read(routerProvider).go('/settings/equalizer');
+  await tester.pumpAndSettle();
+  return bridge;
+}
+
+/// Bridge calls with [name] (for "nothing was sent" assertions).
+List<BridgeCall> _calls(FakeBridge bridge, String name) =>
+    bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
 void main() {
   testWidgets('the graph draws the Rust curve and bands render as rows', (
@@ -209,40 +257,44 @@ void main() {
     );
   });
 
-  testWidgets('on direct output a band edit is not reverted by Saved events', (
-    WidgetTester tester,
-  ) async {
-    final FakeBridge bridge = await _openEqualizer(tester);
-    bridge.peqDirectActive = true;
+  // The snapshot still reads standard output here, so the editor is enabled; the
+  // fake engine refuses the apply the way it does on direct output and emits Saved.
+  // The draft edit must survive that refresh (the `_lastLive` guard).
+  testWidgets(
+    'when the engine refuses an apply, a band edit is not reverted by Saved events',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await _openEqualizer(tester);
+      bridge.peqDirectActive = true;
 
-    final Finder gainField = find
-        .descendant(
-          of: find.byType(PeqBandEditor).at(1),
-          matching: find.byType(TextField),
-        )
-        .at(2);
-    await tester.enterText(gainField, '6');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pump();
-    // The debounced apply runs; the fake (like the engine on direct output) emits
-    // Settings::Saved without storing the profile, and the generation listener fires.
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pumpAndSettle();
+      final Finder gainField = find
+          .descendant(
+            of: find.byType(PeqBandEditor).at(1),
+            matching: find.byType(TextField),
+          )
+          .at(2);
+      await tester.enterText(gainField, '6');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      // The debounced apply runs; the fake (like the engine on direct output) emits
+      // Settings::Saved without storing the profile, and the generation listener fires.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
 
-    final PeqEditorState state = containerOf(tester)
-        .read(peqControllerProvider)
-        .value!;
-    expect(
-      state.draft.bands[1].gain,
-      6,
-      reason: 'the draft edit must survive the Saved-driven profile refresh',
-    );
-    expect(
-      bridge.peqCurrent.bands[1].gain,
-      0,
-      reason: 'the engine really did refuse the profile on direct output',
-    );
-  });
+      final PeqEditorState state = containerOf(tester)
+          .read(peqControllerProvider)
+          .value!;
+      expect(
+        state.draft.bands[1].gain,
+        6,
+        reason: 'the draft edit must survive the Saved-driven profile refresh',
+      );
+      expect(
+        bridge.peqCurrent.bands[1].gain,
+        0,
+        reason: 'the engine really did refuse the profile on direct output',
+      );
+    },
+  );
 
   testWidgets('an external backup import is followed by the editor', (
     WidgetTester tester,
@@ -431,4 +483,263 @@ void main() {
     expect(bridge.peqCurrent.name, 'HARMAN');
     expect(bridge.peqCurrent.bands.first.gain, 5.5);
   });
+
+  test('directOutputActive follows the Direct status, then the audio flag', () {
+    AudioState audio({required bool direct}) => AudioState(
+      volume: 1,
+      muted: false,
+      isDirect: direct,
+      bitPerfectKind: direct ? BitPerfect.perfect : BitPerfect.inactive,
+    );
+
+    expect(directOutputActive(null), isFalse);
+    expect(directOutputActive(testSnapshot()), isFalse);
+    expect(
+      directOutputActive(
+        testSnapshot(
+          audio: audio(direct: true),
+          platform: PlatformState(directStatus: _directStatus(active: true)),
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      directOutputActive(
+        testSnapshot(
+          audio: audio(direct: true),
+          platform: PlatformState(directStatus: _directStatus(active: false)),
+        ),
+      ),
+      isFalse,
+      reason: 'an arrived Direct status is authoritative (as in playback)',
+    );
+    expect(
+      directOutputActive(testSnapshot(audio: audio(direct: true))),
+      isTrue,
+      reason: 'the audio flag is the fallback before any Direct status',
+    );
+  });
+
+  testWidgets('bit-perfect output disables the editor with an explanation', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizerDirect(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+    final PeqProfile before = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!
+        .draft;
+
+    // The notice explains the bypass; the curve stays readable (read-only).
+    expect(
+      find.text('Equalizer bypassed by bit-perfect output'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('have no effect'), findsOneWidget);
+    expect(find.byType(PeqResponseGraph), findsOneWidget);
+
+    // The enable toggle, profile picker/actions, preamp and bands are disabled;
+    // export only reads the draft and stays available.
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Equalizer'),
+          )
+          .onChanged,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>))
+          .enabled,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save as…'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Import…'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Reset'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Delete'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Export…'))
+          .onPressed,
+      isNotNull,
+    );
+    final Slider preamp = tester.widget<Slider>(find.byType(Slider));
+    expect(preamp.onChanged, isNull);
+    expect(preamp.onChangeEnd, isNull);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Auto preamp'),
+          )
+          .onChanged,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<DropdownMenu<PeqFilterType>>(
+            find.descendant(
+              of: find.byType(PeqBandEditor).first,
+              matching: find.byType(DropdownMenu<PeqFilterType>),
+            ),
+          )
+          .enabled,
+      isFalse,
+    );
+    final Finder bandFields = find.descendant(
+      of: find.byType(PeqBandEditor).first,
+      matching: find.byType(TextField),
+    );
+    expect(tester.widgetList<TextField>(bandFields), isNotEmpty);
+    for (final TextField field in tester.widgetList<TextField>(bandFields)) {
+      expect(field.enabled, isFalse);
+    }
+    expect(
+      tester
+          .widget<Switch>(
+            find.descendant(
+              of: find.byType(PeqBandEditor).first,
+              matching: find.byType(Switch),
+            ),
+          )
+          .onChanged,
+      isNull,
+    );
+    final List<IconButton> removeButtons = tester
+        .widgetList<IconButton>(find.byType(IconButton))
+        .where((IconButton button) => button.tooltip == 'Remove band')
+        .toList();
+    expect(removeButtons, isNotEmpty);
+    for (final IconButton button in removeButtons) {
+      expect(button.onPressed, isNull);
+    }
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add band'))
+          .onPressed,
+      isNull,
+    );
+
+    // Programmatic edits are refused too: no live apply, no profile write, and
+    // the draft (hence the stored profile) is untouched.
+    peq.updateBand(1, before.bands[1].copyWith(gain: 6));
+    peq.addBand();
+    peq.setPreamp(3);
+    expect(await peq.applyNow(), isFalse);
+    expect(await peq.selectProfile(fakePresetProfile), isFalse);
+    expect(await peq.saveAs('Nope'), isFalse);
+    expect(await peq.deleteCurrent(), isFalse);
+    expect(await peq.importFile('/eq/nope.txt'), isFalse);
+    expect(await peq.resetDraft(), isFalse);
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(_calls(bridge, 'applyPeqProfile'), isEmpty);
+    expect(_calls(bridge, 'savePeqProfile'), isEmpty);
+    expect(_calls(bridge, 'deletePeqProfile'), isEmpty);
+    expect(_calls(bridge, 'importPeqFile'), isEmpty);
+    expect(
+      containerOf(tester).read(peqControllerProvider).value!.draft,
+      before,
+    );
+
+    // Export reads the draft only, so it keeps working under direct output.
+    expect(await peq.exportFile('/eq/out.txt'), isTrue);
+    expect(_calls(bridge, 'exportPeqFile'), hasLength(1));
+  });
+
+  testWidgets(
+    'the audio direct flag alone disables the editor (no Direct status yet)',
+    (WidgetTester tester) async {
+      await _openEqualizerDirect(tester, viaAudioOnly: true);
+
+      expect(
+        find.text('Equalizer bypassed by bit-perfect output'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add band'))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>))
+            .enabled,
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'leaving bit-perfect output re-enables the editor, profile kept',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await _openEqualizerDirect(tester);
+      final PeqProfile before = containerOf(tester)
+          .read(peqControllerProvider)
+          .value!
+          .draft;
+      expect(
+        find.text('Equalizer bypassed by bit-perfect output'),
+        findsOneWidget,
+      );
+
+      // Standard output returns: the Direct status goes inactive.
+      bridge.emit(
+        ProjectionEvent(seq: 2, directStatus: _directStatus(active: false)),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text('Equalizer bypassed by bit-perfect output'),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add band'))
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        containerOf(tester).read(peqControllerProvider).value!.draft,
+        before,
+        reason: 'the stored profile survives the disabled period untouched',
+      );
+
+      // And editing applies live again.
+      final Finder gainField = find
+          .descendant(
+            of: find.byType(PeqBandEditor).at(1),
+            matching: find.byType(TextField),
+          )
+          .at(2);
+      await tester.enterText(gainField, '6');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bridge.peqCurrent.bands[1].gain, 6);
+    },
+  );
 }

@@ -1,13 +1,17 @@
 /// Settings → Equalizer (UX_SPEC §4.8, §6.2 group 3): the parametric EQ page — on/off,
 /// profile picker with save/import/export/reset/delete, the Rust-curve response graph,
 /// preamp with auto preamp, and the band editor. There is no graphic EQ (UX-D24).
+/// While bit-perfect (direct) output is active (D-28) the editor is disabled under a
+/// notice; the curve, values and export stay readable, the stored profile untouched.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/settings/application/peq_controller.dart';
+import 'package:azurose/features/settings/application/peq_state.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/sections/peq_bands_section.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_response_graph.dart';
@@ -40,19 +44,29 @@ class EqualizerSection extends ConsumerWidget {
     final bool showProfile = _show('peqProfile');
     final bool showPreamp = _show('peqPreamp');
     final bool showBands = _show('peqBands');
+    // Bit-perfect (direct) output bypasses the equalizer (D-28): every interactive
+    // control below renders disabled under a notice; the curve/profile stay visible
+    // read-only and the stored profile is untouched.
+    final bool directActive = directOutputActive(ref.watch(snapshotProvider));
+    final bool enabled = !directActive;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (directActive &&
+            (_show('eqEnabled') || showProfile || showPreamp || showBands))
+          _directOutputNotice(l10n),
         if (_show('eqEnabled'))
           SettingsSwitchRow(
             title: l10n.settingsEqualizer,
             description: l10n.settingsEqualizerDescription,
             value: settings.eqEnabled,
-            onChanged: (bool value) => runSettingsSave(
-              context,
-              () => settingsActions.setEqEnabled(value),
-            ),
+            onChanged: enabled
+                ? (bool value) => runSettingsSave(
+                    context,
+                    () => settingsActions.setEqEnabled(value),
+                  )
+                : null,
           ),
         if (showProfile || showPreamp || showBands)
           ref
@@ -62,15 +76,17 @@ class EqualizerSection extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     if (showProfile)
-                      _profileActions(context, ref, peq, state, l10n),
+                      _profileActions(context, ref, peq, state, l10n, enabled),
                     if (showProfile || showBands) ...<Widget>[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                         child: PeqResponseGraph(curve: state.curve),
                       ),
                     ],
-                    if (showPreamp) _preampRow(context, peq, state, l10n),
-                    if (showBands) PeqBandsSection(state: state),
+                    if (showPreamp)
+                      _preampRow(context, peq, state, l10n, enabled),
+                    if (showBands)
+                      PeqBandsSection(state: state, enabled: enabled),
                   ],
                 ),
                 loading: () => const Padding(
@@ -89,12 +105,29 @@ class EqualizerSection extends ConsumerWidget {
     );
   }
 
+  /// The D-28 notice shown while bit-perfect (direct) output bypasses the equalizer:
+  /// a plain tonal card + list tile (official Material only, §3.6).
+  Widget _directOutputNotice(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: ListTile(
+          leading: const Icon(AzuroseIcons.equalizer),
+          title: Text(l10n.settingsPeqDirectOutputNotice),
+          subtitle: Text(l10n.settingsPeqDirectOutputHint),
+        ),
+      ),
+    );
+  }
+
   Widget _profileActions(
     BuildContext context,
     WidgetRef ref,
     PeqController peq,
     PeqEditorState state,
     AppLocalizations l10n,
+    bool enabled,
   ) {
     final List<PeqProfile> entries = <PeqProfile>[
       ...state.selectable,
@@ -192,6 +225,7 @@ class EqualizerSection extends ConsumerWidget {
                 key: ValueKey<String>(state.draft.name),
                 width: constraints.maxWidth,
                 initialSelection: state.draft.name,
+                enabled: enabled,
                 label: Text(l10n.settingsPeqProfile),
                 dropdownMenuEntries: entries
                     .map(
@@ -221,26 +255,29 @@ class EqualizerSection extends ConsumerWidget {
             runSpacing: 8,
             children: <Widget>[
               FilledButton.tonal(
-                onPressed: saveAs,
+                onPressed: enabled ? saveAs : null,
                 child: Text(l10n.settingsPeqSaveAs),
               ),
               TextButton(
-                onPressed: importFile,
+                onPressed: enabled ? importFile : null,
                 child: Text(l10n.settingsPeqImport),
               ),
+              // Export only reads the draft, so it stays available (D-28).
               TextButton(
                 onPressed: exportFile,
                 child: Text(l10n.settingsPeqExport),
               ),
               TextButton(
-                onPressed: () => runSettingsSave(context, peq.resetDraft),
+                onPressed: enabled
+                    ? () => runSettingsSave(context, peq.resetDraft)
+                    : null,
                 child: Text(l10n.settingsPeqReset),
               ),
               TextButton(
                 style: TextButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.error,
                 ),
-                onPressed: canDelete
+                onPressed: enabled && canDelete
                     ? () => runSettingsSave(context, peq.deleteCurrent)
                     : null,
                 child: Text(l10n.settingsPeqDelete),
@@ -257,6 +294,7 @@ class EqualizerSection extends ConsumerWidget {
     PeqController peq,
     PeqEditorState state,
     AppLocalizations l10n,
+    bool enabled,
   ) {
     final PeqProfile draft = state.draft;
     final double shown = clampDouble(
@@ -279,10 +317,10 @@ class EqualizerSection extends ConsumerWidget {
                   value: shown,
                   min: -24,
                   max: 12,
-                  onChanged: draft.autoPreamp
-                      ? null
-                      : (double value) => peq.setPreamp(value),
-                  onChangeEnd: (_) => peq.applyNow().ignore(),
+                  onChanged: enabled && !draft.autoPreamp
+                      ? (double value) => peq.setPreamp(value)
+                      : null,
+                  onChangeEnd: enabled ? (_) => peq.applyNow().ignore() : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -294,7 +332,7 @@ class EqualizerSection extends ConsumerWidget {
           title: Text(l10n.settingsPeqAutoPreamp),
           subtitle: Text(l10n.settingsPeqAutoPreampDescription),
           value: draft.autoPreamp,
-          onChanged: (bool value) => peq.setAutoPreamp(value),
+          onChanged: enabled ? (bool value) => peq.setAutoPreamp(value) : null,
         ),
       ],
     );

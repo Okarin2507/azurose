@@ -15,16 +15,16 @@ backup/history/PEQ import + export) with the typed-path dialog as the no-portal
 fallback (`PickerUnavailable` from the controller).
 
 **Events read.** `Settings::Saved` (as a settings-generation bump in the projection
-store) re-reads the settings; device and Direct events feed the audio group, Discord
-status the integrations group.
+store) re-reads the settings; device and Direct events feed the audio group and disable
+the PEQ editor while direct output is active (D-28); Discord status the integrations.
 
 **Selectors.** `settingsControllerProvider` (the whole settings struct, optimistic
 saves), `peqControllerProvider` (draft, profiles, Rust curve), `capabilitiesProvider`
 and `snapshotProvider` (platform state) drive catalogue visibility and search.
 
-**Structure.** `application/` holds the row catalogue + search, the settings and PEQ
-controllers and the About shortcut data; `presentation/` holds the page, wide/compact
-layouts, one section per group, and the row/graph/dialog widgets.
+**Structure.** `application/` holds the row catalogue + search, the settings controller,
+the PEQ controller with its pure state (`peq_controller.dart`/`peq_state.dart`, D-28) and
+About data; `presentation/` holds the page, layouts, sections and row/graph/dialog widgets.
 
 **P5 TODO.** The O6 batch-lyrics and O9 missing-tracks dialogs (WP5.6), the `?`
 shortcuts sheet generation (WP5.9), Android USB rows (P6), and everything YTM (P10).

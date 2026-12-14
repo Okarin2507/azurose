@@ -6,16 +6,25 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/settings/application/peq_controller.dart';
+import 'package:azurose/features/settings/application/peq_state.dart';
 import 'package:azurose/features/settings/presentation/widgets/peq_band_editor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The band table of the equalizer page.
 class PeqBandsSection extends ConsumerWidget {
-  const PeqBandsSection({required this.state, super.key});
+  const PeqBandsSection({
+    required this.state,
+    required this.enabled,
+    super.key,
+  });
 
   /// The editor state whose draft bands are edited.
   final PeqEditorState state;
+
+  /// False while bit-perfect (direct) output is active (D-28): bands render
+  /// read-only and add/remove are disabled.
+  final bool enabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -65,6 +74,7 @@ class PeqBandsSection extends ConsumerWidget {
           PeqBandEditor(
             index: i,
             band: state.draft.bands[i],
+            enabled: enabled,
             onChanged: (PeqBand band) => peq.updateBand(i, band),
             onRemove: () => peq.removeBand(i),
           ),
@@ -73,9 +83,9 @@ class PeqBandsSection extends ConsumerWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonal(
-              onPressed: state.draft.bands.length >= 32
-                  ? null
-                  : () => peq.addBand(),
+              onPressed: enabled && state.draft.bands.length < peqMaxBands
+                  ? () => peq.addBand()
+                  : null,
               child: Text(l10n.settingsPeqAddBand),
             ),
           ),

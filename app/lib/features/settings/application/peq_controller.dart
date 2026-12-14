@@ -1,8 +1,11 @@
-/// The equalizer editor state: draft, saved profiles, presets and the Rust curve
+/// The equalizer editor controller: draft, saved profiles, presets and the Rust curve
 /// (UX_SPEC §4.8). Edits apply live (`Audio::ApplyPeqProfile`, no EQ enable, no settings
 /// event) debounced, then re-sample the curve from Rust (§3.1: points, never pictures).
 /// Save/delete/import reload the engine's authoritative lists; an external change to the
-/// live profile (a backup import) is followed on the next settings generation.
+/// live profile (a backup import) is followed on the next settings generation. While
+/// bit-perfect (direct) output is active (D-28) edits/applies/writes are refused here
+/// as well as disabled in the UI (export stays available); pure state is in
+/// `peq_state.dart`.
 library;
 
 import 'dart:async';
@@ -10,92 +13,9 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/settings/application/peq_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-/// How long an edit waits before it is applied live and the curve is re-sampled.
-const Duration peqApplyDebounce = Duration(milliseconds: 200);
-
-/// The most bands a profile may hold (the engine enforces the same limit).
-const int peqMaxBands = 32;
-
-/// The band "Add band" appends: a neutral 1 kHz peak.
-const PeqBand peqDefaultBand = PeqBand(
-  enabled: true,
-  filterType: PeqFilterType.pk,
-  freq: 1000,
-  gain: 0,
-  q: 1.41,
-);
-
-/// The editor's full state.
-final class PeqEditorState {
-  const PeqEditorState({
-    required this.draft,
-    required this.profiles,
-    required this.presets,
-    required this.curve,
-  });
-
-  final PeqProfile draft;
-  final List<PeqProfile> profiles;
-  final List<PeqProfile> presets;
-
-  /// The draft's response curve from Rust (160 log-spaced points, 20 Hz..20 kHz).
-  final List<PeqCurvePoint> curve;
-
-  PeqEditorState copyWith({
-    PeqProfile? draft,
-    List<PeqProfile>? profiles,
-    List<PeqProfile>? presets,
-    List<PeqCurvePoint>? curve,
-  }) => PeqEditorState(
-    draft: draft ?? this.draft,
-    profiles: profiles ?? this.profiles,
-    presets: presets ?? this.presets,
-    curve: curve ?? this.curve,
-  );
-
-  /// Every profile the picker offers: saved first, then built-in presets by name.
-  List<PeqProfile> get selectable => <PeqProfile>[
-    ...profiles,
-    for (final PeqProfile preset in presets)
-      if (!profiles.any((PeqProfile saved) => saved.name == preset.name))
-        preset,
-  ];
-}
-
-/// Pure draft edits; each returns `null` when the edit does not apply.
-extension PeqDraftEdits on PeqProfile {
-  /// This profile with band [index] replaced by [band].
-  PeqProfile? withBand(int index, PeqBand band) {
-    if (index < 0 || index >= bands.length) {
-      return null;
-    }
-    return copyWith(bands: List<PeqBand>.from(bands)..[index] = band);
-  }
-
-  /// This profile with [peqDefaultBand] appended, unless it is full.
-  PeqProfile? withAddedBand() {
-    if (bands.length >= peqMaxBands) {
-      return null;
-    }
-    return copyWith(bands: <PeqBand>[...bands, peqDefaultBand]);
-  }
-
-  /// This profile without band [index].
-  PeqProfile? withoutBand(int index) {
-    if (index < 0 || index >= bands.length) {
-      return null;
-    }
-    return copyWith(bands: List<PeqBand>.from(bands)..removeAt(index));
-  }
-
-  /// This profile with auto preamp switched; turning it off adopts the effective value
-  /// as the stored preamp, so the applied level does not jump.
-  PeqProfile withAutoPreamp(bool enabled) =>
-      copyWith(autoPreamp: enabled, preamp: enabled ? preamp : effectivePreamp);
-}
 
 final class PeqController extends AsyncNotifier<PeqEditorState> {
   Bridge get _bridge => ref.read(bridgeProvider);
@@ -115,9 +35,26 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// the engine itself reports can tell an external change from our own apply.
   PeqProfile? _lastLive;
 
+  /// Whether bit-perfect (direct) output is active (D-28), mirrored from the snapshot:
+  /// while true every edit/apply/profile write below is refused, so the stored profile
+  /// is kept untouched until standard output returns.
+  bool _directActive = false;
+
   @override
   Future<PeqEditorState> build() async {
     ref.onDispose(() => _debounce?.cancel());
+    // Direct output gates every write (D-28): seed from the snapshot, then follow it;
+    // becoming direct cancels/invalidates any pending or in-flight apply.
+    _directActive = directOutputActive(ref.read(snapshotProvider));
+    ref.listen<bool>(
+      snapshotProvider.select((AppSnapshot? s) => directOutputActive(s)),
+      (bool? previous, bool next) {
+        _directActive = next;
+        if (next) {
+          _invalidatePendingApply();
+        }
+      },
+    );
     // A settings save landing elsewhere (import/save/delete, the EQ switch, a backup
     // import) bumps the generation: refresh the profile list and follow the live profile
     // only if the engine reports a different one than it did last time.
@@ -159,7 +96,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// Loads [profile] into the editor and applies it live (without enabling EQ).
   Future<bool> selectProfile(PeqProfile profile) async {
     final PeqEditorState? current = _state;
-    if (current == null) {
+    if (_directActive || current == null) {
       return false;
     }
     _invalidatePendingApply();
@@ -170,7 +107,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// Replaces the draft and schedules the debounced live apply.
   void editDraft(PeqProfile draft) {
     final PeqEditorState? current = _state;
-    if (current == null) {
+    if (_directActive || current == null) {
       return;
     }
     _applyPending = true;
@@ -222,7 +159,8 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// edit or a profile operation that landed meanwhile.
   Future<bool> applyNow() async {
     final PeqEditorState? current = _state;
-    if (current == null) {
+    if (_directActive || current == null) {
+      _applyPending = false;
       return false;
     }
     final int token = _applyToken;
@@ -259,7 +197,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// Saves the draft under [name] (making it live), then reloads the profile lists.
   Future<bool> saveAs(String name) async {
     final PeqEditorState? current = _state;
-    if (current == null) {
+    if (_directActive || current == null) {
       return false;
     }
     final PeqProfile named = current.draft.copyWith(name: name.trim());
@@ -281,7 +219,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// Deletes the draft's named profile, then reloads (a deleted live profile becomes CUSTOM).
   Future<bool> deleteCurrent() async {
     final PeqEditorState? current = _state;
-    if (current == null) {
+    if (_directActive || current == null) {
       return false;
     }
     _invalidatePendingApply();
@@ -297,6 +235,9 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
 
   /// Imports an APO/AutoEQ file, then reloads so the editor shows it.
   Future<bool> importFile(String path) async {
+    if (_directActive) {
+      return false;
+    }
     _invalidatePendingApply();
     try {
       await _bridge.importPeqFile(path);
@@ -309,6 +250,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   }
 
   /// Exports the draft to [dest] as an Equalizer APO text file.
+  /// Read-only, so it stays available while direct output is active (D-28).
   Future<bool> exportFile(String dest) async {
     final PeqEditorState? current = _state;
     if (current == null) {
@@ -323,7 +265,8 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     }
   }
 
-  /// Resets the draft to the flat profile and applies it.
+  /// Resets the draft to the flat profile and applies it (via [selectProfile],
+  /// so it is refused while direct output is active like every profile write).
   Future<bool> resetDraft() async {
     try {
       final PeqProfile flat = await _bridge.flatPeqProfile();
