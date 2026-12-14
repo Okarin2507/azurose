@@ -9,6 +9,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
@@ -473,6 +474,67 @@ void main() {
       expect(find.text('Shuffle'), findsOneWidget);
       expect(find.text('Repeat'), findsOneWidget);
       expect(find.text('Audio'), findsOneWidget);
+      // At 800 dp the queue button itself is still on the bar, so the
+      // menu carries no Queue entry.
+      expect(find.text('Up next'), findsNothing);
+    });
+
+    testWidgets('r1: at 700 dp Queue folds into the overflow and triggers '
+        'onQueuePressed', (WidgetTester tester) async {
+      final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
+      addTearDown(bridge.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 900);
+      addTearDown(tester.view.reset);
+      final AppSnapshot snapshot = testSnapshot(
+        current: testTrack,
+        playing: true,
+        durationS: 240,
+        queue: _queue,
+      );
+      int queueTaps = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [bridgeProvider.overrideWithValue(bridge)],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              bottomNavigationBar: DesktopPlayerBar(
+                playback: snapshot.playback,
+                audio: snapshot.audio,
+                platform: snapshot.platform,
+                coverPath: null,
+                queueActive: false,
+                lyricsActive: false,
+                onCoverTap: () {},
+                onQueuePressed: () => queueTaps++,
+                onLyricsPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Below 760 dp there is no queue button on the bar itself; the
+      // overflow menu is narrow-aware and carries Queue instead.
+      expect(find.byIcon(AzuroseIcons.queueMusic), findsNothing);
+      final PlayerOverflowMenu menu = tester.widget<PlayerOverflowMenu>(
+        find.byType(PlayerOverflowMenu),
+      );
+      expect(menu.narrow, isTrue);
+      expect(menu.onQueue, isNotNull);
+      expect(find.text('Up next'), findsNothing);
+
+      await tester.tap(find.byIcon(AzuroseIcons.moreVert));
+      await tester.pumpAndSettle();
+      expect(find.text('Up next'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Up next'));
+      await tester.pumpAndSettle();
+      expect(queueTaps, 1);
     });
   });
 

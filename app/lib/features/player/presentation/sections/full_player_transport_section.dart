@@ -53,7 +53,24 @@ class FullPlayerTransportSection extends ConsumerWidget {
 
   /// On-media foreground for the transport icons and seek labels over the
   /// blurred backdrop; null keeps the scheme roles (compact layout).
+  ///
+  /// Applied through `IconButton.styleFrom` below, never as an
+  /// `Icon(color:)`: a baked icon colour would also override the
+  /// `isSelected` highlight (shuffle / repeat active) and the disabled
+  /// `onPressed: null` fading (0.38 alpha) that the button style owns —
+  /// over the dark scrim in a light scheme both must keep working.
   final Color? foregroundColor;
+
+  /// The transport buttons' style for [foregroundColor], or null for the
+  /// scheme defaults. Disabled keeps the conventional 0.38 alpha of the
+  /// on-media colour; the selected-state background still comes from the
+  /// toggleable defaults merged under this style.
+  ButtonStyle? get _iconStyle => foregroundColor == null
+      ? null
+      : IconButton.styleFrom(
+          foregroundColor: foregroundColor,
+          disabledForegroundColor: foregroundColor!.withValues(alpha: 0.38),
+        );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -120,7 +137,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
               final bool narrow = constraints.maxWidth < 560;
               final List<Widget> transport = <Widget>[
                 IconButton(
-                  icon: Icon(AzuroseIcons.shuffle, color: foregroundColor),
+                  icon: const Icon(AzuroseIcons.shuffle),
+                  style: _iconStyle,
                   tooltip: l10n.playerShuffle,
                   isSelected: queue.shuffle,
                   onPressed: track == null
@@ -128,11 +146,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.toggleShuffle().ignore(),
                 ),
                 IconButton(
-                  icon: Icon(
-                    AzuroseIcons.skipPrevious,
-                    fill: 1,
-                    color: foregroundColor,
-                  ),
+                  icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
+                  style: _iconStyle,
                   tooltip: l10n.playerPreviousTooltip,
                   onPressed: track != null && queue.canPrevious
                       ? () => controller.previous().ignore()
@@ -156,11 +171,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.togglePlayPause().ignore(),
                 ),
                 IconButton(
-                  icon: Icon(
-                    AzuroseIcons.skipNext,
-                    fill: 1,
-                    color: foregroundColor,
-                  ),
+                  icon: const Icon(AzuroseIcons.skipNext, fill: 1),
+                  style: _iconStyle,
                   tooltip: l10n.playerNextTooltip,
                   onPressed: track != null && queue.canNext
                       ? () => controller.next().ignore()
@@ -171,8 +183,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                     queue.repeat == RepeatMode.one
                         ? AzuroseIcons.repeatOne
                         : AzuroseIcons.repeat,
-                    color: foregroundColor,
                   ),
+                  style: _iconStyle,
                   tooltip: l10n.playerRepeat,
                   isSelected: queue.repeat != RepeatMode.off,
                   onPressed: track == null
@@ -184,6 +196,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                 VolumeControls(
                   volume: audio.volume,
                   muted: audio.muted,
+                  foregroundColor: foregroundColor,
                   onMutePressed: () => controller.toggleMute().ignore(),
                   onVolumeChanged: (double v) =>
                       controller.setVolume(v).ignore(),

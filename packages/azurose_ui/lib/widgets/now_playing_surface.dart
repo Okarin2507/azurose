@@ -82,10 +82,15 @@ class NowPlayingSurface extends StatelessWidget {
     // Japanese/Vietnamese titles wrap instead of being chopped to a few
     // characters in the left column, and the tooltip always shows the full
     // title. The mini player keeps one line (its 64 dp height has no room
-    // for two) and the full layout keeps its centred headline.
+    // for two) and the full layout keeps its centred headline. At a high
+    // text scale (a 14 sp label scaled past 18 dp, e.g. 200%) even the
+    // two-line bar title plus the artist line would overflow the 88 dp
+    // bar's 84 dp inner height, so the bar drops back to one line there
+    // (the tooltip still carries the full title).
+    final bool highTextScale = MediaQuery.textScalerOf(context).scale(14) > 18;
     final Widget titleText = Text(
       title,
-      maxLines: layout == NowPlayingLayout.bar ? 2 : 1,
+      maxLines: layout == NowPlayingLayout.bar && !highTextScale ? 2 : 1,
       overflow: TextOverflow.ellipsis,
       textAlign: layout == NowPlayingLayout.full
           ? TextAlign.center

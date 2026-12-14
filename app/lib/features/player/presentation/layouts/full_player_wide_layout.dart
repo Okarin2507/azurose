@@ -1,31 +1,30 @@
 /// The wide full player (WP5.3, WP5.19b): a content-area layer.
 ///
 /// The rail and title bar stay (UX-D7); the shell hides the player bar
-/// while this shows. WP5.19b replaces the old three-band layout (cover
-/// column, tab column, detached bottom transport) with one cohesive
-/// centred block, after the legacy iced fullscreen:
-/// - an immersive backdrop: the blurred cover under a dark scrim when a
-///   cover exists and animations are on, otherwise a tonal gradient from
-///   the scheme's `primaryContainer` to its surface;
-/// - a minimal header: keyboard-arrow-down close on the left, the centred
-///   "Now playing" kicker and album title, and mute / audio / overflow on
-///   the right;
-/// - one block (`maxWidth 1120`), centred both ways: the square cover on
-///   the left and, flush with it at exactly the same height, the head
-///   block (title, artist, like, spec/output chips, seek and transport)
-///   over the translucent glass card holding the "Up next | Lyrics" tabs.
+/// while this shows. WP5.19b replaces the old three-band layout with one
+/// cohesive centred block, after the legacy iced fullscreen:
+/// - an immersive backdrop: blurred cover + dark scrim, or the tonal
+///   gradient (`FullPlayerBackdrop`);
+/// - a minimal header: close left, centred kicker + album, mute / audio /
+///   overflow right (`FullPlayerHeader`);
+/// - one block (`maxWidth 1120`): the square cover left and, flush with
+///   it, the head block (`FullPlayerHeadSection`) over the glass tabs
+///   (`FullPlayerGlassTabs`).
 ///
 /// `blockH` is computed from the available width and height and clamped
-/// (240–560 dp, never taller than the space) so short windows such as
+/// (300–560 dp, never taller than the space) so short windows such as
 /// 1100×650 and 1280×720 never overflow: the glass card is the flexible
-/// part. Below 1000 dp the cover shrinks and the tabs move under it, with
-/// the transport section pinned at the bottom as before. The compact
-/// route (`FullPlayerCompactLayout`) is untouched.
+/// part, and the head block is height-capped (scrollable past the cap)
+/// so a two-line title with both chips and the playback-failed banner
+/// still fits a 1000×560 window. Below the minimum block height the
+/// layout falls back to the stacked form. Below 1000 dp the cover
+/// shrinks and the tabs move under it, with the transport section
+/// pinned at the bottom as before. The compact route
+/// (`FullPlayerCompactLayout`) is untouched.
 library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -33,14 +32,13 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
+import 'package:azurose/features/player/presentation/layouts/full_player_stacked_layout.dart';
+import 'package:azurose/features/player/presentation/sections/full_player_head_section.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_tabs.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_header.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
-import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -73,6 +71,10 @@ class FullPlayerWideLayout extends ConsumerWidget {
   static const double _minBlockHeight = 300;
   static const double _maxBlockHeight = 560;
 
+  /// The least height the glass card keeps (its tab bar plus a usable
+  /// tab body) when the head block is height-capped in a short block.
+  static const double _minGlassHeight = 144;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -91,14 +93,38 @@ class FullPlayerWideLayout extends ConsumerWidget {
     final bool liked = track == null
         ? false
         : ref.watch(likedTrackProvider(track.key)).value ?? false;
+    void onLikePressed() {
+      final Track? current = track;
+      if (current == null) {
+        return;
+      }
+      ref.read(catalogueCommandsProvider).toggleLikeTracks(<String>[
+        current.key,
+      ]).ignore();
+    }
 
     return Stack(
       children: <Widget>[
-        Positioned.fill(child: _backdrop(context, track, blurBackdrop)),
+        Positioned.fill(
+          child: FullPlayerBackdrop(
+            coverPath: coverPath,
+            track: track,
+            blurBackdrop: blurBackdrop,
+          ),
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            _header(context, ref, l10n, track, mediaForeground),
+            FullPlayerHeader(
+              track: track,
+              mediaForeground: mediaForeground,
+              muted: audio.muted,
+              volume: audio.volume,
+              onClose: onClose,
+              onMutePressed: () =>
+                  ref.read(playerControllerProvider).toggleMute().ignore(),
+              onAudioPressed: onAudioPressed,
+            ),
             Expanded(
               child: track == null
                   ? StateMessage(
@@ -107,8 +133,20 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       body: l10n.playerNothingPlayingBody,
                     )
                   : stacked
-                  ? _stacked(context, l10n, track)
-                  : _block(context, ref, l10n, track, mediaForeground, liked),
+                  ? _stacked(
+                      context,
+                      track,
+                      mediaForeground,
+                      liked,
+                      onLikePressed,
+                    )
+                  : _block(
+                      context,
+                      track,
+                      mediaForeground,
+                      liked,
+                      onLikePressed,
+                    ),
             ),
           ],
         ),
@@ -116,129 +154,13 @@ class FullPlayerWideLayout extends ConsumerWidget {
     );
   }
 
-  /// The immersive backdrop: blurred cover + scrim, or the tonal gradient.
-  Widget _backdrop(BuildContext context, Track? track, bool blurBackdrop) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    if (!blurBackdrop) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(-0.35, -0.45),
-            radius: 1.35,
-            colors: <Color>[scheme.primaryContainer, scheme.surface],
-          ),
-        ),
-      );
-    }
-    // One static painted layer: the boundary keeps rebuilds (position
-    // ticks, tab switches) from repainting the blur.
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: CoverImage(path: coverPath, letter: track?.album),
-          ),
-          ColoredBox(color: Colors.black.withValues(alpha: 0.56)),
-        ],
-      ),
-    );
-  }
-
-  /// Minimal header: close left, centred kicker + album, actions right.
-  /// Both sides are the same fixed width so the centre text is centred.
-  Widget _header(
-    BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
-    Track? track,
-    Color? mediaForeground,
-  ) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color variant =
-        mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
-    const double sideWidth = 152;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: sideWidth,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                icon: Icon(
-                  AzuroseIcons.keyboardArrowDown,
-                  color: mediaForeground,
-                ),
-                tooltip: l10n.playerCloseFull,
-                onPressed: onClose,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  l10n.queueNowPlaying,
-                  textAlign: TextAlign.center,
-                  style: text.labelMedium?.copyWith(color: variant),
-                ),
-                if (track != null && track.album.isNotEmpty)
-                  Text(
-                    track.album,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: text.titleSmall?.copyWith(color: mediaForeground),
-                  ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: sideWidth,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                IconButton(
-                  icon: Icon(
-                    audio.muted || audio.volume == 0
-                        ? AzuroseIcons.volumeOff
-                        : AzuroseIcons.volumeUp,
-                    fill: 1,
-                    color: mediaForeground,
-                  ),
-                  tooltip: audio.muted ? l10n.playerUnmute : l10n.playerMute,
-                  onPressed: () =>
-                      ref.read(playerControllerProvider).toggleMute().ignore(),
-                ),
-                IconButton(
-                  icon: Icon(AzuroseIcons.tune, color: mediaForeground),
-                  tooltip: l10n.playerAudio,
-                  onPressed: onAudioPressed,
-                ),
-                if (track != null)
-                  FullPlayerActions(track: track, primaryActions: false),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// The one-block wide layout: cover and right column flush at `blockH`.
   Widget _block(
     BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
     Track track,
     Color? mediaForeground,
     bool liked,
+    VoidCallback onLikePressed,
   ) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -250,7 +172,9 @@ class FullPlayerWideLayout extends ConsumerWidget {
             .clamp(280.0, _maxBlockWidth)
             .toDouble();
         final double byWidth = (totalW - gap) * 0.48;
-        final double byHeight = availH - 32;
+        // Never negative: a window shorter than the block's own padding
+        // must not hand a negative height to the clamps below.
+        final double byHeight = math.max(0.0, availH - 32);
         double blockH = math.min(byWidth, byHeight);
         // At least the minimum block (head + usable glass) unless the
         // window itself is shorter; never taller than the space or the cap.
@@ -258,6 +182,29 @@ class FullPlayerWideLayout extends ConsumerWidget {
         blockH = math.min(blockH, math.min(_maxBlockHeight, byHeight));
         final double rightW = totalW - blockH - gap;
         final bool compact = blockH < 430;
+        // Too short for the one-block form (or too narrow for its right
+        // column): the stacked form's flow layout (cover row, flexible
+        // tabs, pinned transport) keeps every part on screen instead.
+        if (blockH < _minBlockHeight || rightW < 240) {
+          return _stacked(
+            context,
+            track,
+            mediaForeground,
+            liked,
+            onLikePressed,
+          );
+        }
+        final double spacerH = compact ? 8 : 12;
+        // The head block may not starve the glass card: cap it at the
+        // block height minus the spacer and the minimum glass height,
+        // scrolling past the cap rather than overflowing the column
+        // (a two-line title, both chips and the failed banner in a
+        // short window). The shrink-wrapped list keeps the cap
+        // invisible whenever the head block fits, the common case.
+        final double maxHeadH = math.max(
+          0.0,
+          blockH - spacerH - _minGlassHeight,
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
           child: Center(
@@ -281,17 +228,29 @@ class FullPlayerWideLayout extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        _headBlock(
-                          context,
-                          ref,
-                          l10n,
-                          track,
-                          mediaForeground,
-                          liked,
-                          compact,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: maxHeadH),
+                          child: ListView(
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            children: <Widget>[
+                              FullPlayerHeadSection(
+                                track: track,
+                                platform: platform,
+                                audio: audio,
+                                playback: playback,
+                                queue: queue,
+                                mediaForeground: mediaForeground,
+                                liked: liked,
+                                compact: compact,
+                                onLikePressed: onLikePressed,
+                                onAudioPressed: onAudioPressed,
+                              ),
+                            ],
+                          ),
                         ),
-                        SizedBox(height: compact ? 8 : 12),
-                        Expanded(child: _glassTabs(context)),
+                        SizedBox(height: spacerH),
+                        const Expanded(child: FullPlayerGlassTabs()),
                       ],
                     ),
                   ),
@@ -304,191 +263,25 @@ class FullPlayerWideLayout extends ConsumerWidget {
     );
   }
 
-  /// The head block: title/artist/like, chips, seek and transport.
-  Widget _headBlock(
+  /// The stacked form (840–999 dp, and the short-block fallback).
+  Widget _stacked(
     BuildContext context,
-    WidgetRef ref,
-    AppLocalizations l10n,
     Track track,
     Color? mediaForeground,
     bool liked,
-    bool compact,
+    VoidCallback onLikePressed,
   ) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color variant =
-        mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
-    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    track.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: (compact ? text.titleLarge : text.headlineSmall)
-                        ?.copyWith(color: mediaForeground),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    track.album.isEmpty
-                        ? track.artist
-                        : l10n.playerArtistAlbum(track.artist, track.album),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyLarge?.copyWith(color: variant),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: Icon(
-                AzuroseIcons.favorite,
-                fill: liked ? 1 : 0,
-                color: liked ? scheme.tertiary : mediaForeground,
-              ),
-              isSelected: liked,
-              tooltip: liked
-                  ? l10n.actionRemoveFromFavorites
-                  : l10n.actionAddToFavorites,
-              onPressed: () => ref
-                  .read(catalogueCommandsProvider)
-                  .toggleLikeTracks(<String>[track.key])
-                  .ignore(),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            StreamSpecChip(label: spec),
-            OutputChip(
-              status: platform.directStatus,
-              audioKind: audio.bitPerfectKind,
-              streamInfo: platform.streamInfo,
-              onPressed: onAudioPressed,
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        FullPlayerTransportSection(
-          playback: playback,
-          queue: queue,
-          audio: audio,
-          embedded: true,
-          foregroundColor: mediaForeground,
-        ),
-      ],
-    );
-  }
-
-  /// The translucent glass card holding the shared tabs. A shaped
-  /// `Material` (not a decorated box) so the rows' ink and selected-tile
-  /// colours paint on it instead of hiding underneath.
-  Widget _glassTabs(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerHigh.withValues(alpha: 0.58),
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7)),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: const FullPlayerTabs(),
-    );
-  }
-
-  Widget _stacked(BuildContext context, AppLocalizations l10n, Track track) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        // Short windows (900×500, fix 8): shrink the cover with the
-        // height so the tabs keep a usable height instead of the column
-        // overflowing.
-        final double extent = constraints.hasBoundedHeight
-            ? (constraints.maxHeight * 0.3).clamp(88.0, 160.0).toDouble()
-            : 160.0;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  FullPlayerCover(
-                    coverPath: coverPath,
-                    coverLetter: track.album,
-                    coverSemanticLabel: track.title,
-                    extent: extent,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(child: _titleBlock(context, l10n, track)),
-                ],
-              ),
-            ),
-            const Expanded(child: FullPlayerTabs()),
-            // Below 1000 dp there is no head block to carry the transport,
-            // so the shared section stays pinned at the bottom here.
-            FullPlayerTransportSection(
-              playback: playback,
-              queue: queue,
-              audio: audio,
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _titleBlock(BuildContext context, AppLocalizations l10n, Track track) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(
-          track.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: text.headlineSmall,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          track.album.isEmpty
-              ? track.artist
-              : l10n.playerArtistAlbum(track.artist, track.album),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            StreamSpecChip(label: spec),
-            OutputChip(
-              status: platform.directStatus,
-              audioKind: audio.bitPerfectKind,
-              streamInfo: platform.streamInfo,
-              onPressed: onAudioPressed,
-            ),
-          ],
-        ),
-      ],
+    return FullPlayerStackedLayout(
+      playback: playback,
+      queue: queue,
+      audio: audio,
+      platform: platform,
+      coverPath: coverPath,
+      track: track,
+      mediaForeground: mediaForeground,
+      liked: liked,
+      onLikePressed: onLikePressed,
+      onAudioPressed: onAudioPressed,
     );
   }
 }

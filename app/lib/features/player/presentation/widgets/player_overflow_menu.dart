@@ -7,7 +7,9 @@
 /// WP5.19b: the menu exists only below 1000 dp, where the condensed bar
 /// moves shuffle, repeat, lyrics, add-to-playlist and audio into it. The
 /// full-player button is always visible on the bar itself, so it never
-/// hides in here any more.
+/// hides in here any more. Below 760 dp the queue button folds in here
+/// too ([narrow]), so Queue stays reachable by pointer at every width
+/// the desktop bar serves (WP5.19b r1).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -27,6 +29,8 @@ class PlayerOverflowMenu extends StatelessWidget {
     required this.onLyrics,
     required this.onAddToPlaylist,
     required this.onAudio,
+    this.narrow = false,
+    this.onQueue,
     super.key,
   });
 
@@ -38,6 +42,13 @@ class PlayerOverflowMenu extends StatelessWidget {
   final VoidCallback? onLyrics;
   final VoidCallback? onAddToPlaylist;
   final VoidCallback? onAudio;
+
+  /// Below 760 dp the bar's own queue button is hidden, so the menu
+  /// carries Queue instead (see [onQueue]).
+  final bool narrow;
+
+  /// The bar's queue toggle (`Q`); only rendered when [narrow].
+  final VoidCallback? onQueue;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +98,12 @@ class PlayerOverflowMenu extends StatelessWidget {
           onPressed: onAddToPlaylist,
           child: Text(l10n.actionAddToPlaylist),
         ),
+        if (narrow)
+          MenuItemButton(
+            leadingIcon: const Icon(AzuroseIcons.queueMusic),
+            onPressed: onQueue,
+            child: Text(l10n.paneUpNext),
+          ),
         MenuItemButton(
           leadingIcon: const Icon(AzuroseIcons.tune),
           onPressed: onAudio,

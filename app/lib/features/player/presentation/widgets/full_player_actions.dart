@@ -32,6 +32,7 @@ class FullPlayerActions extends ConsumerStatefulWidget {
   const FullPlayerActions({
     required this.track,
     this.primaryActions = true,
+    this.iconColor,
     super.key,
   });
 
@@ -39,6 +40,13 @@ class FullPlayerActions extends ConsumerStatefulWidget {
 
   /// False renders only the overflow menu (the wide layer's header).
   final bool primaryActions;
+
+  /// On-media foreground over the blurred backdrop (the wide layer's
+  /// header in a light scheme): colours the overflow trigger — and the
+  /// unliked heart / playlist icons when [primaryActions] is on — so
+  /// they stay readable over the dark scrim. The liked heart keeps its
+  /// tertiary fill, and the menu surface itself keeps the scheme roles.
+  final Color? iconColor;
 
   @override
   ConsumerState<FullPlayerActions> createState() => _FullPlayerActionsState();
@@ -63,7 +71,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
             icon: Icon(
               AzuroseIcons.favorite,
               fill: liked ? 1 : 0,
-              color: liked ? scheme.tertiary : null,
+              color: liked ? scheme.tertiary : widget.iconColor,
             ),
             isSelected: liked,
             tooltip: liked
@@ -74,7 +82,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
                 .toggleLikeTracks(<String>[widget.track.key]),
           ),
           IconButton(
-            icon: const Icon(AzuroseIcons.playlistPlay),
+            icon: Icon(AzuroseIcons.playlistPlay, color: widget.iconColor),
             tooltip: l10n.actionAddToPlaylist,
             onPressed: () => showAddToPlaylist(
               context,
@@ -85,6 +93,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
         ],
         ActionMenuButton(
           controller: _menuController,
+          iconColor: widget.iconColor,
           tooltip: l10n.actionMoreOptions,
           sections: TrackActions.menu(
             ref.read(catalogueCommandsProvider),
