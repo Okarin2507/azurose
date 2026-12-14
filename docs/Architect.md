@@ -492,6 +492,43 @@ only, fresh stamps, no roots). Runtime permission prompts stay WP6.5's; the plug
 manifest declares the media-read permissions plus the API 28–29 storage write (with
 `requestLegacyExternalStorage`) the legacy tag editor relied on.
 
+WP6.6 switches the online lookups to Rust `azurose-online` and deletes the Kotlin copies.
+There were no online callers in `packages/azurose_platform/android` (WP6.2 ported none), so
+the switch is: the engine already drives the Rust lookups (artwork providers and artist
+sources are pushed onto the shared resolver from settings at bootstrap and on every settings
+change; the lyrics batch and the per-track fetch call `OnlineLyricsResolver::fetch_best`;
+public-playlist matching uses `match_remote_tracks_many`), the parity audit below closed the
+gaps, and the legacy Kotlin modules are deleted rather than ported. Deleted:
+`online/{artwork,lyrics,playlist,LookupNormalize.kt}` under `legacy/android` (3,146 lines;
+the legacy Compose app no longer compiles from this tree — it stays frozen and is built only
+from its tag, WP7.3 removes `legacy/`). `online/ytm` and `YtmDataSource` are untouched and
+stay parked for P10. Parity findings: the Rust providers were already canonical — iTunes
+(with JP storefront fallback), Deezer, MusicBrainz/CAA and Discogs covers; LRCLIB, NetEase,
+KuGou and Lyrics.ovh lyrics with the same `MIN_AUTO_SCORE`/`SYNCED_SCORE_BONUS`; Spotify and
+YouTube/YTM playlist import (the Kotlin transport said so, with the same continuation/track
+caps); artist pictures in NetEase → TheAudioDB → fanart.tv → Discogs → Deezer order; and core
+already owns the artist-image and listen-art stores with their miss books
+(`core::{artist_images,listen_art_cache}`) that the Kotlin managers duplicated. Ported from
+`LookupNormalize.kt` into `azurose_online::artwork_lookup::normalize`: `clean_track_title`
+(feat./remaster/live bracket and trailing-dash stripping, used as an extra last-resort search
+term in the LRCLIB/NetEase/KuGou lyrics searches and the iTunes/Deezer song-mode cover
+searches when the raw-title search comes back empty), plus case-insensitive
+`http://` upgrading in `normalize_https` and the `untitled`/`no album`/`download` album and
+`v/a`/`compilation` artist generic titles. Intentional divergences kept: Rust scoring (the
+Kotlin token-similarity scores and artwork year tie-breaker stay deleted with the Kotlin) and
+sequential provider order in `resolve`/`fetch_best` (the Kotlin `searchAll` parallelism
+returns if WP5.16c's picker commands want it). Those commands — single-track lyrics fetch
+and picker, one-album cover fetch, artist pictures, remote playlist import (GAP-B2/B3/B4) —
+are WP5.16c on `phase/p5`; they reach `phase/p6` only when the coordinator merges `dev` into
+it, so no caller exists on `phase/p6` yet and this WP still closes: the Rust lookups
+themselves are in the Android build today, and the picker/import commands land on top of
+them when 5.16c arrives. TLS/networking on Android needs no platform verifier:
+`ureq` is built with `rustls` + `webpki-roots` (pure Rust, no OpenSSL), and the arm64-v8a
+`cargo ndk` build of `azurose-bridge` compiles `azurose-online` unchanged. One build-time
+note for WP6.9: the fanart.tv project key reaches Rust through the `AZUROSE_FANART_KEY`
+compile-time environment variable (the legacy `FANART_KEY` secret fed `BuildConfig`); the
+Android CI must set it when building the APK or fanart.tv needs the user's personal key.
+
 ### Platform Boundary (WP3.4)
 
 The engine never talks to MPRIS, the tray, power-profiles-daemon, the colour-scheme portal or the
