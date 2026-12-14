@@ -28,6 +28,7 @@ class PlaylistsPage extends ConsumerWidget {
 
   Future<void> _newPlaylist(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final CollectionsController controller = ref.read(
       collectionsProvider.notifier,
     );
@@ -36,10 +37,13 @@ class PlaylistsPage extends ConsumerWidget {
       title: l10n.playlistCreateTitle,
       initial: '',
     );
-    if (name == null || name.trim().isEmpty) {
+    if (!context.mounted || name == null || name.trim().isEmpty) {
       return;
     }
-    await ref.read(catalogueCommandsProvider).createPlaylist(name.trim());
+    await commands.createPlaylist(name.trim());
+    if (!context.mounted) {
+      return;
+    }
     await controller.refresh();
   }
 
@@ -49,6 +53,7 @@ class PlaylistsPage extends ConsumerWidget {
     PlaylistData playlist,
   ) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final CollectionsController controller = ref.read(
       collectionsProvider.notifier,
     );
@@ -57,12 +62,13 @@ class PlaylistsPage extends ConsumerWidget {
       title: l10n.playlistRenameTitle,
       initial: playlist.name,
     );
-    if (name == null || name.trim().isEmpty) {
+    if (!context.mounted || name == null || name.trim().isEmpty) {
       return;
     }
-    await ref
-        .read(catalogueCommandsProvider)
-        .renamePlaylist(playlist.id, name.trim());
+    await commands.renamePlaylist(playlist.id, name.trim());
+    if (!context.mounted) {
+      return;
+    }
     await controller.refresh();
   }
 

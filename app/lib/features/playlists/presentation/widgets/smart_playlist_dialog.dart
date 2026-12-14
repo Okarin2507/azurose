@@ -287,5 +287,3 @@ class _SmartPlaylistDialogState extends ConsumerState<SmartPlaylistDialog> {
     );
   }
 }
-
-/// One editable rule row.

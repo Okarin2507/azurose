@@ -6,6 +6,7 @@
 /// save, so the fields the engine owns stay authoritative.
 library;
 
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -68,7 +69,17 @@ class AudioPanel extends ConsumerWidget {
         );
     final List<DeviceOption> devices = platform.devices;
     final String selectedDevice = settings?.audioDevice ?? 'auto';
-    final bool direct = audio.isDirect;
+    final bool direct = platform.directStatus?.directActive ?? audio.isDirect;
+    final BitPerfect bitPerfectKind =
+        platform.directStatus?.bitPerfectKind ?? audio.bitPerfectKind;
+    final List<BitPerfectReason> bitPerfectReasons = audio.bitPerfectReasons;
+    final String verdictLabel = switch (bitPerfectKind) {
+      BitPerfect.perfect => l10n.outputBitPerfectPlain,
+      BitPerfect.direct => l10n.outputDirectPlain,
+      BitPerfect.notPerfect => l10n.outputNotBitPerfect,
+      BitPerfect.inactive || BitPerfect.unknown =>
+        direct ? l10n.audioPanelDirect : l10n.audioPanelNotDirect,
+    };
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -105,11 +116,7 @@ class AudioPanel extends ConsumerWidget {
                       leading: Icon(
                         direct ? AzuroseIcons.speaker : AzuroseIcons.volumeUp,
                       ),
-                      title: Text(
-                        direct
-                            ? l10n.audioPanelDirect
-                            : l10n.audioPanelNotDirect,
-                      ),
+                      title: Text(verdictLabel),
                       subtitle: Text(
                         (audio.outputLabel ?? '').isEmpty
                             ? l10n.settingsOutputSystemDefault
@@ -118,9 +125,31 @@ class AudioPanel extends ConsumerWidget {
                       trailing: TextButton.icon(
                         icon: const Icon(AzuroseIcons.speaker),
                         label: Text(l10n.audioPanelRefresh),
-                        onPressed: () => actions.refreshDevices(),
+                        onPressed: () async {
+                          if (!await actions.refreshDevices() &&
+                              context.mounted) {
+                            showAudioPanelFailure(ref, l10n);
+                          }
+                        },
                       ),
                     ),
+                    if (bitPerfectReasons.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final BitPerfectReason reason
+                                in bitPerfectReasons)
+                              Chip(
+                                label: Text(
+                                  bitPerfectReasonLabel(l10n, reason),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     const Divider(),
                     Text(
                       l10n.settingsOutputDevice,
@@ -158,7 +187,7 @@ class AudioPanel extends ConsumerWidget {
                               }
                               if (!await actions.selectOutput(device) &&
                                   context.mounted) {
-                                showAudioPanelFailure(context, l10n);
+                                showAudioPanelFailure(ref, l10n);
                               }
                             },
                           ),
@@ -190,18 +219,10 @@ class AudioPanel extends ConsumerWidget {
                       onSelectionChanged: (Set<ReplayGainMode> value) async {
                         if (!await actions.setReplayGain(value.single) &&
                             context.mounted) {
-                          showAudioPanelFailure(context, l10n);
+                          showAudioPanelFailure(ref, l10n);
                         }
                       },
                     ),
-                    if (direct)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          l10n.settingsCrossfadeDirectHint,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
                     const SizedBox(height: 16),
                     Text(
                       l10n.settingsCrossfade,
@@ -243,11 +264,19 @@ class AudioPanel extends ConsumerWidget {
                                           seconds,
                                         ) &&
                                         context.mounted) {
-                                      showAudioPanelFailure(context, l10n);
+                                      showAudioPanelFailure(ref, l10n);
                                     }
                                   },
                           ),
                     ),
+                    if (direct)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          l10n.settingsCrossfadeDirectHint,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -275,10 +304,9 @@ class AudioPanel extends ConsumerWidget {
   }
 }
 
-/// Opens a one-line failure message from the panel.
-void showAudioPanelFailure(BuildContext context, AppLocalizations l10n) {
-  ScaffoldMessenger.maybeOf(context)
-      ?.showSnackBar(SnackBar(content: Text(l10n.commonSaveFailed)));
+/// Opens a one-line failure message from the panel via the app snackbar host.
+void showAudioPanelFailure(WidgetRef ref, AppLocalizations l10n) {
+  ref.read(actionSnackBarProvider).show(SnackMessage(text: l10n.commonSaveFailed));
 }
 
 /// One localized not-bit-perfect reason (GAP-E8).

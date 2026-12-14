@@ -118,7 +118,7 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
       title: l10n.playlistCreateTitle,
       initial: '',
     );
-    if (name == null || name.trim().isEmpty) {
+    if (!mounted || name == null || name.trim().isEmpty) {
       return;
     }
     final CollectionsActions actions = ref.read(collectionsActionsProvider);

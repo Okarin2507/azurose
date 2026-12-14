@@ -164,7 +164,13 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
     }
   }
 
-  int? _numberField(String field) => int.tryParse(_fields[field]!.text.trim());
+  int? _numberField(String field) {
+    final String value = _fields[field]!.text.trim();
+    if (value == _initial(field).trim()) {
+      return null;
+    }
+    return int.tryParse(value);
+  }
 
   Future<void> _pickCover() async {
     final AppLocalizations l10n = AppLocalizations.of(context);
