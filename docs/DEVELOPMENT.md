@@ -98,6 +98,39 @@ flutter build linux --release    # Cargo builds the bridge; bundle in build/linu
 AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
 ```
 
+Android (`app/android/`, WP6.9) builds the same app with Cargokit compiling the bridge for
+`arm64-v8a` and `x86_64` (the only shipped ABIs). Prerequisites: an Android SDK with platform
+`android-37.2`, build-tools `36.0.0` and NDK `28.2.13676358` (`ANDROID_HOME`, e.g. `~/Android/Sdk`),
+JDK 17, and the two Rust Android targets. The repeated `--target-platform` flags pin Flutter's
+split set to the shipped ABIs (its default also includes armeabi-v7a):
+
+```bash
+cd app
+flutter build apk --debug --split-per-abi --target-platform android-arm64 --target-platform android-x64
+# APKs (arm64-v8a, x86_64, universal) in build/app/outputs/flutter-apk/; debug builds are
+# debug-signed and install beside release builds as dev.okarin.azurose.dev.
+
+# Release signing uses the legacy environment contract (see app/android/app/build.gradle.kts):
+# with all four variables set the release build is signed with that keystore; without them it
+# is unsigned. CI decodes the ANDROID_* secrets on trusted events only (push/dispatch);
+# pull requests always build the debug variant above.
+AZUROSE_KEYSTORE_PATH=/path/to/release-keystore.p12 AZUROSE_KEYSTORE_PASSWORD=… \
+AZUROSE_KEY_ALIAS=… AZUROSE_KEY_PASSWORD=… \
+  flutter build apk --release --split-per-abi --target-platform android-arm64 --target-platform android-x64
+```
+
+- **Version codes (plan §10.2).** With `--split-per-abi` the app build script overrides
+  Flutter's per-ABI versionCode scheme with `base * 10 + offset` (universal 0, x86_64 1,
+  arm64-v8a 2; base from `-PversionCode` or pubspec). Non-split builds keep the exact base.
+- **Plugin unit tests alone** (no app build): `./gradlew testDebugUnitTest` in
+  `packages/azurose_platform/android` (standalone project; needs `FLUTTER_ROOT` for the
+  embedding compile classpath).
+- `packages/azurose_platform` is **not yet a dependency of `app/`**: the Android scaffold
+  builds and the bridge loads, but the Media3 service plugin is wired into the app by WP6.5.
+- Compile SDK is pinned to `release(37)` minor 2 (AndroidX/Media3 2026 require ≥ 37.1; same
+  pin as the legacy app and the platform plugin); `minSdk` is 28 and `targetSdk` is Flutter's
+  default — both are WP6.5's to revisit with the mobile UI.
+
 - **Cargokit patches** (toolchain pin 1.99.1, `release-ffi`, artifact naming, Flutter's Dart SDK for the build tool)
   are documented in [`app/rust_builder/README.md`](../app/rust_builder/README.md). Keep the `Azurose patch` markers
   when upgrading.
@@ -383,6 +416,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 |---|---|---|
 | `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths `**` minus `legacy/**` and `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
+| `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs: signed release on trusted events — push/dispatch — from the `ANDROID_*` secrets, debug-signed on PRs; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and
