@@ -1190,7 +1190,7 @@ from `docs/UX_SPEC.md`.
   - Add the GTK3 dependency. Keep the package names, desktop entry and icons so upgrades happen in place.
   - Formats: `.deb`, `.rpm`, `.pkg.tar.zst`, `.tar.gz`, and `SHA256SUMS.txt`.
 - [x] **WP5.11 Parity audit.** Walk Appendix B item by item and record evidence (a screenshot step or a test name).
-- [ ] **WP5.18 Playlists detail (S6) and playlist cover/export/import parity** (added from WP5.11 audit): replace `PlaceholderBody` in `playlist_detail_page.dart` with full S6 detail (Favorites, Custom with drag reorder / row remove + Undo / `F2` rename / cover / export, Smart read-only + Edit rules, wide list-detail, S6 states), expose `set_playlist_cover` / `remove_playlist_cover` / `export_playlist_m3u8` / `export_playlist_zip` in `azurose-bridge` + `PlaylistActions`, and wire Playlists header import + GAP-B4 Spotify/YTM link import UI.
+- [x] **WP5.18 Playlists detail (S6) and playlist cover/export/import parity** (added from WP5.11 audit): replace `PlaceholderBody` in `playlist_detail_page.dart` with full S6 detail (Favorites, Custom with drag reorder / row remove + Undo / `F2` rename / cover / export, Smart read-only + Edit rules, wide list-detail, S6 states), expose `set_playlist_cover` / `remove_playlist_cover` / `export_playlist_m3u8` / `export_playlist_zip` in `azurose-bridge` + `PlaylistActions`, and wire Playlists header import + GAP-B4 Spotify/YTM link import UI.
 - [x] **WP5.12 Global search (`features/search`):**
   - grouped results with type-ahead
   - keyboard navigation (arrows, `Enter`, `Shift+Enter`)
@@ -1881,6 +1881,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-14 | **WP5.17 merged** into `phase/p5` (ticked): Vietnamese UI & CJK fontconfig (`3d132490`) — full 795-message `app_vi.arb` + `arb_coverage_test.dart`, `AppLanguageController` (`ui.locale` via `setUiState`, live `MaterialApp.router` locale, Settings → Appearance `SegmentedButton`, searchable in en/vi), 3 Vietnamese wide goldens (`app/test/goldens/vi/`), Japanese-first `app/linux/azurose-fonts.conf` (headless A/B PSS delta +2.2 MB median, within ±5 MB noise; cold start unchanged), docs sync (`Architect.md`, `DEVELOPMENT.md`), and Vietnamese glossary added to `UX_SPEC.md` §10.3. Review r1 (Gemini 4 Hydrogen high): MERGEABLE with 1 important (`AppLanguageController.select()` `_writeGeneration`/`_confirmed` race-safe rollback) + 2 nits (skip redundant startup `uiState()` read on initial snapshot; rollback/race unit tests), all fixed by the coordinator at merge. Verified on the merged tree: `flutter gen-l10n`, `flutter analyze`, full `app` test suite, Dart/README lints clean. |
 | 2026-12-14 | **WP5.11 merged** into `phase/p5` (ticked): Appendix B Linux parity audit (`9e60e67d`) — removed the `libraryArtistKey` Dart mirror carry-over across all 4 library surfaces in favour of the engine `artist_key` DTO, added 18 parity regression tests in `app/test/parity/`, and filled the Appendix B Linux column. Audit surfaced a real P5 parity gap: S6 `PlaylistDetailPage` is still a `PlaceholderBody`, plus 4 unexposed playlist bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`) and Playlists header import / GAP-B4 link-import UI → spawned **WP5.18** to close rows 10/12/28/34/35 before P5 exit. Review r1 (Gemini 4 Hydrogen high): 1 one-line important (`album_detail_header_section.dart:72` `summary != null ? summary.artistKey : first.artistKey` so collaboration albums don't fall back to the first track's solo artist) + 1 nit (header + `TracksSection` tests in `artist_key_test.dart`), both fixed by the coordinator at merge. Verified on the merged tree: `flutter analyze`, full `app` test suite, Dart/README lints clean. |
 | 2026-12-14 | **WP5.15b merged** into `phase/p5` (UX T3a/T3b/T3c polish, `ef6a86b1`): added heart & `(+pl)` buttons to `DesktopPlayerBar` (overflow-free across 840–1920 dp; volume slider breakpoint adjusted 1100→1200 dp; `AzuroseIcons.playlistPlay` used until `playlist_add` is added to the symbol subset), global `Ctrl+P`/`Ctrl+L`/`Ctrl+E` current-track fallback (focused catalogue items keep precedence), hover `(+)` on `TracksSection` rows, un-gapped `SelectionActions` (`addToFavorites`/`addToPlaylist`/`editTags`) + `QueueActions.addToPlaylist`, added explicit "Add to playlist…" button to `SelectionBar`, and regenerated affected player-bar goldens. Review r1 (Gemini 4 Hydrogen high): 0 blockers, 1 important (`QueueRowTile` `Ctrl+P` `CatalogueKeyShortcuts` wrap so focused queue rows don't bubble to the current track) + 1 nit (1100/1200 dp & `current: null` disabled tests), both fixed by the coordinator at merge. Verified: `flutter analyze`, `up_next_tab_test` + `player_bar_test` (51/51), Dart/README lints clean. |
+| 2026-12-14 | **WP5.18 merged** into `phase/p5` (ticked; closed Appendix B rows 10/12/23/28/34/35): full S6 Playlist Detail (Favorites with `SetLikedOrder` + unlike, Custom with drag/`Alt+↑↓` reorder, `Delete` row remove + Undo, `F2` rename, cover change/remove, M3U8/ZIP export via `pick_playlist_export_file(is_zip)`, `Ctrl+E` edit tags; Smart read-only + Edit rules; wide master-detail defaulting to Favorites; loading/empty/not-found/error states), 7 new Rust bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`, `set_playlist_order`, `set_liked_order`, `pick_playlist_export_file`) + FRB 2.13.0 regen, S5 header import menu + GAP-B4 Spotify/YTM link import dialog, S5 row `CatalogueKeyShortcuts` (`Enter` Play, `Alt+Enter` Open, `Shift+F10` menu, `F2`, `Delete`, `Ctrl+Enter`, `Shift+Enter`, `Ctrl+E`), and 37 ARB keys in both `en` and `vi`. Reviews (Gemini 4 Hydrogen high): round 1 5 important + 3 nits fixed in `0dc07c75`; round 2 1 important (sanitize `suggestedName` + `.m3u8`/`.zip` extension before portal picker while keeping portal `dest` unchanged) + 2 nits (`playlistLinkImportFailed` on `!created`; plain `Enter` plays focused S5 rows), all fixed by the coordinator at merge. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `check_frb_codegen.sh`, `flutter analyze`, full `app` test suite, Dart/Rust/README lints clean. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
@@ -1974,9 +1975,9 @@ excluded until P10.
 | Audio | PEQ: enable, apply/save/delete profile, APO/AutoEQ import/export, response graph | ☑ | ☐ | ☐ | ☐ |
 | Audio | ReplayGain off/track/album; scanning (in-process `r128` everywhere, result written into the file's tags on every platform; desktop drops the external `rsgain` runner, O-03, after the WP2 value comparison) | ☑ | ☐ | ☐ | ☐ |
 | Audio | PipeWire bridge (Linux), DSD (Android) | ☑ | ☐ | n/a | n/a |
-| Collections | like, playlists CRUD and rename, add/toggle/remove tracks, ordering, playlist cover | ☐ (WP5.18: S6 detail + cover) | ☐ | ☐ | ☐ |
+| Collections | like, playlists CRUD and rename, add/toggle/remove tracks, ordering, playlist cover | ☑ | ☐ | ☐ | ☐ |
 | Collections | smart playlists (rules editor) | ☑ | ☐ | ☐ | ☐ |
-| Collections | M3U and backup ZIP import/export (cross-platform) | ☐ (WP5.18: per-playlist export) | ☐ | ☐ | ☐ |
+| Collections | M3U and backup ZIP import/export (cross-platform) | ☑ | ☐ | ☐ | ☐ |
 | Library | scan folders/files, import paths, remove folder, rescan, prune missing | ☑ | ☐ | ☐ | ☐ |
 | Library | folder watcher (desktop) / MediaStore refresh (Android) | ☑ | ☐ | ☐ | n/a |
 | Library | browse albums/artists/tracks, detail views, search | ☑ | ☐ | ☐ | ☐ |
@@ -1987,19 +1988,19 @@ excluded until P10.
 | Shell | top bar, player bar, mini player, fullscreen player, queue panel | ☑ (S12 mini window: open Q) | ☐ | ☐ | ☐ |
 | Shell | toasts/notices, dialogs, context menus, tooltips | ☑ | ☐ | ☐ | ☐ |
 | Settings | general, library and online settings (YTM hidden), shortcuts page and `?` modal | ☑ | ☐ | ☐ | ☐ |
-| Desktop | keyboard shortcuts (README table) | ☑ (`F2` in WP5.18) | n/a | ☐ | n/a |
+| Desktop | keyboard shortcuts (README table) | ☑ | n/a | ☐ | n/a |
 | Desktop | borderless window, tray/close-to-tray, single instance with file args, drag-and-drop | ☑ | n/a | ☐ | n/a |
 | Integrations | MPRIS / MediaSession / SMTC / NowPlaying | ☑ | ☐ | ☐ | ☐ |
 | Integrations | Discord RPC, power tier, GPU policy | ☑ | n/a | ☐ (Discord) | n/a |
 | Theme | M3 Expressive theme (official `material_ui`, Expressive style variant); scheme from the cover seed (Tonal Spot) with default-accent fallback; System/Dark/Light | ☑ | ☐ | ☐ | ☐ |
-| Layout | Window size classes: navigation bar / rail / drawer; list-detail and supporting pane on wide windows | ☑ (S6 list-detail in WP5.18) | ☐ | ☐ | ☐ |
+| Layout | Window size classes: navigation bar / rail / drawer; list-detail and supporting pane on wide windows | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | Unified IA: same destinations, names and order on every platform | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | Settings grouped per the settings map, with settings search; no UI-state fields shown | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | "Up next \| Lyrics" pane (desktop) / full-player tabs (compact); Undo for queue edits; Save queue as playlist | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | Global search with grouped type-ahead and keyboard navigation; filter, sort and view in every library view | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | Output / bit-perfect status chip in the player bar | ☑ | ☐ | ☐ | n/a |
-| UX (§3.7) | First run, plus empty, error and partial states for every screen | ☑ (S6 states in WP5.18) | ☐ | ☐ | ☐ |
-| UX (§3.7) | Desktop multi-select, drag and drop, 100 % keyboard coverage of the action catalogue | ☐ (WP5.18: `F2` + S6 keys) | n/a | ☐ | n/a |
+| UX (§3.7) | First run, plus empty, error and partial states for every screen | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Desktop multi-select, drag and drop, 100 % keyboard coverage of the action catalogue | ☑ | n/a | ☐ | n/a |
 | UX (§3.7) | Acceptance metrics met (Linux: WP5.15; Android: WP6.5; Windows: P8 exit; iOS: P9 exit) | ☐ (WP5.15 running) | ☐ | ☐ | ☐ |
 | YTM (P10) | streaming, sign-in, radio, video | — | — | — | — |
 
