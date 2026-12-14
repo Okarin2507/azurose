@@ -1273,6 +1273,14 @@ final class FakeBridge implements Bridge {
   /// settings-changed event but does not store the profile (the engine refuses it).
   bool peqDirectActive = false;
 
+  /// When set, `savePeqProfile`, `deletePeqProfile` and `importPeqFile` wait on it
+  /// before changing anything, so a test can edit the draft while one is in flight.
+  Completer<void>? peqProfileOpGate;
+
+  /// Emits a settings-changed event as an external save would (for example a desktop
+  /// backup import replacing the live PEQ profile).
+  void emitSettingsSaved() => _emitSettingsChanged();
+
   @override
   Future<void> applyPeqProfile(PeqProfile profile) async {
     calls.add(BridgeCall('applyPeqProfile', profile));
@@ -1289,6 +1297,7 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> savePeqProfile(PeqProfile profile) async {
     calls.add(BridgeCall('savePeqProfile', profile));
+    await peqProfileOpGate?.future;
     final int existing = savedPeqProfiles.indexWhere(
       (PeqProfile saved) =>
           saved.name.toLowerCase() == profile.name.toLowerCase(),
@@ -1305,6 +1314,7 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> deletePeqProfile(String name) async {
     calls.add(BridgeCall('deletePeqProfile', name));
+    await peqProfileOpGate?.future;
     savedPeqProfiles = savedPeqProfiles
         .where(
           (PeqProfile saved) => saved.name.toLowerCase() != name.toLowerCase(),
@@ -1318,6 +1328,7 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> importPeqFile(String path) async {
     calls.add(BridgeCall('importPeqFile', path));
+    await peqProfileOpGate?.future;
     peqCurrent = fakeImportedProfile;
     final int existing = savedPeqProfiles.indexWhere(
       (PeqProfile saved) =>

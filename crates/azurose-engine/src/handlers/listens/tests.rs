@@ -161,3 +161,67 @@ fn listens_count_queries_are_parked_until_the_history_loads() {
     assert_eq!(rx.try_recv(), Ok(2));
     assert!(state.pending_counts.is_empty());
 }
+
+/// End to end through the coordinator: a `ListensCount` query that arrives before the
+/// history has loaded is parked by `handle_query_request` (not answered with the empty
+/// store's 0) and answered by `handle_listens_loaded` with the loaded total plus the
+/// listens finalised meanwhile.
+#[test]
+fn a_listens_count_query_before_load_is_answered_when_the_history_lands() {
+    use crate::backend::SilentBackend;
+    use crate::emit::Emitter;
+    use crate::queries::{FeedCell, QueryRequest};
+    use crate::runtime::EngineOptions;
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    let (_guard, _dir) = crate::test_util::app_dir("listens-count-parked");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime");
+    runtime.block_on(async {
+        let (emitter, _events) = Emitter::channel();
+        let mut startup =
+            EngineOptions::new(Box::new(SilentBackend::new())).with_settings(AppSettings {
+                enable_tray: false,
+                enable_discord_rpc: false,
+                watch_folders: false,
+                scan_on_startup: false,
+                ..AppSettings::default()
+            });
+        let mut coord =
+            crate::coordinator::build_for_tests(&mut startup, emitter, FeedCell::new()).await;
+        assert!(!coord.listens.loaded, "the run loop delivers the load, not build");
+
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        coord.handle_query_request(QueryRequest::ListensCount { reply });
+        assert_eq!(
+            rx.try_recv(),
+            Err(TryRecvError::Empty),
+            "a not-yet-loaded history must not answer 0"
+        );
+
+        // One listen finalised before the load landed, then two loaded from disk.
+        coord.listens.pending.push(Listen {
+            ts: 3,
+            title: "Three".into(),
+            ..Default::default()
+        });
+        let mut store = ListenStore::new();
+        for (ts, title) in [(1, "One"), (2, "Two")] {
+            store.push_local(Listen {
+                ts,
+                title: title.into(),
+                ..Default::default()
+            });
+        }
+        coord.handle_listens_loaded(Some(store));
+        assert_eq!(rx.try_recv(), Ok(3));
+        assert!(coord.listens.pending_counts.is_empty());
+
+        // Once loaded, a query is answered immediately.
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        coord.handle_query_request(QueryRequest::ListensCount { reply });
+        assert_eq!(rx.try_recv(), Ok(3));
+    });
+}

@@ -244,6 +244,99 @@ void main() {
     );
   });
 
+  testWidgets('an external backup import is followed by the editor', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+
+    // A desktop backup import replaces the live profile and the engine emits Saved.
+    bridge.peqCurrent = fakePresetProfile;
+    bridge.emitSettingsSaved();
+    await tester.pumpAndSettle();
+
+    PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(state.draft.name, 'HARMAN');
+    expect(state.draft.bands[0].gain, 5.5);
+
+    // The next edit builds on HARMAN instead of re-applying the stale FLAT draft.
+    peq.updateBand(1, state.draft.bands[1].copyWith(gain: 6));
+    await tester.pump(const Duration(milliseconds: 250));
+    state = containerOf(tester).read(peqControllerProvider).value!;
+    expect(bridge.peqCurrent.name, 'HARMAN');
+    expect(bridge.peqCurrent.bands[0].gain, 5.5);
+    expect(bridge.peqCurrent.bands[1].gain, 6);
+  });
+
+  testWidgets('an external change does not replace a pending edit', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+    final PeqProfile flat = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!
+        .draft;
+
+    peq.updateBand(1, flat.bands[1].copyWith(gain: 6));
+    bridge.peqCurrent = fakePresetProfile;
+    bridge.emitSettingsSaved();
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      containerOf(tester)
+          .read(peqControllerProvider)
+          .value!
+          .draft
+          .bands[1]
+          .gain,
+      6,
+      reason: 'the edit has not reached the engine yet, so it wins',
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(bridge.peqCurrent.name, flat.name);
+    expect(bridge.peqCurrent.bands[1].gain, 6);
+  });
+
+  testWidgets('an edit made while an import is in flight survives the reload', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openEqualizer(tester);
+    final PeqController peq = containerOf(tester)
+        .read(peqControllerProvider.notifier);
+    final PeqProfile flat = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!
+        .draft;
+    final Completer<void> gate = Completer<void>();
+    bridge.peqProfileOpGate = gate;
+
+    final Future<bool> importing = peq.importFile('/eq/autoeq.txt');
+    await tester.pump();
+    peq.updateBand(0, flat.bands[0].copyWith(gain: 7));
+    gate.complete();
+    expect(await importing, isTrue);
+    await tester.pump();
+
+    final PeqEditorState state = containerOf(tester)
+        .read(peqControllerProvider)
+        .value!;
+    expect(
+      state.draft.bands,
+      hasLength(flat.bands.length),
+      reason: 'the reload must not replace a draft whose edit has not applied',
+    );
+    expect(state.draft.bands[0].gain, 7);
+    expect(state.profiles.map((PeqProfile p) => p.name), contains('Imported'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(bridge.peqCurrent.bands[0].gain, 7);
+  });
+
   testWidgets('saving another setting does not cancel a pending band edit', (
     WidgetTester tester,
   ) async {

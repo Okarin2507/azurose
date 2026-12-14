@@ -1,7 +1,8 @@
 /// The equalizer editor state: draft, saved profiles, presets and the Rust curve
 /// (UX_SPEC §4.8). Edits apply live (`Audio::ApplyPeqProfile`, no EQ enable, no settings
 /// event) debounced, then re-sample the curve from Rust (§3.1: points, never pictures).
-/// Save/delete/import reload the engine's authoritative lists.
+/// Save/delete/import reload the engine's authoritative lists; an external change to the
+/// live profile (a backup import) is followed on the next settings generation.
 library;
 
 import 'dart:async';
@@ -14,6 +15,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// How long an edit waits before it is applied live and the curve is re-sampled.
 const Duration peqApplyDebounce = Duration(milliseconds: 200);
+
+/// The most bands a profile may hold (the engine enforces the same limit).
+const int peqMaxBands = 32;
+
+/// The band "Add band" appends: a neutral 1 kHz peak.
+const PeqBand peqDefaultBand = PeqBand(
+  enabled: true,
+  filterType: PeqFilterType.pk,
+  freq: 1000,
+  gain: 0,
+  q: 1.41,
+);
 
 /// The editor's full state.
 final class PeqEditorState {
@@ -52,6 +65,38 @@ final class PeqEditorState {
   ];
 }
 
+/// Pure draft edits; each returns `null` when the edit does not apply.
+extension PeqDraftEdits on PeqProfile {
+  /// This profile with band [index] replaced by [band].
+  PeqProfile? withBand(int index, PeqBand band) {
+    if (index < 0 || index >= bands.length) {
+      return null;
+    }
+    return copyWith(bands: List<PeqBand>.from(bands)..[index] = band);
+  }
+
+  /// This profile with [peqDefaultBand] appended, unless it is full.
+  PeqProfile? withAddedBand() {
+    if (bands.length >= peqMaxBands) {
+      return null;
+    }
+    return copyWith(bands: <PeqBand>[...bands, peqDefaultBand]);
+  }
+
+  /// This profile without band [index].
+  PeqProfile? withoutBand(int index) {
+    if (index < 0 || index >= bands.length) {
+      return null;
+    }
+    return copyWith(bands: List<PeqBand>.from(bands)..removeAt(index));
+  }
+
+  /// This profile with auto preamp switched; turning it off adopts the effective value
+  /// as the stored preamp, so the applied level does not jump.
+  PeqProfile withAutoPreamp(bool enabled) =>
+      copyWith(autoPreamp: enabled, preamp: enabled ? preamp : effectivePreamp);
+}
+
 final class PeqController extends AsyncNotifier<PeqEditorState> {
   Bridge get _bridge => ref.read(bridgeProvider);
 
@@ -65,24 +110,29 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// so the engine's live profile is still the pre-edit one.
   bool _applyPending = false;
 
+  /// The live profile as last READ from the engine (never the last one sent): on direct
+  /// output the engine emits Saved without storing an applied profile, so only a value
+  /// the engine itself reports can tell an external change from our own apply.
+  PeqProfile? _lastLive;
+
   @override
   Future<PeqEditorState> build() async {
     ref.onDispose(() => _debounce?.cancel());
-    // A settings save landing elsewhere (import/save/delete, the EQ switch) bumps the
-    // generation. Refresh only the profile list then — never the draft: on direct output
-    // the engine emits Saved without storing an applied profile, so replacing the draft
-    // with the live one would silently revert the user's edit.
+    // A settings save landing elsewhere (import/save/delete, the EQ switch, a backup
+    // import) bumps the generation: refresh the profile list and follow the live profile
+    // only if the engine reports a different one than it did last time.
     ref.listen<int>(
       projectionProvider.select(
         (ProjectionState state) => state.snapshot?.settingsGeneration ?? 0,
       ),
       (int? previous, int next) {
         if (previous != null && next != previous) {
-          unawaited(_refreshProfiles());
+          unawaited(_syncFromEngine(force: false));
         }
       },
     );
     final PeqProfile current = await _bridge.currentPeqProfile();
+    _lastLive = current;
     final List<PeqProfile> profiles = await _bridge.peqProfiles();
     final List<PeqProfile> presets = await _bridge.builtinPeqPresets();
     final PeqCurve response = await _bridge.peqResponseCurve(current);
@@ -129,66 +179,28 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   }
 
   /// Edits one band of the draft.
-  void updateBand(int index, PeqBand band) {
-    final PeqEditorState? current = _state;
-    if (current == null || index < 0 || index >= current.draft.bands.length) {
-      return;
-    }
-    final List<PeqBand> bands = List<PeqBand>.from(current.draft.bands)
-      ..[index] = band;
-    editDraft(current.draft.copyWith(bands: bands));
-  }
+  void updateBand(int index, PeqBand band) =>
+      _editWith((PeqProfile draft) => draft.withBand(index, band));
 
-  void addBand() {
-    final PeqEditorState? current = _state;
-    if (current == null || current.draft.bands.length >= 32) {
-      return;
-    }
-    editDraft(
-      current.draft.copyWith(
-        bands: <PeqBand>[
-          ...current.draft.bands,
-          const PeqBand(
-            enabled: true,
-            filterType: PeqFilterType.pk,
-            freq: 1000,
-            gain: 0,
-            q: 1.41,
-          ),
-        ],
-      ),
-    );
-  }
+  void addBand() => _editWith((PeqProfile draft) => draft.withAddedBand());
 
-  void removeBand(int index) {
-    final PeqEditorState? current = _state;
-    if (current == null || index < 0 || index >= current.draft.bands.length) {
-      return;
-    }
-    final List<PeqBand> bands = List<PeqBand>.from(current.draft.bands)
-      ..removeAt(index);
-    editDraft(current.draft.copyWith(bands: bands));
-  }
+  void removeBand(int index) =>
+      _editWith((PeqProfile draft) => draft.withoutBand(index));
 
-  void setPreamp(double db) {
-    final PeqEditorState? current = _state;
-    if (current == null || current.draft.autoPreamp) {
-      return;
-    }
-    editDraft(current.draft.copyWith(preamp: db));
-  }
+  void setPreamp(double db) => _editWith(
+    (PeqProfile draft) => draft.autoPreamp ? null : draft.copyWith(preamp: db),
+  );
 
-  void setAutoPreamp(bool enabled) {
-    final PeqEditorState? current = _state;
-    if (current == null) {
-      return;
+  void setAutoPreamp(bool enabled) =>
+      _editWith((PeqProfile draft) => draft.withAutoPreamp(enabled));
+
+  /// Applies a pure draft edit; `null` from [edit] means "not applicable".
+  void _editWith(PeqProfile? Function(PeqProfile draft) edit) {
+    final PeqProfile? current = _state?.draft;
+    final PeqProfile? next = current == null ? null : edit(current);
+    if (next != null) {
+      editDraft(next);
     }
-    editDraft(
-      current.draft.copyWith(
-        autoPreamp: enabled,
-        preamp: enabled ? current.draft.preamp : current.draft.effectivePreamp,
-      ),
-    );
   }
 
   void _scheduleApply() {
@@ -258,7 +270,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     try {
       await _bridge.savePeqProfile(named);
       _set(current.copyWith(draft: named));
-      await _reloadLists();
+      await _syncFromEngine(force: true);
       return true;
     } on Object catch (error) {
       debugPrint('PeqController.saveAs failed: $error');
@@ -275,7 +287,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     _invalidatePendingApply();
     try {
       await _bridge.deletePeqProfile(current.draft.name);
-      await _reloadLists();
+      await _syncFromEngine(force: true);
       return true;
     } on Object catch (error) {
       debugPrint('PeqController.deleteCurrent failed: $error');
@@ -288,7 +300,7 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     _invalidatePendingApply();
     try {
       await _bridge.importPeqFile(path);
-      await _reloadLists();
+      await _syncFromEngine(force: true);
       return true;
     } on Object catch (error) {
       debugPrint('PeqController.importFile failed: $error');
@@ -323,62 +335,44 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
     }
   }
 
-  /// Refreshes only the saved-profile list (the generation-listener path). The draft and
-  /// its curve are never touched here, and a pending debounced apply is never cancelled:
-  /// a settings save landing elsewhere must not lose an edit that has not applied yet.
-  Future<void> _refreshProfiles() async {
-    final int token = ++_profilesToken;
-    try {
-      final List<PeqProfile> profiles = await _bridge.peqProfiles();
-      if (token != _profilesToken) {
-        return;
-      }
-      final PeqEditorState? latest = _state;
-      if (latest == null) {
-        return;
-      }
-      _set(latest.copyWith(profiles: profiles));
-    } on Object catch (error) {
-      debugPrint('PeqController._refreshProfiles failed: $error');
-    }
-  }
-
-  /// Reloads the authoritative profiles after an explicit save/delete/import.
+  /// Reloads the profile list and the live profile from the engine.
   ///
-  /// Guarded by its own token, and while a draft edit is still waiting for its apply the
-  /// draft (and curve) are kept — the engine's live profile does not have the edit yet.
-  /// Callers that mean to replace the draft invalidate the pending apply first.
-  Future<void> _reloadLists() async {
-    final int token = ++_reloadToken;
-    final PeqEditorState? current = state.value;
-    if (current == null) {
-      return;
-    }
+  /// [force] (after an explicit save/delete/import) always loads the live profile into
+  /// the editor; otherwise (the settings-generation path) it is loaded only when the
+  /// engine reports a different one than on the last read — an external change such as
+  /// a backup import, never our own apply, which on direct output is not stored. Either
+  /// way a pending or newer edit keeps the draft (the engine does not have it yet), and
+  /// a pending debounced apply is never cancelled here. Each path has its own token.
+  Future<void> _syncFromEngine({required bool force}) async {
+    final int token = force ? ++_reloadToken : ++_profilesToken;
+    final int applyToken = _applyToken;
     try {
       final PeqProfile live = await _bridge.currentPeqProfile();
       final List<PeqProfile> profiles = await _bridge.peqProfiles();
-      final PeqCurve response = await _bridge.peqResponseCurve(live);
-      if (token != _reloadToken) {
+      final PeqCurve? response = force || live != _lastLive
+          ? await _bridge.peqResponseCurve(live)
+          : null;
+      if (token != (force ? _reloadToken : _profilesToken)) {
         return;
       }
+      _lastLive = live;
       final PeqEditorState? latest = _state;
       if (latest == null) {
         return;
       }
-      if (_applyPending) {
+      if (response == null || _applyPending || applyToken != _applyToken) {
         _set(latest.copyWith(profiles: profiles));
         return;
       }
       _set(
-        PeqEditorState(
+        latest.copyWith(
           draft: live.copyWith(effectivePreamp: response.effectivePreamp),
           profiles: profiles,
-          presets: latest.presets,
           curve: response.points,
         ),
       );
     } on Object catch (error) {
-      debugPrint('PeqController._reloadLists failed: $error');
+      debugPrint('PeqController._syncFromEngine failed: $error');
     }
   }
 }

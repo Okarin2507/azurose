@@ -10,6 +10,10 @@ mod bootstrap;
 mod shutdown;
 mod snapshot;
 
+/// Builds a coordinator without running its loop, for handler unit tests.
+#[cfg(test)]
+pub(crate) use bootstrap::build as build_for_tests;
+
 use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -103,4 +103,32 @@ void main() {
     expect(find.text('ReplayGain'), findsWidgets);
     expect(find.textContaining('Playback'), findsWidgets);
   });
+
+  testWidgets('a filtered Audio output result does not re-query devices', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openSettings(tester);
+    bridge.calls.clear();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search settings'),
+      'output device',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Output device'), findsWidgets);
+    expect(
+      bridge.calls.where((BridgeCall c) => c.name == 'refreshDevices'),
+      isEmpty,
+      reason: 'only opening the whole group refreshes the device list',
+    );
+
+    // Opening the whole group still does.
+    containerOf(tester).read(routerProvider).go('/settings/audio');
+    await tester.pumpAndSettle();
+    expect(
+      bridge.calls.where((BridgeCall c) => c.name == 'refreshDevices'),
+      hasLength(1),
+    );
+  });
 }
