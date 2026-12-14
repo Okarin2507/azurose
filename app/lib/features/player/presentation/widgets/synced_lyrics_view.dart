@@ -118,15 +118,22 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _scrollQueued = false;
       if (mounted && _activeIndex >= 0) {
-        _scrollToActive(refine: true);
+        _scrollToActive(_maxEstimatePasses);
       }
     });
   }
 
+  /// How many estimate-and-jump passes an off-screen target gets before
+  /// the view gives up (each pass builds more lines to measure).
+  static const int _maxEstimatePasses = 4;
+
   /// Scrolls the active line into view. An off-screen line has no context
-  /// yet (the lazy list builds only near the viewport): jump near an
-  /// estimated offset first, then refine with `ensureVisible` next frame.
-  void _scrollToActive({required bool refine}) {
+  /// yet (the lazy list builds only near the viewport): jump to an offset
+  /// estimated from the lines built so far, then retry next frame with the
+  /// newly built lines measured, at most [passesLeft] times. Line heights
+  /// vary (wrapping), so one estimate from a single line can miss (WP5.4
+  /// review round 3).
+  void _scrollToActive(int passesLeft) {
     final BuildContext? lineContext = _keyFor(_activeIndex).currentContext;
     if (lineContext != null) {
       final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -140,30 +147,49 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
       );
       return;
     }
-    if (!refine || !_scrollController.hasClients) {
+    if (passesLeft <= 0 || !_scrollController.hasClients) {
       return;
     }
-    final double estimate = _activeIndex * _estimatedLineExtent();
-    _scrollController.jumpTo(
-      estimate.clamp(0, _scrollController.position.maxScrollExtent),
+    final ScrollPosition position = _scrollController.position;
+    final double estimate = _estimatedOffset(_activeIndex);
+    position.jumpTo(
+      estimate.clamp(position.minScrollExtent, position.maxScrollExtent),
     );
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (mounted && _activeIndex >= 0) {
-        _scrollToActive(refine: false);
+        _scrollToActive(passesLeft - 1);
       }
     });
   }
 
-  /// Height of any built line, or a typical line height before one builds.
-  double _estimatedLineExtent() {
-    for (final GlobalKey key in _lineKeys.values) {
-      final RenderBox? box =
-          key.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize) {
-        return box.size.height;
+  /// Scroll offset estimated for line [target]: from the built line nearest
+  /// to it, stepping by the mean height of every built line; before any
+  /// line builds, a typical line height from the top.
+  double _estimatedOffset(int target) {
+    final RenderObject? viewport = context.findRenderObject();
+    final double pixels = _scrollController.position.pixels;
+    double totalHeight = 0;
+    int measured = 0;
+    int? nearestIndex;
+    double nearestTop = 0;
+    _lineKeys.forEach((int index, GlobalKey key) {
+      final RenderObject? object = key.currentContext?.findRenderObject();
+      if (object is! RenderBox || !object.hasSize || !object.attached) {
+        return;
       }
+      totalHeight += object.size.height;
+      measured++;
+      if (nearestIndex == null ||
+          (index - target).abs() < (nearestIndex! - target).abs()) {
+        nearestIndex = index;
+        nearestTop =
+            pixels + object.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      }
+    });
+    if (measured == 0 || nearestIndex == null) {
+      return target * 52.0;
     }
-    return 52;
+    return nearestTop + (target - nearestIndex!) * (totalHeight / measured);
   }
 
   @override

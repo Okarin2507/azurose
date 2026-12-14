@@ -267,6 +267,65 @@ void main() {
     expect(position.pixels, greaterThan(100));
   });
 
+  Future<void> expectActiveLineVisibleMidSong(
+    WidgetTester tester,
+    String Function(int index) lineText,
+  ) async {
+    final LyricsDoc doc = LyricsDoc(
+      lines: <LyricLine>[
+        for (int i = 0; i < 60; i++)
+          LyricLine(seconds: i * 10.0, text: lineText(i)),
+      ],
+      isSynced: true,
+      source: 'LRC',
+    );
+    await _pumpLyrics(
+      tester,
+      doc: doc,
+      snapshot: testSnapshot(
+        seq: 1,
+        current: testTrack,
+        playing: false,
+        positionS: 505,
+        durationS: 600,
+      ),
+    );
+    // Line 50 (500 s) is built, highlighted and inside the viewport.
+    final Finder active = find.text(lineText(50));
+    expect(active, findsOneWidget);
+    final ColorScheme scheme = Theme.of(tester.element(active)).colorScheme;
+    expect(_lineColor(tester, lineText(50)), scheme.primary);
+    final Rect viewport = tester.getRect(find.byType(Scrollable).first);
+    final Rect line = tester.getRect(active);
+    expect(line.top, greaterThanOrEqualTo(viewport.top));
+    expect(line.bottom, lessThanOrEqualTo(viewport.bottom));
+  }
+
+  testWidgets('mid-song open finds the active line past a short first line', (
+    WidgetTester tester,
+  ) async {
+    // A one-word first line, then lines that wrap to several rows: an
+    // estimate from line 0's height alone lands far short (round 3 nit).
+    await expectActiveLineVisibleMidSong(
+      tester,
+      (int i) => i == 0
+          ? 'Intro'
+          : 'Line $i ${List<String>.filled(24, 'la').join(' ')} wraps',
+    );
+  });
+
+  testWidgets('mid-song open finds the active line past a tall first line', (
+    WidgetTester tester,
+  ) async {
+    // The inverse: a wrapping first line, then short lines (overshoot).
+    await expectActiveLineVisibleMidSong(
+      tester,
+      (int i) => i == 0
+          ? 'Intro ${List<String>.filled(40, 'la').join(' ')} wraps'
+          : 'Line $i',
+    );
+  });
+
   testWidgets('nothing playing shows the nothing-playing state', (
     WidgetTester tester,
   ) async {
