@@ -3,12 +3,35 @@
 //! Split from [`super::library`] to keep files under the 600-line rule.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{LibraryStore, ScanResult, with_album_track_order};
 
-use super::{ScanJob, ScanKind, scan_summary};
+use super::{ScanJob, ScanKind};
+
+fn scan_summary(r: &ScanResult) -> String {
+    let mut parts = Vec::new();
+    if r.added_tracks > 0 {
+        parts.push(format!("{} new", r.added_tracks));
+    }
+    if r.updated_tracks > 0 {
+        parts.push(format!("{} updated", r.updated_tracks));
+    }
+    if r.removed_tracks > 0 {
+        parts.push(format!("{} removed", r.removed_tracks));
+    } else if r.removed_albums > 0 {
+        parts.push(format!("{} empty albums removed", r.removed_albums));
+    }
+    if r.covers > 0 {
+        parts.push(format!("{} covers", r.covers));
+    }
+    if r.merged_albums > 0 {
+        parts.push(format!("{} split albums joined", r.merged_albums));
+    }
+    parts.join(", ")
+}
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
@@ -169,9 +192,23 @@ impl Coordinator {
                     self.notice(NoticeKind::Info, "Scan complete · no changes");
                 }
                 if job.prune != PrunePolicy::ForceAll && r.missing_tracks > 0 {
+                    // WP6.4 review fix 2: on a feed host the scan roots are often just
+                    // the configured folders (or empty) — the decisive evidence came
+                    // from the feed's volume roots, so carry those too, or the UI's
+                    // PruneMissing confirmation would scan nothing and an ejected
+                    // card's tracks could never be pruned by the user.
+                    let mut roots = job.roots.clone();
+                    if let Some(feed) = &self.library.external_feed {
+                        for volume in feed.volume_roots() {
+                            let path = PathBuf::from(&volume.root);
+                            if !roots.contains(&path) {
+                                roots.push(path);
+                            }
+                        }
+                    }
                     self.emit(EventKind::Library(event::library::Event::MissingTracks {
                         count: r.missing_tracks,
-                        roots: job.roots.clone(),
+                        roots,
                     }));
                 }
             }

@@ -176,7 +176,12 @@ impl Coordinator {
             self.notice(NoticeKind::Info, "ReplayGain in progress");
             return;
         }
-        if self.library.scan_cancel.is_some() || self.tags.in_flight {
+        if self.library.scan_cancel.is_some()
+            || self.tags.in_flight
+            || self.library.rg_apply_pending
+        {
+            // WP6.4 review nit: defer behind a platform ReplayGain apply too (pending
+            // flag), instead of reaching start_replay_gain's busy guard and dropping.
             self.replaygain.pending_full = true;
             self.notice(NoticeKind::Info, "Scan in progress · ReplayGain queued");
             return;

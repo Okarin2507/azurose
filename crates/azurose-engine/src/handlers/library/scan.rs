@@ -8,7 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use azurose_core::scanner::{PrunePolicy, ScanOptions, ScanProgress, is_root_id, is_saf_path};
+use azurose_core::scanner::{
+    DirectoryWalker, Gone, PrunePolicy, RootStatus, ScanOptions, ScanProgress, TrackSource, Walk,
+    is_root_id, is_saf_path,
+};
 use azurose_core::{Album, CoverPaths, ScanResult, Scanner, deduplicate_and_sweep_covers};
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -60,6 +63,64 @@ pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf
         }
     }
     roots
+}
+
+/// Feed-host folder walk (WP6.4 review fix 3): a configured folder that lists but shows
+/// no audio entries (Android 11+ without media permission hides the files) must never be
+/// decisive evidence — downgrade its `Complete` root to `EmptySuspect`, so `Safe` prune
+/// keeps the tracks (the user can still ForceAll-prune via the missing-tracks prompt).
+/// Desktop scans never wrap the walker, so desktop behaviour is unchanged.
+struct NonDecisiveEmptyWalker {
+    inner: DirectoryWalker,
+}
+
+impl TrackSource for NonDecisiveEmptyWalker {
+    fn walk(&self, cancel: &dyn Fn() -> bool) -> Walk {
+        let mut walk = self.inner.walk(cancel);
+        for evidence in &mut walk.roots {
+            if evidence.status == RootStatus::Complete
+                && !walk
+                    .entries
+                    .iter()
+                    .any(|entry| self.inner.is_under(&entry.id, &evidence.root))
+            {
+                evidence.status = RootStatus::EmptySuspect;
+            }
+        }
+        walk
+    }
+
+    fn key(&self, id: &str) -> String {
+        self.inner.key(id)
+    }
+
+    fn play_uri(&self, id: &str) -> Option<String> {
+        self.inner.play_uri(id)
+    }
+
+    fn open(&self, id: &str) -> Option<std::fs::File> {
+        self.inner.open(id)
+    }
+
+    fn stamp(&self, id: &str) -> Option<(i64, i64)> {
+        self.inner.stamp(id)
+    }
+
+    fn confirm_gone(&self, id: &str) -> Gone {
+        self.inner.confirm_gone(id)
+    }
+
+    fn folder_images(&self, folder: &str) -> Option<Vec<PathBuf>> {
+        self.inner.folder_images(folder)
+    }
+
+    fn owns(&self, id: &str) -> bool {
+        self.inner.owns(id)
+    }
+
+    fn is_under(&self, id: &str, root: &str) -> bool {
+        self.inner.is_under(id, root)
+    }
 }
 
 /// The roots the folder walker may walk when a platform feed is also scanning: SAF logical
@@ -338,6 +399,12 @@ impl Coordinator {
                     });
                 }
             };
+            let options = ScanOptions {
+                prune,
+                max_threads: Some(threads),
+                force: false,
+                resync_covers,
+            };
             let result = if is_startup
                 && paths.is_empty()
                 && external_feed.is_none()
@@ -349,34 +416,37 @@ impl Coordinator {
                     feed.set_opener(opener);
                 }
                 let walker_paths = real_walker_paths(&paths);
-                let walker =
-                    azurose_core::scanner::DirectoryWalker::new(walker_paths);
-                let options = ScanOptions {
-                    prune,
-                    max_threads: Some(threads),
-                    force: false,
-                    resync_covers,
+                let walker: Box<dyn TrackSource> =
+                    if feed_expected {
+                        Box::new(NonDecisiveEmptyWalker {
+                            inner: DirectoryWalker::new(walker_paths),
+                        })
+                    } else {
+                        Box::new(DirectoryWalker::new(walker_paths))
+                    };
+                Scanner::scan_sources(
+                    &[&*walker, &feed],
+                    options,
+                    Some(&cancel_worker),
+                    Some(&mut cb),
+                )
+                .map_err(|e| e.to_string())
+            } else if feed_expected {
+                // Feed declared but no snapshot yet (start-up window): still never let
+                // an empty configured folder decide pruning (review fix 3).
+                let walker = NonDecisiveEmptyWalker {
+                    inner: DirectoryWalker::new(real_walker_paths(&paths)),
                 };
                 Scanner::scan_sources(
-                    &[&walker, &feed],
+                    &[&walker],
                     options,
                     Some(&cancel_worker),
                     Some(&mut cb),
                 )
                 .map_err(|e| e.to_string())
             } else {
-                Scanner::scan(
-                    &paths,
-                    ScanOptions {
-                        prune,
-                        max_threads: Some(threads),
-                        force: false,
-                        resync_covers,
-                    },
-                    Some(&cancel_worker),
-                    Some(&mut cb),
-                )
-                .map_err(|e| e.to_string())
+                Scanner::scan(&paths, options, Some(&cancel_worker), Some(&mut cb))
+                    .map_err(|e| e.to_string())
             };
             let (covers_migrated, changed_paths) =
                 if is_startup && result.is_ok() && !cancel_worker.load(Ordering::Relaxed) {

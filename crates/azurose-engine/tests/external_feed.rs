@@ -198,8 +198,11 @@ fn feed_expected_scan_roots_never_use_track_parents() {
         "permission loss (no root evidence) must keep tracks"
     );
 
-    // Scenario (2): the folder really is gone but MediaStore (Complete volume) confirms
+    // Scenario (2): the folder really is gone (round-2 finding 4: remove the whole
+    // album dir, not just the file — with the dir present this scenario passed even
+    // without the round-1 scan-roots fix) but MediaStore (Complete volume) confirms
     // it — the track is safe-missing and Safe prune removes it.
+    std::fs::remove_dir_all(&album_dir).unwrap();
     let mut feed = ExternalFeed::new();
     feed.add_volume_root(volume.clone(), RootStatus::Complete);
     push_and_rescan(feed);
@@ -209,5 +212,171 @@ fn feed_expected_scan_roots_never_use_track_parents() {
         library_track_paths()
     );
 
+    shutdown(&engine);
+}
+
+fn seed_one_song(dir: &TempDir) -> (PathBuf, PathBuf, String, String) {
+    let music = dir.path().join("music");
+    let album_dir = music.join("album");
+    std::fs::create_dir_all(&album_dir).unwrap();
+    let song = album_dir.join("a.flac");
+    std::fs::write(&song, minimal_flac_bytes()).unwrap();
+    let volume = music.to_string_lossy().into_owned();
+    let song_id = song.to_string_lossy().into_owned();
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    let mut seed = ExternalFeed::new();
+    seed.add_file(song.clone());
+    seed.add_volume_root(volume.clone(), RootStatus::Complete);
+    Scanner::scan_sources(
+        &[&seed],
+        ScanOptions {
+            prune: azurose_core::scanner::PrunePolicy::Never,
+            max_threads: Some(1),
+            force: false,
+            resync_covers: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(library_track_paths(), vec![song_id.clone()]);
+    (music, song, volume, song_id)
+}
+
+fn start_feed_engine(dir: &TempDir, settings: AppSettings) -> std::sync::Arc<Engine> {
+    let (backend, _handle) = MockBackend::new();
+    let engine = engine_start_in_dir_with(
+        dir.path().to_path_buf(),
+        EngineOptions::new(Box::new(backend))
+            .with_settings(settings)
+            .with_external_feed_expected(true),
+    );
+    wait_scan_finished(&engine);
+    engine
+}
+
+fn plain_settings() -> AppSettings {
+    AppSettings {
+        enable_tray: false,
+        enable_discord_rpc: false,
+        watch_folders: false,
+        scan_on_startup: false,
+        ..AppSettings::default()
+    }
+}
+
+/// Round-2 blocker probe: feed pushed with the SD volume Complete; the card is ejected
+/// while the process lives; a bare Rescan reuses the stored feed. The stale Complete
+/// must not prune (core downgrades a vanished volume dir to Absent at walk time).
+#[test]
+fn ejected_volume_with_stale_feed_keeps_tracks() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("feed-ejected");
+    let (music, song, volume, song_id) = seed_one_song(&dir);
+    let engine = start_feed_engine(&dir, plain_settings());
+
+    let mut feed = ExternalFeed::new();
+    feed.add_file(song.clone());
+    feed.add_volume_root(volume.clone(), RootStatus::Complete);
+    assert!(engine.send(Command::Library(library::Command::SetExternalFeed(
+        library::ExternalFeedUpdate(feed),
+    ))));
+    assert!(engine.send(Command::Library(library::Command::Rescan)));
+    wait_scan_finished(&engine);
+    assert_eq!(library_track_paths(), vec![song_id.clone()]);
+
+    std::fs::remove_dir_all(&music).unwrap();
+    assert!(engine.send(Command::Library(library::Command::Rescan)));
+    wait_scan_finished(&engine);
+    assert_eq!(
+        library_track_paths(),
+        vec![song_id],
+        "ejected volume under a stale Complete feed must keep its tracks"
+    );
+    shutdown(&engine);
+}
+
+/// Round-2 finding 2: the MissingTracks event must carry the feed's volume roots (the
+/// decisive evidence), not just the scan roots — otherwise PruneMissing scans nothing
+/// on a feed host and the tracks can never be pruned by the user.
+#[test]
+fn missing_tracks_event_carries_feed_volume_roots() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("feed-missing-roots");
+    let (_music, song, volume, _song_id) = seed_one_song(&dir);
+    let engine = start_feed_engine(&dir, plain_settings());
+
+    std::fs::remove_file(&song).unwrap();
+    let mut feed = ExternalFeed::new();
+    feed.add_volume_root(volume.clone(), RootStatus::Complete);
+    assert!(engine.send(Command::Library(library::Command::SetExternalFeed(
+        library::ExternalFeedUpdate(feed),
+    ))));
+    assert!(engine.send(Command::Library(library::Command::Rescan)));
+
+    let roots = block_on(async {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while let Some(event) = engine.next_event().await {
+                if let EventKind::Library(
+                    azurose_engine::protocol::event::library::Event::MissingTracks { roots, .. },
+                ) = event.kind
+                {
+                    return roots;
+                }
+            }
+            panic!("event stream ended before MissingTracks");
+        })
+        .await
+        .expect("timed out waiting for MissingTracks")
+    });
+    assert!(
+        roots.contains(&PathBuf::from(&volume)),
+        "MissingTracks roots must include the feed volume {volume}, got {roots:?}"
+    );
+    shutdown(&engine);
+}
+
+/// Round-2 finding 3: on a feed host, a configured folder that now lists but shows no
+/// audio files (no media permission on Android 11+) must not be decisive evidence.
+#[test]
+fn feed_host_empty_configured_folder_never_prunes() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("feed-empty-folder");
+    let external = dir.path().join("external");
+    std::fs::create_dir_all(&external).unwrap();
+    let song = external.join("a.flac");
+    std::fs::write(&song, minimal_flac_bytes()).unwrap();
+
+    CoverPaths::set_app_dir(dir.path().to_path_buf());
+    Scanner::scan(
+        std::slice::from_ref(&external),
+        ScanOptions {
+            prune: azurose_core::scanner::PrunePolicy::Never,
+            max_threads: Some(1),
+            force: false,
+            resync_covers: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let song_id = song.to_string_lossy().into_owned();
+    assert_eq!(library_track_paths(), vec![song_id.clone()]);
+
+    let mut settings = plain_settings();
+    settings.library_folders = vec![external.to_string_lossy().into_owned()];
+    let engine = start_feed_engine(&dir, settings);
+
+    std::fs::remove_file(&song).unwrap();
+    assert!(engine.send(Command::Library(library::Command::SetExternalFeed(
+        library::ExternalFeedUpdate(ExternalFeed::new()),
+    ))));
+    assert!(engine.send(Command::Library(library::Command::Rescan)));
+    wait_scan_finished(&engine);
+    assert_eq!(
+        library_track_paths(),
+        vec![song_id],
+        "an empty configured folder on a feed host must not prune"
+    );
     shutdown(&engine);
 }

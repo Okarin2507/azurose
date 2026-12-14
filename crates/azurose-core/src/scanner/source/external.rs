@@ -283,7 +283,7 @@ impl TrackSource for ExternalFeed {
         for root in &self.roots {
             roots.push(RootEvidence {
                 root: root.root.clone(),
-                status: downgrade(root.status, interrupted),
+                status: volume_root_evidence(root, interrupted),
             });
         }
         for root in &self.saf_roots {
@@ -387,6 +387,24 @@ fn downgrade(status: RootStatus, interrupted: bool) -> RootStatus {
     } else {
         status
     }
+}
+
+/// Evidence for one volume root at walk time (WP6.4 review blocker): the feed is a
+/// snapshot the platform gathered earlier, and a volume can vanish (SD card ejected)
+/// while the process lives. A `Complete` root whose directory no longer exists or is
+/// not a readable directory must never be decisive — report it `Absent` (suspect) so
+/// `Safe` prune keeps its tracks until a fresh gather says otherwise.
+fn volume_root_evidence(root: &FeedRoot, interrupted: bool) -> RootStatus {
+    let status = downgrade(root.status, interrupted);
+    if status == RootStatus::Complete {
+        let path = Path::new(&root.root);
+        // Only real filesystem volume roots can vanish; `root:` bookmark ids and other
+        // non-path roots are the platform's to report.
+        if path.is_absolute() && !(path.is_dir() && fs::read_dir(path).is_ok()) {
+            return RootStatus::Absent;
+        }
+    }
+    status
 }
 
 /// The volume roots remembered from the last successful MediaStore query.

@@ -181,28 +181,6 @@ pub(crate) fn failed_track_rescan_target(
     nearest_watched_ancestor(file_path, &roots)
 }
 
-fn scan_summary(r: &ScanResult) -> String {
-    let mut parts = Vec::new();
-    if r.added_tracks > 0 {
-        parts.push(format!("{} new", r.added_tracks));
-    }
-    if r.updated_tracks > 0 {
-        parts.push(format!("{} updated", r.updated_tracks));
-    }
-    if r.removed_tracks > 0 {
-        parts.push(format!("{} removed", r.removed_tracks));
-    } else if r.removed_albums > 0 {
-        parts.push(format!("{} empty albums removed", r.removed_albums));
-    }
-    if r.covers > 0 {
-        parts.push(format!("{} covers", r.covers));
-    }
-    if r.merged_albums > 0 {
-        parts.push(format!("{} split albums joined", r.merged_albums));
-    }
-    parts.join(", ")
-}
-
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
 
 impl Coordinator {
@@ -409,7 +387,9 @@ impl Coordinator {
         )));
         self.sync_folder_watcher().await;
 
-        if self.replaygain.cancel.is_some() {
+        if self.replaygain.cancel.is_some() || self.library.rg_apply_pending {
+            // WP6.4 review nit: a platform ReplayGain apply in flight must defer the
+            // scan (pending flag), not drop it — the drain runs it after the apply.
             self.library.pending_full_rescan = true;
             self.notice(NoticeKind::Info, "ReplayGain in progress · scan queued");
             return;
