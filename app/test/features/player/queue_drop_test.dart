@@ -1,5 +1,6 @@
 /// Desktop drops onto the Up next pane (WP5.14, UX_SPEC §5.4): a drop on a
-/// Play next row inserts there, anywhere else appends, and the internal
+/// Play next row or its header inserts at the visible position (including the
+/// engine's dropped played prefix), anywhere else appends, and the internal
 /// reorder keeps its own resolver.
 @TestOn('vm')
 library;
@@ -25,7 +26,7 @@ const CatalogueDrag _tracks = CatalogueDrag(
 );
 
 const CatalogueDrag _album = CatalogueDrag(
-  albumKey: _albumKey,
+  albumKeys: <String>[_albumKey],
   title: 'Album',
   count: 2,
 );
@@ -40,7 +41,8 @@ Track _track(String key, String title) => Track(
 
 final Track _current = _track('/music/current.flac', 'Current');
 
-AppSnapshot _snapshot() => testSnapshot(
+/// Source current, two Play next rows queued.
+AppSnapshot _sourceSnapshot() => testSnapshot(
   seq: 1,
   current: _current,
   playing: true,
@@ -61,27 +63,78 @@ AppSnapshot _snapshot() => testSnapshot(
   ),
 );
 
+/// The playing row is Play next row 1 of three; row 0 already played.
+AppSnapshot _playNextCurrentSnapshot() => testSnapshot(
+  seq: 1,
+  current: _track('/music/user-two.flac', 'User Two'),
+  playing: true,
+  durationS: 180,
+  queue: const QueueState(
+    revision: 1,
+    playNextLen: 3,
+    sourceLen: 4,
+    playNextPos: 2,
+    shuffle: false,
+    repeat: RepeatMode.off,
+    canNext: true,
+    canPrevious: true,
+    sourceTitle: 'Afterglow',
+    sourceCursor: 1,
+    upcomingSourceStart: 2,
+    currentRef: QueueRef(section: QueueSection.playNext, index: 1),
+  ),
+);
+
+/// Source current after two user rows already played (`playNextPos` = 2).
+AppSnapshot _playedPrefixSnapshot() => testSnapshot(
+  seq: 1,
+  current: _current,
+  playing: true,
+  durationS: 180,
+  queue: const QueueState(
+    revision: 1,
+    playNextLen: 3,
+    sourceLen: 4,
+    playNextPos: 2,
+    shuffle: false,
+    repeat: RepeatMode.off,
+    canNext: true,
+    canPrevious: true,
+    sourceTitle: 'Afterglow',
+    sourceCursor: 1,
+    upcomingSourceStart: 2,
+    currentRef: QueueRef(section: QueueSection.source, index: 1),
+  ),
+);
+
+List<Track> _userTracks(int count) => <Track>[
+  for (int i = 1; i <= count; i++) _track('/music/user-$i.flac', 'User $i'),
+];
+
+List<Track> _sourceTracks() => <Track>[
+  _track('/music/source-one.flac', 'Source One'),
+  _track('/music/source-two.flac', 'Source Two'),
+  _track('/music/source-three.flac', 'Source Three'),
+  _track('/music/source-four.flac', 'Source Four'),
+];
+
 List<BridgeCall> _calls(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
 Future<FakeBridge> _pumpPane(
   WidgetTester tester, {
   required CatalogueDrag drag,
+  AppSnapshot? snapshot,
+  int playNextTracks = 2,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1200, 900);
   addTearDown(tester.view.reset);
-  final FakeBridge bridge = FakeBridge(currentSnapshot: _snapshot());
-  bridge.playNextQueueTracks = <Track>[
-    _track('/music/user-one.flac', 'User One'),
-    _track('/music/user-two.flac', 'User Two'),
-  ];
-  bridge.sourceQueueTracks = <Track>[
-    _track('/music/source-one.flac', 'Source One'),
-    _track('/music/source-two.flac', 'Source Two'),
-    _track('/music/source-three.flac', 'Source Three'),
-    _track('/music/source-four.flac', 'Source Four'),
-  ];
+  final FakeBridge bridge = FakeBridge(
+    currentSnapshot: snapshot ?? _sourceSnapshot(),
+  );
+  bridge.playNextQueueTracks = _userTracks(playNextTracks);
+  bridge.sourceQueueTracks = _sourceTracks();
   bridge.albumTracks[_albumKey] = <TrackRow>[
     const TrackRow(
       key: '/music/one.flac',
@@ -174,7 +227,7 @@ void main() {
   ) async {
     final FakeBridge bridge = await _pumpPane(tester, drag: _tracks);
 
-    await _dragOnto(tester, find.text('User One'));
+    await _dragOnto(tester, find.text('User 1'));
 
     expect(_calls(bridge, 'addToQueue'), hasLength(1));
     final List<BridgeCall> moves = _calls(bridge, 'moveInQueue');
@@ -182,6 +235,50 @@ void main() {
     expect(moves.first.argument, <String, Object>{
       'fromSection': 'playNext',
       'fromIndex': 2,
+      'toSection': 'playNext',
+      'toIndex': 0,
+    });
+  });
+
+  testWidgets('the Play next header drops after the playing user row', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpPane(
+      tester,
+      drag: _tracks,
+      snapshot: _playNextCurrentSnapshot(),
+      playNextTracks: 3,
+    );
+
+    await _dragOnto(tester, find.textContaining('Play next'));
+
+    final List<BridgeCall> moves = _calls(bridge, 'moveInQueue');
+    expect(moves, isNotEmpty);
+    expect(moves.first.argument, <String, Object>{
+      'fromSection': 'playNext',
+      'fromIndex': 3,
+      'toSection': 'playNext',
+      'toIndex': 2,
+    });
+  });
+
+  testWidgets('a source current shifts the drop past the dropped prefix', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpPane(
+      tester,
+      drag: _tracks,
+      snapshot: _playedPrefixSnapshot(),
+      playNextTracks: 3,
+    );
+
+    await _dragOnto(tester, find.textContaining('Play next'));
+
+    final List<BridgeCall> moves = _calls(bridge, 'moveInQueue');
+    expect(moves, isNotEmpty);
+    expect(moves.first.argument, <String, Object>{
+      'fromSection': 'playNext',
+      'fromIndex': 1,
       'toSection': 'playNext',
       'toIndex': 0,
     });

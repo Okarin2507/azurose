@@ -26,27 +26,37 @@ final class DragDropActions {
   Bridge get _bridge => _ref.read(bridgeProvider);
   ActionSnackBarService get _snackBar => _ref.read(actionSnackBarProvider);
 
-  /// Every track key a payload covers, in played order.
+  /// Every track key a payload covers, in player order.
   ///
-  /// An album is paged through `tracksPage` with the album detail's stable
-  /// sort, so the dropped order matches the list the user dragged from.
+  /// Albums are paged through `tracksPage` with the album detail's stable
+  /// sort, so the dropped order matches the list the user dragged from. A
+  /// multi-album selection resolves each album in turn. A bridge failure
+  /// returns no keys: a drop must never throw through an `unawaited` handler.
   Future<List<String>> trackKeys(CatalogueDrag drag) async {
-    final String? albumKey = drag.albumKey;
-    if (albumKey == null) {
+    if (drag.albumKeys.isEmpty) {
       return drag.trackKeys;
     }
     final List<String> keys = <String>[];
-    while (true) {
-      final TrackPage page = await _bridge.tracksPage(
-        scope: TrackScope.album(albumKey),
-        sort: LibrarySort.addedDesc,
-        offset: keys.length,
-        limit: _pageSize,
-      );
-      keys.addAll(<String>[for (final TrackRow row in page.items) row.key]);
-      if (page.items.isEmpty || keys.length >= page.total) {
-        return keys;
+    try {
+      for (final String albumKey in drag.albumKeys) {
+        final int start = keys.length;
+        while (true) {
+          final TrackPage page = await _bridge.tracksPage(
+            scope: TrackScope.album(albumKey),
+            sort: LibrarySort.addedDesc,
+            offset: keys.length - start,
+            limit: _pageSize,
+          );
+          keys.addAll(<String>[for (final TrackRow row in page.items) row.key]);
+          if (page.items.isEmpty || keys.length - start >= page.total) {
+            break;
+          }
+        }
       }
+      return keys;
+    } on Object catch (error) {
+      debugPrint('DragDropActions.trackKeys failed: $error');
+      return const <String>[];
     }
   }
 
@@ -99,12 +109,17 @@ final class DragDropActions {
 
   /// Enqueues a payload in "Play next".
   ///
-  /// [playNextIndex] is the drop position inside the user section; null (or
-  /// at/past [playNextLen]) appends. The engine has no positional add, so the
-  /// tracks are appended and then moved up as one block (UX_SPEC §5.4).
+  /// [playNextIndex] is the absolute drop position inside the user section (a
+  /// `QueueRef.index`, or `pane.playNextStart` for its header); null appends.
+  /// The engine's add appends at the end of the user section, so the new block
+  /// is moved up afterwards (UX_SPEC §5.4).
+  ///
+  /// When the current track is in the source, the engine first drops the user
+  /// rows that already played (`play_next_pos`), so both the append point and
+  /// the drop position shift down by `playNextPos`.
   Future<bool> addToQueue(
     CatalogueDrag drag, {
-    required int playNextLen,
+    required QueueState? queue,
     int? playNextIndex,
     required String Function(int count) confirmation,
   }) async {
@@ -115,25 +130,32 @@ final class DragDropActions {
     if (!await _guard(() => _bridge.addToQueue(keys), 'addToQueue')) {
       return false;
     }
+    final int playNextLen = queue?.playNextLen ?? 0;
+    // The engine re-anchors the user section behind a playing source track:
+    // `insert_user` drains the played prefix and appends to what remains.
+    final int playedShift = queue?.currentRef?.section == QueueSection.source
+        ? queue!.playNextPos.clamp(0, playNextLen)
+        : 0;
+    final int appendAt = playNextLen - playedShift;
+    final int? insertAt = playNextIndex == null
+        ? null
+        : (playNextIndex - playedShift).clamp(0, appendAt);
+    if (insertAt != null && insertAt < appendAt) {
+      // The appended block sits at [appendAt, appendAt + count). Each move
+      // starts at the same appended head index plus its offset.
+      for (int i = 0; i < keys.length; i++) {
+        await _guard(
+          () => _bridge.moveInQueue(
+            fromSection: QueueSection.playNext,
+            fromIndex: appendAt + i,
+            toSection: QueueSection.playNext,
+            toIndex: insertAt + i,
+          ),
+          'moveInQueue',
+        );
+      }
+    }
     _snackBar.show(SnackMessage(text: confirmation(keys.length)));
-    final int? insertAt = playNextIndex;
-    if (insertAt == null || insertAt < 0 || insertAt >= playNextLen) {
-      return true;
-    }
-    // After the append the block sits at [playNextLen, playNextLen + count).
-    // Moving its head to `insertAt` keeps the next item at the same appended
-    // index, so every move starts at `playNextLen` plus its offset.
-    for (int i = 0; i < keys.length; i++) {
-      await _guard(
-        () => _bridge.moveInQueue(
-          fromSection: QueueSection.playNext,
-          fromIndex: playNextLen + i,
-          toSection: QueueSection.playNext,
-          toIndex: insertAt + i,
-        ),
-        'moveInQueue',
-      );
-    }
     return true;
   }
 

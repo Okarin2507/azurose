@@ -46,7 +46,7 @@ class CatalogueDragSource extends ConsumerWidget {
 }
 
 /// The Material drag feedback: an icon with the track-count badge, the title
-/// and an optional subtitle. It also carries the catalogue's semantics.
+/// and an optional subtitle.
 class _DragFeedback extends StatelessWidget {
   const _DragFeedback({required this.drag});
 

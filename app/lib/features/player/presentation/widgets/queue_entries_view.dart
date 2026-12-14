@@ -26,19 +26,21 @@ Key queueEntryKey(QueueFlatEntry entry) => switch (entry.kind) {
 
 /// Where a desktop drop lands inside the pane (WP5.14, UX_SPEC §5.4).
 ///
-/// A Play next row means "before this row", its header "at the top of the
-/// section"; every other entry (Now playing, the source header, its rows and
-/// the show-more button) appends to the user section.
-int? externalQueueDropIndex(QueueFlatEntry entry) => switch (entry.kind) {
-  QueueEntryKind.playNextHeader => 0,
-  QueueEntryKind.row =>
-    entry.item!.ref.section == QueueSection.playNext
-        ? entry.item!.ref.index
-        : null,
-  QueueEntryKind.nowPlaying ||
-  QueueEntryKind.sourceHeader ||
-  QueueEntryKind.showMore => null,
-};
+/// A Play next row means "before this row"; its header means "at the top of
+/// the **visible** section", i.e. `pane.playNextStart`, so a drop never lands
+/// in the already-played prefix. Every other entry (Now playing, the source
+/// header, its rows and the show-more button) appends to the user section.
+int? externalQueueDropIndex(QueueFlatEntry entry, QueuePaneState pane) =>
+    switch (entry.kind) {
+      QueueEntryKind.playNextHeader => pane.playNextStart,
+      QueueEntryKind.row =>
+        entry.item!.ref.section == QueueSection.playNext
+            ? entry.item!.ref.index
+            : null,
+      QueueEntryKind.nowPlaying ||
+      QueueEntryKind.sourceHeader ||
+      QueueEntryKind.showMore => null,
+    };
 
 /// The pane's drag-reorderable list.
 class QueueEntriesView extends StatelessWidget {
@@ -93,7 +95,7 @@ class QueueEntriesView extends StatelessWidget {
           CatalogueDropTarget(
             key: queueEntryKey(entries[index]),
             onAccept: (CatalogueDrag drag) =>
-                onDropDrag(drag, externalQueueDropIndex(entries[index])),
+                onDropDrag(drag, externalQueueDropIndex(entries[index], pane)),
             child: QueueEntryTile(
               swipeToDismiss: swipeToDismiss,
               entry: entries[index],

@@ -4,6 +4,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
@@ -26,7 +28,7 @@ const CatalogueDrag _tracks = CatalogueDrag(
 );
 
 const CatalogueDrag _album = CatalogueDrag(
-  albumKey: _albumKey,
+  albumKeys: <String>[_albumKey],
   title: 'Album',
   count: 2,
 );
@@ -207,5 +209,38 @@ void main() {
       container.read(actionSnackBarProvider).current.value!.text,
       'Added to “Favorites”',
     );
+  });
+
+  testWidgets('a drop that outlives its page changes nothing more', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, ProviderContainer container) = await _pumpPage(
+      tester,
+      drag: _tracks,
+    );
+    final int collectionsReads = _calls(bridge, 'collections').length;
+    final Completer<void> gate = Completer<void>();
+    bridge.addTracksToPlaylistGate = gate;
+
+    final Offset from = tester.getCenter(find.text('Drag me'));
+    final Offset to = tester.getCenter(find.text('Road trip'));
+    final TestGesture gesture = await tester.startGesture(from);
+    await tester.pump();
+    for (int step = 1; step <= 8; step++) {
+      await gesture.moveTo(Offset.lerp(from, to, step / 8)!);
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pump();
+    expect(_calls(bridge, 'addTracksToPlaylist'), hasLength(1));
+
+    // The page goes away while the engine call is still in flight; the
+    // handler must not touch its widget ref or the notifier afterwards.
+    await tester.pumpWidget(const SizedBox());
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(_calls(bridge, 'collections'), hasLength(collectionsReads));
+    expect(container.read(actionSnackBarProvider).current.value, isNotNull);
   });
 }

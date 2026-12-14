@@ -128,7 +128,13 @@ class PlaylistsPage extends ConsumerWidget {
             children: <Widget>[
               CatalogueDropTarget(
                 onAccept: (CatalogueDrag drag) => unawaited(
-                  dropOnFavorites(ref: ref, l10n: l10n, data: data, drag: drag),
+                  dropOnFavorites(
+                    ref: ref,
+                    context: context,
+                    l10n: l10n,
+                    data: data,
+                    drag: drag,
+                  ),
                 ),
                 child: ListTile(
                   leading: Icon(
@@ -164,6 +170,7 @@ class PlaylistsPage extends ConsumerWidget {
                   onAccept: (CatalogueDrag drag) => unawaited(
                     dropOnPlaylist(
                       ref: ref,
+                      context: context,
                       l10n: l10n,
                       playlist: playlist,
                       drag: drag,

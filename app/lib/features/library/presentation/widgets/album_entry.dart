@@ -35,6 +35,8 @@ class AlbumEntry extends ConsumerWidget {
     this.selected = false,
     this.selectionMode = false,
     this.artistKey,
+    this.dragAlbumKeys,
+    this.dragCount,
     this.menuController,
     super.key,
   });
@@ -63,6 +65,15 @@ class AlbumEntry extends ConsumerWidget {
 
   /// Folded artist key for Go to artist; null hides that menu entry.
   final String? artistKey;
+
+  /// The albums this card drags when the selection has more than one
+  /// (WP5.14); null drags just [album]. The grid passes the selected keys so
+  /// one drag carries them all.
+  final List<String>? dragAlbumKeys;
+
+  /// The badge count for a multi-album drag (the summed track counts); null
+  /// falls back to this album's count.
+  final int? dragCount;
 
   final ActionMenuController? menuController;
 
@@ -135,12 +146,16 @@ class AlbumEntry extends ConsumerWidget {
     );
   }
 
-  /// The album drag payload (WP5.14): the key resolves at drop time, so the
+  /// The album drag payload (WP5.14): keys resolve at drop time, so the
   /// payload stays small and no track list is read on the drag start.
-  CatalogueDrag _drag(AppLocalizations l10n) => CatalogueDrag(
-    albumKey: album.key,
-    title: album.name,
-    subtitle: l10n.playlistSongs(album.trackCount),
-    count: album.trackCount,
-  );
+  CatalogueDrag _drag(AppLocalizations l10n) {
+    final List<String> albumKeys = dragAlbumKeys ?? <String>[album.key];
+    final int count = dragCount ?? album.trackCount;
+    return CatalogueDrag(
+      albumKeys: albumKeys,
+      title: album.name,
+      subtitle: l10n.playlistSongs(count),
+      count: count,
+    );
+  }
 }

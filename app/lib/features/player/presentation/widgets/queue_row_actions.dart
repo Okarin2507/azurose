@@ -209,7 +209,7 @@ Future<void> acceptQueueDrop({
     .read(dragDropActionsProvider)
     .addToQueue(
       drag,
-      playNextLen: queue?.playNextLen ?? 0,
+      queue: queue,
       playNextIndex: playNextIndex,
       confirmation: l10n.snackAddedToQueue,
     );

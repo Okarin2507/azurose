@@ -10,8 +10,9 @@ that P5 fills. WP5.14 makes every S5 row a desktop drop target (a smart row refu
 **Commands sent.** `collections()` (favorites ids, custom playlists, smart rule sets),
 `createPlaylist`, `renamePlaylist`, `deletePlaylist`/`deleteSmartPlaylist` (Undo snackbar from
 the catalogue), `saveSmartPlaylist`, `addTracksToPlaylist`/`togglePlaylistTracks`/
-`removeTrackFromPlaylist` (O3 and desktop drops), `createPlaylistWithTracks` (new playlist +
-tracks). A dropped album resolves through `tracksPage`; a Favorites drop toggles only unliked keys.
+`removeTrackFromPlaylist` (O3); desktop drops use addTracksToPlaylist and toggleLikeTracks,
+`createPlaylistWithTracks` (new playlist + tracks). A dropped album resolves through
+`tracksPage`; a Favorites drop toggles only unliked keys.
 
 **Events read.** `Collections::Updated`/`::LikedChanged` bump the collections generation; the
 notifier re-reads. S7 saves and S5 edits reload the same provider.
