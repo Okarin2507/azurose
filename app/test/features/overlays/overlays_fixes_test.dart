@@ -226,7 +226,12 @@ void main() {
     containerOf(tester).read(routerProvider).go('/playlists');
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(AzuroseIcons.moreVert).last);
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Road trip'),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete playlist'));
     await tester.pumpAndSettle();
@@ -356,43 +361,44 @@ void main() {
     expect(find.byType(ShortcutsDialog), findsOneWidget);
   });
 
-  testWidgets('r2 fix: seeded unchanged numeric tag fields are omitted on save', (
-    WidgetTester tester,
-  ) async {
-    final FakeBridge bridge = await pumpApp(
-      tester,
-      size: const Size(1440, 900),
-      snapshot: _playing(),
-    );
+  testWidgets(
+    'r2 fix: seeded unchanged numeric tag fields are omitted on save',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _playing(),
+      );
 
-    final BuildContext ctx = tester.element(find.byType(Navigator).first);
-    unawaited(
-      showTagEditor(
-        ctx,
-        paths: const <String>['/m/seeded.flac'],
-        seed: const TagEditorSeed(
-          title: 'Old Title',
-          year: 2020,
-          track: 3,
-          disc: 1,
+      final BuildContext ctx = tester.element(find.byType(Navigator).first);
+      unawaited(
+        showTagEditor(
+          ctx,
+          paths: const <String>['/m/seeded.flac'],
+          seed: const TagEditorSeed(
+            title: 'Old Title',
+            year: 2020,
+            track: 3,
+            disc: 1,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // Edit only title; seeded year/track/disc must stay null in TagEditDraft.
-    await tester.enterText(_field(tester, 'Title').first, 'New Title');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pump();
+      // Edit only title; seeded year/track/disc must stay null in TagEditDraft.
+      await tester.enterText(_field(tester, 'Title').first, 'New Title');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
 
-    expect(bridge.savedTagEdits, hasLength(1));
-    final TagEditDraft draft = bridge.savedTagEdits.single;
-    expect(draft.title, 'New Title');
-    expect(draft.year, isNull);
-    expect(draft.track, isNull);
-    expect(draft.disc, isNull);
-  });
+      expect(bridge.savedTagEdits, hasLength(1));
+      final TagEditDraft draft = bridge.savedTagEdits.single;
+      expect(draft.title, 'New Title');
+      expect(draft.year, isNull);
+      expect(draft.track, isNull);
+      expect(draft.disc, isNull);
+    },
+  );
 
   testWidgets('r2 fix: AudioPanel shows BitPerfect verdict and reasons', (
     WidgetTester tester,
