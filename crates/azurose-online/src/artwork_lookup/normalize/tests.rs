@@ -19,9 +19,7 @@ fn normalizes_metadata_keys_editions_and_primary_artist() {
     let q_va = ArtworkQuery::from_metadata("Various Artists", "Arcane OST", "Enemy").unwrap();
     assert_eq!(q_va.cache_key, "album_only::arcane ost");
     assert!(ArtworkQuery::from_metadata("Unknown Artist", "Unknown Album", "Intro").is_none());
-    assert!(
-        ArtworkQuery::from_metadata("Various Artists", "Greatest Hits", "Track 1").is_none()
-    );
+    assert!(ArtworkQuery::from_metadata("Various Artists", "Greatest Hits", "Track 1").is_none());
 
     assert_eq!(primary_artist("Ado; B'z"), "Ado");
     assert_eq!(primary_artist("战双帕弥什/GhostFinal"), "战双帕弥什");
@@ -45,17 +43,14 @@ fn normalizes_metadata_keys_editions_and_primary_artist() {
 
 #[test]
 fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
-    let up =
-        upgrade_itunes_artwork_url("http://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg")
-            .unwrap();
+    let up = upgrade_itunes_artwork_url("http://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg")
+        .unwrap();
     assert_eq!(
         up,
         "https://is1-ssl.mzstatic.com/image/thumb/a/512x512bb.jpg"
     );
 
-    assert!(
-        validate_artwork_url("https://archive.org/download/mbid-123/thumb500.jpg").is_some()
-    );
+    assert!(validate_artwork_url("https://archive.org/download/mbid-123/thumb500.jpg").is_some());
     assert!(validate_artwork_url("http://is1-ssl.mzstatic.com/a.jpg").is_none());
     assert!(validate_artwork_url("https://evil.example.com/cover.jpg").is_none());
     assert!(validate_artwork_url("https://user@is1-ssl.mzstatic.com/a.jpg").is_none());
@@ -85,8 +80,12 @@ fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
 
     // YTM artwork hosts remain separate from general artwork provider hosts.
     let lh3 = "http://lh3.googleusercontent.com/abcDEF_12345=w60-h60-l90-rj";
-    assert!(validate_artwork_url("https://lh3.googleusercontent.com/abc=w512-h512-l90-rj").is_none());
-    assert!(validate_artwork_url("https://yt3.googleusercontent.com/abc=w512-h512-l90-rj").is_none());
+    assert!(
+        validate_artwork_url("https://lh3.googleusercontent.com/abc=w512-h512-l90-rj").is_none()
+    );
+    assert!(
+        validate_artwork_url("https://yt3.googleusercontent.com/abc=w512-h512-l90-rj").is_none()
+    );
     assert_eq!(
         normalize_ytm_artwork_url(lh3).as_deref(),
         Some("https://lh3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj")
@@ -96,10 +95,8 @@ fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
         Some("https://lh3.googleusercontent.com/noSuffix=w512-h512-l90-rj")
     );
     assert_eq!(
-        normalize_ytm_artwork_url(
-            "https://yt3.googleusercontent.com/abcDEF_12345=w60-h60-l90-rj"
-        )
-        .as_deref(),
+        normalize_ytm_artwork_url("https://yt3.googleusercontent.com/abcDEF_12345=w60-h60-l90-rj")
+            .as_deref(),
         Some("https://yt3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj")
     );
     assert_eq!(
@@ -129,13 +126,18 @@ fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
         Some("https://YT3.GGPHT.COM/abc123=w512-h512-l90-rj")
     );
     assert_eq!(
-        normalize_ytm_artwork_url("https://yt3.googleusercontent.com/abc=w60-h60?foo=1")
-            .as_deref(),
+        normalize_ytm_artwork_url("https://yt3.googleusercontent.com/abc=w60-h60?foo=1").as_deref(),
         Some("https://yt3.googleusercontent.com/abc=w512-h512-l90-rj?foo=1")
     );
     let already_norm = "https://yt3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj";
-    assert_eq!(normalize_ytm_artwork_url(already_norm).as_deref(), Some(already_norm));
-    assert_eq!(validate_ytm_download_url(already_norm).as_deref(), Some(already_norm));
+    assert_eq!(
+        normalize_ytm_artwork_url(already_norm).as_deref(),
+        Some(already_norm)
+    );
+    assert_eq!(
+        validate_ytm_download_url(already_norm).as_deref(),
+        Some(already_norm)
+    );
     // Post-normalization length limit (> 256) rejects overly long Google URLs for Discord.
     let near_limit = format!("https://yt3.googleusercontent.com/{}=w60", "x".repeat(215));
     assert!(near_limit.len() <= 256);
@@ -150,6 +152,17 @@ fn cleans_track_title_annotations() {
     assert_eq!(clean_track_title("Song [Remastered 2011]"), "Song");
     assert_eq!(clean_track_title("Song (Official Audio)"), "Song");
     assert_eq!(clean_track_title("Song (TV Size)"), "Song");
+    assert_eq!(clean_track_title("Song (Lyrics)"), "Song");
+    assert_eq!(clean_track_title("Song [Lyrics]"), "Song");
+    assert_eq!(clean_track_title("Song (TVsize)"), "Song");
+    assert_eq!(clean_track_title("Song (shortver)"), "Song");
+    assert_eq!(clean_track_title("Song (ver2)"), "Song");
+    assert_eq!(clean_track_title("Song (Version 2)"), "Song");
+    // Intentional divergence from Kotlin (review r1): `(Very …)` is not a version tag.
+    assert_eq!(
+        clean_track_title("Song (Very Best Of)"),
+        "Song (Very Best Of)"
+    );
     assert_eq!(clean_track_title("Song (Live at Budokan)"), "Song");
     assert_eq!(
         clean_track_title("Song (feat. X) [Official Lyric Video]"),
@@ -163,6 +176,7 @@ fn cleans_track_title_annotations() {
     );
     assert_eq!(clean_track_title("Live Forever"), "Live Forever");
     // Trailing dash suffixes.
+    assert_eq!(clean_track_title("Song-Remastered"), "Song");
     assert_eq!(clean_track_title("Song - Remastered 2011"), "Song");
     assert_eq!(clean_track_title("Song - Single Version"), "Song");
     assert_eq!(clean_track_title("Song - Radio Edit"), "Song");
@@ -187,8 +201,40 @@ fn generic_titles_and_uppercase_http() {
     assert!(is_generic_artist("Compilation"));
     assert!(!is_generic_artist("Vandals"));
     // `http://` schemes upgrade case-insensitively; `https://` is untouched.
-    assert_eq!(normalize_https("HTTP://example.com/a.jpg"), "https://example.com/a.jpg");
-    assert_eq!(normalize_https("Http://example.com/a.jpg"), "https://example.com/a.jpg");
-    assert_eq!(normalize_https("https://example.com/a.jpg"), "https://example.com/a.jpg");
-    assert_eq!(normalize_https("ftp://example.com/a.jpg"), "ftp://example.com/a.jpg");
+    assert_eq!(
+        normalize_https("HTTP://example.com/a.jpg"),
+        "https://example.com/a.jpg"
+    );
+    assert_eq!(
+        normalize_https("Http://example.com/a.jpg"),
+        "https://example.com/a.jpg"
+    );
+    assert_eq!(
+        normalize_https("https://example.com/a.jpg"),
+        "https://example.com/a.jpg"
+    );
+    assert_eq!(
+        normalize_https("ftp://example.com/a.jpg"),
+        "ftp://example.com/a.jpg"
+    );
+}
+
+#[test]
+fn normalize_https_never_panics_on_multibyte_prefix() {
+    // Regression (WP6.6 review r1): slicing `[..7]` panics when byte 7 falls inside a
+    // multibyte char; these inputs must come back unchanged instead.
+    for raw in [
+        "abcdef€x",
+        "/coverあ.jpg",
+        "https:é",
+        "あいうえお",
+        "http:/€",
+        "€http://example.com/a.jpg",
+    ] {
+        assert_eq!(normalize_https(raw), raw);
+    }
+    assert_eq!(
+        normalize_https("http://example.com/あ.jpg"),
+        "https://example.com/あ.jpg"
+    );
 }

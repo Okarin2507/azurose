@@ -4,13 +4,13 @@ use serde_json::Value;
 use tracing::debug;
 
 use crate::artwork_lookup::normalize::{
-    clean_album_title, clean_track_title, is_generic_artist, primary_artist,
+    is_generic_artist, primary_artist,
 };
 
 use super::{
     FetchLyricsError, LyricCandidate, LyricQuery, MIN_AUTO_SCORE, MIN_META_PREFILTER,
-    OnlineLyricsResolver, has_lrc_timestamps, is_placeholder_lyrics, normalize_lyric_text,
-    parse_retry_after, rank_candidates, score_candidate, score_metadata,
+    OnlineLyricsResolver, fallback_search_titles, has_lrc_timestamps, is_placeholder_lyrics,
+    normalize_lyric_text, parse_retry_after, rank_candidates, score_candidate, score_metadata,
 };
 
 const MAX_SONG_LOOKUPS: usize = 3;
@@ -191,11 +191,8 @@ fn search_ranked_songs(
 
     if songs.is_empty() {
         // Track-cleaned title first (Android parity, WP6.6), album-cleaned as last fallback.
-        for cleaned in [
-            clean_track_title(&query.title),
-            clean_album_title(&query.title),
-        ] {
-            if !songs.is_empty() || cleaned.is_empty() || cleaned == query.title {
+        for cleaned in fallback_search_titles(&query.title) {
+            if !songs.is_empty() {
                 continue;
             }
             let kw = if has_artist {

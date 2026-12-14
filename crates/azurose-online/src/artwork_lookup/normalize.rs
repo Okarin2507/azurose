@@ -153,7 +153,9 @@ pub fn clean_album_title(album: &str) -> String {
 /// removal by [`clean_track_title`]. Compared against the lowercased inner text.
 const TRACK_BRACKET_KEYWORDS: &[&str] = &[
     "tv size",
+    "tvsize",
     "short ver",
+    "shortver",
     "feat.",
     "feat",
     "ft.",
@@ -163,6 +165,7 @@ const TRACK_BRACKET_KEYWORDS: &[&str] = &[
     "remaster",
     "official",
     "audio",
+    "lyrics",
     "lyric",
     "ver.",
     "ver",
@@ -172,6 +175,16 @@ const TRACK_BRACKET_KEYWORDS: &[&str] = &[
 
 fn bracket_is_track_noise(inner: &str) -> bool {
     let lower = inner.trim().to_lowercase();
+    // `ver2`/`ver.2` version tags (Kotlin `ver\.?`): a digit right after `ver`/`ver.` is
+    // noise. Intentional divergence from Kotlin: `(Very …)` is kept — the Kotlin prefix
+    // match would strip it, the stricter digit requirement here does not.
+    if let Some(rest) = lower
+        .strip_prefix("ver.")
+        .or_else(|| lower.strip_prefix("ver"))
+        && rest.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return true;
+    }
     TRACK_BRACKET_KEYWORDS.iter().any(|kw| {
         lower == *kw
             || lower
@@ -184,6 +197,10 @@ fn bracket_is_track_noise(inner: &str) -> bool {
 /// search recall (the Android `LookupNormalize.cleanTrackTitle` port, WP6.6): bracketed
 /// annotations anywhere in the title go first, then a trailing `- remaster…`/`- live at…`
 /// suffix. Falls back to the collapsed title when nothing would remain.
+///
+/// Intentional divergence from the Kotlin regexes (review r1): `(Very …)` is kept — the
+/// Kotlin `ver\.?` prefix would strip it; here only `ver`/`ver.` followed by a digit
+/// (`ver2`) counts as a version tag.
 pub fn clean_track_title(title: &str) -> String {
     let collapsed = collapse_spaces(title);
     let mut current = collapsed.clone();
@@ -229,27 +246,30 @@ pub fn clean_track_title(title: &str) -> String {
     }
 }
 
-/// Byte index of a trailing ` - …`/` – …`/` — …` suffix that only carries a track-noise
-/// keyword (`remastered 2011`, `single version`, `radio edit`, `live at Wembley`).
+/// Byte index of the last trailing dash suffix (`-`/`–`/`—`, surrounding spaces optional
+/// per the Kotlin `\s*[-–—]\s*` pattern, so `Song-Remastered` counts) whose tail only
+/// carries a track-noise keyword (`remastered 2011`, `single version`, `radio edit`,
+/// `live at Wembley`).
 fn trailing_track_dash_suffix(s: &str) -> Option<usize> {
-    for dash in ['-', '–', '—'] {
-        let needle = format!(" {dash} ");
-        if let Some(idx) = s.rfind(&needle) {
-            let tail = s[idx + needle.len()..].trim().to_lowercase();
-            let words: Vec<&str> = tail.split_whitespace().collect();
-            let is_noise = (!words.is_empty()
-                && (words[0] == "remaster" || words[0] == "remastered")
-                && words.len() <= 2)
-                || tail == "single version"
-                || tail == "radio edit"
-                || words.first() == Some(&"live")
-                    && (words.len() == 1 || words.get(1) == Some(&"at"));
-            if is_noise {
-                return Some(idx);
-            }
+    let mut best = None;
+    for (pos, ch) in s.char_indices() {
+        if !matches!(ch, '-' | '–' | '—') {
+            continue;
+        }
+        let tail = s[pos + ch.len_utf8()..].trim().to_lowercase();
+        let words: Vec<&str> = tail.split_whitespace().collect();
+        let is_noise = (!words.is_empty()
+            && (words[0] == "remaster" || words[0] == "remastered")
+            && words.len() <= 2)
+            || tail == "single version"
+            || tail == "radio edit"
+            || words.first() == Some(&"live")
+                && (words.len() == 1 || words.get(1) == Some(&"at"));
+        if is_noise {
+            best = Some(pos);
         }
     }
-    None
+    best
 }
 
 fn strip_trailing_bracket_edition(s: &str, open: char, close: char) -> Option<&str> {
@@ -416,7 +436,12 @@ pub fn validate_ytm_download_url(raw: &str) -> Option<String> {
 
 pub(super) fn normalize_https(raw: &str) -> String {
     let trimmed = raw.trim();
-    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+    // `get(..7)`, not `[..7]`: byte 7 can sit inside a multibyte char (`"abcdef€x"`),
+    // and slicing there panics (WP6.6 review r1).
+    if trimmed
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+    {
         format!("https://{}", &trimmed[7..])
     } else {
         trimmed.to_owned()

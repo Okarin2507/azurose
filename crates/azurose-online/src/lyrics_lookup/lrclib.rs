@@ -4,12 +4,12 @@ use serde_json::Value;
 use tracing::debug;
 
 use crate::artwork_lookup::normalize::{
-    clean_album_title, clean_track_title, is_generic_artist, primary_artist,
+    is_generic_artist, primary_artist,
 };
 
 use super::{
-    FetchLyricsError, LyricCandidate, LyricQuery, OnlineLyricsResolver, parse_retry_after,
-    rank_candidates,
+    FetchLyricsError, LyricCandidate, LyricQuery, OnlineLyricsResolver, fallback_search_titles,
+    parse_retry_after, rank_candidates,
 };
 
 fn non_empty_text(v: Option<&Value>) -> Option<String> {
@@ -144,11 +144,8 @@ pub(super) fn search(
         // Android searched with the track-cleaned title first (feat./remaster stripped);
         // the album-title cleaning stays as the last fallback (WP6.6 parity).
         let fallback_artist = artist_opt.map(primary_artist);
-        for cleaned in [
-            clean_track_title(&query.title),
-            clean_album_title(&query.title),
-        ] {
-            if all.is_empty() && !cleaned.is_empty() && cleaned != query.title {
+        for cleaned in fallback_search_titles(&query.title) {
+            if all.is_empty() {
                 all = search_once(resolver, &cleaned, fallback_artist, cancel, wait_cooldown)?;
             }
         }

@@ -517,9 +517,12 @@ searches when the raw-title search comes back empty), plus case-insensitive
 `v/a`/`compilation` artist generic titles. Intentional divergences kept: Rust scoring (the
 Kotlin token-similarity scores and artwork year tie-breaker stay deleted with the Kotlin) and
 sequential provider order in `resolve`/`fetch_best` (the Kotlin `searchAll` parallelism
-returns if WP5.16c's picker commands want it; those commands — single-track lyrics fetch and
-picker, one-album cover fetch, artist pictures, remote playlist import, GAP-B2/B3/B4 — are
-WP5.16c on `phase/p5`, not this WP). TLS/networking on Android needs no platform verifier:
+returns if WP5.16c's picker commands want it). Those commands — single-track lyrics fetch
+and picker, one-album cover fetch, artist pictures, remote playlist import (GAP-B2/B3/B4) —
+are WP5.16c on `phase/p5`; they reach `phase/p6` only when the coordinator merges `dev` into
+it, so no caller exists on `phase/p6` yet and this WP still closes: the Rust lookups
+themselves are in the Android build today, and the picker/import commands land on top of
+them when 5.16c arrives. TLS/networking on Android needs no platform verifier:
 `ureq` is built with `rustls` + `webpki-roots` (pure Rust, no OpenSSL), and the arm64-v8a
 `cargo ndk` build of `azurose-bridge` compiles `azurose-online` unchanged. One build-time
 note for WP6.9: the fanart.tv project key reaches Rust through the `AZUROSE_FANART_KEY`
