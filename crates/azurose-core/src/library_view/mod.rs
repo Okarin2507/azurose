@@ -17,6 +17,7 @@ pub use artists::group_artists;
 pub use playlists::ensure_default_smart_playlists;
 pub use search::{
     artist_key, contains_folded, fold, folded_terms, matches_terms, search_albums,
+    single_artist_key,
     search_artists,
 };
 pub use sort::{

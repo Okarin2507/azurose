@@ -10,7 +10,9 @@
 /// `toggle` (play/pause), `next`, `search`, `light` and `dark` (force the colour scheme),
 /// plus the WP5.1 shell states `pane` (supporting pane on Up next), `pane-lyrics`
 /// (Lyrics tab) and `player` (full-player route), plus the WP5.2 library tabs
-/// `lib-artists` and `lib-tracks` and the first artist's detail (`artist`).
+/// `lib-artists` and `lib-tracks` and the first artist's detail (`artist`), plus
+/// WP5.13's `onboarding` (the first-run welcome screen; needs a fresh app dir
+/// with no library folders and no tracks, or the router gate sends it back).
 /// Window-size steps are not offered: the Linux runner has no resize channel yet (WP4.3 only
 /// sizes the GTK window once), so the goldens cover the size classes instead.
 library;
@@ -83,6 +85,7 @@ const Set<String> shotStepNames = <String>{
   'lib-artists',
   'lib-tracks',
   'artist',
+  'onboarding',
 };
 
 /// Parses `AZUROSE_SHOT_STEPS` (`step,step@ms,…`).

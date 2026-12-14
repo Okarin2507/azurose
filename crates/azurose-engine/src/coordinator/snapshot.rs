@@ -16,6 +16,15 @@ use crate::protocol::snapshot::{
 use crate::protocol::types::TrackRef;
 
 impl Coordinator {
+    /// Configured library folders (non-empty entries); zero on a fresh install.
+    pub(crate) fn library_folder_count(&self) -> u32 {
+        self.settings
+            .library_folders
+            .iter()
+            .filter(|folder| !folder.is_empty())
+            .count() as u32
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         let direct = self.direct_status();
         let track_count: usize = self.albums.iter().map(|album| album.tracks.len()).sum();
@@ -60,6 +69,7 @@ impl Coordinator {
                 generation: self.library_generation,
                 album_count: self.albums.len() as u32,
                 track_count: track_count as u32,
+                library_folder_count: self.library_folder_count(),
                 restored_from_backup: LibraryStore::restored_from_backup(),
             },
             settings_generation: self.settings_generation.load(Ordering::Relaxed),
@@ -123,6 +133,9 @@ mod tests {
                     enable_discord_rpc: false,
                     watch_folders: false,
                     scan_on_startup: false,
+                    // One real folder plus an empty entry: only the real one counts
+                    // (first-run detection must not fire for an upgraded install).
+                    library_folders: vec!["/music".to_owned(), String::new()],
                     ..AppSettings::default()
                 },
             );
@@ -134,6 +147,7 @@ mod tests {
             let initial = coord.snapshot();
             assert_eq!(initial.accent, None);
             assert_eq!(initial.stream_info, None);
+            assert_eq!(initial.library.library_folder_count, 1);
 
             let stream_info = StreamInfo {
                 key: "ytm:one".to_owned(),

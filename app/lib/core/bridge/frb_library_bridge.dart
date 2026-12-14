@@ -77,6 +77,22 @@ mixin FrbLibraryQueries implements Bridge {
   }
 
   @override
+  Future<SearchResults> search(String query) async {
+    final rust.SearchResults results = await rust.search(query: query);
+    return SearchResults(
+      tracks: results.tracks.map(_trackRow).toList(growable: false),
+      albums: results.albums.map(_albumSummary).toList(growable: false),
+      artists: results.artists.map(_artistSummary).toList(growable: false),
+      playlists: results.playlists.map(_playlistHit).toList(growable: false),
+      truncated: SearchTruncation(
+        albums: results.truncated.albums,
+        artists: results.truncated.artists,
+        tracks: results.truncated.tracks,
+      ),
+    );
+  }
+
+  @override
   Future<void> playScope(
     TrackScope scope, {
     LibrarySort? sort,
@@ -151,6 +167,13 @@ mixin FrbLibraryQueries implements Bridge {
       generation: page.generation,
     );
   }
+
+  @override
+  Future<void> scanFolders(List<String> folders) =>
+      rust.scanFolders(folders: folders);
+
+  @override
+  Future<List<String>> pickMusicFolders() => rust.pickMusicFolders();
 }
 
 rust_player.QueueSectionDto _queueSection(QueueSection section) =>
@@ -261,6 +284,7 @@ AlbumSummary _albumSummary(rust.AlbumSummary album) => AlbumSummary(
       : album.quality,
   coverThumbPath: album.coverThumb,
   coverFullPath: album.coverFull,
+  artistKey: album.artistKey,
 );
 
 ArtistSummary _artistSummary(rust.ArtistSummary artist) => ArtistSummary(
@@ -269,6 +293,14 @@ ArtistSummary _artistSummary(rust.ArtistSummary artist) => ArtistSummary(
   albumCount: artist.albumCount,
   trackCount: artist.trackCount,
   newestAddedAt: artist.newestAddedAt,
+);
+
+PlaylistHit _playlistHit(rust.PlaylistHit playlist) => PlaylistHit(
+  id: playlist.id,
+  name: playlist.name,
+  smart: playlist.smart,
+  trackCount: playlist.trackCount,
+  coverPath: playlist.coverPath,
 );
 
 TrackRow _trackRow(rust.TrackSummary track) => TrackRow(
@@ -287,4 +319,5 @@ TrackRow _trackRow(rust.TrackSummary track) => TrackRow(
   year: track.year,
   addedAt: track.addedAt,
   coverThumbPath: track.coverThumb,
+  artistKey: track.artistKey,
 );

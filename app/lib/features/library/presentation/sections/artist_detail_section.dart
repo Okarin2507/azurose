@@ -14,6 +14,7 @@ import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/artist_actions.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
@@ -119,8 +120,16 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
       return StateMessage(
         icon: AzuroseIcons.close,
         title: l10n.libraryLoadError,
-        secondaryLabel: l10n.libraryRetry,
-        onSecondary: () {
+        body: l10n.libraryLoadErrorBody,
+        actionLabel: l10n.libraryRetry,
+        detail: (albums.error ?? tracks.error) == null
+            ? null
+            : formatBridgeError(
+                albums.error ?? tracks.error!,
+                libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+              ),
+        copyDetailLabel: l10n.commonCopyDetails,
+        onAction: () {
           ref.read(artistAlbumsProvider(artistKey).notifier).refresh().ignore();
           // Refresh the track list actually showing: the expanded provider
           // while _showAll, the top-five provider otherwise.

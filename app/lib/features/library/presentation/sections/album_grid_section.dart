@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
@@ -24,6 +25,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_toolbar_section.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose/features/library/presentation/widgets/album_entry.dart';
+import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose/features/library/presentation/sections/album_selection_bar_section.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -191,9 +193,14 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
         error: (Object error, StackTrace stack) => StateMessage(
           icon: AzuroseIcons.close,
           title: l10n.libraryLoadError,
-          secondaryLabel: l10n.libraryRetry,
-          onSecondary: () =>
-              ref.read(albumsProvider.notifier).refresh().ignore(),
+          body: l10n.libraryLoadErrorBody,
+          actionLabel: l10n.libraryRetry,
+          onAction: () => ref.read(albumsProvider.notifier).refresh().ignore(),
+          detail: formatBridgeError(
+            error,
+            libraryPath: libraryPathFor(ref.watch(bridgeInfoProvider)),
+          ),
+          copyDetailLabel: l10n.commonCopyDetails,
         ),
         data: (AlbumsState state) {
           if (state.albums.isEmpty) {
@@ -223,14 +230,15 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                 ],
               );
             }
-            return StateMessage(
-              icon: AzuroseIcons.folderOpen,
-              title: l10n.libraryEmpty,
-              actionLabel: l10n.libraryAddMusic,
-              // P5.13 replaces this with the folder picker; Settings owns folders today.
-              onAction: () => context.go('/settings'),
-              secondaryLabel: l10n.libraryRescan,
-              onSecondary: () =>
+            return LibraryEmptyState(
+              onAddMusic: () => ref
+                  .read(libraryPlaybackProvider)
+                  .pickAndScanMusicFolders(
+                    failureText: l10n.libraryAddMusicFailed,
+                    unavailableText: l10n.libraryAddMusicUnavailable,
+                  )
+                  .ignore(),
+              onRescan: () =>
                   ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
             );
           }

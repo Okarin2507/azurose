@@ -21,6 +21,8 @@ library;
 import 'dart:async';
 
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/restored_dialog.dart';
+import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
@@ -31,6 +33,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -68,6 +71,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// seeds it, so the initial snapshot does not duplicate the initState
   /// read (review WP5.1 Nit 4).
   int? _handledSettingsGeneration;
+
+  /// Guards against scheduling the restored-from-backup dialog twice from
+  /// this mount; the once-per-session claim itself lives in
+  /// `restoredDialogShownProvider`, which outlives the shell (review WP5.13).
+  bool _restoredDialogShowing = false;
 
   @override
   void initState() {
@@ -107,6 +115,47 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
   }
 
+  /// The one-time restored-from-backup dialog (§8.4): the library file was
+  /// damaged and the last good copy restored, so offer a rescan to pick up
+  /// recent changes. Shown once per session (the claim lives in
+  /// `restoredDialogShownProvider`, not in this State, so leaving the shell
+  /// for the full-player route cannot re-arm it); Dismiss only closes it
+  /// for this session.
+  void _maybeShowRestoredDialog(bool restored) {
+    if (!restored || _restoredDialogShowing) {
+      return;
+    }
+    if (ref.read(restoredDialogShownProvider)) {
+      return;
+    }
+    _restoredDialogShowing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _restoredDialogShowing = false;
+        return;
+      }
+      unawaited(_showRestoredDialog());
+    });
+  }
+
+  Future<void> _showRestoredDialog() async {
+    // Claim before showing: another mount must not claim it again.
+    if (!ref.read(restoredDialogShownProvider.notifier).claim()) {
+      _restoredDialogShowing = false;
+      return;
+    }
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    bool? rescan;
+    try {
+      rescan = await showRestoredFromBackupDialog(context, l10n);
+    } finally {
+      _restoredDialogShowing = false;
+    }
+    if (rescan == true && mounted) {
+      ref.read(libraryPlaybackProvider).rescanLibrary().ignore();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -129,6 +178,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         unawaited(_loadShellSettings());
       }
     });
+    // Restored-from-backup (§8.4): checked on every build (the shell rebuilds
+    // on projection changes, including the first ready snapshot); the
+    // showing/done guards in _maybeShowRestoredDialog keep it one-time.
+    _maybeShowRestoredDialog(
+      projection.snapshot?.libraryMeta.restoredFromBackup ?? false,
+    );
     // The bridge stream broke or the engine crashed: one official state
     // surface with a retry (which re-subscribes; every subscription starts
     // with a fresh snapshot). A clean shutdown is `engineStopped`, not a
@@ -228,6 +283,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop) TitleBar(showWindowButtons: _showTitlebar),
+        // §8.4 global state: the non-blocking scan banner rides above every
+        // destination (and never in the player bar).
+        const ScanBanner(),
         Expanded(child: scaffold),
       ],
     );

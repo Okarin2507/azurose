@@ -113,6 +113,7 @@ LibraryMeta _libraryMetaFromDto(rust_snapshot.LibraryMetaDto dto) =>
       albumCount: dto.albumCount,
       trackCount: dto.trackCount,
       restoredFromBackup: dto.restoredFromBackup,
+      folderCount: dto.libraryFolderCount,
     );
 
 LibraryMeta _libraryMetaFromChanged(rust_library_event.LibraryChangedDto dto) =>
@@ -121,6 +122,7 @@ LibraryMeta _libraryMetaFromChanged(rust_library_event.LibraryChangedDto dto) =>
       albumCount: dto.albumCount,
       trackCount: dto.trackCount,
       restoredFromBackup: dto.restoredFromBackup,
+      folderCount: dto.libraryFolderCount,
     );
 
 Track _trackFromDto(rust.TrackRef dto) => Track(

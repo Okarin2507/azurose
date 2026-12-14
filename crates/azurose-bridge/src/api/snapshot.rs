@@ -166,6 +166,8 @@ pub struct LibraryMetaDto {
     pub generation: u64,
     pub album_count: u32,
     pub track_count: u32,
+    /// Configured library folders; zero means no library source (first run).
+    pub library_folder_count: u32,
     pub restored_from_backup: bool,
 }
 
@@ -175,6 +177,7 @@ impl LibraryMetaDto {
             generation: meta.generation,
             album_count: meta.album_count,
             track_count: meta.track_count,
+            library_folder_count: meta.library_folder_count,
             restored_from_backup: meta.restored_from_backup,
         }
     }

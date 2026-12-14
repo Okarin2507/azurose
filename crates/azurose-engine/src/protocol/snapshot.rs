@@ -128,5 +128,11 @@ pub struct LibraryMeta {
     pub generation: u64,
     pub album_count: u32,
     pub track_count: u32,
+    /// Configured library folders (`settings.library_folders`, non-empty entries).
+    ///
+    /// Zero means no library source exists yet (a fresh install); a UI uses it
+    /// with `track_count` for first-run detection, so an upgraded install with
+    /// folders but an empty library is never mistaken for a first run.
+    pub library_folder_count: u32,
     pub restored_from_backup: bool,
 }

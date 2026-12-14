@@ -65,12 +65,16 @@ class LibraryMetaDto {
   final int generation;
   final int albumCount;
   final int trackCount;
+
+  /// Configured library folders; zero means no library source (first run).
+  final int libraryFolderCount;
   final bool restoredFromBackup;
 
   const LibraryMetaDto({
     required this.generation,
     required this.albumCount,
     required this.trackCount,
+    required this.libraryFolderCount,
     required this.restoredFromBackup,
   });
 
@@ -79,6 +83,7 @@ class LibraryMetaDto {
       generation.hashCode ^
       albumCount.hashCode ^
       trackCount.hashCode ^
+      libraryFolderCount.hashCode ^
       restoredFromBackup.hashCode;
 
   @override
@@ -89,6 +94,7 @@ class LibraryMetaDto {
           generation == other.generation &&
           albumCount == other.albumCount &&
           trackCount == other.trackCount &&
+          libraryFolderCount == other.libraryFolderCount &&
           restoredFromBackup == other.restoredFromBackup;
 }
 

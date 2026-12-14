@@ -330,11 +330,19 @@ final class LibraryMeta {
     required this.albumCount,
     required this.trackCount,
     required this.restoredFromBackup,
+    this.folderCount = 0,
   });
 
   final int generation;
   final int albumCount;
   final int trackCount;
+
+  /// Configured library folders; zero means no library source exists yet.
+  ///
+  /// Defaults to zero so older test fixtures keep compiling; the engine always
+  /// sends the real count. First-run detection (WP5.13) reads this together
+  /// with [trackCount], never a marker file in the data directory.
+  final int folderCount;
   final bool restoredFromBackup;
 }
 

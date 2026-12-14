@@ -88,12 +88,27 @@ abstract interface class LibraryBridge {
     required int limit,
   });
 
+  /// The capped global-search hits for [query] (UX_SPEC §4.5): tracks, albums,
+  /// artists and matching playlists, folded and word-AND matched in Rust.
+  Future<SearchResults> search(String query);
+
   /// Scans one album for ReplayGain and writes its tags (same events as the library-wide scan).
   Future<void> scanReplayGainAlbum(String albumKey);
 
   /// Library scan controls (UX_SPEC §7.1 "App").
   Future<void> rescanLibrary();
   Future<void> cancelScan();
+
+  /// Adds [folders] to the configured library folders and scans all of them
+  /// (`Library::ScanFolders`): onboarding's "Choose folders" and every
+  /// "Add music" empty state send this after a successful pick.
+  Future<void> scanFolders(List<String> folders);
+
+  /// Opens the native music-folder picker (XDG portal on Linux) and returns
+  /// the chosen folder paths; an empty list means the user cancelled.
+  ///
+  /// Platforms without a picker yet return an empty list (WP5.13 is Linux).
+  Future<List<String>> pickMusicFolders();
 
   /// Deletes a custom or smart playlist; the engine announces an undo slot.
   Future<void> deletePlaylist(int id);

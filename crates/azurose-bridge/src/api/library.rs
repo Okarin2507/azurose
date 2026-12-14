@@ -16,7 +16,9 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::library;
 use azurose_engine::protocol::query::TrackScope;
 
-use crate::api::engine::{ArtistPictureInfo, BridgeError, MAX_PAGE_ROWS, TrackRef, engine};
+use crate::api::engine::{
+    ArtistPictureInfo, BridgeError, BridgeErrorCode, MAX_PAGE_ROWS, TrackRef, engine,
+};
 use crate::api::player::{QueueRefDto, QueueSectionDto};
 
 pub use azurose_core::library_view::LibrarySort;
@@ -215,6 +217,57 @@ pub fn scan_replay_gain_album(album_key: String) -> Result<(), BridgeError> {
     )
 }
 
+/// Adds `folders` to the configured library folders and starts a scan of all
+/// of them (`Library::ScanFolders`, onboarding / "Add music").
+///
+/// An empty list is a no-op in the engine; the UI treats an empty picker
+/// result as "cancelled" and does not call this at all.
+pub fn scan_folders(folders: Vec<String>) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanFolders(
+            folders.into_iter().map(std::path::PathBuf::from).collect(),
+        )),
+    )
+}
+
+/// Opens the native music-folder picker and returns the chosen folder paths.
+///
+/// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
+/// (the same one the iced settings screen used); cancelling returns an empty
+/// list. The platform classifies the failure by error type
+/// (`FolderPickError::is_unavailable`): only a missing portal/service/
+/// interface (or a build without portal support) maps to
+/// [`BridgeErrorCode::FolderPickerUnavailable`]; every other failure —
+/// notably a transient response — is `Internal`, so the UI keeps its retry.
+/// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// return an empty list, which the UI reads as "cancelled".
+pub async fn pick_music_folders() -> Result<Vec<String>, BridgeError> {
+    #[cfg(target_os = "linux")]
+    {
+        azurose_platform_linux::pick_music_folders()
+            .await
+            .map(|paths| {
+                paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect()
+            })
+            .map_err(|error| {
+                let code = if error.is_unavailable() {
+                    BridgeErrorCode::FolderPickerUnavailable
+                } else {
+                    BridgeErrorCode::Internal
+                };
+                BridgeError::new(code, error.to_string())
+            })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(Vec::new())
+    }
+}
+
 /// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
 /// Candidates keep provider order; an empty list means every provider answered, none matched.
 pub async fn search_online_album_covers(
@@ -335,6 +388,8 @@ pub struct _AlbumSummary {
     pub key: String,
     pub name: String,
     pub artist: String,
+    /// The album artist's single-artist page key; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub year: i32,
     pub added_at: i64,
     pub track_count: u32,
@@ -359,6 +414,8 @@ pub struct _TrackSummary {
     pub key: String,
     pub title: String,
     pub artist: String,
+    /// The track artist's single-artist page key; `None` for a collaboration credit.
+    pub artist_key: Option<String>,
     pub album: String,
     pub duration_s: f64,
     pub track_number: i32,

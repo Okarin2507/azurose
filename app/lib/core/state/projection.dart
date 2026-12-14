@@ -445,6 +445,18 @@ final Provider<LyricsUpdated?> lyricsProvider = Provider<LyricsUpdated?>(
   name: 'lyrics',
 );
 
+/// The collections generation; playlist surfaces reload when it changes
+/// (search re-runs its query so stale playlist hits drop out, WP5.12
+/// round 1).
+final Provider<int> collectionsGenerationProvider = Provider<int>(
+  (Ref ref) => ref.watch(
+    projectionProvider.select(
+      (ProjectionState s) => s.snapshot?.collectionsGeneration ?? 0,
+    ),
+  ),
+  name: 'collectionsGeneration',
+);
+
 /// The library generation; the album grid reloads when it changes.
 final Provider<int> libraryGenerationProvider = Provider<int>(
   (Ref ref) => ref.watch(

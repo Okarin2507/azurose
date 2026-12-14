@@ -28,9 +28,10 @@ pub(crate) fn search(dataset: &Dataset, feed: &LibraryFeed, query: &str) -> Sear
                 results.truncated.albums = true;
                 break;
             }
-            results.albums.push(AlbumSummary::from_album(
-                &dataset.albums[entry.index as usize],
-            ));
+            let mut summary =
+                AlbumSummary::from_album(&dataset.albums[entry.index as usize]);
+            summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+            results.albums.push(summary);
         }
     }
     for &idx in &index.artist_order {
@@ -56,10 +57,10 @@ pub(crate) fn search(dataset: &Dataset, feed: &LibraryFeed, query: &str) -> Sear
                 results.truncated.tracks = true;
                 break;
             }
-            results.tracks.push(TrackSummary::from_track(
-                &album.tracks[entry.track as usize],
-                album,
-            ));
+            let mut summary =
+                TrackSummary::from_track(&album.tracks[entry.track as usize], album);
+            summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+            results.tracks.push(summary);
         }
     }
     for playlist in &feed.collections.playlists {

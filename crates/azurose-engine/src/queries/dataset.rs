@@ -84,6 +84,14 @@ impl Dataset {
         }
     }
 
+    /// Keeps a summary's artist key only when an artist page exists for it
+    /// (WP5.12 round 2): the index is built from album artists, so a track
+    /// artist who is not an album artist anywhere (a guest on a
+    /// "Various Artists" album) would otherwise open a not-found page.
+    pub(crate) fn existing_artist_key(&self, key: Option<String>) -> Option<String> {
+        key.filter(|k| self.artist_index.contains_key(k))
+    }
+
     /// The folded search index for this generation, built once.
     pub(crate) fn search_index(&self) -> Arc<SearchIndex> {
         Arc::clone(

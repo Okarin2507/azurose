@@ -5,6 +5,9 @@
 /// shape (UX_SPEC §8: "State widgets are one set of parts").
 library;
 
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A centred state message.
@@ -17,6 +20,8 @@ class StateMessage extends StatelessWidget {
     this.onAction,
     this.secondaryLabel,
     this.onSecondary,
+    this.detail,
+    this.copyDetailLabel,
     super.key,
   });
 
@@ -31,6 +36,13 @@ class StateMessage extends StatelessWidget {
   /// Label and callback of the single secondary action (usually `TextButton`).
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
+
+  /// Technical detail hidden behind [copyDetailLabel] (§8.2 rule 2: an error
+  /// never shows a raw string as its message; the detail is copyable instead).
+  /// Rendered only when both are set, as the one `TextButton` when there is no
+  /// [secondaryLabel].
+  final String? detail;
+  final String? copyDetailLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +85,14 @@ class StateMessage extends StatelessWidget {
                 TextButton(
                   onPressed: onSecondary,
                   child: Text(secondaryLabel!),
+                ),
+              ],
+              if (detail != null && copyDetailLabel != null) ...<Widget>[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: detail!)).ignore(),
+                  child: Text(copyDetailLabel!),
                 ),
               ],
             ],

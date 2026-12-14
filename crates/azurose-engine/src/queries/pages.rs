@@ -73,7 +73,11 @@ pub(crate) fn albums_page(
     Page {
         items: selected[range]
             .iter()
-            .map(|&idx| AlbumSummary::from_album(&dataset.albums[idx as usize]))
+            .map(|&idx| {
+                let mut summary = AlbumSummary::from_album(&dataset.albums[idx as usize]);
+                summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                summary
+            })
             .collect(),
         offset,
         total: selected.len() as u32,
@@ -146,7 +150,10 @@ pub(crate) fn tracks_page(
                 .iter()
                 .map(|&(a, t)| {
                     let album = &dataset.albums[a as usize];
-                    TrackSummary::from_track(&album.tracks[t as usize], album)
+                    let mut summary =
+                        TrackSummary::from_track(&album.tracks[t as usize], album);
+                    summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                    summary
                 })
                 .collect(),
             offset,
@@ -173,7 +180,10 @@ fn track_page(
             .iter()
             .map(|&(a, t)| {
                 let album = &dataset.albums[a as usize];
-                TrackSummary::from_track(&album.tracks[t as usize], album)
+                let mut summary =
+                    TrackSummary::from_track(&album.tracks[t as usize], album);
+                summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                summary
             })
             .collect(),
         offset,
