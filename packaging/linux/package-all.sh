@@ -9,6 +9,7 @@
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+CALLER_PWD=$PWD
 cd "$ROOT"
 . "$HERE/lib.sh"
 azurose_setup

@@ -55,12 +55,18 @@ done
 
 mkdir -p "$OPT" "$BIN" "$APPS"
 # Remove the iced-era binary before copying; a 1.0.0 upgrade must not leave it behind.
-rm -f "$OPT/Azurose" "$OPT/Azurose.new"
+rm -f "$OPT/Azurose"
+# Stage the new bundle beside the live one, then swap it in. A failed copy leaves the working
+# install intact, and replacing the directories wholesale drops files the new bundle no longer has.
+rm -rf "$OPT/azurose.new" "$OPT/lib.new" "$OPT/data.new"
 # copy beside, then rename: replacing a running binary in place fails with "Text file busy"
-install -m 755 "$BUNDLE/azurose" "$OPT/azurose.new" && mv -f "$OPT/azurose.new" "$OPT/azurose"
-# Replace lib/ and data/ wholesale so files dropped from a new bundle do not linger.
+install -m 755 "$BUNDLE/azurose" "$OPT/azurose.new"
+cp -a "$BUNDLE/lib" "$OPT/lib.new"
+cp -a "$BUNDLE/data" "$OPT/data.new"
 rm -rf "$OPT/lib" "$OPT/data"
-cp -a "$BUNDLE/lib" "$BUNDLE/data" "$OPT/"
+mv "$OPT/lib.new" "$OPT/lib"
+mv "$OPT/data.new" "$OPT/data"
+mv -f "$OPT/azurose.new" "$OPT/azurose"
 for f in $ICON_FILES; do
   install -D -m 644 "$HERE/icons/hicolor/$f" "$HICOLOR/$f"
 done

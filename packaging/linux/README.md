@@ -1,8 +1,8 @@
 # Linux packaging (Flutter)
 
-These scripts package the **Flutter** app. They consume the release bundle produced by
-`(cd app && flutter build linux --release)` — `app/build/linux/<x64|arm64>/release/bundle/` —
-and never rebuild the bundle themselves unless asked to.
+These scripts package the **Flutter** app. They build the release bundle
+(`app/build/linux/<x64|arm64>/release/bundle/`) by default; pass `SKIP_BUILD=1` or
+`BUNDLE_DIR=/path/to/bundle` to package an existing one.
 
 Every package installs the bundle **unchanged** at `/usr/lib/azurose/`:
 

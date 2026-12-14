@@ -7,6 +7,7 @@
 set -euo pipefail
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+CALLER_PWD=$PWD
 cd "$ROOT"
 . "$HERE/lib.sh"
 azurose_setup
@@ -15,19 +16,33 @@ azurose_require_bundle
 
 BINARY="$BUNDLE/azurose"
 
-# Detect highest required GLIBC_ version symbol so libc6 dependency is accurate.
+# Detect the highest required GLIBC_ version and any GLib 2.80 floor across the whole bundle,
+# not only the small runner: libazurose_bridge.so links newer symbols than azurose itself.
 GLIBC_MIN=""
+GLIB_280=0
 if command -v objdump >/dev/null 2>&1; then
-  GLIBC_MIN=$(objdump -T "$BINARY" 2>/dev/null \
-    | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' \
-    | sed 's/^GLIBC_//' \
-    | sort -V \
-    | tail -n 1 || true)
+  GLIBC_MIN=$(
+    for f in "$BINARY" "$BUNDLE"/lib/*; do
+      [ -f "$f" ] || continue
+      objdump -T "$f" 2>/dev/null || true
+    done | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -V | tail -n 1 || true
+  )
+  for f in "$BINARY" "$BUNDLE"/lib/*; do
+    [ -f "$f" ] || continue
+    if objdump -T "$f" 2>/dev/null | grep -q 'g_once_init_enter_pointer'; then
+      GLIB_280=1
+      break
+    fi
+  done
 fi
 if [ -n "$GLIBC_MIN" ]; then
   LIBC_DEP="libc6 (>= ${GLIBC_MIN})"
 else
   LIBC_DEP="libc6"
+fi
+GLIB_DEP=""
+if [ "$GLIB_280" = 1 ]; then
+  GLIB_DEP=", libglib2.0-0t64 (>= 2.80) | libglib2.0-0 (>= 2.80)"
 fi
 
 WORK="$DIST/.deb-work-$$"
@@ -48,7 +63,7 @@ Section: sound
 Priority: optional
 Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
-Depends: ${LIBC_DEP}, libgtk-3-0t64 | libgtk-3-0, libmpv2, libasound2t64 | libasound2, libpipewire-0.3-0
+Depends: ${LIBC_DEP}${GLIB_DEP}, libgtk-3-0t64 | libgtk-3-0, libmpv2, libasound2t64 | libasound2, libpipewire-0.3-0
 Recommends: yt-dlp, rsgain
 Maintainer: Azurose Contributors <azurose@users.noreply.github.com>
 Homepage: https://github.com/Okarin2507/azurose

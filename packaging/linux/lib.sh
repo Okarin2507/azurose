@@ -12,6 +12,8 @@
 #   DIST_DIR=$path        write packages there instead of <repo>/dist
 #   SKIP_BUILD=1          never run `flutter build linux --release`
 #   FLUTTER=$path         flutter executable (default: `flutter` on PATH)
+#   CALLER_PWD=$path      internal: the cwd before the script cd'd to the repo root, so relative
+#                         BUNDLE_DIR/DIST_DIR values resolve against the caller's cwd.
 #
 # WP5.10: packages install the complete Flutter bundle unchanged at
 # /usr/lib/azurose/{azurose,lib/,data/} and link /usr/bin/azurose to it. `data/` keeps
@@ -25,6 +27,10 @@ symbolic/apps/azurose-symbolic.svg"
 
 azurose_find_bundle() {
   if [ -n "${BUNDLE_DIR:-}" ]; then
+    case $BUNDLE_DIR in
+      /*) ;;
+      *) BUNDLE_DIR=${CALLER_PWD:-$PWD}/$BUNDLE_DIR ;;
+    esac
     BUNDLE=$(CDPATH= cd -- "$BUNDLE_DIR" && pwd) || {
       echo "BUNDLE_DIR is not a directory: $BUNDLE_DIR" >&2
       exit 1
@@ -32,6 +38,12 @@ azurose_find_bundle() {
     return
   fi
   BUNDLE=""
+  # Prefer the bundle matching this machine's Flutter arch (x64/arm64) so a checkout that has
+  # bundles for several architectures never packages the wrong one.
+  if [ -n "${TAR_ARCH:-}" ] && [ -d "$ROOT/app/build/linux/$TAR_ARCH/release/bundle" ]; then
+    BUNDLE=$ROOT/app/build/linux/$TAR_ARCH/release/bundle
+    return
+  fi
   for d in "$ROOT"/app/build/linux/*/release/bundle; do
     if [ -d "$d" ]; then
       BUNDLE=$d
@@ -60,6 +72,10 @@ azurose_setup() {
   esac
 
   DIST=${DIST_DIR:-"$ROOT/dist"}
+  case $DIST in
+    /*) ;;
+    *) DIST=${CALLER_PWD:-$PWD}/$DIST ;;
+  esac
   mkdir -p "$DIST"
   DIST=$(CDPATH= cd -- "$DIST" && pwd)
   azurose_find_bundle

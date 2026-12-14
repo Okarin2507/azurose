@@ -10,10 +10,10 @@
 > `azurose-bridge` is the Flutter (frb v2) host. The iced app moved to `legacy/desktop-iced/` and the
 > Compose app to `legacy/android/`; both are frozen, out of the Cargo workspace and built only from
 > their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
-> `cargo build -p azurose-app`, the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux
-> packages applies to such a checkout. The Flutter app replaces iced across P4–P5
-> (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in `app/lib/app/shot/` and
-> `tools/shot/`.
+> `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` (`devshot.rs`) harness applies to such a
+> checkout; `packaging/linux/*` now packages the Flutter bundle (WP5.10). The Flutter app replaces
+> iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in
+> `app/lib/app/shot/` and `tools/shot/`.
 
 ---
 

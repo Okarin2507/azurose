@@ -2,7 +2,8 @@
 # Installs the GitHub Actions Flutter Linux build of the current commit instead of building a
 # release locally. Needs the GitHub CLI (`gh`) signed in.
 #   packaging/linux/install-from-ci.sh           reuse a successful flutter.yml run for HEAD, or start one
-# HEAD must already be pushed to main or dev (or the current branch).
+#   packaging/linux/install-from-ci.sh --print-ref  print the ref that would be dispatched and exit
+# HEAD must be the tip of a pushed branch (main, dev or the current branch) to start a run.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
@@ -15,24 +16,35 @@ ARTIFACT=azurose-linux-bundle
 
 SHA=$(git rev-parse HEAD)
 git fetch -q origin main dev || true
-REF=""
-for candidate in main dev; do
-  if git rev-parse -q --verify "origin/$candidate" >/dev/null &&
-    git merge-base --is-ancestor "$SHA" "origin/$candidate"; then
-    REF=$candidate
-    break
+
+# Only a ref whose tip is exactly HEAD may be dispatched: a branch that merely contains HEAD
+# would build a different commit than the one being installed.
+select_ref() {
+  for candidate in main dev; do
+    if git rev-parse -q --verify "origin/$candidate" >/dev/null &&
+      [ "$(git rev-parse "origin/$candidate")" = "$SHA" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  current=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  if [ -n "$current" ] && [ "$current" != "HEAD" ] &&
+    git rev-parse -q --verify "origin/$current" >/dev/null &&
+    [ "$(git rev-parse "origin/$current")" = "$SHA" ]; then
+    echo "$current"
+    return 0
   fi
-done
-if [ -z "$REF" ]; then
-  REF=$(git rev-parse --abbrev-ref HEAD)
-  git rev-parse -q --verify "origin/$REF" >/dev/null || {
-    echo "HEAD ($SHA) is not on origin/main, origin/dev or origin/$REF: push it first." >&2
+  return 1
+}
+
+REF=$(select_ref) || REF=""
+if [ "${1:-}" = "--print-ref" ]; then
+  [ -n "$REF" ] || {
+    echo "HEAD ($SHA) is not the tip of origin/main, origin/dev or its own remote branch." >&2
     exit 1
   }
-  git merge-base --is-ancestor "$SHA" "origin/$REF" || {
-    echo "HEAD ($SHA) is not on origin/$REF: push it first." >&2
-    exit 1
-  }
+  echo "$REF"
+  exit 0
 fi
 
 run_for_sha() {
@@ -51,6 +63,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 3
 done
 if [ -z "$RUN" ]; then
+  [ -n "$REF" ] || {
+    echo "No CI run exists for $SHA and it is not the tip of origin/main, origin/dev or its" >&2
+    echo "own remote branch, so no ref can be dispatched. Push the branch and retry." >&2
+    exit 1
+  }
   echo "No CI run for $SHA yet: starting one on $REF."
   gh workflow run -R "$REPO" "$WORKFLOW" --ref "$REF"
   [ "$(git rev-parse "origin/$REF")" = "$SHA" ] || {

@@ -147,6 +147,7 @@ def build_cpio(root: Path, mtime: int):
     ino = 1
 
     for path in sorted(root.rglob("*")):
+        rel = "/" + path.relative_to(root).as_posix()
         linkto = ""
         if path.is_symlink():
             linkto = os.readlink(path)
@@ -154,15 +155,23 @@ def build_cpio(root: Path, mtime: int):
             mode = stat.S_IFLNK | 0o777
             data = linkto.encode("utf-8")
             sha256_hex = ""
+            cpio_name = "." + rel
+        elif path.is_dir():
+            # Directory entries are part of the payload so `rpm -e` removes the empty
+            # /usr/lib/azurose tree instead of leaving it behind.
+            st = path.lstat()
+            mode = stat.S_IFDIR | stat.S_IMODE(st.st_mode)
+            data = b""
+            sha256_hex = ""
+            cpio_name = "." + rel + "/"
         elif path.is_file():
             st = path.stat()
             mode = stat.S_IFREG | stat.S_IMODE(st.st_mode)
             data = path.read_bytes()
             sha256_hex = hashlib.sha256(data).hexdigest()
+            cpio_name = "." + rel
         else:
             continue
-        rel = "/" + path.relative_to(root).as_posix()
-        cpio_name = "." + rel
 
         name_bytes = cpio_name.encode("utf-8") + b"\x00"
         hdr = (

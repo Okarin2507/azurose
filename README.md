@@ -220,7 +220,9 @@ sudo zypper install --allow-unsigned-rpm ./azurose-1.0.0-1.x86_64.rpm
 ```bash
 sudo pacman -U ./azurose-1.0.0-1-x86_64.pkg.tar.zst
 
-# Or build from the AUR-ready PKGBUILD (in a checkout):
+# Or build from the AUR-ready PKGBUILD. The current PKGBUILD / PKGBUILD-bin target the Flutter
+# layout from the next version tag (2.0.0); for the frozen iced 1.0.0 release use that tag's
+# packaging files.
 cd packaging/linux && makepkg -si
 ```
 
@@ -232,6 +234,22 @@ cd azurose-1.0.0-linux-x64 && ./install.sh
 
 # Uninstall (your ~/.azurose data is kept):
 ./install.sh uninstall
+```
+
+## Build distribution packages (Flutter app)
+
+The current branches build the Flutter app (`docs/FLUTTER_MIGRATION_PLAN.md`); the iced 1.0.0
+packages come from the `legacy-desktop-1.0.0` tag. The scripts need Flutter 3.50.3, Rust 1.99.1
+and the GTK 3 / `libmpv` / ALSA / PipeWire development packages (see
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) §4).
+
+```bash
+# Builds the Flutter bundle once; writes .tar.gz, .deb, .rpm, .pkg.tar.zst and SHA256SUMS.txt
+# to dist/ (packages install /usr/lib/azurose + /usr/bin/azurose)
+packaging/linux/package-all.sh
+
+# Reuse the existing app/build/linux/*/release/bundle:
+SKIP_BUILD=1 packaging/linux/package-all.sh
 ```
 
 ---
@@ -267,14 +285,6 @@ cargo build --release --locked -p azurose-app
 # Install for the current user: ~/.local/opt/azurose, ~/.local/bin/azurose,
 # plus the desktop entry and icons
 packaging/linux/install.sh
-```
-
-### Build every distribution package
-
-```bash
-# Builds the Flutter bundle once; writes .tar.gz, .deb, .rpm, .pkg.tar.zst and SHA256SUMS.txt
-# to dist/ (packages install /usr/lib/azurose + /usr/bin/azurose)
-packaging/linux/package-all.sh
 ```
 
 ### Cargo features

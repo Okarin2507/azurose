@@ -8,7 +8,7 @@ arch=('x86_64' 'aarch64')
 url='https://github.com/Okarin2507/azurose'
 license=('EUPL-1.2')
 depends=('gcc-libs' 'glibc' 'gtk3' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
-makedepends=('cargo' 'clang' 'pkgconf' 'cmake' 'ninja' 'flutter')
+makedepends=('rustup' 'clang' 'pkgconf' 'cmake' 'ninja' 'flutter')
 optdepends=(
   'rsgain: ReplayGain 2.0 loudness scanning from Settings'
   'yt-dlp: YouTube Music streaming and browser cookie import'
