@@ -101,6 +101,17 @@ final class FakeBridge implements Bridge {
   /// The favorite track keys the fake's Favorites chip and track filter check.
   final Set<String> likedTrackKeys;
 
+  /// The "Play next" queue rows `queuePage` serves; queue edits mutate this
+  /// list the way the engine mutates its queue (WP5.4 tests).
+  List<Track> playNextQueueTracks = <Track>[];
+
+  /// The source-section queue rows `queuePage` serves (WP5.4 tests).
+  List<Track> sourceQueueTracks = <Track>[];
+
+  /// Every playlist `createPlaylistWithTracks` was asked to create, in order.
+  final List<({String name, List<String> trackIds})> createdPlaylists =
+      <({String name, List<String> trackIds})>[];
+
   /// The playlists `search` matches against (name only, like the engine).
   List<PlaylistHit> searchPlaylists;
 
@@ -120,6 +131,29 @@ final class FakeBridge implements Bridge {
 
   /// The picture `artistPicture` returns; null means the artist has none.
   ArtistPicture? artistPictureResult;
+
+  /// The lyrics doc `reloadLyrics` answers with (WP5.4): null means the
+  /// current track has no lyrics, exactly like the engine's loaded-none.
+  /// Tests set this before pumping the Lyrics tab.
+  LyricsDoc? currentLyricsDoc;
+
+  /// Whether `reloadLyrics` auto-emits `Lyrics::Updated` like the engine
+  /// (default). A loading-state test turns it off.
+  bool autoEmitLyricsOnReload = true;
+
+  /// When true, `reloadLyrics` throws (WP5.4 review: load-failure state).
+  bool reloadLyricsFails = false;
+
+  /// When set, `searchOnlineLyrics` waits for this completer (a slow
+  /// provider search; the stale-track race test completes it late).
+  Completer<List<OnlineLyricCandidate>>? lyricsSearchGate;
+
+  /// When set, `queuePage` throws it (the save-read failure test).
+  Object? queuePageError;
+
+  /// Sequence counter for bridge-originated events; manual `emit` calls in
+  /// tests advance it too, so seq stays consecutive either way.
+  late int _autoSeq = currentSnapshot.seq;
 
   /// The preview `previewPlaylistLinkImport` returns when no [linkImportError] is set.
   RemotePlaylistPreview? linkImportPreview;
@@ -246,7 +280,12 @@ final class FakeBridge implements Bridge {
   }
 
   /// Pushes one event to every subscriber of the latest attach stream.
-  void emit(ProjectionEvent event) => _events?.add(event);
+  void emit(ProjectionEvent event) {
+    if (event.seq > _autoSeq) {
+      _autoSeq = event.seq;
+    }
+    _events?.add(event);
+  }
 
   /// Pushes a resync item carrying [snapshot], as the bridge does after a lag.
   void emitResync(AppSnapshot snapshot, {required int skipped}) {
@@ -553,6 +592,45 @@ final class FakeBridge implements Bridge {
     );
   }
 
+  List<Track> _queueList(QueueSection section) => switch (section) {
+    QueueSection.playNext => playNextQueueTracks,
+    QueueSection.source => sourceQueueTracks,
+  };
+
+  @override
+  Future<QueuePage> queuePage({
+    required QueueSection section,
+    required int offset,
+    required int limit,
+  }) async {
+    calls.add(
+      BridgeCall('queuePage', <String, Object>{
+        'section': section.name,
+        'offset': offset,
+        'limit': limit,
+      }),
+    );
+    final Object? error = queuePageError;
+    if (error != null) {
+      throw error;
+    }
+    final List<Track> rows = _queueList(section);
+    final int start = math.min(offset, rows.length);
+    final int end = math.min(offset + limit, rows.length);
+    return QueuePage(
+      items: <QueueItem>[
+        for (int index = start; index < end; index++)
+          QueueItem(
+            ref: QueueRef(section: section, index: index),
+            track: rows[index],
+          ),
+      ],
+      offset: offset,
+      total: rows.length,
+      generation: currentSnapshot.queue.revision,
+    );
+  }
+
   @override
   Future<void> removeFromQueue({
     required QueueSection section,
@@ -564,6 +642,10 @@ final class FakeBridge implements Bridge {
         'index': index,
       }),
     );
+    final List<Track> rows = _queueList(section);
+    if (index >= 0 && index < rows.length) {
+      rows.removeAt(index);
+    }
   }
 
   @override
@@ -581,11 +663,57 @@ final class FakeBridge implements Bridge {
         'toIndex': toIndex,
       }),
     );
+    final List<Track> from = _queueList(fromSection);
+    if (fromIndex < 0 || fromIndex >= from.length) {
+      return;
+    }
+    final Track moved = from.removeAt(fromIndex);
+    final List<Track> to = _queueList(toSection);
+    final int target = math.max(0, math.min(toIndex, to.length));
+    to.insert(target, moved);
   }
 
   @override
   Future<void> clearQueue(QueueClearScope scope) async {
     calls.add(BridgeCall('clearQueue', scope.name));
+    final QueueState queue = currentSnapshot.queue;
+    switch (scope) {
+      case QueueClearScope.all:
+        playNextQueueTracks.clear();
+        sourceQueueTracks.clear();
+      case QueueClearScope.playNext:
+        playNextQueueTracks.clear();
+      case QueueClearScope.source:
+        sourceQueueTracks.clear();
+      case QueueClearScope.upcoming:
+        if (queue.playNextPos < playNextQueueTracks.length) {
+          playNextQueueTracks.removeRange(
+            math.max(0, queue.playNextPos),
+            playNextQueueTracks.length,
+          );
+        }
+        final int sourceStart = queue.upcomingSourceStart;
+        if (sourceStart < sourceQueueTracks.length) {
+          sourceQueueTracks.removeRange(
+            math.max(0, sourceStart),
+            sourceQueueTracks.length,
+          );
+        }
+    }
+  }
+
+  @override
+  Future<void> createPlaylistWithTracks({
+    required String name,
+    required List<String> trackIds,
+  }) async {
+    calls.add(
+      BridgeCall('createPlaylistWithTracks', <String, Object>{
+        'name': name,
+        'trackIds': trackIds,
+      }),
+    );
+    createdPlaylists.add((name: name, trackIds: List<String>.of(trackIds)));
   }
 
   @override
@@ -694,6 +822,10 @@ final class FakeBridge implements Bridge {
     double? durationS,
   }) async {
     calls.add(BridgeCall('searchOnlineLyrics', title));
+    final Completer<List<OnlineLyricCandidate>>? gate = lyricsSearchGate;
+    if (gate != null) {
+      return gate.future;
+    }
     return onlineLyricsCandidates;
   }
 
@@ -704,6 +836,29 @@ final class FakeBridge implements Bridge {
     required LyricsSaveTarget target,
   }) async {
     calls.add(BridgeCall('applyLyrics', trackId));
+  }
+
+  @override
+  Future<void> reloadLyrics() async {
+    calls.add(const BridgeCall('reloadLyrics'));
+    if (reloadLyricsFails) {
+      throw FakeBridgeError(
+        FakeBridgeErrorCode.invalidArgument,
+        'the lyrics file could not be read',
+      );
+    }
+    if (autoEmitLyricsOnReload) {
+      emit(
+        ProjectionEvent(
+          seq: ++_autoSeq,
+          lyricsChanged: true,
+          lyrics: LyricsUpdated(
+            trackId: currentSnapshot.playback.current?.key,
+            doc: currentLyricsDoc,
+          ),
+        ),
+      );
+    }
   }
 
   @override

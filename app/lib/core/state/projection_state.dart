@@ -13,6 +13,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      lyrics = null,
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
@@ -25,6 +26,7 @@ final class ProjectionState {
   const ProjectionState.ready(
     AppSnapshot this.snapshot, {
     this.notice,
+    this.lyrics,
     this.outputDeviceLost,
     this.undo,
     this.undoExpiredToken,
@@ -45,6 +47,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      lyrics = null,
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
@@ -58,6 +61,7 @@ final class ProjectionState {
     : status = ProjectionStatus.failed,
       snapshot = null,
       notice = null,
+      lyrics = null,
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
@@ -70,6 +74,13 @@ final class ProjectionState {
   final ProjectionStatus status;
   final AppSnapshot? snapshot;
   final String? error;
+
+  /// The current track's lyrics as last announced (`Lyrics::Updated`, WP5.4).
+  ///
+  /// Null until the engine loads lyrics for the current track; a [LyricsUpdated]
+  /// with a null doc means "loaded, and there are none". Cleared when the
+  /// current track changes, so a stale doc never shows for the wrong track.
+  final LyricsUpdated? lyrics;
 
   /// The running scan's latest progress, or null when no scan is running (UX_SPEC §8.4).
   final ScanProgress? scanProgress;

@@ -40,6 +40,17 @@ Future<void> createPlaylistFromLinkImport({
   trackIds: trackIds,
 );
 
+/// Creates a custom playlist from track ids already in the app's hands (WP5.4
+/// "Save queue as playlist"). The engine validates and dedupes the ids and
+/// emits `Collections::Updated` like every collections edit.
+Future<void> createPlaylistWithTracks({
+  required String name,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsCreatePlaylistWithTracks(
+  name: name,
+  trackIds: trackIds,
+);
+
 /// Deletes one custom playlist; the engine opens a GAP-E4 undo slot.
 Future<void> deletePlaylist({required int id}) =>
     RustLib.instance.api.crateApiPlaylistsDeletePlaylist(id: id);

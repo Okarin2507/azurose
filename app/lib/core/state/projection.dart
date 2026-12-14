@@ -100,8 +100,18 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _appliedSeq = snapshot.seq;
     _resyncing = false;
     _setPosition(snapshot.playback.positionS);
+    // A resync's snapshot carries no lyrics: keep the announced doc only
+    // when it belongs to the snapshot's current track, else it would show
+    // for the wrong track until the engine reloads (WP5.4 review).
+    final LyricsUpdated? lyrics =
+        state.lyrics?.trackId != null &&
+            state.lyrics!.trackId == snapshot.playback.current?.key
+        ? state.lyrics
+        : null;
     state = ProjectionState.ready(
       snapshot,
+      notice: state.notice,
+      lyrics: lyrics,
       undo: state.undo,
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
@@ -204,11 +214,19 @@ final class ProjectionController extends Notifier<ProjectionState> {
       );
     }
 
+    // Lyrics: a fresh `Lyrics::Updated` replaces the doc; a track change
+    // clears it until the engine loads the new track's lyrics.
+    final LyricsUpdated? lyrics = event.lyricsChanged
+        ? event.lyrics
+        : (event.currentChanged ? null : state.lyrics);
+
     state = ProjectionState.ready(
       snapshot.copyWith(
         seq: event.seq,
         playback: playback,
-        queue: event.queue,
+        queue: event.queue == null
+            ? null
+            : _mergeQueue(event.queue!, snapshot.queue),
         audio: audio,
         libraryMeta: event.libraryMeta,
         settingsGeneration: event.settingsChanged
@@ -233,6 +251,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ),
       ),
       notice: event.notice ?? state.notice,
+      lyrics: lyrics,
       outputDeviceLost: _nextOutputDeviceLost(event),
       undo: undo,
       undoExpiredToken: undoExpiredToken,
@@ -289,6 +308,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       state = ProjectionState.ready(
         current.snapshot!,
         notice: current.notice,
+        lyrics: current.lyrics,
         outputDeviceLost: current.outputDeviceLost,
         undo: current.undo,
         undoExpiredToken: current.undoExpiredToken,
@@ -307,6 +327,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.durationS != null ||
       event.buffering != null ||
       event.queue != null ||
+      event.lyricsChanged ||
       event.audio != null ||
       event.libraryMeta != null ||
       event.scanProgress != null ||
@@ -347,6 +368,28 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _resyncing = false;
     state = const ProjectionState.failed('the engine event stream ended');
   }
+
+  /// Merges a `QueueChanged` event's queue with the snapshot's.
+  ///
+  /// The event is authoritative for counts, the current ref and the
+  /// upcoming source start (WP5.4 review). Its source summary, when
+  /// present (`sourceKnown`), replaces the title/cursor wholesale —
+  /// including a null title (an untitled source must not inherit the
+  /// previous source's name, round 2); summaries the event omits preserve
+  /// the snapshot's. A null current ref clears the highlight.
+  QueueState _mergeQueue(QueueState eventQueue, QueueState previous) =>
+      eventQueue.copyWith(
+        sourceTitle:
+            eventQueue.sourceTitle ??
+            (eventQueue.sourceKnown ? null : previous.sourceTitle),
+        clearSourceTitle:
+            eventQueue.sourceKnown && eventQueue.sourceTitle == null,
+        sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
+        upcomingSourceStart: eventQueue.upcomingSourceStart,
+        sourceKnown: eventQueue.sourceKnown || previous.sourceKnown,
+        currentRef: eventQueue.currentRef,
+        clearCurrentRef: eventQueue.currentRef == null,
+      );
 
   /// Applies [token]; the engine answers with `UndoExpired`.
   Future<void> undo(int token) async {
@@ -393,6 +436,13 @@ final Provider<UndoAvailable?> undoAvailableProvider = Provider<UndoAvailable?>(
   (Ref ref) =>
       ref.watch(projectionProvider.select((ProjectionState s) => s.undo)),
   name: 'undoAvailable',
+);
+
+/// The current track's lyrics as last announced, or null while none loaded.
+final Provider<LyricsUpdated?> lyricsProvider = Provider<LyricsUpdated?>(
+  (Ref ref) =>
+      ref.watch(projectionProvider.select((ProjectionState s) => s.lyrics)),
+  name: 'lyrics',
 );
 
 /// The collections generation; playlist surfaces reload when it changes

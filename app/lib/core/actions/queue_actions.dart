@@ -130,6 +130,8 @@ abstract final class QueueActions {
             fromIndex: target.index,
             toSection: target.section,
             toIndex: target.index - 1,
+            confirmation: l10n.snackMovedInQueue,
+            undoLabel: l10n.snackUndo,
           ),
         ),
       if (target.canMoveDown)
@@ -139,6 +141,8 @@ abstract final class QueueActions {
             fromIndex: target.index,
             toSection: target.section,
             toIndex: target.index + 1,
+            confirmation: l10n.snackMovedInQueue,
+            undoLabel: l10n.snackUndo,
           ),
         ),
       if (target.onGoToAlbum != null) goToAlbum.id: target.onGoToAlbum!,

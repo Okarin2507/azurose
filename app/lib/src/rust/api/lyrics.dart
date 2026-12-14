@@ -23,6 +23,12 @@ Future<List<OnlineLyricCandidate>> searchOnlineLyrics({
   durationS: durationS,
 );
 
+/// Reloads the current track's lyrics from disk/cache (UX_SPEC §4.6 "Reload").
+/// The result arrives as `Lyrics::Updated`. The UI sends this when it attaches
+/// after the engine already loaded the track (the snapshot carries no lyrics).
+Future<void> reloadLyrics() =>
+    RustLib.instance.api.crateApiLyricsReloadLyrics();
+
 /// Saves one chosen candidate's text for `track_id` (sidecar `.lrc` or the lyrics cache, per
 /// `target`). The result arrives as `Lyrics::Updated` plus a notice.
 Future<void> applyLyrics({

@@ -32,6 +32,16 @@ pub async fn search_online_lyrics(
     Ok(engine()?.search_online_lyrics(query).await?)
 }
 
+/// Reloads the current track's lyrics from disk/cache (UX_SPEC §4.6 "Reload").
+/// The result arrives as `Lyrics::Updated`. The UI sends this when it attaches
+/// after the engine already loaded the track (the snapshot carries no lyrics).
+pub fn reload_lyrics() -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Lyrics(lyrics::Command::ReloadCurrent),
+    )
+}
+
 /// Saves one chosen candidate's text for `track_id` (sidecar `.lrc` or the lyrics cache, per
 /// `target`). The result arrives as `Lyrics::Updated` plus a notice.
 pub fn apply_lyrics(

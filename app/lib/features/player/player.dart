@@ -2,7 +2,9 @@
 library;
 
 export 'package:azurose/features/player/presentation/pages/full_player_page.dart';
+export 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 export 'package:azurose/features/player/presentation/widgets/player_bar.dart';
+export 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 
 /// Player routes (UX_SPEC §3.1: S11 is a layer on wide windows, a route on compact).
 abstract final class PlayerRoutes {

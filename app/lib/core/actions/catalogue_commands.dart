@@ -186,20 +186,34 @@ final class CatalogueCommands {
     'jumpToQueue',
   );
 
+  /// Moves a queue row. With a [confirmation] the edit registers for Undo
+  /// (WP5.4: drag reorder and Alt+↑/↓ are undoable, UX_SPEC §4.6); without
+  /// one it is a plain fire-and-forget move.
   Future<void> moveInQueue({
     required QueueSection fromSection,
     required int fromIndex,
     required QueueSection toSection,
     required int toIndex,
-  }) => _guard(
-    () => _bridge.moveInQueue(
+    String? confirmation,
+    String? undoLabel,
+  }) {
+    Future<void> move() => _bridge.moveInQueue(
       fromSection: fromSection,
       fromIndex: fromIndex,
       toSection: toSection,
       toIndex: toIndex,
-    ),
-    'moveInQueue',
-  );
+    );
+    if (confirmation == null || undoLabel == null) {
+      return _guard(move, 'moveInQueue');
+    }
+    return _undoable(
+      UndoKind.moveInQueue,
+      confirmation,
+      undoLabel,
+      move,
+      'moveInQueue',
+    );
+  }
 
   /// Removes a queue row; Undo appears when the engine arms its slot.
   Future<void> removeFromQueue({

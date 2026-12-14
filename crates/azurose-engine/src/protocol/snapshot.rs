@@ -89,6 +89,11 @@ pub struct QueueSnapshot {
     /// How many user "Play next" items have played.
     pub play_next_pos: u32,
     pub source: SourceSummary,
+    /// First upcoming source index ("Next from …" listing start): the user
+    /// section's boundary while a user track plays, `source.cursor + 1` while
+    /// a source track plays, and 0 while nothing plays; clamped to
+    /// `source.len` (WP5.4 review).
+    pub upcoming_source_start: u32,
     pub shuffle: bool,
     /// Applies to the source section only (Repeat One loops the current track of either section).
     pub repeat: RepeatMode,

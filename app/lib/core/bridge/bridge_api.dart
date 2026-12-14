@@ -114,6 +114,14 @@ abstract interface class LibraryBridge {
   Future<void> deletePlaylist(int id);
   Future<void> deleteSmartPlaylist(int id);
 
+  /// Creates a custom playlist from track ids already in hand (WP5.4 "Save
+  /// queue as playlist"); the engine validates/dedupes and announces
+  /// `Collections::Updated`.
+  Future<void> createPlaylistWithTracks({
+    required String name,
+    required List<String> trackIds,
+  });
+
   /// Inspects a backup / single-playlist ZIP before importing it (GAP-B5, UX-D14):
   /// what the file holds and whether it is a single-playlist export.
   Future<ZipArchiveSummary> inspectBackupZip(String path);
@@ -159,6 +167,14 @@ abstract interface class PlayerBridge {
     required int index,
   });
   Future<void> clearQueue(QueueClearScope scope);
+
+  /// One page of a queue section (WP5.4, O-15): at most 500 rows per call;
+  /// `total` counts the whole section.
+  Future<QueuePage> queuePage({
+    required QueueSection section,
+    required int offset,
+    required int limit,
+  });
 
   /// Plays a key-based scope (artist, playlist, smart playlist, favorites, album, album grid or
   /// explicit album selection). A null `sort` keeps the scope's natural order.
@@ -221,6 +237,10 @@ abstract interface class OnlineBridge {
     required String text,
     required LyricsSaveTarget target,
   });
+
+  /// Reloads the current track's lyrics from disk/cache (`Lyrics::ReloadCurrent`);
+  /// the result arrives as `Lyrics::Updated`.
+  Future<void> reloadLyrics();
 
   /// Searches the enabled artwork providers for one album's covers (cover picker). An empty
   /// list means every provider answered and none matched.

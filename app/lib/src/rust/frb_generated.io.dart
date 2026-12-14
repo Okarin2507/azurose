@@ -284,6 +284,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceDescriptor dco_decode_box_autoadd_source_descriptor(dynamic raw);
 
   @protected
+  SourceSummary dco_decode_box_autoadd_source_summary(dynamic raw);
+
+  @protected
   StreamInfo dco_decode_box_autoadd_stream_info(dynamic raw);
 
   @protected
@@ -778,6 +781,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SnapshotDto? dco_decode_opt_box_autoadd_snapshot_dto(dynamic raw);
+
+  @protected
+  SourceSummary? dco_decode_opt_box_autoadd_source_summary(dynamic raw);
 
   @protected
   StreamInfo? dco_decode_opt_box_autoadd_stream_info(dynamic raw);
@@ -1380,6 +1386,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SourceDescriptor sse_decode_box_autoadd_source_descriptor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SourceSummary sse_decode_box_autoadd_source_summary(
     SseDeserializer deserializer,
   );
 
@@ -2026,6 +2037,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SnapshotDto? sse_decode_opt_box_autoadd_snapshot_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SourceSummary? sse_decode_opt_box_autoadd_source_summary(
     SseDeserializer deserializer,
   );
 
@@ -2766,6 +2782,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_source_descriptor(
     SourceDescriptor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_source_summary(
+    SourceSummary self,
     SseSerializer serializer,
   );
 
@@ -3600,6 +3622,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_snapshot_dto(
     SnapshotDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_source_summary(
+    SourceSummary? self,
     SseSerializer serializer,
   );
 

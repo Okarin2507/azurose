@@ -438,10 +438,17 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `NothingToPlay` instead of playing a neighbour). `insert_play_next_album` and
   `add_album_to_queue` resolve the whole album in Rust, so only the opaque album key crosses FFI.
   The WP5.16c online surface follows the same split: `api/lyrics.rs` (`search_online_lyrics`,
-  `apply_lyrics`), `api/library.rs` (`search_online_album_covers`, `set_album_cover_from_urls`,
+  `apply_lyrics`, and `reload_lyrics` for `Lyrics::ReloadCurrent`, WP5.4),
+  `api/library.rs` (`search_online_album_covers`, `set_album_cover_from_urls`,
   `artist_picture`, `change_artist_picture`, `reset_artist_picture`, `refresh_artist_picture`,
   `refresh_all_artist_pictures`) and `api/playlists.rs` (`preview_playlist_link_import`,
-  `create_playlist_from_link_import`) are thin projections of the engine commands/queries above;
+  `create_playlist_from_link_import`, and `create_playlist_with_tracks` for
+  `Collections::CreatePlaylistWithTracks`, WP5.4's save-queue-as-playlist) are thin projections of the engine commands/queries above; the Dart projection store folds
+  `Lyrics::Updated` into its state (cleared on a track change, kept across a resync only when
+  it belongs to the snapshot's current track). `QueueSnapshot` and `Transport::QueueChanged`
+  carry `upcoming_source_start` (the user-section boundary while a user track plays, `cursor + 1`
+  while a source track plays, 0 while nothing plays) and the event also carries `source_cursor`/`source` (WP5.4 review), so the
+  queue pane's source title and listing start stay current without a fresh snapshot;
   lookup failures map to the additive `BridgeErrorCode::OnlineFailed` (invalid queries/links stay
   `InvalidArgument`), and `Library::ArtistPictureChanged` projects as a library event payload.
   The same `api/library.rs` carries WP5.13's `scan_folders(folders)`

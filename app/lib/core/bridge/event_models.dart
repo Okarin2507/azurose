@@ -2,6 +2,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_models.dart';
+import 'package:azurose/core/bridge/lyrics_models.dart';
 import 'package:azurose/core/bridge/online_models.dart';
 
 /// A `Notice` the engine raised (errors, scan results, …).
@@ -158,6 +159,8 @@ final class ProjectionEvent {
     this.buffering,
     this.positionS,
     this.queue,
+    this.lyrics,
+    this.lyricsChanged = false,
     this.audio,
     this.libraryMeta,
     this.scanProgress,
@@ -220,6 +223,12 @@ final class ProjectionEvent {
   final double? positionS;
 
   final QueueState? queue;
+
+  /// `Lyrics::Updated` (WP5.4). [lyricsChanged] distinguishes "no lyrics
+  /// event" from "the current track's lyrics are now null" ([lyrics] null).
+  final LyricsUpdated? lyrics;
+  final bool lyricsChanged;
+
   final AudioPatch? audio;
   final LibraryMeta? libraryMeta;
 

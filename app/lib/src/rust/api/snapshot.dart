@@ -142,6 +142,9 @@ class QueueStateDto {
   final int playNextLen;
   final int playNextPos;
   final SourceSummary source;
+
+  /// First upcoming source index (see engine `QueueSnapshot`).
+  final int upcomingSourceStart;
   final bool shuffle;
   final RepeatMode repeat;
   final QueueRefDto? current;
@@ -153,6 +156,7 @@ class QueueStateDto {
     required this.playNextLen,
     required this.playNextPos,
     required this.source,
+    required this.upcomingSourceStart,
     required this.shuffle,
     required this.repeat,
     this.current,
@@ -166,6 +170,7 @@ class QueueStateDto {
       playNextLen.hashCode ^
       playNextPos.hashCode ^
       source.hashCode ^
+      upcomingSourceStart.hashCode ^
       shuffle.hashCode ^
       repeat.hashCode ^
       current.hashCode ^
@@ -181,6 +186,7 @@ class QueueStateDto {
           playNextLen == other.playNextLen &&
           playNextPos == other.playNextPos &&
           source == other.source &&
+          upcomingSourceStart == other.upcomingSourceStart &&
           shuffle == other.shuffle &&
           repeat == other.repeat &&
           current == other.current &&

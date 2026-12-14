@@ -134,12 +134,59 @@ mixin FrbLibraryQueries implements Bridge {
       rust.scanReplayGainAlbum(albumKey: albumKey);
 
   @override
+  Future<QueuePage> queuePage({
+    required QueueSection section,
+    required int offset,
+    required int limit,
+  }) async {
+    final rust.QueuePage page = await rust.queuePage(
+      section: _queueSection(section),
+      offset: offset,
+      limit: limit,
+    );
+    return QueuePage(
+      items: page.items
+          .map(
+            (rust.QueueItemDto item) => QueueItem(
+              ref: QueueRef(
+                section: _queueSectionFromDto(item.position.section),
+                index: item.position.index,
+              ),
+              track: Track(
+                key: item.track.key,
+                title: item.track.title,
+                artist: item.track.artist,
+                album: item.track.album,
+                durationS: item.track.durationS,
+              ),
+            ),
+          )
+          .toList(growable: false),
+      offset: page.offset,
+      total: page.total,
+      generation: page.generation,
+    );
+  }
+
+  @override
   Future<void> scanFolders(List<String> folders) =>
       rust.scanFolders(folders: folders);
 
   @override
   Future<List<String>> pickMusicFolders() => rust.pickMusicFolders();
 }
+
+rust_player.QueueSectionDto _queueSection(QueueSection section) =>
+    switch (section) {
+      QueueSection.playNext => rust_player.QueueSectionDto.playNext,
+      QueueSection.source => rust_player.QueueSectionDto.source,
+    };
+
+QueueSection _queueSectionFromDto(rust_player.QueueSectionDto section) =>
+    switch (section) {
+      rust_player.QueueSectionDto.playNext => QueueSection.playNext,
+      rust_player.QueueSectionDto.source => QueueSection.source,
+    };
 
 rust.LibrarySort _sort(LibrarySort sort) => switch (sort) {
   LibrarySort.addedDesc => rust.LibrarySort.addedDesc,
