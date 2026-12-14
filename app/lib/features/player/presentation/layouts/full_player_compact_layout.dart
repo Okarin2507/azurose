@@ -13,7 +13,11 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
+
+import 'dart:async';
+
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_audio_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
@@ -67,7 +71,7 @@ class _FullPlayerCompactLayoutState
     _tabs = TabController(
       length: 4,
       vsync: this,
-      initialIndex: ref.read(fullPlayerProvider).tab.index,
+      initialIndex: fullPlayerCompactIndex(ref.read(fullPlayerProvider).tab),
     );
     _tabs.addListener(_onTabChanged);
   }
@@ -83,7 +87,7 @@ class _FullPlayerCompactLayoutState
     if (_tabs.indexIsChanging) {
       return;
     }
-    final FullPlayerTab tab = FullPlayerTabX.fromIndex(_tabs.index);
+    final FullPlayerTab tab = fullPlayerTabFromCompactIndex(_tabs.index);
     if (tab != ref.read(fullPlayerProvider).tab) {
       ref.read(fullPlayerProvider.notifier).selectTab(tab);
     }
@@ -98,8 +102,8 @@ class _FullPlayerCompactLayoutState
       FullPlayerState? previous,
       FullPlayerState next,
     ) {
-      if (_tabs.index != next.tab.index) {
-        _tabs.animateTo(next.tab.index);
+      if (_tabs.index != fullPlayerCompactIndex(next.tab)) {
+        _tabs.animateTo(fullPlayerCompactIndex(next.tab));
       }
     });
     final Track? track = widget.playback.current;
@@ -121,6 +125,10 @@ class _FullPlayerCompactLayoutState
             controller: _tabs,
             children: <Widget>[
               _PlayingTab(
+                onSwipePrevious: () =>
+                    ref.read(playerControllerProvider).previous().ignore(),
+                onSwipeNext: () =>
+                    ref.read(playerControllerProvider).next().ignore(),
                 playback: widget.playback,
                 queue: widget.queue,
                 audio: widget.audio,
@@ -131,7 +139,7 @@ class _FullPlayerCompactLayoutState
                     .read(fullPlayerProvider.notifier)
                     .selectTab(FullPlayerTab.audio),
               ),
-              const UpNextTab(),
+              const UpNextTab(swipeToDismiss: true),
               const LyricsTab(),
               FullPlayerAudioSection(
                 audio: widget.audio,
@@ -152,6 +160,8 @@ class _FullPlayerCompactLayoutState
 /// The Playing tab: large cover, title/artist, chips, transport (§4.7).
 class _PlayingTab extends StatelessWidget {
   const _PlayingTab({
+    required this.onSwipePrevious,
+    required this.onSwipeNext,
     required this.playback,
     required this.queue,
     required this.audio,
@@ -167,6 +177,8 @@ class _PlayingTab extends StatelessWidget {
   final PlatformState platform;
   final String? coverPath;
   final VoidCallback onClose;
+  final VoidCallback onSwipePrevious;
+  final VoidCallback onSwipeNext;
   final VoidCallback onChipPressed;
 
   @override
@@ -204,6 +216,8 @@ class _PlayingTab extends StatelessWidget {
                         coverLetter: track.album,
                         coverSemanticLabel: track.title,
                         extent: extent,
+                        onSwipePrevious: onSwipePrevious,
+                        onSwipeNext: onSwipeNext,
                         onSwipeDown: onClose,
                       ),
                     ),

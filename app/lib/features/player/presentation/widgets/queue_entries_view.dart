@@ -24,6 +24,7 @@ Key queueEntryKey(QueueFlatEntry entry) => switch (entry.kind) {
 /// The pane's drag-reorderable list.
 class QueueEntriesView extends StatelessWidget {
   const QueueEntriesView({
+    this.swipeToDismiss = false,
     required this.entries,
     required this.queue,
     required this.current,
@@ -40,6 +41,8 @@ class QueueEntriesView extends StatelessWidget {
     super.key,
   });
 
+  /// Compact rows dismiss by swipe (see `UpNextTab.swipeToDismiss`).
+  final bool swipeToDismiss;
   final List<QueueFlatEntry> entries;
   final QueueState queue;
   final Track? current;
@@ -65,6 +68,7 @@ class QueueEntriesView extends StatelessWidget {
         for (int index = 0; index < entries.length; index++)
           QueueEntryTile(
             key: queueEntryKey(entries[index]),
+            swipeToDismiss: swipeToDismiss,
             entry: entries[index],
             flatIndex: index,
             queue: queue,

@@ -107,7 +107,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get playerCloseFull => 'Close full player';
+  String get playerCloseFull => 'Close full player (Esc)';
 
   @override
   String get playerNothingPlayingBody =>
@@ -125,10 +125,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get playerCoverSwipeNext => 'Next track';
-
-  @override
-  String get playerCoverSwipePrevious => 'Previous track';
+  String get playerCoverSwipeHint =>
+      'Swipe sideways to change track, down to close';
 
   @override
   String get placeholderTitle => 'Coming soon';

@@ -44,11 +44,11 @@ class FullPlayerCover extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
+    final bool swipable =
+        onSwipeNext != null || onSwipePrevious != null || onSwipeDown != null;
     final Widget cover = Semantics(
       label: coverSemanticLabel,
-      hint: onSwipeNext == null && onSwipePrevious == null
-          ? null
-          : '${l10n.playerCoverSwipePrevious}, ${l10n.playerCoverSwipeNext}',
+      hint: swipable ? l10n.playerCoverSwipeHint : null,
       child: Material(
         shape: MaterialShapeBorder(shape: MaterialShapes.square),
         clipBehavior: Clip.antiAlias,

@@ -24,8 +24,27 @@ class FullPlayerLayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final AppSnapshot? snapshot = ref.watch(snapshotProvider);
-    if (snapshot == null) {
+    // Select like the player bar (review nit), never the whole snapshot.
+    final ({
+      PlaybackState playback,
+      QueueState queue,
+      AudioState audio,
+      PlatformState platform,
+    })?
+    selected = ref.watch(
+      projectionProvider.select((ProjectionState s) {
+        final AppSnapshot? snapshot = s.snapshot;
+        return snapshot == null
+            ? null
+            : (
+                playback: snapshot.playback,
+                queue: snapshot.queue,
+                audio: snapshot.audio,
+                platform: snapshot.platform,
+              );
+      }),
+    );
+    if (selected == null) {
       // No snapshot yet (§8.2: a thin progress line, no page spinner).
       return Material(
         color: scheme.surface,
@@ -36,13 +55,15 @@ class FullPlayerLayer extends ConsumerWidget {
     return Material(
       color: scheme.surface,
       child: FullPlayerWideLayout(
-        playback: snapshot.playback,
-        queue: snapshot.queue,
-        audio: snapshot.audio,
-        platform: snapshot.platform,
+        playback: selected.playback,
+        queue: selected.queue,
+        audio: selected.audio,
+        platform: selected.platform,
         coverPath: coverPath,
         onClose: () => ref.read(fullPlayerProvider.notifier).closeLayer(),
-        onAudioPressed: () => context.go(SettingsRoutes.settings),
+        // Settings → Audio output (WP5.5, `audio` slug); the router
+        // listener closes the layer on this navigation (fix 5).
+        onAudioPressed: () => context.go(SettingsRoutes.group('audio')),
       ),
     );
   }

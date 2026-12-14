@@ -3,12 +3,13 @@
 /// Shuffle, previous, play/pause, next and repeat, the seek line (the
 /// shared `SeekBar`, so ticks rebuild only the seek row — §7.3 rule 4),
 /// the volume controls and, on wide windows, the labelled "Audio" tonal
-/// button that opens the audio panel (O4; until WP5.6 lands it opens the
-/// audio settings destination, like the output chip). Like and
-/// add-to-playlist are GAP-B1/WP5.6 (no bridge wrapper yet — the player
-/// bar omits them the same way). States follow §8.1 S11: buffering shows a
-/// spinner on the play button, a playback failure shows the error surface
-/// with Skip.
+/// button that opens Settings → Audio output (the O4 panel replaces that
+/// destination wiring in WP5.6). Like and add-to-playlist are GAP-B1/WP5.6
+/// (no bridge wrapper yet — the player bar omits them the same way).
+/// States follow §8.1 S11: buffering shows a spinner on the play button;
+/// a playback failure shows the error surface with Skip only while the
+/// track recorded with the notice is still current (the projection store
+/// owns that key and the dismissal — WP5.3 review round 1).
 library;
 
 import 'dart:async';
@@ -24,7 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 /// The seek line, transport row and volume of the full player.
-class FullPlayerTransportSection extends ConsumerStatefulWidget {
+class FullPlayerTransportSection extends ConsumerWidget {
   const FullPlayerTransportSection({
     required this.playback,
     required this.queue,
@@ -43,33 +44,29 @@ class FullPlayerTransportSection extends ConsumerStatefulWidget {
   final VoidCallback? onAudioPressed;
 
   @override
-  ConsumerState<FullPlayerTransportSection> createState() =>
-      _FullPlayerTransportSectionState();
-}
-
-class _FullPlayerTransportSectionState
-    extends ConsumerState<FullPlayerTransportSection> {
-  /// The playback-failed notice the user dismissed with Skip; a *new*
-  /// failure is a new notice instance and shows again (§8.1 S11).
-  Notice? _dismissedFailure;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
-    final PlaybackState playback = widget.playback;
-    final QueueState queue = widget.queue;
-    final AudioState audio = widget.audio;
     final Track? track = playback.current;
     final bool playing = playback.playing;
-    final Notice? notice = ref.watch(
-      projectionProvider.select((ProjectionState s) => s.notice),
-    );
+    final ({Notice? notice, String? failedKey, bool dismissed}) failure = ref
+        .watch(
+          projectionProvider.select(
+            (ProjectionState s) => (
+              notice: s.notice,
+              failedKey: s.playbackFailedTrackKey,
+              dismissed: s.playbackFailedDismissed,
+            ),
+          ),
+        );
+    // The banner lives only as long as the failed track itself: once the
+    // engine auto-advances (or the user skips), it must not cover — or
+    // skip — the healthy next track.
     final bool showFailure =
-        notice != null &&
-        notice.code == NoticeCode.playbackFailed &&
-        !identical(notice, _dismissedFailure) &&
-        track != null;
+        failure.notice?.code == NoticeCode.playbackFailed &&
+        track != null &&
+        failure.failedKey == track.key &&
+        !failure.dismissed;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -80,7 +77,7 @@ class _FullPlayerTransportSectionState
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: _PlaybackFailedBanner(
               onSkip: () {
-                setState(() => _dismissedFailure = notice);
+                ref.read(projectionProvider.notifier).dismissPlaybackFailure();
                 controller.next().ignore();
               },
             ),
@@ -161,10 +158,10 @@ class _FullPlayerTransportSectionState
                   onVolumeChanged: (double v) =>
                       controller.setVolume(v).ignore(),
                 ),
-                if (widget.showAudioButton) ...<Widget>[
+                if (showAudioButton) ...<Widget>[
                   const SizedBox(width: 8),
                   FilledButton.tonal(
-                    onPressed: widget.onAudioPressed,
+                    onPressed: onAudioPressed,
                     child: Text(l10n.playerAudio),
                   ),
                 ],

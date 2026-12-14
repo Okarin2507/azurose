@@ -17,6 +17,8 @@ final class ProjectionState {
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
+      playbackFailedTrackKey = null,
+      playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
@@ -30,6 +32,8 @@ final class ProjectionState {
     this.outputDeviceLost,
     this.undo,
     this.undoExpiredToken,
+    this.playbackFailedTrackKey,
+    this.playbackFailedDismissed = false,
     this.scanProgress,
     this.scanFinishedCancelled,
     this.artistPictureChanged,
@@ -51,6 +55,8 @@ final class ProjectionState {
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
+      playbackFailedTrackKey = null,
+      playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
@@ -65,6 +71,8 @@ final class ProjectionState {
       outputDeviceLost = null,
       undo = null,
       undoExpiredToken = null,
+      playbackFailedTrackKey = null,
+      playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
@@ -105,6 +113,17 @@ final class ProjectionState {
 
   /// The last token the engine expired, for the snackbar coordinator.
   final int? undoExpiredToken;
+
+  /// The track key that was current when the last `playbackFailed` notice
+  /// arrived (WP5.3 review round 1). The engine auto-advances past a
+  /// failed track, so the failure surface shows only while this key is
+  /// still current — never over the healthy next track.
+  final String? playbackFailedTrackKey;
+
+  /// Whether the user dismissed the playback-failure surface for
+  /// [playbackFailedTrackKey] (stored here, not in widget state, so
+  /// closing and reopening the player does not resurrect it).
+  final bool playbackFailedDismissed;
 
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;

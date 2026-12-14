@@ -100,21 +100,36 @@ class FullPlayerWideLayout extends StatelessWidget {
       children: <Widget>[
         SizedBox(
           width: 340,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                FullPlayerCover(
-                  coverPath: coverPath,
-                  coverLetter: track.album,
-                  coverSemanticLabel: track.title,
-                  extent: 292,
+          // Height-aware cover + scroll (review round 1, fix 8): at
+          // short window heights the fixed 292 dp cover plus title block
+          // overflowed the column (1100×650, 1280×720 with the failure
+          // banner). The cover shrinks with the available height and the
+          // column scrolls rather than overflowing.
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double extent = (constraints.maxWidth - 48).clamp(
+                120.0,
+                constraints.hasBoundedHeight
+                    ? (constraints.maxHeight - 190).clamp(120.0, 292.0)
+                    : 292.0,
+              );
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    FullPlayerCover(
+                      coverPath: coverPath,
+                      coverLetter: track.album,
+                      coverSemanticLabel: track.title,
+                      extent: extent,
+                    ),
+                    const SizedBox(height: 16),
+                    _titleBlock(context, l10n, track),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                _titleBlock(context, l10n, track),
-              ],
-            ),
+              );
+            },
           ),
         ),
         const VerticalDivider(width: 1),
@@ -124,27 +139,37 @@ class FullPlayerWideLayout extends StatelessWidget {
   }
 
   Widget _stacked(BuildContext context, AppLocalizations l10n, Track track) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              FullPlayerCover(
-                coverPath: coverPath,
-                coverLetter: track.album,
-                coverSemanticLabel: track.title,
-                extent: 160,
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // Short windows (900×500, fix 8): shrink the cover with the
+        // height so the tabs keep a usable height instead of the column
+        // overflowing.
+        final double extent = constraints.hasBoundedHeight
+            ? (constraints.maxHeight * 0.3).clamp(88.0, 160.0)
+            : 160.0;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  FullPlayerCover(
+                    coverPath: coverPath,
+                    coverLetter: track.album,
+                    coverSemanticLabel: track.title,
+                    extent: extent,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(child: _titleBlock(context, l10n, track)),
+                ],
               ),
-              const SizedBox(width: 16),
-              Expanded(child: _titleBlock(context, l10n, track)),
-            ],
-          ),
-        ),
-        const Expanded(child: FullPlayerTabs()),
-      ],
+            ),
+            const Expanded(child: FullPlayerTabs()),
+          ],
+        );
+      },
     );
   }
 

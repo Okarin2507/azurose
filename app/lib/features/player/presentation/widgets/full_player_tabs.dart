@@ -32,7 +32,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
     _tabs = TabController(
       length: 2,
       vsync: this,
-      initialIndex: ref.read(fullPlayerProvider).tab.wideIndex,
+      initialIndex: fullPlayerWideIndex(ref.read(fullPlayerProvider).tab),
     );
     _tabs.addListener(_onTabChanged);
   }
@@ -48,7 +48,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
     if (_tabs.indexIsChanging) {
       return;
     }
-    final FullPlayerTab tab = FullPlayerTabX.wideFromIndex(_tabs.index);
+    final FullPlayerTab tab = fullPlayerTabFromWideIndex(_tabs.index);
     if (tab != ref.read(fullPlayerProvider).tab) {
       ref.read(fullPlayerProvider.notifier).selectTab(tab);
     }
@@ -62,8 +62,8 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
       FullPlayerState? previous,
       FullPlayerState next,
     ) {
-      if (_tabs.index != next.tab.wideIndex) {
-        _tabs.animateTo(next.tab.wideIndex);
+      if (_tabs.index != fullPlayerWideIndex(next.tab)) {
+        _tabs.animateTo(fullPlayerWideIndex(next.tab));
       }
     });
     return Column(

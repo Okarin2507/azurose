@@ -16,31 +16,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// Compact/Medium (UX-D21).
 enum FullPlayerTab { playing, upNext, lyrics, audio }
 
-extension FullPlayerTabX on FullPlayerTab {
-  /// Index into the compact route's four-tab `TabBar`.
-  int get index => switch (this) {
-    FullPlayerTab.playing => 0,
-    FullPlayerTab.upNext => 1,
-    FullPlayerTab.lyrics => 2,
-    FullPlayerTab.audio => 3,
-  };
+/// Index into the compact route's four-tab `TabBar` (Playing, Up next,
+/// Lyrics, Audio). Explicit mapping, never `Enum.index` (review round 1).
+int fullPlayerCompactIndex(FullPlayerTab tab) => switch (tab) {
+  FullPlayerTab.playing => 0,
+  FullPlayerTab.upNext => 1,
+  FullPlayerTab.lyrics => 2,
+  FullPlayerTab.audio => 3,
+};
 
-  /// The tab for a compact `TabBar` index; anything else is [playing].
-  static FullPlayerTab fromIndex(int index) => switch (index) {
-    1 => FullPlayerTab.upNext,
-    2 => FullPlayerTab.lyrics,
-    3 => FullPlayerTab.audio,
-    _ => FullPlayerTab.playing,
-  };
+/// The tab for a compact `TabBar` index; anything else is [playing].
+FullPlayerTab fullPlayerTabFromCompactIndex(int index) => switch (index) {
+  1 => FullPlayerTab.upNext,
+  2 => FullPlayerTab.lyrics,
+  3 => FullPlayerTab.audio,
+  _ => FullPlayerTab.playing,
+};
 
-  /// Index into the wide layer's two-tab ("Up next | Lyrics") strip.
-  /// [playing] and [audio] have no wide tab and map to [upNext].
-  int get wideIndex => this == FullPlayerTab.lyrics ? 1 : 0;
+/// Index into the wide layer's two-tab ("Up next | Lyrics") strip.
+/// [playing] and [audio] have no wide tab and map to Up next.
+int fullPlayerWideIndex(FullPlayerTab tab) =>
+    tab == FullPlayerTab.lyrics ? 1 : 0;
 
-  /// The wide tab for [index] (0 is Up next; anything else is Lyrics).
-  static FullPlayerTab wideFromIndex(int index) =>
-      index == 1 ? FullPlayerTab.lyrics : FullPlayerTab.upNext;
-}
+/// The wide tab for [index] (0 is Up next; anything else is Lyrics).
+FullPlayerTab fullPlayerTabFromWideIndex(int index) =>
+    index == 1 ? FullPlayerTab.lyrics : FullPlayerTab.upNext;
+
+/// The one "layer visible" predicate (WP5.3 review round 1): the layer
+/// renders only on Expanded/Large windows, so every consumer — shell,
+/// shortcuts, tests — must ask this, never `layerOpen` alone. A layer
+/// left open while narrowed is hidden state, not a visible layer.
+bool fullPlayerLayerVisible(FullPlayerState state, double windowWidth) =>
+    state.layerOpen && windowWidth >= 840;
 
 /// Whether the wide layer is open, and the full player's last tab.
 final class FullPlayerState {

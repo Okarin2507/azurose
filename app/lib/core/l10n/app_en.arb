@@ -124,7 +124,7 @@
       "album": {"type": "String", "example": "Afterglow"}
     }
   },
-  "playerCloseFull": "Close full player",
+  "playerCloseFull": "Close full player (Esc)",
   "@playerCloseFull": {
     "description": "Tooltip of the full player's close button (UX_SPEC §4.7)."
   },
@@ -149,13 +149,9 @@
       "bitrate": {"type": "int", "example": "256"}
     }
   },
-  "playerCoverSwipeNext": "Next track",
-  "@playerCoverSwipeNext": {
-    "description": "Semantics hint of the compact cover swipe that skips to the next track (UX_SPEC §4.7)."
-  },
-  "playerCoverSwipePrevious": "Previous track",
-  "@playerCoverSwipePrevious": {
-    "description": "Semantics hint of the compact cover swipe that goes to the previous track (UX_SPEC §4.7)."
+  "playerCoverSwipeHint": "Swipe sideways to change track, down to close",
+  "@playerCoverSwipeHint": {
+    "description": "Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes)."
   },
   "placeholderTitle": "Coming soon",
   "@placeholderTitle": {

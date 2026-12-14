@@ -93,6 +93,7 @@ class QueueEntryTile extends StatelessWidget {
     required this.onRowKey,
     required this.onClearPlayNext,
     required this.onShowMore,
+    this.swipeToDismiss = false,
     super.key,
   });
 
@@ -108,6 +109,11 @@ class QueueEntryTile extends StatelessWidget {
   final KeyEventResult Function(KeyEvent event, QueueRef rowRef) onRowKey;
   final VoidCallback onClearPlayNext;
   final ValueChanged<QueueSection> onShowMore;
+
+  /// Compact/Medium rows (fix 11): wrap upcoming rows in a
+  /// swipe-to-dismiss `Dismissible` that removes through the same
+  /// [onRemoveRow] (catalogue Undo snackbar) as the remove button.
+  final bool swipeToDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +193,7 @@ class QueueEntryTile extends StatelessWidget {
         final int start = isSource ? pane.sourceStart : pane.playNextStart;
         final int lastIndex =
             (isSource ? queue.sourceLen : queue.playNextLen) - 1;
-        return KeyedSubtree(
+        final Widget rowWidget = KeyedSubtree(
           key: ValueKey<QueueRef>(itemRef),
           child: Builder(
             builder: (BuildContext rowContext) => Focus(
@@ -212,6 +218,29 @@ class QueueEntryTile extends StatelessWidget {
               ),
             ),
           ),
+        );
+        if (!swipeToDismiss) {
+          return rowWidget;
+        }
+        // Swipe-to-dismiss (UX_SPEC §4.6 Compact/Medium): dispatch the
+        // removal (Undo snackbar via the catalogue) and return false so
+        // the row stays until the engine's revision reload drops it —
+        // the list is provider-driven, never locally mutated.
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return Dismissible(
+          key: ValueKey<QueueRef>(itemRef),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            color: scheme.errorContainer,
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 16),
+            child: Icon(AzuroseIcons.close, color: scheme.onErrorContainer),
+          ),
+          confirmDismiss: (DismissDirection direction) async {
+            onRemoveRow(itemRef, item.track.title);
+            return false;
+          },
+          child: rowWidget,
         );
       case QueueEntryKind.showMore:
         return KeyedSubtree(

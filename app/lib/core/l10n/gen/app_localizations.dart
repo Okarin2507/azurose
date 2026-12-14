@@ -262,7 +262,7 @@ abstract class AppLocalizations {
   /// Tooltip of the full player's close button (UX_SPEC §4.7).
   ///
   /// In en, this message translates to:
-  /// **'Close full player'**
+  /// **'Close full player (Esc)'**
   String get playerCloseFull;
 
   /// Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11).
@@ -289,17 +289,11 @@ abstract class AppLocalizations {
   /// **'{codec} · {rate} kHz · {bitrate} kbps'**
   String playerSpecStream(String codec, String rate, int bitrate);
 
-  /// Semantics hint of the compact cover swipe that skips to the next track (UX_SPEC §4.7).
+  /// Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes).
   ///
   /// In en, this message translates to:
-  /// **'Next track'**
-  String get playerCoverSwipeNext;
-
-  /// Semantics hint of the compact cover swipe that goes to the previous track (UX_SPEC §4.7).
-  ///
-  /// In en, this message translates to:
-  /// **'Previous track'**
-  String get playerCoverSwipePrevious;
+  /// **'Swipe sideways to change track, down to close'**
+  String get playerCoverSwipeHint;
 
   /// Heading of a destination placeholder in P4; P5 builds the real screen.
   ///
