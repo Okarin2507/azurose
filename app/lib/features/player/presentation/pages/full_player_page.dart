@@ -1,13 +1,22 @@
-/// The full player (S11, UX_SPEC §3.1, §4.7): the shared now-playing surface
-/// and the transport. WP5.3 adds lyrics, the queue and the audio tab.
+/// The full-player route (S11, UX_SPEC §4.7, WP5.3).
+///
+/// On Compact/Medium the full player is a route (the shell's rail and
+/// player bar are gone); on wide windows the shell shows the same wide
+/// layout as a content layer instead (UX-D7) and this route is only
+/// reached directly (deep link, the shot harness). The body adapts by
+/// width either way. Opening tab: the controller's last tab (default
+/// Playing on Compact, UX-D21) — the shell sets it before navigating, and
+/// `Q`/`L` switch it while the route is up (§9.2).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/application/current_cover_controller.dart';
+import 'package:azurose/features/player/presentation/layouts/full_player_compact_layout.dart';
+import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
+import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
-import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,69 +25,62 @@ import 'package:material_ui/material_ui.dart';
 class FullPlayerPage extends ConsumerWidget {
   const FullPlayerPage({super.key});
 
+  void _close(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/library');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final PlaybackState? playback = ref.watch(
-      projectionProvider.select((ProjectionState s) => s.snapshot?.playback),
-    );
-    final Track? track = playback?.current;
-    final PlayerController controller = ref.read(playerControllerProvider);
-    final bool playing = playback?.playing ?? false;
+    final AppSnapshot? snapshot = ref.watch(snapshotProvider);
+    final Track? track = snapshot?.playback.current;
+    final String? coverPath = ref.watch(currentCoverProvider);
+    final bool wide = MediaQuery.sizeOf(context).width >= 840;
+    if (snapshot == null) {
+      // Loading (§8.2): a thin progress line, no page spinner.
+      return const Scaffold(
+        body: Column(children: <Widget>[LinearProgressIndicator()]),
+      );
+    }
+    if (wide) {
+      // The wide layout carries its own header (UX-D7 layer framing);
+      // an AppBar here would duplicate its title and close button.
+      return Scaffold(
+        body: FullPlayerWideLayout(
+          playback: snapshot.playback,
+          queue: snapshot.queue,
+          audio: snapshot.audio,
+          platform: snapshot.platform,
+          coverPath: coverPath,
+          onClose: () => _close(context),
+          onAudioPressed: () => context.go(SettingsRoutes.settings),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(AzuroseIcons.close),
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/library'),
+          tooltip: l10n.playerCloseFull,
+          onPressed: () => _close(context),
         ),
-        title: Text(track?.title ?? l10n.playerNothingPlaying),
+        title: Text(
+          track == null ? l10n.playerNothingPlaying : l10n.queueNowPlaying,
+        ),
       ),
-      body: playback == null
-          ? const SizedBox.shrink()
-          : Column(
-              children: <Widget>[
-                Expanded(
-                  child: Center(
-                    child: NowPlayingSurface(
-                      layout: NowPlayingLayout.full,
-                      title: track?.title ?? l10n.playerNothingPlaying,
-                      artist: track?.artist,
-                      position: ref.watch(playbackPositionProvider),
-                      durationS: playback.durationS,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      IconButton(
-                        icon: const Icon(AzuroseIcons.skipPrevious),
-                        tooltip: l10n.playerPreviousTooltip,
-                        onPressed: () => controller.previous().ignore(),
-                      ),
-                      IconButton.filled(
-                        icon: Icon(
-                          playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-                        ),
-                        tooltip: playing
-                            ? l10n.playerPauseTooltip
-                            : l10n.playerPlayTooltip,
-                        onPressed: () => controller.togglePlayPause().ignore(),
-                      ),
-                      IconButton(
-                        icon: const Icon(AzuroseIcons.skipNext),
-                        tooltip: l10n.playerNextTooltip,
-                        onPressed: () => controller.next().ignore(),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+      body: FullPlayerCompactLayout(
+        playback: snapshot.playback,
+        queue: snapshot.queue,
+        audio: snapshot.audio,
+        platform: snapshot.platform,
+        coverPath: coverPath,
+        onClose: () => _close(context),
+        onAudioPressed: () => context.go(SettingsRoutes.settings),
+      ),
     );
   }
 }

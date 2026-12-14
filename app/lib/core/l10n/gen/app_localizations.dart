@@ -235,6 +235,72 @@ abstract class AppLocalizations {
   /// **'Seek'**
   String get playerSeek;
 
+  /// Cover tab of the compact full player (UX_SPEC §4.7, UX-D21).
+  ///
+  /// In en, this message translates to:
+  /// **'Playing'**
+  String get playerTabPlaying;
+
+  /// Audio tab of the compact full player and the wide layer's audio button (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get playerAudio;
+
+  /// Artist and album line of the full player (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · {album}'**
+  String playerArtistAlbum(String artist, String album);
+
+  /// Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Now playing · {album}'**
+  String fullPlayerTitle(String album);
+
+  /// Tooltip of the full player's close button (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Close full player'**
+  String get playerCloseFull;
+
+  /// Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Play something from your library and it will show here.'**
+  String get playerNothingPlayingBody;
+
+  /// Error state of the full player when playback of the current file failed (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t play this file'**
+  String get playerPlaybackFailed;
+
+  /// Action of the playback-failed state: skip to the next track (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get playerSkipTrack;
+
+  /// Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bitrate} kbps'**
+  String playerSpecStream(String codec, String rate, int bitrate);
+
+  /// Semantics hint of the compact cover swipe that skips to the next track (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Next track'**
+  String get playerCoverSwipeNext;
+
+  /// Semantics hint of the compact cover swipe that goes to the previous track (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Previous track'**
+  String get playerCoverSwipePrevious;
+
   /// Heading of a destination placeholder in P4; P5 builds the real screen.
   ///
   /// In en, this message translates to:

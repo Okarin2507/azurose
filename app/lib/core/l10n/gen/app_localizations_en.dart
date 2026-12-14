@@ -91,6 +91,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerSeek => 'Seek';
 
   @override
+  String get playerTabPlaying => 'Playing';
+
+  @override
+  String get playerAudio => 'Audio';
+
+  @override
+  String playerArtistAlbum(String artist, String album) {
+    return '$artist · $album';
+  }
+
+  @override
+  String fullPlayerTitle(String album) {
+    return 'Now playing · $album';
+  }
+
+  @override
+  String get playerCloseFull => 'Close full player';
+
+  @override
+  String get playerNothingPlayingBody =>
+      'Play something from your library and it will show here.';
+
+  @override
+  String get playerPlaybackFailed => 'Can\'t play this file';
+
+  @override
+  String get playerSkipTrack => 'Skip';
+
+  @override
+  String playerSpecStream(String codec, String rate, int bitrate) {
+    return '$codec · $rate kHz · $bitrate kbps';
+  }
+
+  @override
+  String get playerCoverSwipeNext => 'Next track';
+
+  @override
+  String get playerCoverSwipePrevious => 'Previous track';
+
+  @override
   String get placeholderTitle => 'Coming soon';
 
   @override

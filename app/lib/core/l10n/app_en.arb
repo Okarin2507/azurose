@@ -101,6 +101,62 @@
   "@playerSeek": {
     "description": "Accessibility label of the seek slider."
   },
+  "playerTabPlaying": "Playing",
+  "@playerTabPlaying": {
+    "description": "Cover tab of the compact full player (UX_SPEC §4.7, UX-D21)."
+  },
+  "playerAudio": "Audio",
+  "@playerAudio": {
+    "description": "Audio tab of the compact full player and the wide layer's audio button (UX_SPEC §4.7)."
+  },
+  "playerArtistAlbum": "{artist} · {album}",
+  "@playerArtistAlbum": {
+    "description": "Artist and album line of the full player (UX_SPEC §4.7).",
+    "placeholders": {
+      "artist": {"type": "String", "example": "The Lanterns"},
+      "album": {"type": "String", "example": "Afterglow"}
+    }
+  },
+  "fullPlayerTitle": "Now playing · {album}",
+  "@fullPlayerTitle": {
+    "description": "Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).",
+    "placeholders": {
+      "album": {"type": "String", "example": "Afterglow"}
+    }
+  },
+  "playerCloseFull": "Close full player",
+  "@playerCloseFull": {
+    "description": "Tooltip of the full player's close button (UX_SPEC §4.7)."
+  },
+  "playerNothingPlayingBody": "Play something from your library and it will show here.",
+  "@playerNothingPlayingBody": {
+    "description": "Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11)."
+  },
+  "playerPlaybackFailed": "Can't play this file",
+  "@playerPlaybackFailed": {
+    "description": "Error state of the full player when playback of the current file failed (UX_SPEC §8.1 S11)."
+  },
+  "playerSkipTrack": "Skip",
+  "@playerSkipTrack": {
+    "description": "Action of the playback-failed state: skip to the next track (UX_SPEC §8.1 S11)."
+  },
+  "playerSpecStream": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecStream": {
+    "description": "Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "AAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bitrate": {"type": "int", "example": "256"}
+    }
+  },
+  "playerCoverSwipeNext": "Next track",
+  "@playerCoverSwipeNext": {
+    "description": "Semantics hint of the compact cover swipe that skips to the next track (UX_SPEC §4.7)."
+  },
+  "playerCoverSwipePrevious": "Previous track",
+  "@playerCoverSwipePrevious": {
+    "description": "Semantics hint of the compact cover swipe that goes to the previous track (UX_SPEC §4.7)."
+  },
   "placeholderTitle": "Coming soon",
   "@placeholderTitle": {
     "description": "Heading of a destination placeholder in P4; P5 builds the real screen."
