@@ -170,7 +170,18 @@ void main() {
 
     await _dragOnto(tester, find.text('Road trip'));
 
-    expect(_calls(bridge, 'tracksPage'), hasLength(1));
+    // The Expanded pane also loads Favorites on first paint; the drop must
+    // resolve exactly one album page.
+    final List<TrackScope> scopes = _calls(bridge, 'tracksPage')
+        .map(
+          (BridgeCall call) =>
+              (call.argument! as Map<String, Object?>)['scope']! as TrackScope,
+        )
+        .toList(growable: false);
+    expect(
+      scopes.where((TrackScope scope) => scope.kind == TrackScopeKind.album),
+      hasLength(1),
+    );
     expect(_calls(bridge, 'addTracksToPlaylist').single.argument, '<7:2>');
     expect(
       container.read(actionSnackBarProvider).current.value!.text,
@@ -200,7 +211,7 @@ void main() {
       drag: _tracks,
     );
 
-    await _dragOnto(tester, find.text('Favorites'));
+    await _dragOnto(tester, find.text('Favorites').first);
 
     expect(_calls(bridge, 'toggleLikeTracks').single.argument, <String>[
       '/music/two.flac',

@@ -36,8 +36,9 @@ class PlaylistsPage extends ConsumerStatefulWidget {
 }
 
 class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
-  /// The Expanded pane's selection; null shows the "select a playlist" hint.
-  PlaylistRef? _selected;
+  /// The Expanded pane's selection: Favorites first, like Library's Artists
+  /// pane (UX_SPEC §4.4 wireframe).
+  PlaylistRef? _selected = const PlaylistRef.liked();
 
   /// Expanded starts at 840 dp (UX_SPEC §1.3, §4.4).
   static const double _listDetailWidth = 840;
