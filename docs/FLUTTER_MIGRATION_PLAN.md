@@ -1181,7 +1181,7 @@ from `docs/UX_SPEC.md`.
 - [ ] **WP5.6 Overlays:** dialogs, popups, cover picker, lyric picker, lyrics batch, smart-playlist modal, tag editor,
   shortcuts modal.
 - [ ] **WP5.7 Stats and Recap:** charts drawn with `CustomPainter` (no chart packages), recap story/slides.
-- [ ] **WP5.8 Desktop integration wiring:** MPRIS, tray (close-to-tray), portal dialogs, single-instance forwarding,
+- [x] **WP5.8 Desktop integration wiring:** MPRIS, tray (close-to-tray), portal dialogs, single-instance forwarding,
   power tier, Discord RPC, output device and Direct ALSA settings, PipeWire bridge toggle.
 - [ ] **WP5.9 Keyboard shortcut parity** (README table and `SHORTCUT_GROUPS`).
 - [ ] **WP5.10 Linux packaging.**
@@ -1872,6 +1872,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-14 | **D-27 (owner): order changed** to P5 → P6 → P10 (YTM) → P7 (2.0.0 with YTM) → P9 (iOS) → P8 (Windows, last). Status board note, ordering logic, WP7.2, WP10.2 (Linux + Android), new WP8.7 (YTM on Windows) and the timeline updated. |
 | 2026-12-14 | **D-28 (owner):** WP6.4 push model confirmed; `_state.dart` suffix allowed in `application/` (§3.8 rule 4 and `check_dart_imports.dart` updated); PEQ editor disabled under bit-perfect output (follow-up WP5.5b after WP5.8 merges, since both touch `features/settings`); spec chip for local files (added to WP5.3's next fix round, additive playback-snapshot fields). |
 | 2026-12-14 | **D-29 (owner):** P10 (YTM) starts right after P5, in parallel with the rest of P6 (Android YTM after WP6.5). |
+| 2026-12-14 | **WP5.8 merged** into `phase/p5` (ticked): Linux desktop integration wiring — borderless title-bar close routed through `handleRequestAppExit` (close-to-tray, first-close prompt with single-flight guard, concurrent quit dismissal, fresh settings re-read on Remember, orderly engine shutdown + session/queue save), GTK runner window hide/show/minimise visibility sync, portal file/folder pickers (`crates/azurose-bridge/src/api/pickers.rs`) with graceful fallback + error snackbars, condvar-backed single-instance launch forwarding (`OpenUris` + `Raise`), power-tier animation disable override (`AnimationsAwarePageTransitionsBuilder`, zero-duration close prompt, `snapshotProvider.select` at app root), and `docs/Architect.md` sync. Reviews: round 1 (Claude Sonnet 5.5 high) 1 blocker (title-bar Close bypassing cancelable exit) + 6 important + 6 nits, fixed in `46e8411`/`ed3da33`; round 2 (Gemini 4 Hydrogen high fallback while Claude was rate-limited) MERGEABLE with no findings. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, 425 Flutter tests, Dart/Rust/README lints, FRB up to date. Open owner question: separate mini-player window WP before P7 (`ToggleMiniPlayer` currently falls back to raising the main window). |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
