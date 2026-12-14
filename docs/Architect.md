@@ -446,8 +446,8 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `Collections::CreatePlaylistWithTracks`, WP5.4's save-queue-as-playlist) are thin projections of the engine commands/queries above; the Dart projection store folds
   `Lyrics::Updated` into its state (cleared on a track change, kept across a resync only when
   it belongs to the snapshot's current track). `QueueSnapshot` and `Transport::QueueChanged`
-  carry `upcoming_source_start` (the user-section boundary while a user track plays, else
-  `cursor + 1`) and the event also carries `source_cursor`/`source` (WP5.4 review), so the
+  carry `upcoming_source_start` (the user-section boundary while a user track plays, `cursor + 1`
+  while a source track plays, 0 while nothing plays) and the event also carries `source_cursor`/`source` (WP5.4 review), so the
   queue pane's source title and listing start stay current without a fresh snapshot;
   lookup failures map to the additive `BridgeErrorCode::OnlineFailed` (invalid queries/links stay
   `InvalidArgument`), and `Library::ArtistPictureChanged` projects as a library event payload.
