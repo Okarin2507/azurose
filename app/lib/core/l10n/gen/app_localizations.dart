@@ -1057,6 +1057,1468 @@ abstract class AppLocalizations {
   /// **'{artist} · Direct'**
   String playerArtistDirect(String artist);
 
+  /// Shared cancel button label (UX_SPEC §10.1: buttons name the result; Cancel pairs with an action).
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get commonCancel;
+
+  /// Hint text of the settings search field at the top of Settings (UX_SPEC §4.8 S13).
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsSearchHint;
+
+  /// Prefix above a settings search result row naming its group and setting (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'{group} · {title}'**
+  String settingsSearchResultPrefix(String group, String title);
+
+  /// Tooltip of the settings search field's clear button.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get settingsClearSearch;
+
+  /// Empty state of settings search when no row matches (UX_SPEC §8.1 S13).
+  ///
+  /// In en, this message translates to:
+  /// **'No settings match “{query}”'**
+  String settingsSearchNoResults(String query);
+
+  /// Snackbar shown when a settings save fails (UX_SPEC §8.1 S13: save failed).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save settings.'**
+  String get settingsSaveFailed;
+
+  /// Error state title when the settings read fails (UX_SPEC §8.1 S13).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t read your settings'**
+  String get settingsLoadFailed;
+
+  /// Error state body when the settings read fails: what happened, then what to do (UX_SPEC §8.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Try again. If it keeps happening, restart Azurose.'**
+  String get settingsLoadFailedHint;
+
+  /// Settings group 1 title: ReplayGain and crossfade (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get settingsGroupPlayback;
+
+  /// One-line summary of the Playback group shown in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Crossfade, ReplayGain'**
+  String get settingsGroupPlaybackSummary;
+
+  /// Settings group 2 title: output device and direct output (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Audio output'**
+  String get settingsGroupAudioOutput;
+
+  /// One-line summary of the Audio output group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Output device, bit-perfect'**
+  String get settingsGroupAudioOutputSummary;
+
+  /// Settings group 3 title: the parametric equalizer page (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer'**
+  String get settingsGroupEqualizer;
+
+  /// One-line summary of the Equalizer group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Parametric EQ and profiles'**
+  String get settingsGroupEqualizerSummary;
+
+  /// Settings group 4 title: library folders and scanning (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get settingsGroupLibrary;
+
+  /// One-line summary of the Library group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Folders, scanning'**
+  String get settingsGroupLibrarySummary;
+
+  /// Settings group 5 title: theme and window chrome (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get settingsGroupAppearance;
+
+  /// One-line summary of the Appearance group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Theme, accent, animations'**
+  String get settingsGroupAppearanceSummary;
+
+  /// Settings group 6 title: artwork, artist picture and lyrics providers (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Online sources'**
+  String get settingsGroupOnline;
+
+  /// One-line summary of the Online sources group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Artwork, artist pictures, lyrics'**
+  String get settingsGroupOnlineSummary;
+
+  /// Settings group 7 title: tray and Discord (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Integrations'**
+  String get settingsGroupIntegrations;
+
+  /// One-line summary of the Integrations group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Tray, Discord'**
+  String get settingsGroupIntegrationsSummary;
+
+  /// Settings group 8 title: listening history tools (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'History and recaps'**
+  String get settingsGroupHistory;
+
+  /// One-line summary of the History and recaps group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Listening history, recaps'**
+  String get settingsGroupHistorySummary;
+
+  /// Settings group 9 title: backup export and import (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Backup and restore'**
+  String get settingsGroupBackup;
+
+  /// One-line summary of the Backup and restore group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Backup, playlist import and export'**
+  String get settingsGroupBackupSummary;
+
+  /// Settings group 10 title: graphics and platform options (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsGroupAdvanced;
+
+  /// One-line summary of the Advanced group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics, battery'**
+  String get settingsGroupAdvancedSummary;
+
+  /// Settings group 11 title: version, licenses and shortcuts (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsGroupAbout;
+
+  /// One-line summary of the About group in the compact settings index (UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Version, licenses, shortcuts'**
+  String get settingsGroupAboutSummary;
+
+  /// Playback setting label: the ReplayGain mode (UX_SPEC §6.2 group 1).
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain'**
+  String get settingsReplayGain;
+
+  /// One-line description of the ReplayGain setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Match loudness between tracks.'**
+  String get settingsReplayGainDescription;
+
+  /// ReplayGain segmented option: no loudness matching.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get settingsReplayGainOff;
+
+  /// ReplayGain segmented option: match loudness per track.
+  ///
+  /// In en, this message translates to:
+  /// **'Track'**
+  String get settingsReplayGainTrack;
+
+  /// ReplayGain segmented option: match loudness per album.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get settingsReplayGainAlbum;
+
+  /// Playback setting label: fade duration between tracks (UX_SPEC §6.2 group 1).
+  ///
+  /// In en, this message translates to:
+  /// **'Crossfade'**
+  String get settingsCrossfade;
+
+  /// One-line description of the crossfade setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Fade between tracks. Skipped inside an album.'**
+  String get settingsCrossfadeDescription;
+
+  /// Subtitle of the disabled crossfade control while direct output is active (UX_SPEC §6.2 group 1).
+  ///
+  /// In en, this message translates to:
+  /// **'Not available with direct output.'**
+  String get settingsCrossfadeDirectHint;
+
+  /// Crossfade segment and menu label for no fade.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get settingsCrossfadeOff;
+
+  /// Error state title when the PEQ profiles cannot be read (UX_SPEC §8.1 S13).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t read the equalizer'**
+  String get settingsPeqLoadFailed;
+
+  /// Crossfade segment or menu label for a non-zero fade length.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s'**
+  String settingsCrossfadeValue(int seconds);
+
+  /// Playback setting label: automatic ReplayGain scanning (UX_SPEC §6.2 group 1).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan ReplayGain automatically'**
+  String get settingsAutoReplayGain;
+
+  /// One-line description of the automatic ReplayGain scan setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Write ReplayGain tags when tracks are added or updated.'**
+  String get settingsAutoReplayGainDescription;
+
+  /// Playback action: start a library-wide ReplayGain scan (UX_SPEC §6.2 group 1).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan ReplayGain now'**
+  String get settingsScanReplayGainNow;
+
+  /// One-line description of the Scan ReplayGain now action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Measure the loudness of every track and write the tags.'**
+  String get settingsScanReplayGainNowDescription;
+
+  /// Audio output setting label: the playback device (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Output device'**
+  String get settingsOutputDevice;
+
+  /// One-line description of the output device setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Where sound is played.'**
+  String get settingsOutputDeviceDescription;
+
+  /// Output device entry for the system default shared output (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'System default (shared)'**
+  String get settingsOutputSystemDefault;
+
+  /// Tag appended to direct output device names that can play bit-perfect (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Bit-perfect'**
+  String get settingsOutputBitPerfectTag;
+
+  /// Button that re-queries the available output devices (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get settingsRefreshDevices;
+
+  /// Audio output setting label: how system volume keys behave with a direct device (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'Volume keys with direct output'**
+  String get settingsDirectVolumeBridge;
+
+  /// One-line description of the direct volume bridge setting: the ALSA and PipeWire explanation (UX_SPEC §6.2 group 2, §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'System volume keys control a direct ALSA device through a PipeWire bridge.'**
+  String get settingsDirectVolumeBridgeDescription;
+
+  /// Direct volume bridge option: expose a temporary PipeWire sink while a direct ALSA device plays.
+  ///
+  /// In en, this message translates to:
+  /// **'PipeWire bridge'**
+  String get settingsDirectVolumeBridgeVirtualSink;
+
+  /// Direct volume bridge option: only Azurose's own volume knob and the DAC's buttons.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware mixer only'**
+  String get settingsDirectVolumeBridgeHardwareOnly;
+
+  /// Equalizer page title and switch label: the parametric EQ on/off (UX_SPEC §6.2 group 3).
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer'**
+  String get settingsEqualizer;
+
+  /// One-line description of the equalizer switch (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust sound by frequency.'**
+  String get settingsEqualizerDescription;
+
+  /// Equalizer profile picker label (UX_SPEC §6.2 group 3).
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get settingsPeqProfile;
+
+  /// Equalizer action: save the current bands under a profile name (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Save as…'**
+  String get settingsPeqSaveAs;
+
+  /// Label of the text field that names a profile being saved (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Profile name'**
+  String get settingsPeqProfileName;
+
+  /// Equalizer action: import a profile from an APO or AutoEQ file (UX_SPEC §6.2 group 3).
+  ///
+  /// In en, this message translates to:
+  /// **'Import…'**
+  String get settingsPeqImport;
+
+  /// Equalizer action: export the current profile as an APO file (UX_SPEC §6.2 group 3).
+  ///
+  /// In en, this message translates to:
+  /// **'Export…'**
+  String get settingsPeqExport;
+
+  /// Equalizer action: reset the editor bands to the flat profile (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get settingsPeqReset;
+
+  /// Equalizer action: delete the named profile (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get settingsPeqDelete;
+
+  /// Equalizer slider label: the preamp gain before the bands (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Preamp'**
+  String get settingsPeqPreamp;
+
+  /// Equalizer switch label: compute the preamp from the bands (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Auto preamp'**
+  String get settingsPeqAutoPreamp;
+
+  /// One-line description of the auto preamp switch (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Set the preamp from the strongest band boost.'**
+  String get settingsPeqAutoPreampDescription;
+
+  /// Numbered band heading in the PEQ editor table (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Band {number}'**
+  String settingsPeqBand(int number);
+
+  /// Band column heading: the filter type (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get settingsPeqType;
+
+  /// Band column heading: the center frequency (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Frequency'**
+  String get settingsPeqFrequency;
+
+  /// Band column heading: the gain in decibels (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Gain'**
+  String get settingsPeqGain;
+
+  /// Band column heading: the Q factor (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Q'**
+  String get settingsPeqQ;
+
+  /// Equalizer action: add a band to the profile (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Add band'**
+  String get settingsPeqAddBand;
+
+  /// Tooltip of a band's remove button in the PEQ editor (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove band'**
+  String get settingsPeqRemoveBand;
+
+  /// Semantics label of a band's on/off switch in the PEQ editor.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable band'**
+  String get settingsPeqEnableBand;
+
+  /// PEQ filter type: peaking filter (core PeqFilterType::Pk).
+  ///
+  /// In en, this message translates to:
+  /// **'Peaking'**
+  String get settingsPeqFilterPk;
+
+  /// PEQ filter type: low shelf filter (core PeqFilterType::Lsq).
+  ///
+  /// In en, this message translates to:
+  /// **'Low shelf'**
+  String get settingsPeqFilterLsq;
+
+  /// PEQ filter type: high shelf filter (core PeqFilterType::Hsq).
+  ///
+  /// In en, this message translates to:
+  /// **'High shelf'**
+  String get settingsPeqFilterHsq;
+
+  /// PEQ filter type: low pass filter (core PeqFilterType::Lp).
+  ///
+  /// In en, this message translates to:
+  /// **'Low pass'**
+  String get settingsPeqFilterLp;
+
+  /// PEQ filter type: high pass filter (core PeqFilterType::Hp).
+  ///
+  /// In en, this message translates to:
+  /// **'High pass'**
+  String get settingsPeqFilterHp;
+
+  /// Semantics label of the PEQ response graph drawn from the Rust curve points (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer response graph'**
+  String get settingsPeqGraphLabel;
+
+  /// Label of the path text field in the interim file path dialog (no picker plugin yet).
+  ///
+  /// In en, this message translates to:
+  /// **'File path'**
+  String get settingsFilePath;
+
+  /// Library setting label: the folders Azurose scans (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Library folders'**
+  String get settingsLibraryFolders;
+
+  /// One-line description of the library folders list (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Folders Azurose scans for music.'**
+  String get settingsLibraryFoldersDescription;
+
+  /// Library action: add folders to scan (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Add folders…'**
+  String get settingsAddFolders;
+
+  /// Library action: add audio files to the library (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Add files…'**
+  String get settingsAddFiles;
+
+  /// Tooltip of a library folder row's remove button (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove folder'**
+  String get settingsRemoveFolder;
+
+  /// Library setting label: watch folders for file changes (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Watch folders for changes'**
+  String get settingsWatchFolders;
+
+  /// One-line description of the folder watching setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan again when files in these folders change.'**
+  String get settingsWatchFoldersDescription;
+
+  /// Library setting label: scan on startup (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan on startup'**
+  String get settingsScanOnStartup;
+
+  /// One-line description of the scan on startup setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the library every time Azurose starts.'**
+  String get settingsScanOnStartupDescription;
+
+  /// Library action: rescan every library folder (UX_SPEC §6.2 group 4, F5).
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan library'**
+  String get settingsRescanLibrary;
+
+  /// One-line description of the rescan action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Scan every library folder again.'**
+  String get settingsRescanLibraryDescription;
+
+  /// Library action: stop a running scan (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel scan'**
+  String get settingsCancelScan;
+
+  /// Library action: prune tracks whose files are gone (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove missing tracks…'**
+  String get settingsRemoveMissingTracks;
+
+  /// Subtitle of the disabled remove-missing-tracks action before any scan reported missing files (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Available after a scan finds missing tracks.'**
+  String get settingsRemoveMissingTracksHint;
+
+  /// Appearance setting label: the color scheme preference (UX_SPEC §6.2 group 5).
+  ///
+  /// In en, this message translates to:
+  /// **'Theme'**
+  String get settingsTheme;
+
+  /// One-line description of the theme setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Light or dark colors, or follow the system.'**
+  String get settingsThemeDescription;
+
+  /// Theme option: follow the desktop's color scheme preference.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get settingsThemeSystem;
+
+  /// Theme option: light colors.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get settingsThemeLight;
+
+  /// Theme option: dark colors.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get settingsThemeDark;
+
+  /// Appearance setting label: derive the accent color from the playing cover (UX_SPEC §6.2 group 5).
+  ///
+  /// In en, this message translates to:
+  /// **'Use the cover\'s color'**
+  String get settingsAccentFromCover;
+
+  /// One-line description of the accent-from-cover setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Tint the app from the current album cover.'**
+  String get settingsAccentFromCoverDescription;
+
+  /// Appearance setting label: interface animations (UX_SPEC §6.2 group 5).
+  ///
+  /// In en, this message translates to:
+  /// **'Animations'**
+  String get settingsEnableAnimations;
+
+  /// One-line description of the animations setting (UX_SPEC §6.2 group 5).
+  ///
+  /// In en, this message translates to:
+  /// **'Also follows your system\'s reduce-motion setting.'**
+  String get settingsEnableAnimationsDescription;
+
+  /// Appearance setting label: minimize, maximize and close buttons (UX_SPEC §6.2 group 5).
+  ///
+  /// In en, this message translates to:
+  /// **'Show window buttons'**
+  String get settingsShowTitlebar;
+
+  /// One-line description of the window buttons setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize, maximize and close buttons in the title bar.'**
+  String get settingsShowTitlebarDescription;
+
+  /// Online sources subheading: which services may supply album covers (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Album artwork'**
+  String get settingsArtworkProviders;
+
+  /// One-line description above the album artwork provider switches (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can fetch missing album covers from these services.'**
+  String get settingsArtworkProvidersDescription;
+
+  /// Album artwork provider switch: iTunes artwork (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'iTunes'**
+  String get settingsArtworkItunes;
+
+  /// Album artwork provider switch: Deezer artwork (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Deezer'**
+  String get settingsArtworkDeezer;
+
+  /// Album artwork provider switch: MusicBrainz cover art (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'MusicBrainz'**
+  String get settingsArtworkMusicbrainz;
+
+  /// Album artwork provider switch: Discogs artwork (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Discogs'**
+  String get settingsArtworkDiscogs;
+
+  /// Online sources action: drop cached covers and extract them from the files again (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Resync covers'**
+  String get settingsResyncCovers;
+
+  /// One-line description of the resync covers action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Drop cached covers and extract them again from the files.'**
+  String get settingsResyncCoversDescription;
+
+  /// Online sources subheading: which services may supply artist photos (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Artist pictures'**
+  String get settingsArtistPictures;
+
+  /// One-line description above the artist picture provider switches (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can fetch artist photos from these services.'**
+  String get settingsArtistPicturesDescription;
+
+  /// Artist picture provider switch: Deezer artist images (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Deezer'**
+  String get settingsArtistDeezer;
+
+  /// Artist picture provider switch: NetEase artist images (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'NetEase'**
+  String get settingsArtistNetease;
+
+  /// Artist picture provider switch: TheAudioDB artist images (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'TheAudioDB'**
+  String get settingsArtistTheaudiodb;
+
+  /// Artist picture provider switch: fanart.tv artist images (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'fanart.tv'**
+  String get settingsArtistFanart;
+
+  /// Artist picture provider switch: Discogs artist images (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Discogs'**
+  String get settingsArtistDiscogs;
+
+  /// Online sources action: forget fetched artist photos and look them up again (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh artist pictures'**
+  String get settingsRefreshArtistPictures;
+
+  /// One-line description of the refresh artist pictures action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Forget fetched artist photos and look them up again. Your own pictures stay.'**
+  String get settingsRefreshArtistPicturesDescription;
+
+  /// Online sources subheading: which services may supply lyrics (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics'**
+  String get settingsLyricsProviders;
+
+  /// One-line description above the lyrics provider switches (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can fetch lyrics from these services.'**
+  String get settingsLyricsProvidersDescription;
+
+  /// Lyrics provider switch: LRCLIB (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'LRCLIB'**
+  String get settingsLyricsLrclib;
+
+  /// Lyrics provider switch: NetEase lyrics (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'NetEase'**
+  String get settingsLyricsNetease;
+
+  /// Lyrics provider switch: Kugou lyrics (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Kugou'**
+  String get settingsLyricsKugou;
+
+  /// Lyrics provider switch: Lyrics.ovh (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics.ovh'**
+  String get settingsLyricsOvh;
+
+  /// Online sources expander title: service API keys (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'API keys'**
+  String get settingsApiKeys;
+
+  /// One-line description of the API keys expander (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Your own keys are optional where a built-in key exists.'**
+  String get settingsApiKeysDescription;
+
+  /// API key field label: the Discogs access token.
+  ///
+  /// In en, this message translates to:
+  /// **'Discogs token'**
+  String get settingsDiscogsToken;
+
+  /// API key field label: the user's TheAudioDB key.
+  ///
+  /// In en, this message translates to:
+  /// **'TheAudioDB key'**
+  String get settingsTheaudiodbKey;
+
+  /// API key field label: the user's fanart.tv key.
+  ///
+  /// In en, this message translates to:
+  /// **'fanart.tv key'**
+  String get settingsFanartKey;
+
+  /// Helper text under an API key field holding a user value (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Using your key'**
+  String get settingsKeyUsingYours;
+
+  /// Helper text under a blank API key field whose provider ships a built-in key (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Using the built-in key'**
+  String get settingsKeyUsingBuiltin;
+
+  /// Helper text under a blank API key field with no built-in key (UX_SPEC §6.2 group 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a key'**
+  String get settingsKeyNeedsKey;
+
+  /// Integrations setting label: the system tray icon (UX_SPEC §6.2 group 7).
+  ///
+  /// In en, this message translates to:
+  /// **'Show a tray icon'**
+  String get settingsEnableTray;
+
+  /// One-line description of the tray icon setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Azurose one click away in the system tray.'**
+  String get settingsEnableTrayDescription;
+
+  /// Integrations setting label: what closing the window does (UX_SPEC §6.2 group 7).
+  ///
+  /// In en, this message translates to:
+  /// **'When closing the window'**
+  String get settingsMinimizeToTray;
+
+  /// One-line description of the close behavior setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'What happens when you close the window.'**
+  String get settingsMinimizeToTrayDescription;
+
+  /// Close behavior option: ask the first time the window closes.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask'**
+  String get settingsCloseAsk;
+
+  /// Close behavior option: hide to the tray and keep playing.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize to tray'**
+  String get settingsCloseMinimizeToTray;
+
+  /// Close behavior option: quit the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get settingsCloseQuit;
+
+  /// Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7).
+  ///
+  /// In en, this message translates to:
+  /// **'Show what I\'m playing on Discord'**
+  String get settingsEnableDiscordRpc;
+
+  /// One-line description of the Discord presence setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Share the current track with Discord.'**
+  String get settingsEnableDiscordRpcDescription;
+
+  /// Subtitle of the Discord switch while rich presence is connected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to Discord.'**
+  String get settingsDiscordConnected;
+
+  /// Subtitle of the Discord switch while Discord is not reachable yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for Discord.'**
+  String get settingsDiscordWaiting;
+
+  /// Subtitle of the Discord switch after Discord rejected the connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord rejected the connection.'**
+  String get settingsDiscordRejected;
+
+  /// Integrations setting label: album covers in Discord presence (UX_SPEC §6.2 group 7).
+  ///
+  /// In en, this message translates to:
+  /// **'Show album covers on Discord'**
+  String get settingsDiscordFetchArtwork;
+
+  /// One-line description of the Discord artwork setting (UX_SPEC §6.2 group 7).
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the artwork providers in Online sources.'**
+  String get settingsDiscordFetchArtworkDescription;
+
+  /// History setting label: record listening history (UX_SPEC §6.2 group 8).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep listening history'**
+  String get settingsListeningStats;
+
+  /// One-line description of the listening history setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Record what you listen to for stats and recaps.'**
+  String get settingsListeningStatsDescription;
+
+  /// History setting label: automatic recap cards (UX_SPEC §6.2 group 8).
+  ///
+  /// In en, this message translates to:
+  /// **'Show monthly and yearly recaps'**
+  String get settingsRecapPopups;
+
+  /// One-line description of the recap popups setting (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Show a recap when one is due.'**
+  String get settingsRecapPopupsDescription;
+
+  /// Subtitle of the recap popups switch while listening history is off (UX_SPEC §6.2 group 8).
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on listening history first.'**
+  String get settingsRecapPopupsDisabledHint;
+
+  /// History action: import listening history from a file (UX_SPEC §6.2 group 8).
+  ///
+  /// In en, this message translates to:
+  /// **'Import history…'**
+  String get settingsImportHistory;
+
+  /// One-line description of the import history action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Merge listening history from a JSONL or CSV file.'**
+  String get settingsImportHistoryDescription;
+
+  /// History action: save the listening history to a file (UX_SPEC §6.2 group 8).
+  ///
+  /// In en, this message translates to:
+  /// **'Export history…'**
+  String get settingsExportHistory;
+
+  /// One-line description of the export history action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Save your listening history to a file.'**
+  String get settingsExportHistoryDescription;
+
+  /// History action: delete all recorded listens (UX_SPEC §6.2 group 8, confirms first).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear history…'**
+  String get settingsClearHistory;
+
+  /// One-line description of the clear history action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all recorded listens.'**
+  String get settingsClearHistoryDescription;
+
+  /// Title of the clear-history confirmation dialog (UX_SPEC §8.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear listening history?'**
+  String get settingsClearHistoryTitle;
+
+  /// Body of the clear-history confirmation: irreversible data loss (UX_SPEC §8.3).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{This deletes all recorded listens. Export first if you want a copy.} =1{This deletes your 1 recorded listen. Export first if you want a copy.} other{This deletes all {count} recorded listens. Export first if you want a copy.}}'**
+  String settingsClearHistoryBody(int count);
+
+  /// Output device entry label for a direct (bit-perfect capable) device (UX_SPEC §6.2 group 2).
+  ///
+  /// In en, this message translates to:
+  /// **'{label} · Bit-perfect'**
+  String settingsOutputBitPerfectDevice(String label);
+
+  /// Preamp or band gain value with its unit, formatted by the caller with intl.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} dB'**
+  String settingsPeqDecibels(String value);
+
+  /// Band frequency value with its unit, formatted by the caller with intl.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} Hz'**
+  String settingsPeqHertz(String value);
+
+  /// Confirm action of the clear-history dialog (UX_SPEC §8.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Delete history'**
+  String get settingsDeleteHistory;
+
+  /// Label of the export format dropdown in the history export dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get settingsHistoryFormat;
+
+  /// History export format option: one JSON object per line.
+  ///
+  /// In en, this message translates to:
+  /// **'JSON Lines (.jsonl)'**
+  String get settingsHistoryFormatJsonl;
+
+  /// History export format option: comma-separated values.
+  ///
+  /// In en, this message translates to:
+  /// **'CSV (.csv)'**
+  String get settingsHistoryFormatCsv;
+
+  /// Backup action: write a full backup ZIP (UX_SPEC §6.2 group 9).
+  ///
+  /// In en, this message translates to:
+  /// **'Export backup…'**
+  String get settingsExportBackup;
+
+  /// One-line description of the export backup action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Save playlists, favorites, settings and listening history to one file.'**
+  String get settingsExportBackupDescription;
+
+  /// Backup action: import a backup ZIP or a playlist file (UX_SPEC §6.2 group 9, one entry).
+  ///
+  /// In en, this message translates to:
+  /// **'Import backup or playlist…'**
+  String get settingsImportBackup;
+
+  /// One-line description of the import backup action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Add a backup ZIP or a playlist file (M3U8).'**
+  String get settingsImportBackupDescription;
+
+  /// Snackbar when the import path is neither a ZIP backup nor an M3U8 playlist (UX_SPEC §6.2 group 9).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can\'t import that file.'**
+  String get settingsImportUnsupportedFile;
+
+  /// Advanced setting label: which GPU the window uses (UX_SPEC §6.2 group 10).
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics processor'**
+  String get settingsGpuPreference;
+
+  /// Graphics processor option: pin rendering to the integrated GPU.
+  ///
+  /// In en, this message translates to:
+  /// **'Integrated GPU'**
+  String get settingsGpuIntegrated;
+
+  /// Graphics processor option: prefer the discrete GPU.
+  ///
+  /// In en, this message translates to:
+  /// **'Discrete GPU'**
+  String get settingsGpuDiscrete;
+
+  /// Subtitle suffix note for restart-bound settings (UX_SPEC §4.8).
+  ///
+  /// In en, this message translates to:
+  /// **'Applies after restart.'**
+  String get settingsAppliesAfterRestart;
+
+  /// Advanced setting label: the windowing backend (UX_SPEC §6.2 group 10).
+  ///
+  /// In en, this message translates to:
+  /// **'Display backend'**
+  String get settingsDisplayBackend;
+
+  /// Display backend option: choose automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get settingsDisplayAuto;
+
+  /// Display backend option: native Wayland (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'Wayland'**
+  String get settingsDisplayWayland;
+
+  /// Display backend option: X11 (proper noun).
+  ///
+  /// In en, this message translates to:
+  /// **'X11'**
+  String get settingsDisplayX11;
+
+  /// About row: the app version, from the single version source (UX_SPEC §6.2 group 11).
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String settingsAboutVersion(String version);
+
+  /// About row title: the app license (UX_SPEC §6.2 group 11).
+  ///
+  /// In en, this message translates to:
+  /// **'License'**
+  String get settingsAboutLicense;
+
+  /// About row value: the license identifier.
+  ///
+  /// In en, this message translates to:
+  /// **'EUPL-1.2'**
+  String get settingsAboutLicenseValue;
+
+  /// About action: open the official licenses page (UX_SPEC §6.2 group 11).
+  ///
+  /// In en, this message translates to:
+  /// **'Open source licenses'**
+  String get settingsOpenSourceLicenses;
+
+  /// One-line description of the licenses action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Licenses of the software Azurose uses.'**
+  String get settingsOpenSourceLicensesDescription;
+
+  /// About row title: the project home (UX_SPEC §6.2 group 11).
+  ///
+  /// In en, this message translates to:
+  /// **'Project'**
+  String get settingsProject;
+
+  /// About row value: the public repository path.
+  ///
+  /// In en, this message translates to:
+  /// **'github.com/Okarin2507/azurose'**
+  String get settingsProjectUrl;
+
+  /// About row title: the keyboard shortcut table (UX_SPEC §6.2 group 11, §9).
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcuts'**
+  String get settingsKeyboardShortcuts;
+
+  /// One-line description of the shortcuts table (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Keys for playing, navigating and editing.'**
+  String get settingsKeyboardShortcutsDescription;
+
+  /// Keyboard shortcuts table section heading: global keys (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Global'**
+  String get settingsShortcutsGlobal;
+
+  /// Keyboard shortcuts table section heading: transport keys (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get settingsShortcutsPlayback;
+
+  /// Keyboard shortcuts table section heading: list, grid and search keys (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Lists and search'**
+  String get settingsShortcutsLists;
+
+  /// Shortcuts table row: toggle playback (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Play or pause'**
+  String get settingsShortcutPlayPause;
+
+  /// Shortcuts table row: previous track (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Previous track'**
+  String get settingsShortcutPreviousTrack;
+
+  /// Shortcuts table row: next track (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Next track'**
+  String get settingsShortcutNextTrack;
+
+  /// Shortcuts table row: seek back (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Seek back 10 seconds'**
+  String get settingsShortcutSeekBack;
+
+  /// Shortcuts table row: seek forward (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Seek forward 10 seconds'**
+  String get settingsShortcutSeekForward;
+
+  /// Shortcuts table row: volume up (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Volume up'**
+  String get settingsShortcutVolumeUp;
+
+  /// Shortcuts table row: volume down (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Volume down'**
+  String get settingsShortcutVolumeDown;
+
+  /// Shortcuts table row: both volume directions on plain and chorded keys (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Volume up / down'**
+  String get settingsShortcutVolumeUpDown;
+
+  /// Shortcuts table row: F6 cycles title bar, navigation, content, pane and player bar (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Move focus between regions'**
+  String get settingsShortcutFocusRegions;
+
+  /// Shortcuts table row: mute toggle (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get settingsShortcutMute;
+
+  /// Shortcuts table row: shuffle toggle (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle'**
+  String get settingsShortcutShuffle;
+
+  /// Shortcuts table row: cycle repeat (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat'**
+  String get settingsShortcutRepeat;
+
+  /// Shortcuts table row: focus the search field (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Focus search'**
+  String get settingsShortcutFocusSearch;
+
+  /// Shortcuts table row: open the Library destination (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Library'**
+  String get settingsShortcutGoLibrary;
+
+  /// Shortcuts table row: open the Playlists destination (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Playlists'**
+  String get settingsShortcutGoPlaylists;
+
+  /// Shortcuts table row: open the Search destination (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Search'**
+  String get settingsShortcutGoSearch;
+
+  /// Shortcuts table row: open the Stats destination (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Stats'**
+  String get settingsShortcutGoStats;
+
+  /// Shortcuts table row: open the Settings destination (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Settings'**
+  String get settingsShortcutGoSettings;
+
+  /// Shortcuts table row naming the three Library tabs in order (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Library tab: {albums}, {artists}, {tracks}'**
+  String settingsShortcutLibraryTabs(
+    String albums,
+    String artists,
+    String tracks,
+  );
+
+  /// Shortcuts table row: switch the Library tab to Albums (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Library tab: Albums'**
+  String get settingsShortcutLibraryAlbums;
+
+  /// Shortcuts table row: switch the Library tab to Artists (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Library tab: Artists'**
+  String get settingsShortcutLibraryArtists;
+
+  /// Shortcuts table row: switch the Library tab to Tracks (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Library tab: Tracks'**
+  String get settingsShortcutLibraryTracks;
+
+  /// Shortcuts table row: toggle the Up next pane (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle the Up next pane'**
+  String get settingsShortcutToggleQueuePane;
+
+  /// Shortcuts table row: toggle the lyrics pane (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle the lyrics pane'**
+  String get settingsShortcutToggleLyricsPane;
+
+  /// Shortcuts table row: toggle the full player (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle the full player'**
+  String get settingsShortcutToggleFullPlayer;
+
+  /// Shortcuts table row: toggle the mini-player window (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle the mini player'**
+  String get settingsShortcutToggleMiniPlayer;
+
+  /// Shortcuts table row: rescan the library (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan the library'**
+  String get settingsShortcutRescanLibrary;
+
+  /// Shortcuts table row: open this shortcuts reference (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Show keyboard shortcuts'**
+  String get settingsShortcutShortcutsSheet;
+
+  /// Shortcuts table row: quit the app (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get settingsShortcutQuit;
+
+  /// Shortcuts table row: the one back rule (UX_SPEC §9.2, §2.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get settingsShortcutBack;
+
+  /// Shortcuts table row: undo while its snackbar shows (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Undo the last edit'**
+  String get settingsShortcutUndo;
+
+  /// Shortcuts table row: Esc closes one transient layer (UX_SPEC §9.2).
+  ///
+  /// In en, this message translates to:
+  /// **'Close the top layer'**
+  String get settingsShortcutCloseLayer;
+
+  /// Shortcuts table row: play from a list, grid or search hit (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Play the focused item'**
+  String get settingsShortcutPlayItem;
+
+  /// Shortcuts table row: add the focused item to the queue (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Add to queue'**
+  String get settingsShortcutAddToQueue;
+
+  /// Shortcuts table row: play the focused item next (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Play next'**
+  String get settingsShortcutPlayNext;
+
+  /// Shortcuts table row: open a card or row detail (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Open the focused item'**
+  String get settingsShortcutOpenItem;
+
+  /// Shortcuts table row: toggle favorites for the focused item (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Add to or remove from favorites'**
+  String get settingsShortcutAddToFavorites;
+
+  /// Shortcuts table row: open the add-to-playlist picker (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Add to playlist'**
+  String get settingsShortcutAddToPlaylist;
+
+  /// Shortcuts table row: open the tag editor (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit tags'**
+  String get settingsShortcutEditTags;
+
+  /// Shortcuts table row: remove a queue or playlist item (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the focused item'**
+  String get settingsShortcutRemoveItem;
+
+  /// Shortcuts table row: remove an album from the library (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from the library'**
+  String get settingsShortcutRemoveFromLibrary;
+
+  /// Shortcuts table row: select every visible item (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Select all shown'**
+  String get settingsShortcutSelectAll;
+
+  /// Shortcuts table row: open the context menu on the focused item (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Open the context menu'**
+  String get settingsShortcutContextMenu;
+
+  /// Shortcuts table row joining the move-up and move-down actions with their keys (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'{up} / {down}'**
+  String settingsShortcutMoveItemUpDown(String up, String down);
+
+  /// Shortcuts table row: move a queue or playlist item up (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Move the focused item up'**
+  String get settingsShortcutMoveItemUp;
+
+  /// Shortcuts table row: move a queue or playlist item down (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Move the focused item down'**
+  String get settingsShortcutMoveItemDown;
+
+  /// Shortcuts table row: rename a playlist (UX_SPEC §9.3).
+  ///
+  /// In en, this message translates to:
+  /// **'Rename the playlist'**
+  String get settingsShortcutRenamePlaylist;
+
   /// Hint of the Albums tab filter field (UX_SPEC §4.2).
   ///
   /// In en, this message translates to:

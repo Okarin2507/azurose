@@ -52,11 +52,15 @@ pub(crate) enum QueryRequest {
     ActiveListen {
         reply: oneshot::Sender<Option<String>>,
     },
+    /// How many listens the history store holds (every recorded listen, not per-track rows).
+    ListensCount {
+        reply: oneshot::Sender<u32>,
+    },
 }
 
 impl Coordinator {
     /// Answers one query; the caller awaits the reply on its own task.
-    pub(crate) fn handle_query_request(&self, request: QueryRequest) {
+    pub(crate) fn handle_query_request(&mut self, request: QueryRequest) {
         match request {
             QueryRequest::Queue {
                 section,
@@ -101,6 +105,12 @@ impl Coordinator {
                         .as_ref()
                         .map(|(track, _, _)| track.runtime_key().to_owned()),
                 );
+            }
+            QueryRequest::ListensCount { reply } => {
+                // Parked until the history has loaded (see ListenState::answer_pending_counts);
+                // answered immediately once loaded.
+                self.listens.pending_counts.push(reply);
+                self.listens.answer_pending_counts();
             }
         }
     }

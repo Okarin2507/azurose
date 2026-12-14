@@ -25,6 +25,7 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/search.dart';
+import 'package:azurose/features/settings/settings.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -91,6 +92,10 @@ final class ShotDriver {
         } else {
           _router.go(PlayerRoutes.fullPlayer);
         }
+      case 'settings':
+        _router.go(SettingsRoutes.settings);
+      case 'settings-eq':
+        _router.go(SettingsRoutes.group('equalizer'));
       case 'light':
         setTheme(_withScheme(base, ColorSchemePreference.light));
       case 'dark':
@@ -164,6 +169,10 @@ final class ShotDriver {
         } else {
           _expectPath(PlayerRoutes.fullPlayer);
         }
+      case 'settings':
+        _expectPath(SettingsRoutes.settings);
+      case 'settings-eq':
+        _expectPath(SettingsRoutes.group('equalizer'));
       case 'back':
       case 'light':
       case 'dark':

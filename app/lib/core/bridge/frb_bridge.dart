@@ -10,6 +10,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/frb_library_bridge.dart';
 import 'package:azurose/core/bridge/frb_online_bridge.dart';
+import 'package:azurose/core/bridge/frb_settings_bridge.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust;
 import 'package:azurose/src/rust/api/event.dart' as rust_event;
 import 'package:azurose/src/rust/api/event/audio.dart' as rust_audio;
@@ -34,7 +35,7 @@ part 'frb_platform_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
 final class FrbBridge
-    with FrbLibraryQueries, FrbOnlineBridge
+    with FrbLibraryQueries, FrbOnlineBridge, FrbSettingsBridge
     implements Bridge {
   bool _initialized = false;
 

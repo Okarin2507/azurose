@@ -593,6 +593,805 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get commonCancel => 'Cancel';
+
+  @override
+  String get settingsSearchHint => 'Search settings';
+
+  @override
+  String settingsSearchResultPrefix(String group, String title) {
+    return '$group · $title';
+  }
+
+  @override
+  String get settingsClearSearch => 'Clear search';
+
+  @override
+  String settingsSearchNoResults(String query) {
+    return 'No settings match “$query”';
+  }
+
+  @override
+  String get settingsSaveFailed => 'Couldn\'t save settings.';
+
+  @override
+  String get settingsLoadFailed => 'Can\'t read your settings';
+
+  @override
+  String get settingsLoadFailedHint =>
+      'Try again. If it keeps happening, restart Azurose.';
+
+  @override
+  String get settingsGroupPlayback => 'Playback';
+
+  @override
+  String get settingsGroupPlaybackSummary => 'Crossfade, ReplayGain';
+
+  @override
+  String get settingsGroupAudioOutput => 'Audio output';
+
+  @override
+  String get settingsGroupAudioOutputSummary => 'Output device, bit-perfect';
+
+  @override
+  String get settingsGroupEqualizer => 'Equalizer';
+
+  @override
+  String get settingsGroupEqualizerSummary => 'Parametric EQ and profiles';
+
+  @override
+  String get settingsGroupLibrary => 'Library';
+
+  @override
+  String get settingsGroupLibrarySummary => 'Folders, scanning';
+
+  @override
+  String get settingsGroupAppearance => 'Appearance';
+
+  @override
+  String get settingsGroupAppearanceSummary => 'Theme, accent, animations';
+
+  @override
+  String get settingsGroupOnline => 'Online sources';
+
+  @override
+  String get settingsGroupOnlineSummary => 'Artwork, artist pictures, lyrics';
+
+  @override
+  String get settingsGroupIntegrations => 'Integrations';
+
+  @override
+  String get settingsGroupIntegrationsSummary => 'Tray, Discord';
+
+  @override
+  String get settingsGroupHistory => 'History and recaps';
+
+  @override
+  String get settingsGroupHistorySummary => 'Listening history, recaps';
+
+  @override
+  String get settingsGroupBackup => 'Backup and restore';
+
+  @override
+  String get settingsGroupBackupSummary => 'Backup, playlist import and export';
+
+  @override
+  String get settingsGroupAdvanced => 'Advanced';
+
+  @override
+  String get settingsGroupAdvancedSummary => 'Graphics, battery';
+
+  @override
+  String get settingsGroupAbout => 'About';
+
+  @override
+  String get settingsGroupAboutSummary => 'Version, licenses, shortcuts';
+
+  @override
+  String get settingsReplayGain => 'ReplayGain';
+
+  @override
+  String get settingsReplayGainDescription => 'Match loudness between tracks.';
+
+  @override
+  String get settingsReplayGainOff => 'Off';
+
+  @override
+  String get settingsReplayGainTrack => 'Track';
+
+  @override
+  String get settingsReplayGainAlbum => 'Album';
+
+  @override
+  String get settingsCrossfade => 'Crossfade';
+
+  @override
+  String get settingsCrossfadeDescription =>
+      'Fade between tracks. Skipped inside an album.';
+
+  @override
+  String get settingsCrossfadeDirectHint => 'Not available with direct output.';
+
+  @override
+  String get settingsCrossfadeOff => 'Off';
+
+  @override
+  String get settingsPeqLoadFailed => 'Can\'t read the equalizer';
+
+  @override
+  String settingsCrossfadeValue(int seconds) {
+    return '$seconds s';
+  }
+
+  @override
+  String get settingsAutoReplayGain => 'Scan ReplayGain automatically';
+
+  @override
+  String get settingsAutoReplayGainDescription =>
+      'Write ReplayGain tags when tracks are added or updated.';
+
+  @override
+  String get settingsScanReplayGainNow => 'Scan ReplayGain now';
+
+  @override
+  String get settingsScanReplayGainNowDescription =>
+      'Measure the loudness of every track and write the tags.';
+
+  @override
+  String get settingsOutputDevice => 'Output device';
+
+  @override
+  String get settingsOutputDeviceDescription => 'Where sound is played.';
+
+  @override
+  String get settingsOutputSystemDefault => 'System default (shared)';
+
+  @override
+  String get settingsOutputBitPerfectTag => 'Bit-perfect';
+
+  @override
+  String get settingsRefreshDevices => 'Refresh';
+
+  @override
+  String get settingsDirectVolumeBridge => 'Volume keys with direct output';
+
+  @override
+  String get settingsDirectVolumeBridgeDescription =>
+      'System volume keys control a direct ALSA device through a PipeWire bridge.';
+
+  @override
+  String get settingsDirectVolumeBridgeVirtualSink => 'PipeWire bridge';
+
+  @override
+  String get settingsDirectVolumeBridgeHardwareOnly => 'Hardware mixer only';
+
+  @override
+  String get settingsEqualizer => 'Equalizer';
+
+  @override
+  String get settingsEqualizerDescription => 'Adjust sound by frequency.';
+
+  @override
+  String get settingsPeqProfile => 'Profile';
+
+  @override
+  String get settingsPeqSaveAs => 'Save as…';
+
+  @override
+  String get settingsPeqProfileName => 'Profile name';
+
+  @override
+  String get settingsPeqImport => 'Import…';
+
+  @override
+  String get settingsPeqExport => 'Export…';
+
+  @override
+  String get settingsPeqReset => 'Reset';
+
+  @override
+  String get settingsPeqDelete => 'Delete';
+
+  @override
+  String get settingsPeqPreamp => 'Preamp';
+
+  @override
+  String get settingsPeqAutoPreamp => 'Auto preamp';
+
+  @override
+  String get settingsPeqAutoPreampDescription =>
+      'Set the preamp from the strongest band boost.';
+
+  @override
+  String settingsPeqBand(int number) {
+    return 'Band $number';
+  }
+
+  @override
+  String get settingsPeqType => 'Type';
+
+  @override
+  String get settingsPeqFrequency => 'Frequency';
+
+  @override
+  String get settingsPeqGain => 'Gain';
+
+  @override
+  String get settingsPeqQ => 'Q';
+
+  @override
+  String get settingsPeqAddBand => 'Add band';
+
+  @override
+  String get settingsPeqRemoveBand => 'Remove band';
+
+  @override
+  String get settingsPeqEnableBand => 'Enable band';
+
+  @override
+  String get settingsPeqFilterPk => 'Peaking';
+
+  @override
+  String get settingsPeqFilterLsq => 'Low shelf';
+
+  @override
+  String get settingsPeqFilterHsq => 'High shelf';
+
+  @override
+  String get settingsPeqFilterLp => 'Low pass';
+
+  @override
+  String get settingsPeqFilterHp => 'High pass';
+
+  @override
+  String get settingsPeqGraphLabel => 'Equalizer response graph';
+
+  @override
+  String get settingsFilePath => 'File path';
+
+  @override
+  String get settingsLibraryFolders => 'Library folders';
+
+  @override
+  String get settingsLibraryFoldersDescription =>
+      'Folders Azurose scans for music.';
+
+  @override
+  String get settingsAddFolders => 'Add folders…';
+
+  @override
+  String get settingsAddFiles => 'Add files…';
+
+  @override
+  String get settingsRemoveFolder => 'Remove folder';
+
+  @override
+  String get settingsWatchFolders => 'Watch folders for changes';
+
+  @override
+  String get settingsWatchFoldersDescription =>
+      'Scan again when files in these folders change.';
+
+  @override
+  String get settingsScanOnStartup => 'Scan on startup';
+
+  @override
+  String get settingsScanOnStartupDescription =>
+      'Scan the library every time Azurose starts.';
+
+  @override
+  String get settingsRescanLibrary => 'Rescan library';
+
+  @override
+  String get settingsRescanLibraryDescription =>
+      'Scan every library folder again.';
+
+  @override
+  String get settingsCancelScan => 'Cancel scan';
+
+  @override
+  String get settingsRemoveMissingTracks => 'Remove missing tracks…';
+
+  @override
+  String get settingsRemoveMissingTracksHint =>
+      'Available after a scan finds missing tracks.';
+
+  @override
+  String get settingsTheme => 'Theme';
+
+  @override
+  String get settingsThemeDescription =>
+      'Light or dark colors, or follow the system.';
+
+  @override
+  String get settingsThemeSystem => 'System';
+
+  @override
+  String get settingsThemeLight => 'Light';
+
+  @override
+  String get settingsThemeDark => 'Dark';
+
+  @override
+  String get settingsAccentFromCover => 'Use the cover\'s color';
+
+  @override
+  String get settingsAccentFromCoverDescription =>
+      'Tint the app from the current album cover.';
+
+  @override
+  String get settingsEnableAnimations => 'Animations';
+
+  @override
+  String get settingsEnableAnimationsDescription =>
+      'Also follows your system\'s reduce-motion setting.';
+
+  @override
+  String get settingsShowTitlebar => 'Show window buttons';
+
+  @override
+  String get settingsShowTitlebarDescription =>
+      'Minimize, maximize and close buttons in the title bar.';
+
+  @override
+  String get settingsArtworkProviders => 'Album artwork';
+
+  @override
+  String get settingsArtworkProvidersDescription =>
+      'Azurose can fetch missing album covers from these services.';
+
+  @override
+  String get settingsArtworkItunes => 'iTunes';
+
+  @override
+  String get settingsArtworkDeezer => 'Deezer';
+
+  @override
+  String get settingsArtworkMusicbrainz => 'MusicBrainz';
+
+  @override
+  String get settingsArtworkDiscogs => 'Discogs';
+
+  @override
+  String get settingsResyncCovers => 'Resync covers';
+
+  @override
+  String get settingsResyncCoversDescription =>
+      'Drop cached covers and extract them again from the files.';
+
+  @override
+  String get settingsArtistPictures => 'Artist pictures';
+
+  @override
+  String get settingsArtistPicturesDescription =>
+      'Azurose can fetch artist photos from these services.';
+
+  @override
+  String get settingsArtistDeezer => 'Deezer';
+
+  @override
+  String get settingsArtistNetease => 'NetEase';
+
+  @override
+  String get settingsArtistTheaudiodb => 'TheAudioDB';
+
+  @override
+  String get settingsArtistFanart => 'fanart.tv';
+
+  @override
+  String get settingsArtistDiscogs => 'Discogs';
+
+  @override
+  String get settingsRefreshArtistPictures => 'Refresh artist pictures';
+
+  @override
+  String get settingsRefreshArtistPicturesDescription =>
+      'Forget fetched artist photos and look them up again. Your own pictures stay.';
+
+  @override
+  String get settingsLyricsProviders => 'Lyrics';
+
+  @override
+  String get settingsLyricsProvidersDescription =>
+      'Azurose can fetch lyrics from these services.';
+
+  @override
+  String get settingsLyricsLrclib => 'LRCLIB';
+
+  @override
+  String get settingsLyricsNetease => 'NetEase';
+
+  @override
+  String get settingsLyricsKugou => 'Kugou';
+
+  @override
+  String get settingsLyricsOvh => 'Lyrics.ovh';
+
+  @override
+  String get settingsApiKeys => 'API keys';
+
+  @override
+  String get settingsApiKeysDescription =>
+      'Your own keys are optional where a built-in key exists.';
+
+  @override
+  String get settingsDiscogsToken => 'Discogs token';
+
+  @override
+  String get settingsTheaudiodbKey => 'TheAudioDB key';
+
+  @override
+  String get settingsFanartKey => 'fanart.tv key';
+
+  @override
+  String get settingsKeyUsingYours => 'Using your key';
+
+  @override
+  String get settingsKeyUsingBuiltin => 'Using the built-in key';
+
+  @override
+  String get settingsKeyNeedsKey => 'Needs a key';
+
+  @override
+  String get settingsEnableTray => 'Show a tray icon';
+
+  @override
+  String get settingsEnableTrayDescription =>
+      'Keep Azurose one click away in the system tray.';
+
+  @override
+  String get settingsMinimizeToTray => 'When closing the window';
+
+  @override
+  String get settingsMinimizeToTrayDescription =>
+      'What happens when you close the window.';
+
+  @override
+  String get settingsCloseAsk => 'Ask';
+
+  @override
+  String get settingsCloseMinimizeToTray => 'Minimize to tray';
+
+  @override
+  String get settingsCloseQuit => 'Quit';
+
+  @override
+  String get settingsEnableDiscordRpc => 'Show what I\'m playing on Discord';
+
+  @override
+  String get settingsEnableDiscordRpcDescription =>
+      'Share the current track with Discord.';
+
+  @override
+  String get settingsDiscordConnected => 'Connected to Discord.';
+
+  @override
+  String get settingsDiscordWaiting => 'Waiting for Discord.';
+
+  @override
+  String get settingsDiscordRejected => 'Discord rejected the connection.';
+
+  @override
+  String get settingsDiscordFetchArtwork => 'Show album covers on Discord';
+
+  @override
+  String get settingsDiscordFetchArtworkDescription =>
+      'Uses the artwork providers in Online sources.';
+
+  @override
+  String get settingsListeningStats => 'Keep listening history';
+
+  @override
+  String get settingsListeningStatsDescription =>
+      'Record what you listen to for stats and recaps.';
+
+  @override
+  String get settingsRecapPopups => 'Show monthly and yearly recaps';
+
+  @override
+  String get settingsRecapPopupsDescription => 'Show a recap when one is due.';
+
+  @override
+  String get settingsRecapPopupsDisabledHint =>
+      'Turn on listening history first.';
+
+  @override
+  String get settingsImportHistory => 'Import history…';
+
+  @override
+  String get settingsImportHistoryDescription =>
+      'Merge listening history from a JSONL or CSV file.';
+
+  @override
+  String get settingsExportHistory => 'Export history…';
+
+  @override
+  String get settingsExportHistoryDescription =>
+      'Save your listening history to a file.';
+
+  @override
+  String get settingsClearHistory => 'Clear history…';
+
+  @override
+  String get settingsClearHistoryDescription => 'Delete all recorded listens.';
+
+  @override
+  String get settingsClearHistoryTitle => 'Clear listening history?';
+
+  @override
+  String settingsClearHistoryBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This deletes all $count recorded listens. Export first if you want a copy.',
+      one: 'This deletes your 1 recorded listen. Export first if you want a copy.',
+      zero:
+          'This deletes all recorded listens. Export first if you want a copy.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsOutputBitPerfectDevice(String label) {
+    return '$label · Bit-perfect';
+  }
+
+  @override
+  String settingsPeqDecibels(String value) {
+    return '$value dB';
+  }
+
+  @override
+  String settingsPeqHertz(String value) {
+    return '$value Hz';
+  }
+
+  @override
+  String get settingsDeleteHistory => 'Delete history';
+
+  @override
+  String get settingsHistoryFormat => 'Format';
+
+  @override
+  String get settingsHistoryFormatJsonl => 'JSON Lines (.jsonl)';
+
+  @override
+  String get settingsHistoryFormatCsv => 'CSV (.csv)';
+
+  @override
+  String get settingsExportBackup => 'Export backup…';
+
+  @override
+  String get settingsExportBackupDescription =>
+      'Save playlists, favorites, settings and listening history to one file.';
+
+  @override
+  String get settingsImportBackup => 'Import backup or playlist…';
+
+  @override
+  String get settingsImportBackupDescription =>
+      'Add a backup ZIP or a playlist file (M3U8).';
+
+  @override
+  String get settingsImportUnsupportedFile =>
+      'Azurose can\'t import that file.';
+
+  @override
+  String get settingsGpuPreference => 'Graphics processor';
+
+  @override
+  String get settingsGpuIntegrated => 'Integrated GPU';
+
+  @override
+  String get settingsGpuDiscrete => 'Discrete GPU';
+
+  @override
+  String get settingsAppliesAfterRestart => 'Applies after restart.';
+
+  @override
+  String get settingsDisplayBackend => 'Display backend';
+
+  @override
+  String get settingsDisplayAuto => 'Automatic';
+
+  @override
+  String get settingsDisplayWayland => 'Wayland';
+
+  @override
+  String get settingsDisplayX11 => 'X11';
+
+  @override
+  String settingsAboutVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get settingsAboutLicense => 'License';
+
+  @override
+  String get settingsAboutLicenseValue => 'EUPL-1.2';
+
+  @override
+  String get settingsOpenSourceLicenses => 'Open source licenses';
+
+  @override
+  String get settingsOpenSourceLicensesDescription =>
+      'Licenses of the software Azurose uses.';
+
+  @override
+  String get settingsProject => 'Project';
+
+  @override
+  String get settingsProjectUrl => 'github.com/Okarin2507/azurose';
+
+  @override
+  String get settingsKeyboardShortcuts => 'Keyboard shortcuts';
+
+  @override
+  String get settingsKeyboardShortcutsDescription =>
+      'Keys for playing, navigating and editing.';
+
+  @override
+  String get settingsShortcutsGlobal => 'Global';
+
+  @override
+  String get settingsShortcutsPlayback => 'Playback';
+
+  @override
+  String get settingsShortcutsLists => 'Lists and search';
+
+  @override
+  String get settingsShortcutPlayPause => 'Play or pause';
+
+  @override
+  String get settingsShortcutPreviousTrack => 'Previous track';
+
+  @override
+  String get settingsShortcutNextTrack => 'Next track';
+
+  @override
+  String get settingsShortcutSeekBack => 'Seek back 10 seconds';
+
+  @override
+  String get settingsShortcutSeekForward => 'Seek forward 10 seconds';
+
+  @override
+  String get settingsShortcutVolumeUp => 'Volume up';
+
+  @override
+  String get settingsShortcutVolumeDown => 'Volume down';
+
+  @override
+  String get settingsShortcutVolumeUpDown => 'Volume up / down';
+
+  @override
+  String get settingsShortcutFocusRegions => 'Move focus between regions';
+
+  @override
+  String get settingsShortcutMute => 'Mute';
+
+  @override
+  String get settingsShortcutShuffle => 'Shuffle';
+
+  @override
+  String get settingsShortcutRepeat => 'Repeat';
+
+  @override
+  String get settingsShortcutFocusSearch => 'Focus search';
+
+  @override
+  String get settingsShortcutGoLibrary => 'Go to Library';
+
+  @override
+  String get settingsShortcutGoPlaylists => 'Go to Playlists';
+
+  @override
+  String get settingsShortcutGoSearch => 'Go to Search';
+
+  @override
+  String get settingsShortcutGoStats => 'Go to Stats';
+
+  @override
+  String get settingsShortcutGoSettings => 'Go to Settings';
+
+  @override
+  String settingsShortcutLibraryTabs(
+    String albums,
+    String artists,
+    String tracks,
+  ) {
+    return 'Library tab: $albums, $artists, $tracks';
+  }
+
+  @override
+  String get settingsShortcutLibraryAlbums => 'Library tab: Albums';
+
+  @override
+  String get settingsShortcutLibraryArtists => 'Library tab: Artists';
+
+  @override
+  String get settingsShortcutLibraryTracks => 'Library tab: Tracks';
+
+  @override
+  String get settingsShortcutToggleQueuePane => 'Toggle the Up next pane';
+
+  @override
+  String get settingsShortcutToggleLyricsPane => 'Toggle the lyrics pane';
+
+  @override
+  String get settingsShortcutToggleFullPlayer => 'Toggle the full player';
+
+  @override
+  String get settingsShortcutToggleMiniPlayer => 'Toggle the mini player';
+
+  @override
+  String get settingsShortcutRescanLibrary => 'Rescan the library';
+
+  @override
+  String get settingsShortcutShortcutsSheet => 'Show keyboard shortcuts';
+
+  @override
+  String get settingsShortcutQuit => 'Quit';
+
+  @override
+  String get settingsShortcutBack => 'Back';
+
+  @override
+  String get settingsShortcutUndo => 'Undo the last edit';
+
+  @override
+  String get settingsShortcutCloseLayer => 'Close the top layer';
+
+  @override
+  String get settingsShortcutPlayItem => 'Play the focused item';
+
+  @override
+  String get settingsShortcutAddToQueue => 'Add to queue';
+
+  @override
+  String get settingsShortcutPlayNext => 'Play next';
+
+  @override
+  String get settingsShortcutOpenItem => 'Open the focused item';
+
+  @override
+  String get settingsShortcutAddToFavorites =>
+      'Add to or remove from favorites';
+
+  @override
+  String get settingsShortcutAddToPlaylist => 'Add to playlist';
+
+  @override
+  String get settingsShortcutEditTags => 'Edit tags';
+
+  @override
+  String get settingsShortcutRemoveItem => 'Remove the focused item';
+
+  @override
+  String get settingsShortcutRemoveFromLibrary => 'Remove from the library';
+
+  @override
+  String get settingsShortcutSelectAll => 'Select all shown';
+
+  @override
+  String get settingsShortcutContextMenu => 'Open the context menu';
+
+  @override
+  String settingsShortcutMoveItemUpDown(String up, String down) {
+    return '$up / $down';
+  }
+
+  @override
+  String get settingsShortcutMoveItemUp => 'Move the focused item up';
+
+  @override
+  String get settingsShortcutMoveItemDown => 'Move the focused item down';
+
+  @override
+  String get settingsShortcutRenamePlaylist => 'Rename the playlist';
+
+  @override
   String get libraryFilterAlbumsHint => 'Filter albums';
 
   @override

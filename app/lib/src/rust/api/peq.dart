@@ -9,14 +9,14 @@ import 'engine.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `from_profile`, `to_profile`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// Samples the combined response of `profile` at `points` log-spaced frequencies in
 /// `[min_hz, max_hz]`.
 ///
 /// `points` is clamped to `2..=MAX_CURVE_POINTS`, the range to `20..=20 000 Hz`, and the default
 /// whole audio band is used when the range is invalid.
-Future<List<PeqCurvePoint>> responseCurve({
+Future<PeqCurve> responseCurve({
   required PeqProfileDto profile,
   required int points,
   required double minHz,
@@ -54,6 +54,40 @@ Future<List<PeqProfileDto>> builtinPresets() =>
 /// A flat (0 dB, one disabled-ish band) profile, the editor's starting point.
 Future<PeqProfileDto> flatProfile() =>
     RustLib.instance.api.crateApiPeqFlatProfile();
+
+/// Turns parametric EQ processing on or off (`Audio::SetEqEnabled`).
+///
+/// The settings DTO cannot carry this change: the engine keeps `eq_enabled` authoritative over a
+/// settings save, so the equalizer screen sends the dedicated command.
+Future<void> setEqEnabled({required bool enabled}) =>
+    RustLib.instance.api.crateApiPeqSetEqEnabled(enabled: enabled);
+
+/// Makes `profile` the live profile without enabling EQ and without a `Settings::Saved` event.
+///
+/// This is the editor's per-edit path (band, preamp and profile selection): the engine applies
+/// the DSP chain live when EQ is already on, and the settings screens re-read the authoritative
+/// settings through their own reads, so no event is needed per keystroke.
+Future<void> applyPeqProfile({required PeqProfileDto profile}) =>
+    RustLib.instance.api.crateApiPeqApplyPeqProfile(profile: profile);
+
+/// Saves `profile` under its name and makes it the live profile (`Audio::SavePeqProfile`).
+Future<void> savePeqProfile({required PeqProfileDto profile}) =>
+    RustLib.instance.api.crateApiPeqSavePeqProfile(profile: profile);
+
+/// Deletes the saved profile called `name`, case-insensitively (`Audio::DeletePeqProfile`).
+Future<void> deletePeqProfile({required String name}) =>
+    RustLib.instance.api.crateApiPeqDeletePeqProfile(name: name);
+
+/// Imports an Equalizer APO / AutoEQ profile file and makes it live (`Audio::ImportPeqFile`).
+Future<void> importPeqFile({required String path}) =>
+    RustLib.instance.api.crateApiPeqImportPeqFile(path: path);
+
+/// Writes `profile` as an Equalizer APO text file (`Audio::ExportPeqFile`).
+Future<void> exportPeqFile({
+  required PeqProfileDto profile,
+  required String dest,
+}) =>
+    RustLib.instance.api.crateApiPeqExportPeqFile(profile: profile, dest: dest);
 
 /// One band of a profile, as the editor shows it.
 class PeqBandDto {
@@ -93,6 +127,30 @@ class PeqBandDto {
           freq == other.freq &&
           gain == other.gain &&
           q == other.q;
+}
+
+/// The response of a profile: the sampled curve plus the preamp actually applied.
+///
+/// The points exclude the preamp (the legacy graph drew the bands alone and showed the
+/// preamp as its own control); `effective_preamp` is the stored preamp, or the computed
+/// auto preamp when `auto_preamp` is on, so the editor can show and adopt the real value
+/// after an edit instead of the draft's stale copy.
+class PeqCurve {
+  final List<PeqCurvePoint> points;
+  final double effectivePreamp;
+
+  const PeqCurve({required this.points, required this.effectivePreamp});
+
+  @override
+  int get hashCode => points.hashCode ^ effectivePreamp.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PeqCurve &&
+          runtimeType == other.runtimeType &&
+          points == other.points &&
+          effectivePreamp == other.effectivePreamp;
 }
 
 /// One point of the response graph.

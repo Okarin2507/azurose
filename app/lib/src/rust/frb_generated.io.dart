@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/audio.dart';
 import 'api/engine.dart';
 import 'api/event.dart';
 import 'api/event/audio.dart';
@@ -843,6 +844,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeqBandDto dco_decode_peq_band_dto(dynamic raw);
+
+  @protected
+  PeqCurve dco_decode_peq_curve(dynamic raw);
 
   @protected
   PeqCurvePoint dco_decode_peq_curve_point(dynamic raw);
@@ -2127,6 +2131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeqBandDto sse_decode_peq_band_dto(SseDeserializer deserializer);
+
+  @protected
+  PeqCurve sse_decode_peq_curve(SseDeserializer deserializer);
 
   @protected
   PeqCurvePoint sse_decode_peq_curve_point(SseDeserializer deserializer);
@@ -3732,6 +3739,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_peq_band_dto(PeqBandDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_peq_curve(PeqCurve self, SseSerializer serializer);
 
   @protected
   void sse_encode_peq_curve_point(PeqCurvePoint self, SseSerializer serializer);

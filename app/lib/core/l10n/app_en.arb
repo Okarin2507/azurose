@@ -801,6 +801,1045 @@
       }
     }
   },
+  "commonCancel": "Cancel",
+  "@commonCancel": {
+    "description": "Shared cancel button label (UX_SPEC §10.1: buttons name the result; Cancel pairs with an action)."
+  },
+  "settingsSearchHint": "Search settings",
+  "@settingsSearchHint": {
+    "description": "Hint text of the settings search field at the top of Settings (UX_SPEC §4.8 S13)."
+  },
+  "settingsSearchResultPrefix": "{group} · {title}",
+  "@settingsSearchResultPrefix": {
+    "description": "Prefix above a settings search result row naming its group and setting (UX_SPEC §4.8).",
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsClearSearch": "Clear search",
+  "@settingsClearSearch": {
+    "description": "Tooltip of the settings search field's clear button."
+  },
+  "settingsSearchNoResults": "No settings match “{query}”",
+  "@settingsSearchNoResults": {
+    "description": "Empty state of settings search when no row matches (UX_SPEC §8.1 S13).",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSaveFailed": "Couldn't save settings.",
+  "@settingsSaveFailed": {
+    "description": "Snackbar shown when a settings save fails (UX_SPEC §8.1 S13: save failed)."
+  },
+  "settingsLoadFailed": "Can't read your settings",
+  "@settingsLoadFailed": {
+    "description": "Error state title when the settings read fails (UX_SPEC §8.1 S13)."
+  },
+  "settingsLoadFailedHint": "Try again. If it keeps happening, restart Azurose.",
+  "@settingsLoadFailedHint": {
+    "description": "Error state body when the settings read fails: what happened, then what to do (UX_SPEC §8.2)."
+  },
+  "settingsGroupPlayback": "Playback",
+  "@settingsGroupPlayback": {
+    "description": "Settings group 1 title: ReplayGain and crossfade (UX_SPEC §6.1)."
+  },
+  "settingsGroupPlaybackSummary": "Crossfade, ReplayGain",
+  "@settingsGroupPlaybackSummary": {
+    "description": "One-line summary of the Playback group shown in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAudioOutput": "Audio output",
+  "@settingsGroupAudioOutput": {
+    "description": "Settings group 2 title: output device and direct output (UX_SPEC §6.1)."
+  },
+  "settingsGroupAudioOutputSummary": "Output device, bit-perfect",
+  "@settingsGroupAudioOutputSummary": {
+    "description": "One-line summary of the Audio output group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupEqualizer": "Equalizer",
+  "@settingsGroupEqualizer": {
+    "description": "Settings group 3 title: the parametric equalizer page (UX_SPEC §6.1)."
+  },
+  "settingsGroupEqualizerSummary": "Parametric EQ and profiles",
+  "@settingsGroupEqualizerSummary": {
+    "description": "One-line summary of the Equalizer group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupLibrary": "Library",
+  "@settingsGroupLibrary": {
+    "description": "Settings group 4 title: library folders and scanning (UX_SPEC §6.1)."
+  },
+  "settingsGroupLibrarySummary": "Folders, scanning",
+  "@settingsGroupLibrarySummary": {
+    "description": "One-line summary of the Library group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAppearance": "Appearance",
+  "@settingsGroupAppearance": {
+    "description": "Settings group 5 title: theme and window chrome (UX_SPEC §6.1)."
+  },
+  "settingsGroupAppearanceSummary": "Theme, accent, animations",
+  "@settingsGroupAppearanceSummary": {
+    "description": "One-line summary of the Appearance group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupOnline": "Online sources",
+  "@settingsGroupOnline": {
+    "description": "Settings group 6 title: artwork, artist picture and lyrics providers (UX_SPEC §6.1)."
+  },
+  "settingsGroupOnlineSummary": "Artwork, artist pictures, lyrics",
+  "@settingsGroupOnlineSummary": {
+    "description": "One-line summary of the Online sources group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupIntegrations": "Integrations",
+  "@settingsGroupIntegrations": {
+    "description": "Settings group 7 title: tray and Discord (UX_SPEC §6.1)."
+  },
+  "settingsGroupIntegrationsSummary": "Tray, Discord",
+  "@settingsGroupIntegrationsSummary": {
+    "description": "One-line summary of the Integrations group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupHistory": "History and recaps",
+  "@settingsGroupHistory": {
+    "description": "Settings group 8 title: listening history tools (UX_SPEC §6.1)."
+  },
+  "settingsGroupHistorySummary": "Listening history, recaps",
+  "@settingsGroupHistorySummary": {
+    "description": "One-line summary of the History and recaps group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupBackup": "Backup and restore",
+  "@settingsGroupBackup": {
+    "description": "Settings group 9 title: backup export and import (UX_SPEC §6.1)."
+  },
+  "settingsGroupBackupSummary": "Backup, playlist import and export",
+  "@settingsGroupBackupSummary": {
+    "description": "One-line summary of the Backup and restore group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAdvanced": "Advanced",
+  "@settingsGroupAdvanced": {
+    "description": "Settings group 10 title: graphics and platform options (UX_SPEC §6.1)."
+  },
+  "settingsGroupAdvancedSummary": "Graphics, battery",
+  "@settingsGroupAdvancedSummary": {
+    "description": "One-line summary of the Advanced group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAbout": "About",
+  "@settingsGroupAbout": {
+    "description": "Settings group 11 title: version, licenses and shortcuts (UX_SPEC §6.1)."
+  },
+  "settingsGroupAboutSummary": "Version, licenses, shortcuts",
+  "@settingsGroupAboutSummary": {
+    "description": "One-line summary of the About group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsReplayGain": "ReplayGain",
+  "@settingsReplayGain": {
+    "description": "Playback setting label: the ReplayGain mode (UX_SPEC §6.2 group 1)."
+  },
+  "settingsReplayGainDescription": "Match loudness between tracks.",
+  "@settingsReplayGainDescription": {
+    "description": "One-line description of the ReplayGain setting (UX_SPEC §10.5)."
+  },
+  "settingsReplayGainOff": "Off",
+  "@settingsReplayGainOff": {
+    "description": "ReplayGain segmented option: no loudness matching."
+  },
+  "settingsReplayGainTrack": "Track",
+  "@settingsReplayGainTrack": {
+    "description": "ReplayGain segmented option: match loudness per track."
+  },
+  "settingsReplayGainAlbum": "Album",
+  "@settingsReplayGainAlbum": {
+    "description": "ReplayGain segmented option: match loudness per album."
+  },
+  "settingsCrossfade": "Crossfade",
+  "@settingsCrossfade": {
+    "description": "Playback setting label: fade duration between tracks (UX_SPEC §6.2 group 1)."
+  },
+  "settingsCrossfadeDescription": "Fade between tracks. Skipped inside an album.",
+  "@settingsCrossfadeDescription": {
+    "description": "One-line description of the crossfade setting (UX_SPEC §10.5)."
+  },
+  "settingsCrossfadeDirectHint": "Not available with direct output.",
+  "@settingsCrossfadeDirectHint": {
+    "description": "Subtitle of the disabled crossfade control while direct output is active (UX_SPEC §6.2 group 1)."
+  },
+  "settingsCrossfadeOff": "Off",
+  "@settingsCrossfadeOff": {
+    "description": "Crossfade segment and menu label for no fade."
+  },
+  "settingsPeqLoadFailed": "Can't read the equalizer",
+  "@settingsPeqLoadFailed": {
+    "description": "Error state title when the PEQ profiles cannot be read (UX_SPEC §8.1 S13)."
+  },
+  "settingsCrossfadeValue": "{seconds} s",
+  "@settingsCrossfadeValue": {
+    "description": "Crossfade segment or menu label for a non-zero fade length.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsAutoReplayGain": "Scan ReplayGain automatically",
+  "@settingsAutoReplayGain": {
+    "description": "Playback setting label: automatic ReplayGain scanning (UX_SPEC §6.2 group 1)."
+  },
+  "settingsAutoReplayGainDescription": "Write ReplayGain tags when tracks are added or updated.",
+  "@settingsAutoReplayGainDescription": {
+    "description": "One-line description of the automatic ReplayGain scan setting (UX_SPEC §10.5)."
+  },
+  "settingsScanReplayGainNow": "Scan ReplayGain now",
+  "@settingsScanReplayGainNow": {
+    "description": "Playback action: start a library-wide ReplayGain scan (UX_SPEC §6.2 group 1)."
+  },
+  "settingsScanReplayGainNowDescription": "Measure the loudness of every track and write the tags.",
+  "@settingsScanReplayGainNowDescription": {
+    "description": "One-line description of the Scan ReplayGain now action (UX_SPEC §10.5)."
+  },
+  "settingsOutputDevice": "Output device",
+  "@settingsOutputDevice": {
+    "description": "Audio output setting label: the playback device (UX_SPEC §6.2 group 2)."
+  },
+  "settingsOutputDeviceDescription": "Where sound is played.",
+  "@settingsOutputDeviceDescription": {
+    "description": "One-line description of the output device setting (UX_SPEC §10.5)."
+  },
+  "settingsOutputSystemDefault": "System default (shared)",
+  "@settingsOutputSystemDefault": {
+    "description": "Output device entry for the system default shared output (UX_SPEC §6.2 group 2)."
+  },
+  "settingsOutputBitPerfectTag": "Bit-perfect",
+  "@settingsOutputBitPerfectTag": {
+    "description": "Tag appended to direct output device names that can play bit-perfect (UX_SPEC §6.2 group 2)."
+  },
+  "settingsRefreshDevices": "Refresh",
+  "@settingsRefreshDevices": {
+    "description": "Button that re-queries the available output devices (UX_SPEC §6.2 group 2)."
+  },
+  "settingsDirectVolumeBridge": "Volume keys with direct output",
+  "@settingsDirectVolumeBridge": {
+    "description": "Audio output setting label: how system volume keys behave with a direct device (UX_SPEC §6.2 group 2)."
+  },
+  "settingsDirectVolumeBridgeDescription": "System volume keys control a direct ALSA device through a PipeWire bridge.",
+  "@settingsDirectVolumeBridgeDescription": {
+    "description": "One-line description of the direct volume bridge setting: the ALSA and PipeWire explanation (UX_SPEC §6.2 group 2, §10.5)."
+  },
+  "settingsDirectVolumeBridgeVirtualSink": "PipeWire bridge",
+  "@settingsDirectVolumeBridgeVirtualSink": {
+    "description": "Direct volume bridge option: expose a temporary PipeWire sink while a direct ALSA device plays."
+  },
+  "settingsDirectVolumeBridgeHardwareOnly": "Hardware mixer only",
+  "@settingsDirectVolumeBridgeHardwareOnly": {
+    "description": "Direct volume bridge option: only Azurose's own volume knob and the DAC's buttons."
+  },
+  "settingsEqualizer": "Equalizer",
+  "@settingsEqualizer": {
+    "description": "Equalizer page title and switch label: the parametric EQ on/off (UX_SPEC §6.2 group 3)."
+  },
+  "settingsEqualizerDescription": "Adjust sound by frequency.",
+  "@settingsEqualizerDescription": {
+    "description": "One-line description of the equalizer switch (UX_SPEC §10.5)."
+  },
+  "settingsPeqProfile": "Profile",
+  "@settingsPeqProfile": {
+    "description": "Equalizer profile picker label (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqSaveAs": "Save as…",
+  "@settingsPeqSaveAs": {
+    "description": "Equalizer action: save the current bands under a profile name (UX_SPEC §4.8)."
+  },
+  "settingsPeqProfileName": "Profile name",
+  "@settingsPeqProfileName": {
+    "description": "Label of the text field that names a profile being saved (UX_SPEC §4.8)."
+  },
+  "settingsPeqImport": "Import…",
+  "@settingsPeqImport": {
+    "description": "Equalizer action: import a profile from an APO or AutoEQ file (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqExport": "Export…",
+  "@settingsPeqExport": {
+    "description": "Equalizer action: export the current profile as an APO file (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqReset": "Reset",
+  "@settingsPeqReset": {
+    "description": "Equalizer action: reset the editor bands to the flat profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqDelete": "Delete",
+  "@settingsPeqDelete": {
+    "description": "Equalizer action: delete the named profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqPreamp": "Preamp",
+  "@settingsPeqPreamp": {
+    "description": "Equalizer slider label: the preamp gain before the bands (UX_SPEC §4.8)."
+  },
+  "settingsPeqAutoPreamp": "Auto preamp",
+  "@settingsPeqAutoPreamp": {
+    "description": "Equalizer switch label: compute the preamp from the bands (UX_SPEC §4.8)."
+  },
+  "settingsPeqAutoPreampDescription": "Set the preamp from the strongest band boost.",
+  "@settingsPeqAutoPreampDescription": {
+    "description": "One-line description of the auto preamp switch (UX_SPEC §10.5)."
+  },
+  "settingsPeqBand": "Band {number}",
+  "@settingsPeqBand": {
+    "description": "Numbered band heading in the PEQ editor table (UX_SPEC §4.8).",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsPeqType": "Type",
+  "@settingsPeqType": {
+    "description": "Band column heading: the filter type (UX_SPEC §4.8)."
+  },
+  "settingsPeqFrequency": "Frequency",
+  "@settingsPeqFrequency": {
+    "description": "Band column heading: the center frequency (UX_SPEC §4.8)."
+  },
+  "settingsPeqGain": "Gain",
+  "@settingsPeqGain": {
+    "description": "Band column heading: the gain in decibels (UX_SPEC §4.8)."
+  },
+  "settingsPeqQ": "Q",
+  "@settingsPeqQ": {
+    "description": "Band column heading: the Q factor (UX_SPEC §4.8)."
+  },
+  "settingsPeqAddBand": "Add band",
+  "@settingsPeqAddBand": {
+    "description": "Equalizer action: add a band to the profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqRemoveBand": "Remove band",
+  "@settingsPeqRemoveBand": {
+    "description": "Tooltip of a band's remove button in the PEQ editor (UX_SPEC §4.8)."
+  },
+  "settingsPeqEnableBand": "Enable band",
+  "@settingsPeqEnableBand": {
+    "description": "Semantics label of a band's on/off switch in the PEQ editor."
+  },
+  "settingsPeqFilterPk": "Peaking",
+  "@settingsPeqFilterPk": {
+    "description": "PEQ filter type: peaking filter (core PeqFilterType::Pk)."
+  },
+  "settingsPeqFilterLsq": "Low shelf",
+  "@settingsPeqFilterLsq": {
+    "description": "PEQ filter type: low shelf filter (core PeqFilterType::Lsq)."
+  },
+  "settingsPeqFilterHsq": "High shelf",
+  "@settingsPeqFilterHsq": {
+    "description": "PEQ filter type: high shelf filter (core PeqFilterType::Hsq)."
+  },
+  "settingsPeqFilterLp": "Low pass",
+  "@settingsPeqFilterLp": {
+    "description": "PEQ filter type: low pass filter (core PeqFilterType::Lp)."
+  },
+  "settingsPeqFilterHp": "High pass",
+  "@settingsPeqFilterHp": {
+    "description": "PEQ filter type: high pass filter (core PeqFilterType::Hp)."
+  },
+  "settingsPeqGraphLabel": "Equalizer response graph",
+  "@settingsPeqGraphLabel": {
+    "description": "Semantics label of the PEQ response graph drawn from the Rust curve points (UX_SPEC §4.8)."
+  },
+  "settingsFilePath": "File path",
+  "@settingsFilePath": {
+    "description": "Label of the path text field in the interim file path dialog (no picker plugin yet)."
+  },
+  "settingsLibraryFolders": "Library folders",
+  "@settingsLibraryFolders": {
+    "description": "Library setting label: the folders Azurose scans (UX_SPEC §6.2 group 4)."
+  },
+  "settingsLibraryFoldersDescription": "Folders Azurose scans for music.",
+  "@settingsLibraryFoldersDescription": {
+    "description": "One-line description of the library folders list (UX_SPEC §10.5)."
+  },
+  "settingsAddFolders": "Add folders…",
+  "@settingsAddFolders": {
+    "description": "Library action: add folders to scan (UX_SPEC §6.2 group 4)."
+  },
+  "settingsAddFiles": "Add files…",
+  "@settingsAddFiles": {
+    "description": "Library action: add audio files to the library (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveFolder": "Remove folder",
+  "@settingsRemoveFolder": {
+    "description": "Tooltip of a library folder row's remove button (UX_SPEC §6.2 group 4)."
+  },
+  "settingsWatchFolders": "Watch folders for changes",
+  "@settingsWatchFolders": {
+    "description": "Library setting label: watch folders for file changes (UX_SPEC §6.2 group 4)."
+  },
+  "settingsWatchFoldersDescription": "Scan again when files in these folders change.",
+  "@settingsWatchFoldersDescription": {
+    "description": "One-line description of the folder watching setting (UX_SPEC §10.5)."
+  },
+  "settingsScanOnStartup": "Scan on startup",
+  "@settingsScanOnStartup": {
+    "description": "Library setting label: scan on startup (UX_SPEC §6.2 group 4)."
+  },
+  "settingsScanOnStartupDescription": "Scan the library every time Azurose starts.",
+  "@settingsScanOnStartupDescription": {
+    "description": "One-line description of the scan on startup setting (UX_SPEC §10.5)."
+  },
+  "settingsRescanLibrary": "Rescan library",
+  "@settingsRescanLibrary": {
+    "description": "Library action: rescan every library folder (UX_SPEC §6.2 group 4, F5)."
+  },
+  "settingsRescanLibraryDescription": "Scan every library folder again.",
+  "@settingsRescanLibraryDescription": {
+    "description": "One-line description of the rescan action (UX_SPEC §10.5)."
+  },
+  "settingsCancelScan": "Cancel scan",
+  "@settingsCancelScan": {
+    "description": "Library action: stop a running scan (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveMissingTracks": "Remove missing tracks…",
+  "@settingsRemoveMissingTracks": {
+    "description": "Library action: prune tracks whose files are gone (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveMissingTracksHint": "Available after a scan finds missing tracks.",
+  "@settingsRemoveMissingTracksHint": {
+    "description": "Subtitle of the disabled remove-missing-tracks action before any scan reported missing files (UX_SPEC §6.2 group 4)."
+  },
+  "settingsTheme": "Theme",
+  "@settingsTheme": {
+    "description": "Appearance setting label: the color scheme preference (UX_SPEC §6.2 group 5)."
+  },
+  "settingsThemeDescription": "Light or dark colors, or follow the system.",
+  "@settingsThemeDescription": {
+    "description": "One-line description of the theme setting (UX_SPEC §10.5)."
+  },
+  "settingsThemeSystem": "System",
+  "@settingsThemeSystem": {
+    "description": "Theme option: follow the desktop's color scheme preference."
+  },
+  "settingsThemeLight": "Light",
+  "@settingsThemeLight": {
+    "description": "Theme option: light colors."
+  },
+  "settingsThemeDark": "Dark",
+  "@settingsThemeDark": {
+    "description": "Theme option: dark colors."
+  },
+  "settingsAccentFromCover": "Use the cover's color",
+  "@settingsAccentFromCover": {
+    "description": "Appearance setting label: derive the accent color from the playing cover (UX_SPEC §6.2 group 5)."
+  },
+  "settingsAccentFromCoverDescription": "Tint the app from the current album cover.",
+  "@settingsAccentFromCoverDescription": {
+    "description": "One-line description of the accent-from-cover setting (UX_SPEC §10.5)."
+  },
+  "settingsEnableAnimations": "Animations",
+  "@settingsEnableAnimations": {
+    "description": "Appearance setting label: interface animations (UX_SPEC §6.2 group 5)."
+  },
+  "settingsEnableAnimationsDescription": "Also follows your system's reduce-motion setting.",
+  "@settingsEnableAnimationsDescription": {
+    "description": "One-line description of the animations setting (UX_SPEC §6.2 group 5)."
+  },
+  "settingsShowTitlebar": "Show window buttons",
+  "@settingsShowTitlebar": {
+    "description": "Appearance setting label: minimize, maximize and close buttons (UX_SPEC §6.2 group 5)."
+  },
+  "settingsShowTitlebarDescription": "Minimize, maximize and close buttons in the title bar.",
+  "@settingsShowTitlebarDescription": {
+    "description": "One-line description of the window buttons setting (UX_SPEC §10.5)."
+  },
+  "settingsArtworkProviders": "Album artwork",
+  "@settingsArtworkProviders": {
+    "description": "Online sources subheading: which services may supply album covers (UX_SPEC §6.2 group 6)."
+  },
+  "settingsArtworkProvidersDescription": "Azurose can fetch missing album covers from these services.",
+  "@settingsArtworkProvidersDescription": {
+    "description": "One-line description above the album artwork provider switches (UX_SPEC §10.5)."
+  },
+  "settingsArtworkItunes": "iTunes",
+  "@settingsArtworkItunes": {
+    "description": "Album artwork provider switch: iTunes artwork (proper noun)."
+  },
+  "settingsArtworkDeezer": "Deezer",
+  "@settingsArtworkDeezer": {
+    "description": "Album artwork provider switch: Deezer artwork (proper noun)."
+  },
+  "settingsArtworkMusicbrainz": "MusicBrainz",
+  "@settingsArtworkMusicbrainz": {
+    "description": "Album artwork provider switch: MusicBrainz cover art (proper noun)."
+  },
+  "settingsArtworkDiscogs": "Discogs",
+  "@settingsArtworkDiscogs": {
+    "description": "Album artwork provider switch: Discogs artwork (proper noun)."
+  },
+  "settingsResyncCovers": "Resync covers",
+  "@settingsResyncCovers": {
+    "description": "Online sources action: drop cached covers and extract them from the files again (UX_SPEC §6.2 group 6)."
+  },
+  "settingsResyncCoversDescription": "Drop cached covers and extract them again from the files.",
+  "@settingsResyncCoversDescription": {
+    "description": "One-line description of the resync covers action (UX_SPEC §10.5)."
+  },
+  "settingsArtistPictures": "Artist pictures",
+  "@settingsArtistPictures": {
+    "description": "Online sources subheading: which services may supply artist photos (UX_SPEC §6.2 group 6)."
+  },
+  "settingsArtistPicturesDescription": "Azurose can fetch artist photos from these services.",
+  "@settingsArtistPicturesDescription": {
+    "description": "One-line description above the artist picture provider switches (UX_SPEC §10.5)."
+  },
+  "settingsArtistDeezer": "Deezer",
+  "@settingsArtistDeezer": {
+    "description": "Artist picture provider switch: Deezer artist images (proper noun)."
+  },
+  "settingsArtistNetease": "NetEase",
+  "@settingsArtistNetease": {
+    "description": "Artist picture provider switch: NetEase artist images (proper noun)."
+  },
+  "settingsArtistTheaudiodb": "TheAudioDB",
+  "@settingsArtistTheaudiodb": {
+    "description": "Artist picture provider switch: TheAudioDB artist images (proper noun)."
+  },
+  "settingsArtistFanart": "fanart.tv",
+  "@settingsArtistFanart": {
+    "description": "Artist picture provider switch: fanart.tv artist images (proper noun)."
+  },
+  "settingsArtistDiscogs": "Discogs",
+  "@settingsArtistDiscogs": {
+    "description": "Artist picture provider switch: Discogs artist images (proper noun)."
+  },
+  "settingsRefreshArtistPictures": "Refresh artist pictures",
+  "@settingsRefreshArtistPictures": {
+    "description": "Online sources action: forget fetched artist photos and look them up again (UX_SPEC §6.2 group 6)."
+  },
+  "settingsRefreshArtistPicturesDescription": "Forget fetched artist photos and look them up again. Your own pictures stay.",
+  "@settingsRefreshArtistPicturesDescription": {
+    "description": "One-line description of the refresh artist pictures action (UX_SPEC §10.5)."
+  },
+  "settingsLyricsProviders": "Lyrics",
+  "@settingsLyricsProviders": {
+    "description": "Online sources subheading: which services may supply lyrics (UX_SPEC §6.2 group 6)."
+  },
+  "settingsLyricsProvidersDescription": "Azurose can fetch lyrics from these services.",
+  "@settingsLyricsProvidersDescription": {
+    "description": "One-line description above the lyrics provider switches (UX_SPEC §10.5)."
+  },
+  "settingsLyricsLrclib": "LRCLIB",
+  "@settingsLyricsLrclib": {
+    "description": "Lyrics provider switch: LRCLIB (proper noun)."
+  },
+  "settingsLyricsNetease": "NetEase",
+  "@settingsLyricsNetease": {
+    "description": "Lyrics provider switch: NetEase lyrics (proper noun)."
+  },
+  "settingsLyricsKugou": "Kugou",
+  "@settingsLyricsKugou": {
+    "description": "Lyrics provider switch: Kugou lyrics (proper noun)."
+  },
+  "settingsLyricsOvh": "Lyrics.ovh",
+  "@settingsLyricsOvh": {
+    "description": "Lyrics provider switch: Lyrics.ovh (proper noun)."
+  },
+  "settingsApiKeys": "API keys",
+  "@settingsApiKeys": {
+    "description": "Online sources expander title: service API keys (UX_SPEC §6.2 group 6)."
+  },
+  "settingsApiKeysDescription": "Your own keys are optional where a built-in key exists.",
+  "@settingsApiKeysDescription": {
+    "description": "One-line description of the API keys expander (UX_SPEC §10.5)."
+  },
+  "settingsDiscogsToken": "Discogs token",
+  "@settingsDiscogsToken": {
+    "description": "API key field label: the Discogs access token."
+  },
+  "settingsTheaudiodbKey": "TheAudioDB key",
+  "@settingsTheaudiodbKey": {
+    "description": "API key field label: the user's TheAudioDB key."
+  },
+  "settingsFanartKey": "fanart.tv key",
+  "@settingsFanartKey": {
+    "description": "API key field label: the user's fanart.tv key."
+  },
+  "settingsKeyUsingYours": "Using your key",
+  "@settingsKeyUsingYours": {
+    "description": "Helper text under an API key field holding a user value (UX_SPEC §6.2 group 6)."
+  },
+  "settingsKeyUsingBuiltin": "Using the built-in key",
+  "@settingsKeyUsingBuiltin": {
+    "description": "Helper text under a blank API key field whose provider ships a built-in key (UX_SPEC §6.2 group 6)."
+  },
+  "settingsKeyNeedsKey": "Needs a key",
+  "@settingsKeyNeedsKey": {
+    "description": "Helper text under a blank API key field with no built-in key (UX_SPEC §6.2 group 6)."
+  },
+  "settingsEnableTray": "Show a tray icon",
+  "@settingsEnableTray": {
+    "description": "Integrations setting label: the system tray icon (UX_SPEC §6.2 group 7)."
+  },
+  "settingsEnableTrayDescription": "Keep Azurose one click away in the system tray.",
+  "@settingsEnableTrayDescription": {
+    "description": "One-line description of the tray icon setting (UX_SPEC §10.5)."
+  },
+  "settingsMinimizeToTray": "When closing the window",
+  "@settingsMinimizeToTray": {
+    "description": "Integrations setting label: what closing the window does (UX_SPEC §6.2 group 7)."
+  },
+  "settingsMinimizeToTrayDescription": "What happens when you close the window.",
+  "@settingsMinimizeToTrayDescription": {
+    "description": "One-line description of the close behavior setting (UX_SPEC §10.5)."
+  },
+  "settingsCloseAsk": "Ask",
+  "@settingsCloseAsk": {
+    "description": "Close behavior option: ask the first time the window closes."
+  },
+  "settingsCloseMinimizeToTray": "Minimize to tray",
+  "@settingsCloseMinimizeToTray": {
+    "description": "Close behavior option: hide to the tray and keep playing."
+  },
+  "settingsCloseQuit": "Quit",
+  "@settingsCloseQuit": {
+    "description": "Close behavior option: quit the app."
+  },
+  "settingsEnableDiscordRpc": "Show what I'm playing on Discord",
+  "@settingsEnableDiscordRpc": {
+    "description": "Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7)."
+  },
+  "settingsEnableDiscordRpcDescription": "Share the current track with Discord.",
+  "@settingsEnableDiscordRpcDescription": {
+    "description": "One-line description of the Discord presence setting (UX_SPEC §10.5)."
+  },
+  "settingsDiscordConnected": "Connected to Discord.",
+  "@settingsDiscordConnected": {
+    "description": "Subtitle of the Discord switch while rich presence is connected."
+  },
+  "settingsDiscordWaiting": "Waiting for Discord.",
+  "@settingsDiscordWaiting": {
+    "description": "Subtitle of the Discord switch while Discord is not reachable yet."
+  },
+  "settingsDiscordRejected": "Discord rejected the connection.",
+  "@settingsDiscordRejected": {
+    "description": "Subtitle of the Discord switch after Discord rejected the connection."
+  },
+  "settingsDiscordFetchArtwork": "Show album covers on Discord",
+  "@settingsDiscordFetchArtwork": {
+    "description": "Integrations setting label: album covers in Discord presence (UX_SPEC §6.2 group 7)."
+  },
+  "settingsDiscordFetchArtworkDescription": "Uses the artwork providers in Online sources.",
+  "@settingsDiscordFetchArtworkDescription": {
+    "description": "One-line description of the Discord artwork setting (UX_SPEC §6.2 group 7)."
+  },
+  "settingsListeningStats": "Keep listening history",
+  "@settingsListeningStats": {
+    "description": "History setting label: record listening history (UX_SPEC §6.2 group 8)."
+  },
+  "settingsListeningStatsDescription": "Record what you listen to for stats and recaps.",
+  "@settingsListeningStatsDescription": {
+    "description": "One-line description of the listening history setting (UX_SPEC §10.5)."
+  },
+  "settingsRecapPopups": "Show monthly and yearly recaps",
+  "@settingsRecapPopups": {
+    "description": "History setting label: automatic recap cards (UX_SPEC §6.2 group 8)."
+  },
+  "settingsRecapPopupsDescription": "Show a recap when one is due.",
+  "@settingsRecapPopupsDescription": {
+    "description": "One-line description of the recap popups setting (UX_SPEC §10.5)."
+  },
+  "settingsRecapPopupsDisabledHint": "Turn on listening history first.",
+  "@settingsRecapPopupsDisabledHint": {
+    "description": "Subtitle of the recap popups switch while listening history is off (UX_SPEC §6.2 group 8)."
+  },
+  "settingsImportHistory": "Import history…",
+  "@settingsImportHistory": {
+    "description": "History action: import listening history from a file (UX_SPEC §6.2 group 8)."
+  },
+  "settingsImportHistoryDescription": "Merge listening history from a JSONL or CSV file.",
+  "@settingsImportHistoryDescription": {
+    "description": "One-line description of the import history action (UX_SPEC §10.5)."
+  },
+  "settingsExportHistory": "Export history…",
+  "@settingsExportHistory": {
+    "description": "History action: save the listening history to a file (UX_SPEC §6.2 group 8)."
+  },
+  "settingsExportHistoryDescription": "Save your listening history to a file.",
+  "@settingsExportHistoryDescription": {
+    "description": "One-line description of the export history action (UX_SPEC §10.5)."
+  },
+  "settingsClearHistory": "Clear history…",
+  "@settingsClearHistory": {
+    "description": "History action: delete all recorded listens (UX_SPEC §6.2 group 8, confirms first)."
+  },
+  "settingsClearHistoryDescription": "Delete all recorded listens.",
+  "@settingsClearHistoryDescription": {
+    "description": "One-line description of the clear history action (UX_SPEC §10.5)."
+  },
+  "settingsClearHistoryTitle": "Clear listening history?",
+  "@settingsClearHistoryTitle": {
+    "description": "Title of the clear-history confirmation dialog (UX_SPEC §8.3)."
+  },
+  "settingsClearHistoryBody": "{count, plural, =0{This deletes all recorded listens. Export first if you want a copy.} =1{This deletes your 1 recorded listen. Export first if you want a copy.} other{This deletes all {count} recorded listens. Export first if you want a copy.}}",
+  "@settingsClearHistoryBody": {
+    "description": "Body of the clear-history confirmation: irreversible data loss (UX_SPEC §8.3).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsOutputBitPerfectDevice": "{label} · Bit-perfect",
+  "@settingsOutputBitPerfectDevice": {
+    "description": "Output device entry label for a direct (bit-perfect capable) device (UX_SPEC §6.2 group 2).",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPeqDecibels": "{value} dB",
+  "@settingsPeqDecibels": {
+    "description": "Preamp or band gain value with its unit, formatted by the caller with intl.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPeqHertz": "{value} Hz",
+  "@settingsPeqHertz": {
+    "description": "Band frequency value with its unit, formatted by the caller with intl.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDeleteHistory": "Delete history",
+  "@settingsDeleteHistory": {
+    "description": "Confirm action of the clear-history dialog (UX_SPEC §8.3)."
+  },
+  "settingsHistoryFormat": "Format",
+  "@settingsHistoryFormat": {
+    "description": "Label of the export format dropdown in the history export dialog."
+  },
+  "settingsHistoryFormatJsonl": "JSON Lines (.jsonl)",
+  "@settingsHistoryFormatJsonl": {
+    "description": "History export format option: one JSON object per line."
+  },
+  "settingsHistoryFormatCsv": "CSV (.csv)",
+  "@settingsHistoryFormatCsv": {
+    "description": "History export format option: comma-separated values."
+  },
+  "settingsExportBackup": "Export backup…",
+  "@settingsExportBackup": {
+    "description": "Backup action: write a full backup ZIP (UX_SPEC §6.2 group 9)."
+  },
+  "settingsExportBackupDescription": "Save playlists, favorites, settings and listening history to one file.",
+  "@settingsExportBackupDescription": {
+    "description": "One-line description of the export backup action (UX_SPEC §10.5)."
+  },
+  "settingsImportBackup": "Import backup or playlist…",
+  "@settingsImportBackup": {
+    "description": "Backup action: import a backup ZIP or a playlist file (UX_SPEC §6.2 group 9, one entry)."
+  },
+  "settingsImportBackupDescription": "Add a backup ZIP or a playlist file (M3U8).",
+  "@settingsImportBackupDescription": {
+    "description": "One-line description of the import backup action (UX_SPEC §10.5)."
+  },
+  "settingsImportUnsupportedFile": "Azurose can't import that file.",
+  "@settingsImportUnsupportedFile": {
+    "description": "Snackbar when the import path is neither a ZIP backup nor an M3U8 playlist (UX_SPEC §6.2 group 9)."
+  },
+  "settingsGpuPreference": "Graphics processor",
+  "@settingsGpuPreference": {
+    "description": "Advanced setting label: which GPU the window uses (UX_SPEC §6.2 group 10)."
+  },
+  "settingsGpuIntegrated": "Integrated GPU",
+  "@settingsGpuIntegrated": {
+    "description": "Graphics processor option: pin rendering to the integrated GPU."
+  },
+  "settingsGpuDiscrete": "Discrete GPU",
+  "@settingsGpuDiscrete": {
+    "description": "Graphics processor option: prefer the discrete GPU."
+  },
+  "settingsAppliesAfterRestart": "Applies after restart.",
+  "@settingsAppliesAfterRestart": {
+    "description": "Subtitle suffix note for restart-bound settings (UX_SPEC §4.8)."
+  },
+  "settingsDisplayBackend": "Display backend",
+  "@settingsDisplayBackend": {
+    "description": "Advanced setting label: the windowing backend (UX_SPEC §6.2 group 10)."
+  },
+  "settingsDisplayAuto": "Automatic",
+  "@settingsDisplayAuto": {
+    "description": "Display backend option: choose automatically."
+  },
+  "settingsDisplayWayland": "Wayland",
+  "@settingsDisplayWayland": {
+    "description": "Display backend option: native Wayland (proper noun)."
+  },
+  "settingsDisplayX11": "X11",
+  "@settingsDisplayX11": {
+    "description": "Display backend option: X11 (proper noun)."
+  },
+  "settingsAboutVersion": "Version {version}",
+  "@settingsAboutVersion": {
+    "description": "About row: the app version, from the single version source (UX_SPEC §6.2 group 11).",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutLicense": "License",
+  "@settingsAboutLicense": {
+    "description": "About row title: the app license (UX_SPEC §6.2 group 11)."
+  },
+  "settingsAboutLicenseValue": "EUPL-1.2",
+  "@settingsAboutLicenseValue": {
+    "description": "About row value: the license identifier."
+  },
+  "settingsOpenSourceLicenses": "Open source licenses",
+  "@settingsOpenSourceLicenses": {
+    "description": "About action: open the official licenses page (UX_SPEC §6.2 group 11)."
+  },
+  "settingsOpenSourceLicensesDescription": "Licenses of the software Azurose uses.",
+  "@settingsOpenSourceLicensesDescription": {
+    "description": "One-line description of the licenses action (UX_SPEC §10.5)."
+  },
+  "settingsProject": "Project",
+  "@settingsProject": {
+    "description": "About row title: the project home (UX_SPEC §6.2 group 11)."
+  },
+  "settingsProjectUrl": "github.com/Okarin2507/azurose",
+  "@settingsProjectUrl": {
+    "description": "About row value: the public repository path."
+  },
+  "settingsKeyboardShortcuts": "Keyboard shortcuts",
+  "@settingsKeyboardShortcuts": {
+    "description": "About row title: the keyboard shortcut table (UX_SPEC §6.2 group 11, §9)."
+  },
+  "settingsKeyboardShortcutsDescription": "Keys for playing, navigating and editing.",
+  "@settingsKeyboardShortcutsDescription": {
+    "description": "One-line description of the shortcuts table (UX_SPEC §10.5)."
+  },
+  "settingsShortcutsGlobal": "Global",
+  "@settingsShortcutsGlobal": {
+    "description": "Keyboard shortcuts table section heading: global keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutsPlayback": "Playback",
+  "@settingsShortcutsPlayback": {
+    "description": "Keyboard shortcuts table section heading: transport keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutsLists": "Lists and search",
+  "@settingsShortcutsLists": {
+    "description": "Keyboard shortcuts table section heading: list, grid and search keys (UX_SPEC §9.3)."
+  },
+  "settingsShortcutPlayPause": "Play or pause",
+  "@settingsShortcutPlayPause": {
+    "description": "Shortcuts table row: toggle playback (UX_SPEC §9.2)."
+  },
+  "settingsShortcutPreviousTrack": "Previous track",
+  "@settingsShortcutPreviousTrack": {
+    "description": "Shortcuts table row: previous track (UX_SPEC §9.2)."
+  },
+  "settingsShortcutNextTrack": "Next track",
+  "@settingsShortcutNextTrack": {
+    "description": "Shortcuts table row: next track (UX_SPEC §9.2)."
+  },
+  "settingsShortcutSeekBack": "Seek back 10 seconds",
+  "@settingsShortcutSeekBack": {
+    "description": "Shortcuts table row: seek back (UX_SPEC §9.2)."
+  },
+  "settingsShortcutSeekForward": "Seek forward 10 seconds",
+  "@settingsShortcutSeekForward": {
+    "description": "Shortcuts table row: seek forward (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeUp": "Volume up",
+  "@settingsShortcutVolumeUp": {
+    "description": "Shortcuts table row: volume up (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeDown": "Volume down",
+  "@settingsShortcutVolumeDown": {
+    "description": "Shortcuts table row: volume down (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeUpDown": "Volume up / down",
+  "@settingsShortcutVolumeUpDown": {
+    "description": "Shortcuts table row: both volume directions on plain and chorded keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutFocusRegions": "Move focus between regions",
+  "@settingsShortcutFocusRegions": {
+    "description": "Shortcuts table row: F6 cycles title bar, navigation, content, pane and player bar (UX_SPEC §9.2)."
+  },
+  "settingsShortcutMute": "Mute",
+  "@settingsShortcutMute": {
+    "description": "Shortcuts table row: mute toggle (UX_SPEC §9.2)."
+  },
+  "settingsShortcutShuffle": "Shuffle",
+  "@settingsShortcutShuffle": {
+    "description": "Shortcuts table row: shuffle toggle (UX_SPEC §9.2)."
+  },
+  "settingsShortcutRepeat": "Repeat",
+  "@settingsShortcutRepeat": {
+    "description": "Shortcuts table row: cycle repeat (UX_SPEC §9.2)."
+  },
+  "settingsShortcutFocusSearch": "Focus search",
+  "@settingsShortcutFocusSearch": {
+    "description": "Shortcuts table row: focus the search field (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoLibrary": "Go to Library",
+  "@settingsShortcutGoLibrary": {
+    "description": "Shortcuts table row: open the Library destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoPlaylists": "Go to Playlists",
+  "@settingsShortcutGoPlaylists": {
+    "description": "Shortcuts table row: open the Playlists destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoSearch": "Go to Search",
+  "@settingsShortcutGoSearch": {
+    "description": "Shortcuts table row: open the Search destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoStats": "Go to Stats",
+  "@settingsShortcutGoStats": {
+    "description": "Shortcuts table row: open the Stats destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoSettings": "Go to Settings",
+  "@settingsShortcutGoSettings": {
+    "description": "Shortcuts table row: open the Settings destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryTabs": "Library tab: {albums}, {artists}, {tracks}",
+  "@settingsShortcutLibraryTabs": {
+    "description": "Shortcuts table row naming the three Library tabs in order (UX_SPEC §9.2).",
+    "placeholders": {
+      "albums": {
+        "type": "String"
+      },
+      "artists": {
+        "type": "String"
+      },
+      "tracks": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsShortcutLibraryAlbums": "Library tab: Albums",
+  "@settingsShortcutLibraryAlbums": {
+    "description": "Shortcuts table row: switch the Library tab to Albums (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryArtists": "Library tab: Artists",
+  "@settingsShortcutLibraryArtists": {
+    "description": "Shortcuts table row: switch the Library tab to Artists (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryTracks": "Library tab: Tracks",
+  "@settingsShortcutLibraryTracks": {
+    "description": "Shortcuts table row: switch the Library tab to Tracks (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleQueuePane": "Toggle the Up next pane",
+  "@settingsShortcutToggleQueuePane": {
+    "description": "Shortcuts table row: toggle the Up next pane (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleLyricsPane": "Toggle the lyrics pane",
+  "@settingsShortcutToggleLyricsPane": {
+    "description": "Shortcuts table row: toggle the lyrics pane (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleFullPlayer": "Toggle the full player",
+  "@settingsShortcutToggleFullPlayer": {
+    "description": "Shortcuts table row: toggle the full player (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleMiniPlayer": "Toggle the mini player",
+  "@settingsShortcutToggleMiniPlayer": {
+    "description": "Shortcuts table row: toggle the mini-player window (UX_SPEC §9.2)."
+  },
+  "settingsShortcutRescanLibrary": "Rescan the library",
+  "@settingsShortcutRescanLibrary": {
+    "description": "Shortcuts table row: rescan the library (UX_SPEC §9.2)."
+  },
+  "settingsShortcutShortcutsSheet": "Show keyboard shortcuts",
+  "@settingsShortcutShortcutsSheet": {
+    "description": "Shortcuts table row: open this shortcuts reference (UX_SPEC §9.2)."
+  },
+  "settingsShortcutQuit": "Quit",
+  "@settingsShortcutQuit": {
+    "description": "Shortcuts table row: quit the app (UX_SPEC §9.2)."
+  },
+  "settingsShortcutBack": "Back",
+  "@settingsShortcutBack": {
+    "description": "Shortcuts table row: the one back rule (UX_SPEC §9.2, §2.3)."
+  },
+  "settingsShortcutUndo": "Undo the last edit",
+  "@settingsShortcutUndo": {
+    "description": "Shortcuts table row: undo while its snackbar shows (UX_SPEC §9.2)."
+  },
+  "settingsShortcutCloseLayer": "Close the top layer",
+  "@settingsShortcutCloseLayer": {
+    "description": "Shortcuts table row: Esc closes one transient layer (UX_SPEC §9.2)."
+  },
+  "settingsShortcutPlayItem": "Play the focused item",
+  "@settingsShortcutPlayItem": {
+    "description": "Shortcuts table row: play from a list, grid or search hit (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToQueue": "Add to queue",
+  "@settingsShortcutAddToQueue": {
+    "description": "Shortcuts table row: add the focused item to the queue (UX_SPEC §9.3)."
+  },
+  "settingsShortcutPlayNext": "Play next",
+  "@settingsShortcutPlayNext": {
+    "description": "Shortcuts table row: play the focused item next (UX_SPEC §9.3)."
+  },
+  "settingsShortcutOpenItem": "Open the focused item",
+  "@settingsShortcutOpenItem": {
+    "description": "Shortcuts table row: open a card or row detail (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToFavorites": "Add to or remove from favorites",
+  "@settingsShortcutAddToFavorites": {
+    "description": "Shortcuts table row: toggle favorites for the focused item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToPlaylist": "Add to playlist",
+  "@settingsShortcutAddToPlaylist": {
+    "description": "Shortcuts table row: open the add-to-playlist picker (UX_SPEC §9.3)."
+  },
+  "settingsShortcutEditTags": "Edit tags",
+  "@settingsShortcutEditTags": {
+    "description": "Shortcuts table row: open the tag editor (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRemoveItem": "Remove the focused item",
+  "@settingsShortcutRemoveItem": {
+    "description": "Shortcuts table row: remove a queue or playlist item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRemoveFromLibrary": "Remove from the library",
+  "@settingsShortcutRemoveFromLibrary": {
+    "description": "Shortcuts table row: remove an album from the library (UX_SPEC §9.3)."
+  },
+  "settingsShortcutSelectAll": "Select all shown",
+  "@settingsShortcutSelectAll": {
+    "description": "Shortcuts table row: select every visible item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutContextMenu": "Open the context menu",
+  "@settingsShortcutContextMenu": {
+    "description": "Shortcuts table row: open the context menu on the focused item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutMoveItemUpDown": "{up} / {down}",
+  "@settingsShortcutMoveItemUpDown": {
+    "description": "Shortcuts table row joining the move-up and move-down actions with their keys (UX_SPEC §9.3).",
+    "placeholders": {
+      "up": {
+        "type": "String"
+      },
+      "down": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsShortcutMoveItemUp": "Move the focused item up",
+  "@settingsShortcutMoveItemUp": {
+    "description": "Shortcuts table row: move a queue or playlist item up (UX_SPEC §9.3)."
+  },
+  "settingsShortcutMoveItemDown": "Move the focused item down",
+  "@settingsShortcutMoveItemDown": {
+    "description": "Shortcuts table row: move a queue or playlist item down (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRenamePlaylist": "Rename the playlist",
+  "@settingsShortcutRenamePlaylist": {
+    "description": "Shortcuts table row: rename a playlist (UX_SPEC §9.3)."
+  },
   "libraryFilterAlbumsHint": "Filter albums",
   "@libraryFilterAlbumsHint": {
     "description": "Hint of the Albums tab filter field (UX_SPEC §4.2)."

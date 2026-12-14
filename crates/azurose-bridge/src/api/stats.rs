@@ -4,12 +4,14 @@
 //! ([`MAX_PAGE_ROWS`]); a host that renders the whole table asks for successive pages. The recap
 //! read returns the summary the engine computed for a request id (small, bounded).
 
+use azurose_engine::protocol::Command;
+use azurose_engine::protocol::command::history;
 use flutter_rust_bridge::frb;
 
 pub use azurose_core::listens::recap::{Bucket, Persona, RankedAlbum, RankedArtist, RankedTrack};
 pub use azurose_core::listens::{Listen, ListenSource};
 
-use crate::api::engine::{engine, BridgeError, MAX_PAGE_ROWS};
+use crate::api::engine::{engine, send_or_closed, BridgeError, MAX_PAGE_ROWS};
 
 pub use azurose_engine::protocol::query::TrackPlayStat;
 
@@ -46,6 +48,45 @@ pub async fn stats(offset: u32, limit: u32) -> Result<StatsPage, BridgeError> {
 pub async fn recap(request: u64) -> Result<Option<RecapSummaryDto>, BridgeError> {
     let summary = engine()?.recap(request).await?;
     Ok(summary.map(RecapSummaryDto::from_engine))
+}
+
+/// Merges listening history from provider export files (`History::ImportListens`):
+/// the settings screen's and the Stats menu's import action.
+pub fn import_listens(paths: Vec<String>) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::ImportListens {
+            paths: paths.into_iter().map(std::path::PathBuf::from).collect(),
+        }),
+    )
+}
+
+/// Writes the whole listening history to `dest` as JSON Lines or CSV
+/// (`History::ExportListens`).
+pub fn export_listens(dest: String, csv: bool) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::ExportListens {
+            dest: dest.into(),
+            csv,
+        }),
+    )
+}
+
+/// How many listens the history store holds: the count the clear-history confirmation names,
+/// because `clear_listens` deletes every one of them (not the distinct-track stats rows).
+pub async fn listens_count() -> Result<u32, BridgeError> {
+    Ok(engine()?.listens_count().await?)
+}
+
+/// Deletes the whole listening history (`History::ClearListens` with no source filter).
+///
+/// Irreversible: the settings screen confirms with the listen count first (UX_SPEC §8.3).
+pub fn clear_listens() -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::History(history::Command::ClearListens { source: None }),
+    )
 }
 
 /// A recap period. `kind` decides which of `year` / `month` matter.

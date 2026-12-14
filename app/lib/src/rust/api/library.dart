@@ -66,6 +66,19 @@ Future<SearchResults> search({required String query}) =>
 Future<void> scanReplayGainAlbum({required String albumKey}) =>
     RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
 
+/// Scans the whole library for ReplayGain and writes the tags (`Library::ScanReplayGain`):
+/// the settings screen's "Scan ReplayGain now" action.
+Future<void> scanReplayGain() =>
+    RustLib.instance.api.crateApiLibraryScanReplayGain();
+
+/// Stops a running ReplayGain scan (`Library::CancelReplayGain`).
+Future<void> cancelReplayGain() =>
+    RustLib.instance.api.crateApiLibraryCancelReplayGain();
+
+/// Drops every cached album cover and extracts them again (`Library::ResyncCovers`).
+Future<void> resyncCovers() =>
+    RustLib.instance.api.crateApiLibraryResyncCovers();
+
 /// Adds `folders` to the configured library folders and starts a scan of all
 /// of them (`Library::ScanFolders`, onboarding / "Add music").
 ///
@@ -73,6 +86,14 @@ Future<void> scanReplayGainAlbum({required String albumKey}) =>
 /// result as "cancelled" and does not call this at all.
 Future<void> scanFolders({required List<String> folders}) =>
     RustLib.instance.api.crateApiLibraryScanFolders(folders: folders);
+
+/// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
+Future<void> scanFiles({required List<String> paths}) =>
+    RustLib.instance.api.crateApiLibraryScanFiles(paths: paths);
+
+/// Removes one library folder (`Library::RemoveFolder`).
+Future<void> removeFolder({required String path}) =>
+    RustLib.instance.api.crateApiLibraryRemoveFolder(path: path);
 
 /// Opens the native music-folder picker and returns the chosen folder paths.
 ///

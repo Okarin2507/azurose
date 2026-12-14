@@ -217,6 +217,31 @@ pub fn scan_replay_gain_album(album_key: String) -> Result<(), BridgeError> {
     )
 }
 
+/// Scans the whole library for ReplayGain and writes the tags (`Library::ScanReplayGain`):
+/// the settings screen's "Scan ReplayGain now" action.
+pub fn scan_replay_gain() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanReplayGain),
+    )
+}
+
+/// Stops a running ReplayGain scan (`Library::CancelReplayGain`).
+pub fn cancel_replay_gain() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::CancelReplayGain),
+    )
+}
+
+/// Drops every cached album cover and extracts them again (`Library::ResyncCovers`).
+pub fn resync_covers() -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ResyncCovers),
+    )
+}
+
 /// Adds `folders` to the configured library folders and starts a scan of all
 /// of them (`Library::ScanFolders`, onboarding / "Add music").
 ///
@@ -228,6 +253,24 @@ pub fn scan_folders(folders: Vec<String>) -> Result<(), BridgeError> {
         Command::Library(library::Command::ScanFolders(
             folders.into_iter().map(std::path::PathBuf::from).collect(),
         )),
+    )
+}
+
+/// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
+pub fn scan_files(paths: Vec<String>) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ScanFiles(
+            paths.into_iter().map(std::path::PathBuf::from).collect(),
+        )),
+    )
+}
+
+/// Removes one library folder (`Library::RemoveFolder`).
+pub fn remove_folder(path: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::RemoveFolder(path)),
     )
 }
 
