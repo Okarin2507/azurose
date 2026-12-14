@@ -52,20 +52,21 @@ pub const PREINIT_PRIMARY: c_int = 0;
 /// How long the first-frame colour-scheme probe may take (UX budget: ≤ 250 ms).
 const COLOUR_SCHEME_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// URIs a later window found on the single-instance socket.
+/// Launches a second window found on the single-instance socket, oldest first.
 ///
-/// P5 wires these into `PlatformEvent::OpenUris`; until then they are queued here instead of
-/// being dropped, and [`take_forwarded_open_args`] hands them out.
+/// The bridge's `init` (WP5.8) drains these into the engine: URIs merge into the cold-open
+/// list when they arrive before startup, and everything after startup is injected as a
+/// `PlatformEvent` (`OpenUris` / `WindowAction::Raise`) by the forwarder `init` spawns.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ForwardedArgs(Arc<Mutex<VecDeque<String>>>);
+pub(crate) struct ForwardedArgs(Arc<Mutex<VecDeque<SingleInstanceCommand>>>);
 
 impl ForwardedArgs {
-    fn push(&self, uris: Vec<String>) {
+    fn push(&self, command: SingleInstanceCommand) {
         let mut queue = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        queue.extend(uris);
+        queue.push_back(command);
     }
 
-    pub(crate) fn drain(&self) -> Vec<String> {
+    pub(crate) fn drain_commands(&self) -> Vec<SingleInstanceCommand> {
         let mut queue = self.0.lock().unwrap_or_else(|p| p.into_inner());
         queue.drain(..).collect()
     }
@@ -130,13 +131,7 @@ pub(crate) fn claim(app_dir: &Path, args: &[String]) -> Claim {
                 .name("azurose-preinit-forwarder".to_owned())
                 .spawn(move || {
                     while let Some(command) = receiver.blocking_recv() {
-                        match command {
-                            SingleInstanceCommand::OpenUris(uris) => queue.push(uris),
-                            // TODO(P5): raise the existing window through
-                            // `PlatformEvent::WindowAction(Raise)` (a runner bridge call); the
-                            // consumer of the forwarded queue is `take_forwarded_open_args`.
-                            SingleInstanceCommand::Raise => {}
-                        }
+                        queue.push(command);
                     }
                 });
             match spawned {
@@ -255,9 +250,61 @@ pub extern "C" fn azurose_preinit_initial_dark() -> c_int {
     STATE.get().map_or(0, |state| i32::from(state.dark))
 }
 
-/// Paths / URIs a secondary launch forwarded to this primary, oldest first.
+/// Launches a secondary launch forwarded to this primary, oldest first.
 ///
-/// Empty until a second launch arrives; P5 consumes them as `PlatformEvent::OpenUris`.
-pub fn take_forwarded_open_args() -> Vec<String> {
-    STATE.get().map_or_else(Vec::new, |state| state.forwarded.drain())
+/// Empty until a second launch arrives (and empty when pre-init never ran, e.g. in bridge
+/// tests). The engine `init` drains these and keeps forwarding live ones (WP5.8).
+pub(crate) fn take_forwarded_commands() -> Vec<SingleInstanceCommand> {
+    STATE.get().map_or_else(Vec::new, |state| state.forwarded.drain_commands())
+}
+
+/// Whether pre-init claimed the instance socket in this process.
+///
+/// `init` uses it to decide whether to spawn the live forwarder thread: without a runner
+/// pre-init there is no socket and nothing will ever be queued.
+pub(crate) fn forwarding_active() -> bool {
+    STATE.get().is_some()
+}
+
+/// Set once the forwarded-launch forwarder thread exists (a reused `init` must not spawn a
+/// second one draining the same queue).
+static FORWARDER_SPAWNED: OnceLock<()> = OnceLock::new();
+
+/// Forwards live second launches into the engine (WP5.8) for the rest of the process.
+///
+/// Only the runner's pre-init ever queues a launch, so without it (tests, other hosts) no
+/// thread is spawned. The thread polls the queue: a plain mutexed deque fed by the
+/// pre-init listener thread, and a 150 ms cadence is far below human perception for a
+/// window raise while costing nothing measurable idle. It exits when the engine closes.
+pub(crate) fn spawn_forwarded_launch_forwarder(engine: &Arc<azurose_engine::Engine>) {
+    if !forwarding_active() {
+        return;
+    }
+    if FORWARDER_SPAWNED.set(()).is_err() {
+        return;
+    }
+    let engine = Arc::clone(engine);
+    let spawned = thread::Builder::new()
+        .name("azurose-forwarded-launches".to_owned())
+        .spawn(move || loop {
+            thread::sleep(Duration::from_millis(150));
+            if engine.is_closed() {
+                return;
+            }
+            for command in take_forwarded_commands() {
+                use azurose_core::platform::{PlatformEvent, WindowAction};
+                engine.inject_platform_event(match command {
+                    SingleInstanceCommand::OpenUris(uris) => PlatformEvent::OpenUris(uris),
+                    SingleInstanceCommand::Raise => {
+                        PlatformEvent::WindowAction(WindowAction::Raise)
+                    }
+                });
+            }
+        });
+    if let Err(error) = spawned {
+        azurose_core::error_log::write(
+            "preinit",
+            &format!("forwarded-launch forwarder could not start: {error}"),
+        );
+    }
 }

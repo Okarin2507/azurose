@@ -246,7 +246,9 @@ mod preinit_tests {
     }
 
     #[test]
-    fn a_secondary_launch_forwards_its_paths_to_the_primary() {
+    fn a_secondary_launch_forwards_its_paths_and_raise_to_the_primary() {
+        use azurose_platform_linux::SingleInstanceCommand;
+
         let dir = TempDir::new("preinit");
         let Claim::Primary { guard, forwarded } = crate::preinit::claim(dir.path(), &[]) else {
             panic!("first launch must own the instance");
@@ -254,16 +256,25 @@ mod preinit_tests {
 
         let second = crate::preinit::claim(dir.path(), &["/music/two.flac".to_owned()]);
         assert!(matches!(second, Claim::Secondary));
+        // A bare second launch is a Raise, not an empty open (WP5.8).
+        let third = crate::preinit::claim(dir.path(), &[]);
+        assert!(matches!(third, Claim::Secondary));
 
-        let mut forwarded_args = Vec::new();
+        let mut commands = Vec::new();
         for _ in 0..200 {
-            forwarded_args = forwarded.drain();
-            if !forwarded_args.is_empty() {
+            commands = forwarded.drain_commands();
+            if commands.len() >= 2 {
                 break;
             }
             thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(forwarded_args, vec!["/music/two.flac".to_owned()]);
+        assert_eq!(
+            commands,
+            vec![
+                SingleInstanceCommand::OpenUris(vec!["/music/two.flac".to_owned()]),
+                SingleInstanceCommand::Raise,
+            ]
+        );
         drop(guard);
     }
 

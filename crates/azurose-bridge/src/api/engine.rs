@@ -192,6 +192,8 @@ fn stopped(engine: &Engine) -> bool {
     SHUTDOWN_REQUESTED.load(Ordering::SeqCst) || engine.is_closed()
 }
 
+
+
 /// Installs the frb user utilities and the panic hook that appends to `native-error.log`.
 ///
 /// frb calls this once when the Dart `RustLib` initialises. The hook chains to frb's own hook so
@@ -217,9 +219,11 @@ pub fn init_app() {
 /// exactly like the CLI host, and every other platform gets the silent backend because its
 /// foreign backend arrives with uniffi later (P6/P9).
 ///
-/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
-/// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
-/// `LinuxPlatform::without_single_instance` like the CLI harness.
+/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
+/// runner's pre-init owns the single-instance socket (a second launch exits there), so the
+/// bridge builds `LinuxPlatform::without_single_instance` and instead drains the pre-init
+/// queue: launches forwarded before `init` merge into the cold-open list, and a forwarder
+/// thread injects later ones as engine platform events (WP5.8).
 ///
 /// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
 /// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
@@ -271,7 +275,16 @@ pub fn init(
         EngineOptions::new(Box::new(SilentBackend::new())).with_platform(Box::new(NullPlatform))
     };
 
+    // A second launch can land between pre-init and here; its paths join the cold open.
+    // A bare Raise this early needs no injection: the window is being shown anyway.
+    let mut open_uris = open_uris;
+    for command in crate::preinit::take_forwarded_commands() {
+        if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+            open_uris.extend(uris);
+        }
+    }
     let engine = engine_init_with(dir, options.with_open_uris(open_uris));
+    crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.
         let stored = ENGINE
