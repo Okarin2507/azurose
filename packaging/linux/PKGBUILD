@@ -7,42 +7,58 @@ pkgdesc='Native, bit-perfect music player for Linux with 32-band PEQ and Materia
 arch=('x86_64' 'aarch64')
 url='https://github.com/Okarin2507/azurose'
 license=('EUPL-1.2')
-depends=('gcc-libs' 'glibc' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
-makedepends=('cargo' 'clang' 'pkgconf')
+depends=('gcc-libs' 'glibc' 'gtk3' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
+makedepends=('cargo' 'clang' 'pkgconf' 'cmake' 'ninja' 'flutter')
 optdepends=(
   'rsgain: ReplayGain 2.0 loudness scanning from Settings'
   'yt-dlp: YouTube Music streaming and browser cookie import'
   'deno: JavaScript runtime recommended for yt-dlp'
   'nodejs: alternative JavaScript runtime for yt-dlp'
 )
-options=('!lto')
+options=('!lto' '!strip')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # After tagging v$pkgver on GitHub, run `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO` before pushing to AUR.
 sha256sums=('SKIP')
 
+# The Flutter bundle directory name depends on CARCH (Flutter uses x64/arm64).
+_flutter_arch() {
+  case "$CARCH" in
+    x86_64) echo x64 ;;
+    aarch64) echo arm64 ;;
+    *) echo "$CARCH" ;;
+  esac
+}
+
 prepare() {
   cd "$pkgname-$pkgver"
-  export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  (cd app && flutter pub get)
 }
 
 build() {
-  cd "$pkgname-$pkgver"
-  export RUSTUP_TOOLCHAIN=stable
+  cd "$pkgname-$pkgver/app"
   export CARGO_TARGET_DIR=target
-  cargo build --frozen --release -p azurose-app
+  # Cargokit builds crates/azurose-bridge with the pinned rust-toolchain.toml.
+  flutter build linux --release
 }
 
 check() {
   cd "$pkgname-$pkgver"
-  export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo test --frozen --workspace
 }
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 target/release/azurose "$pkgdir/usr/bin/azurose"
+  _bundle="app/build/linux/$(_flutter_arch)/release/bundle"
+  install -d "$pkgdir/usr/lib/azurose" "$pkgdir/usr/bin"
+
+  # Keep the bundle unchanged: data/ (fontconfig/azurose-fonts.conf, flutter_assets/,
+  # icudtl.dat) and lib/ (libapp.so, libflutter_linux_gtk.so, libazurose_bridge.so).
+  cp -a "$_bundle/." "$pkgdir/usr/lib/azurose/"
+  chmod 755 "$pkgdir/usr/lib/azurose/azurose"
+  ln -s ../lib/azurose/azurose "$pkgdir/usr/bin/azurose"
+
   sed 's|@EXEC@|/usr/bin/azurose|' packaging/linux/azurose.desktop \
     | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/azurose.desktop"
 

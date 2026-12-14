@@ -1,26 +1,38 @@
 #!/bin/sh
-# Installs the GitHub Actions build of the current commit instead of building a release locally
-# (target/release is ~3 GB). Needs the GitHub CLI (`gh`) signed in.
-#   packaging/linux/install-from-ci.sh          reuse a successful run for HEAD, or start a quick one
-#   packaging/linux/install-from-ci.sh --full   start a run with tests and clippy if none exists
-# HEAD must already be pushed to main.
+# Installs the GitHub Actions Flutter Linux build of the current commit instead of building a
+# release locally. Needs the GitHub CLI (`gh`) signed in.
+#   packaging/linux/install-from-ci.sh           reuse a successful flutter.yml run for HEAD, or start one
+# HEAD must already be pushed to main or dev (or the current branch).
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
 cd "$ROOT"
 
-WORKFLOW=rust.yml
+WORKFLOW=flutter.yml
 # Explicit repo: this checkout also has an `upstream` remote that gh may pick by default.
 REPO=$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
-ARTIFACT=azurose-linux-x64
-QUICK=true
-[ "${1:-}" = "--full" ] && QUICK=false
+ARTIFACT=azurose-linux-bundle
 
 SHA=$(git rev-parse HEAD)
-git fetch -q origin main
-if ! git merge-base --is-ancestor "$SHA" origin/main; then
-  echo "HEAD ($SHA) is not on origin/main: push it first." >&2
-  exit 1
+git fetch -q origin main dev || true
+REF=""
+for candidate in main dev; do
+  if git rev-parse -q --verify "origin/$candidate" >/dev/null &&
+    git merge-base --is-ancestor "$SHA" "origin/$candidate"; then
+    REF=$candidate
+    break
+  fi
+done
+if [ -z "$REF" ]; then
+  REF=$(git rev-parse --abbrev-ref HEAD)
+  git rev-parse -q --verify "origin/$REF" >/dev/null || {
+    echo "HEAD ($SHA) is not on origin/main, origin/dev or origin/$REF: push it first." >&2
+    exit 1
+  }
+  git merge-base --is-ancestor "$SHA" "origin/$REF" || {
+    echo "HEAD ($SHA) is not on origin/$REF: push it first." >&2
+    exit 1
+  }
 fi
 
 run_for_sha() {
@@ -39,10 +51,12 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 3
 done
 if [ -z "$RUN" ]; then
-  echo "No CI run for $SHA yet: starting one (quick=$QUICK)."
-  gh workflow run -R "$REPO" "$WORKFLOW" --ref main -f quick="$QUICK"
-  # The dispatched run builds origin/main, which must be this commit.
-  [ "$(git rev-parse origin/main)" = "$SHA" ] || { echo "origin/main moved past HEAD; check out main and retry." >&2; exit 1; }
+  echo "No CI run for $SHA yet: starting one on $REF."
+  gh workflow run -R "$REPO" "$WORKFLOW" --ref "$REF"
+  [ "$(git rev-parse "origin/$REF")" = "$SHA" ] || {
+    echo "origin/$REF moved past HEAD; check out $REF and retry." >&2
+    exit 1
+  }
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 3
     RUN=$(run_for_sha '.status != "completed"')
@@ -56,10 +70,15 @@ gh run watch -R "$REPO" "$RUN" --exit-status --interval 20 >/dev/null
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/azurose-ci.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
-gh run download -R "$REPO" "$RUN" --name "$ARTIFACT" --dir "$TMP"
-TARBALL=$(find "$TMP" -maxdepth 1 -name 'azurose-*-linux-*.tar.gz' | head -n 1)
-[ -n "$TARBALL" ] || { echo "artifact has no tarball" >&2; exit 1; }
-tar -C "$TMP" -xzf "$TARBALL"
-DIR=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d -name 'azurose-*' | head -n 1)
-"$DIR/install.sh"
-echo "Installed $(basename "$TARBALL") from CI run $RUN."
+gh run download -R "$REPO" "$RUN" --name "$ARTIFACT" --dir "$TMP/bundle"
+[ -x "$TMP/bundle/azurose" ] || chmod +x "$TMP/bundle/azurose"
+mkdir -p "$TMP/release"
+cp -a "$TMP/bundle/." "$TMP/release/"
+install -m 755 "$HERE/install.sh" "$TMP/release/install.sh"
+install -m 644 "$HERE/azurose.desktop" "$TMP/release/azurose.desktop"
+cp -R "$HERE/icons" "$TMP/release/icons"
+install -m 644 "$ROOT/LICENSE" "$TMP/release/LICENSE"
+install -m 644 "$ROOT/NOTICE.md" "$TMP/release/NOTICE.md"
+install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$TMP/release/Roboto-OFL.txt"
+"$TMP/release/install.sh"
+echo "Installed the CI bundle from run $RUN."

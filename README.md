@@ -220,7 +220,7 @@ sudo zypper install --allow-unsigned-rpm ./azurose-1.0.0-1.x86_64.rpm
 ```bash
 sudo pacman -U ./azurose-1.0.0-1-x86_64.pkg.tar.zst
 
-# Or build from the AUR-ready PKGBUILD (in a checkout of the tag legacy-desktop-1.0.0):
+# Or build from the AUR-ready PKGBUILD (in a checkout):
 cd packaging/linux && makepkg -si
 ```
 
@@ -272,7 +272,8 @@ packaging/linux/install.sh
 ### Build every distribution package
 
 ```bash
-# Writes .tar.gz, .deb, .rpm, .pkg.tar.zst and SHA256SUMS.txt to dist/
+# Builds the Flutter bundle once; writes .tar.gz, .deb, .rpm, .pkg.tar.zst and SHA256SUMS.txt
+# to dist/ (packages install /usr/lib/azurose + /usr/bin/azurose)
 packaging/linux/package-all.sh
 ```
 
@@ -410,7 +411,8 @@ azurose/
 │   ├── android/            # Frozen Compose app 1.0.1 (own Gradle and Rust workspaces)
 │   └── desktop-iced/       # Frozen iced app 1.0.0 (`azurose-app`, not built; build from tag legacy-desktop-1.0.0)
 ├── packaging/linux/        # install.sh, package*.sh, PKGBUILD / PKGBUILD-bin, azurose.spec,
-│                           #   desktop entry and hicolor icons (package the iced app from the tag)
+│                           #   desktop entry, hicolor icons and verify-packaging.sh
+│                           #   (package the Flutter bundle: /usr/lib/azurose + /usr/bin/azurose)
 ├── tools/lint/             # §3.8 structure checks: Dart imports, crate dependencies, feature READMEs
 ├── tools/perf/             # Performance measurement, budgets and baselines (P1 and P4 CI)
 ├── docs/Architect.md       # Architecture overview, diagrams and subsystem contracts
