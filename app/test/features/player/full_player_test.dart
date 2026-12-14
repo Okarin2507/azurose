@@ -837,4 +837,359 @@ void main() {
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byTooltip('Close full player (Esc)'), findsOneWidget);
   });
+
+  // --- WP5.3 review round 2 fixes ---
+
+  const Notice failedNotice = Notice(
+    level: NoticeLevel.error,
+    code: NoticeCode.playbackFailed,
+    text: 'failed',
+  );
+
+  testWidgets('fix1: press-play retry (playing:true) clears the banner', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(const ProjectionEvent(seq: 2, notice: failedNotice));
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsOneWidget);
+
+    // Output-device failure: "press play to retry" - the retry starts
+    // (playing:true for the same track) and works; no notice follows.
+    bridge.emit(const ProjectionEvent(seq: 3, playing: true));
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsNothing);
+  });
+
+  testWidgets('fix1: A fails, B plays, back to A - no stale banner', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(const ProjectionEvent(seq: 2, notice: failedNotice));
+    await tester.pumpAndSettle();
+    const Track trackB = Track(
+      key: '/music/two.flac',
+      title: 'Two',
+      artist: 'Artist',
+      album: 'Album',
+      durationS: 200,
+    );
+    bridge.emit(
+      const ProjectionEvent(seq: 3, currentChanged: true, current: trackB),
+    );
+    await tester.pumpAndSettle();
+    bridge.emit(
+      const ProjectionEvent(seq: 4, currentChanged: true, current: testTrack),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsNothing);
+  });
+
+  testWidgets('fix2: Dismissible key carries the track key', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(400, 800),
+      snapshot: queueSnapshot(),
+    );
+    seedQueueTracks(bridge);
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Up next'));
+    await tester.pumpAndSettle();
+
+    final Dismissible dismissible =
+        tester.widgetList(find.byType(Dismissible)).first as Dismissible;
+    expect(
+      dismissible.key,
+      const ValueKey<(QueueRef, String)>((
+        QueueRef(section: QueueSection.playNext, index: 0),
+        '/music/user-one.flac',
+      )),
+    );
+  });
+
+  testWidgets('fix3: closing the player under an Undo bar loses nothing', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(400, 800),
+      snapshot: queueSnapshot(),
+    );
+    seedQueueTracks(bridge);
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Up next'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('User One'), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    final int nextSeq =
+        containerOf(tester).read(projectionProvider).snapshot!.seq + 1;
+    bridge.emit(
+      ProjectionEvent(
+        seq: nextSeq,
+        undo: const UndoAvailable(
+          kind: UndoKind.removeFromQueue,
+          token: 42,
+          expiresAtMs: 1000,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Undo'), findsOneWidget);
+
+    // Close the player while Undo shows: with two hosts this threw in
+    // the shell host's setState and lost the Undo (fix 3).
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
+    expect(tester.takeException(), isNull);
+    // The single app-root host still shows it over the shell.
+    expect(find.text('Undo'), findsOneWidget);
+  });
+
+  testWidgets('fix4: layer Audio chip on /settings/audio closes layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    containerOf(tester).read(routerProvider).go(SettingsRoutes.group('audio'));
+    await tester.pumpAndSettle();
+    containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+
+    await tester.tap(_inLayer(find.text('Shared output')));
+    await tester.pumpAndSettle();
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+  });
+
+  testWidgets('fix4: title-bar search on /search uncovers results', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    containerOf(tester).read(routerProvider).go('/search');
+    await tester.pumpAndSettle();
+    containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(TitleBar),
+        matching: find.byType(SearchBar),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    expect(find.byType(FullPlayerLayer), findsNothing);
+  });
+
+  testWidgets('fix4 gap: rail selection closes the layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(NavigationRail),
+            matching: find.byIcon(AzuroseIcons.queueMusic),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    expect(find.byType(PlaylistsPage), findsOneWidget);
+  });
+
+  testWidgets('nit: hidden pane does not take Esc/Alt+Left on the route', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyQ);
+    expect(containerOf(tester).read(supportingPaneProvider).isOpen, isTrue);
+    tester.view.physicalSize = const Size(500, 800);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(FullPlayerPage), findsNothing);
+    // The hidden pane was not the Esc target: it survives underneath.
+    expect(containerOf(tester).read(supportingPaneProvider).isOpen, isTrue);
+  });
+
+  testWidgets('nit: F does not close the layer under an open queue menu', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    await tester.tap(_inLayer(find.byIcon(AzuroseIcons.moreVert)).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Go to current track'), findsOneWidget);
+
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  testWidgets('nit: route title bar honours ShowTitlebar off', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(800, 900),
+      snapshot: _playing(),
+    );
+    bridge.shellSettingsValue = const ShellSettings(
+      showTitlebar: false,
+      sidebarVisible: true,
+    );
+    final int seq = containerOf(tester).read(projectionProvider).snapshot!.seq;
+    bridge.emit(ProjectionEvent(seq: seq + 1, settingsChanged: true));
+    await tester.pumpAndSettle();
+
+    containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(FullPlayerPage),
+        matching: find.byIcon(AzuroseIcons.minimize),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('nit: widening over Settings playback raises no assert', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
+    containerOf(tester).read(routerProvider).go('/settings/playback');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  testWidgets('gap: stacked cover shrinks at short heights', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(900, 500), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    final FullPlayerCover cover = tester.widget(
+      _inLayer(find.byType(FullPlayerCover)),
+    );
+    expect(cover.extent, isNotNull);
+    expect(cover.extent, lessThan(160));
+  });
+
+  testWidgets('gap: F on the route leaves it, never toggles hidden layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(800, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyQ);
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerPage), findsNothing);
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+  });
+
+  testWidgets('D-28: local FLAC spec chip in the layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: testSnapshot(
+        current: const Track(
+          key: '/music/one.flac',
+          title: 'One',
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 240,
+          codec: 'FLAC',
+          sampleRate: 44100,
+          bitsPerSample: 16,
+          bitrateKbps: 124,
+        ),
+        playing: true,
+        positionS: 15,
+        durationS: 240,
+        queue: _queue,
+      ),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.text('FLAC · 44.1 kHz · 16-bit · 124 kbps'), findsOneWidget);
+  });
+
+  testWidgets('D-28: lossy MP3 spec chip has no bit depth', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(400, 800),
+      snapshot: testSnapshot(
+        current: const Track(
+          key: '/music/one.mp3',
+          title: 'One',
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 240,
+          codec: 'MP3',
+          sampleRate: 44100,
+          bitrateKbps: 320,
+        ),
+        playing: true,
+        positionS: 15,
+        durationS: 240,
+        queue: _queue,
+      ),
+    );
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    expect(find.text('MP3 · 44.1 kHz · 320 kbps'), findsOneWidget);
+  });
+
+  testWidgets('D-28: player-bar chip opens Settings audio', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.text('Shared output'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(
+      containerOf(tester)
+          .read(routerProvider)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .path,
+      '/settings/audio',
+    );
+  });
 }

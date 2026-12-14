@@ -10,7 +10,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_drop_target.dart';
-import 'package:azurose/features/player/presentation/widgets/queue_entry_tile.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Track _track(String key) => Track(
