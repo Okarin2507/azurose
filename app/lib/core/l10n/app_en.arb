@@ -149,6 +149,42 @@
       "bitrate": {"type": "int", "example": "256"}
     }
   },
+  "playerSpecLocalFull": "{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps",
+  "@playerSpecLocalFull": {
+    "description": "Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "FLAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bits": {"type": "int", "example": "16"},
+      "bitrate": {"type": "int", "example": "124"}
+    }
+  },
+  "playerSpecLocalNoBitrate": "{codec} · {rate} kHz · {bits}-bit",
+  "@playerSpecLocalNoBitrate": {
+    "description": "Spec chip for a local file with known bit depth but unknown bitrate (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "FLAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bits": {"type": "int", "example": "16"}
+    }
+  },
+  "playerSpecLocalLossy": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecLocalLossy": {
+    "description": "Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "MP3"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bitrate": {"type": "int", "example": "320"}
+    }
+  },
+  "playerSpecLocalRateOnly": "{codec} · {rate} kHz",
+  "@playerSpecLocalRateOnly": {
+    "description": "Spec chip for a local file with only codec and sample rate known (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "WAV"},
+      "rate": {"type": "String", "example": "44.1"}
+    }
+  },
   "playerCoverSwipeHint": "Swipe sideways to change track, down to close",
   "@playerCoverSwipeHint": {
     "description": "Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes)."

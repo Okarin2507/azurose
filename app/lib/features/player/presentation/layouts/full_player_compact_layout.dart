@@ -10,12 +10,11 @@
 /// album/artist keys the playback snapshot does not carry (README).
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
-
-import 'dart:async';
-
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_audio_section.dart';
@@ -144,7 +143,7 @@ class _FullPlayerCompactLayoutState
               FullPlayerAudioSection(
                 audio: widget.audio,
                 platform: widget.platform,
-                trackKey: track?.key,
+                track: track,
                 onOutputPressed: widget.onAudioPressed,
               ),
             ],
@@ -194,7 +193,7 @@ class _PlayingTab extends StatelessWidget {
         body: l10n.playerNothingPlayingBody,
       );
     }
-    final String? spec = streamSpecLabel(l10n, platform.streamInfo, track.key);
+    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[

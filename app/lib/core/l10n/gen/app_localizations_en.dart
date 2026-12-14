@@ -125,6 +125,26 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String playerSpecLocalFull(String codec, String rate, int bits, int bitrate) {
+    return '$codec · $rate kHz · $bits-bit · $bitrate kbps';
+  }
+
+  @override
+  String playerSpecLocalNoBitrate(String codec, String rate, int bits) {
+    return '$codec · $rate kHz · $bits-bit';
+  }
+
+  @override
+  String playerSpecLocalLossy(String codec, String rate, int bitrate) {
+    return '$codec · $rate kHz · $bitrate kbps';
+  }
+
+  @override
+  String playerSpecLocalRateOnly(String codec, String rate) {
+    return '$codec · $rate kHz';
+  }
+
+  @override
   String get playerCoverSwipeHint =>
       'Swipe sideways to change track, down to close';
 

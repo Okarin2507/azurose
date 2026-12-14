@@ -26,10 +26,10 @@ import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/shell_navigation.dart';
+import 'package:azurose/app/shell/title_bar_settings.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
-import 'package:azurose/core/actions/snackbar_host.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -67,10 +67,6 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _railCollapsedByUser = false;
   bool _railTouched = false;
 
-  /// `ShowTitlebar`: hides the title bar's window buttons (the drag area and
-  /// search field stay, UX_SPEC §4.1). Defaults to showing them.
-  bool _showTitlebar = true;
-
   /// The settings generation last re-read; null until the first snapshot
   /// seeds it, so the initial snapshot does not duplicate the initState
   /// read (review WP5.1 Nit 4).
@@ -99,7 +95,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         return;
       }
       setState(() {
-        _showTitlebar = shell.showTitlebar;
         if (!_railTouched) {
           _railCollapsedByUser = !shell.sidebarVisible;
         }
@@ -166,7 +161,6 @@ class _AppShellState extends ConsumerState<AppShell> {
       );
     }
     final int selected = destinationIndexFor(widget.location);
-    final bool hasTrack = projection.snapshot?.playback.current != null;
     final double width = MediaQuery.sizeOf(context).width;
     final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
 
@@ -272,7 +266,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     final Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (isDesktop) TitleBar(showWindowButtons: _showTitlebar),
+        if (isDesktop)
+          TitleBar(showWindowButtons: ref.watch(titleBarWindowButtonsProvider)),
         // §8.4 global state: the non-blocking scan banner rides above every
         // destination (and never in the player bar).
         const ScanBanner(),
@@ -280,13 +275,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       ],
     );
 
-    // The host is outside AdaptiveScaffold's Scaffold, so its inset includes
-    // the compact NavigationBar (80 dp) as well as the 64 dp mini player or
-    // the 88 dp desktop bar (UX_SPEC §10.4 rule 2).
-    final bool compact = width < 600;
-    final double bottomInset = compact
-        ? (hasTrack ? 152 : 88)
-        : (hasTrack ? 96 : 8);
-    return ActionSnackBarHost(bottomInset: bottomInset, child: content);
+    // The one snackbar host lives at the app root (fix 3, round 2).
+    return content;
   }
 }

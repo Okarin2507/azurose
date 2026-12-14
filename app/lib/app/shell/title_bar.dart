@@ -20,6 +20,7 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/search/application/search_activation_controller.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
@@ -120,6 +121,10 @@ class _TitleBarState extends ConsumerState<TitleBar> {
   }
 
   void _goToSearch() {
+    // Same-location case (already on /search): the router listener
+    // cannot see a `go` to the current path, so close the layer
+    // explicitly or it stays covering the results (round 2, fix 4).
+    ref.read(fullPlayerProvider.notifier).closeLayer();
     final GoRouter router = ref.read(routerProvider);
     if (router.routerDelegate.currentConfiguration.uri.path != '/search') {
       router.go('/search');

@@ -1,12 +1,10 @@
-/// The full player's spec chip (WP5.3, UX_SPEC §4.7).
+/// The full player's spec chip (WP5.3, UX_SPEC §4.7; local files D-28).
 ///
-/// A plain, unclickable label (an official `Chip`) formatted by the UI from
-/// `StreamInfo` (§10.1: the codec, rate and bitrate of a *streamed* track).
-/// Local files carry no codec/bitrate in the playback snapshot (`TrackRef`
-/// is key/title/artist/album/duration), so for them the chip renders
-/// nothing and the output chip beside it carries the path numbers when the
-/// backend reported them — capability-driven visibility (§2.7), never a
-/// fabricated label.
+/// A plain, unclickable label (an official `Chip`): for streamed tracks
+/// formatted from `StreamInfo` (§10.1), for local files from the
+/// `TrackRef` spec fields (codec · rate · bits · bitrate, each segment
+/// only when the engine reported it). Nothing fabricated: no codec, no
+/// chip (§2.7).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -36,6 +34,46 @@ String? streamSpecLabel(
     formatKhz(streamInfo.sampleRate),
     streamInfo.bitrateKbps,
   );
+}
+
+/// The full spec label for [track]: streamed first (`StreamInfo` for
+/// this track's key), then the local `TrackRef` fields, each ARB
+/// template covering one presence combination (D-28). Null renders no
+/// chip.
+String? specChipLabel(
+  AppLocalizations l10n,
+  Track? track,
+  StreamInfo? streamInfo,
+) {
+  final String? streamed = streamSpecLabel(l10n, streamInfo, track?.key);
+  if (streamed != null) {
+    return streamed;
+  }
+  if (track == null || track.codec.trim().isEmpty) {
+    return null;
+  }
+  final String codec = track.codec.trim().toUpperCase();
+  final String? rate = track.sampleRate > 0
+      ? formatKhz(track.sampleRate)
+      : null;
+  if (rate != null && track.bitsPerSample > 0 && track.bitrateKbps > 0) {
+    return l10n.playerSpecLocalFull(
+      codec,
+      rate,
+      track.bitsPerSample,
+      track.bitrateKbps,
+    );
+  }
+  if (rate != null && track.bitsPerSample > 0) {
+    return l10n.playerSpecLocalNoBitrate(codec, rate, track.bitsPerSample);
+  }
+  if (rate != null && track.bitrateKbps > 0) {
+    return l10n.playerSpecLocalLossy(codec, rate, track.bitrateKbps);
+  }
+  if (rate != null) {
+    return l10n.playerSpecLocalRateOnly(codec, rate);
+  }
+  return codec;
 }
 
 /// The plain spec chip; renders nothing without a label.

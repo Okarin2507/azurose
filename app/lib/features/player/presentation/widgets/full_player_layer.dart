@@ -61,9 +61,13 @@ class FullPlayerLayer extends ConsumerWidget {
         platform: selected.platform,
         coverPath: coverPath,
         onClose: () => ref.read(fullPlayerProvider.notifier).closeLayer(),
-        // Settings → Audio output (WP5.5, `audio` slug); the router
-        // listener closes the layer on this navigation (fix 5).
-        onAudioPressed: () => context.go(SettingsRoutes.group('audio')),
+        // Settings → Audio output (WP5.5, `audio` slug). Explicit close
+        // first (round 2, fix 4): already sitting on that page, the
+        // `go` changes no location and the router listener never fires.
+        onAudioPressed: () {
+          ref.read(fullPlayerProvider.notifier).closeLayer();
+          context.go(SettingsRoutes.group('audio'));
+        },
       ),
     );
   }

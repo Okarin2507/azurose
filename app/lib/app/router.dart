@@ -9,6 +9,7 @@ library;
 
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shell/title_bar_settings.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
@@ -109,8 +110,10 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           builder: (BuildContext context, WidgetRef ref, Widget? child) =>
               FullPlayerPage(
                 titleBar: ref.watch(capabilitiesProvider).isDesktop
-                    ? const TitleBar(
-                        showWindowButtons: true,
+                    ? TitleBar(
+                        showWindowButtons: ref.watch(
+                          titleBarWindowButtonsProvider,
+                        ),
                         showSearchField: false,
                       )
                     : null,
@@ -145,12 +148,15 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       return null;
     },
   );
-  // WP5.3 review round 1 (fix 5): any navigation away from the player
+  // WP5.3 review round 1 (fix 5): any navigation that is not the player
   // route closes the wide layer — including navigations made while the
-  // shell is unmounted under `/player` (its Audio button → Settings),
-  // which no shell-side hook can see. Same-location `go` calls change
-  // no location and fire no notification; the shortcut handlers and
-  // destination selection close the layer explicitly for those.
+  // shell sits under a *pushed* `/player` (its Audio button → Settings),
+  // which no shell-side hook can see. Note a pushed route leaves
+  // `uri.path` at the page underneath, so `lastPath` tracks the uri,
+  // and player-originated navigations are exempted (the wide handoff
+  // pops home and opens the layer there; explicit closes in the audio
+  // actions cover player→Settings). Same-location `go` calls fire no
+  // notification; handlers close the layer explicitly for those.
   String lastPath = router.routerDelegate.currentConfiguration.uri.path;
   void closeLayerOnNavigation() {
     final String path = router.routerDelegate.currentConfiguration.uri.path;

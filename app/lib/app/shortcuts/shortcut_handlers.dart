@@ -52,6 +52,12 @@ final class ShortcutHandlers {
   bool get _layerVisible =>
       fullPlayerLayerVisible(_ref.read(fullPlayerProvider), _width);
 
+  /// The pane only renders at ≥ 840 dp (inline ≥ 920, overlay below);
+  /// a pane left open by narrowing is hidden state and must not take
+  /// the first Esc/Alt+← (round 2 nit).
+  bool get _paneVisible =>
+      _ref.read(supportingPaneProvider).isOpen && _width >= 840;
+
   /// Closes the wide layer (explicit same-location navigations: the
   /// router listener in `router.dart` cannot see a `go` to the path the
   /// router is already on — fix 5).
@@ -151,7 +157,7 @@ final class ShortcutHandlers {
   void back() {
     if (_layerVisible) {
       _ref.read(fullPlayerProvider.notifier).closeLayer();
-    } else if (_ref.read(supportingPaneProvider).isOpen) {
+    } else if (_paneVisible) {
       _ref.read(supportingPaneProvider.notifier).close();
     } else if (_router.canPop()) {
       _router.pop();
@@ -167,9 +173,7 @@ final class ShortcutHandlers {
     if (!notInTextField() || modalLayerOpen()) {
       return false;
     }
-    return _layerVisible ||
-        _ref.read(supportingPaneProvider).isOpen ||
-        _onPlayerRoute;
+    return _layerVisible || _paneVisible || _onPlayerRoute;
   }
 
   /// Esc closes one transient layer and never switches destination —
@@ -178,7 +182,7 @@ final class ShortcutHandlers {
   void closeTopLayer() {
     if (_layerVisible) {
       _ref.read(fullPlayerProvider.notifier).closeLayer();
-    } else if (_ref.read(supportingPaneProvider).isOpen) {
+    } else if (_paneVisible) {
       _ref.read(supportingPaneProvider.notifier).close();
     } else if (_onPlayerRoute) {
       _leavePlayerRoute();

@@ -15,7 +15,6 @@
 /// Compact too (fixes 6, review round 1).
 library;
 
-import 'package:azurose/core/actions/snackbar_host.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -204,9 +203,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
     );
   }
 
-  /// The snackbar host on the route (fix 6): queue Undo / save
-  /// confirmation / lyrics-search results above the strip or bar.
-  Widget _host(BuildContext context, double width, Widget child) {
-    return ActionSnackBarHost(bottomInset: width < 600 ? 72 : 96, child: child);
-  }
+  /// Snackbar hosting is app-root (`AppSnackBarHost`, fix 3 round 2);
+  /// this pass-through keeps the three route branches uniform.
+  Widget _host(BuildContext context, double width, Widget child) => child;
 }

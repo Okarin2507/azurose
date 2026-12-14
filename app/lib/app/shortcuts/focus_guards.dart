@@ -9,7 +9,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
-    show InkResponse, Scaffold, ScaffoldState;
+    show InkResponse, MenuController, Scaffold, ScaffoldState;
 
 /// True when primary focus is on the shell, not on an interactive widget
 /// (UX_SPEC §9.1): no text field, no control/list/grid focus, and no
@@ -24,10 +24,16 @@ bool notInTextField() => !textFieldHasFocus();
 /// Whether a modal route (dialog, menu, bottom sheet) or a scaffold
 /// drawer is open over the focused widget — the check `Esc` has always
 /// used to yield to the top-most layer (§2.3, review WP5.1 R2 I1).
+/// An open `MenuAnchor` menu counts too (round 2 nit): menus live in an
+/// overlay portal, not a `PopupRoute`, so without this F could close
+/// the layer from under an open queue menu.
 bool modalLayerOpen() {
   final BuildContext? focusCtx = FocusManager.instance.primaryFocus?.context;
   if (focusCtx == null) {
     return false;
+  }
+  if (MenuController.maybeOf(focusCtx)?.isOpen ?? false) {
+    return true;
   }
   if (ModalRoute.of(focusCtx) is PopupRoute) {
     return true;

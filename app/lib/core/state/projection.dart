@@ -230,6 +230,29 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ? event.lyrics
         : (event.currentChanged ? null : state.lyrics);
 
+    // Playback-failure record (round 1) and its clearing (round 2, fix 1):
+    // a fresh `playbackFailed` notice records the track current *now*
+    // (the previous current when this same event already auto-advanced).
+    // The record clears when the current track changes away from it, and
+    // when `playing` goes true after the failure — the user pressed play
+    // on the output-failed track and the retry started. Verified against
+    // the engine: `activate_playing_track` emits playing:true when a
+    // load *starts*, before any failure, so a failing attempt never sends
+    // playing:true after its notice (`handle_output_failure` emits
+    // playing:false; `skip_failed_track` advances or stops).
+    String? failedKey = state.playbackFailedTrackKey;
+    bool failedDismissed = state.playbackFailedDismissed;
+    if (event.notice?.code == NoticeCode.playbackFailed) {
+      failedKey = event.currentChanged
+          ? snapshot.playback.current?.key
+          : playback.current?.key;
+      failedDismissed = false;
+    } else if (failedKey != null &&
+        (playback.current?.key != failedKey || event.playing == true)) {
+      failedKey = null;
+      failedDismissed = false;
+    }
+
     state = ProjectionState.ready(
       snapshot.copyWith(
         seq: event.seq,
@@ -261,17 +284,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ),
       ),
       notice: event.notice ?? state.notice,
-      // Record which track failed *now* (WP5.3 review round 1): if this
-      // same event already carries the auto-advance to the next track,
-      // the failed track is the previous current one.
-      playbackFailedTrackKey: event.notice?.code == NoticeCode.playbackFailed
-          ? (event.currentChanged
-                ? snapshot.playback.current?.key
-                : playback.current?.key)
-          : state.playbackFailedTrackKey,
-      playbackFailedDismissed: event.notice?.code == NoticeCode.playbackFailed
-          ? false
-          : state.playbackFailedDismissed,
+      playbackFailedTrackKey: failedKey,
+      playbackFailedDismissed: failedDismissed,
       lyrics: lyrics,
       outputDeviceLost: _nextOutputDeviceLost(event),
       undo: undo,

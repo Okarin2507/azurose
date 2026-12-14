@@ -289,6 +289,30 @@ abstract class AppLocalizations {
   /// **'{codec} · {rate} kHz · {bitrate} kbps'**
   String playerSpecStream(String codec, String rate, int bitrate);
 
+  /// Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps'**
+  String playerSpecLocalFull(String codec, String rate, int bits, int bitrate);
+
+  /// Spec chip for a local file with known bit depth but unknown bitrate (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bits}-bit'**
+  String playerSpecLocalNoBitrate(String codec, String rate, int bits);
+
+  /// Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bitrate} kbps'**
+  String playerSpecLocalLossy(String codec, String rate, int bitrate);
+
+  /// Spec chip for a local file with only codec and sample rate known (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz'**
+  String playerSpecLocalRateOnly(String codec, String rate);
+
   /// Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes).
   ///
   /// In en, this message translates to:

@@ -22,7 +22,7 @@ import 'package:azurose/features/player/presentation/sections/queue_footer_secti
 import 'package:azurose/features/player/presentation/sections/queue_overflow_section.dart';
 import 'package:azurose/features/player/presentation/sections/queue_selection_section.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_entries_view.dart';
-import 'package:azurose/features/player/presentation/widgets/queue_entry_tile.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/save_queue_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';

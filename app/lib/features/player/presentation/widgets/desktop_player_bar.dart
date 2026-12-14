@@ -194,7 +194,9 @@ class DesktopPlayerBar extends ConsumerWidget {
                       status: platform.directStatus,
                       audioKind: audioState.bitPerfectKind,
                       streamInfo: platform.streamInfo,
-                      onPressed: () => context.go(SettingsRoutes.settings),
+                      // Settings → Audio output (D-28, round 2 scope B).
+                      onPressed: () =>
+                          context.go(SettingsRoutes.group('audio')),
                     ),
                     if (!medium) volumeControls,
                     if (!medium)

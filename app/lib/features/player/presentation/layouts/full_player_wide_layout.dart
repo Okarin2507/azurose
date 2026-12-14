@@ -176,7 +176,7 @@ class FullPlayerWideLayout extends StatelessWidget {
   Widget _titleBlock(BuildContext context, AppLocalizations l10n, Track track) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final String? spec = streamSpecLabel(l10n, platform.streamInfo, track.key);
+    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

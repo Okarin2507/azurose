@@ -24,21 +24,21 @@ class FullPlayerAudioSection extends ConsumerWidget {
   const FullPlayerAudioSection({
     required this.audio,
     required this.platform,
-    required this.trackKey,
+    required this.track,
     required this.onOutputPressed,
     super.key,
   });
 
   final AudioState audio;
   final PlatformState platform;
-  final String? trackKey;
+  final Track? track;
   final VoidCallback onOutputPressed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
-    final String? spec = streamSpecLabel(l10n, platform.streamInfo, trackKey);
+    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: <Widget>[
