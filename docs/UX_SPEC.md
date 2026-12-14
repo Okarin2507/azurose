@@ -1091,6 +1091,7 @@ update per change and reads `Snapshot.settings_generation`.
 | `AccentFromCover` | `Switch` "Use the cover's color" | all | |
 | `EnableAnimations` | `Switch` "Animations" | all | Subtitle: "Also follows your system's reduce-motion setting" |
 | `ShowTitlebar` | `Switch` "Show window buttons" | Linux, Windows | |
+| `ui.locale` (UI state, §6.6) | `SegmentedButton` "Language": System / English / Tiếng Việt | all | Stored under `ui.` in the settings `extra` map (never backed up); live switch without restart (WP5.17) |
 
 **6 Online sources** (providers are shown in their fixed priority order; reordering is not offered, which keeps the
 stored booleans valid, UX-D28)
@@ -1543,6 +1544,30 @@ language can follow.
 | Album, artist, track (UI nouns); "song" is not used | Song, release |
 | Scan, rescan | Index, sync |
 | Equalizer (page and switch), profile, band | EQ preset (not a PEQ term) |
+
+**Vietnamese glossary (WP5.17, `app_vi.arb`):**
+
+| Use | Vietnamese | Not |
+|---|---|---|
+| Library | Thư viện | Bộ sưu tập, danh mục |
+| Playlist / smart playlist | Danh sách phát / danh sách phát thông minh | Playlist (in prose) |
+| Favorites / Add to favorites | Yêu thích / Thêm vào yêu thích | Bài hát đã thích, Like |
+| Play next · Add to queue · Up next · Queue | Phát tiếp theo · Thêm vào hàng đợi · Tiếp theo · Hàng đợi | Xếp hàng, hàng chờ |
+| Output / output device | Đầu ra / thiết bị đầu ra | Ngõ ra, cổng ra |
+| Bit-perfect / Direct / Shared output | Bit-perfect (keep) / Trực tiếp / Đầu ra chia sẻ | Hoàn hảo bit, độc quyền |
+| Album · artist · track | Album · nghệ sĩ · bài hát | Ca khúc, bản nhạc |
+| Scan / rescan | Quét / quét lại | Lập chỉ mục, đồng bộ |
+| Equalizer / profile / band | Bộ cân bằng / cấu hình / dải | EQ preset, hồ sơ, băng tần |
+| Preamp / gain / Q / frequency | Tiền khuếch đại / độ tăng / Q / tần số | — |
+| Low shelf · high shelf · low pass · high pass | Nâng dải tần thấp · cao · Cắt dải tần thấp · cao | — |
+| ReplayGain · Crossfade · FLAC · DSD · ALSA · PipeWire · MPRIS · Discord RPC | keep as-is | — |
+| Listening history / recap | Lịch sử nghe / tổng kết | Lịch sử phát |
+| Play (count) / listen (history entry) | Lượt phát / lượt nghe | — |
+| Streak | Chuỗi (ngày liên tiếp) | — |
+| Lyrics / synced / plain text | Lời bài hát / đồng bộ / văn bản thuần | Ca từ |
+| Tags / cover / tray / seek / undo | Thẻ / ảnh bìa / khay hệ thống / tua / hoàn tác | Nhãn |
+| Remove from library / delete playlist | Xóa khỏi thư viện / xóa danh sách phát | Gỡ bỏ, thanh lọc |
+| System (locale/theme) | Hệ thống | Máy |
 
 ### 10.4 Snackbars, Undo and notices (UX-D33)
 
