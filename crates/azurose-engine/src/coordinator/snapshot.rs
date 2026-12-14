@@ -139,8 +139,20 @@ mod tests {
                     ..AppSettings::default()
                 },
             );
-            let coord = super::super::bootstrap::build(&mut startup, emitter, FeedCell::new())
-                .await;
+            let (platform_tx, platform_rx) =
+                tokio::sync::mpsc::unbounded_channel::<azurose_core::platform::PlatformEvent>();
+            let platform_events =
+                azurose_core::platform::PlatformEventSender::new(move |event| {
+                    let _ = platform_tx.send(event);
+                });
+            let coord = super::super::bootstrap::build(
+                &mut startup,
+                emitter,
+                FeedCell::new(),
+                platform_events,
+                platform_rx,
+            )
+            .await;
 
             // Both payloads are sporadic: they may never fire again, so a late attach must see
             // them in the snapshot instead of waiting for the next occurrence.

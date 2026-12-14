@@ -21,12 +21,46 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The default accent (`CoverPalette::DEFAULT` in Rust, §3.6 colour): the
 /// seed when accent-from-cover is off or the cover has no vivid hue.
 const int defaultAccentSeed = 0xFF6B35;
+
+/// Page transitions that honour `MediaQuery.disableAnimations` (WP5.8 power tier,
+/// review r1): the composition root forces the flag when animations are off (setting
+/// or power saver), and this builder returns the page unanimated instead of delegating
+/// to the stock FadeForwards transition. Dialogs keep their own short entrance except
+/// where a call site zeroes it (the close prompt); material-internal micro-animations
+/// (ripples, switches) are framework behaviour the flag cannot reach.
+final class AnimationsAwarePageTransitionsBuilder
+    extends PageTransitionsBuilder {
+  const AnimationsAwarePageTransitionsBuilder();
+
+  static const FadeForwardsPageTransitionsBuilder _delegate =
+      FadeForwardsPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return _delegate.buildTransitions(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+}
 
 /// The effective theme the app builds its schemes from.
 final class AppThemeState {
@@ -200,4 +234,54 @@ final appThemeProvider =
     NotifierProvider.family<AppThemeController, AppThemeState, ThemeSetup>(
       AppThemeController.new,
       name: 'appTheme',
+    );
+
+/// The saved `EnableAnimations` setting, refreshed on every settings save (WP5.8).
+///
+/// Deliberately separate from the settings feature's controller: the composition root
+/// reads this one bool for the power-tier animation gate, and watching the whole
+/// settings controller here would force its load (and stale copy) at app start.
+final class EnableAnimationsController extends Notifier<bool> {
+  bool _disposed = false;
+  int? _handledSettingsGeneration;
+
+  @override
+  bool build() {
+    ref.onDispose(() => _disposed = true);
+    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    scheduleMicrotask(() {
+      if (!_disposed) {
+        _onProjection(null, ref.read(projectionProvider));
+      }
+    });
+    return true;
+  }
+
+  void _onProjection(ProjectionState? previous, ProjectionState next) {
+    final int? generation = next.snapshot?.settingsGeneration;
+    if (generation == null || generation == _handledSettingsGeneration) {
+      return;
+    }
+    _handledSettingsGeneration = generation;
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final AppSettings settings = await ref.read(bridgeProvider).settings();
+      if (!_disposed && settings.enableAnimations != state) {
+        state = settings.enableAnimations;
+      }
+    } on Object catch (error) {
+      // A failed re-read keeps the previous value; the next save retries.
+      debugPrint('EnableAnimationsController: settings failed: $error');
+    }
+  }
+}
+
+/// The live `EnableAnimations` setting (default true until the first read lands).
+final enableAnimationsSettingProvider =
+    NotifierProvider<EnableAnimationsController, bool>(
+      EnableAnimationsController.new,
+      name: 'enableAnimationsSetting',
     );

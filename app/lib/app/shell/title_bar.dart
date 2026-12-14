@@ -5,8 +5,10 @@
 /// `IconButton`s. The GTK operations behind the buttons live in the Linux
 /// runner (`azurose/window` channel, `window_controls.dart`); double-clicking
 /// the drag area toggles maximisation, like a native title bar. The close
-/// button exits through `SystemNavigator.pop` so the shutdown observer can
-/// flush the session first (the embedder's cancelable exit request).
+/// button runs the embedder's cancelable exit request itself
+/// (`handleRequestAppExit`, then `exitApplication(required)` only on an exit
+/// answer) (review r1: `SystemNavigator.pop` on Linux quits the GTK app
+/// directly, bypassing the shutdown observer's flush and close-to-tray).
 ///
 /// Desktop windows keep this bar at every size class (§4.1): compact widths
 /// show only the app name, the drag area and the window buttons; the search
@@ -15,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
@@ -194,7 +197,19 @@ class _TitleBarState extends ConsumerState<TitleBar> {
 
   Future<void> _close() async {
     try {
-      await SystemNavigator.pop();
+      // The same cancelable request the embedder sends for a window close
+      // (`System.requestAppExit`): the shutdown observer answers cancel (hide to
+      // tray / prompt dismissed — nothing more to do) or exit, by then already
+      // flushed, and only then do we ask the embedder to exit for real. Going
+      // through `exitApplication(cancelable)` from here would deadlock in widget
+      // tests (the test binding overrides it to a bare cancel) and double-ask in
+      // production; `SystemNavigator.pop` would bypass the observer entirely
+      // (review r1 blocker).
+      final AppExitResponse response = await WidgetsBinding.instance
+          .handleRequestAppExit();
+      if (response == AppExitResponse.exit) {
+        await ServicesBinding.instance.exitApplication(AppExitType.required);
+      }
     } on Object catch (error) {
       debugPrint('TitleBar close failed: $error');
     }

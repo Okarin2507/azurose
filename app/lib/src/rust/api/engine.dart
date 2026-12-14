@@ -35,9 +35,11 @@ import 'stats.dart';
 /// exactly like the CLI host, and every other platform gets the silent backend because its
 /// foreign backend arrives with uniffi later (P6/P9).
 ///
-/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
-/// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
-/// `LinuxPlatform::without_single_instance` like the CLI harness.
+/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
+/// runner's pre-init owns the single-instance socket (a second launch exits there), so the
+/// bridge builds `LinuxPlatform::without_single_instance` and instead drains the pre-init
+/// queue: launches forwarded before `init` merge into the cold-open list, and a forwarder
+/// thread injects later ones as engine platform events (WP5.8).
 ///
 /// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
 /// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot

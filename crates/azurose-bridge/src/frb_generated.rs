@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -372177066;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -27231988;
 
 // Section: executor
 
@@ -1994,6 +1994,155 @@ fn wire__crate__api__peq__peq_profiles_impl(
         },
     )
 }
+fn wire__crate__api__pickers__pick_backup_export_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_backup_export_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_suggested_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::pickers::pick_backup_export_file(api_suggested_name)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_listen_export_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_listen_export_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_suggested_name = <String>::sse_decode(&mut deserializer);
+            let api_csv = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::pickers::pick_listen_export_file(
+                            api_suggested_name,
+                            api_csv,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_listen_history_files_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_listen_history_files",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::pickers::pick_listen_history_files().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_music_files_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_music_files",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::pickers::pick_music_files().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__library__pick_music_folders_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2021,6 +2170,113 @@ fn wire__crate__api__library__pick_music_folders_impl(
                 transform_result_sse::<_, crate::api::engine::BridgeError>(
                     (move || async move {
                         let output_ok = crate::api::library::pick_music_folders().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_peq_export_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_peq_export_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_suggested_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::pickers::pick_peq_export_file(api_suggested_name).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_peq_import_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_peq_import_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::pickers::pick_peq_import_file().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__pickers__pick_playlist_import_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pick_playlist_import_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::pickers::pick_playlist_import_file().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -8487,154 +8743,185 @@ fn pde_ffi_dispatcher_primary_impl(
         54 => wire__crate__api__peq__peq_enabled_impl(port, ptr, rust_vec_len, data_len),
         55 => wire__crate__api__peq__peq_profile_names_impl(port, ptr, rust_vec_len, data_len),
         56 => wire__crate__api__peq__peq_profiles_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__library__pick_music_folders_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__event__platform__platform_event_default_impl(
+        57 => wire__crate__api__pickers__pick_backup_export_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => wire__crate__api__event__platform__platform_event_kind_default_impl(
+        58 => wire__crate__api__pickers__pick_listen_export_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__api__player__play_album_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__player__play_scope_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__player__play_source_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__playlists__preview_playlist_link_import_impl(
+        59 => wire__crate__api__pickers__pick_listen_history_files_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__library__queue_page_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__stats__recap_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__library__refresh_all_artist_pictures_impl(
+        60 => wire__crate__api__pickers__pick_music_files_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__library__pick_music_folders_impl(port, ptr, rust_vec_len, data_len),
+        62 => {
+            wire__crate__api__pickers__pick_peq_export_file_impl(port, ptr, rust_vec_len, data_len)
+        }
+        63 => {
+            wire__crate__api__pickers__pick_peq_import_file_impl(port, ptr, rust_vec_len, data_len)
+        }
+        64 => wire__crate__api__pickers__pick_playlist_import_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__library__refresh_artist_picture_impl(
+        65 => wire__crate__api__event__platform__platform_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        68 => wire__crate__api__lyrics__reload_lyrics_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__library__remove_folder_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__player__remove_from_queue_impl(port, ptr, rust_vec_len, data_len),
-        71 => {
+        66 => wire__crate__api__event__platform__platform_event_kind_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        67 => wire__crate__api__player__play_album_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__player__play_scope_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__player__play_source_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__playlists__preview_playlist_link_import_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        71 => wire__crate__api__library__queue_page_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__stats__recap_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__library__refresh_all_artist_pictures_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        74 => wire__crate__api__library__refresh_artist_picture_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        75 => wire__crate__api__lyrics__reload_lyrics_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__library__remove_folder_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__player__remove_from_queue_impl(port, ptr, rust_vec_len, data_len),
+        78 => {
             wire__crate__api__library__reset_artist_picture_impl(port, ptr, rust_vec_len, data_len)
         }
-        72 => wire__crate__api__peq__response_curve_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__library__resync_covers_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__peq__save_peq_profile_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__settings__save_settings_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__library__scan_files_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__library__scan_folders_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__library__scan_replay_gain_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__library__scan_replay_gain_album_impl(
+        79 => wire__crate__api__peq__response_curve_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__library__resync_covers_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__peq__save_peq_profile_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__settings__save_settings_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__library__scan_files_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__library__scan_folders_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__library__scan_replay_gain_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__library__scan_replay_gain_album_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__api__library__search_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__library__search_online_album_covers_impl(
+        87 => wire__crate__api__library__search_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__library__search_online_album_covers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => {
+        89 => {
             wire__crate__api__lyrics__search_online_lyrics_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__player__seek_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__audio__select_output_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__player__send_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__library__set_album_cover_from_urls_impl(
+        90 => wire__crate__api__player__seek_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__audio__select_output_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__player__send_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__library__set_album_cover_from_urls_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => {
+        94 => {
             wire__crate__api__audio__set_crossfade_seconds_impl(port, ptr, rust_vec_len, data_len)
         }
-        88 => wire__crate__api__peq__set_eq_enabled_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__audio__set_replay_gain_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__player__set_tick_mode_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__settings__set_ui_state_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__player__set_volume_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__settings__settings_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__event__settings__settings_event_default_impl(
+        95 => wire__crate__api__peq__set_eq_enabled_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__audio__set_replay_gain_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__player__set_tick_mode_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__settings__set_ui_state_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__player__set_volume_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__settings__settings_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__event__settings__settings_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__api__event__settings__settings_event_kind_default_impl(
+        102 => wire__crate__api__event__settings__settings_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => wire__crate__api__engine__shutdown_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__engine__snapshot_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__theme__startup_color_preferences_impl(
+        103 => wire__crate__api__engine__shutdown_impl(port, ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__engine__snapshot_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__theme__startup_color_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__stats__stats_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__event__tags__tags_event_default_impl(
+        106 => wire__crate__api__stats__stats_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__event__tags__tags_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__api__event__tags__tags_event_kind_default_impl(
+        108 => wire__crate__api__event__tags__tags_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => wire__crate__api__theme__track_cover_path_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__library__track_scope_dto_default_impl(
+        109 => wire__crate__api__theme__track_cover_path_impl(port, ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__library__track_scope_dto_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => wire__crate__api__library__track_scope_kind_default_impl(
+        111 => wire__crate__api__library__track_scope_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        105 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__event__transport__transport_event_default_impl(
+        112 => wire__crate__api__library__tracks_page_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__event__transport__transport_event_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        107 => wire__crate__api__event__transport__transport_event_kind_default_impl(
+        114 => wire__crate__api__event__transport__transport_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        108 => wire__crate__api__settings__ui_state_impl(port, ptr, rust_vec_len, data_len),
-        109 => wire__crate__api__engine__undo_impl(port, ptr, rust_vec_len, data_len),
-        110 => {
+        115 => wire__crate__api__settings__ui_state_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__engine__undo_impl(port, ptr, rust_vec_len, data_len),
+        117 => {
             wire__crate__api__event__ytm__ytm_event_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        111 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
+        118 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
             port,
             ptr,
             rust_vec_len,

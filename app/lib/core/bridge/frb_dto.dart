@@ -225,6 +225,11 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     quitRequested:
         platform?.kind == rust_platform.PlatformEventKind.windowCommand &&
         platform?.window == rust_platform.WindowAction.quit,
+    windowAction:
+        platform?.kind == rust_platform.PlatformEventKind.windowCommand &&
+            platform?.window != null
+        ? _windowAction(platform!.window!)
+        : null,
     engineStopped:
         engine?.kind == rust_engine_event.EngineEventKind.shutdownComplete,
     notice: engine?.notice == null

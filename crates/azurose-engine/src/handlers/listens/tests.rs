@@ -189,8 +189,19 @@ fn a_listens_count_query_before_load_is_answered_when_the_history_lands() {
                 scan_on_startup: false,
                 ..AppSettings::default()
             });
-        let mut coord =
-            crate::coordinator::build_for_tests(&mut startup, emitter, FeedCell::new()).await;
+        let (platform_tx, platform_rx) =
+            tokio::sync::mpsc::unbounded_channel::<azurose_core::platform::PlatformEvent>();
+        let platform_events = azurose_core::platform::PlatformEventSender::new(move |event| {
+            let _ = platform_tx.send(event);
+        });
+        let mut coord = crate::coordinator::build_for_tests(
+            &mut startup,
+            emitter,
+            FeedCell::new(),
+            platform_events,
+            platform_rx,
+        )
+        .await;
         assert!(!coord.listens.loaded, "the run loop delivers the load, not build");
 
         let (reply, mut rx) = tokio::sync::oneshot::channel();

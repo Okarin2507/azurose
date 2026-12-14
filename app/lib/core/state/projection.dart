@@ -117,6 +117,10 @@ final class ProjectionController extends Notifier<ProjectionState> {
       scanFinishedCancelled: state.scanFinishedCancelled,
       artistPictureChanged: state.artistPictureChanged,
       quitRequested: state.quitRequested,
+      // A snapshot carries no window action: the last one (and its count) survives a
+      // resync so the observer neither replays it nor loses the edge count.
+      windowAction: state.windowAction,
+      windowActionSeq: state.windowActionSeq,
       engineStopped: state.engineStopped,
     );
   }
@@ -176,6 +180,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
 
     final bool quitRequested = state.quitRequested || event.quitRequested;
+    final WindowAction? windowAction = event.windowAction ?? state.windowAction;
+    final int windowActionSeq =
+        state.windowActionSeq + (event.windowAction != null ? 1 : 0);
     final bool engineStopped = state.engineStopped || event.engineStopped;
     UndoAvailable? undo = state.undo;
     int? undoExpiredToken = state.undoExpiredToken;
@@ -264,6 +271,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
       artistPictureChanged:
           event.artistPictureChanged ?? state.artistPictureChanged,
       quitRequested: quitRequested,
+      windowAction: windowAction,
+      windowActionSeq: windowActionSeq,
       engineStopped: engineStopped,
     );
   }
@@ -315,6 +324,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
         scanProgress: current.scanProgress,
         artistPictureChanged: current.artistPictureChanged,
         quitRequested: current.quitRequested,
+        windowAction: current.windowAction,
+        windowActionSeq: current.windowActionSeq,
         engineStopped: current.engineStopped,
       );
     });
@@ -341,6 +352,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.undo != null ||
       event.undoExpiredToken != null ||
       event.quitRequested ||
+      event.windowAction != null ||
       event.engineStopped ||
       event.devices != null ||
       event.directStatus != null ||

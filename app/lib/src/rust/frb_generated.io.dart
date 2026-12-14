@@ -20,6 +20,7 @@ import 'api/event/ytm.dart';
 import 'api/library.dart';
 import 'api/lyrics.dart';
 import 'api/peq.dart';
+import 'api/pickers.dart';
 import 'api/player.dart';
 import 'api/playlists.dart';
 import 'api/settings.dart';

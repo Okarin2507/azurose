@@ -1344,6 +1344,30 @@
   "@settingsCloseQuit": {
     "description": "Close behavior option: quit the app."
   },
+  "closePromptTitle": "Background play",
+  "@closePromptTitle": {
+    "description": "Title of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptBody": "Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.",
+  "@closePromptBody": {
+    "description": "Body of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptRemember": "Remember my choice",
+  "@closePromptRemember": {
+    "description": "Checkbox of the first-close prompt: persist the chosen close behavior."
+  },
+  "closePromptMinimize": "Minimize",
+  "@closePromptMinimize": {
+    "description": "Minimize button of the first-close prompt."
+  },
+  "closePromptQuit": "Quit",
+  "@closePromptQuit": {
+    "description": "Quit button of the first-close prompt."
+  },
+  "settingsPickerFailed": "Couldn't open the file picker.",
+  "@settingsPickerFailed": {
+    "description": "Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1)."
+  },
   "settingsEnableDiscordRpc": "Show what I'm playing on Discord",
   "@settingsEnableDiscordRpc": {
     "description": "Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7)."

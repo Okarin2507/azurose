@@ -20,9 +20,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+/// The root navigator key. The shutdown observer (which lives above `MaterialApp`)
+/// shows the close-to-tray prompt through it (WP5.8).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'appNavigator',
+);
+
 /// The app router (one instance; disposed with the provider container).
 final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
   final GoRouter router = GoRouter(
+    navigatorKey: appNavigatorKey,
     initialLocation: LibraryRoutes.library,
     routes: <RouteBase>[
       ShellRoute(
