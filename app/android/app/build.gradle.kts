@@ -8,15 +8,20 @@ plugins {
 
 // WP6.9: the Android platform scaffold plus the signing and versionCode semantics
 // carried over unchanged from the frozen Compose app (legacy/android):
-// - release signing is configured only when all four AZUROSE_KEYSTORE_* /
-//   AZUROSE_KEY_* environment variables are set (CI provides them from the
-//   ANDROID_* secrets on trusted events only); otherwise the release build is
-//   unsigned and CI builds the debug variant instead.
+// - Gradle signs the release build only when all four AZUROSE_KEYSTORE_* /
+//   AZUROSE_KEY_* environment variables are set. That path is for local builds:
+//   CI never exposes the keystore to the build — it builds unsigned APKs and
+//   signs them afterwards with apksigner in a separate step (workflow_dispatch
+//   only), so no signing secret reaches Gradle, Cargokit or Rust build scripts.
 // - with `--split-per-abi` (the `split-per-abi` Gradle property Flutter sets),
 //   every APK of one release gets a distinct versionCode `base * 10 + offset`
-//   (universal < x86_64 < arm64-v8a, plan §10.2), overriding Flutter's own
-//   per-ABI * 1000 scheme. The base comes from `-PversionCode` when given,
-//   else from pubspec.yaml via flutter.versionCode.
+//   (universal < x86_64 < arm64-v8a, the legacy multi-APK scheme), overriding
+//   Flutter's own per-ABI * 1000 scheme. The base comes from `-PversionCode`
+//   when given, else from pubspec.yaml via flutter.versionCode. Plan §10.2
+//   derives that base at the 2.0.0 bump (MAJOR*1_000_000 + MINOR*1_000 + PATCH,
+//   P7); until then pubspec gives base 1, i.e. codes 10/11/12 — numerically the
+//   legacy 1.0.0 published splits, which is why CI refuses to sign any build
+//   whose `base * 10` does not exceed the legacy maximum (22).
 // providers.environmentVariable (not System.getenv) so Gradle tracks the values
 // as configuration-cache inputs.
 val splitPerAbi = providers.gradleProperty("split-per-abi").map { it.toBoolean() }.getOrElse(false)
@@ -37,7 +42,7 @@ base {
 android {
     namespace = "dev.okarin.azurose"
     // AndroidX/Media3 2026 releases require compileSdk >= 37.1 (same pin as the
-    // legacy app and packages/azurose_platform); targetSdk stays at Flutter's.
+    // legacy app and packages/azurose_platform).
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -53,7 +58,9 @@ android {
         applicationId = "dev.okarin.azurose"
         // packages/azurose_platform requires 28 (as did the legacy app).
         minSdk = 28
-        targetSdk = flutter.targetSdkVersion
+        // Plan §1: keep targetSdk = 35 as in the legacy app (raising it changes
+        // platform behaviour and belongs with the WP6.5 mobile work).
+        targetSdk = 35
         versionCode = releaseVersionCode
         versionName = flutter.versionName
         if (!splitPerAbi) {
@@ -61,9 +68,10 @@ android {
         }
     }
 
-    // The app only ships English strings; drop the library locales AndroidX would add.
+    // The app ships English and Vietnamese strings (D-24(10)); drop every other
+    // locale AndroidX would add.
     androidResources {
-        localeFilters += "en"
+        localeFilters += listOf("en", "vi")
     }
 
     splits {
@@ -115,7 +123,8 @@ android {
     }
 }
 
-// Multi-APK versionCode scheme (plan §10.2): every APK of one release gets a distinct,
+// Multi-APK versionCode scheme (the legacy split-APK formula `base * 10 + offset`;
+// plan §10.2 derives the base itself at 2.0.0): every APK of one release gets a distinct,
 // store-ordered code of `base * 10 + offset` (universal < x86_64 < arm64-v8a), so a
 // device-specific split always outranks the universal APK. An onVariants block in the
 // app build script runs after Flutter's own split-per-abi versionCode assignment, so
