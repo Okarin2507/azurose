@@ -236,6 +236,22 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  // Desktop UI polish (WP5.19: playlist add, fullscreen open/close)
+  static const IconData playlistAdd = IconData(
+    0xe03b,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData openInFull = IconData(
+    0xf1ce,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData keyboardArrowDown = IconData(
+    0xe313,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
 
   /// Every bundled glyph, keyed by its Material Symbols name (the first column
   /// of `tool/symbols.txt`).
@@ -285,5 +301,8 @@ abstract final class AzuroseIcons {
     'maximize': maximize,
     'filter_none': filterNone,
     'speaker': speaker,
+    'playlist_add': playlistAdd,
+    'open_in_full': openInFull,
+    'keyboard_arrow_down': keyboardArrowDown,
   };
 }

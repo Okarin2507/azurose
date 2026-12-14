@@ -12,9 +12,9 @@
 # its SHA-256 is checked either way.
 #
 # Requirements: fonttools 4.69.1 exactly (`pip install --user fonttools==4.69.1`)
-# and curl. Output: fonts/material_symbols/MaterialSymbolsRounded.ttf, a static
-# instance at FILL=0, GRAD=0, opsz=24, wght=400 (Flutter's Icon widget does not
-# drive variable axes, so the subset is instanced rather than kept variable).
+# and curl. Output: fonts/material_symbols/MaterialSymbolsRounded.ttf, keeping
+# the variable FILL axis (0..1) while instancing GRAD=0, opsz=24, wght=400 so
+# Flutter's `Icon(..., fill: 1)` renders solid filled Material Symbols Rounded.
 set -euo pipefail
 
 pkg_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -91,7 +91,7 @@ python3 -m fontTools.subset "$src" \
 
 python3 -m fontTools.varLib.instancer \
   "$work/subset.ttf" \
-  FILL=0 GRAD=0 opsz=24 wght=400 \
+  GRAD=0 opsz=24 wght=400 \
   --output "$out"
 
 python3 - "$out" "$symbols" <<'PY'
