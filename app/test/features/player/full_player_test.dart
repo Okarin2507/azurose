@@ -6,8 +6,19 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
+import 'package:azurose/features/search/search.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/settings/settings.dart';
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
@@ -313,6 +324,13 @@ void main() {
 
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byType(FullPlayerPage), findsNothing);
+
+    // Esc closes it too (reopen first).
+    containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(FullPlayerPage), findsNothing);
   });
 
   testWidgets('narrowing below wide hides the layer, widening restores', (
@@ -329,5 +347,494 @@ void main() {
     tester.view.physicalSize = const Size(1440, 900);
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  // --- WP5.3 review round 1 fixes (each test fails without its fix) ---
+
+  AppSnapshot queueSnapshot() => testSnapshot(
+    current: testTrack,
+    playing: true,
+    positionS: 15,
+    durationS: 240,
+    queue: const QueueState(
+      revision: 1,
+      playNextLen: 2,
+      sourceLen: 6,
+      playNextPos: 0,
+      shuffle: false,
+      repeat: RepeatMode.off,
+      canNext: true,
+      canPrevious: false,
+      sourceTitle: 'Album',
+      sourceCursor: 0,
+      upcomingSourceStart: 1,
+      currentRef: QueueRef(section: QueueSection.source, index: 0),
+    ),
+  );
+
+  void seedQueueTracks(FakeBridge bridge) {
+    Track track(String key, String title) => Track(
+      key: key,
+      title: title,
+      artist: 'Artist',
+      album: 'Album',
+      durationS: 180,
+    );
+    bridge.playNextQueueTracks = <Track>[
+      track('/music/user-one.flac', 'User One'),
+      track('/music/user-two.flac', 'User Two'),
+    ];
+    bridge.sourceQueueTracks = <Track>[
+      testTrack,
+      track('/music/two.flac', 'Track Two'),
+      track('/music/three.flac', 'Track Three'),
+    ];
+  }
+
+  testWidgets('fix1: failure banner dies when the engine advances', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        notice: Notice(
+          level: NoticeLevel.error,
+          code: NoticeCode.playbackFailed,
+          text: 'failed',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsOneWidget);
+
+    // The engine auto-advances to the next (healthy) track.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 3,
+        currentChanged: true,
+        current: Track(
+          key: '/music/two.flac',
+          title: 'Two',
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 200,
+        ),
+        durationS: 200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsNothing);
+    expect(find.text('Two'), findsWidgets);
+  });
+
+  testWidgets('fix1: Skip dismissal persists across reopen (store state)', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        notice: Notice(
+          level: NoticeLevel.error,
+          code: NoticeCode.playbackFailed,
+          text: 'failed',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'next'), hasLength(1));
+
+    // Reopen: the banner must not resurrect (dismissal is not widget-local).
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+    expect(find.text("Can't play this file"), findsNothing);
+
+    // A fresh failure for the (still current) track shows again.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 3,
+        notice: Notice(
+          level: NoticeLevel.error,
+          code: NoticeCode.playbackFailed,
+          text: 'failed again',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't play this file"), findsOneWidget);
+  });
+
+  testWidgets('fix2: F/Q/L do not fire under a modal dialog', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    final BuildContext context = tester.element(find.byType(LibraryPage));
+    // Not awaited: the future completes only when the dialog is popped.
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: const Text('ModalTitle'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('CloseModal'),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ModalTitle'), findsOneWidget);
+
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsNothing);
+    await _pressKey(tester, LogicalKeyboardKey.keyQ);
+    expect(containerOf(tester).read(supportingPaneProvider).isOpen, isFalse);
+
+    await tester.tap(find.text('CloseModal'));
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  testWidgets('fix3: Esc ignores a hidden (narrowed) layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    tester.view.physicalSize = const Size(500, 800);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerLayer), findsNothing);
+
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    // Hidden state survives Esc; widening restores the visible layer.
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  testWidgets('fix4: widening on /player hands off to the layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
+    containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+    expect(find.byType(PlayerBar), findsNothing);
+
+    // One Esc leaves the player entirely (no second Esc for the route).
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(FullPlayerLayer), findsNothing);
+    expect(find.byType(PlayerBar), findsOneWidget);
+  });
+
+  testWidgets('fix5: Ctrl+1 to the current destination closes the layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerLayer), findsNothing);
+  });
+
+  testWidgets('fix5: Audio button opens Settings audio and closes layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    await tester.tap(_inLayer(find.text('Audio')));
+    await tester.pumpAndSettle();
+
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    expect(find.byType(SettingsPage), findsOneWidget);
+  });
+
+  testWidgets('fix5: Ctrl+F while on Search closes the layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    containerOf(tester).read(routerProvider).go('/search');
+    await tester.pumpAndSettle();
+    containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    expect(find.byType(SearchPage), findsOneWidget);
+  });
+
+  testWidgets('fix5: route Audio chip to Settings clears stale layer', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
+    // Stale hidden layer state (e.g. opened wide, then narrowed).
+    containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    containerOf(tester)
+        .read(fullPlayerProvider.notifier)
+        .selectTab(FullPlayerTab.audio);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shared output'));
+    await tester.pumpAndSettle();
+
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    expect(find.byType(SettingsPage), findsOneWidget);
+  });
+
+  testWidgets(
+    'fix6+11: queue Undo snackbar shows on the route; swipe removes',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(400, 800),
+        snapshot: queueSnapshot(),
+      );
+      seedQueueTracks(bridge);
+      await tester.tap(find.text('One').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Up next'));
+      await tester.pumpAndSettle();
+      expect(find.text('User One'), findsOneWidget);
+
+      await tester.drag(find.text('User One'), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+
+      expect(_calls(bridge, 'removeFromQueue'), hasLength(1));
+      // The engine arms the undo slot; only then does the snackbar show
+      // (through the route's own ActionSnackBarHost, fix 6).
+      final int nextSeq =
+          containerOf(tester).read(projectionProvider).snapshot!.seq + 1;
+      bridge.emit(
+        ProjectionEvent(
+          seq: nextSeq,
+          undo: const UndoAvailable(
+            kind: UndoKind.removeFromQueue,
+            token: 42,
+            expiresAtMs: 1000,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        containerOf(tester).read(actionSnackBarProvider).current.value?.text,
+        contains('User One'),
+      );
+      expect(find.textContaining('Removed'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+    },
+  );
+
+  testWidgets('fix7: covered page leaves the focus order', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    final Finder pageFinder = find.byType(LibraryPage);
+    expect(pageFinder, findsOneWidget);
+    final Element pageElement = tester.element(pageFinder);
+    bool sawExclude = false;
+    pageElement.visitAncestorElements((Element element) {
+      if (element.widget is ExcludeFocus &&
+          (element.widget as ExcludeFocus).excluding) {
+        sawExclude = true;
+        return false;
+      }
+      return true;
+    });
+    expect(sawExclude, isTrue);
+
+    for (int i = 0; i < 8; i++) {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    bool focusInPage = false;
+    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+      Element element,
+    ) {
+      if (element.widget.runtimeType.toString() == 'LibraryPage') {
+        focusInPage = true;
+        return false;
+      }
+      return true;
+    });
+    expect(focusInPage, isFalse);
+  });
+
+  testWidgets('fix8: no overflow at 1100x650 with the failure banner', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1100, 650),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        notice: Notice(
+          level: NoticeLevel.error,
+          code: NoticeCode.playbackFailed,
+          text: 'failed',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text("Can't play this file"), findsOneWidget);
+  });
+
+  testWidgets('fix8: no overflow at 1280x720 with the failure banner', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1280, 720),
+      snapshot: _playing(),
+    );
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        notice: Notice(
+          level: NoticeLevel.error,
+          code: NoticeCode.playbackFailed,
+          text: 'failed',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fix8: no overflow at stacked 900x500', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(900, 500),
+      snapshot: queueSnapshot(),
+    );
+    seedQueueTracks(bridge);
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(FullPlayerLayer), findsOneWidget);
+  });
+
+  testWidgets('fix9: route close pops back to the page underneath', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
+    containerOf(tester).read(routerProvider).go('/playlists');
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistsPage), findsOneWidget);
+
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+
+    // AppBar close (not the title bar's window-close X above it).
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(AzuroseIcons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
+    expect(find.byType(PlaylistsPage), findsOneWidget);
+  });
+
+  testWidgets('fix9: Q twice on medium pushes only one route copy', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(800, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyQ);
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    await _pressKey(tester, LogicalKeyboardKey.keyQ);
+    expect(find.byType(FullPlayerPage), findsOneWidget);
+    await _pressKey(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(FullPlayerPage), findsNothing);
+  });
+
+  testWidgets('nit: strip absent on Playing, present on Lyrics', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingStrip), findsNothing);
+    await tester.tap(find.text('Lyrics'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingStrip), findsOneWidget);
+  });
+
+  testWidgets('nit: cover swipes skip and swipe-down closes', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(400, 800),
+      snapshot: _playing(),
+    );
+    await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    final Finder cover = find.byType(FullPlayerCover);
+    expect(cover, findsOneWidget);
+
+    await tester.fling(cover, const Offset(-400, 0), 900);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'next'), hasLength(1));
+    await tester.fling(cover, const Offset(400, 0), 900);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'previous'), hasLength(1));
+
+    await tester.fling(cover, const Offset(0, 400), 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsNothing);
+  });
+
+  testWidgets('nit: close tooltip carries its Esc shortcut', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(find.byTooltip('Close full player (Esc)'), findsOneWidget);
   });
 }
