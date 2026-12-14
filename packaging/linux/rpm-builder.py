@@ -147,14 +147,31 @@ def build_cpio(root: Path, mtime: int):
     ino = 1
 
     for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
         rel = "/" + path.relative_to(root).as_posix()
-        cpio_name = "." + rel
-        data = path.read_bytes()
-        st = path.stat()
-        mode = stat.S_IFREG | (stat.S_IMODE(st.st_mode))
-        sha256_hex = hashlib.sha256(data).hexdigest()
+        linkto = ""
+        if path.is_symlink():
+            linkto = os.readlink(path)
+            st = path.lstat()
+            mode = stat.S_IFLNK | 0o777
+            data = linkto.encode("utf-8")
+            sha256_hex = ""
+            cpio_name = "." + rel
+        elif path.is_dir():
+            # Directory entries are part of the payload so `rpm -e` removes the empty
+            # /usr/lib/azurose tree instead of leaving it behind.
+            st = path.lstat()
+            mode = stat.S_IFDIR | stat.S_IMODE(st.st_mode)
+            data = b""
+            sha256_hex = ""
+            cpio_name = "." + rel + "/"
+        elif path.is_file():
+            st = path.stat()
+            mode = stat.S_IFREG | stat.S_IMODE(st.st_mode)
+            data = path.read_bytes()
+            sha256_hex = hashlib.sha256(data).hexdigest()
+            cpio_name = "." + rel
+        else:
+            continue
 
         name_bytes = cpio_name.encode("utf-8") + b"\x00"
         hdr = (
@@ -180,6 +197,7 @@ def build_cpio(root: Path, mtime: int):
                 "mode": mode,
                 "mtime": mtime,
                 "sha256": sha256_hex,
+                "linkto": linkto,
             }
         )
         ino += 1
@@ -239,12 +257,13 @@ def main():
         "rpmlib(FileDigests)",
         "rpmlib(PayloadFilesHavePrefix)",
         "rpmlib(CompressedFileNames)",
+        "gtk3",
         "(mpv-libs or libmpv2)",
         "(alsa-lib or libasound2)",
         "libpipewire-0.3.so.0()(64bit)",
     ]
-    req_flags = [0x0100000A, 0x0100000A, 0x0100000A, 0, 0, 0]
-    req_vers = ["4.6.0-1", "4.0-1", "3.0.4-1", "", "", ""]
+    req_flags = [0x0100000A, 0x0100000A, 0x0100000A, 0, 0, 0, 0]
+    req_vers = ["4.6.0-1", "4.0-1", "3.0.4-1", "", "", "", ""]
 
     prov_names = [args.name, f"{args.name}({args.arch})"]
     prov_flags = [0x08, 0x08]  # EQUAL
@@ -279,7 +298,7 @@ def main():
         (RPMTAG_FILERDEVS, RPM_INT16, [0] * nfiles),
         (RPMTAG_FILEMTIMES, RPM_INT32, [r["mtime"] for r in records]),
         (RPMTAG_FILEDIGESTS, RPM_STRING_ARRAY, [r["sha256"] for r in records]),
-        (RPMTAG_FILELINKTOS, RPM_STRING_ARRAY, [""] * nfiles),
+        (RPMTAG_FILELINKTOS, RPM_STRING_ARRAY, [r["linkto"] for r in records]),
         (RPMTAG_FILEFLAGS, RPM_INT32, [0] * nfiles),
         (RPMTAG_FILEUSERNAME, RPM_STRING_ARRAY, ["root"] * nfiles),
         (RPMTAG_FILEGROUPNAME, RPM_STRING_ARRAY, ["root"] * nfiles),
