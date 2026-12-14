@@ -20,10 +20,12 @@ import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/search.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -82,7 +84,13 @@ final class ShotDriver {
       case 'pane-lyrics':
         _openPane(SupportingPaneTab.lyrics);
       case 'player':
-        _router.go(PlayerRoutes.fullPlayer);
+        // WP5.3: wide windows show the content layer (UX-D7), compact
+        // the route — the capture must show what a user sees at this size.
+        if (_logicalWidth >= 840) {
+          _ref.read(fullPlayerProvider.notifier).openLayer();
+        } else {
+          _router.go(PlayerRoutes.fullPlayer);
+        }
       case 'light':
         setTheme(_withScheme(base, ColorSchemePreference.light));
       case 'dark':
@@ -149,7 +157,13 @@ final class ShotDriver {
       case 'pane-lyrics':
         _expectPane(SupportingPaneTab.lyrics);
       case 'player':
-        _expectPath(PlayerRoutes.fullPlayer);
+        if (_logicalWidth >= 840) {
+          if (!_ref.read(fullPlayerProvider).layerOpen) {
+            throw StateError('player step did not open the wide layer');
+          }
+        } else {
+          _expectPath(PlayerRoutes.fullPlayer);
+        }
       case 'back':
       case 'light':
       case 'dark':
@@ -161,6 +175,12 @@ final class ShotDriver {
 
   String get _currentPath =>
       _router.routerDelegate.currentConfiguration.uri.path;
+
+  /// The window width in logical pixels (the runner sizes it once).
+  double get _logicalWidth {
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    return view.physicalSize.width / view.devicePixelRatio;
+  }
 
   /// Opens the supporting pane on [tab] the way `Q` / `L` do (WP5.1): the
   /// shot window is wide, so the pane itself is what the capture must show.

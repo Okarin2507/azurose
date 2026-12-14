@@ -10,8 +10,10 @@
 /// `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a text field, where
 /// they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
 ///
-/// `Q` / `L` toggle the supporting pane (WP5.1); `F` (full player), `Ctrl+M`
-/// (mini-player window) and `?` (shortcuts sheet) arrive with WP5.3/WP5.8/WP5.9.
+/// `Q` / `L` toggle the supporting pane (WP5.1) and switch the matching
+/// full-player tab while the player is open (§9.2); `F` toggles the full
+/// player (WP5.3). `Ctrl+M` (mini-player window) and `?` (shortcuts sheet)
+/// arrive with WP5.8/WP5.9.
 library;
 
 import 'package:azurose/app/router.dart';
@@ -20,6 +22,7 @@ import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
@@ -96,6 +99,8 @@ class AppShortcuts extends ConsumerWidget {
     SingleActivator(LogicalKeyboardKey.keyL): TogglePaneIntent(
       SupportingPaneTab.lyrics,
     ),
+    // F toggles the full player (tier 1, shell focus only; §9.2).
+    SingleActivator(LogicalKeyboardKey.keyF): ToggleFullPlayerIntent(),
     // Esc closes one transient layer, never a destination (§2.3).
     SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
   };
@@ -137,9 +142,36 @@ class AppShortcuts extends ConsumerWidget {
 
     Object? togglePane(SupportingPaneTab tab) {
       // Wide windows toggle the pane; medium/compact open the full player,
-      // whose tabs hold the same Up next / Lyrics (§2.2, WP5.3's layer).
+      // whose tabs hold the same Up next / Lyrics (§2.2). Inside the full
+      // player (layer or route) Q/L select the matching tab (§9.2).
+      final FullPlayerTab playerTab = tab == SupportingPaneTab.lyrics
+          ? FullPlayerTab.lyrics
+          : FullPlayerTab.upNext;
       if (MediaQuery.sizeOf(context).width >= 840) {
-        ref.read(supportingPaneProvider.notifier).toggle(tab);
+        if (ref.read(fullPlayerProvider).layerOpen) {
+          ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+        } else {
+          ref.read(supportingPaneProvider.notifier).toggle(tab);
+        }
+      } else {
+        ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+        router.go(PlayerRoutes.fullPlayer);
+      }
+      return null;
+    }
+
+    Object? toggleFullPlayer() {
+      // F (§9.2): the wide layer toggles on wide windows (UX-D7); below
+      // them the route toggles (close it when already on it).
+      if (MediaQuery.sizeOf(context).width >= 840) {
+        ref.read(fullPlayerProvider.notifier).toggleLayer();
+      } else if (router.routerDelegate.currentConfiguration.uri.path ==
+          PlayerRoutes.fullPlayer) {
+        if (router.canPop()) {
+          router.pop();
+        } else {
+          router.go('/library');
+        }
       } else {
         router.go(PlayerRoutes.fullPlayer);
       }
@@ -193,7 +225,9 @@ class AppShortcuts extends ConsumerWidget {
             onInvoke: (BackIntent intent) {
               // UX_SPEC §2.3: close the top layer first, then pop a detail
               // route, then go to Library, then nothing on desktop.
-              if (ref.read(supportingPaneProvider).isOpen) {
+              if (ref.read(fullPlayerProvider).layerOpen) {
+                ref.read(fullPlayerProvider.notifier).closeLayer();
+              } else if (ref.read(supportingPaneProvider).isOpen) {
                 ref.read(supportingPaneProvider.notifier).close();
               } else if (router.canPop()) {
                 router.pop();
@@ -207,6 +241,10 @@ class AppShortcuts extends ConsumerWidget {
           TogglePaneIntent: _GuardedAction<TogglePaneIntent>(
             enabled: (TogglePaneIntent intent) => _shellFocus(),
             onInvoke: (TogglePaneIntent intent) => togglePane(intent.tab),
+          ),
+          ToggleFullPlayerIntent: _GuardedAction<ToggleFullPlayerIntent>(
+            enabled: (ToggleFullPlayerIntent intent) => _shellFocus(),
+            onInvoke: (ToggleFullPlayerIntent intent) => toggleFullPlayer(),
           ),
           CloseTopLayerIntent: _GuardedAction<CloseTopLayerIntent>(
             // Review WP5.1 R2 I1: yield Esc to any open PopupRoute (Dialog,
@@ -228,7 +266,8 @@ class AppShortcuts extends ConsumerWidget {
                   return false;
                 }
               }
-              return ref.read(supportingPaneProvider).isOpen ||
+              return ref.read(fullPlayerProvider).layerOpen ||
+                  ref.read(supportingPaneProvider).isOpen ||
                   router
                           .routerDelegate
                           .currentConfiguration
@@ -241,7 +280,9 @@ class AppShortcuts extends ConsumerWidget {
               // §2.3: Esc closes one transient layer and never switches
               // destination — except the full-player route, which it exits
               // to Library when there is nothing to pop.
-              if (ref.read(supportingPaneProvider).isOpen) {
+              if (ref.read(fullPlayerProvider).layerOpen) {
+                ref.read(fullPlayerProvider.notifier).closeLayer();
+              } else if (ref.read(supportingPaneProvider).isOpen) {
                 ref.read(supportingPaneProvider.notifier).close();
               } else if (router
                       .routerDelegate

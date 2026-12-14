@@ -14,8 +14,10 @@
 /// overlays as a modal side sheet. While the pane is open the Large extended
 /// rail auto-collapses to 80 dp (UX-D30, temporary — it does not write the
 /// persisted sidebar state). On medium/compact the queue and lyrics toggles
-/// open the full-player route instead; WP5.3 turns that into the wide-window
-/// content layer.
+/// open the full-player route instead. On wide windows the full player is
+/// a content-area layer (UX-D7, WP5.3): it covers the page (which stays
+/// mounted underneath), hides the player bar and the pane, and keeps the
+/// rail and title bar; navigating to a destination closes it.
 library;
 
 import 'dart:async';
@@ -34,6 +36,7 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -106,10 +109,49 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Navigating away (rail, title-bar search, a deep link) closes the
+    // wide full-player layer: it covers the page, so a destination change
+    // underneath it would strand the user (§4.7). Deferred a frame so no
+    // provider is mutated mid-build.
+    if (oldWidget.location != widget.location &&
+        ref.read(fullPlayerProvider).layerOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(fullPlayerProvider.notifier).closeLayer();
+        }
+      });
+    }
+  }
+
   void _onPaneKey(SupportingPaneTab tab) {
     final double width = MediaQuery.sizeOf(context).width;
+    final FullPlayerTab playerTab = tab == SupportingPaneTab.lyrics
+        ? FullPlayerTab.lyrics
+        : FullPlayerTab.upNext;
     if (width >= 840) {
-      ref.read(supportingPaneProvider.notifier).toggle(tab);
+      // Q/L inside the wide layer switches its tab (§9.2); with the layer
+      // closed it toggles the supporting pane as before.
+      if (ref.read(fullPlayerProvider).layerOpen) {
+        ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+      } else {
+        ref.read(supportingPaneProvider.notifier).toggle(tab);
+      }
+    } else {
+      // Medium/compact: the route opens on the requested tab (§4.6/§9.2).
+      ref.read(fullPlayerProvider.notifier).selectTab(playerTab);
+      context.go(PlayerRoutes.fullPlayer);
+    }
+  }
+
+  /// Cover tap / overflow "Full player": the wide layer on wide windows
+  /// (UX-D7), the route below them; both reopen on the last tab (§4.7).
+  void _openFullPlayer() {
+    final double width = MediaQuery.sizeOf(context).width;
+    if (width >= 840) {
+      ref.read(fullPlayerProvider.notifier).openLayer();
     } else {
       context.go(PlayerRoutes.fullPlayer);
     }
@@ -210,10 +252,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
 
     final SupportingPaneState pane = ref.watch(supportingPaneProvider);
+    final FullPlayerState fullPlayer = ref.watch(fullPlayerProvider);
+    // The wide layer (UX-D7): only Expanded/Large render it; narrowed
+    // below 840 dp the page and bar simply come back (the layer state is
+    // kept, so widening again restores it — no navigation on resize).
+    final bool layerVisible = fullPlayer.layerOpen && width >= 840;
     // §2.2 pane rule: inline while the content keeps ≥ 480 dp (80 dp rail +
-    // 360 dp pane + 480 dp = 920 dp), a modal side sheet below that.
-    final bool paneInline = pane.isOpen && width >= 920;
-    final bool paneOverlay = pane.isOpen && width >= 840 && width < 920;
+    // 360 dp pane + 480 dp = 920 dp), a modal side sheet below that. The
+    // layer carries the same tabs, so the pane hides while it shows.
+    final bool paneInline = pane.isOpen && width >= 920 && !layerVisible;
+    final bool paneOverlay =
+        pane.isOpen && width >= 840 && width < 920 && !layerVisible;
     final bool railCollapsed =
         _railCollapsedByUser || (pane.isOpen && width >= 1200);
 
@@ -226,10 +275,16 @@ class _AppShellState extends ConsumerState<AppShell> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(child: widget.child),
+            // The page stays mounted under the layer (its scroll/tab
+            // state survives opening the player); §7.3 rule 5 stops its
+            // tickers while hidden.
+            Expanded(
+              child: TickerMode(enabled: !layerVisible, child: widget.child),
+            ),
             if (paneInline) const SupportingPane(),
           ],
         ),
+        if (layerVisible) const Positioned.fill(child: FullPlayerLayer()),
         if (paneOverlay)
           Positioned.fill(
             child: Stack(
@@ -258,7 +313,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final Widget scaffold = AdaptiveScaffold(
       destinations: buildDestinations(l10n),
       selectedIndex: selected,
-      onDestinationSelected: (int index) => context.go(destinationPaths[index]),
+      onDestinationSelected: (int index) {
+        ref.read(fullPlayerProvider.notifier).closeLayer();
+        context.go(destinationPaths[index]);
+      },
       railCollapsed: railCollapsed,
       onRailMenuPressed: width >= 1200
           ? () {
@@ -270,13 +328,16 @@ class _AppShellState extends ConsumerState<AppShell> {
           ? l10n.sidebarExpand
           : l10n.sidebarCollapse,
       body: body,
-      bottomBar: PlayerBar(
-        onCoverTap: () => context.go(PlayerRoutes.fullPlayer),
-        onQueuePressed: () => _onPaneKey(SupportingPaneTab.upNext),
-        onLyricsPressed: () => _onPaneKey(SupportingPaneTab.lyrics),
-        queueActive: pane.isOpen && pane.tab == SupportingPaneTab.upNext,
-        lyricsActive: pane.isOpen && pane.tab == SupportingPaneTab.lyrics,
-      ),
+      // The player bar hides while the wide layer shows (§4.7).
+      bottomBar: layerVisible
+          ? null
+          : PlayerBar(
+              onCoverTap: _openFullPlayer,
+              onQueuePressed: () => _onPaneKey(SupportingPaneTab.upNext),
+              onLyricsPressed: () => _onPaneKey(SupportingPaneTab.lyrics),
+              queueActive: pane.isOpen && pane.tab == SupportingPaneTab.upNext,
+              lyricsActive: pane.isOpen && pane.tab == SupportingPaneTab.lyrics,
+            ),
     );
 
     final Widget content = Column(
