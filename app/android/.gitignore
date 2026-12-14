@@ -1,0 +1,14 @@
+gradle-wrapper.jar
+/.gradle
+/captures/
+# The Gradle wrapper is tracked: CI builds from a clean checkout (the template
+# ignores it because a local Flutter checkout regenerates it).
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks
