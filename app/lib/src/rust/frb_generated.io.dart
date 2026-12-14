@@ -18,6 +18,7 @@ import 'api/event/tags.dart';
 import 'api/event/transport.dart';
 import 'api/event/ytm.dart';
 import 'api/library.dart';
+import 'api/library_overlays.dart';
 import 'api/lyrics.dart';
 import 'api/peq.dart';
 import 'api/pickers.dart';
@@ -26,6 +27,7 @@ import 'api/playlists.dart';
 import 'api/settings.dart';
 import 'api/snapshot.dart';
 import 'api/stats.dart';
+import 'api/tags.dart';
 import 'api/theme.dart';
 
 import 'dart:async';
@@ -75,6 +77,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumPage dco_decode_album_page(dynamic raw);
+
+  @protected
+  AlbumRefDto dco_decode_album_ref_dto(dynamic raw);
 
   @protected
   AlbumSummary dco_decode_album_summary(dynamic raw);
@@ -280,6 +285,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SettingsEvent dco_decode_box_autoadd_settings_event(dynamic raw);
 
   @protected
+  SmartPlaylistDataDto dco_decode_box_autoadd_smart_playlist_data_dto(
+    dynamic raw,
+  );
+
+  @protected
   SnapshotDto dco_decode_box_autoadd_snapshot_dto(dynamic raw);
 
   @protected
@@ -290,6 +300,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StreamInfo dco_decode_box_autoadd_stream_info(dynamic raw);
+
+  @protected
+  TagEditDto dco_decode_box_autoadd_tag_edit_dto(dynamic raw);
 
   @protected
   TagSavedDto dco_decode_box_autoadd_tag_saved_dto(dynamic raw);
@@ -451,6 +464,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AlbumRefDto> dco_decode_list_album_ref_dto(dynamic raw);
+
+  @protected
   List<AlbumSummary> dco_decode_list_album_summary(dynamic raw);
 
   @protected
@@ -571,6 +587,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LyricLineDto dco_decode_lyric_line_dto(dynamic raw);
+
+  @protected
+  LyricSaveMode dco_decode_lyric_save_mode(dynamic raw);
 
   @protected
   LyricsBatchProgressDto dco_decode_lyrics_batch_progress_dto(dynamic raw);
@@ -994,6 +1013,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StreamInfo dco_decode_stream_info(dynamic raw);
 
   @protected
+  TagEditDto dco_decode_tag_edit_dto(dynamic raw);
+
+  @protected
   TagSavedDto dco_decode_tag_saved_dto(dynamic raw);
 
   @protected
@@ -1122,6 +1144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumPage sse_decode_album_page(SseDeserializer deserializer);
+
+  @protected
+  AlbumRefDto sse_decode_album_ref_dto(SseDeserializer deserializer);
 
   @protected
   AlbumSummary sse_decode_album_summary(SseDeserializer deserializer);
@@ -1387,6 +1412,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SmartPlaylistDataDto sse_decode_box_autoadd_smart_playlist_data_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SnapshotDto sse_decode_box_autoadd_snapshot_dto(SseDeserializer deserializer);
 
   @protected
@@ -1401,6 +1431,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StreamInfo sse_decode_box_autoadd_stream_info(SseDeserializer deserializer);
+
+  @protected
+  TagEditDto sse_decode_box_autoadd_tag_edit_dto(SseDeserializer deserializer);
 
   @protected
   TagSavedDto sse_decode_box_autoadd_tag_saved_dto(
@@ -1588,6 +1621,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<AlbumRefDto> sse_decode_list_album_ref_dto(SseDeserializer deserializer);
+
+  @protected
   List<AlbumSummary> sse_decode_list_album_summary(
     SseDeserializer deserializer,
   );
@@ -1754,6 +1790,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LyricLineDto sse_decode_lyric_line_dto(SseDeserializer deserializer);
+
+  @protected
+  LyricSaveMode sse_decode_lyric_save_mode(SseDeserializer deserializer);
 
   @protected
   LyricsBatchProgressDto sse_decode_lyrics_batch_progress_dto(
@@ -2291,6 +2330,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StreamInfo sse_decode_stream_info(SseDeserializer deserializer);
 
   @protected
+  TagEditDto sse_decode_tag_edit_dto(SseDeserializer deserializer);
+
+  @protected
   TagSavedDto sse_decode_tag_saved_dto(SseDeserializer deserializer);
 
   @protected
@@ -2432,6 +2474,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_album_page(AlbumPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_album_ref_dto(AlbumRefDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_album_summary(AlbumSummary self, SseSerializer serializer);
@@ -2782,6 +2827,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_smart_playlist_data_dto(
+    SmartPlaylistDataDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_snapshot_dto(
     SnapshotDto self,
     SseSerializer serializer,
@@ -2802,6 +2853,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_stream_info(
     StreamInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tag_edit_dto(
+    TagEditDto self,
     SseSerializer serializer,
   );
 
@@ -3067,6 +3124,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_album_ref_dto(
+    List<AlbumRefDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_album_summary(
     List<AlbumSummary> self,
     SseSerializer serializer,
@@ -3278,6 +3341,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_lyric_line_dto(LyricLineDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lyric_save_mode(LyricSaveMode self, SseSerializer serializer);
 
   @protected
   void sse_encode_lyrics_batch_progress_dto(
@@ -3944,6 +4010,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stream_info(StreamInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tag_edit_dto(TagEditDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_tag_saved_dto(TagSavedDto self, SseSerializer serializer);

@@ -22,7 +22,8 @@ import 'package:azurose/features/player/application/current_cover_controller.dar
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_compact_layout.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
-import 'package:azurose/features/settings/settings.dart';
+import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,10 +63,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
 
   /// Audio button / output chip: Settings → Audio output (`audio` slug,
   /// WP5.5), closing any stale layer state first (fix 5).
-  void _openAudioSettings() {
-    ref.read(fullPlayerProvider.notifier).closeLayer();
-    context.go(SettingsRoutes.group('audio'));
-  }
+  void _openAudioSettings() => showAudioPanel(context);
 
   /// Fix 4: widened past the layer breakpoint while this route is up,
   /// hand off to the shell layer (UX-D7). Only a narrow-to-wide crossing
@@ -185,6 +183,9 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
                         ? l10n.playerNothingPlaying
                         : l10n.queueNowPlaying,
                   ),
+                  actions: <Widget>[
+                    if (track != null) FullPlayerActions(track: track),
+                  ],
                 ),
                 body: FullPlayerCompactLayout(
                   playback: selected.playback,

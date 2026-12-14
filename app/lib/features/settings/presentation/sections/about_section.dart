@@ -5,6 +5,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/settings/application/about_shortcuts_controller.dart';
+import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,69 +53,14 @@ class AboutSection extends StatelessWidget {
             title: Text(l10n.settingsProject),
             subtitle: Text(l10n.settingsProjectUrl),
           ),
-        if (_show('keyboardShortcuts')) ...<Widget>[
+        if (_show('keyboardShortcuts'))
           ListTile(
             title: Text(l10n.settingsKeyboardShortcuts),
-            subtitle: Text(l10n.settingsKeyboardShortcutsDescription),
+            subtitle: Text(l10n.shortcutsSheetDescription),
+            trailing: const Icon(AzuroseIcons.chevronRight),
+            onTap: () => showShortcutsDialog(context),
           ),
-          const _ShortcutsTable(),
-        ],
       ],
-    );
-  }
-}
-
-/// The §9 shortcuts table, grouped by section.
-class _ShortcutsTable extends StatelessWidget {
-  const _ShortcutsTable();
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextTheme textTheme = Theme.of(context).textTheme;
-
-    String sectionTitle(ShortcutSection section) => switch (section) {
-      ShortcutSection.global => l10n.settingsShortcutsGlobal,
-      ShortcutSection.playback => l10n.settingsShortcutsPlayback,
-      ShortcutSection.lists => l10n.settingsShortcutsLists,
-    };
-
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compact = constraints.maxWidth < 600;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            for (final ShortcutSection section
-                in ShortcutSection.values) ...<Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(sectionTitle(section), style: textTheme.titleSmall),
-              ),
-              for (final ShortcutRowDef row in aboutShortcutRows.where(
-                (ShortcutRowDef candidate) => candidate.section == section,
-              ))
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 3,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      SizedBox(
-                        width: compact ? 150 : 248,
-                        child: Text(row.keys, style: textTheme.labelLarge),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(row.label(l10n))),
-                    ],
-                  ),
-                ),
-            ],
-          ],
-        );
-      },
     );
   }
 }

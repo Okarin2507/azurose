@@ -27,6 +27,8 @@ final class TrackTarget {
     this.onGoToAlbum,
     this.onGoToArtist,
     this.onPlay,
+    this.onAddToPlaylist,
+    this.onEditTags,
   });
 
   /// The opaque track key.
@@ -61,6 +63,12 @@ final class TrackTarget {
   /// cannot express as track keys); when set it wins over the album/context
   /// fallbacks in `TrackActions.play`.
   final VoidCallback? onPlay;
+
+  /// Opens the O3 add-to-playlist picker for this track (WP5.6).
+  final VoidCallback? onAddToPlaylist;
+
+  /// Opens the O5 tag editor for this track (WP5.6).
+  final VoidCallback? onEditTags;
 }
 
 /// One album card or row.
@@ -70,6 +78,9 @@ final class AlbumTarget {
     this.trackCount = 1,
     this.onOpen,
     this.onGoToArtist,
+    this.onEditTags,
+    this.onChangeCover,
+    this.onRemoveFromLibrary,
   });
 
   final String albumKey;
@@ -78,6 +89,15 @@ final class AlbumTarget {
   final int trackCount;
   final VoidCallback? onOpen;
   final VoidCallback? onGoToArtist;
+
+  /// Opens the O5 tag editor for the whole album (WP5.6).
+  final VoidCallback? onEditTags;
+
+  /// Opens the O5 cover picker for this album (WP5.6).
+  final VoidCallback? onChangeCover;
+
+  /// Opens the §8.3 remove-from-library confirmation (WP5.6). Null hides the entry.
+  final VoidCallback? onRemoveFromLibrary;
 }
 
 /// One artist row or detail header.

@@ -109,6 +109,18 @@ final class OutputDeviceLost {
 /// Severity of a [Notice].
 enum NoticeLevel { info, success, warn, error }
 
+/// One `Library::MissingTracks` event (GAP-E5, O9): the last scan found tracks that are gone.
+final class MissingTracks {
+  const MissingTracks({required this.count, required this.roots});
+
+  /// How many tracks the scan could not find.
+  final int count;
+
+  /// The roots to rescan when the user prunes; a root that is a whole removed drive is why
+  /// the dialog must offer "Keep" (ADR 0001 C2).
+  final List<String> roots;
+}
+
 /// One `Library::ScanProgress` event (UX_SPEC §8.4): the scan banner's counts.
 final class ScanProgress {
   const ScanProgress({
@@ -121,6 +133,20 @@ final class ScanProgress {
   final String phase;
   final int scanned;
   final int total;
+}
+
+/// One `Tags::Saved` event (O5): what the tag writer wrote and what it could not.
+final class TagSaved {
+  const TagSaved({required this.written, required this.failed, this.firstPath});
+
+  /// Files the writer changed.
+  final int written;
+
+  /// Per-file failure lines (`name: message`), listed in the editor, never a toast.
+  final List<String> failed;
+
+  /// The first file the event names, for the editor's own match.
+  final String? firstPath;
 }
 
 /// What one [ProjectionEvent] item is.
@@ -166,6 +192,10 @@ final class ProjectionEvent {
     this.libraryMeta,
     this.scanProgress,
     this.scanFinishedCancelled,
+    this.missingTracks,
+    this.tagSaved,
+    this.lyricsBatchProgress,
+    this.lyricsBatchFinished,
     this.artistPictureChanged,
     this.settingsChanged = false,
     this.collectionsChanged = false,
@@ -243,6 +273,17 @@ final class ProjectionEvent {
 
   /// `Library::ScanFinished`: true when the scan was cancelled; null when no scan finished.
   final bool? scanFinishedCancelled;
+
+  /// `Library::MissingTracks` (GAP-E5): the last scan found tracks that are gone; the O9 banner
+  /// shows until the user reviews or dismisses it.
+  final MissingTracks? missingTracks;
+
+  /// `Tags::Saved` (O5): the tag editor lists its failures.
+  final TagSaved? tagSaved;
+
+  /// `Lyrics::BatchProgress` / `BatchFinished` (O6): the lyrics batch surface's live state.
+  final LyricsBatchProgress? lyricsBatchProgress;
+  final LyricsBatchSummary? lyricsBatchFinished;
 
   /// `Library::ArtistPictureChanged` (GAP-B3): the picture resolved for one artist now.
   final ArtistPictureChanged? artistPictureChanged;

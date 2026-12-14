@@ -12,9 +12,8 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
-import 'package:azurose/features/settings/settings.dart';
+import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The content-area full-player layer for wide windows.
@@ -61,13 +60,8 @@ class FullPlayerLayer extends ConsumerWidget {
         platform: selected.platform,
         coverPath: coverPath,
         onClose: () => ref.read(fullPlayerProvider.notifier).closeLayer(),
-        // Settings → Audio output (WP5.5, `audio` slug). Explicit close
-        // first (round 2, fix 4): already sitting on that page, the
-        // `go` changes no location and the router listener never fires.
-        onAudioPressed: () {
-          ref.read(fullPlayerProvider.notifier).closeLayer();
-          context.go(SettingsRoutes.group('audio'));
-        },
+        // O4 (WP5.6): the audio panel, not the Settings destination.
+        onAudioPressed: () => showAudioPanel(context),
       ),
     );
   }

@@ -48,6 +48,25 @@ pub async fn pick_music_files() -> Result<Vec<String>, BridgeError> {
     }
 }
 
+/// Opens the native image picker for a cover / artist picture (JPEG, PNG, WebP; `None` =
+/// cancelled). WP5.6 cover and artist-picture pickers.
+#[frb]
+pub async fn pick_cover_image() -> Result<Option<String>, BridgeError> {
+    #[cfg(target_os = "linux")]
+    {
+        azurose_platform_linux::pick_cover_image()
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(picker_error(
+            "no file picker on this platform".to_owned(),
+        ))
+    }
+}
+
 /// Opens the native import picker for a playlist / backup file (`.m3u`, `.m3u8`, `.zip`;
 /// `None` = cancelled).
 #[frb]

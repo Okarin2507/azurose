@@ -61,6 +61,17 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
 
   String get artistKey => widget.artistKey;
 
+  /// Opens the image picker and sends the chosen file as the artist picture (GAP-B3).
+  Future<void> _changePicture(String name) async {
+    final String? path = await ref.read(bridgeProvider).pickCoverImage();
+    if (path == null || !mounted) {
+      return;
+    }
+    await ref
+        .read(artistPictureCommandsProvider)
+        .changePicture(artistKey: artistKey, imagePath: path);
+  }
+
   void _play({bool shuffle = false, int? start, LibrarySort? sort}) => ref
       .read(libraryPlaybackProvider)
       .playScope(
@@ -238,6 +249,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                           name: name,
                           artistKey: artistKey,
                           trackCount: trackCount,
+                          onChangePicture: () => _changePicture(name).ignore(),
                         ),
                       ),
                     ),

@@ -132,6 +132,27 @@ final class FakeBridge implements Bridge {
   /// The picture `artistPicture` returns; null means the artist has none.
   ArtistPicture? artistPictureResult;
 
+  /// The collections `collections()` returns (WP5.6). Tests can replace it; the default is
+  /// empty favorites and playlists.
+  CollectionsSnapshot collectionsResult = const CollectionsSnapshot(
+    generation: 1,
+    liked: <String>[],
+    playlists: <PlaylistData>[],
+    smart: <SmartPlaylistData>[],
+  );
+
+  /// The path `pickCoverImage` returns; null = cancelled.
+  String? pickedCoverImage;
+
+  /// The job id `startLyricsBatch` returns.
+  int lyricsBatchJobId = 7;
+
+  /// When set, `saveTags` throws it (the tag editor's failure test).
+  Object? tagSaveError;
+
+  /// Smart playlists `saveSmartPlaylist` was asked to save, in order.
+  final List<SmartPlaylistData> savedSmartPlaylists = <SmartPlaylistData>[];
+
   /// The lyrics doc `reloadLyrics` answers with (WP5.4): null means the
   /// current track has no lyrics, exactly like the engine's loaded-none.
   /// Tests set this before pumping the Lyrics tab.
@@ -927,6 +948,114 @@ final class FakeBridge implements Bridge {
   Future<void> refreshAllArtistPictures() async {
     calls.add(const BridgeCall('refreshAllArtistPictures'));
   }
+
+  @override
+  Future<CollectionsSnapshot> collections() async {
+    calls.add(const BridgeCall('collections'));
+    return collectionsResult;
+  }
+
+  @override
+  Future<void> pruneMissing(List<String> roots) async {
+    calls.add(BridgeCall('pruneMissing', roots));
+  }
+
+  @override
+  Future<void> deleteAlbums(List<({String name, String artist})> albums) async {
+    calls.add(BridgeCall('deleteAlbums', albums));
+  }
+
+  @override
+  Future<void> createPlaylist(String name) async {
+    calls.add(BridgeCall('createPlaylist', name));
+  }
+
+  @override
+  Future<void> renamePlaylist(int id, String name) async {
+    calls.add(BridgeCall('renamePlaylist', '<$id:$name>'));
+  }
+
+  @override
+  Future<void> addTracksToPlaylist(
+    int playlistId,
+    List<String> trackIds,
+  ) async {
+    calls.add(
+      BridgeCall('addTracksToPlaylist', '<$playlistId:${trackIds.length}>'),
+    );
+  }
+
+  @override
+  Future<void> togglePlaylistTracks(
+    int playlistId,
+    List<String> trackIds,
+  ) async {
+    calls.add(
+      BridgeCall('togglePlaylistTracks', '<$playlistId:${trackIds.length}>'),
+    );
+  }
+
+  @override
+  Future<void> removeTrackFromPlaylist(int playlistId, String trackId) async {
+    calls.add(BridgeCall('removeTrackFromPlaylist', '<$playlistId:$trackId>'));
+  }
+
+  @override
+  Future<void> toggleLikeTracks(List<String> trackIds) async {
+    calls.add(BridgeCall('toggleLikeTracks', trackIds));
+  }
+
+  @override
+  Future<void> saveSmartPlaylist(SmartPlaylistData playlist) async {
+    calls.add(BridgeCall('saveSmartPlaylist', playlist.name));
+    savedSmartPlaylists.add(playlist);
+  }
+
+  @override
+  Future<void> saveTags({
+    required List<String> paths,
+    String? albumKey,
+    required TagEditDraft edit,
+  }) async {
+    calls.add(BridgeCall('saveTags', '<${paths.length}:${albumKey ?? ""}>'));
+    if (tagSaveError != null) {
+      throw tagSaveError!;
+    }
+  }
+
+  @override
+  Future<void> setAlbumCoverFromFile({
+    required String albumKey,
+    required String imagePath,
+  }) async {
+    calls.add(BridgeCall('setAlbumCoverFromFile', '<$albumKey:$imagePath>'));
+  }
+
+  @override
+  Future<void> resetAlbumCover(String albumKey) async {
+    calls.add(BridgeCall('resetAlbumCover', albumKey));
+  }
+
+  @override
+  Future<int> startLyricsBatch({
+    required List<String> targets,
+    required LyricsSaveMode saveMode,
+    required bool skipExisting,
+  }) async {
+    calls.add(
+      BridgeCall('startLyricsBatch', '<${targets.length}:${saveMode.name}>'),
+    );
+    return lyricsBatchJobId;
+  }
+
+  @override
+  Future<void> cancelLyricsBatch() async {
+    calls.add(const BridgeCall('cancelLyricsBatch'));
+  }
+
+  @override
+  Future<String?> pickCoverImage() =>
+      _picked<String?>('pickCoverImage', pickedCoverImage);
 
   @override
   Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url) async {

@@ -59,8 +59,6 @@ abstract final class ArtistActions {
     labelKey: 'actionChangePicture',
     icon: AzuroseIcons.person,
     group: CatalogueGroup.library,
-    // TODO(WP5.6): the file picker that supplies the image path.
-    gap: 'WP5.6: artist picture file picker',
   );
   static const CatalogueAction resetPicture = CatalogueAction(
     id: 'artist.resetPicture',
@@ -115,6 +113,8 @@ abstract final class ArtistActions {
               confirmation: l10n.snackAddedToQueue(target.trackCount),
             ),
           ),
+          if (target.onChangePicture != null)
+            changePicture.id: target.onChangePicture!,
           resetPicture.id: () => unawaited(commands.resetArtistPicture(key)),
           refreshPicture.id: () => unawaited(
             commands.refreshArtistPicture(

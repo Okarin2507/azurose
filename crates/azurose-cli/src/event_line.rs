@@ -461,6 +461,8 @@ mod tests {
                     sample_rate: 44_100,
                     bits_per_sample: 16,
                     bitrate_kbps: 1_411,
+                    album_key: None,
+                    artist_key: None,
                 }),
             }),
         };

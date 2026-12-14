@@ -331,10 +331,7 @@ void main() {
       final Finder scrollFinder = find.byType(SingleChildScrollView);
       expect(scrollFinder, findsOneWidget);
       final ScrollableState scrollable = tester.state<ScrollableState>(
-        find.descendant(
-          of: scrollFinder,
-          matching: find.byType(Scrollable),
-        ),
+        find.descendant(of: scrollFinder, matching: find.byType(Scrollable)),
       );
       expect(scrollable.position.maxScrollExtent, greaterThan(0));
       expect(scrollable.position.pixels, 0);
@@ -382,7 +379,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('all listens imported from Spotify across your whole history'),
+        find.textContaining(
+          'all listens imported from Spotify across your whole history',
+        ),
         findsOneWidget,
       );
       await tester.tap(find.text('Cancel'));
@@ -449,10 +448,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(await result, isNull);
-      expect(
-        () => controller.addListener(() {}),
-        throwsA(isA<FlutterError>()),
-      );
+      expect(() => controller.addListener(() {}), throwsA(isA<FlutterError>()));
     },
   );
 }

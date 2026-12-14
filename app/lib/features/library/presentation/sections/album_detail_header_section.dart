@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/album_actions.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/format.dart';
@@ -15,6 +16,8 @@ import 'package:azurose/features/library/application/album_tracks_controller.dar
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_header_section.dart';
+import 'package:azurose/features/library/presentation/widgets/cover_picker_dialog.dart';
+import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,6 +74,26 @@ class _AlbumDetailHeaderSectionState
         .read(libraryPlaybackProvider)
         .playAlbum(widget.albumKey, shuffle: shuffle)
         .ignore();
+    Future<void> removeFromLibrary() async {
+      final bool confirmed = await showConfirmDialog(
+        context,
+        title: l10n.confirmRemoveAlbumsTitle(1),
+        body: l10n.confirmRemoveAlbumsBody,
+        confirmLabel: l10n.commonRemove,
+        cancelLabel: l10n.commonCancel,
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+      await ref.read(catalogueCommandsProvider).deleteAlbums(
+        <({String name, String artist})>[(name: title, artist: artist)],
+      );
+      if (context.mounted) {
+        context.go(LibraryRoutes.library);
+      }
+    }
+
     return AlbumHeaderSection(
       coverPath: summary?.coverFullPath ?? first.coverThumbPath,
       title: title,
@@ -95,6 +118,24 @@ class _AlbumDetailHeaderSectionState
             onGoToArtist: artistKey == null
                 ? null
                 : () => context.go(LibraryRoutes.artist(artistKey)),
+            onChangeCover: () => showCoverPicker(
+              context,
+              albumKey: widget.albumKey,
+              albumName: title,
+              artistName: artist,
+            ),
+            onEditTags: () => showTagEditor(
+              context,
+              paths: state.tracks.map((TrackRow t) => t.key).toList(),
+              albumKey: widget.albumKey,
+              trackCount: state.total,
+              seed: TagEditorSeed(
+                album: title,
+                albumArtist: artist,
+                year: year > 0 ? year : null,
+              ),
+            ),
+            onRemoveFromLibrary: () => removeFromLibrary().ignore(),
           ),
         ),
       ),

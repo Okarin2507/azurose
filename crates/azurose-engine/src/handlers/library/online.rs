@@ -37,6 +37,12 @@ pub(crate) enum OnlineMsg {
         album_name: String,
         result: Result<Option<PathBuf>, String>,
     },
+    /// A local cover was stored, or the album's cached cover was removed (WP5.6).
+    AlbumCoverChanged {
+        album_name: String,
+        removed: bool,
+        result: Result<Option<PathBuf>, String>,
+    },
     /// A change/reset/refresh finished; `info` is the picture resolved afterwards.
     ArtistPicture {
         op: ArtistPictureOp,
@@ -77,6 +83,37 @@ pub(crate) fn set_album_cover_from_bytes(
     bytes: &[u8],
 ) -> Result<Option<PathBuf>, String> {
     LibraryStore::set_album_cover_for(album_name, artist, bytes).map_err(|e| e.to_string())
+}
+
+/// Stores a local image file as one album's cover (WP5.6 cover picker): the same sanity limits
+/// and core path as a downloaded cover, so a picked file never bypasses the size/format check.
+pub(crate) fn set_album_cover_from_file(
+    album_name: &str,
+    artist: &str,
+    image_path: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if !ImageLimits::is_sane_path(image_path) {
+        return Err("Image is unreadable, empty, or exceeds size limits.".to_owned());
+    }
+    let bytes =
+        std::fs::read(image_path).map_err(|e| format!("Could not read image: {e}"))?;
+    set_album_cover_from_bytes(album_name, artist, &bytes)
+}
+
+/// Removes one album's cached cover so the scanner's own art takes over (WP5.6 reset).
+/// `Ok(false)` means the album is no longer in `library.json`; playlist covers are pinned so a
+/// playlist that still shows this album's art keeps its file.
+pub(crate) fn reset_album_cover(
+    album_name: &str,
+    artist: &str,
+    extra_pinned: &std::collections::HashSet<PathBuf>,
+) -> Result<bool, String> {
+    LibraryStore::clear_covers(
+        &[(album_name.to_owned(), artist.to_owned())],
+        extra_pinned,
+    )
+    .map_err(|e| e.to_string())
+    .map(|()| true)
 }
 
 /// Resolves the opaque album key (`name + U+001F + artist`) to the album's `(name, artist)` —
@@ -137,6 +174,43 @@ impl Coordinator {
                     self.notice_coded(
                         NoticeKind::Success,
                         format!("Cover updated · {album_name}"),
+                        Some(NoticeCode::CoverSet),
+                        vec![NoticeParam::new("album", album_name.clone())],
+                    );
+                }
+                Ok(None) => self.notice_coded(
+                    NoticeKind::Error,
+                    "Cover not set · album not found",
+                    Some(NoticeCode::CoverFailed),
+                    vec![
+                        NoticeParam::new("error", "album not found"),
+                        NoticeParam::new("album", album_name.clone()),
+                    ],
+                ),
+                Err(err) => self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Cover not set · {err}"),
+                    Some(NoticeCode::CoverFailed),
+                    vec![
+                        NoticeParam::new("error", err.clone()),
+                        NoticeParam::new("album", album_name.clone()),
+                    ],
+                ),
+            },
+            Some(OnlineMsg::AlbumCoverChanged {
+                album_name,
+                removed,
+                result,
+            }) => match result {
+                Ok(Some(_)) => {
+                    self.reload_library(true).await;
+                    self.notice_coded(
+                        NoticeKind::Success,
+                        if removed {
+                            format!("Cover removed · {album_name}")
+                        } else {
+                            format!("Cover updated · {album_name}")
+                        },
                         Some(NoticeCode::CoverSet),
                         vec![NoticeParam::new("album", album_name.clone())],
                     );
@@ -275,6 +349,70 @@ impl Coordinator {
                 .and_then(|bytes| set_album_cover_from_bytes(&album_name, &artist, &bytes));
             let _ = tx.send(OnlineMsg::AlbumCoverSet {
                 album_name,
+                result,
+            });
+        });
+    }
+
+    /// Sets one album's cover from a local image file (WP5.6 cover picker's "Choose image").
+    pub(crate) fn start_set_album_cover_from_file(
+        &mut self,
+        album_key: String,
+        image_path: PathBuf,
+    ) {
+        let Some((album_name, artist)) = resolve_album_name_artist(&self.albums, &album_key)
+        else {
+            self.notice_coded(
+                NoticeKind::Error,
+                "Cover not set · album not found",
+                Some(NoticeCode::CoverFailed),
+                vec![
+                    NoticeParam::new("error", "album not found"),
+                    NoticeParam::new("album", album_key.clone()),
+                ],
+            );
+            return;
+        };
+        let tx = self.library.online_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let result = set_album_cover_from_file(&album_name, &artist, &image_path);
+            let _ = tx.send(OnlineMsg::AlbumCoverChanged {
+                album_name,
+                removed: false,
+                result,
+            });
+        });
+    }
+
+    /// Removes one album's cached cover (WP5.6 "Reset cover"); the scanner's extracted art takes
+    /// over on the next rescan.
+    pub(crate) fn start_reset_album_cover(&mut self, album_key: String) {
+        let Some((album_name, artist)) = resolve_album_name_artist(&self.albums, &album_key)
+        else {
+            self.notice_coded(
+                NoticeKind::Error,
+                "Cover not set · album not found",
+                Some(NoticeCode::CoverFailed),
+                vec![
+                    NoticeParam::new("error", "album not found"),
+                    NoticeParam::new("album", album_key.clone()),
+                ],
+            );
+            return;
+        };
+        let extra_pinned = self
+            .playlists
+            .live_covers
+            .lock()
+            .map(|covers| covers.clone())
+            .unwrap_or_default();
+        let tx = self.library.online_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let result = reset_album_cover(&album_name, &artist, &extra_pinned)
+                .map(|found| found.then(PathBuf::new));
+            let _ = tx.send(OnlineMsg::AlbumCoverChanged {
+                album_name,
+                removed: true,
                 result,
             });
         });

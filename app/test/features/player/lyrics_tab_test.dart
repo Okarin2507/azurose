@@ -10,6 +10,7 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
+import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog.dart';
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
 
 import 'dart:async';
@@ -156,7 +157,7 @@ void main() {
     );
   });
 
-  testWidgets('no lyrics shows Search online, which applies the best hit', (
+  testWidgets('no lyrics shows Search online, which opens the picker', (
     WidgetTester tester,
   ) async {
     final (FakeBridge bridge, _) = await _pumpLyrics(tester);
@@ -175,12 +176,17 @@ void main() {
     ];
     await tester.tap(find.text('Search online'));
     await tester.pumpAndSettle();
+
+    // WP5.6: the picker lists candidates instead of applying the best one blind.
+    expect(find.byType(LyricPickerDialog), findsOneWidget);
     expect(
       bridge.calls.where(
         (BridgeCall call) => call.name == 'searchOnlineLyrics',
       ),
       hasLength(1),
     );
+    await tester.tap(find.text('Use these lyrics'));
+    await tester.pumpAndSettle();
     final BridgeCall applied = bridge.calls.singleWhere(
       (BridgeCall call) => call.name == 'applyLyrics',
     );
@@ -207,16 +213,18 @@ void main() {
     expect(find.byType(SyncedLyricsView), findsOneWidget);
   });
 
-  testWidgets('search with no hits snackbar says so', (
+  testWidgets('search with no hits keeps the picker open and says so', (
     WidgetTester tester,
   ) async {
-    final (_, ProviderContainer container) = await _pumpLyrics(tester);
+    await _pumpLyrics(tester);
     await tester.tap(find.text('Search online'));
     await tester.pumpAndSettle();
-    expect(
-      container.read(actionSnackBarProvider).current.value?.text,
-      'No lyrics found online',
+    expect(find.byType(LyricPickerDialog), findsOneWidget);
+    expect(find.text('No lyrics found for this track.'), findsOneWidget);
+    final FilledButton apply = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Use these lyrics'),
     );
+    expect(apply.onPressed, isNull);
   });
 
   testWidgets('loading state shows while the engine has not answered', (
@@ -384,14 +392,23 @@ void main() {
     // pumpAndSettle would spin on the indeterminate progress bar.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    // Nothing applied to the old track, no snackbar on the new one.
+    // A finished search never applies by itself, and never to the old track.
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'applyLyrics'),
       isEmpty,
     );
     expect(container.read(actionSnackBarProvider).current.value, isNull);
 
-    // The new track's empty state re-enables Search online for it.
+    // Close the picker; the new track's empty state re-enables Search online.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LyricPickerDialog),
+        matching: find.byTooltip('Close'),
+      ),
+    );
+    // The new track is still loading without an auto-emit: frames only.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     bridge.emit(
       const ProjectionEvent(
         seq: 4,

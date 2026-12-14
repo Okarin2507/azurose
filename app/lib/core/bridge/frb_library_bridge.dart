@@ -162,6 +162,8 @@ mixin FrbLibraryQueries implements Bridge {
                 sampleRate: item.track.sampleRate,
                 bitsPerSample: item.track.bitsPerSample,
                 bitrateKbps: item.track.bitrateKbps,
+                albumKey: item.track.albumKey,
+                artistKey: item.track.artistKey,
               ),
             ),
           )

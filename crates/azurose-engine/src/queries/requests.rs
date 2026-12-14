@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use super::pages::window;
 use crate::coordinator::Coordinator;
 use crate::protocol::query::{MAX_QUEUE_PAGE_LIMIT, Page, QueueItem, QueueSection};
-use crate::protocol::types::{QueueRef, TrackRef};
+use crate::protocol::types::QueueRef;
 
 /// One query the coordinator must answer itself.
 pub(crate) enum QueryRequest {
@@ -126,7 +126,7 @@ impl Coordinator {
                     QueueSection::PlayNext => QueueRef::PlayNext(index as u32),
                     QueueSection::Source => QueueRef::Source(index as u32),
                 },
-                track: TrackRef::from(&tracks[index]),
+                track: self.track_ref(&tracks[index]),
             })
             .collect();
         Page {

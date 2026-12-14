@@ -65,23 +65,6 @@ QueueRef _queueRefFromDto(rust_player.QueueRefDto ref) => QueueRef(
   index: ref.index,
 );
 
-LyricsUpdated _lyricsFromDto(rust_lyrics_event.LyricsUpdatedDto? dto) =>
-    LyricsUpdated(
-      trackId: dto?.trackId,
-      doc: dto?.lyrics == null
-          ? null
-          : LyricsDoc(
-              lines: dto!.lyrics!.lines
-                  .map(
-                    (rust_lyrics_event.LyricLineDto line) =>
-                        LyricLine(seconds: line.time, text: line.text),
-                  )
-                  .toList(growable: false),
-              isSynced: dto.lyrics!.isSynced,
-              source: dto.lyrics!.source,
-            ),
-    );
-
 AudioState _audioFromDto(rust_snapshot.AudioStateDto dto) => AudioState(
   volume: dto.volume,
   muted: dto.muted,
@@ -135,6 +118,8 @@ Track _trackFromDto(rust.TrackRef dto) => Track(
   sampleRate: dto.sampleRate,
   bitsPerSample: dto.bitsPerSample,
   bitrateKbps: dto.bitrateKbps,
+  albumKey: dto.albumKey,
+  artistKey: dto.artistKey,
 );
 
 BitPerfect _bitPerfect(rust.BitPerfectKind kind) => switch (kind) {
@@ -167,6 +152,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
 
   final rust_transport.TransportEvent? transport = dto.transport;
   final rust_history_event.HistoryEvent? history = dto.history;
+  final rust_tags.TagsEvent? tagsEvent = dto.tags;
   final rust_lyrics_event.LyricsEvent? lyricsEvent = dto.lyrics;
   final rust_audio.AudioEvent? audio = dto.audio;
   final rust_library_event.LibraryEvent? libraryEvents = dto.libraryEvents;
@@ -210,6 +196,27 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
             total: libraryEvents.scanProgress!.total,
           ),
     scanFinishedCancelled: libraryEvents?.scanCancelled,
+    tagSaved: tagsEvent?.saved == null
+        ? null
+        : TagSaved(
+            written: tagsEvent!.saved!.written,
+            failed: tagsEvent.saved!.failed,
+            firstPath: tagsEvent.saved!.firstPath,
+          ),
+    missingTracks: libraryEvents?.missingTracks == null
+        ? null
+        : MissingTracks(
+            count: libraryEvents!.missingTracks!.count,
+            roots: libraryEvents.missingTracks!.roots,
+          ),
+    lyricsBatchProgress:
+        lyricsEvent?.kind == rust_lyrics_event.LyricsEventKind.batchProgress
+        ? _lyricsBatchProgressFromDto(lyricsEvent!.batchProgress!)
+        : null,
+    lyricsBatchFinished:
+        lyricsEvent?.kind == rust_lyrics_event.LyricsEventKind.batchFinished
+        ? _lyricsBatchSummaryFromDto(lyricsEvent!.batchFinished!)
+        : null,
     artistPictureChanged: artistPicture == null
         ? null
         : ArtistPictureChanged(

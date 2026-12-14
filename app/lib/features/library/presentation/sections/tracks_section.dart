@@ -22,6 +22,8 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/track_quality.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_selection_bar_section.dart';
@@ -183,6 +185,23 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
             onGoToArtist: artistKey == null
                 ? null
                 : () => context.go(LibraryRoutes.artist(artistKey)),
+            onAddToPlaylist: () => unawaited(
+              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+            ),
+            onEditTags: () => unawaited(
+              showTagEditor(
+                context,
+                paths: <String>[track.key],
+                seed: TagEditorSeed(
+                  title: track.title,
+                  artist: track.artist,
+                  album: track.album,
+                  year: track.year > 0 ? track.year : null,
+                  track: track.trackNumber > 0 ? track.trackNumber : null,
+                  disc: track.discNumber > 0 ? track.discNumber : null,
+                ),
+              ),
+            ),
           ),
         ),
       ),

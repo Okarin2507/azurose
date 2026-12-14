@@ -181,6 +181,22 @@ pub(crate) struct ShutdownSignals {
 }
 
 impl Coordinator {
+    /// The protocol reference for one track, with the album key resolved against the album's
+    /// own artist (WP5.6): a track's `artist` can differ from its album artist on compilations,
+    /// while the library route keys albums by `(name, album artist)`.
+    pub(crate) fn track_ref(
+        &self,
+        track: &azurose_core::PlayableTrack,
+    ) -> crate::protocol::types::TrackRef {
+        let album_artist = track.local_track().and_then(|local| {
+            self.albums
+                .iter()
+                .find(|album| album.tracks.iter().any(|t| t.id == local.id))
+                .map(|album| album.artist.as_str())
+        });
+        crate::protocol::types::TrackRef::from_playable(track, album_artist)
+    }
+
     /// The single sequencer: every protocol event goes through here.
     ///
     /// Bumping `settings_generation` here (rather than at each saved-settings call site) keeps

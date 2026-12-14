@@ -20,7 +20,14 @@ enum TrackScopeKind {
 /// Dart sends only this value; the engine builds the `PlayableTrack` list in Rust, so no track
 /// list ever crosses the FFI.
 final class TrackScope {
-  const TrackScope._(this.kind, {this.key, this.id, this.sort, this.filter, this.keys});
+  const TrackScope._(
+    this.kind, {
+    this.key,
+    this.id,
+    this.sort,
+    this.filter,
+    this.keys,
+  });
 
   /// The whole library, in the requested sort.
   const TrackScope.all() : this._(TrackScopeKind.all);
@@ -64,4 +71,3 @@ final class TrackScope {
   /// `albumKeys`: album keys in the caller's order.
   final List<String>? keys;
 }
-

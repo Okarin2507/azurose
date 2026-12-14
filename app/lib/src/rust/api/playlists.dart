@@ -59,6 +59,53 @@ Future<void> deletePlaylist({required int id}) =>
 Future<void> deleteSmartPlaylist({required int id}) =>
     RustLib.instance.api.crateApiPlaylistsDeleteSmartPlaylist(id: id);
 
+/// Adds the given tracks to one playlist (`Collections::AddTracksToPlaylist`), the O3
+/// add-to-playlist picker's multi-track path.
+Future<void> addTracksToPlaylist({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsAddTracksToPlaylist(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Toggles the given tracks in one playlist (the O3 picker's single-track path): tracks already
+/// in it are removed, the rest are added.
+Future<void> togglePlaylistTracks({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsTogglePlaylistTracks(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Removes one track from one playlist (`Collections::RemoveTrackFromPlaylist`).
+Future<void> removeTrackFromPlaylist({
+  required int playlistId,
+  required String trackId,
+}) => RustLib.instance.api.crateApiPlaylistsRemoveTrackFromPlaylist(
+  playlistId: playlistId,
+  trackId: trackId,
+);
+
+/// Toggles the given tracks in Favorites (`Collections::ToggleLikeTracks`), the full player's
+/// heart and the catalogue's "Add to favorites".
+Future<void> toggleLikeTracks({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiPlaylistsToggleLikeTracks(trackIds: trackIds);
+
+/// Creates a custom playlist (`Collections::CreatePlaylist`, the S5 "New playlist" action).
+Future<void> createPlaylist({required String name}) =>
+    RustLib.instance.api.crateApiPlaylistsCreatePlaylist(name: name);
+
+/// Renames a custom playlist (`Collections::RenamePlaylist`).
+Future<void> renamePlaylist({required int id, required String name}) =>
+    RustLib.instance.api.crateApiPlaylistsRenamePlaylist(id: id, name: name);
+
+/// Saves a smart playlist (O7/S7): id 0 creates, an existing id updates in place
+/// (`Collections::SaveSmartPlaylist`).
+Future<void> saveSmartPlaylist({required SmartPlaylistDataDto playlist}) =>
+    RustLib.instance.api.crateApiPlaylistsSaveSmartPlaylist(playlist: playlist);
+
 /// Writes a full backup ZIP (playlists, favorites, stats, settings and listens) to `dest`
 /// (`Playlists::ExportCollectionsZip`, the settings screen's backup action).
 Future<void> exportCollectionsZip({required String dest}) =>

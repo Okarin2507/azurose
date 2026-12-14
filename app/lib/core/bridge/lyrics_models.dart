@@ -43,3 +43,63 @@ final class LyricsUpdated {
   /// The lyrics themselves, or null for "no lyrics for this track".
   final LyricsDoc? doc;
 }
+
+/// Where the O6 lyrics batch writes what it finds.
+enum LyricsSaveMode { sidecarLrc, embedTag, both }
+
+/// One `Lyrics::BatchProgress` event (O6): the running batch's phase, counts and last entry.
+final class LyricsBatchProgress {
+  const LyricsBatchProgress({
+    required this.jobId,
+    required this.phase,
+    required this.discoveredTotal,
+    required this.processed,
+    required this.currentTrack,
+    this.latest,
+  });
+
+  final int jobId;
+
+  /// `discovering` or `fetching` (the engine's phase names, shown as data).
+  final String phase;
+  final int discoveredTotal;
+  final int processed;
+  final String currentTrack;
+
+  /// The last track the batch reported, when the engine sent one.
+  final LyricsBatchLogEntry? latest;
+}
+
+/// One reported track of a running batch.
+final class LyricsBatchLogEntry {
+  const LyricsBatchLogEntry({required this.trackLabel, required this.outcome});
+
+  final String trackLabel;
+  final LyricsBatchOutcome outcome;
+}
+
+/// What happened to one track: synced lyrics, plain lyrics, skipped, not found, or failed.
+enum LyricsBatchOutcome { synced, plain, skipped, notFound, failed }
+
+/// One `Lyrics::BatchFinished` summary (O6).
+final class LyricsBatchSummary {
+  const LyricsBatchSummary({
+    required this.jobId,
+    required this.total,
+    required this.foundSynced,
+    required this.foundPlain,
+    required this.skipped,
+    required this.notFound,
+    required this.failed,
+    required this.cancelled,
+  });
+
+  final int jobId;
+  final int total;
+  final int foundSynced;
+  final int foundPlain;
+  final int skipped;
+  final int notFound;
+  final int failed;
+  final bool cancelled;
+}

@@ -32,6 +32,18 @@ pub enum Command {
         album_key: String,
         urls: Vec<String>,
     },
+    /// Sets one album's cover from a local image file (WP5.6 cover picker): core decodes,
+    /// sanity-checks and stores it, and the library reloads. `album_key` is the opaque
+    /// [`AlbumSummary::key`](crate::protocol::query::AlbumSummary::key).
+    SetAlbumCoverFromFile {
+        album_key: String,
+        image_path: PathBuf,
+    },
+    /// Removes one album's cached cover so the scanner's extracted art takes over again
+    /// (WP5.6 "Reset cover").
+    ResetAlbumCover {
+        album_key: String,
+    },
     /// Sets the user-customized artist picture from a local image file (GAP-B3). The key is
     /// canonicalized with the 1.0 `artist_key` before any path is derived.
     ChangeArtistPicture {

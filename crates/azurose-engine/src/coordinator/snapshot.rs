@@ -13,7 +13,6 @@ use super::Coordinator;
 use crate::protocol::snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, PowerTierSnapshot, QueueSnapshot, Snapshot,
 };
-use crate::protocol::types::TrackRef;
 
 impl Coordinator {
     /// Configured library folders (non-empty entries); zero on a fresh install.
@@ -37,7 +36,7 @@ impl Coordinator {
         Snapshot {
             seq: self.emitter.latest_seq(),
             playback: PlaybackSnapshot {
-                current: self.queue.current().map(TrackRef::from),
+                current: self.queue.current().map(|track| self.track_ref(track)),
                 origin: self.queue.current_ref(),
                 playing: self.is_playing,
                 position_s: self.position_s,

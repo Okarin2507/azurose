@@ -294,68 +294,63 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
         state.summary == null || slides.isEmpty
             ? const SizedBox.shrink()
             : LayoutBuilder(
-                builder:
-                    (BuildContext context, BoxConstraints constraints) =>
-                        SingleChildScrollView(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: constraints.maxHeight,
-                            ),
-                            child: Stack(
-                              fit: StackFit.passthrough,
-                              children: <Widget>[
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 24,
-                                  ),
-                                  child: RecapSlides(
-                                    kind: slides[_index],
-                                    summary: state.summary!,
-                                    coverByTrackId: state.coverByTrackId,
-                                  ),
-                                ),
-                                // Tap zones over the slide (§4.9): left third
-                                // back, the rest forward. Inside the scroll
-                                // view so drags and scroll-wheel events reach
-                                // SingleChildScrollView, and non-focusable so
-                                // Tab goes straight to the footer buttons.
-                                Positioned.fill(
-                                  child: Row(
-                                    children: <Widget>[
-                                      Expanded(
-                                        flex: 1,
-                                        child: Semantics(
-                                          button: true,
-                                          label: l10n.statsRecapPreviousSlide,
-                                          child: InkWell(
-                                            canRequestFocus: false,
-                                            onTap: _index == 0
-                                                ? null
-                                                : _previous,
-                                            child: const SizedBox.expand(),
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        flex: 2,
-                                        child: Semantics(
-                                          button: true,
-                                          label: l10n.statsRecapNextSlide,
-                                          child: InkWell(
-                                            canRequestFocus: false,
-                                            onTap: () =>
-                                                _next(slides, finish: isLast),
-                                            child: const SizedBox.expand(),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                builder: (BuildContext context, BoxConstraints constraints) =>
+                    SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
                         ),
+                        child: Stack(
+                          fit: StackFit.passthrough,
+                          children: <Widget>[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 24),
+                              child: RecapSlides(
+                                kind: slides[_index],
+                                summary: state.summary!,
+                                coverByTrackId: state.coverByTrackId,
+                              ),
+                            ),
+                            // Tap zones over the slide (§4.9): left third
+                            // back, the rest forward. Inside the scroll
+                            // view so drags and scroll-wheel events reach
+                            // SingleChildScrollView, and non-focusable so
+                            // Tab goes straight to the footer buttons.
+                            Positioned.fill(
+                              child: Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    flex: 1,
+                                    child: Semantics(
+                                      button: true,
+                                      label: l10n.statsRecapPreviousSlide,
+                                      child: InkWell(
+                                        canRequestFocus: false,
+                                        onTap: _index == 0 ? null : _previous,
+                                        child: const SizedBox.expand(),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Semantics(
+                                      button: true,
+                                      label: l10n.statsRecapNextSlide,
+                                      child: InkWell(
+                                        canRequestFocus: false,
+                                        onTap: () =>
+                                            _next(slides, finish: isLast),
+                                        child: const SizedBox.expand(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
               ),
     };
   }

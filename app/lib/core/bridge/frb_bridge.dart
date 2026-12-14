@@ -10,6 +10,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/frb_library_bridge.dart';
 import 'package:azurose/core/bridge/frb_online_bridge.dart';
+import 'package:azurose/core/bridge/frb_overlay_bridge.dart';
 import 'package:azurose/core/bridge/frb_pickers_bridge.dart';
 import 'package:azurose/core/bridge/frb_settings_bridge.dart';
 import 'package:azurose/core/bridge/frb_stats_bridge.dart';
@@ -25,6 +26,7 @@ import 'package:azurose/src/rust/api/event/lyrics.dart' as rust_lyrics_event;
 import 'package:azurose/src/rust/api/event/platform.dart' as rust_platform;
 import 'package:azurose/src/rust/api/event/settings.dart'
     as rust_settings_event;
+import 'package:azurose/src/rust/api/event/tags.dart' as rust_tags;
 import 'package:azurose/src/rust/api/event/transport.dart' as rust_transport;
 import 'package:azurose/src/rust/api/player.dart' as rust_player;
 import 'package:azurose/src/rust/api/playlists.dart' as rust_playlists;
@@ -34,6 +36,7 @@ import 'package:azurose/src/rust/api/theme.dart' as rust_theme;
 import 'package:azurose/src/rust/frb_generated.dart';
 
 part 'frb_dto.dart';
+part 'frb_lyrics_dto.dart';
 part 'frb_platform_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
@@ -41,6 +44,7 @@ final class FrbBridge
     with
         FrbLibraryQueries,
         FrbOnlineBridge,
+        FrbOverlayBridge,
         FrbPickersBridge,
         FrbSettingsBridge,
         FrbStatsBridge

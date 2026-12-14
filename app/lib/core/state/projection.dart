@@ -125,6 +125,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
           state.playbackFailedDismissed,
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
+      // The O9 banner is engine state reported after a scan; a resync keeps it until the user
+      // reviews or dismisses it.
+      missingTracks: state.missingTracks,
+      tagSaved: state.tagSaved,
+      lyricsBatchProgress: state.lyricsBatchProgress,
+      lyricsBatchFinished: state.lyricsBatchFinished,
       artistPictureChanged: state.artistPictureChanged,
       listensVersion: state.listensVersion,
       listensCount: state.listensCount,
@@ -308,6 +314,18 @@ final class ProjectionController extends Notifier<ProjectionState> {
       scanFinishedCancelled: event.scanProgress != null
           ? null
           : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
+      // GAP-E5: a new scan or its finish clears the previous banner; the engine emits
+      // `MissingTracks` only when the new scan actually found some.
+      missingTracks:
+          event.scanProgress != null || event.scanFinishedCancelled != null
+          ? null
+          : (event.missingTracks ?? state.missingTracks),
+      tagSaved: event.tagSaved ?? state.tagSaved,
+      lyricsBatchProgress: event.lyricsBatchFinished != null
+          ? null
+          : (event.lyricsBatchProgress ?? state.lyricsBatchProgress),
+      lyricsBatchFinished:
+          event.lyricsBatchFinished ?? state.lyricsBatchFinished,
       artistPictureChanged:
           event.artistPictureChanged ?? state.artistPictureChanged,
       listensVersion: event.listensChanged?.version ?? state.listensVersion,
@@ -369,6 +387,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
         playbackFailedTrackKey: current.playbackFailedTrackKey,
         playbackFailedDismissed: current.playbackFailedDismissed,
         scanProgress: current.scanProgress,
+        missingTracks: current.missingTracks,
+        lyricsBatchProgress: current.lyricsBatchProgress,
+        lyricsBatchFinished: current.lyricsBatchFinished,
         artistPictureChanged: current.artistPictureChanged,
         listensVersion: current.listensVersion,
         listensCount: current.listensCount,
@@ -413,6 +434,16 @@ final class ProjectionController extends Notifier<ProjectionState> {
       return;
     }
     state = current.withPlaybackFailureDismissed();
+  }
+
+  /// Dismisses the O9 missing-tracks banner until the next scan reports missing files again.
+  void dismissMissingTracks() {
+    final ProjectionState current = state;
+    if (current.status != ProjectionStatus.ready ||
+        current.missingTracks == null) {
+      return;
+    }
+    state = current.withoutMissingTracks();
   }
 
   /// Applies [token]; the engine answers with `UndoExpired`.

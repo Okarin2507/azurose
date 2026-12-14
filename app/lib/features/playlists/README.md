@@ -1,20 +1,24 @@
 # Playlists
 
-**Purpose.** Favorites, custom and smart playlists (UX_SPEC §2.1 destination 2, §3.1 S5/S6).
+**Purpose.** Favorites, custom and smart playlists (UX_SPEC §4.4 S5/S6). WP5.6 builds the S5
+master list (three sections, create/rename/delete with the §8.3 confirmation), the S7 smart
+editor, the O3 add-to-playlist picker and the O7 one-field dialogs; S6 detail stays the route
+that P5 fills.
 
 **Routes.** `/playlists`, `/playlists/:id`.
 
-**Commands sent.** None in P4. P5 adds `Collections::CreatePlaylist`, `RenamePlaylist`,
-`DeletePlaylist` / `DeleteSmartPlaylist` with the engine undo token, `SaveSmartPlaylist`, the
-playlist queries and M3U/ZIP import.
+**Commands sent.** `collections()` (favorites ids, custom playlists, smart rule sets),
+`createPlaylist`, `renamePlaylist`, `deletePlaylist`/`deleteSmartPlaylist` (Undo snackbar from
+the catalogue), `saveSmartPlaylist`, `addTracksToPlaylist`/`togglePlaylistTracks`/
+`removeTrackFromPlaylist` (O3), `createPlaylistWithTracks` (new playlist + tracks).
 
-**Events read.** `Collections::Updated` and `::LikedChanged` bump the collections generation, so
-a P5 list refetches `collections()`.
+**Events read.** `Collections::Updated`/`::LikedChanged` bump the collections generation; the
+notifier re-reads. S7 saves and S5 edits reload the same provider.
 
-**Selectors.** `projectionProvider` (the collections generation will gate the fetch).
+**Selectors.** `collectionsProvider` (AsyncNotifier keyed by the collections generation),
+`catalogueCommandsProvider` (every edit + Undo), the projection store's collections generation.
 
-**Structure.** P4 has the pages only; P5 fills `application/` (collections list, playlist editor)
-and `presentation/sections`/`layouts` with the master-detail layout.
-
-**P5 TODO.** Master-detail with the ≥720 dp rule (UX_SPEC §2.2), the full action catalogue,
-Undo snackbars (the catalogue now exposes delete + Undo), import entry points.
+**Structure.** `application/collections_controller.dart`; `presentation/pages` holds S5/S6;
+`presentation/widgets` holds `add_to_playlist_dialog.dart` (O3, its name dialog and the O7
+field) and `smart_playlist_dialog.dart` (S7 rule editor). Menus come from `core/actions`; every
+string from `app_en.arb`; components are official Material only.

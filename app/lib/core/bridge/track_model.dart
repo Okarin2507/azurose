@@ -15,6 +15,8 @@ final class Track {
     this.sampleRate = 0,
     this.bitsPerSample = 0,
     this.bitrateKbps = 0,
+    this.albumKey,
+    this.artistKey,
   });
 
   /// `Track.id`: the absolute file path for local files. Engine commands take it back.
@@ -36,4 +38,11 @@ final class Track {
 
   /// Average bitrate in kbps; 0 when unknown.
   final int bitrateKbps;
+
+  /// The opaque album key for the library route (WP5.6 full-player "Go to album"), or null for
+  /// streams and tracks without an album.
+  final String? albumKey;
+
+  /// The artist page key (WP5.6 full-player "Go to artist"), or null for streams.
+  final String? artistKey;
 }

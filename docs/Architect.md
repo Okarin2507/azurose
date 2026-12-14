@@ -160,7 +160,10 @@ flowchart LR
 - **Snapshot shape** (`protocol::snapshot`): playback (current `TrackRef` + its `QueueRef` origin,
   playing, position, duration, buffering; `TrackRef` also carries the local file's spec fields —
   codec, sample rate, bits per sample, bitrate kbps, zero/empty for streams — for the full player's
-  spec chip, D-28), queue summary (revision, `play_next_len`/`pos`,
+  spec chip, D-28, plus `album_key`/`artist_key` (WP5.6: the library route keys, so the full player's
+  Go to album/artist works; the coordinator resolves the album's own artist from its albums, so a
+  compilation track never builds a key from the track artist), and every live `CurrentChanged`
+  carries the same), queue summary (revision, `play_next_len`/`pos`,
   source kind/title/len/cursor, shuffle, repeat, can-next/previous), audio (volume, muted, output
   id/label, direct, bit-perfect kind and coded reasons), library meta (generation, album/track counts,
   configured library-folder count — zero means no library source exists, which the Flutter UI uses
@@ -298,7 +301,16 @@ flowchart LR
     urls }` downloads the picker's chosen cover (`download_first`) and stores it through core's
     `LibraryStore::set_album_cover_for(name, artist, …)` (decode + sanity inside core; resolved
     by `(name, artist)` via `resolve_library_key`, so two same-title albums never overwrite
-    each other), then reloads the library.
+    each other), then reloads the library. WP5.6 adds the picker's local-file and reset paths:
+    `Library::SetAlbumCoverFromFile { album_key, image_path }` applies the same core decode and
+    size limits to a picked image, and `Library::ResetAlbumCover { album_key }` clears that
+    album's cached cover through `LibraryStore::clear_covers` (playlist covers stay pinned), both
+    reloading the library and reporting a coded `CoverSet`/`CoverFailed` notice. The lyrics batch
+    runs from the bridge too: `Lyrics::StartBatch { job_id, targets, save_mode, skip_existing,
+    providers }` takes the live provider switches from the engine's settings and streams
+    `Lyrics::BatchProgress`/`BatchFinished`; `CancelBatch` stops it. `Library::PruneMissing { roots }`
+    is the O9 Review action (GAP-E5): the engine rescans the reported roots and drops the entries
+    whose files are gone.
     `preview_playlist_link_import(url)` validates the URL first, fetches the public Spotify /
     YouTube Music playlist and matches it against the published feed's albums, returning a
     structured `RemotePlaylistPreview` (source, name, matched/unmatched items);
@@ -447,7 +459,14 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `artist_picture`, `change_artist_picture`, `reset_artist_picture`, `refresh_artist_picture`,
   `refresh_all_artist_pictures`) and `api/playlists.rs` (`preview_playlist_link_import`,
   `create_playlist_from_link_import`, and `create_playlist_with_tracks` for
-  `Collections::CreatePlaylistWithTracks`, WP5.4's save-queue-as-playlist) are thin projections of the engine commands/queries above; the Dart projection store folds
+  `Collections::CreatePlaylistWithTracks`, WP5.4's save-queue-as-playlist) are thin projections of the engine commands/queries above. WP5.6 completes the overlay surface: `api/library.rs`
+  adds `set_album_cover_from_file`/`reset_album_cover`/`prune_missing`/`delete_albums`;
+  `api/pickers.rs` adds `pick_cover_image` (the same XDG portal dialog, image filter);
+  `api/tags.rs` exposes `save_tags` with a path-based `TagEditDto` (no bytes cross FFI);
+  `api/playlists.rs` adds `collections()`, `create_playlist`, `rename_playlist`,
+  `add_tracks_to_playlist`, `toggle_playlist_tracks`, `remove_track_from_playlist`,
+  `toggle_like_tracks` and `save_smart_playlist`; `api/lyrics.rs` adds `start_lyrics_batch`/
+  `cancel_lyrics_batch`. The Dart projection store folds
   `Lyrics::Updated` into its state (cleared on a track change, kept across a resync only when
   it belongs to the snapshot's current track). `QueueSnapshot` and `Transport::QueueChanged`
   carry `upcoming_source_start` (the user-section boundary while a user track plays, `cursor + 1`

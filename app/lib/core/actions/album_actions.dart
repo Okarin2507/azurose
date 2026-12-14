@@ -59,8 +59,9 @@ abstract final class AlbumActions {
     icon: AzuroseIcons.favorite,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+L',
-    // TODO(GAP-B1): no bridge wrapper for `Collections::ToggleLikeTracks`.
-    gap: 'GAP-B1: Collections::ToggleLikeTracks bridge call',
+    // TODO(GAP-B1): the album-level like needs its track ids; WP5.6 wires the
+    // track-level toggle, the album row stays hidden until a scope-level call exists.
+    gap: 'GAP-B1: album-scoped Collections::ToggleLikeTracks',
   );
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'album.addToPlaylist',
@@ -82,8 +83,12 @@ abstract final class AlbumActions {
     icon: AzuroseIcons.tune,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+E',
-    // TODO(WP5.6): the tag editor (O5) owns Tags::Save.
-    gap: 'WP5.6: Tags::Save through the tag editor',
+  );
+  static const CatalogueAction changeCover = CatalogueAction(
+    id: 'album.changeCover',
+    labelKey: 'actionChangeCover',
+    icon: AzuroseIcons.album,
+    group: CatalogueGroup.library,
   );
   static const CatalogueAction scanReplayGain = CatalogueAction(
     id: 'album.scanReplayGain',
@@ -97,9 +102,6 @@ abstract final class AlbumActions {
     icon: AzuroseIcons.close,
     group: CatalogueGroup.danger,
     shortcut: 'Shift+Delete',
-    // TODO(WP5.16b/WP5.6): no bridge wrapper for `Library::DeleteAlbums`, and
-    // its confirm dialog belongs to WP5.6 (UX_SPEC §8.3).
-    gap: 'bridge Library::DeleteAlbums + WP5.6 confirm dialog',
   );
 
   static const List<CatalogueAction> definitions = <CatalogueAction>[
@@ -111,6 +113,7 @@ abstract final class AlbumActions {
     addToPlaylist,
     goToArtist,
     editTags,
+    changeCover,
     scanReplayGain,
     open,
     removeFromLibrary,
@@ -142,6 +145,10 @@ abstract final class AlbumActions {
           unawaited(commands.scanReplayGainAlbum(target.albumKey)),
       if (target.onOpen != null) open.id: target.onOpen!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,
+      if (target.onEditTags != null) editTags.id: target.onEditTags!,
+      if (target.onChangeCover != null) changeCover.id: target.onChangeCover!,
+      if (target.onRemoveFromLibrary != null)
+        removeFromLibrary.id: target.onRemoveFromLibrary!,
     };
     return catalogueSections(
       definitions: definitions,

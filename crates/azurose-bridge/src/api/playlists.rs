@@ -175,6 +175,102 @@ pub fn delete_smart_playlist(id: i64) -> Result<(), BridgeError> {
     )
 }
 
+/// Adds the given tracks to one playlist (`Collections::AddTracksToPlaylist`), the O3
+/// add-to-playlist picker's multi-track path.
+pub fn add_tracks_to_playlist(
+    playlist_id: i64,
+    track_ids: Vec<String>,
+) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::AddTracksToPlaylist {
+            playlist_id,
+            track_ids,
+        }),
+    )
+}
+
+/// Toggles the given tracks in one playlist (the O3 picker's single-track path): tracks already
+/// in it are removed, the rest are added.
+pub fn toggle_playlist_tracks(
+    playlist_id: i64,
+    track_ids: Vec<String>,
+) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::TogglePlaylistTracks {
+            playlist_id,
+            track_ids,
+        }),
+    )
+}
+
+/// Removes one track from one playlist (`Collections::RemoveTrackFromPlaylist`).
+pub fn remove_track_from_playlist(
+    playlist_id: i64,
+    track_id: String,
+) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::RemoveTrackFromPlaylist {
+            playlist_id,
+            track_id,
+        }),
+    )
+}
+
+/// Toggles the given tracks in Favorites (`Collections::ToggleLikeTracks`), the full player's
+/// heart and the catalogue's "Add to favorites".
+pub fn toggle_like_tracks(track_ids: Vec<String>) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::ToggleLikeTracks(track_ids)),
+    )
+}
+
+/// Creates a custom playlist (`Collections::CreatePlaylist`, the S5 "New playlist" action).
+pub fn create_playlist(name: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::CreatePlaylist(name)),
+    )
+}
+
+/// Renames a custom playlist (`Collections::RenamePlaylist`).
+pub fn rename_playlist(id: i64, name: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::RenamePlaylist { id, name }),
+    )
+}
+
+/// Saves a smart playlist (O7/S7): id 0 creates, an existing id updates in place
+/// (`Collections::SaveSmartPlaylist`).
+pub fn save_smart_playlist(playlist: SmartPlaylistDataDto) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::SaveSmartPlaylist(
+            azurose_core::SmartPlaylistData {
+                id: playlist.id,
+                name: playlist.name,
+                match_all: playlist.match_all,
+                rules: playlist
+                    .rules
+                    .into_iter()
+                    .map(|rule| azurose_core::SmartRule {
+                        field: rule.field,
+                        op: rule.op,
+                        value: rule.value,
+                    })
+                    .collect(),
+                sort: playlist.sort,
+                limit: playlist.limit,
+                extra: serde_json::Map::new(),
+            },
+        )),
+    )
+}
+
 /// Writes a full backup ZIP (playlists, favorites, stats, settings and listens) to `dest`
 /// (`Playlists::ExportCollectionsZip`, the settings screen's backup action).
 pub fn export_collections_zip(dest: String) -> Result<(), BridgeError> {

@@ -41,6 +41,25 @@ Future<void> applyLyrics({
   target: target,
 );
 
+/// Starts the O6 lyrics batch over the given folders/files (`Lyrics::StartBatch`), with the
+/// provider switches from the live settings.
+///
+/// Progress arrives as `Lyrics::BatchProgress` and the summary as `Lyrics::BatchFinished`;
+/// the returned job id is the one both carry, so a dialog ignores a stale run.
+Future<int> startLyricsBatch({
+  required List<String> targets,
+  required LyricSaveMode saveMode,
+  required bool skipExisting,
+}) => RustLib.instance.api.crateApiLyricsStartLyricsBatch(
+  targets: targets,
+  saveMode: saveMode,
+  skipExisting: skipExisting,
+);
+
+/// Stops the running lyrics batch (`Lyrics::CancelBatch`); `Lyrics::BatchFinished` reports it.
+Future<void> cancelLyricsBatch() =>
+    RustLib.instance.api.crateApiLyricsCancelLyricsBatch();
+
 class OnlineLyricCandidate {
   final String id;
   final String title;

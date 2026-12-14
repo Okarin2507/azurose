@@ -6,7 +6,7 @@
 **Routes.** `/settings`, `/settings/:group` (playback, audio, equalizer, library,
 appearance, online, integrations, history, backup, advanced, about).
 
-**Commands sent.** `Settings::Update` via `saveSettings`; dedicated commands for the
+**Commands sent.** WP5.6 adds `startLyricsBatch`/`cancelLyricsBatch` (O6) from Online sources. `Settings::Update` via `saveSettings`; dedicated commands for the
 engine-owned fields (`setReplayGain`, `setCrossfadeSeconds`, `setEqEnabled`,
 `selectOutput`); PEQ apply/save/delete/import/export; library folder, scan, ReplayGain
 and cover actions; backup and history import/export/clear — all through `Bridge`.

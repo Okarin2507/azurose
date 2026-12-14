@@ -3,13 +3,14 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/pump_app.dart';
 
 void main() {
-  testWidgets('About shows version, license and the shortcuts table', (
+  testWidgets('About opens the one searchable shortcuts sheet', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1920, 1080));
@@ -19,8 +20,11 @@ void main() {
     expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(find.text('EUPL-1.2'), findsOneWidget);
 
-    // The §9 table: key combinations as data, localized action names.
-    expect(find.text('Keyboard shortcuts'), findsWidgets);
+    // WP5.6/O10: About opens the sheet instead of duplicating the table.
+    expect(find.text('Keyboard shortcuts'), findsOneWidget);
+    await tester.tap(find.text('Keyboard shortcuts'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShortcutsDialog), findsOneWidget);
     expect(find.text('Ctrl+F / /'), findsOneWidget);
     expect(find.text('Focus search'), findsOneWidget);
     expect(find.text('Space / Ctrl+Space'), findsOneWidget);

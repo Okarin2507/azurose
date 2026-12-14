@@ -13,6 +13,7 @@ import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/search/search.dart';
@@ -564,7 +565,7 @@ void main() {
     expect(find.byType(FullPlayerLayer), findsNothing);
   });
 
-  testWidgets('fix5: Audio button opens Settings audio and closes layer', (
+  testWidgets('fix5: Audio button opens the O4 panel over the layer', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
@@ -572,8 +573,9 @@ void main() {
     await tester.tap(_inLayer(find.text('Audio')));
     await tester.pumpAndSettle();
 
-    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
-    expect(find.byType(SettingsPage), findsOneWidget);
+    // WP5.6: the chip opens the audio panel, not the Settings destination.
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
+    expect(find.byType(AudioPanel), findsOneWidget);
   });
 
   testWidgets('fix5: Ctrl+F while on Search closes the layer', (
@@ -595,7 +597,7 @@ void main() {
     expect(find.byType(SearchPage), findsOneWidget);
   });
 
-  testWidgets('fix5: route Audio chip to Settings clears stale layer', (
+  testWidgets('fix5: route Audio chip opens the O4 panel', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
@@ -610,8 +612,9 @@ void main() {
     await tester.tap(find.text('Shared output'));
     await tester.pumpAndSettle();
 
+    // WP5.6: the chip opens the O4 panel in place; the stale layer stays closed.
+    expect(find.byType(AudioPanel), findsOneWidget);
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
-    expect(find.byType(SettingsPage), findsOneWidget);
   });
 
   testWidgets(
@@ -973,7 +976,9 @@ void main() {
 
     await tester.tap(_inLayer(find.text('Shared output')));
     await tester.pumpAndSettle();
-    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
+    // WP5.6: O4 replaces the Settings hop; the layer stays under the panel.
+    expect(find.byType(AudioPanel), findsOneWidget);
+    expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
   });
 
   testWidgets('fix4: title-bar search on /search uncovers results', (
@@ -1039,7 +1044,15 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
     await _pressKey(tester, LogicalKeyboardKey.keyF);
-    await tester.tap(_inLayer(find.byIcon(AzuroseIcons.moreVert)).first);
+    // WP5.6 adds a header overflow; target the queue pane's own menu.
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(UpNextTab),
+            matching: find.byIcon(AzuroseIcons.moreVert),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Go to current track'), findsOneWidget);
 

@@ -331,6 +331,30 @@ pub fn set_album_cover_from_urls(album_key: String, urls: Vec<String>) -> Result
     )
 }
 
+/// Sets one album's cover from a local image file (WP5.6 cover picker). Same sanity limits and
+/// store path as a downloaded cover; the library reloads and a notice reports the result.
+pub fn set_album_cover_from_file(
+    album_key: String,
+    image_path: String,
+) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::SetAlbumCoverFromFile {
+            album_key,
+            image_path: std::path::PathBuf::from(image_path),
+        }),
+    )
+}
+
+/// Removes one album's cached cover so the file's own art takes over on the next rescan
+/// (WP5.6 cover picker "Reset").
+pub fn reset_album_cover(album_key: String) -> Result<(), BridgeError> {
+    crate::api::engine::send_or_closed(
+        &crate::api::engine::engine()?,
+        Command::Library(library::Command::ResetAlbumCover { album_key }),
+    )
+}
+
 /// The picture currently resolved for one artist (GAP-B3), custom before auto-fetched, or `None`
 /// when the artist has none. The key is canonicalized with the 1.0 `artist_key` in the engine.
 pub async fn artist_picture(artist_key: String) -> Result<Option<ArtistPictureInfo>, BridgeError> {
