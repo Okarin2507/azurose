@@ -172,6 +172,11 @@ fn album_scoped_scan_tags_only_that_album_with_the_usual_events() {
                     ..
                 }) = &event.kind
                 {
+                    // The album scan's own completion notice follows its ScanFinished, so it
+                    // can still arrive on this fresh subscription: skip it.
+                    if text.starts_with("ReplayGain complete") {
+                        continue;
+                    }
                     return text.clone();
                 }
             }
