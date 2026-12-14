@@ -1,6 +1,10 @@
 /// Every route in one place (O-16, UX_SPEC §2.3).
 ///
-/// Top-level destinations are siblings inside the shell; detail screens are children. Album and
+/// Top-level destinations are siblings inside the shell and use
+/// `NoTransitionPage` (WP5.19a): switching tabs swaps the page with zero
+/// overlap, instead of the default Material transition briefly stacking the
+/// outgoing and incoming pages. Detail sub-routes keep the default
+/// transition. Album and
 /// artist keys contain U+001F, so `LibraryRoutes` percent-encodes them exactly once when it builds
 /// a location; go_router 18 decodes each path parameter exactly once while matching, so the page
 /// receives the original key and must not decode it again. Unknown locations fall back to Library
@@ -44,8 +48,15 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         routes: <RouteBase>[
           GoRoute(
             path: LibraryRoutes.library,
-            builder: (BuildContext context, GoRouterState state) =>
-                LibraryPage(initialTab: state.uri.queryParameters['tab']),
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: LibraryPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
+                ),
             routes: <RouteBase>[
               GoRoute(
                 path: 'artists/:key',
@@ -67,8 +78,13 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           ),
           GoRoute(
             path: PlaylistsRoutes.playlists,
-            builder: (BuildContext context, GoRouterState state) =>
-                const PlaylistsPage(),
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const PlaylistsPage(),
+                ),
             routes: <RouteBase>[
               GoRoute(
                 path: 'liked',
@@ -117,18 +133,33 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           ),
           GoRoute(
             path: SearchRoutes.search,
-            builder: (BuildContext context, GoRouterState state) =>
-                const SearchPage(),
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const SearchPage(),
+                ),
           ),
           GoRoute(
             path: StatsRoutes.stats,
-            builder: (BuildContext context, GoRouterState state) =>
-                const StatsPage(),
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const StatsPage(),
+                ),
           ),
           GoRoute(
             path: SettingsRoutes.settings,
-            builder: (BuildContext context, GoRouterState state) =>
-                const SettingsPage(),
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const SettingsPage(),
+                ),
             routes: <RouteBase>[
               GoRoute(
                 path: ':group',

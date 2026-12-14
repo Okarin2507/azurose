@@ -8,14 +8,21 @@ library;
 
 import 'dart:async';
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_tabs.dart';
 import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
+import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/settings.dart';
@@ -24,6 +31,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -74,6 +82,33 @@ List<BridgeCall> _calls(FakeBridge bridge, String name) =>
 Finder _inLayer(Finder matching) =>
     find.descendant(of: find.byType(FullPlayerLayer), matching: matching);
 
+/// Whether the layer shows the tonal-gradient fallback backdrop (the
+/// radial `primaryContainer` → `surface` wash) instead of the blur.
+bool _hasTonalGradient(WidgetTester tester) => tester
+    .widgetList<DecoratedBox>(_inLayer(find.byType(DecoratedBox)))
+    .any(
+      (DecoratedBox box) =>
+          box.decoration is BoxDecoration &&
+          (box.decoration as BoxDecoration).gradient is RadialGradient,
+    );
+
+/// Resolves a cover for [trackKey] the way the existing backdrop test
+/// does: fake path plus a library generation bump.
+void _resolveCover(FakeBridge bridge, String trackKey) {
+  bridge.coverPaths[trackKey] = '/covers/one.png';
+  bridge.emit(
+    const ProjectionEvent(
+      seq: 2,
+      libraryMeta: LibraryMeta(
+        generation: 2,
+        albumCount: 1,
+        trackCount: 1,
+        restoredFromBackup: false,
+      ),
+    ),
+  );
+}
+
 void main() {
   testWidgets('wide: F opens the layer, rail/title stay, bar hides', (
     WidgetTester tester,
@@ -105,6 +140,96 @@ void main() {
     expect(_calls(bridge, 'toggleShuffle'), hasLength(1));
     expect(_calls(bridge, 'next'), hasLength(1));
     expect(_calls(bridge, 'toggleMute'), hasLength(1));
+  });
+
+  testWidgets('wide: cover and tabs bottom out flush in one block', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    // WP5.19b: the right column is exactly as tall as the square cover,
+    // so the glass card's bottom edge aligns with the cover's bottom.
+    final Rect cover = tester.getRect(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(FullPlayerCover),
+      ),
+    );
+    final Rect tabs = tester.getRect(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(FullPlayerTabs),
+      ),
+    );
+    expect(cover.bottom, closeTo(tabs.bottom, 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide: a resolved cover drives the blurred backdrop', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    bridge.coverPaths[testTrack.key] = '/covers/one.png';
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        libraryMeta: LibraryMeta(
+          generation: 2,
+          albumCount: 1,
+          trackCount: 1,
+          restoredFromBackup: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    // WP5.19b: the immersive backdrop blurs the cover at sigma 28 under
+    // the dark scrim (the file need not exist: the placeholder tile is
+    // what actually renders behind the blur in this harness).
+    final ImageFiltered backdrop = tester.widget<ImageFiltered>(
+      find.descendant(
+        of: find.byType(FullPlayerLayer),
+        matching: find.byType(ImageFiltered),
+      ),
+    );
+    expect(backdrop.imageFilter, isA<ImageFilter>());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide: the head heart fills in tertiary when liked', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    bridge.collectionsResult = CollectionsSnapshot(
+      generation: 2,
+      liked: <String>[testTrack.key],
+      playlists: const <PlaylistData>[],
+      smart: const <SmartPlaylistData>[],
+    );
+    bridge.emit(const ProjectionEvent(seq: 2, collectionsChanged: true));
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    final Icon heart = tester.widget<Icon>(
+      _inLayer(find.byIcon(AzuroseIcons.favorite)),
+    );
+    expect(heart.fill, 1);
+    expect(
+      heart.color,
+      Theme.of(tester.element(find.byType(FullPlayerLayer)))
+          .colorScheme
+          .tertiary,
+    );
   });
 
   testWidgets('wide: Esc closes the layer, F toggles it', (
@@ -231,13 +356,9 @@ void main() {
       find.textContaining('Play something from your library'),
       findsOneWidget,
     );
-    final IconButton play = tester.widget(
-      find.ancestor(
-        of: _inLayer(find.byIcon(AzuroseIcons.playArrow)),
-        matching: find.byType(IconButton),
-      ),
-    );
-    expect(play.onPressed, isNull);
+    // WP5.19b: with nothing loaded the one-block layout (and its
+    // transport) does not render at all — only the empty state.
+    expect(_inLayer(find.byIcon(AzuroseIcons.playArrow)), findsNothing);
   });
 
   testWidgets('compact: mini tap opens the route on Playing with tabs', (
@@ -570,7 +691,8 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
     await _pressKey(tester, LogicalKeyboardKey.keyF);
-    await tester.tap(_inLayer(find.text('Audio')));
+    // WP5.19b: the header tune button (tooltip "Audio") opens the panel.
+    await tester.tap(_inLayer(find.byIcon(AzuroseIcons.tune)));
     await tester.pumpAndSettle();
 
     // WP5.6: the chip opens the audio panel, not the Settings destination.
@@ -759,6 +881,253 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(FullPlayerLayer), findsOneWidget);
   });
+
+  // ---- WP5.19b round 1 (Hydrogen) ----
+
+  testWidgets('r1: disableAnimations (power tier) with a cover keeps the tonal '
+      'backdrop and never blurs', (WidgetTester tester) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(
+        platform: const PlatformState(
+          power: PowerTier(
+            profile: PowerProfile.powerSaver,
+            tier: RenderTier(
+              enableAnimations: false,
+              pollIntervalMs: 1000,
+              scanThreads: 2,
+            ),
+          ),
+        ),
+      ),
+    );
+    _resolveCover(bridge, testTrack.key);
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    // The app folds the tier into MediaQuery.disableAnimations.
+    expect(
+      MediaQuery.disableAnimationsOf(
+        tester.element(find.byType(FullPlayerLayer)),
+      ),
+      isTrue,
+    );
+
+    expect(_inLayer(find.byType(ImageFiltered)), findsNothing);
+    expect(_hasTonalGradient(tester), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('r1: Settings enableAnimations off with a cover keeps the tonal '
+      'backdrop and never blurs', (WidgetTester tester) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _playing(),
+    );
+    bridge.appSettings = AppSettings.defaults().copyWith(
+      enableAnimations: false,
+    );
+    bridge.emit(const ProjectionEvent(seq: 2, settingsChanged: true));
+    await tester.pumpAndSettle();
+    expect(
+      MediaQuery.disableAnimationsOf(tester.element(find.byType(AppShell))),
+      isTrue,
+    );
+    _resolveCover(bridge, testTrack.key);
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+
+    expect(_inLayer(find.byType(ImageFiltered)), findsNothing);
+    expect(_hasTonalGradient(tester), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('r1: stacked 900 dp in Light over a cover is readable and keeps '
+      'the heart, transport styling and chip fills', (
+    WidgetTester tester,
+  ) async {
+    const Track stackedTrack = Track(
+      key: '/music/stacked.flac',
+      title: 'Stacked',
+      artist: 'Artist',
+      album: 'Album',
+      durationS: 240,
+      codec: 'FLAC',
+      sampleRate: 96000,
+      bitsPerSample: 24,
+      bitrateKbps: 1000,
+    );
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(900, 700),
+      snapshot: testSnapshot(
+        current: stackedTrack,
+        playing: true,
+        positionS: 15,
+        durationS: 240,
+        queue: const QueueState(
+          revision: 1,
+          playNextLen: 0,
+          sourceLen: 3,
+          playNextPos: 0,
+          shuffle: true,
+          repeat: RepeatMode.off,
+          canNext: true,
+          canPrevious: true,
+        ),
+      ),
+    );
+    _resolveCover(bridge, stackedTrack.key);
+    await tester.pumpAndSettle();
+    await _pressKey(tester, LogicalKeyboardKey.keyF);
+    expect(tester.takeException(), isNull);
+
+    // The blurred backdrop really is up (the positive control).
+    expect(_inLayer(find.byType(ImageFiltered)), findsOneWidget);
+
+    // Title in the on-media foreground; artist album line too. (The
+    // Up next tab's now-playing row repeats the title text, hence
+    // `.first` — the head block comes first in the layer.)
+    final Text title = tester.widget<Text>(
+      _inLayer(find.text(stackedTrack.title)).first,
+    );
+    expect(title.style?.color, Colors.white);
+
+    // The favourite button is present in the stacked title block,
+    // unliked in the on-media foreground.
+    final Icon heart = tester.widget<Icon>(
+      _inLayer(find.byIcon(AzuroseIcons.favorite)),
+    );
+    expect(heart.color, Colors.white);
+    expect(heart.fill, 0);
+
+    // Header overflow trigger takes the same foreground.
+    final ActionMenuButton overflow = tester.widget<ActionMenuButton>(
+      _inLayer(find.byType(ActionMenuButton)).first,
+    );
+    expect(overflow.iconColor, Colors.white);
+
+    // Transport: foreground via the button style (never a baked icon
+    // colour), so selected and disabled still resolve. Shuffle is
+    // selected here; previous is enabled.
+    final IconButton shuffle = tester.widget<IconButton>(
+      _inLayer(find.widgetWithIcon(IconButton, AzuroseIcons.shuffle)),
+    );
+    expect(shuffle.isSelected, isTrue);
+    expect(
+      tester.widget<Icon>(_inLayer(find.byIcon(AzuroseIcons.shuffle))).color,
+      isNull,
+    );
+    expect(
+      shuffle.style?.foregroundColor?.resolve(<WidgetState>{}),
+      Colors.white,
+    );
+    expect(
+      shuffle.style?.foregroundColor?.resolve(<WidgetState>{
+        WidgetState.selected,
+      }),
+      Colors.white,
+    );
+    expect(
+      shuffle.style?.foregroundColor?.resolve(<WidgetState>{
+        WidgetState.disabled,
+      }),
+      Colors.white.withValues(alpha: 0.38),
+    );
+
+    // The stacked (non-embedded) transport carries volume, in the
+    // same on-media foreground.
+    expect(_inLayer(find.byType(VolumeControls)), findsOneWidget);
+    final VolumeControls volume = tester.widget<VolumeControls>(
+      _inLayer(find.byType(VolumeControls)),
+    );
+    expect(volume.foregroundColor, Colors.white);
+
+    // Chips over the scrim carry the explicit surface fill, not a
+    // bare outline with dark label text.
+    final ColorScheme scheme = Theme.of(
+      tester.element(find.byType(FullPlayerLayer)),
+    ).colorScheme;
+    expect(
+      tester
+          .widget<StreamSpecChip>(_inLayer(find.byType(StreamSpecChip)))
+          .onDarkBackdrop,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<OutputChip>(_inLayer(find.byType(OutputChip)))
+          .onDarkBackdrop,
+      isTrue,
+    );
+    final Chip specChip = tester.widget<Chip>(_inLayer(find.byType(Chip)));
+    expect(specChip.backgroundColor, scheme.surfaceContainerHigh);
+    expect(specChip.labelStyle?.color, scheme.onSurface);
+    final ActionChip outputChip = tester.widget<ActionChip>(
+      _inLayer(find.byType(ActionChip)),
+    );
+    expect(outputChip.backgroundColor, scheme.surfaceContainerHigh);
+    expect(outputChip.labelStyle?.color, scheme.onSurface);
+  });
+
+  for (final Size size in <Size>[
+    const Size(1000, 560),
+    const Size(1100, 650),
+  ]) {
+    testWidgets(
+      'r1: no overflow at ${size.width.toInt()}x${size.height.toInt()} '
+      'with a two-line title, spec chip and failure banner',
+      (WidgetTester tester) async {
+        const String longTitle =
+            'A very long track title that keeps wrapping onto a second '
+            'line in the head block';
+        const Track longTrack = Track(
+          key: '/music/long.flac',
+          title: longTitle,
+          artist: 'Artist',
+          album: 'Album',
+          durationS: 240,
+          codec: 'FLAC',
+          sampleRate: 96000,
+          bitsPerSample: 24,
+          bitrateKbps: 1000,
+        );
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: size,
+          snapshot: testSnapshot(
+            current: longTrack,
+            playing: true,
+            positionS: 15,
+            durationS: 240,
+            queue: _queue,
+          ),
+        );
+        await _pressKey(tester, LogicalKeyboardKey.keyF);
+        bridge.emit(
+          const ProjectionEvent(
+            seq: 2,
+            notice: Notice(
+              level: NoticeLevel.error,
+              code: NoticeCode.playbackFailed,
+              text: 'failed',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final Text title = tester.widget<Text>(
+          _inLayer(find.text(longTitle)).first,
+        );
+        expect(title.maxLines, 2);
+        expect(find.text('FLAC · 96 kHz · 24-bit · 1000 kbps'), findsOneWidget);
+        expect(find.text("Can't play this file"), findsOneWidget);
+        expect(_inLayer(find.byType(FullPlayerTabs)), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('fix9: route close pops back to the page underneath', (
     WidgetTester tester,
@@ -1183,14 +1552,15 @@ void main() {
     expect(find.text('MP3 · 44.1 kHz · 320 kbps'), findsOneWidget);
   });
 
-  testWidgets('D-28/O4: player-bar chip opens the audio panel', (
+  testWidgets('D-28/O4: player-bar tune button opens the audio panel', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+    // WP5.19b: the chip left the bar; the tune button opens the panel.
     await tester.tap(
       find.descendant(
         of: find.byType(PlayerBar),
-        matching: find.text('Shared output'),
+        matching: find.byIcon(AzuroseIcons.tune),
       ),
     );
     await tester.pumpAndSettle();

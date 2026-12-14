@@ -57,3 +57,7 @@ minimize e931
 maximize e930
 filter_none e3e0
 speaker e32d
+# Desktop UI polish (WP5.19: playlist add, fullscreen open/close)
+playlist_add e03b
+open_in_full f1ce
+keyboard_arrow_down e313

@@ -1,6 +1,6 @@
-/// Shell tests (WP5.1): the borderless title bar and its window channel, the
-/// supporting-pane host (inline, overlay, Q/L/Esc), and the Large rail's
-/// collapse behaviour (UX-D2, UX-D30).
+/// Shell tests (WP5.1, WP5.19a): the borderless title bar and its window
+/// channel, the supporting-pane host (inline, overlay, Q/L/Esc), and the
+/// fixed compact desktop rail (no toggle, no Search item).
 library;
 
 import 'package:azurose/app/router.dart';
@@ -13,6 +13,7 @@ import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_logo.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -57,6 +58,8 @@ void main() {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
 
       expect(_inTitleBar(find.byType(SearchBar)), findsOneWidget);
+      // WP5.19a: the coloured AzuroseLogo sits next to the app name.
+      expect(_inTitleBar(find.byType(AzuroseLogo)), findsOneWidget);
       expect(_inTitleBar(find.text('Azurose')), findsOneWidget);
     });
 
@@ -69,9 +72,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SearchPage), findsOneWidget);
-      // The rail highlights Search too (UX_SPEC §2.5).
+      // WP5.19a: the desktop rail has no Search item, so nothing is
+      // highlighted there; the title-bar pill carries the active state.
       final NavigationRail rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.selectedIndex, 2);
+      expect(rail.destinations, hasLength(4));
+      expect(rail.selectedIndex, isNull);
+      final SearchBar pill = tester.widget(_inTitleBar(find.byType(SearchBar)));
+      expect(pill.backgroundColor, isNotNull);
     });
 
     testWidgets('window buttons drive the azurose/window channel', (
@@ -208,51 +215,34 @@ void main() {
     });
   });
 
-  group('Large rail collapse (UX-D2, UX-D30)', () {
-    testWidgets('the pane auto-collapses the extended rail, temporarily', (
+  group('fixed compact rail (WP5.19a)', () {
+    testWidgets('the rail stays compact and toggle-free at Large', (
       WidgetTester tester,
     ) async {
       await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
 
       NavigationRail rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isTrue);
-      expect(tester.getSize(find.byType(NavigationRail)).width, 256);
+      expect(rail.extended, isFalse);
+      expect(_inRail(find.byIcon(AzuroseIcons.menu)), findsNothing);
+      // The compact labelled rail: content-sized (official NavigationRail
+      // widens past its 80 dp minimum for the longest label), but well
+      // under the 256 dp extended width.
+      double width = tester.getSize(find.byType(NavigationRail)).width;
+      expect(width, lessThan(256));
+      expect(width, greaterThanOrEqualTo(80));
 
+      // Opening the pane changes nothing about the rail: it is already the
+      // fixed compact rail, with or without the pane.
       await _pressKey(tester, LogicalKeyboardKey.keyQ);
       rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isFalse, reason: 'pane open collapses the rail');
-      // The collapsed rail is the Expanded labelled rail: content-sized
-      // (official NavigationRail widens past its 80 dp minimum for the
-      // longest label), but well under the 256 dp extended width.
-      final double collapsedWidth = tester
-          .getSize(find.byType(NavigationRail))
-          .width;
-      expect(collapsedWidth, lessThan(256));
-      expect(collapsedWidth, greaterThanOrEqualTo(80));
+      expect(rail.extended, isFalse);
+      width = tester.getSize(find.byType(NavigationRail)).width;
+      expect(width, lessThan(256));
 
       await _pressKey(tester, LogicalKeyboardKey.escape);
       rail = tester.widget(find.byType(NavigationRail));
-      expect(
-        rail.extended,
-        isTrue,
-        reason: 'closing the pane restores the extended rail',
-      );
-    });
-
-    testWidgets('the rail menu button toggles the collapsed state', (
-      WidgetTester tester,
-    ) async {
-      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
-
-      await tester.tap(_inRail(find.byIcon(AzuroseIcons.menu)));
-      await tester.pumpAndSettle();
-      NavigationRail rail = tester.widget(find.byType(NavigationRail));
       expect(rail.extended, isFalse);
-
-      await tester.tap(_inRail(find.byIcon(AzuroseIcons.menu)));
-      await tester.pumpAndSettle();
-      rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isTrue);
+      expect(_inRail(find.byIcon(AzuroseIcons.menu)), findsNothing);
     });
   });
 

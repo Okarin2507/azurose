@@ -10,10 +10,12 @@
 /// music is always one action away (§3.7 principle 1, UX_SPEC §2.4).
 ///
 /// Pane rules (§2.2): the pane pushes the content while at least 480 dp of
-/// content remains (window ≥ 920 dp with the collapsed rail); below that it
-/// overlays as a modal side sheet. While the pane is open the Large extended
-/// rail auto-collapses to 80 dp (UX-D30, temporary — it does not write the
-/// persisted sidebar state). On medium/compact the queue and lyrics toggles
+/// content remains (window ≥ 920 dp with the compact rail); below that it
+/// overlays as a modal side sheet. The rail is a fixed compact rail with no
+/// expand/collapse toggle (WP5.19a): on desktop it carries Library,
+/// Playlists, Stats and Settings — Search lives only in the title-bar field
+/// (and, on compact windows, in the bottom bar's Search tab). On
+/// medium/compact the queue and lyrics toggles
 /// open the full-player route instead. On wide windows the full player is
 /// a content-area layer (UX-D7, WP5.3): it covers the page (which stays
 /// mounted underneath), hides the player bar and the pane, and keeps the
@@ -32,8 +34,6 @@ import 'package:azurose/app/shell/title_bar_settings.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
-import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -62,49 +62,9 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  /// The user's rail state (UX-D2): false = extended on Large. Seeded from
-  /// the persisted `SidebarVisible` setting; the toggle updates it locally —
-  /// writing it back belongs to the settings feature (WP5.5) / GAP-U1
-  /// (WP5.16d), so no ad-hoc settings key is invented here.
-  bool _railCollapsedByUser = false;
-  bool _railTouched = false;
-
-  /// The settings generation last re-read; null until the first snapshot
-  /// seeds it, so the initial snapshot does not duplicate the initState
-  /// read (review WP5.1 Nit 4).
-  int? _handledSettingsGeneration;
-
   /// The restored-from-backup dialog flow (§8.4, WP5.13; extracted to
   /// `restored_dialog.dart` for the size limit, review round 1).
   late final RestoredDialogFlow _restoredDialog = RestoredDialogFlow(ref);
-
-  @override
-  void initState() {
-    super.initState();
-    _handledSettingsGeneration = ref
-        .read(projectionProvider)
-        .snapshot
-        ?.settingsGeneration;
-    unawaited(_loadShellSettings());
-  }
-
-  Future<void> _loadShellSettings() async {
-    try {
-      final ShellSettings shell = await ref
-          .read(bridgeProvider)
-          .shellSettings();
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        if (!_railTouched) {
-          _railCollapsedByUser = !shell.sidebarVisible;
-        }
-      });
-    } on Object catch (error) {
-      debugPrint('AppShell: shell settings failed: $error');
-    }
-  }
 
   void _onPaneKey(SupportingPaneTab tab) => paneKeyAction(context, ref, tab);
 
@@ -115,24 +75,6 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ProjectionState projection = ref.watch(projectionProvider);
-    // `ShowTitlebar` can change in Settings (WP5.5): re-read on save. The
-    // generation guard keeps this to one read per save.
-    ref.listen<ProjectionState>(projectionProvider, (
-      ProjectionState? previous,
-      ProjectionState next,
-    ) {
-      final int? generation = next.snapshot?.settingsGeneration;
-      final int? handled = _handledSettingsGeneration;
-      if (generation == null) {
-        return;
-      }
-      if (handled == null) {
-        _handledSettingsGeneration = generation;
-      } else if (generation != handled) {
-        _handledSettingsGeneration = generation;
-        unawaited(_loadShellSettings());
-      }
-    });
     // Restored-from-backup (§8.4): checked on every build; the flow's
     // guards keep it one-time per session.
     _restoredDialog.maybeShow(
@@ -178,8 +120,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     final bool paneInline = pane.isOpen && width >= 920 && !layerVisible;
     final bool paneOverlay =
         pane.isOpen && width >= 840 && width < 920 && !layerVisible;
-    final bool railCollapsed =
-        _railCollapsedByUser || (pane.isOpen && width >= 1200);
 
     // The body is always this Stack (review WP5.1 I6): the modal pane
     // overlays only the content area — below the title bar, above the
@@ -237,21 +177,27 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     final Widget scaffold = AdaptiveScaffold(
       destinations: buildDestinations(l10n),
+      // Desktop keeps Search in the title bar only and drops it from the rail
+      // (highlighting nothing on /search). Non-desktop (mobile/tablet ≥ 600 dp
+      // without TitleBar) keeps all five destinations on its rail.
+      railDestinations: isDesktop ? buildRailDestinations(l10n) : null,
+      railSelectedIndex: isDesktop
+          ? railDestinationIndexFor(widget.location)
+          : null,
       selectedIndex: selected,
       onDestinationSelected: (int index) {
         ref.read(fullPlayerProvider.notifier).closeLayer();
         context.go(destinationPaths[index]);
       },
-      railCollapsed: railCollapsed,
-      onRailMenuPressed: width >= 1200
-          ? () {
-              _railTouched = true;
-              setState(() => _railCollapsedByUser = !_railCollapsedByUser);
+      onRailDestinationSelected: isDesktop
+          ? (int index) {
+              ref.read(fullPlayerProvider.notifier).closeLayer();
+              context.go(railDestinationPaths[index]);
             }
           : null,
-      railMenuTooltip: railCollapsed
-          ? l10n.sidebarExpand
-          : l10n.sidebarCollapse,
+      // Fixed compact rail: never extended, and no hamburger toggle.
+      railCollapsed: true,
+      showRailToggle: false,
       body: body,
       // The player bar hides while the wide layer shows (§4.7).
       bottomBar: layerVisible
@@ -269,7 +215,14 @@ class _AppShellState extends ConsumerState<AppShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop)
-          TitleBar(showWindowButtons: ref.watch(titleBarWindowButtonsProvider)),
+          TitleBar(
+            showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
+            // The title-bar search pill carries the highlight on /search,
+            // where the rail (no Search item) highlights nothing.
+            isSearchActive:
+                widget.location == '/search' ||
+                widget.location.startsWith('/search/'),
+          ),
         // §8.4 global state: the non-blocking scan banner rides above every
         // destination (and never in the player bar).
         const ScanBanner(),

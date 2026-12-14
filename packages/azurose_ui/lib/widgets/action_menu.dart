@@ -80,6 +80,7 @@ class ActionMenuButton extends StatefulWidget {
     this.icon = AzuroseIcons.moreVert,
     this.compact,
     this.controller,
+    this.iconColor,
     super.key,
   });
 
@@ -87,6 +88,12 @@ class ActionMenuButton extends StatefulWidget {
   final String tooltip;
   final List<UiMenuSection> sections;
   final IconData icon;
+
+  /// Foreground for the trigger icon only (never the menu surface): set
+  /// when the button sits over a dark backdrop (a blurred cover) in a
+  /// light scheme, where the default `onSurfaceVariant` icon would be
+  /// dark-on-dark. Null keeps the scheme role.
+  final Color? iconColor;
 
   /// Force the compact container; by default the window width decides.
   final bool? compact;
@@ -154,7 +161,7 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     }
     if (_isCompact(context)) {
       return IconButton(
-        icon: Icon(widget.icon),
+        icon: Icon(widget.icon, color: widget.iconColor),
         tooltip: widget.tooltip,
         onPressed: () => _showSheet(context),
       );
@@ -163,7 +170,7 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
       controller: _controller,
       menuChildren: _menuChildren(context),
       child: IconButton(
-        icon: Icon(widget.icon),
+        icon: Icon(widget.icon, color: widget.iconColor),
         tooltip: widget.tooltip,
         onPressed: () =>
             _controller.isOpen ? _controller.close() : _controller.open(),

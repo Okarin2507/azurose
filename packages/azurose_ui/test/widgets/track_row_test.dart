@@ -70,6 +70,7 @@ void main() {
     final Icon equalizer = tester.widget<Icon>(
       find.byIcon(AzuroseIcons.equalizer),
     );
+    expect(equalizer.fill, 1, reason: 'the clean filled 3-bar equalizer');
     expect(equalizer.semanticLabel, 'Playing');
     expect(
       equalizer.color,

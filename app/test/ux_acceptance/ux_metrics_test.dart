@@ -49,7 +49,6 @@ import 'package:azurose/features/library/presentation/sections/album_detail_head
 import 'package:azurose/features/library/presentation/widgets/artist_detail_header.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
@@ -628,6 +627,8 @@ const Set<String> _queueRowMenu = <String>{
   'queue.moveUp',
   'queue.moveDown',
   'queue.addToPlaylist',
+  'queue.goToAlbum',
+  'queue.goToArtist',
 };
 
 const Set<String> _fullPlayerMenu = <String>{
@@ -995,13 +996,21 @@ void main() {
       steps.expectAtMost(3);
     });
 
-    testWidgets('T5 switch the output device from the chip: 2 steps', (
+    testWidgets('T5 switch the output device from the tune button: 2 steps', (
       WidgetTester tester,
     ) async {
       final FakeBridge bridge = await _pumpAcceptance(tester);
       final UxSteps steps = UxSteps(tester, 'T5');
 
-      await steps.tap(find.byType(OutputChip), label: 'click the output chip');
+      // WP5.19b: the chip left the bar; its tune button opens the panel
+      // in the same single step the chip took.
+      await steps.tap(
+        find.descendant(
+          of: find.byType(PlayerBar),
+          matching: find.byIcon(AzuroseIcons.tune),
+        ),
+        label: 'click the bar tune button',
+      );
       expect(find.byType(AudioPanel), findsOneWidget);
       await steps.pickFromDropdown(
         find.byType(DropdownMenu<String>),

@@ -78,9 +78,19 @@ String? specChipLabel(
 
 /// The plain spec chip; renders nothing without a label.
 class StreamSpecChip extends StatelessWidget {
-  const StreamSpecChip({required this.label, super.key});
+  const StreamSpecChip({
+    required this.label,
+    this.onDarkBackdrop = false,
+    super.key,
+  });
 
   final String? label;
+
+  /// Over the blurred-cover dark scrim (the wide full player in a light
+  /// scheme) the default chip label is dark text straight on the scrim;
+  /// this flag gives the chip an explicit surface fill with its paired
+  /// `onSurface` label so it stays readable there.
+  final bool onDarkBackdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +98,15 @@ class StreamSpecChip extends StatelessWidget {
     if (text == null) {
       return const SizedBox.shrink();
     }
-    return Chip(label: Text(text));
+    if (!onDarkBackdrop) {
+      return Chip(label: Text(text));
+    }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Chip(
+      backgroundColor: scheme.surfaceContainerHigh,
+      side: BorderSide(color: scheme.outline),
+      labelStyle: TextStyle(color: scheme.onSurface),
+      label: Text(text),
+    );
   }
 }

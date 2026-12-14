@@ -186,7 +186,11 @@ void main() {
     expect(find.text("Can't read your history"), findsOneWidget);
     bridge.failStats = false;
     await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
+    // Bounded pumps: the retry's skeleton pulse never settles until the
+    // compute is answered (WP5.19a).
+    for (int i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
     bridge.answerLastRecap(fixtureSummary());
     await tester.pumpAndSettle();
     expect(find.text('Listening time'), findsOneWidget);

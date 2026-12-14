@@ -2,10 +2,11 @@
 ///
 /// Shuffle, previous, play/pause, next and repeat, the seek line (the
 /// shared `SeekBar`, so ticks rebuild only the seek row — §7.3 rule 4),
-/// the volume controls and, on wide windows, the labelled "Audio" tonal
-/// button that opens Settings → Audio output (the O4 panel replaces that
-/// destination wiring in WP5.6). Like and add-to-playlist are GAP-B1/WP5.6
-/// (no bridge wrapper yet — the player bar omits them the same way).
+/// and the volume controls. WP5.19b: in its embedded form (the wide
+/// layer's head block) the section drops the volume/audio trailing row
+/// and its page padding, centres the transport, and takes the on-media
+/// foreground colour over the blurred backdrop; the separate detached
+/// bottom section of the old wide layout is gone.
 /// States follow §8.1 S11: buffering shows a spinner on the play button;
 /// a playback failure shows the error surface with Skip only while the
 /// track recorded with the notice is still current (the projection store
@@ -32,6 +33,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
     required this.audio,
     this.showAudioButton = false,
     this.onAudioPressed,
+    this.embedded = false,
+    this.foregroundColor,
     super.key,
   });
 
@@ -42,6 +45,32 @@ class FullPlayerTransportSection extends ConsumerWidget {
   /// Wide layer only: the labelled Audio button beside the volume (§4.7).
   final bool showAudioButton;
   final VoidCallback? onAudioPressed;
+
+  /// The wide layer's head block (WP5.19b): no page padding, centred
+  /// transport, no trailing volume/audio row (those live in the layer
+  /// header and the audio panel).
+  final bool embedded;
+
+  /// On-media foreground for the transport icons and seek labels over the
+  /// blurred backdrop; null keeps the scheme roles (compact layout).
+  ///
+  /// Applied through `IconButton.styleFrom` below, never as an
+  /// `Icon(color:)`: a baked icon colour would also override the
+  /// `isSelected` highlight (shuffle / repeat active) and the disabled
+  /// `onPressed: null` fading (0.38 alpha) that the button style owns —
+  /// over the dark scrim in a light scheme both must keep working.
+  final Color? foregroundColor;
+
+  /// The transport buttons' style for [foregroundColor], or null for the
+  /// scheme defaults. Disabled keeps the conventional 0.38 alpha of the
+  /// on-media colour; the selected-state background still comes from the
+  /// toggleable defaults merged under this style.
+  ButtonStyle? get _iconStyle => foregroundColor == null
+      ? null
+      : IconButton.styleFrom(
+          foregroundColor: foregroundColor,
+          disabledForegroundColor: foregroundColor!.withValues(alpha: 0.38),
+        );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,7 +103,12 @@ class FullPlayerTransportSection extends ConsumerWidget {
       children: <Widget>[
         if (showFailure)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            padding: EdgeInsets.fromLTRB(
+              embedded ? 0 : 24,
+              0,
+              embedded ? 0 : 24,
+              8,
+            ),
             child: _PlaybackFailedBanner(
               onSkip: () {
                 ref.read(projectionProvider.notifier).dismissPlaybackFailure();
@@ -83,16 +117,19 @@ class FullPlayerTransportSection extends ConsumerWidget {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(horizontal: embedded ? 0 : 24),
           child: SeekBar(
             controller: controller,
             trackKey: track?.key ?? '',
             durationS: playback.durationS,
             semanticLabel: l10n.playerSeek,
+            labelColor: foregroundColor,
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+          padding: embedded
+              ? const EdgeInsets.only(top: 4)
+              : const EdgeInsets.fromLTRB(24, 4, 24, 16),
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
               // Compact widths cannot fit transport + volume on one row
@@ -101,6 +138,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
               final List<Widget> transport = <Widget>[
                 IconButton(
                   icon: const Icon(AzuroseIcons.shuffle),
+                  style: _iconStyle,
                   tooltip: l10n.playerShuffle,
                   isSelected: queue.shuffle,
                   onPressed: track == null
@@ -108,7 +146,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.toggleShuffle().ignore(),
                 ),
                 IconButton(
-                  icon: const Icon(AzuroseIcons.skipPrevious),
+                  icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
+                  style: _iconStyle,
                   tooltip: l10n.playerPreviousTooltip,
                   onPressed: track != null && queue.canPrevious
                       ? () => controller.previous().ignore()
@@ -122,6 +161,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                         )
                       : Icon(
                           playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
+                          fill: 1,
                         ),
                   tooltip: playing
                       ? l10n.playerPauseTooltip
@@ -131,7 +171,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.togglePlayPause().ignore(),
                 ),
                 IconButton(
-                  icon: const Icon(AzuroseIcons.skipNext),
+                  icon: const Icon(AzuroseIcons.skipNext, fill: 1),
+                  style: _iconStyle,
                   tooltip: l10n.playerNextTooltip,
                   onPressed: track != null && queue.canNext
                       ? () => controller.next().ignore()
@@ -143,6 +184,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                         ? AzuroseIcons.repeatOne
                         : AzuroseIcons.repeat,
                   ),
+                  style: _iconStyle,
                   tooltip: l10n.playerRepeat,
                   isSelected: queue.repeat != RepeatMode.off,
                   onPressed: track == null
@@ -154,6 +196,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                 VolumeControls(
                   volume: audio.volume,
                   muted: audio.muted,
+                  foregroundColor: foregroundColor,
                   onMutePressed: () => controller.toggleMute().ignore(),
                   onVolumeChanged: (double v) =>
                       controller.setVolume(v).ignore(),
@@ -166,6 +209,14 @@ class FullPlayerTransportSection extends ConsumerWidget {
                   ),
                 ],
               ];
+              if (embedded) {
+                // The head block's centred transport row (WP5.19b); the
+                // volume and audio controls live in the layer header.
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: transport,
+                );
+              }
               if (narrow) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
