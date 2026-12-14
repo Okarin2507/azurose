@@ -500,27 +500,33 @@ fn a_forwarded_launch_reaches_the_coordinator_through_engine_injection() {
     // WP5.8: the Flutter runner owns the single-instance socket in pre-init, so a second
     // launch's Raise/OpenUris arrives through `Engine::inject_platform_event` instead of the
     // platform's own listener. Both must take the platform arm: Raise becomes a WindowCommand
-    // for the UI, and OpenUris becomes a window Raise as well.
+    // for the UI, and OpenUris becomes a window Raise as well (review r1: cover both, not
+    // only Raise — an unknown path still raises, per the platform arm's contract).
     let _guard = lock_app_dir();
     let dir = TempDir::new("inject-forwarded");
     let platform = MockPlatform::default();
     let engine = start_engine(&dir, &platform);
 
-    engine.inject_platform_event(PlatformEvent::WindowAction(WindowAction::Raise));
-    let kind = wait_event(&engine, Duration::from_secs(5), "WindowCommand(Raise)", |kind| {
-        matches!(
+    for event in [
+        PlatformEvent::WindowAction(WindowAction::Raise),
+        PlatformEvent::OpenUris(vec!["/music/not-there.flac".to_owned()]),
+    ] {
+        engine.inject_platform_event(event);
+        let kind = wait_event(&engine, Duration::from_secs(5), "WindowCommand(Raise)", |kind| {
+            matches!(
+                kind,
+                EventKind::Platform(platform_event::Event::WindowCommand(
+                    protocol_types::WindowAction::Raise
+                ))
+            )
+        });
+        assert!(matches!(
             kind,
             EventKind::Platform(platform_event::Event::WindowCommand(
                 protocol_types::WindowAction::Raise
             ))
-        )
-    });
-    assert!(matches!(
-        kind,
-        EventKind::Platform(platform_event::Event::WindowCommand(
-            protocol_types::WindowAction::Raise
-        ))
-    ));
+        ));
+    }
 
     shutdown(&engine);
 }

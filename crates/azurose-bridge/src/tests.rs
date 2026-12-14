@@ -318,6 +318,84 @@ mod preinit_tests {
         assert_eq!(resolved[3], "file:///music/uri.flac");
         assert_eq!(resolved[4], "--flag");
     }
+
+    #[test]
+    fn queued_second_launches_reach_the_engine() {
+        // Review r1: the live forwarder must be load-bearing — drain a queued OpenUris and
+        // a Raise through `forward_queued_commands` and observe both WindowCommands. The
+        // OpenUris path need not exist: the platform arm raises either way.
+        use azurose_core::backend::SilentBackend;
+        use azurose_core::platform::NullPlatform;
+        use azurose_engine::protocol::event::EventKind as EngineEventKind;
+        use azurose_engine::protocol::event::platform as platform_event;
+        use azurose_engine::protocol::types::WindowAction;
+        use azurose_engine::{EngineOptions, engine_start_in_dir_with};
+        use azurose_platform_linux::SingleInstanceCommand;
+
+        use crate::preinit::{ForwardedArgs, forward_queued_commands};
+
+        let _guard = super::APP_DIR_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = TempDir::new("forwarded-engine");
+        let engine = engine_start_in_dir_with(
+            dir.path().to_path_buf(),
+            EngineOptions::new(Box::new(SilentBackend::new()))
+                .with_platform(Box::new(NullPlatform)),
+        );
+
+        let queue = ForwardedArgs::default();
+        queue.push(SingleInstanceCommand::OpenUris(vec![
+            "/music/not-there.flac".to_owned(),
+        ]));
+        queue.push(SingleInstanceCommand::Raise);
+        forward_queued_commands(&engine, &queue);
+        assert!(
+            queue.drain_commands().is_empty(),
+            "the pump drains the queue it forwards"
+        );
+
+        let raises = super::block_on(async {
+            let mut count = 0;
+            let collect = async {
+                while count < 2 {
+                    match engine.next_event().await {
+                        Some(event) => {
+                            if matches!(
+                                event.kind,
+                                EngineEventKind::Platform(
+                                    platform_event::Event::WindowCommand(
+                                        WindowAction::Raise
+                                    )
+                                )
+                            ) {
+                                count += 1;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(Duration::from_secs(10), collect).await;
+            count
+        });
+        assert_eq!(raises, 2, "OpenUris and Raise each raise the window");
+
+        assert!(engine.shutdown());
+        super::block_on(async {
+            let _ = tokio::time::timeout(Duration::from_secs(10), async {
+                while let Some(event) = engine.next_event().await {
+                    if matches!(
+                        event.kind,
+                        EngineEventKind::Engine(
+                            azurose_engine::protocol::event::engine::Event::ShutdownComplete
+                        )
+                    ) {
+                        break;
+                    }
+                }
+            })
+            .await;
+        });
+    }
 }
 
 /// WP4.2 I4: the first frame reads the stored colour preferences without starting the engine.

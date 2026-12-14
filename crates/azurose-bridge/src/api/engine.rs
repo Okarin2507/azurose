@@ -192,8 +192,6 @@ fn stopped(engine: &Engine) -> bool {
     SHUTDOWN_REQUESTED.load(Ordering::SeqCst) || engine.is_closed()
 }
 
-
-
 /// Installs the frb user utilities and the panic hook that appends to `native-error.log`.
 ///
 /// frb calls this once when the Dart `RustLib` initialises. The hook chains to frb's own hook so

@@ -56,19 +56,61 @@ const COLOUR_SCHEME_TIMEOUT: Duration = Duration::from_millis(250);
 ///
 /// The bridge's `init` (WP5.8) drains these into the engine: URIs merge into the cold-open
 /// list when they arrive before startup, and everything after startup is injected as a
-/// `PlatformEvent` (`OpenUris` / `WindowAction::Raise`) by the forwarder `init` spawns.
+/// `PlatformEvent` (`OpenUris` / `WindowAction::Raise`) by the forwarder `init` spawns,
+/// which blocks on the condvar instead of polling (review r1).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ForwardedArgs(Arc<Mutex<VecDeque<SingleInstanceCommand>>>);
+pub(crate) struct ForwardedArgs(Arc<ForwardedQueue>);
+
+#[derive(Debug, Default)]
+struct ForwardedQueue {
+    queue: Mutex<VecDeque<SingleInstanceCommand>>,
+    available: std::sync::Condvar,
+    closed: std::sync::atomic::AtomicBool,
+}
 
 impl ForwardedArgs {
-    fn push(&self, command: SingleInstanceCommand) {
-        let mut queue = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        queue.push_back(command);
+    pub(crate) fn push(&self, command: SingleInstanceCommand) {
+        {
+            let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
+            queue.push_back(command);
+        }
+        self.0.available.notify_one();
     }
 
     pub(crate) fn drain_commands(&self) -> Vec<SingleInstanceCommand> {
-        let mut queue = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
         queue.drain(..).collect()
+    }
+
+    /// Blocks until a launch is queued or the queue is closed (without draining).
+    fn wait_until_nonempty(&self) {
+        let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
+        while queue.is_empty()
+            && !self
+                .0
+                .closed
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            queue = self
+                .0
+                .available
+                .wait(queue)
+                .unwrap_or_else(|p| p.into_inner());
+        }
+    }
+
+    /// Whether a blocking wait would return with work (queued or closed).
+    fn has_commands(&self) -> bool {
+        !self.0.queue.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+    }
+
+    fn close(&self) {
+        self.0.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.0.available.notify_all();
+    }
+
+    fn is_closed(&self) -> bool {
+        self.0.closed.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -258,48 +300,52 @@ pub(crate) fn take_forwarded_commands() -> Vec<SingleInstanceCommand> {
     STATE.get().map_or_else(Vec::new, |state| state.forwarded.drain_commands())
 }
 
-/// Whether pre-init claimed the instance socket in this process.
-///
-/// `init` uses it to decide whether to spawn the live forwarder thread: without a runner
-/// pre-init there is no socket and nothing will ever be queued.
-pub(crate) fn forwarding_active() -> bool {
-    STATE.get().is_some()
-}
-
 /// Set once the forwarded-launch forwarder thread exists (a reused `init` must not spawn a
 /// second one draining the same queue).
 static FORWARDER_SPAWNED: OnceLock<()> = OnceLock::new();
 
+/// Maps one forwarded launch onto the engine's platform arm and injects it.
+fn inject_forwarded(engine: &azurose_engine::Engine, command: SingleInstanceCommand) {
+    use azurose_core::platform::{PlatformEvent, WindowAction};
+    engine.inject_platform_event(match command {
+        SingleInstanceCommand::OpenUris(uris) => PlatformEvent::OpenUris(uris),
+        SingleInstanceCommand::Raise => PlatformEvent::WindowAction(WindowAction::Raise),
+    });
+}
+
+/// Drains every queued launch into `engine` (the unit the forwarder thread loops over).
+pub(crate) fn forward_queued_commands(engine: &azurose_engine::Engine, queue: &ForwardedArgs) {
+    for command in queue.drain_commands() {
+        inject_forwarded(engine, command);
+    }
+}
+
 /// Forwards live second launches into the engine (WP5.8) for the rest of the process.
 ///
 /// Only the runner's pre-init ever queues a launch, so without it (tests, other hosts) no
-/// thread is spawned. The thread polls the queue: a plain mutexed deque fed by the
-/// pre-init listener thread, and a 150 ms cadence is far below human perception for a
-/// window raise while costing nothing measurable idle. It exits when the engine closes.
+/// thread is spawned. The thread blocks on the queue's condvar (no polling); it exits when
+/// the engine closes or the queue is closed at process teardown.
 pub(crate) fn spawn_forwarded_launch_forwarder(engine: &Arc<azurose_engine::Engine>) {
-    if !forwarding_active() {
+    let Some(state) = STATE.get() else {
         return;
-    }
+    };
     if FORWARDER_SPAWNED.set(()).is_err() {
         return;
     }
+    let queue = state.forwarded.clone();
     let engine = Arc::clone(engine);
     let spawned = thread::Builder::new()
         .name("azurose-forwarded-launches".to_owned())
         .spawn(move || loop {
-            thread::sleep(Duration::from_millis(150));
             if engine.is_closed() {
+                queue.close();
                 return;
             }
-            for command in take_forwarded_commands() {
-                use azurose_core::platform::{PlatformEvent, WindowAction};
-                engine.inject_platform_event(match command {
-                    SingleInstanceCommand::OpenUris(uris) => PlatformEvent::OpenUris(uris),
-                    SingleInstanceCommand::Raise => {
-                        PlatformEvent::WindowAction(WindowAction::Raise)
-                    }
-                });
+            queue.wait_until_nonempty();
+            if queue.is_closed() && !queue.has_commands() {
+                return;
             }
+            forward_queued_commands(&engine, &queue);
         });
     if let Err(error) = spawned {
         azurose_core::error_log::write(
