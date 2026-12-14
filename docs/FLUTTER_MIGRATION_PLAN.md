@@ -68,6 +68,8 @@
 | P9 | iOS (free sideload) | Not started | | |
 | P10 | YouTube Music port | Not started | | |
 
+**Execution order (D-27, D-29, 2026-12-14):** P5 → **P10 (YTM) starts right after P5** (Linux first; Android YTM once WP6.5 has the compact UI; the rest of P6 runs in parallel in free implementer slots) → P6 done → **P7 (cutover 2.0.0 with YTM)** → P9 (iOS) → **P8 (Windows, last)**. Phase numbers and WP IDs are kept; only the order changes.
+
 ---
 
 ## 1. Context Captured from the Owner (2026-12-11)
@@ -687,7 +689,8 @@ app/lib/
    logic or async work inside widgets.
 3. **One public widget per file.** Soft limit 300 lines, hard limit 500 lines (generated code is exempt).
 4. **Naming:** `snake_case.dart`, with the suffixes `_page`, `_section`, `_tile`, `_card`, `_sheet`, `_dialog`, `_menu`,
-   `_controller`, `_notifier`.
+   `_controller`, `_notifier`, and `_state` for pure state classes and helpers in `application/` (no providers, no
+   bridge calls; D-28).
 5. **Every user-facing string lives in ARB** (`core/l10n/app_en.arb`; English only for now). No string literals in
    widgets.
 6. **Lints:** `flutter_lints` plus `strict-casts`, `strict-inference`, `strict-raw-types`, `prefer_const_constructors`
@@ -746,7 +749,9 @@ app/lib/
 > - P1 runs **before** the core merge, so that the merge does not have to keep the frozen legacy apps compiling if
 >   Flutter is a Go.
 > - P2 and P3 are useful even if Flutter later fails.
-> - Windows (P8) comes before iOS (P9) because Windows can be built and debugged locally, while iOS cannot.
+> - **Order changed by D-27 (2026-12-14):** P10 (YTM) runs right after P6 and before the P7 cutover, so 2.0.0 ships
+>   with YouTube Music on Linux and Android. iOS (P9) follows P7, and Windows (P8) is the last phase. Phase numbers
+>   stay as they are.
 
 ### P0 — Monorepo Consolidation (1–3 days)
 
@@ -1348,7 +1353,8 @@ confirm the UI re-attaches with correct state; log the engine instance pointer f
 
 - [ ] **WP7.1** Bump the version to **2.0.0** (O-07) with `tools/version/bump`. Unify CI on `v*` tags. `release.yml`
   builds the Linux packages and the Android APKs and publishes a GitHub Release titled `Azurose 2.0.0`.
-- [ ] **WP7.2** Write release notes plus an upgrade note for the friends: data is kept; YTM is temporarily unavailable.
+- [ ] **WP7.2** Write release notes plus an upgrade note for the friends: data is kept; YouTube Music is available
+  again (ported in P10, D-27).
 - [ ] **WP7.3** Delete `legacy/` (history stays reachable through the `legacy-*` tags) and the legacy workflows.
 - [ ] **WP7.4** Fully rewrite `Guideline.md` and `docs/Architect.md` for the Flutter + Rust architecture, and update the README
   platform table and resource figures with fresh measurements. Replace Guideline §4 (iced UI rules) with the §3.6
@@ -1370,7 +1376,7 @@ numbers. Rewrite Guideline.md and docs/Architect.md for the new architecture; re
 
 ---
 
-### P8 — Windows (3–5 weeks)
+### P8 — Windows (3–5 weeks; the last phase, D-27)
 
 **Preconditions:**
 - A Windows machine or VM with Flutter, Visual Studio Build Tools (C++ workload) and the Rust MSVC toolchain.
@@ -1397,6 +1403,8 @@ numbers. Rewrite Guideline.md and docs/Architect.md for the new architecture; re
 - [ ] **WP8.5 Packaging.**
   - Unsigned **Inno Setup** installer plus a portable `.zip`. MSIX is not an option without a signing certificate.
   - The release notes explain the SmartScreen "More info → Run anyway" step.
+- [ ] **WP8.7 YouTube Music on Windows** (moved from WP10.2 by D-27): the P10 pure-Rust YTM source, sign-in and
+  music video (desktop `Texture` fed by mpv, WP10.4) on Windows.
 - [ ] **WP8.6** Write `tools/perf/windows-measure.ps1` (working set and private bytes, startup) and set the Windows budgets (section 7.2).
 
 **Exit:**
@@ -1474,14 +1482,15 @@ bit-perfect on iOS; report caps as sample-rate matched.
 
 ---
 
-### P10 — YouTube Music Port (3–5 weeks)
+### P10 — YouTube Music Port (3–5 weeks; starts right after P5, alongside the rest of P6, and before the P7 cutover, D-27/D-29)
 
 - [ ] **WP10.1 Choose a base (O-10).**
   - Desktop: `azurose-online/ytm`, using yt-dlp + Node.js + innertube.
   - Android: pure-Rust `ytm/` with `decipher`, `player` and `parse` (about 5.8k lines).
   - Recommendation: **the Android pure-Rust implementation**. It needs no external tools, so it is lighter and portable
     to Windows and iOS.
-- [ ] **WP10.2** Audio streaming, sign-in (cookie import), Home/Explore/Search/Library, and radio on Linux, Android and Windows.
+- [ ] **WP10.2** Audio streaming, sign-in (cookie import), Home/Explore/Search/Library, and radio on Linux and Android.
+  Windows gets it in WP8.7 (D-27).
   - IA placement per O-17 (decided): YTM is a source, not a destination.
     - Fill the slots `UX_SPEC.md` reserved: the Local / YTM source filter in Library and the YTM group in Search.
     - YTM Home/Explore open as pages from those entry points.
@@ -1540,6 +1549,9 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | ID | Question | Phase | Recommendation |
 |---|---|---|---|
 | D-26 | **Owner rule (2026-12-13): escalate stuck fixes.** A finding or bug that is still open after 2 fix rounds by the implementation agent, or an agent that is clearly stuck (same failure repeated, a fix that adds a new blocker), goes to a stronger implementer: Claude Opus 5.5 medium, or Gemini 4 Neon medium on Antigravity when Claude is out of quota. The reviewer stays the owner's choice. Every escalation is recorded in the change log | Owner |
+| D-27 | **Owner request (2026-12-14): YouTube Music earlier, Windows last.** Execution order becomes P5 → P6 → P10 (YTM) → P7 (cutover) → P9 (iOS) → P8 (Windows). Azurose 2.0.0 ships with YTM on Linux and Android; YTM on Windows moves to WP8.7. Phase numbers and WP IDs are unchanged. Supersedes the P8-before-P9 ordering and the "YTM temporarily unavailable" note in WP7.2 | Owner |
+| D-28 | **Owner decisions (2026-12-14):** (1) WP6.4 keeps the **push model**: Android pushes the MediaStore/SAF feed into the engine, plus `refreshLibraryFeed` to re-gather; this replaces the §8 pull trait for the library feed. (2) §3.8 Dart rule 4 allows a `_state.dart` suffix in `application/` for pure state and helpers; the coordinator may adjust merged WP5.5 code to use it. (3) The PEQ editor is **disabled while bit-perfect (direct) output is active**, with a short explanation; this reverses the WP5.5 coordinator choice. (4) The full-player spec chip (codec · rate · depth · bitrate) shows for **local files too**, not only streamed tracks: the playback snapshot gains those fields. | Owner |
+| D-29 | **Owner request (2026-12-14): YTM even earlier.** P10 starts as soon as P5 is done, before P6 is finished: WP10.1/WP10.2 on Linux first; the Android part of WP10.2 follows WP6.5 (compact UI). Remaining P6 WPs share the implementer slots. Refines D-27 | Owner |
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | **Decided by the coordinator under D-24 (2026-12-13): GTK calls in the runner** (no extra package; WP4.3/WP4.5 already size, maximise and guard the window there; WP5.1 adds the borderless title bar the same way) |
 | O-08 | Linux renderer (Impeller vs Skia/GL) | WP5.1 (coordinator, D-24) | **Decided by the coordinator under D-24 (2026-12-14): Skia/GL default** (`--enable-impeller=false` in `my_application.cc`, keeping `FLUTTER_ENGINE_SWITCHES` env override). Evidence (gamescope headless GPU, 1920×1080, real app): Skia 142.5–145.6 MB idle PSS / 210–245 ms cold start vs Impeller 155.5–155.9 MB / 241–306 ms (−12.2 MB PSS / −7.8%, matching P1 spike and D-10 lightness priority) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
@@ -1797,10 +1809,10 @@ The legacy apps are frozen. If a **data-loss** bug in a frozen release affects t
 | P4 (incl. UX audit, spec and G2) | 3–4.5 wk | 9.5–18 wk |
 | P5 (parity + new UX, official components) | 6–9 wk | 15.5–27 wk |
 | P6 | 4–6 wk (about half overlaps P5) | 17.5–30 wk |
-| P7 | ~1 wk | **~4.5–7.5 months to Azurose 2.0.0 on Linux + Android** |
-| P8 | 3–5 wk | |
+| P10 (YTM, before the cutover, D-27) | 3–5 wk | |
+| P7 | ~1 wk | **~5.5–8.5 months to Azurose 2.0.0 on Linux + Android, with YTM** |
 | P9 | 4–8 wk | |
-| P10 | 3–5 wk | **~7–11.5 months for all four platforms plus YTM** |
+| P8 (Windows, last) | 3–5 wk | **~7–11.5 months for all four platforms plus YTM** |
 
 These are estimates, not commitments. Re-estimate at every gate using actual velocity.
 
@@ -1857,6 +1869,9 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-14 | **WP5.12 merged** into `phase/p5` (ticked): `features/search` with grouped type-ahead results (200 ms debounce, stale-answer drop, Enter on a pending query searches now and activates only the matching answer), type chips, Show all, the §8 states (previous results kept under a failure banner; only the field's Enter is inert then), recent searches in `ui.search.recents` (recorded on activation), keyboard per §9.3 with an IME composing guard and two-press Esc (clear, then leave), tap = play on Compact and touch Medium, select-then-play on Expanded. Additive engine `artist_key: Option<String>` on `TrackSummary`/`AlbumSummary` (`single_artist_key`, kept only when an artist page exists) replaces Dart-side key derivation in search. Reviews (Claude Sonnet 5.5 high): round 1 1 blocker (Enter on stale results) + 5 important + 5 nits; round 2 3 important + 5 nits; fixed in `607c065`, checked by the coordinator. UX choices made by the coordinator (owner may revise): recents on activation, two-press Esc, tap rules above. Verified on the merged tree: 934 Rust tests, clippy, 319 Flutter tests, analyze, lints, FRB up to date. |
 | 2026-12-14 | **WP5.4 merged** into `phase/p5` (ticked): `features/player` supporting pane with Up next (two-section queue: "Play next" above "Next from <source> · k of n", drag/drop with a drop-target resolver, multi-select, row menu, keyboard Delete/Alt+↑/↓ scoped to the focused row and never while its menu is open, save queue as playlist, clear upcoming) and Lyrics (synced view with active-line follow and a bounded mid-song scroll estimate, plain lyrics). Engine: authoritative queue source summary (a known source with no title clears it) and `upcoming_source_start` = 0 while nothing plays. Reviews (Claude Sonnet 5.5 high): three rounds; the menu-Delete finding was still open after two implementer rounds, so per D-26 Opus 5.5 medium fixed round 3 (`3028b58`, `5bc9dfc`, `a52eb9f`), checked by the coordinator. Verified on the merged tree (identical to `a52eb9f`): 936 Rust tests, clippy, 360 Flutter tests, analyze, lints, FRB up to date. |
 | 2026-12-14 | **WP5.5 merged** into `phase/p5` (ticked): `features/settings` (all sections per UX_SPEC, settings search, PEQ editor with Rust-sampled response curve, live debounced apply, saved profiles/presets/import). Engine: `ListensCount` query (parked until the listen history loads), `PeqCurve { points, effective_preamp }`. Settings "Add folders" uses the shared `Bridge.scanFolders` from WP5.13. The PEQ editor stays enabled on direct output (coordinator decision); it follows an external change of the live profile (backup import) by comparing with the profile last read from the engine, never the last one sent. Reviews (Claude Sonnet 5.5 high): three rounds; findings still open after two implementer rounds, so per D-26 Opus 5.5 medium fixed round 3 (`bfe13bd`), checked by the coordinator. The coordinator also fixed a race in the WP5.16b test `album_scoped_scan_tags_only_that_album_with_the_usual_events` (the scan's own completion notice follows `ScanFinished`). Verified on the merged tree: 938 Rust tests, clippy, 403 Flutter tests, analyze, lints, FRB up to date. Open owner question: allow a `*_state.dart` suffix for pure state/helpers in `application/` (§3.8 rule 4; `peq_controller.dart` is 385 lines, over the 300-line soft limit). |
+| 2026-12-14 | **D-27 (owner): order changed** to P5 → P6 → P10 (YTM) → P7 (2.0.0 with YTM) → P9 (iOS) → P8 (Windows, last). Status board note, ordering logic, WP7.2, WP10.2 (Linux + Android), new WP8.7 (YTM on Windows) and the timeline updated. |
+| 2026-12-14 | **D-28 (owner):** WP6.4 push model confirmed; `_state.dart` suffix allowed in `application/` (§3.8 rule 4 and `check_dart_imports.dart` updated); PEQ editor disabled under bit-perfect output (follow-up WP5.5b after WP5.8 merges, since both touch `features/settings`); spec chip for local files (added to WP5.3's next fix round, additive playback-snapshot fields). |
+| 2026-12-14 | **D-29 (owner):** P10 (YTM) starts right after P5, in parallel with the rest of P6 (Android YTM after WP6.5). |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
