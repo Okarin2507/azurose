@@ -29,6 +29,9 @@ class CatalogueKeyShortcuts extends StatefulWidget {
     this.onPlayNext,
     this.onAddToQueue,
     this.onRemove,
+    this.onOpenMenu,
+    this.onRename,
+    this.onDelete,
     super.key,
   });
 
@@ -54,6 +57,15 @@ class CatalogueKeyShortcuts extends StatefulWidget {
 
   /// `Shift+Delete`: remove from the library (with its confirmation).
   final VoidCallback? onRemove;
+
+  /// `Menu` / `Shift+F10`: open the item's catalogue menu.
+  final VoidCallback? onOpenMenu;
+
+  /// `F2`: rename a playlist.
+  final VoidCallback? onRename;
+
+  /// `Delete`: delete a playlist (Undo-only).
+  final VoidCallback? onDelete;
 
   @override
   State<CatalogueKeyShortcuts> createState() => _CatalogueKeyShortcutsState();
@@ -125,6 +137,16 @@ class _CatalogueKeyShortcutsState extends State<CatalogueKeyShortcuts> {
             const SingleActivator(LogicalKeyboardKey.delete, shift: true),
             widget.onRemove,
           ),
+          (
+            const SingleActivator(LogicalKeyboardKey.contextMenu),
+            widget.onOpenMenu,
+          ),
+          (
+            const SingleActivator(LogicalKeyboardKey.f10, shift: true),
+            widget.onOpenMenu,
+          ),
+          (const SingleActivator(LogicalKeyboardKey.f2), widget.onRename),
+          (const SingleActivator(LogicalKeyboardKey.delete), widget.onDelete),
         ];
     for (final (SingleActivator activator, VoidCallback? callback)
         in bindings) {

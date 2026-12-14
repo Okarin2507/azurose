@@ -8,7 +8,7 @@ import 'engine.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// All custom playlists, smart playlists and the liked list, plus the generation.
 Future<CollectionsSnapshotDto> collections() =>
@@ -86,6 +86,57 @@ Future<void> removeTrackFromPlaylist({
 }) => RustLib.instance.api.crateApiPlaylistsRemoveTrackFromPlaylist(
   playlistId: playlistId,
   trackId: trackId,
+);
+
+/// Reorders one custom playlist (`Collections::SetPlaylistOrder`): `track_ids` is the list as
+/// shown after the drag, and the engine keeps every id the new order omitted.
+Future<void> setPlaylistOrder({
+  required int playlistId,
+  required List<String> trackIds,
+}) => RustLib.instance.api.crateApiPlaylistsSetPlaylistOrder(
+  playlistId: playlistId,
+  trackIds: trackIds,
+);
+
+/// Reorders Favorites (`Collections::SetLikedOrder`): `track_ids` is the list as shown.
+Future<void> setLikedOrder({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiPlaylistsSetLikedOrder(trackIds: trackIds);
+
+/// Sets a custom playlist's cover from a local image (`Collections::SetPlaylistCover`).
+Future<void> setPlaylistCover({
+  required int playlistId,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiPlaylistsSetPlaylistCover(
+  playlistId: playlistId,
+  imagePath: imagePath,
+);
+
+/// Removes a custom playlist's cover (`Collections::RemovePlaylistCover`).
+Future<void> removePlaylistCover({required int playlistId}) => RustLib
+    .instance
+    .api
+    .crateApiPlaylistsRemovePlaylistCover(playlistId: playlistId);
+
+/// Exports one playlist (Favorites, custom or smart) as an M3U8 file (`Playlists::ExportPlaylistM3u8`).
+///
+/// [playlist_id] is ignored for [`PlaylistExportKind::Liked`].
+Future<void> exportPlaylistM3U8({
+  required PlaylistExportKind kind,
+  required int playlistId,
+  required String dest,
+}) => RustLib.instance.api.crateApiPlaylistsExportPlaylistM3U8(
+  kind: kind,
+  playlistId: playlistId,
+  dest: dest,
+);
+
+/// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
+Future<void> exportPlaylistZip({
+  required int playlistId,
+  required String dest,
+}) => RustLib.instance.api.crateApiPlaylistsExportPlaylistZip(
+  playlistId: playlistId,
+  dest: dest,
 );
 
 /// Toggles the given tracks in Favorites (`Collections::ToggleLikeTracks`), the full player's
@@ -245,6 +296,11 @@ class PlaylistDataDto {
           coverArt == other.coverArt &&
           trackIds == other.trackIds;
 }
+
+/// Which playlist a bridge export call writes (a fieldless mirror of the engine's
+/// `PlaylistExportTarget`, which the bridge API cannot expose directly because FRB would
+/// require `freezed` for a variant with fields).
+enum PlaylistExportKind { liked, custom, smart }
 
 class RemotePlaylistPreview {
   final LinkImportSource source;

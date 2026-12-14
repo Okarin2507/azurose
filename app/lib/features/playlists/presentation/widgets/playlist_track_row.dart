@@ -1,0 +1,133 @@
+/// One S6 track row (UX_SPEC §4.4): number, title, a drag handle and a remove button on editable
+/// playlists, plus the shared Track catalogue menu.
+///
+/// The handle exists only on a custom playlist and Favorites; a smart playlist's order comes from
+/// its rules, so its rows are read-only (no handle, no remove).
+library;
+
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
+import 'package:azurose/core/actions/track_actions.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
+import 'package:azurose/features/playlists/presentation/widgets/add_to_playlist_dialog.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/track_row.dart' as ui;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A track inside one playlist detail page.
+class PlaylistTrackRow extends ConsumerWidget {
+  const PlaylistTrackRow({
+    required this.track,
+    required this.index,
+    required this.playlist,
+    required this.isPlaying,
+    required this.onTap,
+    this.onRemove,
+    this.menuController,
+    super.key,
+  });
+
+  final TrackRow track;
+
+  /// The row's shown index (the play start).
+  final int index;
+  final PlaylistRef playlist;
+  final bool isPlaying;
+
+  /// Modifier-free tap: play from this row.
+  final VoidCallback onTap;
+
+  /// Per-row remove; null on a smart playlist (read-only).
+  final VoidCallback? onRemove;
+  final ActionMenuController? menuController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final List<String> keys = <String>[track.key];
+    final bool editable = !playlist.isSmart;
+    final Widget? handle = editable
+        ? ReorderableDragStartListener(
+            index: index,
+            child: Tooltip(
+              message: l10n.playlistReorderHandle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(
+                  AzuroseIcons.menu,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          )
+        : null;
+    return CatalogueKeyShortcuts(
+      onAddToFavorites: () => commands.toggleLikeTracks(keys),
+      onAddToPlaylist: () => showAddToPlaylist(context, ref, trackKeys: keys),
+      onPlayNext: () =>
+          commands.playNext(keys, confirmation: l10n.snackPlaysNext(1)),
+      onAddToQueue: () =>
+          commands.addToQueue(keys, confirmation: l10n.snackAddedToQueue(1)),
+      onRemove: onRemove,
+      child: ui.TrackRow(
+        title: track.title,
+        subtitle: track.artist,
+        number: index + 1,
+        durationLabel: formatDuration(track.durationS),
+        isPlaying: isPlaying,
+        playingSemanticLabel: l10n.trackPlaying,
+        onTap: onTap,
+        onPlay: onTap,
+        menuController: menuController,
+        actions: <Widget>[
+          ?handle,
+          if (onRemove != null)
+            IconButton(
+              icon: const Icon(AzuroseIcons.close),
+              iconSize: 18,
+              tooltip: l10n.actionRemoveFromPlaylist,
+              onPressed: onRemove,
+            ),
+        ],
+        menu: ActionMenuButton(
+          controller: menuController,
+          tooltip: l10n.actionMoreOptions,
+          sections: TrackActions.menu(
+            commands,
+            l10n,
+            TrackTarget(
+              trackKey: track.key,
+              title: track.title,
+              sourceKind: switch (playlist.kind) {
+                PlaylistDetailKind.liked => PlaySourceKind.liked,
+                PlaylistDetailKind.custom => PlaySourceKind.playlist,
+                PlaylistDetailKind.smart => PlaySourceKind.smartPlaylist,
+              },
+              sourceKey: playlist.id?.toString(),
+              contextTrackKeys: null,
+              contextStart: null,
+              fromPlaylist: true,
+              onPlay: onTap,
+              onAddToPlaylist: () =>
+                  showAddToPlaylist(context, ref, trackKeys: keys),
+              onRemoveFromPlaylist: onRemove,
+              onGoToArtist: track.artistKey == null
+                  ? null
+                  : () => context.go(LibraryRoutes.artist(track.artistKey!)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

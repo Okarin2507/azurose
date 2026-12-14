@@ -5,6 +5,9 @@
 /// `collectionsGeneration` invalidates this read after every edit.
 library;
 
+/// Which playlist an export writes (UX_SPEC §7.1 "Export as M3U8").
+enum PlaylistExportKind { liked, custom, smart }
+
 /// One custom playlist.
 final class PlaylistData {
   const PlaylistData({

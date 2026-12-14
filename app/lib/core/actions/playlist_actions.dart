@@ -32,14 +32,12 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.playArrow,
     group: CatalogueGroup.play,
     shortcut: 'Enter',
-    gap: 'GAP-B1',
   );
   static const CatalogueAction shuffle = CatalogueAction(
     id: 'playlist.shuffle',
     labelKey: 'playerShuffle',
     icon: AzuroseIcons.shuffle,
     group: CatalogueGroup.play,
-    gap: 'GAP-B1',
   );
   static const CatalogueAction playNext = CatalogueAction(
     id: 'playlist.playNext',
@@ -47,7 +45,6 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.skipNext,
     group: CatalogueGroup.play,
     shortcut: 'Ctrl+Enter',
-    gap: 'GAP-B1',
   );
   static const CatalogueAction addToQueue = CatalogueAction(
     id: 'playlist.addToQueue',
@@ -55,7 +52,6 @@ abstract final class PlaylistActions {
     icon: AzuroseIcons.queueMusic,
     group: CatalogueGroup.play,
     shortcut: 'Shift+Enter',
-    gap: 'GAP-B1',
   );
   static const CatalogueAction rename = CatalogueAction(
     id: 'playlist.rename',
@@ -69,14 +65,12 @@ abstract final class PlaylistActions {
     labelKey: 'actionChangeCover',
     icon: AzuroseIcons.album,
     group: CatalogueGroup.library,
-    gap: 'bridge Collections::SetPlaylistCover',
   );
   static const CatalogueAction removeCover = CatalogueAction(
     id: 'playlist.removeCover',
     labelKey: 'actionRemoveCover',
     icon: AzuroseIcons.close,
     group: CatalogueGroup.library,
-    gap: 'bridge Collections::RemovePlaylistCover',
   );
   static const CatalogueAction editRules = CatalogueAction(
     id: 'playlist.editRules',
@@ -90,14 +84,12 @@ abstract final class PlaylistActions {
     labelKey: 'actionExportM3U8',
     icon: AzuroseIcons.fullscreen,
     group: CatalogueGroup.library,
-    gap: 'bridge Playlists::ExportPlaylistM3u8',
   );
   static const CatalogueAction exportZip = CatalogueAction(
     id: 'playlist.exportZip',
     labelKey: 'actionExportZip',
     icon: AzuroseIcons.folderOpen,
     group: CatalogueGroup.library,
-    gap: 'bridge Playlists::ExportPlaylistZip',
   );
   static const CatalogueAction delete = CatalogueAction(
     id: 'playlist.delete',
@@ -149,10 +141,23 @@ abstract final class PlaylistActions {
     l10n: l10n,
     callbacks: <String, VoidCallback>{
       if (target.onOpen != null) 'playlist.open': target.onOpen!,
+      if (target.onPlay != null) 'playlist.play': target.onPlay!,
+      if (target.onShuffle != null) 'playlist.shuffle': target.onShuffle!,
+      if (target.onPlayNext != null) 'playlist.playNext': target.onPlayNext!,
+      if (target.onAddToQueue != null)
+        'playlist.addToQueue': target.onAddToQueue!,
       if (target.kind == PlaylistKind.custom && target.onRename != null)
         'playlist.rename': target.onRename!,
+      if (target.kind == PlaylistKind.custom && target.onChangeCover != null)
+        'playlist.changeCover': target.onChangeCover!,
+      if (target.kind == PlaylistKind.custom && target.onRemoveCover != null)
+        'playlist.removeCover': target.onRemoveCover!,
       if (target.kind == PlaylistKind.smart && target.onEditRules != null)
         'playlist.editRules': target.onEditRules!,
+      if (target.onExportM3u8 != null)
+        'playlist.exportM3u8': target.onExportM3u8!,
+      if (target.kind == PlaylistKind.custom && target.onExportZip != null)
+        'playlist.exportZip': target.onExportZip!,
       if (target.kind != PlaylistKind.liked && target.playlistId != null)
         'playlist.delete': () => unawaited(
           commands.deletePlaylist(

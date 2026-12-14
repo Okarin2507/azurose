@@ -1,28 +1,30 @@
 # Playlists
 
-**Purpose.** Favorites, custom and smart playlists (UX_SPEC §4.4 S5/S6). WP5.6 builds the S5
-master list (three sections, create/rename and Undo-only delete (§8.3, GAP-E4)), the S7 smart
-editor, the O3 add-to-playlist picker and the O7 one-field dialogs; S6 detail stays the route
-that P5 fills. WP5.14 makes every S5 row a desktop drop target (a smart row refuses drops).
+**Purpose.** Favorites, custom and smart playlists (UX_SPEC §4.4 S5/S6). S5 is the master list
+(three sections, create/rename, Undo-only delete, desktop drops, the header import menu). S6 is the
+detail page for all three kinds: custom playlists and Favorites reorder with a drag handle and
+remove rows with Undo; a smart playlist is read-only with its rules as chips and "Edit rules"; the
+header has Play/Shuffle and the `PlaylistActions` overflow menu.
+**Routes.** `/playlists`, `/playlists/liked`, `/playlists/custom/:id`,
+`/playlists/smart/:id`. Expanded (>= 840 dp) shows S5 and S6 side by side; Compact/Medium push S6.
 
-**Routes.** `/playlists`, `/playlists/:id`.
-
-**Commands sent.** `collections()` (favorites ids, custom playlists, smart rule sets),
-`createPlaylist`, `renamePlaylist`, `deletePlaylist`/`deleteSmartPlaylist` (Undo snackbar from
-the catalogue), `saveSmartPlaylist`, `addTracksToPlaylist`/`togglePlaylistTracks`/
-`removeTrackFromPlaylist` (O3); desktop drops use addTracksToPlaylist and toggleLikeTracks,
-`createPlaylistWithTracks` (new playlist + tracks). A dropped album resolves through
-`tracksPage`; a Favorites drop toggles only unliked keys.
+**Commands sent.** `collections()`, `createPlaylist`, `renamePlaylist`, `deletePlaylist`/
+`deleteSmartPlaylist` (Undo snackbar from the catalogue), `saveSmartPlaylist`,
+`addTracksToPlaylist`/`togglePlaylistTracks`/`removeTrackFromPlaylist` (O3 and S6),
+`setPlaylistOrder`/`setLikedOrder`, `setPlaylistCover`/`removePlaylistCover`,
+`exportPlaylistM3u8`/`exportPlaylistZip`, `importPlaylistM3u`, `inspectBackupZip`,
+`importBackupZip`, `previewPlaylistLinkImport`/`createPlaylistFromLinkImport` (GAP-B4). A removed
+S6 row's Undo adds the track back and reapplies the shown order (the engine has no slot for it).
 
 **Events read.** `Collections::Updated`/`::LikedChanged` bump the collections generation; the
-notifier re-reads. S7 saves and S5 edits reload the same provider.
+notifier re-reads. `Library::Changed` reloads every playlist's paged rows.
 
 **Selectors.** `collectionsProvider` (AsyncNotifier keyed by the collections generation),
-`catalogueCommandsProvider` (every edit + Undo), `dragDropActionsProvider` (drops), the
-projection store's collections generation.
+`playlistTracksProvider` (paged family keyed by `PlaylistRef`), `catalogueCommandsProvider`,
+`playlistDetailActionsProvider`, `playlistImportActionsProvider`, the projection store.
 
-**Structure.** `application/collections_controller.dart`; `presentation/pages` holds S5/S6;
-`presentation/widgets` holds `add_to_playlist_dialog.dart` (O3, its name dialog and the O7
-field), `smart_playlist_dialog.dart` (S7 rule editor) and `playlist_drop.dart` (WP5.14 drop
-handlers). Menus come from `core/actions`; every string from `app_en.arb`; components are
-official Material only.
+**Structure.** `application/`: `collections_controller.dart`, `playlist_tracks_controller.dart`,
+`playlist_detail_state.dart`, `playlist_detail_controller.dart`, `playlist_import_controller.dart`.
+`presentation/pages` holds S5/S6, `presentation/sections` the master list, header and track list,
+`presentation/widgets` the O3 picker, S7 editor, drops, link/backup import dialogs and the S6 row.
+Menus come from `core/actions`; every string from the ARB pair; components are official Material.

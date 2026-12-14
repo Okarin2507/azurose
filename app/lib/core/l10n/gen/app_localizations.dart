@@ -4879,6 +4879,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Another stage alters the signal'**
   String get bitPerfectReasonOther;
+
+  /// S6 row drag handle tooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to reorder'**
+  String get playlistReorderHandle;
+
+  /// S6 header subtitle: track count then total duration.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}} · {duration}'**
+  String playlistDetailSubtitle(num count, Object duration);
+
+  /// S6 smart playlist badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart playlist'**
+  String get playlistSmartBadge;
+
+  /// S6 error title.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t load this playlist'**
+  String get playlistDetailLoadError;
+
+  /// S6 error body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that the music folders are readable, then try again.'**
+  String get playlistDetailLoadErrorBody;
+
+  /// S6 not-found title.
+  ///
+  /// In en, this message translates to:
+  /// **'This playlist is not here any more'**
+  String get playlistDetailNotFound;
+
+  /// S6 not-found body.
+  ///
+  /// In en, this message translates to:
+  /// **'It was deleted or the collections file changed.'**
+  String get playlistDetailNotFoundBody;
+
+  /// S6 empty title.
+  ///
+  /// In en, this message translates to:
+  /// **'This playlist is empty'**
+  String get playlistDetailEmpty;
+
+  /// S6 empty body for custom and Favorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Add songs from your library to fill it.'**
+  String get playlistDetailEmptyBody;
+
+  /// S6 empty body for a smart playlist.
+  ///
+  /// In en, this message translates to:
+  /// **'No tracks match these rules yet.'**
+  String get playlistDetailEmptySmartBody;
+
+  /// S6 empty state action; opens Library.
+  ///
+  /// In en, this message translates to:
+  /// **'Add songs'**
+  String get playlistDetailAddSongs;
+
+  /// GAP-B4 dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Import from a link'**
+  String get playlistLinkImportTitle;
+
+  /// GAP-B4 dialog body.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a public Spotify or YouTube Music playlist link. Tracks already in your library are matched; the rest are skipped.'**
+  String get playlistLinkImportBody;
+
+  /// GAP-B4 URL field.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist link'**
+  String get playlistLinkUrlLabel;
+
+  /// GAP-B4 optional name field helper.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty to use the playlist\'s own name.'**
+  String get playlistLinkNameHelper;
+
+  /// GAP-B4 validation error.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a playlist link'**
+  String get playlistLinkUrlRequired;
+
+  /// GAP-B4 error when nothing matched.
+  ///
+  /// In en, this message translates to:
+  /// **'No tracks from this link are in your library'**
+  String get playlistLinkImportEmpty;
+
+  /// GAP-B4 fallback name when the link has none.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported playlist'**
+  String get playlistLinkDefaultName;
+
+  /// GAP-B4 failure message.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t import from this link'**
+  String get playlistLinkImportFailed;
+
+  /// GAP-B4 progress label.
+  ///
+  /// In en, this message translates to:
+  /// **'Matching tracks…'**
+  String get playlistLinkImporting;
+
+  /// GAP-B4 confirm button.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get playlistLinkImportAction;
+
+  /// GAP-B5 backup ZIP dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Import this backup?'**
+  String get playlistBackupImportTitle;
+
+  /// GAP-B5 backup ZIP summary.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup holds {playlists, plural, =1{1 playlist} other{{playlists} playlists}} and {liked, plural, =1{1 favorite} other{{liked} favorites}}.'**
+  String playlistBackupImportBody(num liked, num playlists);
+
+  /// GAP-B5 merge action.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge'**
+  String get playlistBackupMerge;
+
+  /// GAP-B5 replace action and confirm button.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get playlistBackupReplace;
+
+  /// §8.3 replace-on-import confirmation title.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace your favorites and playlists with the backup?'**
+  String get playlistBackupReplaceTitle;
+
+  /// §8.3 replace-on-import confirmation body.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces every collection with the backup\'s. Your music files stay where they are.'**
+  String get playlistBackupReplaceBody;
+
+  /// S5 header menu entry for an M3U/M3U8 or ZIP file.
+  ///
+  /// In en, this message translates to:
+  /// **'Import playlist or backup…'**
+  String get playlistImportFile;
+
+  /// S5 header menu entry for GAP-B4.
+  ///
+  /// In en, this message translates to:
+  /// **'Import from Spotify or YouTube Music link…'**
+  String get playlistImportLink;
+
+  /// S5 header menu entry; opens Settings → Backup and restore.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup and restore…'**
+  String get playlistsBackupRestore;
+
+  /// S5 import when the native picker is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the file picker'**
+  String get playlistImportPickerFailed;
+
+  /// S5 confirmation while the engine imports a file.
+  ///
+  /// In en, this message translates to:
+  /// **'Importing…'**
+  String get playlistImportStarted;
+
+  /// S5 import with an unsupported file type.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an M3U8 playlist or a ZIP backup'**
+  String get playlistImportUnsupportedFile;
+
+  /// S5 import when the archive is unreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read that file'**
+  String get playlistImportFailed;
+
+  /// S5 collections read failure title.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t load your playlists'**
+  String get playlistsLoadError;
+
+  /// S5 collections read failure body.
+  ///
+  /// In en, this message translates to:
+  /// **'The collections file could not be read.'**
+  String get playlistsLoadErrorBody;
+
+  /// Expanded S5 detail pane with no selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a playlist'**
+  String get playlistsSelectPrompt;
 }
 
 class _AppLocalizationsDelegate

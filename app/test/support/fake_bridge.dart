@@ -1016,6 +1016,67 @@ final class FakeBridge implements Bridge {
   }
 
   @override
+  Future<void> setPlaylistOrder(int playlistId, List<String> trackIds) async {
+    calls.add(
+      BridgeCall('setPlaylistOrder', <String, Object>{
+        'playlistId': playlistId,
+        'trackIds': trackIds,
+      }),
+    );
+  }
+
+  @override
+  Future<void> setLikedOrder(List<String> trackIds) async {
+    calls.add(BridgeCall('setLikedOrder', trackIds));
+  }
+
+  @override
+  Future<void> setPlaylistCover({
+    required int playlistId,
+    required String imagePath,
+  }) async {
+    calls.add(
+      BridgeCall('setPlaylistCover', <String, Object>{
+        'playlistId': playlistId,
+        'imagePath': imagePath,
+      }),
+    );
+  }
+
+  @override
+  Future<void> removePlaylistCover(int playlistId) async {
+    calls.add(BridgeCall('removePlaylistCover', playlistId));
+  }
+
+  @override
+  Future<void> exportPlaylistM3u8({
+    required PlaylistExportKind kind,
+    int? playlistId,
+    required String dest,
+  }) async {
+    calls.add(
+      BridgeCall('exportPlaylistM3u8', <String, Object?>{
+        'kind': kind,
+        'playlistId': playlistId,
+        'dest': dest,
+      }),
+    );
+  }
+
+  @override
+  Future<void> exportPlaylistZip({
+    required int playlistId,
+    required String dest,
+  }) async {
+    calls.add(
+      BridgeCall('exportPlaylistZip', <String, Object>{
+        'playlistId': playlistId,
+        'dest': dest,
+      }),
+    );
+  }
+
+  @override
   Future<void> toggleLikeTracks(List<String> trackIds) async {
     calls.add(BridgeCall('toggleLikeTracks', trackIds));
   }

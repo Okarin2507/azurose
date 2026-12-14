@@ -6,6 +6,8 @@
 /// without bridge support stay marked in each catalogue with their GAP id.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -291,6 +293,120 @@ final class CatalogueCommands {
     () => _bridge.clearQueue(scope),
     'clearQueue',
   );
+
+  /// Removes one row from a custom playlist with Undo (UX_SPEC §7.1, §10.4).
+  ///
+  /// The engine has no undo slot for this edit, so [restore] is the UI's inverse: add the
+  /// tracks back, then re-apply the shown order.
+  Future<bool> removeTrackFromPlaylist({
+    required int playlistId,
+    required String trackId,
+    required String confirmation,
+    required String undoLabel,
+    required Future<void> Function() restore,
+  }) async {
+    final bool ok = await _guard(
+      () => _bridge.removeTrackFromPlaylist(playlistId, trackId),
+      'removeTrackFromPlaylist',
+    );
+    if (ok) {
+      _snackBar.show(
+        SnackMessage(
+          text: confirmation,
+          actionLabel: undoLabel,
+          onAction: () => unawaited(restore()),
+        ),
+      );
+    }
+    return ok;
+  }
+
+  /// Reorders one custom playlist after a drag (UX_SPEC §7.1).
+  Future<void> setPlaylistOrder(int playlistId, List<String> trackIds) =>
+      _guard(
+        () => _bridge.setPlaylistOrder(playlistId, trackIds),
+        'setPlaylistOrder',
+      );
+
+  /// Reorders Favorites after a drag (UX_SPEC §7.1).
+  Future<void> setLikedOrder(List<String> trackIds) =>
+      _guard(() => _bridge.setLikedOrder(trackIds), 'setLikedOrder');
+
+  /// Sets a custom playlist's cover (`Collections::SetPlaylistCover`).
+  Future<void> setPlaylistCover({
+    required int playlistId,
+    required String imagePath,
+  }) => _guard(
+    () =>
+        _bridge.setPlaylistCover(playlistId: playlistId, imagePath: imagePath),
+    'setPlaylistCover',
+  );
+
+  /// Removes a custom playlist's cover (`Collections::RemovePlaylistCover`).
+  Future<void> removePlaylistCover(int playlistId) => _guard(
+    () => _bridge.removePlaylistCover(playlistId),
+    'removePlaylistCover',
+  );
+
+  /// Exports one playlist as M3U8 (`Playlists::ExportPlaylistM3u8`).
+  Future<void> exportPlaylistM3u8({
+    required PlaylistExportKind kind,
+    int? playlistId,
+    required String dest,
+  }) => _guard(
+    () => _bridge.exportPlaylistM3u8(
+      kind: kind,
+      playlistId: playlistId,
+      dest: dest,
+    ),
+    'exportPlaylistM3u8',
+  );
+
+  /// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
+  Future<void> exportPlaylistZip({
+    required int playlistId,
+    required String dest,
+  }) => _guard(
+    () => _bridge.exportPlaylistZip(playlistId: playlistId, dest: dest),
+    'exportPlaylistZip',
+  );
+
+  /// Previews a Spotify / YouTube Music playlist link (GAP-B4).
+  Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url) =>
+      _bridge.previewPlaylistLinkImport(url);
+
+  /// Creates the playlist a link-import preview matched (GAP-B4).
+  Future<void> createPlaylistFromLinkImport({
+    required String name,
+    required List<String> trackIds,
+  }) => _guard(
+    () => _bridge.createPlaylistFromLinkImport(name: name, trackIds: trackIds),
+    'createPlaylistFromLinkImport',
+  );
+
+  /// Imports one M3U/M3U8 playlist file.
+  Future<void> importPlaylistM3u(String path) =>
+      _guard(() => _bridge.importPlaylistM3u(path), 'importPlaylistM3u');
+
+  /// Reads a backup / single-playlist ZIP before importing it (GAP-B5).
+  Future<ZipArchiveSummary> inspectBackupZip(String path) =>
+      _bridge.inspectBackupZip(path);
+
+  /// Imports a backup ZIP; [replace] replaces every collection and must be confirmed first.
+  Future<void> importBackupZip(String path, {required bool replace}) => _guard(
+    () => _bridge.importBackupZip(path, replace: replace),
+    'importBackupZip',
+  );
+
+  /// Opens the native image picker for a playlist cover; null means cancelled.
+  Future<String?> pickCoverImage() => _bridge.pickCoverImage();
+
+  /// Opens the native import picker for a playlist / backup file; null means cancelled.
+  Future<String?> pickPlaylistImportFile() => _bridge.pickPlaylistImportFile();
+
+  /// Opens the native save dialog; null means cancelled.
+  Future<String?> pickSavePath(String suggestedName) =>
+      _bridge.pickBackupExportFile(suggestedName);
 
   Future<void> deletePlaylist(
     int id, {
