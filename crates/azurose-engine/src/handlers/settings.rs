@@ -171,4 +171,28 @@ impl Coordinator {
             self.recheck_recap_setting();
         }
     }
+
+    /// Applies a UI-state patch (GAP-U1) to `settings.extra` under the `ui.` prefix.
+    ///
+    /// The bridge validates keys and JSON before sending; the engine re-checks both so a raw
+    /// protocol caller cannot smuggle typed settings through `extra`. Invalid entries are
+    /// dropped. A patch that changes nothing emits no `Settings::Saved`.
+    pub(crate) fn apply_ui_state_patch(&mut self, patch: Vec<(String, Option<String>)>) {
+        let parsed = AppSettings::parse_ui_state_patch(&patch);
+        if parsed.is_empty() {
+            return;
+        }
+        let before = self.settings.ui_state_entries();
+        if self.settings.apply_ui_state_patch(&parsed).is_err() {
+            return;
+        }
+        if self.settings.ui_state_entries() == before {
+            return;
+        }
+        self.settings_dirty_since = None;
+        self.save_settings_async();
+        self.emit(EventKind::Settings(event::settings::Event::Saved(
+            Box::new(self.settings.clone()),
+        )));
+    }
 }

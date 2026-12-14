@@ -64,14 +64,7 @@ pub enum PlaybackTickMode {
     Paused,
 }
 
-/// How an `Engine::Notice` is shown in the toast stack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoticeKind {
-    Info,
-    Success,
-    Warn,
-    Error,
-}
+pub use super::notice::{NoticeCode, NoticeKind, NoticeParam};
 
 /// A position in the two-section queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,10 +142,48 @@ pub struct TrackRef {
     pub album: String,
     pub duration_s: f64,
     pub is_local: bool,
+    /// Canonical short codec label (`FLAC`, `MP3`, …) for local files;
+    /// empty for streams (their `StreamInfo` carries the codec).
+    pub codec: String,
+    /// Sample rate in Hz; 0 when unknown (streams).
+    pub sample_rate: i32,
+    /// Bits per sample; 0 when unknown or lossy (D-28 spec chip).
+    pub bits_per_sample: i32,
+    /// Average bitrate in kbps; 0 when unknown (streams).
+    pub bitrate_kbps: i32,
+    /// The opaque album key (`name + U+001F + album artist`) used by the library routes, or
+    /// null for streams and tracks with no album (WP5.6: full-player "Go to album").
+    pub album_key: Option<String>,
+    /// The artist page key for [`artist`](Self::artist), or null for streams (WP5.6:
+    /// full-player "Go to artist").
+    pub artist_key: Option<String>,
 }
 
 impl From<&PlayableTrack> for TrackRef {
     fn from(track: &PlayableTrack) -> Self {
+        Self::from_playable(track, None)
+    }
+}
+
+impl TrackRef {
+    /// Builds the reference, resolving the album key against the album's own artist when the
+    /// host knows it: a track's `artist` may differ from its album's (compilations), while the
+    /// library route keys albums by `(name, album artist)`.
+    pub(crate) fn from_playable(track: &PlayableTrack, album_artist: Option<&str>) -> Self {
+        let local = track.local_track();
+        // The album key is only trustworthy when the host resolved the containing album: the
+        // track's own artist differs from the album artist on compilations, and a fallback key
+        // would route to an album that does not exist (WP5.6 review r1, finding 3).
+        let album_key = local
+            .filter(|t| !t.album.trim().is_empty())
+            .and_then(|t| {
+                album_artist
+                    .map(|artist| super::query::album_key(&t.album, artist))
+            });
+        // Artist pages key on the single-artist form: a collaboration credit has no page key.
+        let artist_key = local
+            .filter(|t| !t.artist.trim().is_empty())
+            .and_then(|t| azurose_core::library_view::single_artist_key(&t.artist));
         Self {
             key: track.runtime_key().to_owned(),
             title: track.title().to_owned(),
@@ -160,6 +191,15 @@ impl From<&PlayableTrack> for TrackRef {
             album: track.album().to_owned(),
             duration_s: track.duration(),
             is_local: track.is_local(),
+            codec: local
+                .map(azurose_core::Track::short_codec)
+                .filter(|c| c != "AUDIO")
+                .unwrap_or_default(),
+            sample_rate: local.map(|t| t.sample_rate).unwrap_or(0),
+            bits_per_sample: local.map(|t| t.bits_per_sample).unwrap_or(0),
+            bitrate_kbps: local.map(|t| t.bitrate_kbps).unwrap_or(0),
+            album_key,
+            artist_key,
         }
     }
 }
@@ -212,6 +252,57 @@ pub enum BitPerfectKind {
     Inactive,
 }
 
+/// One coded reason the signal is not bit-perfect (GAP-E8), mirroring
+/// `azurose_core::backend::BitPerfectReason` so the protocol stays self-contained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BitPerfectReason {
+    Volume,
+    Equalizer,
+    ReplayGain,
+    Resampling,
+    ChannelMixing,
+    BitDepthReduction,
+    LossyCodec,
+    SharedOutput,
+    HardwareUnavailable,
+    Other,
+}
+
+impl BitPerfectReason {
+    /// Maps the backend contract's reason onto the protocol one.
+    pub fn from_backend(reason: azurose_core::backend::BitPerfectReason) -> Self {
+        use azurose_core::backend::BitPerfectReason as B;
+        match reason {
+            B::Volume => Self::Volume,
+            B::Equalizer => Self::Equalizer,
+            B::ReplayGain => Self::ReplayGain,
+            B::Resampling => Self::Resampling,
+            B::ChannelMixing => Self::ChannelMixing,
+            B::BitDepthReduction => Self::BitDepthReduction,
+            B::LossyCodec => Self::LossyCodec,
+            B::SharedOutput => Self::SharedOutput,
+            B::HardwareUnavailable => Self::HardwareUnavailable,
+            B::Other => Self::Other,
+        }
+    }
+
+    /// The stable snake-case name, for logs and the CLI event line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Volume => "volume",
+            Self::Equalizer => "equalizer",
+            Self::ReplayGain => "replay_gain",
+            Self::Resampling => "resampling",
+            Self::ChannelMixing => "channel_mixing",
+            Self::BitDepthReduction => "bit_depth_reduction",
+            Self::LossyCodec => "lossy_codec",
+            Self::SharedOutput => "shared_output",
+            Self::HardwareUnavailable => "hardware_unavailable",
+            Self::Other => "other",
+        }
+    }
+}
+
 /// One side of the audio path as the backend reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioFormat {
@@ -233,6 +324,8 @@ pub struct DirectStatus {
     pub audio_device: String,
     pub bit_perfect_status: String,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty when perfect/unknown.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
     pub direct_active: bool,
     pub direct_volume_hint: String,
     pub audio_path: AudioPath,
@@ -247,6 +340,8 @@ pub struct StreamInfo {
     pub codec: String,
     pub bitrate_kbps: i32,
     pub sample_rate: i32,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty when none are known.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 /// System power profile (Linux `power-profiles-daemon`).
@@ -322,6 +417,29 @@ pub enum LyricSaveMode {
     SidecarLrc,
     EmbedTag,
     Both,
+}
+
+/// Where one track's chosen online lyrics are applied (GAP-B2).
+///
+/// The host picks from its platform: `Sidecar` writes `<audio>.lrc` beside the file (desktop),
+/// `Cache` writes the app-private `lyrics_cache/` entry a mobile build reads first. The engine
+/// never guesses the platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsSaveTarget {
+    Sidecar,
+    Cache,
+}
+
+/// The picture currently resolved for one artist (GAP-B3), as a local file path.
+///
+/// `artist_key` is the 1.0 key (`artist_key`, Unicode lowercase only — never the folded search
+/// key), so `artists/{a_,c_}<sha256(key)>.jpg` names match a 1.0.0 install. `custom` is true for
+/// a user-set picture (`c_…`), false for an auto-fetched one (`a_…`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistPictureInfo {
+    pub artist_key: String,
+    pub path: String,
+    pub custom: bool,
 }
 
 /// Online lyric providers enabled for a batch.
@@ -417,3 +535,6 @@ pub struct ImportFileReport {
     pub skipped: usize,
     pub error: Option<String>,
 }
+
+#[cfg(test)]
+mod tests;

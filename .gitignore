@@ -27,3 +27,6 @@ opencode.jsonc
 .windsurf/
 .continue/
 .aider*
+
+# Golden-test failure artifacts (flutter test writes these next to the goldens).
+app/test/goldens/failures/

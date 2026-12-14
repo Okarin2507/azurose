@@ -15,7 +15,8 @@
 use azurose_core::CoverPalette;
 
 use super::types::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile, QueueRef,
+    BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile,
+    QueueRef,
     RenderTier, RepeatMode, SourceDescriptor, StreamInfo, TrackRef,
 };
 
@@ -88,6 +89,11 @@ pub struct QueueSnapshot {
     /// How many user "Play next" items have played.
     pub play_next_pos: u32,
     pub source: SourceSummary,
+    /// First upcoming source index ("Next from …" listing start): the user
+    /// section's boundary while a user track plays, `source.cursor + 1` while
+    /// a source track plays, and 0 while nothing plays; clamped to
+    /// `source.len` (WP5.4 review).
+    pub upcoming_source_start: u32,
     pub shuffle: bool,
     /// Applies to the source section only (Repeat One loops the current track of either section).
     pub repeat: RepeatMode,
@@ -114,6 +120,8 @@ pub struct AudioSnapshot {
     /// The direct (bit-perfect) path is active.
     pub is_direct: bool,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -121,5 +129,11 @@ pub struct LibraryMeta {
     pub generation: u64,
     pub album_count: u32,
     pub track_count: u32,
+    /// Configured library folders (`settings.library_folders`, non-empty entries).
+    ///
+    /// Zero means no library source exists yet (a fresh install); a UI uses it
+    /// with `track_count` for first-run detection, so an upgraded install with
+    /// folders but an empty library is never mistaken for a first run.
+    pub library_folder_count: u32,
     pub restored_from_backup: bool,
 }

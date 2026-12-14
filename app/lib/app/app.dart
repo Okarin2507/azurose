@@ -2,12 +2,16 @@
 /// observer. Bootstrapping lives in `main.dart`; this file only composes (§3.8 `app/`).
 library;
 
+import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shutdown.dart';
+import 'package:azurose/app/shell/app_snackbar_host.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/app_language.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
@@ -19,18 +23,51 @@ import 'package:material_ui/material_ui.dart';
 class AzuroseApp extends ConsumerWidget {
   const AzuroseApp({required this.themeSetup, super.key});
 
-  /// The seed and the colour-scheme preference read at bootstrap.
+  /// The seed and the colour-scheme preference read at bootstrap; the live
+  /// theme controller starts from it and keys its family entry by it.
   final ThemeSetup themeSetup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // §3.6: the scheme is seeded from Rust `scheme_seed` (0xRRGGBB) and Tonal Spot.
-    final Color seed = Color(0xFF000000 | themeSetup.seed);
+    // §3.6: the scheme is seeded from Rust `scheme_seed` (0xRRGGBB) and Tonal
+    // Spot. WP5.1: the live theme controller re-seeds from the playing cover's
+    // accent and re-reads the colour preferences on `Settings::Saved`; the
+    // System preference follows the platform's reported dark mode when the
+    // engine has one (the portal report can precede Flutter's own).
+    final AppThemeState effective = ref.watch(appThemeProvider(themeSetup));
+    // WP5.17: the UI language is UI state (`ui.locale`); null follows the system.
+    final Locale? locale = ref.watch(appLanguageProvider).locale;
+    // WP5.8 power tier: animations follow the setting, the announced render tier
+    // (power-saver pauses them, legacy parity) and the system's reduce-motion flag.
+    // The engine already applies the tier's poll interval and scan threads; the
+    // animation half lands here as a MediaQuery override the framework honours.
+    final bool animationsSetting = ref.watch(enableAnimationsSettingProvider);
+    // Review r1: select only the tier's animation flag — watching the whole snapshot
+    // here rebuilt MaterialApp (and both themes) on every play/pause (§7.3).
+    final bool tierAnimations = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? snapshot) =>
+            snapshot?.platform.power?.tier.enableAnimations ?? true,
+      ),
+    );
+    final bool animationsEnabled = animationsSetting && tierAnimations;
+    final Color seed = Color(0xFF000000 | effective.seed);
+    // Review r1: the MediaQuery override alone left page transitions animating; the
+    // theme's builder returns pages unanimated when animations are disabled.
+    final PageTransitionsTheme pageTransitions = PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        for (final TargetPlatform platform in TargetPlatform.values)
+          platform: const AnimationsAwarePageTransitionsBuilder(),
+      },
+    );
     final ThemeData light = buildTheme(
       seed: seed,
       brightness: Brightness.light,
-    );
-    final ThemeData dark = buildTheme(seed: seed, brightness: Brightness.dark);
+    ).copyWith(pageTransitionsTheme: pageTransitions);
+    final ThemeData dark = buildTheme(
+      seed: seed,
+      brightness: Brightness.dark,
+    ).copyWith(pageTransitionsTheme: pageTransitions);
     return AppShutdownObserver(
       child: AppLifecycleObserver(
         child: MaterialApp.router(
@@ -38,13 +75,19 @@ class AzuroseApp extends ConsumerWidget {
               AppLocalizations.of(context).appTitle,
           theme: light,
           darkTheme: dark,
-          themeMode: switch (themeSetup.colorScheme) {
-            ColorSchemePreference.system => ThemeMode.system,
+          themeMode: switch (effective.colorScheme) {
+            ColorSchemePreference.system =>
+              effective.systemDark == null
+                  ? ThemeMode.system
+                  : effective.systemDark!
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
             ColorSchemePreference.dark => ThemeMode.dark,
             ColorSchemePreference.light => ThemeMode.light,
           },
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
           routerConfig: ref.watch(routerProvider),
           debugShowCheckedModeBanner: false,
           // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
@@ -53,8 +96,21 @@ class AzuroseApp extends ConsumerWidget {
           // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
           // keeps its editing keys because our tier-1 actions disable themselves when an
           // interactive widget has focus, so the key falls through to the field.
-          builder: (BuildContext context, Widget? child) =>
-              AppShortcuts(child: child ?? const SizedBox.shrink()),
+          // One snackbar host for every route, above the Navigator
+          // (WP5.3 review round 2, fix 3), inside the power-tier
+          // MediaQuery override (WP5.8).
+          builder: (BuildContext context, Widget? child) {
+            final MediaQueryData mediaQuery = MediaQuery.of(context);
+            return MediaQuery(
+              data: mediaQuery.copyWith(
+                disableAnimations:
+                    mediaQuery.disableAnimations || !animationsEnabled,
+              ),
+              child: AppSnackBarHost(
+                child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+              ),
+            );
+          },
         ),
       ),
     );

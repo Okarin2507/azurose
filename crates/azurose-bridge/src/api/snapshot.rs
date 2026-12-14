@@ -8,8 +8,8 @@ use azurose_engine::protocol::snapshot::{
 };
 
 use crate::api::engine::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, RepeatMode, SourceSummary,
-    TrackRef,
+    BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, RepeatMode,
+    SourceSummary, TrackRef,
 };
 use crate::api::event::{AccentDto, PaletteDto, PowerTierDto, StreamInfo};
 use crate::api::player::QueueRefDto;
@@ -109,6 +109,8 @@ pub struct QueueStateDto {
     pub play_next_len: u32,
     pub play_next_pos: u32,
     pub source: SourceSummary,
+    /// First upcoming source index (see engine `QueueSnapshot`).
+    pub upcoming_source_start: u32,
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub current: Option<QueueRefDto>,
@@ -123,6 +125,7 @@ impl QueueStateDto {
             play_next_len: state.play_next_len,
             play_next_pos: state.play_next_pos,
             source: state.source,
+            upcoming_source_start: state.upcoming_source_start,
             shuffle: state.shuffle,
             repeat: state.repeat,
             current: state.current.map(QueueRefDto::from_engine),
@@ -140,6 +143,8 @@ pub struct AudioStateDto {
     pub output_label: Option<String>,
     pub is_direct: bool,
     pub bit_perfect_kind: BitPerfectKind,
+    /// Coded not-bit-perfect reasons (GAP-E8) for the current stream.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 impl AudioStateDto {
@@ -151,6 +156,7 @@ impl AudioStateDto {
             output_label: state.output_label,
             is_direct: state.is_direct,
             bit_perfect_kind: state.bit_perfect_kind,
+            bit_perfect_reasons: state.bit_perfect_reasons,
         }
     }
 }
@@ -160,6 +166,8 @@ pub struct LibraryMetaDto {
     pub generation: u64,
     pub album_count: u32,
     pub track_count: u32,
+    /// Configured library folders; zero means no library source (first run).
+    pub library_folder_count: u32,
     pub restored_from_backup: bool,
 }
 
@@ -169,6 +177,7 @@ impl LibraryMetaDto {
             generation: meta.generation,
             album_count: meta.album_count,
             track_count: meta.track_count,
+            library_folder_count: meta.library_folder_count,
             restored_from_backup: meta.restored_from_backup,
         }
     }

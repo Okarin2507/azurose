@@ -10,6 +10,10 @@ mod bootstrap;
 mod shutdown;
 mod snapshot;
 
+/// Builds a coordinator without running its loop, for handler unit tests.
+#[cfg(test)]
+pub(crate) use bootstrap::build as build_for_tests;
+
 use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,7 +41,7 @@ use crate::protocol::Command;
 use crate::protocol::command::engine;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::snapshot::Snapshot;
-use crate::protocol::types::{DeviceOption, NoticeKind, PlaybackTickMode};
+use crate::protocol::types::{DeviceOption, NoticeCode, NoticeKind, NoticeParam, PlaybackTickMode};
 use crate::queries::{FeedCell, LibraryFeed, QueryRequest};
 use crate::queue::{PlayTracker, PlaybackQueue};
 
@@ -177,6 +181,22 @@ pub(crate) struct ShutdownSignals {
 }
 
 impl Coordinator {
+    /// The protocol reference for one track, with the album key resolved against the album's
+    /// own artist (WP5.6): a track's `artist` can differ from its album artist on compilations,
+    /// while the library route keys albums by `(name, album artist)`.
+    pub(crate) fn track_ref(
+        &self,
+        track: &azurose_core::PlayableTrack,
+    ) -> crate::protocol::types::TrackRef {
+        let album_artist = track.local_track().and_then(|local| {
+            self.albums
+                .iter()
+                .find(|album| album.tracks.iter().any(|t| t.id == local.id))
+                .map(|album| album.artist.as_str())
+        });
+        crate::protocol::types::TrackRef::from_playable(track, album_artist)
+    }
+
     /// The single sequencer: every protocol event goes through here.
     ///
     /// Bumping `settings_generation` here (rather than at each saved-settings call site) keeps
@@ -267,16 +287,62 @@ impl Coordinator {
     }
 
     pub(crate) fn notice(&self, kind: NoticeKind, text: impl Into<String>) {
+        self.notice_coded(kind, text, None, Vec::new());
+    }
+
+    /// Emits a coded notice (GAP-E6): `code`/`params` let the host localize the message while
+    /// `text` stays the English fallback for hosts that do not (CLI, logs).
+    pub(crate) fn notice_coded(
+        &self,
+        kind: NoticeKind,
+        text: impl Into<String>,
+        code: Option<NoticeCode>,
+        params: Vec<NoticeParam>,
+    ) {
         let text = text.into();
         // Toasts are transient; keep a copy in the log so a missed message can still be read.
+        let code_name = code.map(|c| c.as_str());
         match kind {
-            NoticeKind::Error | NoticeKind::Warn => warn!(?kind, "{text}"),
-            NoticeKind::Info | NoticeKind::Success => info!(?kind, "{text}"),
+            NoticeKind::Error | NoticeKind::Warn => warn!(?kind, ?code_name, "{text}"),
+            NoticeKind::Info | NoticeKind::Success => info!(?kind, ?code_name, "{text}"),
         }
         self.emit(EventKind::Engine(event::engine::Event::Notice {
             kind,
             text,
+            code,
+            params,
         }));
+    }
+
+    /// Emits `Audio::OutputDeviceLost` when the selected device vanished from `next` (GAP-E9).
+    ///
+    /// `prev` is the device list before the update. Only a device that was present before and
+    /// is selected now counts, so the first device list (or an unrelated unplug) stays silent.
+    /// The lost device's label comes from the previous list.
+    pub(crate) fn note_output_device_lost(&self, prev: &[DeviceOption], next: &[DeviceOption]) {
+        let selected = &self.settings.audio_device;
+        if selected.is_empty() || selected == "auto" {
+            return;
+        }
+        if next.iter().any(|device| &device.id == selected) {
+            return;
+        }
+        let Some(lost) = prev.iter().find(|device| &device.id == selected) else {
+            return;
+        };
+        self.emit(EventKind::Audio(event::audio::Event::OutputDeviceLost {
+            device_id: lost.id.clone(),
+            device_name: lost.label.clone(),
+        }));
+        self.notice_coded(
+            NoticeKind::Error,
+            format!("{0} is not available. Choose another output.", lost.label),
+            Some(NoticeCode::OutputDeviceLost),
+            vec![
+                NoticeParam::new("device_id", lost.id.clone()),
+                NoticeParam::new("device_name", lost.label.clone()),
+            ],
+        );
     }
 
     /// Applies the current profile to the backends without announcing a tier.
@@ -307,6 +373,9 @@ impl Coordinator {
             Command::Settings(cmd) => match cmd {
                 crate::protocol::command::settings::Command::Update(next) => {
                     self.apply_updated_settings(*next).await;
+                }
+                crate::protocol::command::settings::Command::UpdateUiState(patch) => {
+                    self.apply_ui_state_patch(patch);
                 }
             },
             Command::Collections(cmd) => self.handle_collections_command(cmd).await,
@@ -449,6 +518,9 @@ impl Coordinator {
                 }
                 rg_apply_msg = recv_opt(&mut self.library.rg_apply_rx) => {
                     self.handle_external_rg_msg(rg_apply_msg).await;
+                }
+                online_msg = recv_opt(&mut self.library.online_rx) => {
+                    self.handle_library_online_msg(online_msg).await;
                 }
                 tag_msg = recv_opt(&mut self.tags.done_rx) => {
                     self.handle_tag_msg(tag_msg).await;

@@ -208,6 +208,34 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  // Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
+  static const IconData menu = IconData(
+    0xe5d2,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData minimize = IconData(
+    0xe931,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData maximize = IconData(
+    0xe930,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+
+  /// Two overlapping squares: the window-restore glyph (WP5.1 title bar).
+  static const IconData filterNone = IconData(
+    0xe3e0,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData speaker = IconData(
+    0xe32d,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
 
   /// Every bundled glyph, keyed by its Material Symbols name (the first column
   /// of `tool/symbols.txt`).
@@ -252,5 +280,10 @@ abstract final class AzuroseIcons {
     'chevron_right': chevronRight,
     'check': check,
     'close': close,
+    'menu': menu,
+    'minimize': minimize,
+    'maximize': maximize,
+    'filter_none': filterNone,
+    'speaker': speaker,
   };
 }

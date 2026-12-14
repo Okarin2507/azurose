@@ -55,6 +55,7 @@ fn variant(kind: &EventKind) -> &'static str {
         EventKind::Audio(event) => match event {
             audio::Event::VolumeChanged { .. } => "VolumeChanged",
             audio::Event::DevicesUpdated(_) => "DevicesUpdated",
+            audio::Event::OutputDeviceLost { .. } => "OutputDeviceLost",
             audio::Event::DirectStatus(_) => "DirectStatus",
             audio::Event::StreamInfoUpdated(_) => "StreamInfoUpdated",
             audio::Event::ReplayGainStatus { .. } => "ReplayGainStatus",
@@ -67,6 +68,7 @@ fn variant(kind: &EventKind) -> &'static str {
             library::Event::CoversInvalidated(_) => "CoversInvalidated",
             library::Event::CoversResynced(_) => "CoversResynced",
             library::Event::AlbumsDeleteFinished => "AlbumsDeleteFinished",
+            library::Event::ArtistPictureChanged { .. } => "ArtistPictureChanged",
         },
         EventKind::Tags(event) => match event {
             tags::Event::Saved { .. } => "Saved",
@@ -119,6 +121,9 @@ fn payload(kind: &EventKind) -> Value {
                 play_next_len,
                 source_len,
                 play_next_pos,
+                upcoming_source_start,
+                source_cursor,
+                source,
                 current,
                 shuffle,
                 repeat,
@@ -129,6 +134,13 @@ fn payload(kind: &EventKind) -> Value {
                 "play_next_len": play_next_len,
                 "source_len": source_len,
                 "play_next_pos": play_next_pos,
+                "upcoming_source_start": upcoming_source_start,
+                "source_cursor": source_cursor,
+                "source": source.as_ref().map(|summary| json!({
+                    "title": summary.descriptor.title,
+                    "len": summary.len,
+                    "cursor": summary.cursor,
+                })),
                 "current": current.map(queue_ref),
                 "shuffle": shuffle,
                 "repeat": repeat_label(*repeat),
@@ -171,10 +183,19 @@ fn payload(kind: &EventKind) -> Value {
             audio::Event::DevicesUpdated(devices) => {
                 json!({ "devices": devices.iter().map(device).collect::<Vec<_>>() })
             }
+            audio::Event::OutputDeviceLost {
+                device_id,
+                device_name,
+            } => json!({ "device_id": device_id, "device_name": device_name }),
             audio::Event::DirectStatus(status) => json!({
                 "audio_device": status.audio_device,
                 "bit_perfect_status": status.bit_perfect_status,
                 "bit_perfect_kind": bit_perfect_label(status.bit_perfect_kind),
+                "bit_perfect_reasons": status
+                    .bit_perfect_reasons
+                    .iter()
+                    .map(|r| r.as_str())
+                    .collect::<Vec<_>>(),
                 "direct_active": status.direct_active,
                 "direct_volume_hint": status.direct_volume_hint,
                 "audio_path": audio_path(&status.audio_path),
@@ -186,6 +207,11 @@ fn payload(kind: &EventKind) -> Value {
                 "codec": info.codec,
                 "bitrate_kbps": info.bitrate_kbps,
                 "sample_rate": info.sample_rate,
+                "bit_perfect_reasons": info
+                    .bit_perfect_reasons
+                    .iter()
+                    .map(|r| r.as_str())
+                    .collect::<Vec<_>>(),
             }),
             audio::Event::ReplayGainStatus { available } => {
                 json!({ "available": available })
@@ -196,11 +222,13 @@ fn payload(kind: &EventKind) -> Value {
                 generation,
                 album_count,
                 track_count,
+                library_folder_count,
                 restored_from_backup,
             } => json!({
                 "generation": generation,
                 "album_count": album_count,
                 "track_count": track_count,
+                "library_folder_count": library_folder_count,
                 "restored_from_backup": restored_from_backup,
             }),
             library::Event::ScanProgress {
@@ -215,6 +243,15 @@ fn payload(kind: &EventKind) -> Value {
             library::Event::CoversInvalidated(paths) => json!({ "count": paths.len() }),
             library::Event::CoversResynced(paths) => json!({ "count": paths.len() }),
             library::Event::AlbumsDeleteFinished => json!({}),
+            library::Event::ArtistPictureChanged {
+                artist_key,
+                path,
+                custom,
+            } => json!({
+                "artist_key": artist_key,
+                "path": path.as_ref().map(|p| p.display().to_string()),
+                "custom": custom,
+            }),
         },
         EventKind::Tags(event) => match event {
             tags::Event::Saved {
@@ -298,9 +335,20 @@ fn payload(kind: &EventKind) -> Value {
             }),
         },
         EventKind::Engine(event) => match event {
-            engine_event::Event::Notice { kind, text } => {
-                json!({ "kind": format!("{kind:?}"), "text": text })
-            }
+            engine_event::Event::Notice {
+                kind,
+                text,
+                code,
+                params,
+            } => json!({
+                "kind": format!("{kind:?}"),
+                "text": text,
+                "code": code.map(|c| c.as_str()),
+                "params": params
+                    .iter()
+                    .map(|param| json!({ "key": param.key, "value": param.value }))
+                    .collect::<Vec<_>>(),
+            }),
             engine_event::Event::UndoAvailable {
                 kind,
                 token,
@@ -409,6 +457,12 @@ mod tests {
                     album: "Album".to_owned(),
                     duration_s: 1.5,
                     is_local: true,
+                    codec: "WAV".to_owned(),
+                    sample_rate: 44_100,
+                    bits_per_sample: 16,
+                    bitrate_kbps: 1_411,
+                    album_key: None,
+                    artist_key: None,
                 }),
             }),
         };

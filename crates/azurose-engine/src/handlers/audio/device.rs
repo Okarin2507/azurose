@@ -10,7 +10,7 @@ use crate::backend::{
 
 use crate::protocol::types::{
     AudioFormat as ProtocolAudioFormat, AudioPath as ProtocolAudioPath,
-    BitPerfectKind as ProtocolBitPerfectKind, DeviceOption, DirectStatus,
+    BitPerfectKind as ProtocolBitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus,
 };
 
 /// Builds the enabled PEQ curve the backend should apply.
@@ -85,7 +85,7 @@ pub(crate) fn device_option(info: &OutputInfo) -> DeviceOption {
 pub(crate) fn direct_status(settings: &AppSettings, status: &OutputStatus) -> DirectStatus {
     // A saved Direct device that could not be opened (or was released) still tells the user why
     // they hear music through the system mixer; the backend's own status says nothing then.
-    let (bit_perfect_kind, bit_perfect_status) =
+    let (bit_perfect_kind, bit_perfect_status, bit_perfect_reasons) =
         if !status.direct_active && OutputId::from_setting(&settings.audio_device).is_direct() {
             // The desktop wording names PipeWire (the shared sink Direct ALSA falls back to);
             // a backend-declared direct id (Android `usb-direct`) falls back to the system
@@ -94,17 +94,28 @@ pub(crate) fn direct_status(settings: &AppSettings, status: &OutputStatus) -> Di
                 OutputId::DirectAlsa(_) => "Not active. Playing through PipeWire.",
                 _ => "Not active. Playing through the system output.",
             };
-            (ProtocolBitPerfectKind::Inactive, text.to_owned())
+            (
+                ProtocolBitPerfectKind::Inactive,
+                text.to_owned(),
+                vec![BitPerfectReason::SharedOutput],
+            )
         } else {
             (
                 map_bit_perfect(status.bit_perfect.kind),
                 status.bit_perfect.text.clone(),
+                status
+                    .bit_perfect
+                    .reasons
+                    .iter()
+                    .map(|reason| BitPerfectReason::from_backend(*reason))
+                    .collect(),
             )
         };
     DirectStatus {
         audio_device: settings.audio_device.clone(),
         bit_perfect_status,
         bit_perfect_kind,
+        bit_perfect_reasons,
         direct_active: status.direct_active,
         direct_volume_hint: status.volume_hint.clone(),
         audio_path: protocol_audio_path(&status.audio_path),

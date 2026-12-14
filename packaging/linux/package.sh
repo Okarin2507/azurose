@@ -1,29 +1,27 @@
 #!/bin/sh
-# Builds the release binary and packs it with install.sh, the desktop entry and the icons:
+# Builds the Flutter Linux release bundle and packs it as a relocatable tarball:
 #   packaging/linux/package.sh            -> dist/azurose-<version>-linux-<arch>.tar.gz
-#   SKIP_BUILD=1 packaging/linux/package.sh   (reuse target/release/azurose)
+#   SKIP_BUILD=1 packaging/linux/package.sh   (reuse app/build/linux/*/release/bundle)
+#
+# The archive root is the bundle itself (azurose, lib/ and data/) plus install.sh, the desktop
+# entry, icons and licenses. install.sh copies the bundle to ~/.local/opt/azurose unchanged.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+CALLER_PWD=$PWD
 cd "$ROOT"
+. "$HERE/lib.sh"
+azurose_setup
+azurose_build_bundle
+azurose_require_bundle
 
-if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  cargo build --release --locked -p azurose-app
-fi
-BINARY="$ROOT/target/release/azurose"
-[ -x "$BINARY" ] || { echo "missing $BINARY" >&2; exit 1; }
-
-VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
-[ -n "$VERSION" ] || { echo "workspace version not found in Cargo.toml" >&2; exit 1; }
-ARCH=$(uname -m)
-case "$ARCH" in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; esac
-NAME="azurose-$VERSION-linux-$ARCH"
-
-DIST="$ROOT/dist"
+NAME="azurose-$VERSION-linux-$TAR_ARCH"
 STAGE="$DIST/$NAME"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-install -m 755 "$BINARY" "$STAGE/Azurose"
+
+cp -a "$BUNDLE/." "$STAGE/"
+chmod 755 "$STAGE/azurose"
 install -m 755 "$HERE/install.sh" "$STAGE/install.sh"
 install -m 644 "$HERE/azurose.desktop" "$STAGE/azurose.desktop"
 cp -R "$HERE/icons" "$STAGE/icons"

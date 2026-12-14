@@ -1,26 +1,23 @@
-//! Page builders: album, artist, track and search pages from a [`Dataset`] and a [`LibraryFeed`].
+//! Page builders: album, artist and track pages from a [`Dataset`] and a [`LibraryFeed`].
 //!
 //! Every builder runs on a blocking thread (the caller holds the cache lock there), reads only
-//! the published `Arc`s and copies at most one page of DTOs.
+//! the published `Arc`s and copies at most one page of DTOs. Filter predicates live in
+//! `filters.rs`, scope playback in `scope.rs` and search in `search.rs`.
 
-use std::collections::HashSet;
-
-use azurose_core::CoverPaths;
-use azurose_core::library_view::{LibrarySort, fold};
+use azurose_core::library_view::matches_terms;
 
 use super::cache::{CacheState, LibraryFeed};
 use super::dataset::{Dataset, TrackPos};
+use super::filters::{album_matches, artist_members, filter_terms, liked_set, now_ms};
+use super::scope::scope_positions;
+#[cfg(test)]
+pub(crate) use super::scope::scope_tracks;
+#[cfg(test)]
+pub(crate) use super::search::search;
 use crate::protocol::query::{
-    AlbumFilter, AlbumSummary, ArtistSummary, MAX_ALBUM_HITS, MAX_ARTIST_HITS, MAX_PAGE_LIMIT,
-    MAX_TRACK_HITS, Page, PlaylistHit, SearchResults, TrackScope, TrackSummary,
+    AlbumFilter, AlbumSummary, ArtistFilter, ArtistSummary, LibrarySort, MAX_PAGE_LIMIT, Page,
+    TrackFilter, TrackScope, TrackSummary,
 };
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 /// The window `offset..offset+limit` of a list of `total` rows, clamped to the list and to
 /// [`MAX_PAGE_LIMIT`].
@@ -30,53 +27,57 @@ pub(crate) fn window(total: usize, offset: u32, limit: u32) -> std::ops::Range<u
     start..start.saturating_add(take).min(total)
 }
 
-/// The albums of one artist page, or `None` when the key names no artist.
-fn artist_members(dataset: &Dataset, key: &str) -> Option<HashSet<u32>> {
-    let idx = *dataset.artist_index.get(key)? as usize;
-    Some(
-        dataset.artists[idx]
-            .album_indices
-            .iter()
-            .map(|i| *i as u32)
-            .collect(),
-    )
-}
-
 /// One page of the album grid, in `order` (already sorted for the requested sort).
 pub(crate) fn albums_page(
     dataset: &Dataset,
     order: &[u32],
     filter: &AlbumFilter,
+    feed: &LibraryFeed,
     offset: u32,
     limit: u32,
     generation: u64,
 ) -> Page<AlbumSummary> {
-    let Some(key) = filter.artist.as_deref() else {
-        let range = window(order.len(), offset, limit);
-        return Page {
-            items: order[range]
-                .iter()
-                .map(|&idx| AlbumSummary::from_album(&dataset.albums[idx as usize]))
-                .collect(),
-            offset,
-            total: order.len() as u32,
-            generation,
-        };
+    let members = match filter.artist.as_deref() {
+        Some(key) => match artist_members(dataset, key) {
+            Some(members) => Some(members),
+            // An artist key with no artist is an empty page, not every album.
+            None => return Page::empty(offset, 0, generation),
+        },
+        None => None,
     };
-    // An artist key with no artist is an empty page, not every album.
-    let Some(members) = artist_members(dataset, key) else {
-        return Page::empty(offset, 0, generation);
+    let selected: Vec<u32> = if filter.is_active() || members.is_some() {
+        let terms = filter_terms(filter.text.as_deref());
+        let liked = liked_set(feed);
+        let now = now_ms();
+        let index = (!terms.is_empty()).then(|| dataset.search_index());
+        order
+            .iter()
+            .copied()
+            .filter(|idx| members.as_ref().is_none_or(|m| m.contains(idx)))
+            .filter(|&idx| {
+                album_matches(
+                    dataset,
+                    index.as_deref(),
+                    idx,
+                    &terms,
+                    filter,
+                    &liked,
+                    now,
+                )
+            })
+            .collect()
+    } else {
+        order.to_vec()
     };
-    let selected: Vec<u32> = order
-        .iter()
-        .copied()
-        .filter(|idx| members.contains(idx))
-        .collect();
     let range = window(selected.len(), offset, limit);
     Page {
         items: selected[range]
             .iter()
-            .map(|&idx| AlbumSummary::from_album(&dataset.albums[idx as usize]))
+            .map(|&idx| {
+                let mut summary = AlbumSummary::from_album(&dataset.albums[idx as usize]);
+                summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                summary
+            })
             .collect(),
         offset,
         total: selected.len() as u32,
@@ -88,27 +89,82 @@ pub(crate) fn albums_page(
 pub(crate) fn artists_page(
     dataset: &Dataset,
     order: &[u32],
+    filter: &ArtistFilter,
     offset: u32,
     limit: u32,
     generation: u64,
 ) -> Page<ArtistSummary> {
-    let range = window(order.len(), offset, limit);
+    let selected: Vec<u32> = if filter.is_active() {
+        let terms = filter_terms(filter.text.as_deref());
+        let index = dataset.search_index();
+        order
+            .iter()
+            .copied()
+            .filter(|&idx| {
+                let entry = &index.artists[idx as usize];
+                matches_terms(&terms, &[entry.primary.as_str()])
+            })
+            .collect()
+    } else {
+        order.to_vec()
+    };
+    let range = window(selected.len(), offset, limit);
     Page {
-        items: order[range]
+        items: selected[range]
             .iter()
             .map(|&idx| ArtistSummary::from_summary(&dataset.artists[idx as usize]))
             .collect(),
         offset,
-        total: order.len() as u32,
+        total: selected.len() as u32,
         generation,
     }
 }
 
-/// Tracks of a playlist/liked list, resolved through the library in the stored order.
-fn resolve_ids(dataset: &Dataset, ids: &[String]) -> Vec<TrackPos> {
-    ids.iter()
-        .filter_map(|id| dataset.track_positions.get(id).copied())
-        .collect()
+/// One page of a track list.
+///
+/// `sort` orders the `All`, `Album` and `Artist` scopes; `filter` (text and chips) applies to the
+/// same three scopes. `Playlist`, `Liked` and `SmartPlaylist` keep their collection order: a
+/// playlist's stored order is the user's drag order, and a smart playlist's saved sort and limit
+/// already define the list.
+pub(crate) fn tracks_page(
+    cache: &mut CacheState,
+    feed: &LibraryFeed,
+    scope: &TrackScope,
+    sort: LibrarySort,
+    filter: &TrackFilter,
+    offset: u32,
+    limit: u32,
+) -> Page<TrackSummary> {
+    let now = now_ms();
+    // The whole-library path keeps the cached order slice when no filter is active: a page is
+    // then just a window and 100 DTOs, never a copy of 25 000 positions.
+    if let TrackScope::All = scope
+        && !filter.is_active()
+    {
+        let dataset = cache.dataset(feed);
+        let generation = cache.library_generation();
+        let order = cache.track_order(feed, sort);
+        let range = window(order.len(), offset, limit);
+        return Page {
+            items: order[range]
+                .iter()
+                .map(|&(a, t)| {
+                    let album = &dataset.albums[a as usize];
+                    let mut summary =
+                        TrackSummary::from_track(&album.tracks[t as usize], album);
+                    summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                    summary
+                })
+                .collect(),
+            offset,
+            total: order.len() as u32,
+            generation,
+        };
+    }
+    let dataset = cache.dataset(feed);
+    let generation = cache.library_generation();
+    let positions = scope_positions(cache, feed, scope, Some(sort), filter, now);
+    track_page(&dataset, &positions, offset, limit, generation)
 }
 
 fn track_page(
@@ -122,7 +178,13 @@ fn track_page(
     Page {
         items: positions[range]
             .iter()
-            .map(|&(a, t)| TrackSummary::from_track(&dataset.albums[a as usize].tracks[t as usize]))
+            .map(|&(a, t)| {
+                let album = &dataset.albums[a as usize];
+                let mut summary =
+                    TrackSummary::from_track(&album.tracks[t as usize], album);
+                summary.artist_key = dataset.existing_artist_key(summary.artist_key);
+                summary
+            })
             .collect(),
         offset,
         total: positions.len() as u32,
@@ -130,166 +192,3 @@ fn track_page(
     }
 }
 
-/// One page of a track list.
-///
-/// `sort` orders the `All`, `Album` and `Artist` scopes. `Playlist`, `Liked` and `SmartPlaylist`
-/// keep their collection order: a playlist's stored order is the user's drag order, and a smart
-/// playlist's saved sort and limit already define the list.
-pub(crate) fn tracks_page(
-    cache: &mut CacheState,
-    feed: &LibraryFeed,
-    scope: &TrackScope,
-    sort: LibrarySort,
-    offset: u32,
-    limit: u32,
-) -> Page<TrackSummary> {
-    let dataset = cache.dataset(feed);
-    let generation = cache.library_generation();
-    match scope {
-        TrackScope::All => {
-            let order = cache.track_order(feed, sort);
-            let range = window(order.len(), offset, limit);
-            Page {
-                items: order[range]
-                    .iter()
-                    .map(|&(a, t)| {
-                        TrackSummary::from_track(&dataset.albums[a as usize].tracks[t as usize])
-                    })
-                    .collect(),
-                offset,
-                total: order.len() as u32,
-                generation,
-            }
-        }
-        TrackScope::Album(key) => {
-            let Some(&aidx) = dataset.album_index.get(key) else {
-                return Page::empty(offset, 0, generation);
-            };
-            let album = &dataset.albums[aidx as usize];
-            let mut positions: Vec<TrackPos> =
-                (0..album.tracks.len()).map(|t| (aidx, t as u32)).collect();
-            cache.sort_subset(feed, &mut positions, sort);
-            track_page(&dataset, &positions, offset, limit, generation)
-        }
-        TrackScope::Artist(key) => {
-            let Some(&aidx) = dataset.artist_index.get(key) else {
-                return Page::empty(offset, 0, generation);
-            };
-            let artist = &dataset.artists[aidx as usize];
-            let mut positions: Vec<TrackPos> = artist
-                .album_indices
-                .iter()
-                .flat_map(|&album_idx| {
-                    let album = &dataset.albums[album_idx];
-                    (0..album.tracks.len()).map(move |t| (album_idx as u32, t as u32))
-                })
-                .collect();
-            cache.sort_subset(feed, &mut positions, sort);
-            track_page(&dataset, &positions, offset, limit, generation)
-        }
-        TrackScope::Playlist(id) => {
-            let ids = feed
-                .collections
-                .playlists
-                .iter()
-                .find(|p| p.id == *id)
-                .map(|p| p.track_ids.as_slice())
-                .unwrap_or(&[]);
-            let positions = resolve_ids(&dataset, ids);
-            track_page(&dataset, &positions, offset, limit, generation)
-        }
-        TrackScope::Liked => {
-            let positions = resolve_ids(&dataset, &feed.collections.liked);
-            track_page(&dataset, &positions, offset, limit, generation)
-        }
-        TrackScope::SmartPlaylist(id) => {
-            let Some(playlist) = feed
-                .collections
-                .smart
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .find(|p| p.id == *id)
-            else {
-                return Page::empty(offset, 0, generation);
-            };
-            let positions = cache.smart_order(feed, playlist, now_ms());
-            track_page(&dataset, &positions, offset, limit, generation)
-        }
-    }
-}
-
-/// Search albums, artists and tracks (capped like Android 1.0.1) plus the matching playlists.
-pub(crate) fn search(dataset: &Dataset, feed: &LibraryFeed, query: &str) -> SearchResults {
-    let q = fold(query.trim());
-    let mut results = SearchResults::default();
-    if q.is_empty() {
-        return results;
-    }
-    let index = dataset.search_index();
-
-    for entry in &index.albums {
-        if entry.primary.contains(&q) || entry.secondary.contains(&q) {
-            if results.albums.len() >= MAX_ALBUM_HITS as usize {
-                results.truncated.albums = true;
-                break;
-            }
-            results.albums.push(AlbumSummary::from_album(
-                &dataset.albums[entry.index as usize],
-            ));
-        }
-    }
-    for entry in &index.artists {
-        if entry.primary.contains(&q) {
-            if results.artists.len() >= MAX_ARTIST_HITS as usize {
-                results.truncated.artists = true;
-                break;
-            }
-            results.artists.push(ArtistSummary::from_summary(
-                &dataset.artists[entry.index as usize],
-            ));
-        }
-    }
-    for entry in &index.tracks {
-        if entry.title.contains(&q) || entry.artist.contains(&q) {
-            if results.tracks.len() >= MAX_TRACK_HITS as usize {
-                results.truncated.tracks = true;
-                break;
-            }
-            let track = &dataset.albums[entry.album as usize].tracks[entry.track as usize];
-            results.tracks.push(TrackSummary::from_track(track));
-        }
-    }
-    for playlist in &feed.collections.playlists {
-        if fold(&playlist.name).contains(&q) {
-            results.playlists.push(PlaylistHit {
-                id: playlist.id,
-                name: playlist.name.clone(),
-                smart: false,
-                // A playlist keeps ids of tracks that may have left the library; the page
-                // resolves only the present ones, so the hit count must match it.
-                track_count: Some(
-                    playlist
-                        .track_ids
-                        .iter()
-                        .filter(|id| dataset.track_positions.contains_key(*id))
-                        .count() as u32,
-                ),
-                cover_path: CoverPaths::to_local_path(playlist.cover_art.as_deref())
-                    .map(|p| p.to_string_lossy().into_owned()),
-            });
-        }
-    }
-    for smart in feed.collections.smart.as_deref().unwrap_or_default() {
-        if fold(&smart.name).contains(&q) {
-            results.playlists.push(PlaylistHit {
-                id: smart.id,
-                name: smart.name.clone(),
-                smart: true,
-                track_count: None,
-                cover_path: None,
-            });
-        }
-    }
-    results
-}

@@ -26,8 +26,9 @@ use crate::frb_generated::StreamSink;
 
 pub use azurose_engine::protocol::snapshot::SourceSummary;
 pub use azurose_engine::protocol::types::{
-    BitPerfectKind, DeviceOption, DirectStatus, PlaybackTickMode, QueueScope, RepeatMode,
-    SourceDescriptor, SourceKind, TrackRef, UndoKind,
+    ArtistPictureInfo, BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, LyricSaveMode,
+    LyricsSaveTarget, PlaybackTickMode, QueueScope, RepeatMode, SourceDescriptor, SourceKind,
+    TrackRef, UndoKind,
 };
 
 /// Most rows any bridge page returns, whatever `limit` a Dart caller passes. The engine has the
@@ -54,8 +55,16 @@ pub enum BridgeErrorCode {
     NothingToPlay,
     /// The argument cannot be expressed as an engine command (NaN volume, non-finite seek, …).
     InvalidArgument,
+    /// An online lookup (lyrics, covers, playlist link) failed; `message` says what happened
+    /// (no providers enabled, rate-limited, playlist private, …).
+    OnlineFailed,
     /// Anything else; `message` says what happened.
     Internal,
+    /// The system folder picker is unavailable (no FileChooser portal on
+    /// Linux); `message` says what the platform reported. Separate from
+    /// `Internal` so the UI can say the picker is unavailable instead of
+    /// offering a retry that cannot work (WP5.13 review).
+    FolderPickerUnavailable,
 }
 
 /// A bridge failure. `code` is the stable part; `message` is human-readable.
@@ -120,6 +129,26 @@ impl From<azurose_engine::protocol::query::QueryError> for BridgeError {
                 BridgeErrorCode::QueryCancelled,
                 "the query was superseded before it ran",
             ),
+        }
+    }
+}
+
+impl From<azurose_engine::protocol::query::OnlineLookupError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::OnlineLookupError) -> Self {
+        use azurose_engine::protocol::query::OnlineLookupError;
+        match err {
+            OnlineLookupError::InvalidQuery => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
+        }
+    }
+}
+
+impl From<azurose_engine::protocol::query::PlaylistLinkImportError> for BridgeError {
+    fn from(err: azurose_engine::protocol::query::PlaylistLinkImportError) -> Self {
+        use azurose_engine::protocol::query::PlaylistLinkImportError;
+        match err {
+            PlaylistLinkImportError::InvalidUrl => Self::invalid(err.to_string()),
+            err => Self::new(BridgeErrorCode::OnlineFailed, err.to_string()),
         }
     }
 }
@@ -193,9 +222,11 @@ pub fn init_app() {
 /// foreign backend was registered through uniffi first (WP6.2: Android registers its Media3
 /// backend from the plugin, then Dart's `init` adopts it — one engine either way).
 ///
-/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux runner
-/// forwards them in P4.3; the single-instance socket is the runner's job, so the bridge uses
-/// `LinuxPlatform::without_single_instance` like the CLI harness.
+/// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
+/// runner's pre-init owns the single-instance socket (a second launch exits there), so the
+/// bridge builds `LinuxPlatform::without_single_instance` and instead drains the pre-init
+/// queue: launches forwarded before `init` merge into the cold-open list, and a forwarder
+/// thread injects later ones as engine platform events (WP5.8).
 ///
 /// Idempotent and serialised: concurrent calls all return the first engine with `reused = true`.
 /// Once the engine has shut down, a new `init` fails with `EngineClosed`; the process cannot
@@ -255,6 +286,18 @@ pub fn init(
             }
         };
         let (options, backend) = pair;
+        // A second launch can land between pre-init and here; its paths join the cold open.
+        // A bare Raise this early needs no injection: the window is being shown anyway.
+        #[cfg(target_os = "linux")]
+        let open_uris = {
+            let mut open_uris = open_uris;
+            for command in crate::preinit::take_forwarded_commands() {
+                if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+                    open_uris.extend(uris);
+                }
+            }
+            open_uris
+        };
         // WP6.4: adopt a pre-registered Android opener (plugin attach ran first).
         let options = options
             .with_open_uris(open_uris)
@@ -295,6 +338,8 @@ pub(crate) fn init_bridge(
 
     let (options, backend) = make_options(dir.clone());
     let engine = engine_init_with(dir, options);
+    #[cfg(target_os = "linux")]
+    crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.
         let stored = ENGINE
@@ -525,6 +570,12 @@ pub struct _TrackRef {
     pub album: String,
     pub duration_s: f64,
     pub is_local: bool,
+    pub codec: String,
+    pub sample_rate: i32,
+    pub bits_per_sample: i32,
+    pub bitrate_kbps: i32,
+    pub album_key: Option<String>,
+    pub artist_key: Option<String>,
 }
 
 #[frb(mirror(SourceDescriptor))]
@@ -564,6 +615,20 @@ pub enum _BitPerfectKind {
     Inactive,
 }
 
+#[frb(mirror(BitPerfectReason))]
+pub enum _BitPerfectReason {
+    Volume,
+    Equalizer,
+    ReplayGain,
+    Resampling,
+    ChannelMixing,
+    BitDepthReduction,
+    LossyCodec,
+    SharedOutput,
+    HardwareUnavailable,
+    Other,
+}
+
 #[frb(mirror(RepeatMode))]
 pub enum _RepeatMode {
     Off,
@@ -593,4 +658,31 @@ pub enum _UndoKind {
     ClearQueue,
     MoveInQueue,
     DeletePlaylist,
+}
+
+#[frb(mirror(LyricsSaveTarget))]
+pub enum _LyricsSaveTarget {
+    /// Beside the audio file as `<audio>.lrc` (desktop).
+    Sidecar,
+    /// The app-private `lyrics_cache/` entry (mobile).
+    Cache,
+}
+
+#[frb(mirror(LyricSaveMode))]
+pub enum _LyricSaveMode {
+    /// A `.lrc` sidecar beside the audio file.
+    SidecarLrc,
+    /// The audio file's own lyrics tag.
+    EmbedTag,
+    /// Both of the above.
+    Both,
+}
+
+#[frb(mirror(ArtistPictureInfo))]
+pub struct _ArtistPictureInfo {
+    /// The canonical 1.0 artist key the picture was resolved for.
+    pub artist_key: String,
+    pub path: String,
+    /// True for a user-customized picture, false for an auto-fetched one.
+    pub custom: bool,
 }

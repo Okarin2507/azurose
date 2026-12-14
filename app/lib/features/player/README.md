@@ -1,25 +1,17 @@
 # Player
 
-**Purpose.** The now-playing layer (UX_SPEC §2.4): the persistent player bar / compact mini
-player, and the full player route. Both player surfaces hide when nothing is loaded (§4.1). Queue
-and lyrics are P5.
+**Purpose.** The now-playing layer (UX_SPEC §2.4): the persistent player bar / compact mini player, the output chip, the full player (WP5.3, §4.7 — wide content layer UX-D7, Compact/Medium route UX-D21, large cover on tonal surfaces with no blur, transport/seek/volume, synced lyrics with click-to-seek), and the supporting pane's "Up next | Lyrics" bodies (WP5.4, §4.6 — two-section queue O-15, drag reorder, multi-select remove, Undo, save-as-playlist, synced lyrics). The shell hosts the bar and the pane and decides layer vs route by width; pane, layer and route share the one `UpNextTab`/`LyricsTab` implementation.
 
-**Routes.** `/player` (compact full player). The bar itself is hosted by the shell on every
-destination, not a route.
+**Routes.** `/player` (Compact/Medium full player; on wide windows it renders the wide layout without the shell chrome). The bar, pane and wide layer are shell-hosted on every destination, not routes.
 
-**Commands sent.** `togglePlayPause`, `next`, `previous`, `seek(seconds)`, `setVolume`, one
-`setTickMode` per lifecycle change (`app/lifecycle.dart`).
+**Commands sent.** Transport (`togglePlayPause`, `next`, `previous`, `toggleShuffle`, `cycleRepeat`, `toggleMute`, `seek`, `setVolume`, `setTickMode`); queue via `core/actions` (`jumpToQueue`, `moveInQueue`, `removeFromQueue`, `clearQueue`, `undo`; Play next/Add to queue via `TrackActions`); queries `queuePage` (paged, both sections; the save read pages in full), `createPlaylistWithTracks` (save queue as playlist, current first, played excluded), `reloadLyrics`, `searchOnlineLyrics` (O5 picker) + `applyLyrics`, `toggleLikeTracks` (heart), `selectOutput`/`setReplayGain`/`setCrossfadeSeconds`/`refreshDevices` (O4 panel).
 
-**Events read.** `Transport::PlaybackState`, `::CurrentChanged`, `::Position` (into the position
-`ValueNotifier`, never a provider rebuild), `::BufferingChanged`, `::QueueChanged`; `Audio::Volume`
-and `::DirectStatus` update the snapshot's audio state.
+**Events read.** `Transport::PlaybackState`, `::CurrentChanged`, `::Position` (into the position `ValueNotifier`, never a provider rebuild — the lyrics view, the seek bars and the now-playing elapsed labels listen locally), `::BufferingChanged` (spinner on the play buttons), `::QueueChanged` (revision reloads the pane; source summary, cursor, upcoming-source start and current ref ride along), `::AccentPaletteChanged`; `Lyrics::Updated` (folded by the projection store, cleared on track change); `Audio::Volume`, `::DirectStatus`, `::DevicesUpdated`, `::StreamInfoUpdated` (streamed spec chip; local spec rides `TrackRef`); `Engine::Notice` code `playbackFailed` (full-player error surface with Skip); `Engine::UndoAvailable`/`UndoExpired` maintain `undoAvailableProvider`.
 
-**Selectors.** `projectionProvider.select((s) => s.snapshot?.playback)`,
-`playbackPositionProvider` (a `ValueNotifier<double>`), `playerControllerProvider` (commands).
+**Selectors.** `projectionProvider.select` slices for playback/queue/current-track/lyrics/notice, `snapshotProvider`, `playbackPositionProvider`, `lyricsProvider`, `queuePaneProvider` (paged upcoming rows per section), `currentCoverProvider`, `playerControllerProvider`, `lyricsControllerProvider`, `fullPlayerProvider` (layer open + last tab), `likedTrackProvider(key)`, `audioPanelSettingsProvider`, `lyricPickerActionsProvider`.
 
-**Structure.** `application/player_controller.dart` is the only bridge caller; `presentation/
-widgets/player_bar.dart` is the bar and the mini player, `presentation/widgets/seek_bar.dart` its
-seek slider; `presentation/pages/full_player_page.dart` the compact route.
+**Structure.** `application/` holds `player_controller.dart`, `current_cover_controller.dart`, `queue_controller.dart` (paging, visible-window starts, save read), `lyrics_controller.dart` (reload-on-attach, Search online) and `full_player_controller.dart` (layer toggle + last-tab memory); the bar/mini player, `up_next_tab.dart` (selection, gestures), `queue_entry_tile.dart`, `queue_flat_entries.dart`, `queue_drop_target.dart`, `queue_row_tile.dart`, `queue_now_playing_row.dart`, `save_queue_dialog.dart`, `lyrics_tab.dart` + `synced_lyrics_view.dart` (highlight follows the position notifier, tap seeks), `full_player_layer.dart`, `full_player_tabs.dart` (wide tabs over the shared bodies), `full_player_cover.dart` (MaterialShapes clip, Compact swipes), `now_playing_strip.dart`, `volume_controls.dart`, `output_chip.dart` and `stream_spec_chip.dart` are dumb `presentation/widgets/`; `presentation/layouts/` holds the wide and compact full-player layouts; transport, audio-tab and queue chrome live in `presentation/sections/`. WP5.14 adds the pane's external drop targets: a drop appends to Play next or inserts at the hovered user row (`addToQueue` then `moveInQueue`, via `core/actions/drag_drop_actions.dart`).
 
-**P5 TODO.** Cover art on the bar, output chip (UX-D6), volume, shuffle/repeat, queue and lyrics
-pane, full player content, buffering indicator on the play button.
+**WP5.6.** The full-player header carries the heart (`toggleLikeTracks`), add-to-playlist (O3 picker) and the Track catalogue overflow; Go to album/artist read the additive `albumKey`/`artistKey` fields on the playback `Track`. The output chip and Audio button open the O4 panel (device, bit-perfect status, ReplayGain, crossfade, equalizer shortcut) instead of Settings. The lyrics tab's Search online opens the O5 lyric picker.
+
+**WP5.15b.** The player bar carries the same heart and (+pl) for the loaded track (T3a = 2 steps); the global `Ctrl+P` / `Ctrl+L` / `Ctrl+E` fall back to that track only when no focused catalogue row or card consumed the chord (§9.3). The queue row menu also offers add-to-playlist. **P5 TODO.** Mini-player window (WP5.8), drag out of the queue (WP5.14).

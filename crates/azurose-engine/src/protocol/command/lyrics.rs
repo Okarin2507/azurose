@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::super::types::{LyricProviders, LyricSaveMode};
+use super::super::types::{LyricProviders, LyricSaveMode, LyricsSaveTarget};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -15,4 +15,11 @@ pub enum Command {
         providers: LyricProviders,
     },
     CancelBatch,
+    /// Saves one chosen online candidate's text for `track_id` (GAP-B2): a sidecar `.lrc` beside
+    /// the file, or the app-private lyrics cache, per `target`.
+    ApplyLyrics {
+        track_id: String,
+        text: String,
+        target: LyricsSaveTarget,
+    },
 }

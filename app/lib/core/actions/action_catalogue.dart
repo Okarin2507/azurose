@@ -1,12 +1,12 @@
 /// The action catalogue: one list, every surface (§3.7 principle 9, UX_SPEC §7).
 ///
-/// P4 transcribes the **player** and **app** groups of UX_SPEC §7.1, which the shortcut layer
-/// and the future `?` sheet share. The item catalogues (Track / Album / Artist / Playlist and the
-/// selection bar) arrive with WP5.0: UX_SPEC §7 says so itself, and building them before the
-/// screens exist would invent their surfaces.
+/// This file holds the **player** and **app** groups of UX_SPEC §7.1, which the shortcut layer
+/// and the future `?` sheet share. The item catalogues live beside it: `TrackActions`,
+/// `AlbumActions`, `ArtistActions`, `PlaylistActions` and `QueueActions` define their entries,
+/// order, shortcuts and command builders, and `catalogue_menu.dart` renders them.
 ///
-/// Entries carry no behaviour: `app/shortcuts/` maps each shortcut to an `Intent`, and each
-/// feature's `application/` layer implements the engine command.
+/// `ActionSpec` here carries no behaviour: `app/shortcuts/` maps each shortcut to an `Intent`, and
+/// the item catalogues call `CatalogueCommands` instead of the bridge.
 library;
 
 /// Which UX_SPEC §7.1 table an entry comes from.

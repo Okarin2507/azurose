@@ -44,15 +44,23 @@ pub(crate) enum QueryRequest {
     Settings {
         reply: oneshot::Sender<AppSettings>,
     },
+    /// The UI-state entries (GAP-U1) as `(key, JSON text)` pairs sorted by key.
+    UiState {
+        reply: oneshot::Sender<Vec<(String, String)>>,
+    },
     /// The track a listen is currently open for, if any. A test hook for the undo/listen rules.
     ActiveListen {
         reply: oneshot::Sender<Option<String>>,
+    },
+    /// How many listens the history store holds (every recorded listen, not per-track rows).
+    ListensCount {
+        reply: oneshot::Sender<u32>,
     },
 }
 
 impl Coordinator {
     /// Answers one query; the caller awaits the reply on its own task.
-    pub(crate) fn handle_query_request(&self, request: QueryRequest) {
+    pub(crate) fn handle_query_request(&mut self, request: QueryRequest) {
         match request {
             QueryRequest::Queue {
                 section,
@@ -81,6 +89,15 @@ impl Coordinator {
             QueryRequest::Settings { reply } => {
                 let _ = reply.send(self.settings.clone());
             }
+            QueryRequest::UiState { reply } => {
+                let entries = self
+                    .settings
+                    .ui_state_entries()
+                    .into_iter()
+                    .map(|(key, value)| (key, value.to_string()))
+                    .collect();
+                let _ = reply.send(entries);
+            }
             QueryRequest::ActiveListen { reply } => {
                 let _ = reply.send(
                     self.listens
@@ -88,6 +105,12 @@ impl Coordinator {
                         .as_ref()
                         .map(|(track, _, _)| track.runtime_key().to_owned()),
                 );
+            }
+            QueryRequest::ListensCount { reply } => {
+                // Parked until the history has loaded (see ListenState::answer_pending_counts);
+                // answered immediately once loaded.
+                self.listens.pending_counts.push(reply);
+                self.listens.answer_pending_counts();
             }
         }
     }
@@ -97,13 +120,30 @@ impl Coordinator {
             QueueSection::PlayNext => self.queue.play_next_tracks(),
             QueueSection::Source => self.queue.source_tracks(),
         };
+        // One pass over the albums builds the track -> album-artist index for this page; a
+        // per-row album scan would be quadratic on large libraries (WP5.6 review r1, finding 16).
+        let album_artists: std::collections::HashMap<&str, &str> = self
+            .albums
+            .iter()
+            .flat_map(|album| {
+                album
+                    .tracks
+                    .iter()
+                    .map(move |track| (track.id.as_str(), album.artist.as_str()))
+            })
+            .collect();
         let items = queue_window(tracks.len(), offset, limit)
             .map(|index| QueueItem {
                 position: match section {
                     QueueSection::PlayNext => QueueRef::PlayNext(index as u32),
                     QueueSection::Source => QueueRef::Source(index as u32),
                 },
-                track: TrackRef::from(&tracks[index]),
+                track: TrackRef::from_playable(
+                    &tracks[index],
+                    album_artists
+                        .get(tracks[index].runtime_key())
+                        .copied(),
+                ),
             })
             .collect();
         Page {

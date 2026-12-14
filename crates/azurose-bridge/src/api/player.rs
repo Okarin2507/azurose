@@ -2,8 +2,9 @@
 //!
 //! A command is fire-and-forget: its result arrives as an event. Commands that need
 //! `PlayableTrack` values resolve library ids through the engine's published feed
-//! ([`Engine::tracks_by_keys`], [`Engine::album_tracks`]) — the bridge never re-reads
-//! `library.json`.
+//! ([`Engine::tracks_by_keys`], [`Engine::album_tracks`], [`Engine::scope_tracks`]) — the bridge
+//! never re-reads `library.json`. Scope playback takes an artist key, playlist id or smart-playlist
+//! id and builds the list in Rust (GAP-B1).
 //!
 //! `start` is an index into the track-key list the caller sent. Ids that no longer exist are
 //! skipped, and the index is remapped to the resolved track's position; a start id that is gone is
@@ -21,6 +22,7 @@ use azurose_engine::Engine;
 use crate::api::engine::{
     engine, send_or_closed, BridgeError, PlaybackTickMode, QueueScope, SourceDescriptor, SourceKind,
 };
+use crate::api::library::{LibrarySort, TrackFilter, TrackScopeDto};
 
 pub use azurose_engine::protocol::query::QueueSection;
 
@@ -131,6 +133,77 @@ pub async fn play_album(
             start,
             shuffle,
         }),
+    )
+}
+/// Starts playback of a key-based scope (artist, playlist, smart playlist, favorites, album, the
+/// whole library, the Albums tab grid or an explicit album selection), building the track list in
+/// Rust (GAP-B1).
+///
+/// `sort` is the Tracks-page order, or `None` for the natural order (album stored order, artist
+/// albums oldest first, collection order). `filter` applies to library scopes; playlists,
+/// favorites, smart playlists, `Albums` and `AlbumKeys` keep their own order. A `start` index
+/// addresses the resolved list and is rejected when it is past its end.
+pub async fn play_scope(
+    scope: TrackScopeDto,
+    sort: Option<LibrarySort>,
+    filter: TrackFilter,
+    start: Option<u32>,
+    shuffle: Option<bool>,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    if let Some(index) = start
+        && index as usize >= resolved.tracks.len()
+    {
+        return Err(BridgeError::invalid(
+            "the start index is past the end of the scope",
+        ));
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::PlaySource {
+            source: resolved.source,
+            tracks: resolved.tracks,
+            start,
+            shuffle,
+        }),
+    )
+}
+
+/// Inserts a key-based scope at the front of the user "Play next" section (GAP-B1).
+pub async fn insert_play_next_scope(
+    scope: TrackScopeDto,
+    sort: Option<LibrarySort>,
+    filter: TrackFilter,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertPlayNext(resolved.tracks)),
+    )
+}
+
+/// Appends a key-based scope to the end of the user "Play next" section (GAP-B1).
+pub async fn add_scope_to_queue(
+    scope: TrackScopeDto,
+    sort: Option<LibrarySort>,
+    filter: TrackFilter,
+) -> Result<(), BridgeError> {
+    let engine = engine()?;
+    let resolved = engine.scope_tracks(scope.to_engine()?, sort, filter).await?;
+    if resolved.tracks.is_empty() {
+        return Err(BridgeError::nothing_to_play());
+    }
+    send_or_closed(
+        &engine,
+        Command::Transport(transport::Command::InsertIntoQueue(resolved.tracks)),
     )
 }
 /// Inserts one album, in stored order, at the front of the user "Play next" section.

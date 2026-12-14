@@ -174,6 +174,63 @@ fn cancel_scan_stops_a_tempdir_scan_and_emits_scan_finished() {
     shutdown(&engine);
 }
 
+/// A folder pick made while a scan is already running is persisted and its
+/// scan queues behind the running one (WP5.13 review): the folders reach
+/// the settings and their tracks are scanned once the first pass finishes.
+#[test]
+fn scan_folders_during_a_running_scan_persists_and_queues() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("scan-folders-queued");
+    let engine = start_engine(&dir);
+    let _ = wait_scan_finished(&engine, Duration::from_secs(15));
+
+    let library_a = dir.path().join("library-a");
+    std::fs::create_dir_all(&library_a).unwrap();
+    let flac = minimal_flac_bytes();
+    for i in 0..2500 {
+        std::fs::write(library_a.join(format!("{i:05}.flac")), &flac).unwrap();
+    }
+    let library_b = dir.path().join("library-b");
+    std::fs::create_dir_all(&library_b).unwrap();
+    std::fs::write(library_b.join("only.flac"), &flac).unwrap();
+
+    assert!(engine.send(Command::Library(library::Command::ScanFolders(vec![
+        library_a.clone()
+    ]))));
+    // The first scan is running now (commands are handled in order), so this
+    // pick must queue rather than be dropped.
+    assert!(engine.send(Command::Library(library::Command::ScanFolders(vec![
+        library_b.clone()
+    ]))));
+
+    // First pass finishes, then the queued full rescan (which includes B).
+    let _ = wait_scan_finished(&engine, Duration::from_secs(30));
+    let _ = wait_scan_finished(&engine, Duration::from_secs(30));
+
+    let settings = block_on(async { engine.settings().await.expect("settings") });
+    let folder_a = library_a.to_string_lossy().into_owned();
+    let folder_b = library_b.to_string_lossy().into_owned();
+    assert!(
+        settings.library_folders.contains(&folder_a),
+        "folder A was persisted: {:?}",
+        settings.library_folders
+    );
+    assert!(
+        settings.library_folders.contains(&folder_b),
+        "the queued pick persisted folder B: {:?}",
+        settings.library_folders
+    );
+
+    let snapshot = block_on(async { engine.snapshot().await.expect("snapshot") });
+    assert!(
+        snapshot.library.track_count > 2500,
+        "folder B's track was scanned after the queue drained (got {})",
+        snapshot.library.track_count
+    );
+
+    shutdown(&engine);
+}
+
 #[test]
 fn worker_scan_event_arrives_with_a_higher_seq_than_events_before_it() {
     let _guard = lock_app_dir();

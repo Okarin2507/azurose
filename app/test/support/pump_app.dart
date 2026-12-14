@@ -1,9 +1,12 @@
 /// Shared widget-test harness: the real app against a [FakeBridge].
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,9 +63,18 @@ Future<FakeBridge> pumpApp(
   required Size size,
   AppSnapshot? snapshot,
   List<AlbumSummary> albums = const <AlbumSummary>[],
+  List<ArtistSummary> artists = const <ArtistSummary>[],
+  List<TrackRow> libraryTracks = const <TrackRow>[],
   Map<String, List<TrackRow>> albumTracks = const <String, List<TrackRow>>{},
+  Map<String, List<TrackRow>> artistTracks = const <String, List<TrackRow>>{},
+  Set<String> likedTrackKeys = const <String>{},
+  List<PlaylistHit> searchPlaylists = const <PlaylistHit>[],
   ThemeSetup theme = testTheme,
   bool startsStopped = false,
+  Map<String, String> uiState = const <String, String>{},
+  bool hangEvents = false,
+  Completer<Map<String, String>>? uiStateGate,
+  PlatformCapabilities? capabilities,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -71,13 +83,26 @@ Future<FakeBridge> pumpApp(
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: snapshot ?? testSnapshot(),
     albums: albums,
+    artists: artists,
+    libraryTracks: libraryTracks,
     albumTracks: albumTracks,
+    artistTracks: artistTracks,
+    likedTrackKeys: likedTrackKeys,
+    searchPlaylists: searchPlaylists,
     startsStopped: startsStopped,
   );
+  bridge.uiStateStore.addAll(uiState);
+  bridge.hangEvents = hangEvents;
+  bridge.uiStateGate = uiStateGate;
   addTearDown(bridge.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [bridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        bridgeProvider.overrideWithValue(bridge),
+        bridgeInfoProvider.overrideWithValue(testBridgeInfo),
+        if (capabilities != null)
+          capabilitiesProvider.overrideWithValue(capabilities),
+      ],
       child: AzuroseApp(themeSetup: theme),
     ),
   );

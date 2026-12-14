@@ -931,6 +931,15 @@ Flutter app and records the result in this file; WP6.5 does the Compact column.
 | T6 | Change any setting by name | search + ≤ 1 | no search; 2 to 4 + scroll; some not in Settings | **2 + type**: Settings (or `Ctrl+,`), type, act on the result row | Settings + scroll + control = 3 | **3, no scroll**: Settings, tap a group, control. With search: Settings, tap the field, type, act = **3 + type**. **Exception:** Compose is 2 steps + a scroll; counting the scroll as a step they are equal, counting steps only this is +1 (note below) |
 | T7 | Keyboard coverage of the catalogue | 100 % | 0 of about 20 | **100 %** (§7.1, §9: every action has a shortcut or is reachable through `Menu` / `Shift+F10`) | n/a | n/a (hardware keyboards follow §9, not measured) |
 
+**WP5.15 Measured Results (Expanded, 1920×1080, Flutter release + `app/test/ux_acceptance/ux_metrics_test.dart`, 2026-12-14):**
+All **11/11 §3.7 tasks pass** (13 test cases, 0 skipped):
+- **T1:** 1 (target 1) ✅ · **T2:** 2 + type (target 2 + type, focus asserted) ✅
+- **T3a:** 2 via player-bar `(+pl)` + pick & global `Ctrl+P` (target 2) ✅ · **T3b:** 2 via row hover `(+)` + pick (target 2) ✅ · **T3c:** 2 via `SelectionBar` "Add to playlist…" + pick (target 2) ✅
+- **T4a:** 1 open / 2 closed + Undo verified ✅ · **T4b:** 1 drag + Undo verified ✅ · **T4c:** 2 open / 3 closed + Undo verified ✅
+- **T5:** 2 (3 raw presses including `DropdownMenu` open, target 2) ✅ · **T6:** 2 + type (focus asserted, target 2 + type) ✅
+- **T7:** 29/29 distinct actions (**100 %**), real keyboard menu/chord verification across all 6 catalogue surfaces + detail/player surfaces (53/53 entries wired after `QueueRowTile` `onGoToAlbum`/`onGoToArtist`) ✅
+- **§7 release build (headless GPU, Skia/GL, 983 tracks):** cold start median **432.5 ms** (≤ 639 ms), idle PSS **221.2 MB** (< 270 MB), playing 16/44.1 FLAC PSS **237.0 MB** (< 327 MB), fullscreen PSS **178.2 MB** (< 441 MB, WP5.3), idle CPU **0.00 %** (< 1 %), release bundle **45.95 MiB**.
+
 **Equal, not better, by design.** Expanded: T2 (no pointer needed), T3a, T3b, T4a when the pane is closed, T4c with the
 pane open (it can be undone and keeps playing) and T5. Compact: T1, T3b, T4c and T5. The gain on those rows is not step
 count: it is keyboard reach, Undo, or an always-visible chip.
@@ -1091,6 +1100,7 @@ update per change and reads `Snapshot.settings_generation`.
 | `AccentFromCover` | `Switch` "Use the cover's color" | all | |
 | `EnableAnimations` | `Switch` "Animations" | all | Subtitle: "Also follows your system's reduce-motion setting" |
 | `ShowTitlebar` | `Switch` "Show window buttons" | Linux, Windows | |
+| `ui.locale` (UI state, §6.6) | `SegmentedButton` "Language": System / English / Tiếng Việt | all | Stored under `ui.` in the settings `extra` map (never backed up); live switch without restart (WP5.17) |
 
 **6 Online sources** (providers are shown in their fixed priority order; reordering is not offered, which keeps the
 stored booleans valid, UX-D28)
@@ -1544,6 +1554,30 @@ language can follow.
 | Scan, rescan | Index, sync |
 | Equalizer (page and switch), profile, band | EQ preset (not a PEQ term) |
 
+**Vietnamese glossary (WP5.17, `app_vi.arb`):**
+
+| Use | Vietnamese | Not |
+|---|---|---|
+| Library | Thư viện | Bộ sưu tập, danh mục |
+| Playlist / smart playlist | Danh sách phát / danh sách phát thông minh | Playlist (in prose) |
+| Favorites / Add to favorites | Yêu thích / Thêm vào yêu thích | Bài hát đã thích, Like |
+| Play next · Add to queue · Up next · Queue | Phát tiếp theo · Thêm vào hàng đợi · Tiếp theo · Hàng đợi | Xếp hàng, hàng chờ |
+| Output / output device | Đầu ra / thiết bị đầu ra | Ngõ ra, cổng ra |
+| Bit-perfect / Direct / Shared output | Bit-perfect (keep) / Trực tiếp / Đầu ra chia sẻ | Hoàn hảo bit, độc quyền |
+| Album · artist · track | Album · nghệ sĩ · bài hát | Ca khúc, bản nhạc |
+| Scan / rescan | Quét / quét lại | Lập chỉ mục, đồng bộ |
+| Equalizer / profile / band | Bộ cân bằng / cấu hình / dải | EQ preset, hồ sơ, băng tần |
+| Preamp / gain / Q / frequency | Tiền khuếch đại / độ tăng / Q / tần số | — |
+| Low shelf · high shelf · low pass · high pass | Nâng dải tần thấp · cao · Cắt dải tần thấp · cao | — |
+| ReplayGain · Crossfade · FLAC · DSD · ALSA · PipeWire · MPRIS · Discord RPC | keep as-is | — |
+| Listening history / recap | Lịch sử nghe / tổng kết | Lịch sử phát |
+| Play (count) / listen (history entry) | Lượt phát / lượt nghe | — |
+| Streak | Chuỗi (ngày liên tiếp) | — |
+| Lyrics / synced / plain text | Lời bài hát / đồng bộ / văn bản thuần | Ca từ |
+| Tags / cover / tray / seek / undo | Thẻ / ảnh bìa / khay hệ thống / tua / hoàn tác | Nhãn |
+| Remove from library / delete playlist | Xóa khỏi thư viện / xóa danh sách phát | Gỡ bỏ, thanh lọc |
+| System (locale/theme) | Hệ thống | Máy |
+
 ### 10.4 Snackbars, Undo and notices (UX-D33)
 
 1. **Who speaks.** The UI owns the confirmation of every action the user took (so it can carry **Undo**). The engine's
@@ -1741,22 +1775,22 @@ shared enums). "Fallback" is what the UI does until the gap is closed so that no
 
 | ID | What is missing | Needed by | Fallback until closed |
 |---|---|---|---|
-| **GAP-Q1** | Text and chip filters on `albums_page`, `artists_page`, `tracks_page` (`AlbumFilter` has only `artist`; `tracks_page` has none); `TrackSummary` has no added-at or year | WP5.2 (filter, chips, Recently added). **Blocks P5 exit** (Appendix B UX row "filter, sort and view in every library view") | Filter field and chips ship hidden only as a stage, never at exit |
-| **GAP-C1** | Search folding: `fold` is `to_lowercase`; needs diacritic folding and word-AND matching; confirm the 50 ms target | WP5.12 | Substring search (iced behaviour) |
-| **GAP-B1** (album calls done in WP5.16a; artist / playlist / scope calls open, WP5.16b) | Bridge functions that take keys or a `TrackScope` and build `PlayableTrack`s in Rust (`PlaySource`, `InsertPlayNext`, `InsertIntoQueue`), so no track list crosses FFI | WP4.1 stubs, WP5.0 | Bridge sends pages of at most 500 rows |
-| **GAP-B2** | Single-track online lyrics fetch ("Search online"), lyric picker, online cover fetch for one album | WP5.3, WP5.6. **Blocks P5 exit** (Appendix B: Library "cover picker", Lyrics "lyric picker") | Batch fetch only, as a stage |
-| **GAP-B3** | Artist pictures: change, reset, refresh (core `artist_images` exists; no engine command) | WP5.2, WP5.5. **Blocks P5 exit** (Appendix B: Library "artist pictures") | Menu items hidden, as a stage |
-| **GAP-B4** | Spotify / YouTube Music link import (`azurose-online::playlist_import`) | WP5.6. **Blocks P5 exit**: iced 1.0.0 has this import; it is not named in Appendix B, so the coordinator confirms scope | Menu item hidden, as a stage |
+| **GAP-Q1** (**closed**, WP5.16b) | Text and chip filters on `albums_page`, `artists_page`, `tracks_page`; `TrackSummary` carries `year` and `added_at` (tracks' "Recently added" chip uses the album's `added_at`, coordinator decision) | WP5.2 (filter, chips, Recently added). **Blocks P5 exit** (Appendix B UX row "filter, sort and view in every library view") | Filter field and chips ship hidden only as a stage, never at exit |
+| **GAP-C1** (**closed**, WP5.16b) | Search folding: NFKC width + case + Latin/Vietnamese diacritics (`đ/Đ → d`) + hiragana ⇄ katakana equal (no kanji/romaji transliteration; owner decision 2026-12-13) and word-AND matching; 0.1–4 ms on 20k multilingual tracks (under 50 ms target) | WP5.12 | Substring search (iced behaviour) |
+| **GAP-B1** (**closed**, WP5.16a + WP5.16b) | Bridge functions that take keys or a `TrackScope` (incl. `Albums { sort, filter }` and `AlbumKeys`) and build `PlayableTrack`s in Rust (`PlaySource`, `InsertPlayNext`, `InsertIntoQueue`), so no track list crosses FFI | WP4.1 stubs, WP5.0, WP5.2 | Bridge sends pages of at most 500 rows |
+| **GAP-B2** (**closed**, WP5.16c) | Single-track online lyrics fetch ("Search online"), lyric picker (`search_online_lyrics`, `apply_lyrics`), online cover fetch / picker for one album (`search_online_album_covers`, `set_album_cover_from_urls`) | WP5.3, WP5.6. **Blocks P5 exit** (Appendix B: Library "cover picker", Lyrics "lyric picker") | Batch fetch only, as a stage |
+| **GAP-B3** (**closed**, WP5.16c) | Artist pictures: change, reset, refresh (`change/reset/refresh_artist_picture`, `artist_picture` query, `ArtistPictureChanged` event; 1.0 `to_lowercase` keys) | WP5.2, WP5.5. **Blocks P5 exit** (Appendix B: Library "artist pictures") | Menu items hidden, as a stage |
+| **GAP-B4** (**closed**, WP5.16c) | Spotify / YouTube Music link import (`preview_playlist_link_import`, `create_playlist_from_link_import` over `azurose-online::playlist_import`) | WP5.6. **Blocks P5 exit**: iced 1.0.0 has this import; it is not named in Appendix B, so the coordinator confirms scope | Menu item hidden, as a stage |
 | **GAP-E2** (**closed**, WP5.16a) | `MoveInQueue` across the Play next and source sections (today `CrossSection` is refused) | WP5.4 (optional) | Reorder inside a section; "Play next" from the row menu |
 | **GAP-E3** (**closed**, WP5.16a) | A `ClearQueue` scope that clears everything upcoming and keeps the current track (today `ClearQueue(All)` stops playback even when the current track is in Play next) | WP5.4; blocks UX-D19 and the T4c measurement | "Clear queue" hidden whenever `ClearQueue(All/Source)` would stop the current track; "Clear play next" hidden when the current track is in Play next |
 | **GAP-E4** (**closed**, WP5.16a; smart playlists too) | A single-slot, time-boxed Undo journal for queue edits (remove, clear, move) and for playlist deletion, checked against the queue revision / collections generation | WP5.4, WP5.2 | Playlist delete confirms; queue edits have no Undo, which is worse than §5.1 promises, so close this gap before WP5.4 ships (it blocks the §5.1 T4 targets) |
 | **GAP-E5** | `MissingTracks` does not separate safe-missing from suspect roots (ADR 0001 C2) | WP5.6 | One wording, "Remove" |
-| **GAP-E6** | Notices with a stable code and parameters instead of English `format!` text | WP5.1 | Drop `Success`/`Info` after user actions, show `Warn`/`Error` verbatim (§10.4) |
-| **GAP-E7** | Album-scoped ReplayGain scan (Compose album ⋮ item); `ScanReplayGain` is library-wide | WP5.2 / WP6.5. Blocks **Android parity** (a Compose album ⋮ item) | Library-wide only (Settings → Playback) |
-| **GAP-B5** | `inspect_backup_zip` (core) is not reachable from Dart: the bridge needs a function that returns the ZIP kind and counts (`ZipArchiveSummary`: `is_single_playlist_export`, `has_collections`, `has_stats`, `has_settings`, playlist / favorite counts) before `ImportCollectionsZip` | WP5.6 (UX-D14) | Every ZIP imports as Merge; Replace is hidden |
-| **GAP-E8** | `BitPerfectKind::NotPerfect` / `DirectStatus` carry only an English string, no coded reason (volume, EQ, ReplayGain, resampling, channel mixing, bit-depth reduction; `alsa_direct.rs`) | WP5.1 (UX-D6) | Chip reads "Not bit-perfect" with the generic tooltip of §2.4 |
-| **GAP-E9** | No coded event for an output device that disappears mid-playback (only `DevicesUpdated` and an English `Notice`) | WP5.1 (§8.1) | The UI infers it from `DevicesUpdated` and shows the state of §8.1 |
-| **GAP-U1** | A home for UI state without a key: recent searches, pane tab and open state, per-tab view mode. Recommendation: the settings file's `extra` map under a `ui.` prefix (core preserves it on round-trip), written by a UI-state notifier; or a separate small file | WP4.2/WP5.1 | In-memory only |
+| **GAP-E6** (**closed**, WP5.16d) | Notices with a stable `NoticeCode` and `params` alongside fallback `text` | WP5.1 | Drop `Success`/`Info` after user actions, show `Warn`/`Error` verbatim (§10.4) |
+| **GAP-E7** (**closed**, WP5.16b) | Album-scoped ReplayGain scan (`Library::ScanReplayGainAlbum`, Compose album ⋮ item); `ScanReplayGain` is library-wide | WP5.2 / WP6.5. Blocks **Android parity** (a Compose album ⋮ item) | Library-wide only (Settings → Playback) |
+| **GAP-B5** (**closed**, WP5.16d) | `inspect_backup_zip` exposed in the bridge (`ZipArchiveSummary`: `is_single_playlist_export`, `has_collections`, `has_stats`, `has_settings`, playlist / smart / favorite counts) before `ImportCollectionsZip` | WP5.6 (UX-D14) | Every ZIP imports as Merge; Replace is hidden |
+| **GAP-E8** (**closed**, WP5.16d) | `BitPerfectReason` list on `DirectStatus` / `StreamInfo` / `AudioState` (volume, EQ, ReplayGain, resampling, channel mixing, bit-depth reduction, lossy codec, shared output, hardware unavailable) | WP5.1 (UX-D6) | Chip reads "Not bit-perfect" with the generic tooltip of §2.4 |
+| **GAP-E9** (**closed**, WP5.16d) | `Audio::OutputDeviceLost { device_id, device_name }` coded event + `ProjectionState.outputDeviceLost` (clears on output switch or device return) | WP5.1 (§8.1) | The UI infers it from `DevicesUpdated` and shows the state of §8.1 |
+| **GAP-U1** (**closed**, WP5.16d) | UI state under a `ui.` prefix in `Settings.extra` (`ui_state` / `set_ui_state`, prefix-validated and device-local in backups: recent searches, pane tab/open state, per-tab view mode, window size, `ui.locale`) | WP4.2/WP5.1 | In-memory only |
 
 ---
 

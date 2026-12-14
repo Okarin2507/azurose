@@ -9,7 +9,7 @@ import 'engine.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `apply_to`, `current_settings`, `from_settings`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// The engine's live settings, as the settings screens read them.
 ///
@@ -29,6 +29,19 @@ Future<SettingsDto> settings() =>
 /// re-read from disk here, so a missing or damaged `native-settings.json` cannot erase them.
 Future<void> saveSettings({required SettingsDto settings}) =>
     RustLib.instance.api.crateApiSettingsSaveSettings(settings: settings);
+
+/// The UI-state entries (GAP-U1) as the engine holds them, sorted by key.
+///
+/// Values are JSON text: decode once here instead of mirroring `serde_json::Value` over FFI.
+Future<List<UiStateEntryDto>> uiState() =>
+    RustLib.instance.api.crateApiSettingsUiState();
+
+/// Patches UI state (GAP-U1) through the engine: `Some(json)` stores, `None` deletes.
+///
+/// Every key must start with `ui.` and every value must be valid JSON; the whole patch is
+/// rejected with `InvalidArgument` before anything is sent when one entry is not.
+Future<void> setUiState({required List<UiStatePatchDto> patch}) =>
+    RustLib.instance.api.crateApiSettingsSetUiState(patch: patch);
 
 enum ColorSchemePref { system, dark, light }
 
@@ -279,6 +292,46 @@ class SettingsDto {
           ytmVideoMaxHeight == other.ytmVideoMaxHeight &&
           ytmVideoPanelHidden == other.ytmVideoPanelHidden &&
           ytmVideoPanelHintShown == other.ytmVideoPanelHintShown;
+}
+
+/// One UI-state entry (GAP-U1): a `ui.`-prefixed key and its value as JSON text.
+class UiStateEntryDto {
+  final String key;
+
+  /// The stored value serialised as JSON (a JSON string keeps its quotes).
+  final String valueJson;
+
+  const UiStateEntryDto({required this.key, required this.valueJson});
+
+  @override
+  int get hashCode => key.hashCode ^ valueJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UiStateEntryDto &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          valueJson == other.valueJson;
+}
+
+/// One UI-state patch entry (GAP-U1): `value_json: None` deletes the key.
+class UiStatePatchDto {
+  final String key;
+  final String? valueJson;
+
+  const UiStatePatchDto({required this.key, this.valueJson});
+
+  @override
+  int get hashCode => key.hashCode ^ valueJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UiStatePatchDto &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          valueJson == other.valueJson;
 }
 
 enum YtmQuality { low, normal, high }

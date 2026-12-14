@@ -5,7 +5,8 @@
 
 pub use azurose_core::backend::{
     AudioFormatInfo, AudioPathInfo, BackendCaps, BackendErrorKind, BackendEvent, BackendEventSink,
-    BackendFuture, BitPerfect, BitPerfectKind, BitPerfectStatus, CrossfadeMode, CrossfadeSwap,
+    BackendFuture, BitPerfect, BitPerfectKind, BitPerfectReason, BitPerfectStatus, CrossfadeMode,
+    CrossfadeSwap,
     DIRECT_OUTPUT_PREFIX, DsdMode, DspChain, FadeStep, MediaItem, MediaSource, OutputChange,
     OutputError, OutputId, OutputInfo, OutputMode, OutputRequest, OutputStatus, PeqBandSpec,
     PeqChain, PeqStage, PlaybackBackend, ReplayGainMode, SilentBackend, StreamInfo,

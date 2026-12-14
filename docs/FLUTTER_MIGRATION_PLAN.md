@@ -61,12 +61,14 @@
 | P2 | Core unification and contract lock | Done (merged into `dev`) | 2026-12-12 | 2026-12-12 |
 | P3 | Engine extraction and crate restructure | Done (merged into `dev`) | 2026-12-12 | 2026-12-13 |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Done (merged into `dev`) | 2026-12-13 | 2026-12-13 |
-| P5 | Linux parity with the new UX | In progress (branch `phase/p5`) | 2026-12-13 | |
-| P6 | Android parity | In progress (branch `phase/p6`, started early from `phase/p5`) | 2026-12-14 | |
+| P5 | Linux parity with the new UX | Done (merged into `dev`, awaiting dogfood, D-24) | 2026-12-13 | 2026-12-14 |
+| P6 | Android parity | In progress (branch `phase/p6`) | 2026-12-14 | |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
 | P9 | iOS (free sideload) | Not started | | |
-| P10 | YouTube Music port | Not started | | |
+| P10 | YouTube Music port | In progress (branch `phase/p10`) | 2026-12-14 | |
+
+**Execution order (D-27, D-29, 2026-12-14):** P5 → **P10 (YTM) starts right after P5** (Linux first; Android YTM once WP6.5 has the compact UI; the rest of P6 runs in parallel in free implementer slots) → P6 done → **P7 (cutover 2.0.0 with YTM)** → P9 (iOS) → **P8 (Windows, last)**. Phase numbers and WP IDs are kept; only the order changes.
 
 ---
 
@@ -687,7 +689,8 @@ app/lib/
    logic or async work inside widgets.
 3. **One public widget per file.** Soft limit 300 lines, hard limit 500 lines (generated code is exempt).
 4. **Naming:** `snake_case.dart`, with the suffixes `_page`, `_section`, `_tile`, `_card`, `_sheet`, `_dialog`, `_menu`,
-   `_controller`, `_notifier`.
+   `_controller`, `_notifier`, and `_state` for pure state classes and helpers in `application/` (no providers, no
+   bridge calls; D-28).
 5. **Every user-facing string lives in ARB** (`core/l10n/app_en.arb`; English only for now). No string literals in
    widgets.
 6. **Lints:** `flutter_lints` plus `strict-casts`, `strict-inference`, `strict-raw-types`, `prefer_const_constructors`
@@ -746,7 +749,9 @@ app/lib/
 > - P1 runs **before** the core merge, so that the merge does not have to keep the frozen legacy apps compiling if
 >   Flutter is a Go.
 > - P2 and P3 are useful even if Flutter later fails.
-> - Windows (P8) comes before iOS (P9) because Windows can be built and debugged locally, while iOS cannot.
+> - **Order changed by D-27 (2026-12-14):** P10 (YTM) runs right after P6 and before the P7 cutover, so 2.0.0 ships
+>   with YouTube Music on Linux and Android. iOS (P9) follows P7, and Windows (P8) is the last phase. Phase numbers
+>   stay as they are.
 
 ### P0 — Monorepo Consolidation (1–3 days)
 
@@ -769,7 +774,7 @@ app/lib/
   - Root README: a short "Platforms" section pointing to `legacy/android` for now.
   - Archive notice in `azurose-android`'s README. **The owner archives the repo on GitHub.**
 - [x] **WP0.5 Toolchain pin.** Add `rust-toolchain.toml`: pin one toolchain for builds (the Android CI uses 1.99.1;
-  keep `rust-version = "1.89"` as MSRV in Cargo), plus the NDK version `28.2.13676358` for Android builds (updated from `27.3.13750724` in WP6.9).
+  keep `rust-version = "1.89"` as MSRV in Cargo), plus the NDK version `27.3.13750724` for Android builds.
 
 **Exit:** `cargo test --workspace` is green at the root, `legacy/android` builds through `workflow_dispatch`, and
 `azurose-android` is archived.
@@ -1134,7 +1139,7 @@ from `docs/UX_SPEC.md`.
 - iced `features/` and `overlays/` are the **behaviour reference** only.
 - The WPs can run in parallel once **WP5.0** has landed.
 
-- [ ] **WP5.0 Shared composite widgets first.** Single owner. Build only what the official Material library has no component
+- [x] **WP5.0 Shared composite widgets first.** Single owner. Build only what the official Material library has no component
   for, from official components and tokens (§3.6):
   - cover image (path plus `cacheWidth`)
   - album card, on `Card`
@@ -1147,75 +1152,78 @@ from `docs/UX_SPEC.md`.
   Also in WP5.0: the **action catalogue** in `core/actions/` (§3.7 principle 9). It provides `TrackActions`,
   `AlbumActions`, `ArtistActions` and `PlaylistActions`, each with menu entries, shortcuts and command builders. Every
   feature WP uses these and never builds its own menus.
-- [ ] **WP5.1 Shell (`app/shell`):**
+- [x] **WP5.1 Shell (`app/shell`):**
   - the unified IA destinations from `UX_SPEC.md`
   - adaptive navigation: rail or drawer on desktop, bar on compact
   - player bar with the output / bit-perfect chip
   - supporting-pane host
   - mini player
   - borderless title bar
-- [ ] **WP5.2 Library (`features/library`):**
+- [x] **WP5.2 Library (`features/library`):**
   - Albums · Artists · Tracks tabs, each with filter, sort and grid/list
   - detail views
   - desktop multi-select with a contextual action bar
   - empty and scan-in-progress states
-- [ ] **WP5.3 Fullscreen player and synced lyrics** (click-to-seek). Tonal surfaces from the cover-seeded scheme with
+- [x] **WP5.3 Fullscreen player and synced lyrics** (click-to-seek). Tonal surfaces from the cover-seeded scheme with
   no blur (§3.6, §7.3). The cover may use an official `MaterialShapes` clip.
-- [ ] **WP5.4 Queue and supporting pane (`features/player`):**
+- [x] **WP5.4 Queue and supporting pane (`features/player`):**
   - the "Up next | Lyrics" pane
   - drag reorder and multi-select remove
   - Undo snackbar for queue edits
   - "Save queue as playlist"
   - the two-section queue: "Play next" above "Next from <source>" (O-15)
   - Play next / Add to queue through the action catalogue
-- [ ] **WP5.5 Settings (`features/settings`):**
+- [x] **WP5.5 Settings (`features/settings`):**
   - The groups follow the §3.7 settings map, finalised in `UX_SPEC.md`, with a **settings search** field at the top.
   - Each setting has a one-line description of its effect. Capability-driven hiding.
   - The Equalizer page: PEQ editor with the response graph drawn by a `CustomPainter` from Rust curve points.
   - About, which contains the keyboard shortcuts. YTM rows stay hidden until P10.
-- [ ] **WP5.6 Overlays:** dialogs, popups, cover picker, lyric picker, lyrics batch, smart-playlist modal, tag editor,
+- [x] **WP5.6 Overlays:** dialogs, popups, cover picker, lyric picker, lyrics batch, smart-playlist modal, tag editor,
   shortcuts modal.
-- [ ] **WP5.7 Stats and Recap:** charts drawn with `CustomPainter` (no chart packages), recap story/slides.
-- [ ] **WP5.8 Desktop integration wiring:** MPRIS, tray (close-to-tray), portal dialogs, single-instance forwarding,
+- [x] **WP5.7 Stats and Recap:** charts drawn with `CustomPainter` (no chart packages), recap story/slides.
+- [x] **WP5.8 Desktop integration wiring:** MPRIS, tray (close-to-tray), portal dialogs, single-instance forwarding,
   power tier, Discord RPC, output device and Direct ALSA settings, PipeWire bridge toggle.
-- [ ] **WP5.9 Keyboard shortcut parity** (README table and `SHORTCUT_GROUPS`).
-- [ ] **WP5.10 Linux packaging.**
+- [x] **WP5.9 Keyboard shortcut parity** (README table and `SHORTCUT_GROUPS`).
+- [x] **WP5.10 Linux packaging.**
   - Adapt `packaging/linux/*` to the Flutter bundle layout: `/usr/lib/azurose/{azurose,lib/,data/}` plus a
     `/usr/bin/azurose` symlink.
   - Add the GTK3 dependency. Keep the package names, desktop entry and icons so upgrades happen in place.
   - Formats: `.deb`, `.rpm`, `.pkg.tar.zst`, `.tar.gz`, and `SHA256SUMS.txt`.
-- [ ] **WP5.11 Parity audit.** Walk Appendix B item by item and record evidence (a screenshot step or a test name).
-- [ ] **WP5.12 Global search (`features/search`):**
+- [x] **WP5.11 Parity audit.** Walk Appendix B item by item and record evidence (a screenshot step or a test name).
+- [x] **WP5.18 Playlists detail (S6) and playlist cover/export/import parity** (added from WP5.11 audit): replace `PlaceholderBody` in `playlist_detail_page.dart` with full S6 detail (Favorites, Custom with drag reorder / row remove + Undo / `F2` rename / cover / export, Smart read-only + Edit rules, wide list-detail, S6 states), expose `set_playlist_cover` / `remove_playlist_cover` / `export_playlist_m3u8` / `export_playlist_zip` in `azurose-bridge` + `PlaylistActions`, and wire Playlists header import + GAP-B4 Spotify/YTM link import UI.
+- [x] **WP5.12 Global search (`features/search`):**
   - grouped results with type-ahead
   - keyboard navigation (arrows, `Enter`, `Shift+Enter`)
   - `Ctrl+F` and `/` from anywhere
   - recent searches
-- [ ] **WP5.13 Onboarding and states (`features/onboarding`, plus a states pass on every screen):**
+- [x] **WP5.13 Onboarding and states (`features/onboarding`, plus a states pass on every screen):**
   - the first-run folder picker
   - a non-blocking scan banner
   - empty, error and partial states as listed in the `UX_SPEC.md` states catalogue
-- [ ] **WP5.14 Drag and drop (desktop):** tracks and albums can be dropped onto playlist navigation items and onto the queue pane.
-- [ ] **WP5.15 UX acceptance.** Measure every §3.7 metric task on the Flutter app, compare it with the WP4.8 baselines,
+- [x] **WP5.14 Drag and drop (desktop):** tracks and albums can be dropped onto playlist navigation items and onto the queue pane.
+- [x] **WP5.15 UX acceptance.** Measure every §3.7 metric task on the Flutter app, compare it with the WP4.8 baselines,
   and record the results in `UX_SPEC.md`.
 
-- [ ] **WP5.16 Engine, core and bridge gaps** (`docs/UX_SPEC.md` §15). One owner for the shared engine enums at a time
+- [x] **WP5.16 Engine, core and bridge gaps** (`docs/UX_SPEC.md` §15). One owner for the shared engine enums at a time
   (§0 rule 4), so it runs as ordered sub-WPs, each merged before the next one starts:
   - [x] **5.16a Queue** (branch `p5/wp5.16a-queue-gaps`, merged): GAP-E3 `ClearQueue(Upcoming)`, GAP-E4 single-slot
     undo journal (remove / clear / move in queue, delete custom or smart playlist; token, 8 s, valid only while the
     current queue **entry** (row) is unchanged),
     GAP-E2 cross-section moves, GAP-B1 key-based queue calls; P4 deferrals: session persisted before the audio device is
     released, early-SIGTERM latch.
-  - **5.16b Library queries:** GAP-Q1 (text and chip filters on the albums / artists / tracks pages, added-at and year in
-    `TrackSummary`), GAP-C1 (diacritic folding and word-AND matching, 50 ms on 20k tracks), GAP-E7 (album-scoped
-    ReplayGain scan).
-  - **5.16c Online:** GAP-B2 (single-track lyrics fetch, lyric picker, one-album cover fetch), GAP-B3 (artist pictures:
-    change, reset, refresh), GAP-B4 (Spotify / YouTube Music link playlist import; in scope because iced 1.0.0 has it).
-  - **5.16d Coded status:** GAP-E6 (coded notices), GAP-E8 (coded not-bit-perfect reasons), GAP-E9 (output device lost),
-    GAP-B5 (`inspect_backup_zip` in the bridge), GAP-U1 (UI state under a `ui.` prefix in the settings `extra` map,
-    including window size).
-- [ ] **WP5.17 Vietnamese UI and script coverage (D-24).** `app_vi.arb` for every string. The locale follows the system;
-  Settings → General gets "Language: System / English / Tiếng Việt", stored as `ui.locale` in the settings `extra` map
-  (coordinator decision). Add a glossary to `UX_SPEC.md` §10.3, and Vietnamese goldens for three screens to catch
+  - [x] **5.16b Library queries** (branch `p5/wp5.16b-library-queries`, merged): GAP-Q1 (text and chip filters on the
+    albums / artists / tracks pages, added-at and year in `TrackSummary`), GAP-C1 (diacritic + kana + width folding and
+    word-AND matching, 0.1–4 ms on 20k multilingual tracks), GAP-E7 (album-scoped ReplayGain scan), GAP-B1 remainder
+    (key-based `TrackScope` play/queue incl. `Albums` and `AlbumKeys`).
+  - [x] **5.16c Online** (branch `p5/wp5.16c-online-gaps`, merged): GAP-B2 (single-track lyrics fetch, lyric picker,
+    one-album cover fetch), GAP-B3 (artist pictures: change, reset, refresh), GAP-B4 (Spotify / YouTube Music link
+    playlist import; in scope because iced 1.0.0 has it).
+  - [x] **5.16d Coded status** (branch `p5/wp5.16d-coded-status`, merged): GAP-E6 (coded notices), GAP-E8 (coded
+    not-bit-perfect reasons), GAP-E9 (output device lost), GAP-B5 (`inspect_backup_zip` in the bridge), GAP-U1 (UI
+    state under a `ui.` prefix in the settings `extra` map, device-local in backups, including window size).
+- [x] **WP5.17 Vietnamese UI and script coverage (D-24).** `app_vi.arb` for every string. The locale follows the system;
+  Settings → Appearance gets "Language: System / English / Tiếng Việt", stored as `ui.locale` in the settings `extra` map
+  (coordinator decision; Appearance matches §6.1's 11 groups). Add a glossary to `UX_SPEC.md` §10.3, and Vietnamese goldens for three screens to catch
   overflow. Also: a Japanese-first CJK preference in `data/fontconfig/azurose-fonts.conf` (the owner's library is mostly
   Japanese; fontconfig currently picks a Chinese-form font) with its PSS cost measured. Runs late, as a finishing pass
   after the feature WPs.
@@ -1232,7 +1240,11 @@ from `docs/UX_SPEC.md`.
   stay hidden instead of loading every track key in Dart.
 - Backlog: `azurose-core` tests leave per-process app directories in `/tmp` (`azurose-unit-tests-<pid>`,
   `azurose-contracts-<pid>`).
-- WP5.8: files forwarded from a second launch, and Raise.
+- WP5.6 (from WP5.13): owns the O9 missing-tracks banner and Review dialog (GAP-E5): Dart's `ProjectionEvent` drops
+  the Rust `MissingTracks` DTO and there is no bridge `PruneMissing` command yet; also the §8.3 confirm dialogs and the
+  states of the screens built after WP5.13 (Search, Queue/Lyrics, Full player, Playlists, Stats, Settings, overlays).
+- `crates/azurose-engine/src/protocol/query.rs` is at exactly 600 lines (WP5.12): the next WP that adds to it splits it.
+- WP5.8: separate mini-player window (`Ctrl+M` / S12) remains an open owner question (files forwarded from a second launch and Raise landed in WP5.8).
 - WP5.9: Alt+Enter on cards, and keyboard traversal in grids.
 - WP5.10: packages must keep the bundle's `data/` tree (`data/fontconfig/azurose-fonts.conf`).
 - Every WP that runs the app follows D-25: headless only, through `tools/shot/run-headless.sh`, never on the owner's
@@ -1282,10 +1294,8 @@ existing install in place.
 
 - [x] **WP6.1 Move Android Rust.**
   - `legacy/android/rust/azurose-usb` → `crates/azurose-usb`.
-  - Classify the 83 `#[uniffi::export]` declarations (217 callables) in `azurose-ffi`: **UI-facing** → frb API (94);
-    **service/backend-facing** → uniffi in `azurose-bridge` (37, incl. `R128BatchScanner` MediaCodec PCM path and
-    `MediaLibraryService` twins); **delete** (86); plus 2 foreign traits (`ScanProgressListener`, `UriOpener`). See
-    `docs/android/ffi-classification.md`.
+  - Classify the 83 `azurose-ffi` exports: **UI-facing** → frb API (most of them); **service/backend-facing** → uniffi in
+    `azurose-bridge`.
 - [x] **WP6.2 `packages/azurose_platform/android`.**
   - Port `AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`,
     `usb/`, `dsd/` and `dsp/`.
@@ -1294,8 +1304,7 @@ existing install in place.
   - The service calls `engine_init` itself when started without the UI.
 - [x] **WP6.3 Engine-side mobile behaviour.**
   - Port what `PlaybackCoordinator`, `CrossfadeFsm` and `WindowReconciler` do into the engine and backend contract,
-    using `BackendDriven` crossfade with the ExoPlayer media-item window (and decide the engine direct-id model for
-    Android `usb-direct` vs `alsa/hw:` carried from WP6.2).
+    using `BackendDriven` crossfade with the ExoPlayer media-item window.
   - Then delete them.
 - [x] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
 - [ ] **WP6.5 Mobile UI.** Compact layouts come from `docs/UX_SPEC.md`, which adapts the desktop-first design. They reuse
@@ -1342,9 +1351,9 @@ confirm the UI re-attaches with correct state; log the engine instance pointer f
 
 - [ ] **WP7.1** Bump the version to **2.0.0** (O-07) with `tools/version/bump`. Unify CI on `v*` tags. `release.yml`
   builds the Linux packages and the Android APKs and publishes a GitHub Release titled `Azurose 2.0.0`.
-- [ ] **WP7.2** Write release notes plus an upgrade note for the friends: data is kept; YTM is temporarily unavailable.
-- [ ] **WP7.3** Delete `legacy/` (history stays reachable through the `legacy-*` tags; P10 reads the Android pure-Rust
-  `ytm/` module from `legacy-android-1.0.1`) and the legacy workflows.
+- [ ] **WP7.2** Write release notes plus an upgrade note for the friends: data is kept; YouTube Music is available
+  again (ported in P10, D-27).
+- [ ] **WP7.3** Delete `legacy/` (history stays reachable through the `legacy-*` tags) and the legacy workflows.
 - [ ] **WP7.4** Fully rewrite `Guideline.md` and `docs/Architect.md` for the Flutter + Rust architecture, and update the README
   platform table and resource figures with fresh measurements. Replace Guideline §4 (iced UI rules) with the §3.6
   UI rules, and apply O-12.
@@ -1365,7 +1374,7 @@ numbers. Rewrite Guideline.md and docs/Architect.md for the new architecture; re
 
 ---
 
-### P8 — Windows (3–5 weeks)
+### P8 — Windows (3–5 weeks; the last phase, D-27)
 
 **Preconditions:**
 - A Windows machine or VM with Flutter, Visual Studio Build Tools (C++ workload) and the Rust MSVC toolchain.
@@ -1392,6 +1401,8 @@ numbers. Rewrite Guideline.md and docs/Architect.md for the new architecture; re
 - [ ] **WP8.5 Packaging.**
   - Unsigned **Inno Setup** installer plus a portable `.zip`. MSIX is not an option without a signing certificate.
   - The release notes explain the SmartScreen "More info → Run anyway" step.
+- [ ] **WP8.7 YouTube Music on Windows** (moved from WP10.2 by D-27): the P10 pure-Rust YTM source, sign-in and
+  music video (desktop `Texture` fed by mpv, WP10.4) on Windows.
 - [ ] **WP8.6** Write `tools/perf/windows-measure.ps1` (working set and private bytes, startup) and set the Windows budgets (section 7.2).
 
 **Exit:**
@@ -1469,15 +1480,15 @@ bit-perfect on iOS; report caps as sample-rate matched.
 
 ---
 
-### P10 — YouTube Music Port (3–5 weeks)
+### P10 — YouTube Music Port (3–5 weeks; starts right after P5, alongside the rest of P6, and before the P7 cutover, D-27/D-29)
 
 - [ ] **WP10.1 Choose a base (O-10).**
   - Desktop: `azurose-online/ytm`, using yt-dlp + Node.js + innertube.
-  - Android: pure-Rust `ytm/` with `decipher`, `player` and `parse` (about 5.8k lines; read from tag
-    `legacy-android-1.0.1` at `legacy/android/rust/azurose-core/src/ytm` once WP7.3 deletes `legacy/`).
+  - Android: pure-Rust `ytm/` with `decipher`, `player` and `parse` (about 5.8k lines).
   - Recommendation: **the Android pure-Rust implementation**. It needs no external tools, so it is lighter and portable
     to Windows and iOS.
-- [ ] **WP10.2** Audio streaming, sign-in (cookie import), Home/Explore/Search/Library, and radio on Linux, Android and Windows.
+- [ ] **WP10.2** Audio streaming, sign-in (cookie import), Home/Explore/Search/Library, and radio on Linux and Android.
+  Windows gets it in WP8.7 (D-27).
   - IA placement per O-17 (decided): YTM is a source, not a destination.
     - Fill the slots `UX_SPEC.md` reserved: the Local / YTM source filter in Library and the YTM group in Search.
     - YTM Home/Explore open as pages from those entry points.
@@ -1536,8 +1547,11 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | ID | Question | Phase | Recommendation |
 |---|---|---|---|
 | D-26 | **Owner rule (2026-12-13): escalate stuck fixes.** A finding or bug that is still open after 2 fix rounds by the implementation agent, or an agent that is clearly stuck (same failure repeated, a fix that adds a new blocker), goes to a stronger implementer: Claude Opus 5.5 medium, or Gemini 4 Neon medium on Antigravity when Claude is out of quota. The reviewer stays the owner's choice. Every escalation is recorded in the change log | Owner |
+| D-27 | **Owner request (2026-12-14): YouTube Music earlier, Windows last.** Execution order becomes P5 → P6 → P10 (YTM) → P7 (cutover) → P9 (iOS) → P8 (Windows). Azurose 2.0.0 ships with YTM on Linux and Android; YTM on Windows moves to WP8.7. Phase numbers and WP IDs are unchanged. Supersedes the P8-before-P9 ordering and the "YTM temporarily unavailable" note in WP7.2 | Owner |
+| D-28 | **Owner decisions (2026-12-14):** (1) WP6.4 keeps the **push model**: Android pushes the MediaStore/SAF feed into the engine, plus `refreshLibraryFeed` to re-gather; this replaces the §8 pull trait for the library feed. (2) §3.8 Dart rule 4 allows a `_state.dart` suffix in `application/` for pure state and helpers; the coordinator may adjust merged WP5.5 code to use it. (3) The PEQ editor is **disabled while bit-perfect (direct) output is active**, with a short explanation; this reverses the WP5.5 coordinator choice. (4) The full-player spec chip (codec · rate · depth · bitrate) shows for **local files too**, not only streamed tracks: the playback snapshot gains those fields. | Owner |
+| D-29 | **Owner request (2026-12-14): YTM even earlier.** P10 starts as soon as P5 is done, before P6 is finished: WP10.1/WP10.2 on Linux first; the Android part of WP10.2 follows WP6.5 (compact UI). Remaining P6 WPs share the implementer slots. Refines D-27 | Owner |
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | **Decided by the coordinator under D-24 (2026-12-13): GTK calls in the runner** (no extra package; WP4.3/WP4.5 already size, maximise and guard the window there; WP5.1 adds the borderless title bar the same way) |
-| O-08 | Linux renderer (Impeller vs Skia/GL) | WP5.1 (coordinator, D-24) | Decide from headless GPU measurements on the real app in WP5.1 (P1 spike: Skia −16 MB idle). P4 ships Impeller (OpenGLES): 133–148 MB idle PSS headless, 228 MB on the owner's Wayland session |
+| O-08 | Linux renderer (Impeller vs Skia/GL) | WP5.1 (coordinator, D-24) | **Decided by the coordinator under D-24 (2026-12-14): Skia/GL default** (`--enable-impeller=false` in `my_application.cc`, keeping `FLUTTER_ENGINE_SWITCHES` env override). Evidence (gamescope headless GPU, 1920×1080, real app): Skia 142.5–145.6 MB idle PSS / 210–245 ms cold start vs Impeller 155.5–155.9 MB / 241–306 ms (−12.2 MB PSS / −7.8%, matching P1 spike and D-10 lightness priority) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
 | O-10 | YTM implementation base | P10 | **Decided (D-24): Android's pure-Rust `ytm/`**; WP10.1 still records the comparison |
 | O-14 | Colour scheme variant: keep Tonal Spot (1.0 continuity) or move to `vibrant` / `expressive` | P5 (owner review of goldens) | **Decided by the coordinator under D-24 (2026-12-13): keep Tonal Spot.** Evidence: `app/test/goldens/scheme_variants/` (default `#FF6B35` and a blue cover seed × 3 variants × light/dark). `expressive` shifts the accent hue (orange seed → blue buttons, blue seed → green), which breaks the cover-accent identity; `vibrant` keeps the hue and is the fallback if the owner wants more colour |
@@ -1766,7 +1780,7 @@ The legacy apps are frozen. If a **data-loss** bug in a frozen release affects t
 | V-10 | MPRIS (zbus) and tray (ksni) on Rust threads coexist with the GTK main loop | WP1.3 |
 | V-11 | Size of the Material Symbols subset and the subsetting tooling | WP4.4 |
 | V-12 | Timing precision of Media3 crossfade driven by the engine | WP6.3 |
-| V-13 | Flutter's Android Gradle tooling may apply its own split-per-ABI `versionCode` rule. Confirm the section 10.2 scheme is what actually ships, so the upgrade from Compose 1.0.1 is never treated as a downgrade | **Verified (WP6.9):** `androidComponents.onVariants` overrides Flutter's ABI×1000 scheme to `base*10 + {0,1,2}` and CI asserts it via `aapt2` (plus `base*10 > 22` on signed builds); WP6.7 tests the full 1.0.1→2.0.0 upgrade |
+| V-13 | Flutter's Android Gradle tooling may apply its own split-per-ABI `versionCode` rule. Confirm the section 10.2 scheme is what actually ships, so the upgrade from Compose 1.0.1 is never treated as a downgrade | WP6.7 |
 | V-14 | `material_ui` works with the pinned Flutter (≥ 3.47) on all four targets, and its desktop behaviour (menus, focus, hover, scrollbars, `NavigationDrawer`) is good enough on Linux and Windows | WP1.2 / WP4.4 |
 | V-15 | Which Expressive pieces the pinned `material_ui` actually ships (list as of 1.13.0 in §3.6), and that the Expressive `StyleVariant` applies app-wide through the theme | WP1.2, then every upgrade (WP7.5) |
 
@@ -1793,10 +1807,10 @@ The legacy apps are frozen. If a **data-loss** bug in a frozen release affects t
 | P4 (incl. UX audit, spec and G2) | 3–4.5 wk | 9.5–18 wk |
 | P5 (parity + new UX, official components) | 6–9 wk | 15.5–27 wk |
 | P6 | 4–6 wk (about half overlaps P5) | 17.5–30 wk |
-| P7 | ~1 wk | **~4.5–7.5 months to Azurose 2.0.0 on Linux + Android** |
-| P8 | 3–5 wk | |
+| P10 (YTM, before the cutover, D-27) | 3–5 wk | |
+| P7 | ~1 wk | **~5.5–8.5 months to Azurose 2.0.0 on Linux + Android, with YTM** |
 | P9 | 4–8 wk | |
-| P10 | 3–5 wk | **~7–11.5 months for all four platforms plus YTM** |
+| P8 (Windows, last) | 3–5 wk | **~7–11.5 months for all four platforms plus YTM** |
 
 These are estimates, not commitments. Re-estimate at every gate using actual velocity.
 
@@ -1843,12 +1857,32 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 
 ---
 | 2026-12-13 | **WP5.16a merged** into `phase/p5` (`fba27fe`): `ClearQueue(Upcoming)`, single-slot undo journal (`Command::Undo{token}`, `UndoAvailable` / `UndoExpired`; remove / clear / move in queue, delete custom or smart playlist; 8 s), cross-section queue moves, key-based album queue calls in the bridge, session persisted before the audio release, early-SIGTERM latch, `EngineStopped` terminal bridge item. Rule refined by the coordinator: an Undo is valid only while the current queue **entry** (row) is unchanged; repeat-one replay, retries, resume and session-restored Play keep it, and the queue itself decides entry moves. The playing source row dragged into "Play next" re-anchors the user section (played user items above it stay played; coordinator chose this over dropping them). Reviews (Claude Sonnet 5.5 high, 5 rounds): 2 blockers + 4 important, then 1 blocker + 4 important, then 1 blocker + 2 important, then 1 blocker + 4 important, then 2 doc nits (fixed by the coordinator). **First D-26 escalation:** round 5 was implemented by Claude Opus 5.5 medium after four DeepSeek rounds kept missing current-entry paths. 880 Rust tests (976 with all features), 117 Flutter tests on the merged tree. |
-| 2026-12-14 | **P6 started early** (owner-approved deviation: `phase/p6` branched from `phase/p5` at `db2e657` while P5 is still in progress; Android SDK/NDK 27.3+28.2 already installed). **WP6.1 merged** into `phase/p6` (ticked): moved `legacy/android/rust/azurose-usb` → `crates/azurose-usb` (pure renames, `git log --follow` preserved, Android check/clippy in `rust.yml`, leaf-crate enforcement in `tools/lint/check_crate_deps.sh`, in-tree legacy path dep kept compiling); classified all 83 `#[uniffi::export]` declarations (217 callables: 94 frb, 37 uniffi incl. `R128BatchScanner` MediaCodec PCM path per ADR 0003 R1 and `MediaLibraryService` twins, 86 delete) + 2 foreign traits in `docs/android/ffi-classification.md`. Coordinator decision: P10 reads Android's pure-Rust `ytm/` (`legacy/android/rust/azurose-core/src/ytm`) from tag `legacy-android-1.0.1` so WP7.3 can delete `legacy/` cleanly. Reviews: round 1 (Claude Sonnet 5.5 high) 0 blockers + 4 important + 8 nits, fixed in `fe06851`; round 2 (Gemini 4 Hydrogen high) no findings. |
-| 2026-12-14 | **WP6.2 merged** into `phase/p6` (ticked): single `libazurose_bridge.so` carrying both `frb` and `uniffi` (0 duplicate symbols on `arm64-v8a` & `x86_64`, `azurose-usb` gated to `target_os = "android"`, shared engine singleton verified by `tests/uniffi_engine_identity.rs`, `MobilePlaybackBackend` foreign trait, MediaLibraryService twins, USB/DSD/`R128BatchScanner` wrappers); `packages/azurose_platform/android` with Media3 `AzuroseMediaService`, `AzuroseMobileBackend`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`, `usb/`, `dsd/`, `dsp/`. Reviews (Gemini 4 Hydrogen high): round 1 1 blocker (sync foreign-trait/sink `catch_unwind`) + 4 important (album browse order, main-thread offload + `block_on_engine` re-entrancy, load/stop/shutdown/pause/seek races, `isMuted` persistence) + 3 nits, fixed in `116cb48`; round 2 0 blockers, 1 important (`togglePause` vs in-flight `load`) + 2 nits (`COMMAND_SEEK_TO_NEXT_MEDIA_ITEM` removal, full `MockBackend` panic coverage), all fixed by coordinator at merge. Carried to WP6.3: engine direct-id model for Android `usb-direct`, gapless/window/crossfade. |
-| 2026-12-14 | **WP6.3 merged** into `phase/p6` (ticked): engine-driven mobile playback (`BackendDriven` crossfade with ExoPlayer two-item gapless window, `is_direct_device_id` supporting Android `usb-direct` alongside `alsa/hw:`, `azurose-engine` tests `mobile_crossfade.rs` + `mobile_gapless.rs`, `AzuroseMobileBackend` gapless/crossfade/ReplayGain/bit-perfect demotion matrix, `WindowCrossfadeTest`). Reviews (Gemini 4 Hydrogen high): round 1 3 blockers (`STATE_ENDED` mid-fade stall, audio-focus transfer order in `commitFadeOnMain`, 658-line test file split) + 6 important (`savedOutputReplacement` preserving `usb-direct`, `pendingAbortReason` not swallowed, gapless ReplayGain, short-track `STATE_ENDED` on spare, `TogglePlayPause` mid-fade gapless re-arm, `bitPerfectFor` demotion) + 1 nit, fixed in `0464773`; round 2 0 blockers, 0 important, 3 nits (`@Volatile lastDspChain`, `windowNextKey`/`currentDetail` cleanup on transition, `spareListener.STATE_ENDED` `pendingAbortReason`/`fadeAborted` parity), fixed by coordinator at merge. Hardware crossfade timing verification (V-12) deferred to WP6.8. |
-| 2026-12-14 | **WP6.4 merged** into `phase/p6` (ticked): Android library source — Kotlin MediaStore/SAF feed pushed into `ExternalFeed` (push model plus `refreshLibraryFeed` re-gather; dedicated feed executor), `UriOpener` kept, narrowed SAF rescan after tag edits with refreshed stamps, ReplayGain apply queue/busy gates, WRITE_EXTERNAL_STORAGE (maxSdk 29) + `requestLegacyExternalStorage`. Data safety on feed hosts: scan roots are the configured folders only (no track-parent walk); a vanished volume root counts as absent; an empty configured folder is never decisive (also before the first feed); `MissingTracks` counts the suspect tracks and carries the feed volume roots; `PruneMissing` never walks feed volume roots unless configured. Desktop unchanged. Reviews (Claude Sonnet 5.5 high): round 1 1 blocker + 7 important, round 2 1 blocker + 5 important, round 3 3 important + 2 nits; per D-26 Opus 5.5 medium fixed round 3 (`8905a52`, `bc36801`), checked by the coordinator. Coordinator decisions: keep a configured volume root walkable in `PruneMissing`; the startup "missing files" hint for an ejected card is left to WP6.5. Verified at the merged tree (identical to `bc36801`): 1016 Rust tests, clippy, crate deps, flutter analyze. Owner question still open: push model vs the §8 pull trait (coordinator recommends push plus refresh, as built). |
-| 2026-12-14 | **WP6.6 merged** into `phase/p6` (ticked): ported remaining Kotlin lookup normalisations (`clean_track_title`, case-insensitive `http://` upgrade, generic-title list) into `crates/azurose-online` with shared lyrics fallback title deduplication and iTunes retry error isolation; deleted `legacy/android/.../online/{artwork,lyrics,playlist,LookupNormalize.kt}` while keeping `online/ytm` and `YtmDataSource` intact for P10; synced `docs/Architect.md` noting WP5.16c picker/playlist commands arrive when `dev` merges into `phase/p6`. Reviews: round 1 (Claude Sonnet 5.5 high) 1 blocker (`normalize_https` multibyte UTF-8 slice panic) + 1 important (`clean_track_title` gaps) + 4 nits, fixed in `cfde28c`; round 2 (Gemini 4 Hydrogen high fallback while Claude was rate-limited) MERGEABLE (0 blockers, 0 important, 1 minor nit). Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, `flutter test`, Dart/Rust/README lints, FRB up to date. |
-| 2026-12-14 | **WP6.9 merged** into `phase/p6` (ticked): Android CI (`.github/workflows/android.yml`) and `app/android/` Flutter runner scaffold (`dev.okarin.azurose`, `targetSdk = 35`, NDK `28.2.13676358`, `localeFilters = ["en", "vi"]`, `INTERNET` + `allowBackup="false"`, Gradle 9.5.0 wrapper with `distributionSha256Sum`, `AZUROSE_FANART_KEY` compile-time wiring). Security: all 18 actions SHA-pinned; release APKs built unsigned without `AZUROSE_KEY*` then signed in a separate `apksigner` step (`workflow_dispatch`-only safe default, owner Q recorded for push-to-`dev` signing); CI verifies `aapt2` split versionCodes `base*10 + {0,1,2}` (settling V-13), `base*10 > 22` on signed builds, and certificate SHA-256 match. `docs/Architect.md` and `docs/DEVELOPMENT.md` synced. Reviews: round 1 (Claude Sonnet 5.5 high) 1 blocker (secret exposure / unpinned actions / push signing) + 3 important + 4 nits, fixed in `d6c944d`/`eb38362`/`2ad6891`; round 2 (Gemini 4 Hydrogen high fallback) MERGEABLE with no findings. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, `flutter test`, Dart/Rust/README lints, FRB up to date. |
+| 2026-12-14 | **WP5.0 merged** into `phase/p5` (ticked): shared composite widgets in `packages/azurose_ui` (`CoverImage` with `cacheWidth`, `AlbumCard`, `TrackRow`, `NowPlayingSurface`, `ActionMenuButton` on official `material_ui` components) and the `app/lib/core/actions/` catalogue (`TrackActions`, `AlbumActions`, `ArtistActions`, `PlaylistActions`, `QueueActions`, `SelectionActions`, `ActionSnackBarService`/`Host`, `UndoCoordinator` binding `UndoAvailable`/`UndoExpired` tokens); library/player/shell adopted the composites; goldens added and updated. Reviews: round 1 (Claude Sonnet 5.5 high) fixed in `40b85e8`, merged WP5.16a + Undo wiring (`fc571dd`); round 2 (Gemini 4 Hydrogen high) 1 blocker (Undo snackbar shown before `UndoAvailable` token) + 3 important (`_paused` latch split, `DismissDirection.none`, empty menu guard) + 4 nits, fixed in `d1e8361`; round 3 (Gemini 4 Hydrogen high) 0 blockers, 0 important, 1 nit (`!alt` guard on `AlbumCard` `Enter` fallback, fixed by coordinator at merge). |
+| 2026-12-14 | **WP5.16b merged** into `phase/p5` (`2e5099e`, ticked): closes GAP-Q1 (`AlbumFilter`, `ArtistFilter`, `TrackFilter`, chip filters, `TrackSummary.year`/`added_at`), GAP-C1 (NFKC width + case + Latin/Vietnamese diacritics `đ/Đ → d` + hiragana⇄katakana search/sort folding per 2026-12-13 owner decision; multilingual 20k-track index 2.0 MiB / 23 ms, search 0.1–4 ms vs 50 ms budget), GAP-E7 (`Library::ScanReplayGainAlbum`), and GAP-B1 remainder (`play_scope`/`insert_play_next_scope`/`add_scope_to_queue` with optional `LibrarySort` natural order, `TrackScope::Albums { sort, filter }` and `TrackScope::AlbumKeys`). Coordinator decisions: artist identity (`artist_key`/`group_artists`) stays 1.0 `to_lowercase` so persisted artist pictures never orphan; sort order uses the fold; liked source title `"Favorites"`, `Albums`/`AlbumKeys` source title `"Albums"`; track "Recently added" uses the album's `added_at`. Pre-existing `end_to_end` flake fixed. Reviews: round 1 (Claude Sonnet 5.5 high) 1 blocker + 2 important + 5 nits + flake, fixed in `1f21b91`; round 2 (Gemini 4 Hydrogen high) 0 blockers, 1 important (`TrackScope::Albums` unknown `filter.artist` fallback) + 2 nits (`end_to_end.rs` snapshot poll, `FakeBridge` natural sort / negative `start`), all fixed by coordinator at merge. |
+| 2026-12-14 | **WP5.16c merged** into `phase/p5` (ticked): closes GAP-B2 (`search_online_lyrics`, `apply_lyrics` with explicit `LyricsSaveTarget::{Sidecar, Cache}` and local-file sidecar guard + cache-first reload, `search_online_album_covers`, `SetAlbumCoverFromUrls` with `(name, artist)` `resolve_library_key`), GAP-B3 (artist pictures `change`/`reset`/`refresh`/`refresh_all` + `artist_picture` query + `ArtistPictureChanged` event on 1.0 `to_lowercase` keys), and GAP-B4 (`preview_playlist_link_import` + `CreatePlaylistFromLinkImport`). Reviews (Gemini 4 Hydrogen high): round 1 0 blockers + 3 important (duplicate-title album cover key, sidecar path guard, cache-first lyrics reload), fixed in `3f24d45`; round 2 1 one-token `#[cfg(feature = "ytm")]` compile fix (`doc: Some(doc)` at `lyrics.rs:192`), fixed by coordinator at merge and verified with `--all-features`. |
+| 2026-12-14 | **WP5.1 merged** into `phase/p5` (`0e99607`, ticked): unified IA shell (`AppShell`), adaptive navigation (extended 256 dp rail with temporary auto-collapse when pane opens), supporting-pane host ("Up next \| Lyrics", inline ≥920 dp, modal overlay 840–919 dp scoped to content area, hidden <840 dp), borderless GTK title bar (`my_application.cc`, O-06, wide search field §2.5), desktop player bar (1440 dp max inner row for D-25 1920×1080, output/bit-perfect chip, `track_cover_path` + `CurrentCoverController`), compact mini player, live cover accent & re-theming (`AppThemeController`, Tonal Spot), full snapshot platform fields, `RepaintBoundary` on tick progress. **O-08 decided (coordinator, D-24): Skia/GL default** (−12.2 MB PSS / −7.8%, 142.6 MB idle PSS / 211 ms cold start headless GPU; `FLUTTER_ENGINE_SWITCHES` override kept; 4/4 `launch-matrix.sh` pass). Reviews (Gemini 4 Hydrogen high): round 1 0 blockers + 7 important + 6 nits, fixed in `17a530d`; round 2 0 blockers + 3 important (`Esc` yielding to `PopupRoute`/`Drawer`, title-bar search tap refocus, `FocusNode.enclosingScope` guard) + 1 nit (`AppShell` initial settings generation seed), all fixed by coordinator at merge. 201 app tests + 60 `azurose_ui` tests + 16 bridge tests green. |
+| 2026-12-14 | **WP5.16d merged** into `phase/p5` (`bff9e09`, ticked — **all of WP5.16 a–d complete**): closes GAP-E6 (47 stable `NoticeCode` variants + `params` + `text` fallback across engine, bridge, Dart, CLI), GAP-E8 (`BitPerfectReason` across `azurose-core`, `azurose-audio-linux`, `azurose-audio-mpv`, engine, bridge, Dart), GAP-E9 (`Audio::OutputDeviceLost` coded event + `ProjectionState.outputDeviceLost` auto-clear on output switch or device return), GAP-B5 (`inspect_backup_zip` → `ZipArchiveSummary`), and GAP-U1 (`ui.*` UI-state entries in `Settings.extra`, prefix-validated and device-local in backups). Review (Gemini 4 Hydrogen high): 0 blockers, 4 important (clearing `outputDeviceLost` in `ProjectionController`, consistent `matched`/`unmatched` params on `PlaylistImported`, `error` param on `ListensImportFailed`, coding 4 remaining error notices) + doc nits, all fixed by coordinator at merge. All 45 Rust test suites, `--all-features` clippy, FRB, lints, and 205 Flutter tests green. |
+| 2026-12-14 | **WP5.2 merged** into `phase/p5` (`1f22265`, ticked): Library Albums · Artists · Tracks tabs (filter, sort, grid/list), album and artist detail views, desktop multi-select with a contextual action bar, empty and scan-in-progress states (scan banner expiry owned by the projection store). Reviews (Gemini 4 Hydrogen high): round 1 9 findings, fixed in `f55af37`; round 2 2 important (stale artist-row key-handler context, artist-detail retry awaits) + 1 size nit, fixed by the coordinator at merge; `ProjectionStatus`/`ProjectionState` moved to `projection_state.dart` to keep `projection.dart` under the 500-line hard limit. Verified on the merged tree: `flutter analyze` clean, 245 Flutter tests, import and README lints 0 violations. Lead failover: the Gemini lead hit its Antigravity quota mid-merge; the Opus lead took over and pushed. |
+| 2026-12-14 | **WP5.13 merged** into `phase/p5` (ticked): `features/onboarding` (`/welcome` outside the shell with a router gate driven only by projection state: ready ∧ `library_folder_count == 0` ∧ no tracks ∧ no scan ∧ not skipped; skip in `ui.onboarding_skipped`), additive `library_folder_count` on `LibraryMeta`/`Library::Changed`, bridge `pick_music_folders` (portal, typed `FolderPickError`; new appended bridge code `FolderPickerUnavailable` only for a missing portal) and `scan_folders` (persists folders, queues the scan while one runs), scan banner moved to `app/shell` with a localized phase, Library empty/error states (Add music, Try again + Copy details via `formatBridgeError`), one-time restored-from-backup dialog. Reviews (Claude Sonnet 5.5 high, Antigravity out of quota): round 1 5 important + 3 nits; round 2 1 important (picker failures misclassified by message text) + 2 nits; fixed in `1de3d79` and checked by the coordinator. Copy decisions by the coordinator (owner may revise): Settings stays behind the gate on first run; FilledButton "Try again" + "Copy details"; shorter `libraryLoadErrorBody`. Verified on the merged tree: 932 Rust tests, 281 Flutter tests, analyze, import/crate/README lints, FRB up to date. |
+| 2026-12-14 | **WP5.12 merged** into `phase/p5` (ticked): `features/search` with grouped type-ahead results (200 ms debounce, stale-answer drop, Enter on a pending query searches now and activates only the matching answer), type chips, Show all, the §8 states (previous results kept under a failure banner; only the field's Enter is inert then), recent searches in `ui.search.recents` (recorded on activation), keyboard per §9.3 with an IME composing guard and two-press Esc (clear, then leave), tap = play on Compact and touch Medium, select-then-play on Expanded. Additive engine `artist_key: Option<String>` on `TrackSummary`/`AlbumSummary` (`single_artist_key`, kept only when an artist page exists) replaces Dart-side key derivation in search. Reviews (Claude Sonnet 5.5 high): round 1 1 blocker (Enter on stale results) + 5 important + 5 nits; round 2 3 important + 5 nits; fixed in `607c065`, checked by the coordinator. UX choices made by the coordinator (owner may revise): recents on activation, two-press Esc, tap rules above. Verified on the merged tree: 934 Rust tests, clippy, 319 Flutter tests, analyze, lints, FRB up to date. |
+| 2026-12-14 | **WP5.4 merged** into `phase/p5` (ticked): `features/player` supporting pane with Up next (two-section queue: "Play next" above "Next from <source> · k of n", drag/drop with a drop-target resolver, multi-select, row menu, keyboard Delete/Alt+↑/↓ scoped to the focused row and never while its menu is open, save queue as playlist, clear upcoming) and Lyrics (synced view with active-line follow and a bounded mid-song scroll estimate, plain lyrics). Engine: authoritative queue source summary (a known source with no title clears it) and `upcoming_source_start` = 0 while nothing plays. Reviews (Claude Sonnet 5.5 high): three rounds; the menu-Delete finding was still open after two implementer rounds, so per D-26 Opus 5.5 medium fixed round 3 (`3028b58`, `5bc9dfc`, `a52eb9f`), checked by the coordinator. Verified on the merged tree (identical to `a52eb9f`): 936 Rust tests, clippy, 360 Flutter tests, analyze, lints, FRB up to date. |
+| 2026-12-14 | **WP5.5 merged** into `phase/p5` (ticked): `features/settings` (all sections per UX_SPEC, settings search, PEQ editor with Rust-sampled response curve, live debounced apply, saved profiles/presets/import). Engine: `ListensCount` query (parked until the listen history loads), `PeqCurve { points, effective_preamp }`. Settings "Add folders" uses the shared `Bridge.scanFolders` from WP5.13. The PEQ editor stays enabled on direct output (coordinator decision); it follows an external change of the live profile (backup import) by comparing with the profile last read from the engine, never the last one sent. Reviews (Claude Sonnet 5.5 high): three rounds; findings still open after two implementer rounds, so per D-26 Opus 5.5 medium fixed round 3 (`bfe13bd`), checked by the coordinator. The coordinator also fixed a race in the WP5.16b test `album_scoped_scan_tags_only_that_album_with_the_usual_events` (the scan's own completion notice follows `ScanFinished`). Verified on the merged tree: 938 Rust tests, clippy, 403 Flutter tests, analyze, lints, FRB up to date. Open owner question: allow a `*_state.dart` suffix for pure state/helpers in `application/` (§3.8 rule 4; `peq_controller.dart` is 385 lines, over the 300-line soft limit). |
+| 2026-12-14 | **D-27 (owner): order changed** to P5 → P6 → P10 (YTM) → P7 (2.0.0 with YTM) → P9 (iOS) → P8 (Windows, last). Status board note, ordering logic, WP7.2, WP10.2 (Linux + Android), new WP8.7 (YTM on Windows) and the timeline updated. |
+| 2026-12-14 | **D-28 (owner):** WP6.4 push model confirmed; `_state.dart` suffix allowed in `application/` (§3.8 rule 4 and `check_dart_imports.dart` updated); PEQ editor disabled under bit-perfect output (follow-up WP5.5b after WP5.8 merges, since both touch `features/settings`); spec chip for local files (added to WP5.3's next fix round, additive playback-snapshot fields). |
+| 2026-12-14 | **D-29 (owner):** P10 (YTM) starts right after P5, in parallel with the rest of P6 (Android YTM after WP6.5). |
+| 2026-12-14 | **WP5.8 merged** into `phase/p5` (ticked): Linux desktop integration wiring — borderless title-bar close routed through `handleRequestAppExit` (close-to-tray, first-close prompt with single-flight guard, concurrent quit dismissal, fresh settings re-read on Remember, orderly engine shutdown + session/queue save), GTK runner window hide/show/minimise visibility sync, portal file/folder pickers (`crates/azurose-bridge/src/api/pickers.rs`) with graceful fallback + error snackbars, condvar-backed single-instance launch forwarding (`OpenUris` + `Raise`), power-tier animation disable override (`AnimationsAwarePageTransitionsBuilder`, zero-duration close prompt, `snapshotProvider.select` at app root), and `docs/Architect.md` sync. Reviews: round 1 (Claude Sonnet 5.5 high) 1 blocker (title-bar Close bypassing cancelable exit) + 6 important + 6 nits, fixed in `46e8411`/`ed3da33`; round 2 (Gemini 4 Hydrogen high fallback while Claude was rate-limited) MERGEABLE with no findings. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, 425 Flutter tests, Dart/Rust/README lints, FRB up to date. Open owner question: separate mini-player window WP before P7 (`ToggleMiniPlayer` currently falls back to raising the main window). |
+| 2026-12-14 | **WP5.3 merged** into `phase/p5` (ticked): fullscreen player and synced lyrics — wide content-area layer (UX-D7, `FullPlayerLayer` + `fullPlayerProvider`) and Compact/Medium `/player` route (UX-D21, four tabs), tonal cover-seeded surfaces with no blur (`MaterialShapes` cover clip), click-to-seek synced lyrics, single `AppSnackBarHost` above the `Navigator`, player-bar output chip → Settings audio group, and **D-28 local-file spec chip** (additive `codec`/`sample_rate`/`bits_per_sample`/`bitrate_kbps` on engine playback `TrackRef`, normalized via `Track::short_codec()` with `"AUDIO"` filtered out). Fullscreen headless PSS 178.2 MB (well under D-23 ceiling 441 MB). Reviews: round 1 & 2 (Claude Sonnet 5.5 high) fixed in `6dcd85c` and `ad44a06`; round 3 (Gemini 4 Hydrogen high fallback) verified all round-2 findings fixed with 0 blockers, 1 one-line important (`Track::short_codec()` in `types.rs`) + 3 nits (`ref.mounted`, `README.md`), fixed by the coordinator at merge (`cff9a3d`) with unit tests. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, `flutter test`, Dart/Rust/README lints, FRB up to date. Carried to WP5.6: heart/+playlist/⋮ Go-to keys and O4 audio panel. |
+| 2026-12-14 | **WP5.5b merged** into `phase/p5` (D-28 follow-up): PEQ editor disabled under bit-perfect/direct output with official `Card`+`ListTile` notice (`settingsPeqDirectOutputNotice/Hint`), controller write guards + pending/in-flight apply cancellation, and pure state/helpers split into `features/settings/application/peq_state.dart`. Review round 1 (Gemini 4 Hydrogen high): 0 blockers, 2 important (resync `draft`/`curve` from engine when direct output cancels a pending apply; unfocus + revert uncommitted text in focused band `TextField`s on disable) + 2 nits (`snapshotProvider.select(directOutputActive)` in `equalizer_section.dart`, early `_directActive` guard in `resetDraft`), all fixed by the coordinator at merge with 2 regression tests (480 Flutter tests, `flutter analyze`, Dart/README lints clean). |
+| 2026-12-14 | **WP5.7 merged** into `phase/p5` (ticked): `features/stats` (Stats overview with Lifetime/Month/Year/4-week periods, custom-painted bar charts with no chart packages, Top lists, Rankings, Listener persona, History with all-time per-source removal + import/export dialogs, and full Recap story/slides with keyboard & scrollable tap zones, goldens + `AZUROSE_SHOT` steps, `api/stats.rs` bridge + FRB). Reviews: round 1 (Claude Sonnet 5.5 high) 3 blockers + 7 important + nits, fixed in `234e276a`; round 2 (Gemini 4 Hydrogen high fallback) 0 blockers + 3 important (`_onRecapReady` failure guard with existing summary, scrollable tap zones, no period-count fallback in all-time source delete) + 3 nits, fixed in `2fc8bbb8` via D-26 escalation to Gemini 4 Neon medium (while Muse Ember endpoint was briefly unavailable and Claude hit its 5h limit); round 3 (Gemini 4 Hydrogen high) MERGEABLE with no findings. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, 524 Flutter tests, Dart/Rust/README lints, FRB up to date. |
+| 2026-12-14 | **WP5.10 merged** into `phase/p5` (ticked): Linux packaging adapted to the Flutter bundle layout (`/usr/lib/azurose/{azurose,lib/,data/}` keeping `data/fontconfig/azurose-fonts.conf`, plus `/usr/bin/azurose -> ../lib/azurose/azurose`), GTK3 runtime deps across `.deb` (`libgtk-3-0t64 \| libgtk-3-0`), `.rpm` and `.pkg.tar.zst` (`gtk3`), `SHA256SUMS.txt`, atomic staging swap in `install.sh`, `StartupWMClass=dev.okarin.azurose`, rootless `packaging/linux/verify-packaging.sh` + `package-layout.py` (26 checks), and docs sync (`docs/Architect.md`, `docs/DEVELOPMENT.md`, `Guideline.md`, `README.md`, `packaging/linux/README.md`). Reviews: round 1 (Claude Sonnet 5.5 high, verified in Debian/Fedora Docker) 0 blockers + 1 important (`package-deb.sh` scanning `lib/*.so` for `GLIBC_*`) + 8 nits, fixed in `f4df6c84`; round 2 (Gemini 4 Hydrogen high) 0 blockers + 2 important (`pipefail`+`grep -q` `SIGPIPE` on large `objdump -T`, portable RPM owning shared `/usr/bin` & `/usr/lib`) + 1 nit, all fixed by the coordinator at merge with 2,500-line `SIGPIPE` and RPM dir-ownership regression checks in `verify-packaging.sh`. |
+| 2026-12-14 | **WP5.6 merged** into `phase/p5` (ticked): Overlays — O9 missing-tracks banner & Review dialog (GAP-E5, `prune_missing`), O5 cover/artist/lyric pickers (`pick_cover_image` portal + typed-path fallback, `SetAlbumCoverFromFile`, `ResetAlbumCover`), O6 lyrics batch dialog & progress banner, new `features/tag_editor` (`Tags::Saved` monotonic `tagSavedSeq` guard, `PopScope` discard confirm, only changed numeric fields written), S7 smart-playlist modal + S5 playlists list (Undo-only delete via `PlaylistActions.menu`, O3 add-to-playlist picker), O10 shortcuts sheet, O4 `AudioPanel` (BitPerfect verdict + reasons, crossfade disabled under direct output, wired from player-bar `OutputChip`), and full-player header actions (heart/+playlist/⋮ with additive validated `album_key`/`artist_key` on playback `TrackRef`, `HashMap`-indexed `queue_page`). Reviews (Gemini 4 Hydrogen high): round 1 4 blockers + 13 important + 5 nits, fixed in `3ff08140`; round 2 0 blockers + 4 important (seeded unchanged numeric tag fields, `AudioPanel` verdict/reasons + `refreshDevices` error via `actionSnackBarProvider`, post-await `ref` guards in `playlists_page.dart`) + 3 nits, all fixed by the coordinator at merge with 2 regression tests. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `flutter analyze`, 545 Flutter tests, Dart/Rust/README lints, FRB 2.13.0 up to date. |
+| 2026-12-14 | **WP5.14 merged** into `phase/p5` (ticked): desktop drag and drop — `CatalogueDrag` (single track, multi-selection, single/multi-album `albumKeys`), `CatalogueDragSource` (desktop-gated via `capabilitiesProvider.isDesktop`), `CatalogueDropTarget`, drag sources on `AlbumEntry` and `AlbumTrackRow` (`AlbumTrackListSection` multi-select), drop targets on `PlaylistsPage` (Favorites filters already-liked keys; custom playlists add + refresh; smart playlists reject) and `UpNextTab`/`QueueEntriesView` (Play next header maps to `pane.playNextStart`, source-playing prefix shift matches Rust `drop_played_user_items()`, internal `ReorderableListView` reorder intact). Reviews (Gemini 4 Hydrogen high): round 1 1 blocker (`playNextStart` & `drop_played_user_items()` offset) + 4 important + 3 nits, fixed in `d1de97ff`; round 2 MERGEABLE with no findings. Verified on the merged tree: `flutter analyze`, 578 Flutter tests, Dart/README lints clean (all touched files ≤ 300 lines). Follow-up after WP5.9 merges: 3-line `AlbumGridSection` multi-album drag pass-through; spring-loaded Playlists rail item deferred to WP5.15. |
+| 2026-12-14 | **WP5.9 merged** into `phase/p5` (ticked): keyboard shortcut parity — `CharacterActivator('?')` shortcuts sheet, transport extras (`Ctrl+ArrowUp/Down`, `M`, `S`, `R`, `Ctrl+Shift+M`, etc.), `Alt+1..3` library tab switching via `libraryTabProvider` (strict `/library` route guard), `CatalogueKeyShortcuts` (`Ctrl+L/P/E`, `Alt+Enter`, `Ctrl+Enter`, `Shift+Enter`, `Shift+Delete`) across `TracksSection`, `AlbumGridSection`, `AlbumTrackRow`, `ArtistDetailSection`, `ArtistTrackRow`, `SearchTrackTile`, grid traversal, and modal/text-field `focus_guards.dart` in `core/actions/`. Reviews (Gemini 4 Hydrogen high): round 1 1 blocker (`CharacterActivator('?')`) + 3 important + 1 nit, fixed in `2db112bb`; round 2 MERGEABLE with 2 nits (`TracksSection` single-row menu target vs multi-select shortcuts; `ArtistTrackRow` redundant `onToggleFavorite`), fixed by the coordinator at merge alongside post-parallel WP5.14/WP5.9 glue (`AlbumGridSection` multi-album `dragAlbumKeys`/`dragCount` and `AlbumTrackRow` `CatalogueKeyShortcuts`). Verified on the merged tree: `flutter analyze`, 598 `app` + 60 `azurose_ui` tests, Dart/Rust/README lints clean. |
+| 2026-12-14 | **WP5.17 merged** into `phase/p5` (ticked): Vietnamese UI & CJK fontconfig (`3d132490`) — full 795-message `app_vi.arb` + `arb_coverage_test.dart`, `AppLanguageController` (`ui.locale` via `setUiState`, live `MaterialApp.router` locale, Settings → Appearance `SegmentedButton`, searchable in en/vi), 3 Vietnamese wide goldens (`app/test/goldens/vi/`), Japanese-first `app/linux/azurose-fonts.conf` (headless A/B PSS delta +2.2 MB median, within ±5 MB noise; cold start unchanged), docs sync (`Architect.md`, `DEVELOPMENT.md`), and Vietnamese glossary added to `UX_SPEC.md` §10.3. Review r1 (Gemini 4 Hydrogen high): MERGEABLE with 1 important (`AppLanguageController.select()` `_writeGeneration`/`_confirmed` race-safe rollback) + 2 nits (skip redundant startup `uiState()` read on initial snapshot; rollback/race unit tests), all fixed by the coordinator at merge. Verified on the merged tree: `flutter gen-l10n`, `flutter analyze`, full `app` test suite, Dart/README lints clean. |
+| 2026-12-14 | **WP5.11 merged** into `phase/p5` (ticked): Appendix B Linux parity audit (`9e60e67d`) — removed the `libraryArtistKey` Dart mirror carry-over across all 4 library surfaces in favour of the engine `artist_key` DTO, added 18 parity regression tests in `app/test/parity/`, and filled the Appendix B Linux column. Audit surfaced a real P5 parity gap: S6 `PlaylistDetailPage` is still a `PlaceholderBody`, plus 4 unexposed playlist bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`) and Playlists header import / GAP-B4 link-import UI → spawned **WP5.18** to close rows 10/12/28/34/35 before P5 exit. Review r1 (Gemini 4 Hydrogen high): 1 one-line important (`album_detail_header_section.dart:72` `summary != null ? summary.artistKey : first.artistKey` so collaboration albums don't fall back to the first track's solo artist) + 1 nit (header + `TracksSection` tests in `artist_key_test.dart`), both fixed by the coordinator at merge. Verified on the merged tree: `flutter analyze`, full `app` test suite, Dart/README lints clean. |
+| 2026-12-14 | **WP5.15b merged** into `phase/p5` (UX T3a/T3b/T3c polish, `ef6a86b1`): added heart & `(+pl)` buttons to `DesktopPlayerBar` (overflow-free across 840–1920 dp; volume slider breakpoint adjusted 1100→1200 dp; `AzuroseIcons.playlistPlay` used until `playlist_add` is added to the symbol subset), global `Ctrl+P`/`Ctrl+L`/`Ctrl+E` current-track fallback (focused catalogue items keep precedence), hover `(+)` on `TracksSection` rows, un-gapped `SelectionActions` (`addToFavorites`/`addToPlaylist`/`editTags`) + `QueueActions.addToPlaylist`, added explicit "Add to playlist…" button to `SelectionBar`, and regenerated affected player-bar goldens. Review r1 (Gemini 4 Hydrogen high): 0 blockers, 1 important (`QueueRowTile` `Ctrl+P` `CatalogueKeyShortcuts` wrap so focused queue rows don't bubble to the current track) + 1 nit (1100/1200 dp & `current: null` disabled tests), both fixed by the coordinator at merge. Verified: `flutter analyze`, `up_next_tab_test` + `player_bar_test` (51/51), Dart/README lints clean. |
+| 2026-12-14 | **WP5.18 merged** into `phase/p5` (ticked; closed Appendix B rows 10/12/23/28/34/35): full S6 Playlist Detail (Favorites with `SetLikedOrder` + unlike, Custom with drag/`Alt+↑↓` reorder, `Delete` row remove + Undo, `F2` rename, cover change/remove, M3U8/ZIP export via `pick_playlist_export_file(is_zip)`, `Ctrl+E` edit tags; Smart read-only + Edit rules; wide master-detail defaulting to Favorites; loading/empty/not-found/error states), 7 new Rust bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`, `set_playlist_order`, `set_liked_order`, `pick_playlist_export_file`) + FRB 2.13.0 regen, S5 header import menu + GAP-B4 Spotify/YTM link import dialog, S5 row `CatalogueKeyShortcuts` (`Enter` Play, `Alt+Enter` Open, `Shift+F10` menu, `F2`, `Delete`, `Ctrl+Enter`, `Shift+Enter`, `Ctrl+E`), and 37 ARB keys in both `en` and `vi`. Reviews (Gemini 4 Hydrogen high): round 1 5 important + 3 nits fixed in `0dc07c75`; round 2 1 important (sanitize `suggestedName` + `.m3u8`/`.zip` extension before portal picker while keeping portal `dest` unchanged) + 2 nits (`playlistLinkImportFailed` on `!created`; plain `Enter` plays focused S5 rows), all fixed by the coordinator at merge. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `check_frb_codegen.sh`, `flutter analyze`, full `app` test suite, Dart/Rust/README lints clean. |
+| 2026-12-14 | **WP5.15 merged & P5 closed** (`phase/p5` → `dev`, awaiting dogfood per D-24): UX acceptance (`app/test/ux_acceptance/ux_metrics_test.dart`, 13/13 passed, 0 skipped; all 11/11 §3.7 tasks pass on Expanded 1920×1080, recorded in `UX_SPEC.md` §5.1; T7 non-tautological real keyboard/menu verification across all 6 catalogue surfaces + detail/player; coordinator wired `queue.goToAlbum`/`queue.goToArtist` in `queue_row_tile.dart` for 53/53 entry coverage and scoped `playlist_management_test.dart`). §7 release build (headless GPU, Skia/GL, 983 tracks): cold start 432.5 ms (≤639), idle PSS 221.2 MB (<270), playing FLAC PSS 237.0 MB (<327), fullscreen PSS 178.2 MB (<441), idle CPU 0.00%, bundle 45.95 MiB. Review r2 (Gemini 4 Hydrogen high): MERGEABLE with no findings. Appendix B Linux column 100% complete (only S12 mini-player window remains an open owner question). Next: start **P10 (YouTube Music, Linux first, D-29)** on `phase/p10` and merge `dev` → `phase/p6` for **WP6.5** mobile UI in parallel. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
@@ -1933,42 +1967,42 @@ excluded until P10.
 
 | Area | Feature | Linux | Android | Windows | iOS |
 |---|---|---|---|---|---|
-| Transport | play track list, jump, play next, enqueue, remove, clear | ☐ | ☐ | ☐ | ☐ |
-| Transport | play/pause, next/previous, shuffle, repeat cycle, seek with `seek_guard` | ☐ | ☐ | ☐ | ☐ |
-| Transport | gapless; crossfade 2–12 s with same-album bypass | ☐ | ☐ | ☐ | ☐ |
-| Transport | session restore on start | ☐ | ☐ | ☐ | ☐ |
-| Audio | volume, mute, device select/refresh | ☐ | ☐ | ☐ | n/a |
-| Audio | Direct / bit-perfect mode with status (`DirectStatus`) | ☐ | ☐ (USB) | ☐ | n/a |
-| Audio | PEQ: enable, apply/save/delete profile, APO/AutoEQ import/export, response graph | ☐ | ☐ | ☐ | ☐ |
-| Audio | ReplayGain off/track/album; scanning (in-process `r128` everywhere, result written into the file's tags on every platform; desktop drops the external `rsgain` runner, O-03, after the WP2 value comparison) | ☐ | ☐ | ☐ | ☐ |
-| Audio | PipeWire bridge (Linux), DSD (Android) | ☐ | ☐ | n/a | n/a |
-| Collections | like, playlists CRUD and rename, add/toggle/remove tracks, ordering, playlist cover | ☐ | ☐ | ☐ | ☐ |
-| Collections | smart playlists (rules editor) | ☐ | ☐ | ☐ | ☐ |
-| Collections | M3U and backup ZIP import/export (cross-platform) | ☐ | ☐ | ☐ | ☐ |
-| Library | scan folders/files, import paths, remove folder, rescan, prune missing | ☐ | ☐ | ☐ | ☐ |
-| Library | folder watcher (desktop) / MediaStore refresh (Android) | ☐ | ☐ | ☐ | n/a |
-| Library | browse albums/artists/tracks, detail views, search | ☐ | ☐ | ☐ | ☐ |
-| Library | delete albums, resync covers, cover picker, artist pictures | ☐ | ☐ | ☐ | ☐ |
-| Tags | tag editor save | ☐ | ☐ | ☐ | ☐ |
-| Lyrics | synced lyrics with click-to-seek; reload; lyric picker; batch fetch | ☐ | ☐ | ☐ | ☐ |
-| History | listening history, Stats tab, Recap (due/ready/seen), import/export/clear listens | ☐ | ☐ | ☐ | ☐ |
-| Shell | top bar, player bar, mini player, fullscreen player, queue panel | ☐ | ☐ | ☐ | ☐ |
-| Shell | toasts/notices, dialogs, context menus, tooltips | ☐ | ☐ | ☐ | ☐ |
-| Settings | general, library and online settings (YTM hidden), shortcuts page and `?` modal | ☐ | ☐ | ☐ | ☐ |
-| Desktop | keyboard shortcuts (README table) | ☐ | n/a | ☐ | n/a |
-| Desktop | borderless window, tray/close-to-tray, single instance with file args, drag-and-drop | ☐ | n/a | ☐ | n/a |
-| Integrations | MPRIS / MediaSession / SMTC / NowPlaying | ☐ | ☐ | ☐ | ☐ |
-| Integrations | Discord RPC, power tier, GPU policy | ☐ | n/a | ☐ (Discord) | n/a |
-| Theme | M3 Expressive theme (official `material_ui`, Expressive style variant); scheme from the cover seed (Tonal Spot) with default-accent fallback; System/Dark/Light | ☐ | ☐ | ☐ | ☐ |
-| Layout | Window size classes: navigation bar / rail / drawer; list-detail and supporting pane on wide windows | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | Unified IA: same destinations, names and order on every platform | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | Settings grouped per the settings map, with settings search; no UI-state fields shown | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | "Up next \| Lyrics" pane (desktop) / full-player tabs (compact); Undo for queue edits; Save queue as playlist | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | Global search with grouped type-ahead and keyboard navigation; filter, sort and view in every library view | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | Output / bit-perfect status chip in the player bar | ☐ | ☐ | ☐ | n/a |
-| UX (§3.7) | First run, plus empty, error and partial states for every screen | ☐ | ☐ | ☐ | ☐ |
-| UX (§3.7) | Desktop multi-select, drag and drop, 100 % keyboard coverage of the action catalogue | ☐ | n/a | ☐ | n/a |
-| UX (§3.7) | Acceptance metrics met (Linux: WP5.15; Android: WP6.5; Windows: P8 exit; iOS: P9 exit) | ☐ | ☐ | ☐ | ☐ |
+| Transport | play track list, jump, play next, enqueue, remove, clear | ☑ | ☐ | ☐ | ☐ |
+| Transport | play/pause, next/previous, shuffle, repeat cycle, seek with `seek_guard` | ☑ | ☐ | ☐ | ☐ |
+| Transport | gapless; crossfade 2–12 s with same-album bypass | ☑ | ☐ | ☐ | ☐ |
+| Transport | session restore on start | ☑ | ☐ | ☐ | ☐ |
+| Audio | volume, mute, device select/refresh | ☑ | ☐ | ☐ | n/a |
+| Audio | Direct / bit-perfect mode with status (`DirectStatus`) | ☑ | ☐ (USB) | ☐ | n/a |
+| Audio | PEQ: enable, apply/save/delete profile, APO/AutoEQ import/export, response graph | ☑ | ☐ | ☐ | ☐ |
+| Audio | ReplayGain off/track/album; scanning (in-process `r128` everywhere, result written into the file's tags on every platform; desktop drops the external `rsgain` runner, O-03, after the WP2 value comparison) | ☑ | ☐ | ☐ | ☐ |
+| Audio | PipeWire bridge (Linux), DSD (Android) | ☑ | ☐ | n/a | n/a |
+| Collections | like, playlists CRUD and rename, add/toggle/remove tracks, ordering, playlist cover | ☑ | ☐ | ☐ | ☐ |
+| Collections | smart playlists (rules editor) | ☑ | ☐ | ☐ | ☐ |
+| Collections | M3U and backup ZIP import/export (cross-platform) | ☑ | ☐ | ☐ | ☐ |
+| Library | scan folders/files, import paths, remove folder, rescan, prune missing | ☑ | ☐ | ☐ | ☐ |
+| Library | folder watcher (desktop) / MediaStore refresh (Android) | ☑ | ☐ | ☐ | n/a |
+| Library | browse albums/artists/tracks, detail views, search | ☑ | ☐ | ☐ | ☐ |
+| Library | delete albums, resync covers, cover picker, artist pictures | ☑ | ☐ | ☐ | ☐ |
+| Tags | tag editor save | ☑ | ☐ | ☐ | ☐ |
+| Lyrics | synced lyrics with click-to-seek; reload; lyric picker; batch fetch | ☑ | ☐ | ☐ | ☐ |
+| History | listening history, Stats tab, Recap (due/ready/seen), import/export/clear listens | ☑ | ☐ | ☐ | ☐ |
+| Shell | top bar, player bar, mini player, fullscreen player, queue panel | ☑ (S12 mini window: open Q) | ☐ | ☐ | ☐ |
+| Shell | toasts/notices, dialogs, context menus, tooltips | ☑ | ☐ | ☐ | ☐ |
+| Settings | general, library and online settings (YTM hidden), shortcuts page and `?` modal | ☑ | ☐ | ☐ | ☐ |
+| Desktop | keyboard shortcuts (README table) | ☑ | n/a | ☐ | n/a |
+| Desktop | borderless window, tray/close-to-tray, single instance with file args, drag-and-drop | ☑ | n/a | ☐ | n/a |
+| Integrations | MPRIS / MediaSession / SMTC / NowPlaying | ☑ | ☐ | ☐ | ☐ |
+| Integrations | Discord RPC, power tier, GPU policy | ☑ | n/a | ☐ (Discord) | n/a |
+| Theme | M3 Expressive theme (official `material_ui`, Expressive style variant); scheme from the cover seed (Tonal Spot) with default-accent fallback; System/Dark/Light | ☑ | ☐ | ☐ | ☐ |
+| Layout | Window size classes: navigation bar / rail / drawer; list-detail and supporting pane on wide windows | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Unified IA: same destinations, names and order on every platform | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Settings grouped per the settings map, with settings search; no UI-state fields shown | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | "Up next \| Lyrics" pane (desktop) / full-player tabs (compact); Undo for queue edits; Save queue as playlist | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Global search with grouped type-ahead and keyboard navigation; filter, sort and view in every library view | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Output / bit-perfect status chip in the player bar | ☑ | ☐ | ☐ | n/a |
+| UX (§3.7) | First run, plus empty, error and partial states for every screen | ☑ | ☐ | ☐ | ☐ |
+| UX (§3.7) | Desktop multi-select, drag and drop, 100 % keyboard coverage of the action catalogue | ☑ | n/a | ☐ | n/a |
+| UX (§3.7) | Acceptance metrics met (Linux: WP5.15; Android: WP6.5; Windows: P8 exit; iOS: P9 exit) | ☑ | ☐ | ☐ | ☐ |
 | YTM (P10) | streaming, sign-in, radio, video | — | — | — | — |
 
 ---

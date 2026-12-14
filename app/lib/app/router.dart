@@ -8,19 +8,34 @@
 library;
 
 import 'package:azurose/app/shell/app_shell.dart';
+import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shell/title_bar_settings.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:material_ui/material_ui.dart' show MaterialPage;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+/// The root navigator key. The shutdown observer (which lives above `MaterialApp`)
+/// shows the close-to-tray prompt through it (WP5.8).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'appNavigator',
+);
+
 /// The app router (one instance; disposed with the provider container).
 final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
   final GoRouter router = GoRouter(
+    navigatorKey: appNavigatorKey,
     initialLocation: LibraryRoutes.library,
     routes: <RouteBase>[
       ShellRoute(
@@ -30,8 +45,15 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: LibraryRoutes.library,
             builder: (BuildContext context, GoRouterState state) =>
-                const LibraryPage(),
+                LibraryPage(initialTab: state.uri.queryParameters['tab']),
             routes: <RouteBase>[
+              GoRoute(
+                path: 'artists/:key',
+                builder: (BuildContext context, GoRouterState state) =>
+                    ArtistDetailPage(
+                      artistKey: state.pathParameters['key'] ?? '',
+                    ),
+              ),
               GoRoute(
                 path: 'albums/:key',
                 // go_router already ran `Uri.decodeComponent` on the matched segment; decoding
@@ -49,15 +71,47 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                 const PlaylistsPage(),
             routes: <RouteBase>[
               GoRoute(
-                path: ':id',
+                path: 'liked',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const PlaylistDetailPage(playlist: PlaylistRef.liked()),
+              ),
+              GoRoute(
+                path: 'custom/:id',
                 redirect: (BuildContext context, GoRouterState state) =>
                     int.tryParse(state.pathParameters['id'] ?? '') == null
                     ? PlaylistsRoutes.playlists
                     : null,
                 builder: (BuildContext context, GoRouterState state) =>
                     PlaylistDetailPage(
-                      playlistId: int.parse(state.pathParameters['id']!),
+                      playlist: PlaylistRef.custom(
+                        int.parse(state.pathParameters['id']!),
+                      ),
                     ),
+              ),
+              GoRoute(
+                path: 'smart/:id',
+                redirect: (BuildContext context, GoRouterState state) =>
+                    int.tryParse(state.pathParameters['id'] ?? '') == null
+                    ? PlaylistsRoutes.playlists
+                    : null,
+                builder: (BuildContext context, GoRouterState state) =>
+                    PlaylistDetailPage(
+                      playlist: PlaylistRef.smart(
+                        int.parse(state.pathParameters['id']!),
+                      ),
+                    ),
+              ),
+              // Pre-WP5.18 links (`/playlists/7`) redirect to the custom route.
+              GoRoute(
+                path: ':id',
+                redirect: (BuildContext context, GoRouterState state) {
+                  final int? id = int.tryParse(
+                    state.pathParameters['id'] ?? '',
+                  );
+                  return id == null
+                      ? PlaylistsRoutes.playlists
+                      : PlaylistsRoutes.custom(id);
+                },
               ),
             ],
           ),
@@ -85,17 +139,113 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           ),
         ],
       ),
-      // S11 on compact: the full player is a route, not a layer.
+      // S15 (WP5.7): the recap story as a fullscreen dialog page on every size
+      // class (UX_SPEC §4.9), outside the shell so it covers the whole window;
+      // an unknown segment lands on the not-found state inside the story.
+      GoRoute(
+        path: '/stats/recap/:period',
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final period = RecapPeriod.fromRouteSegment(
+            state.pathParameters['period'] ?? '',
+          );
+          final bool fromDue = state.uri.queryParameters['fromDue'] == '1';
+          return MaterialPage(
+            fullscreenDialog: true,
+            child: period == null
+                ? const RecapNotFoundPage()
+                : RecapPage(period: period, fromDue: fromDue),
+          );
+        },
+      ),
+      // S11 on compact: the full player is a route, not a layer. The
+      // router (app layer) injects the desktop title bar — drag area and
+      // window buttons — because the borderless window has no other
+      // chrome on this route, and features may not import `app/`
+      // (WP5.3 review round 1). No search field: the shell's own title
+      // bar is still in the tree under the pushed route.
       GoRoute(
         path: PlayerRoutes.fullPlayer,
+        builder: (BuildContext context, GoRouterState state) => Consumer(
+          builder: (BuildContext context, WidgetRef ref, Widget? child) =>
+              FullPlayerPage(
+                titleBar: ref.watch(capabilitiesProvider).isDesktop
+                    ? TitleBar(
+                        showWindowButtons: ref.watch(
+                          titleBarWindowButtonsProvider,
+                        ),
+                        showSearchField: false,
+                      )
+                    : null,
+              ),
+        ),
+      ),
+      // S16: onboarding is a bare full screen, outside the shell's chrome.
+      GoRoute(
+        path: OnboardingRoutes.onboarding,
         builder: (BuildContext context, GoRouterState state) =>
-            const FullPlayerPage(),
+            const OnboardingPage(),
       ),
     ],
     // A stale link must not show a crash: the back rule sends top-level misses to Library.
     onException: (BuildContext context, GoRouterState state, GoRouter router) =>
         router.go(LibraryRoutes.library),
+    // First run (UX_SPEC §4.10 S16): while onboarding is required every
+    // location is the welcome screen; once it ends (folders chosen or
+    // skipped) the welcome route lands in Library. This redirect covers
+    // manual navigation; the listen below covers the requirement flipping
+    // while the user stays on one location (the first snapshot arriving,
+    // a folder pick finishing, Skip).
+    redirect: (BuildContext context, GoRouterState state) {
+      final bool required = ref.read(onboardingRequiredProvider);
+      final bool onWelcome = state.uri.path == OnboardingRoutes.onboarding;
+      if (required && !onWelcome) {
+        return OnboardingRoutes.onboarding;
+      }
+      if (!required && onWelcome) {
+        return LibraryRoutes.library;
+      }
+      return null;
+    },
   );
+  // WP5.3 review round 1 (fix 5): any navigation that is not the player
+  // route closes the wide layer — including navigations made while the
+  // shell sits under a *pushed* `/player` (its Audio button → Settings),
+  // which no shell-side hook can see. Note a pushed route leaves
+  // `uri.path` at the page underneath, so `lastPath` tracks the uri,
+  // and player-originated navigations are exempted (the wide handoff
+  // pops home and opens the layer there; explicit closes in the audio
+  // actions cover player→Settings). Same-location `go` calls fire no
+  // notification; handlers close the layer explicitly for those.
+  String lastPath = router.routerDelegate.currentConfiguration.uri.path;
+  void closeLayerOnNavigation() {
+    final String path = router.routerDelegate.currentConfiguration.uri.path;
+    // Navigations *from* the player route keep the layer state: the
+    // wide-route handoff pops into the shell and opens the layer there,
+    // and explicit same-action closes (Audio button, Ctrl+F,
+    // destinations) cover player→Settings/Search. Every other
+    // navigation away closes it.
+    final bool fromPlayer = lastPath == PlayerRoutes.fullPlayer;
+    lastPath = path;
+    if (!fromPlayer &&
+        path != PlayerRoutes.fullPlayer &&
+        ref.read(fullPlayerProvider).layerOpen) {
+      ref.read(fullPlayerProvider.notifier).closeLayer();
+    }
+  }
+
+  router.routerDelegate.addListener(closeLayerOnNavigation);
+  ref.onDispose(
+    () => router.routerDelegate.removeListener(closeLayerOnNavigation),
+  );
+
+  ref.listen<bool>(onboardingRequiredProvider, (bool? previous, bool next) {
+    final String current = router.routerDelegate.currentConfiguration.uri.path;
+    if (next && current != OnboardingRoutes.onboarding) {
+      router.go(OnboardingRoutes.onboarding);
+    } else if (!next && current == OnboardingRoutes.onboarding) {
+      router.go(LibraryRoutes.library);
+    }
+  });
   ref.onDispose(router.dispose);
   return router;
 }, name: 'router');

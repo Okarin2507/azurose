@@ -13,26 +13,28 @@ import 'player.dart';
 // These functions are ignored because they are not marked as `pub`: `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// One page of the album grid, optionally restricted to one artist key, in `sort`.
+/// One page of the album grid, in `sort`, with the tab's text/chip filter (GAP-Q1).
 Future<AlbumPage> albumsPage({
   required LibrarySort sort,
-  String? artistKey,
+  required AlbumFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryAlbumsPage(
   sort: sort,
-  artistKey: artistKey,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
 
-/// One page of the artist grid.
+/// One page of the artist grid, with the tab's text filter.
 Future<ArtistPage> artistsPage({
   required LibrarySort sort,
+  required ArtistFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryArtistsPage(
   sort: sort,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
@@ -41,11 +43,13 @@ Future<ArtistPage> artistsPage({
 Future<TrackPage> tracksPage({
   required TrackScopeDto scope,
   required LibrarySort sort,
+  required TrackFilter filter,
   required int offset,
   required int limit,
 }) => RustLib.instance.api.crateApiLibraryTracksPage(
   scope: scope,
   sort: sort,
+  filter: filter,
   offset: offset,
   limit: limit,
 );
@@ -53,6 +57,128 @@ Future<TrackPage> tracksPage({
 /// Capped album/artist/track hits plus matching playlists.
 Future<SearchResults> search({required String query}) =>
     RustLib.instance.api.crateApiLibrarySearch(query: query);
+
+/// Scans one album's files for ReplayGain and writes the tags (GAP-E7).
+///
+/// Album-scoped ReplayGain uses the same in-process pipeline, progress events
+/// (`Library::ScanProgress { phase: "replaygain" }`) and completion (`ScanFinished`) as the
+/// library-wide scan; only the target album is measured and written.
+Future<void> scanReplayGainAlbum({required String albumKey}) =>
+    RustLib.instance.api.crateApiLibraryScanReplayGainAlbum(albumKey: albumKey);
+
+/// Scans the whole library for ReplayGain and writes the tags (`Library::ScanReplayGain`):
+/// the settings screen's "Scan ReplayGain now" action.
+Future<void> scanReplayGain() =>
+    RustLib.instance.api.crateApiLibraryScanReplayGain();
+
+/// Stops a running ReplayGain scan (`Library::CancelReplayGain`).
+Future<void> cancelReplayGain() =>
+    RustLib.instance.api.crateApiLibraryCancelReplayGain();
+
+/// Drops every cached album cover and extracts them again (`Library::ResyncCovers`).
+Future<void> resyncCovers() =>
+    RustLib.instance.api.crateApiLibraryResyncCovers();
+
+/// Adds `folders` to the configured library folders and starts a scan of all
+/// of them (`Library::ScanFolders`, onboarding / "Add music").
+///
+/// An empty list is a no-op in the engine; the UI treats an empty picker
+/// result as "cancelled" and does not call this at all.
+Future<void> scanFolders({required List<String> folders}) =>
+    RustLib.instance.api.crateApiLibraryScanFolders(folders: folders);
+
+/// Adds audio files and scans them (`Library::ScanFiles`, the settings screen's "Add files").
+Future<void> scanFiles({required List<String> paths}) =>
+    RustLib.instance.api.crateApiLibraryScanFiles(paths: paths);
+
+/// Removes one library folder (`Library::RemoveFolder`).
+Future<void> removeFolder({required String path}) =>
+    RustLib.instance.api.crateApiLibraryRemoveFolder(path: path);
+
+/// Opens the native music-folder picker and returns the chosen folder paths.
+///
+/// Linux uses the XDG Desktop Portal picker from `azurose-platform-linux`
+/// (the same one the iced settings screen used); cancelling returns an empty
+/// list. The platform classifies the failure by error type
+/// (`FolderPickError::is_unavailable`): only a missing portal/service/
+/// interface (or a build without portal support) maps to
+/// [`BridgeErrorCode::FolderPickerUnavailable`]; every other failure —
+/// notably a transient response — is `Internal`, so the UI keeps its retry.
+/// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
+/// return an empty list, which the UI reads as "cancelled".
+Future<List<String>> pickMusicFolders() =>
+    RustLib.instance.api.crateApiLibraryPickMusicFolders();
+
+/// Searches the enabled artwork providers for one album's covers (GAP-B2, the cover picker).
+/// Candidates keep provider order; an empty list means every provider answered, none matched.
+Future<List<OnlineCoverCandidate>> searchOnlineAlbumCovers({
+  required String artist,
+  required String album,
+}) => RustLib.instance.api.crateApiLibrarySearchOnlineAlbumCovers(
+  artist: artist,
+  album: album,
+);
+
+/// Sets the chosen online cover on one album (GAP-B2): the first URL that downloads a sane
+/// image is stored by core and the library reloads (`Library::Changed` plus a notice).
+Future<void> setAlbumCoverFromUrls({
+  required String albumKey,
+  required List<String> urls,
+}) => RustLib.instance.api.crateApiLibrarySetAlbumCoverFromUrls(
+  albumKey: albumKey,
+  urls: urls,
+);
+
+/// Sets one album's cover from a local image file (WP5.6 cover picker). Same sanity limits and
+/// store path as a downloaded cover; the library reloads and a notice reports the result.
+Future<void> setAlbumCoverFromFile({
+  required String albumKey,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiLibrarySetAlbumCoverFromFile(
+  albumKey: albumKey,
+  imagePath: imagePath,
+);
+
+/// Removes one album's cached cover so the file's own art takes over on the next rescan
+/// (WP5.6 cover picker "Reset").
+Future<void> resetAlbumCover({required String albumKey}) =>
+    RustLib.instance.api.crateApiLibraryResetAlbumCover(albumKey: albumKey);
+
+/// The picture currently resolved for one artist (GAP-B3), custom before auto-fetched, or `None`
+/// when the artist has none. The key is canonicalized with the 1.0 `artist_key` in the engine.
+Future<ArtistPictureInfo?> artistPicture({required String artistKey}) =>
+    RustLib.instance.api.crateApiLibraryArtistPicture(artistKey: artistKey);
+
+/// Sets the user-customized artist picture from a local image file (GAP-B3). The outcome arrives
+/// as `Library::ArtistPictureChanged` plus a notice.
+Future<void> changeArtistPicture({
+  required String artistKey,
+  required String imagePath,
+}) => RustLib.instance.api.crateApiLibraryChangeArtistPicture(
+  artistKey: artistKey,
+  imagePath: imagePath,
+);
+
+/// Removes the customized artist picture; the auto-fetched one takes over (GAP-B3).
+Future<void> resetArtistPicture({required String artistKey}) => RustLib
+    .instance
+    .api
+    .crateApiLibraryResetArtistPicture(artistKey: artistKey);
+
+/// Re-fetches one artist's picture online (GAP-B3): its cached miss is forgotten first, then
+/// the auto-fetched picture is replaced when a service has one.
+Future<void> refreshArtistPicture({
+  required String artistKey,
+  required String artistName,
+}) => RustLib.instance.api.crateApiLibraryRefreshArtistPicture(
+  artistKey: artistKey,
+  artistName: artistName,
+);
+
+/// Clears every auto-fetched artist picture and cached miss (the Settings action, GAP-B3);
+/// customized pictures are preserved.
+Future<void> refreshAllArtistPictures() =>
+    RustLib.instance.api.crateApiLibraryRefreshAllArtistPictures();
 
 /// One page of a queue section (at most 500 rows; `total` still counts the whole section).
 Future<QueuePage> queuePage({
@@ -64,6 +190,62 @@ Future<QueuePage> queuePage({
   offset: offset,
   limit: limit,
 );
+
+class AlbumFilter {
+  /// The artist-detail scope: a case-folded artist key.
+  final String? artist;
+
+  /// As-you-type text over the album name and album artist.
+  final String? text;
+
+  /// The album contains a favorite track.
+  final bool favorites;
+
+  /// The album contains a lossless track above 16 bit or 48 kHz.
+  final bool hiRes;
+
+  /// The album contains a lossless track.
+  final bool lossless;
+
+  /// The album contains a DSD track.
+  final bool dsd;
+
+  /// The album was added within the last 30 days.
+  final bool recentlyAdded;
+
+  const AlbumFilter({
+    this.artist,
+    this.text,
+    required this.favorites,
+    required this.hiRes,
+    required this.lossless,
+    required this.dsd,
+    required this.recentlyAdded,
+  });
+
+  @override
+  int get hashCode =>
+      artist.hashCode ^
+      text.hashCode ^
+      favorites.hashCode ^
+      hiRes.hashCode ^
+      lossless.hashCode ^
+      dsd.hashCode ^
+      recentlyAdded.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumFilter &&
+          runtimeType == other.runtimeType &&
+          artist == other.artist &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+}
 
 /// One page of the album grid.
 class AlbumPage {
@@ -103,6 +285,9 @@ class AlbumSummary {
   final String key;
   final String name;
   final String artist;
+
+  /// The album artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final int year;
   final int addedAt;
   final int trackCount;
@@ -115,6 +300,7 @@ class AlbumSummary {
     required this.key,
     required this.name,
     required this.artist,
+    this.artistKey,
     required this.year,
     required this.addedAt,
     required this.trackCount,
@@ -129,6 +315,7 @@ class AlbumSummary {
       key.hashCode ^
       name.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       year.hashCode ^
       addedAt.hashCode ^
       trackCount.hashCode ^
@@ -145,6 +332,7 @@ class AlbumSummary {
           key == other.key &&
           name == other.name &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           year == other.year &&
           addedAt == other.addedAt &&
           trackCount == other.trackCount &&
@@ -152,6 +340,23 @@ class AlbumSummary {
           coverThumb == other.coverThumb &&
           coverFull == other.coverFull &&
           quality == other.quality;
+}
+
+class ArtistFilter {
+  /// As-you-type text over the artist name.
+  final String? text;
+
+  const ArtistFilter({this.text});
+
+  @override
+  int get hashCode => text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistFilter &&
+          runtimeType == other.runtimeType &&
+          text == other.text;
 }
 
 /// One page of the artist grid.
@@ -231,6 +436,59 @@ enum LibrarySort {
   playedAsc,
   playsDesc,
   playsAsc,
+}
+
+class OnlineCoverCandidate {
+  final String title;
+  final String artist;
+
+  /// Release year, when the service gives one.
+  final String? year;
+
+  /// The picker's identity for this candidate and its small picture.
+  final String thumbUrl;
+
+  /// The pictures to download, largest first (each one tried in turn).
+  final List<String> fullUrls;
+
+  /// `iTunes`, `Deezer`, `MusicBrainz`, or `Discogs`.
+  final String source;
+
+  /// The match the single-cover resolver would pick on its own.
+  final bool best;
+
+  const OnlineCoverCandidate({
+    required this.title,
+    required this.artist,
+    this.year,
+    required this.thumbUrl,
+    required this.fullUrls,
+    required this.source,
+    required this.best,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      artist.hashCode ^
+      year.hashCode ^
+      thumbUrl.hashCode ^
+      fullUrls.hashCode ^
+      source.hashCode ^
+      best.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OnlineCoverCandidate &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          artist == other.artist &&
+          year == other.year &&
+          thumbUrl == other.thumbUrl &&
+          fullUrls == other.fullUrls &&
+          source == other.source &&
+          best == other.best;
 }
 
 class PlaylistHit {
@@ -379,6 +637,56 @@ class SearchTruncation {
           tracks == other.tracks;
 }
 
+class TrackFilter {
+  /// As-you-type text over title, artist and album.
+  final String? text;
+
+  /// The track is a favorite.
+  final bool favorites;
+
+  /// A lossless file above 16 bit or 48 kHz.
+  final bool hiRes;
+
+  /// A lossless file (FLAC, ALAC, WAV/PCM, AIFF, WV, APE).
+  final bool lossless;
+
+  /// A DSD file.
+  final bool dsd;
+
+  /// The album was added within the last 30 days.
+  final bool recentlyAdded;
+
+  const TrackFilter({
+    this.text,
+    required this.favorites,
+    required this.hiRes,
+    required this.lossless,
+    required this.dsd,
+    required this.recentlyAdded,
+  });
+
+  @override
+  int get hashCode =>
+      text.hashCode ^
+      favorites.hashCode ^
+      hiRes.hashCode ^
+      lossless.hashCode ^
+      dsd.hashCode ^
+      recentlyAdded.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackFilter &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          favorites == other.favorites &&
+          hiRes == other.hiRes &&
+          lossless == other.lossless &&
+          dsd == other.dsd &&
+          recentlyAdded == other.recentlyAdded;
+}
+
 /// One page of a track list.
 class TrackPage {
   final List<TrackSummary> items;
@@ -408,7 +716,7 @@ class TrackPage {
           generation == other.generation;
 }
 
-/// A track scope: the kind plus the key or id that kind needs.
+/// A track scope: the kind plus the key, id or album list that kind needs.
 class TrackScopeDto {
   final TrackScopeKind kind;
 
@@ -418,10 +726,35 @@ class TrackScopeDto {
   /// `Playlist` and `SmartPlaylist` scopes.
   final int? id;
 
-  const TrackScopeDto({required this.kind, this.key, this.id});
+  /// `Albums` scope: the album-grid sort.
+  final LibrarySort? sort;
+
+  /// `Albums` scope: the album-grid text/chip filter.
+  final AlbumFilter? filter;
+
+  /// `AlbumKeys` scope: album keys in the caller's order.
+  final List<String> keys;
+
+  const TrackScopeDto({
+    required this.kind,
+    this.key,
+    this.id,
+    this.sort,
+    this.filter,
+    required this.keys,
+  });
+
+  static Future<TrackScopeDto> default_() =>
+      RustLib.instance.api.crateApiLibraryTrackScopeDtoDefault();
 
   @override
-  int get hashCode => kind.hashCode ^ key.hashCode ^ id.hashCode;
+  int get hashCode =>
+      kind.hashCode ^
+      key.hashCode ^
+      id.hashCode ^
+      sort.hashCode ^
+      filter.hashCode ^
+      keys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -430,17 +763,39 @@ class TrackScopeDto {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           key == other.key &&
-          id == other.id;
+          id == other.id &&
+          sort == other.sort &&
+          filter == other.filter &&
+          keys == other.keys;
 }
 
 /// Which tracks [`tracks_page`] covers.
-enum TrackScopeKind { all, album, artist, playlist, liked, smartPlaylist }
+enum TrackScopeKind {
+  all,
+  album,
+  artist,
+  playlist,
+  liked,
+  smartPlaylist,
+
+  /// The filtered/sorted album grid (GAP-B1); needs `sort` and optionally `filter`.
+  albums,
+
+  /// An explicit album selection in `keys` order.
+  albumKeys;
+
+  static Future<TrackScopeKind> default_() =>
+      RustLib.instance.api.crateApiLibraryTrackScopeKindDefault();
+}
 
 class TrackSummary {
   /// `Track.id` (the absolute file path for local files); pass it to the play/queue commands.
   final String key;
   final String title;
   final String artist;
+
+  /// The track artist's single-artist page key; `None` for a collaboration credit.
+  final String? artistKey;
   final String album;
   final double durationS;
   final int trackNumber;
@@ -450,12 +805,19 @@ class TrackSummary {
   final int sampleRate;
   final int bitsPerSample;
   final int channels;
+
+  /// The album's year (`0` when unknown).
+  final int year;
+
+  /// The album's added time in Unix milliseconds.
+  final int addedAt;
   final String? coverThumb;
 
   const TrackSummary({
     required this.key,
     required this.title,
     required this.artist,
+    this.artistKey,
     required this.album,
     required this.durationS,
     required this.trackNumber,
@@ -465,6 +827,8 @@ class TrackSummary {
     required this.sampleRate,
     required this.bitsPerSample,
     required this.channels,
+    required this.year,
+    required this.addedAt,
     this.coverThumb,
   });
 
@@ -473,6 +837,7 @@ class TrackSummary {
       key.hashCode ^
       title.hashCode ^
       artist.hashCode ^
+      artistKey.hashCode ^
       album.hashCode ^
       durationS.hashCode ^
       trackNumber.hashCode ^
@@ -482,6 +847,8 @@ class TrackSummary {
       sampleRate.hashCode ^
       bitsPerSample.hashCode ^
       channels.hashCode ^
+      year.hashCode ^
+      addedAt.hashCode ^
       coverThumb.hashCode;
 
   @override
@@ -492,6 +859,7 @@ class TrackSummary {
           key == other.key &&
           title == other.title &&
           artist == other.artist &&
+          artistKey == other.artistKey &&
           album == other.album &&
           durationS == other.durationS &&
           trackNumber == other.trackNumber &&
@@ -501,5 +869,7 @@ class TrackSummary {
           sampleRate == other.sampleRate &&
           bitsPerSample == other.bitsPerSample &&
           channels == other.channels &&
+          year == other.year &&
+          addedAt == other.addedAt &&
           coverThumb == other.coverThumb;
 }

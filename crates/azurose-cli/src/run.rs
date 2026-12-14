@@ -68,7 +68,7 @@ pub(crate) async fn play(args: PlayArgs, interrupt: &Interrupt) -> Result<(), Cl
 }
 
 pub(crate) enum Step {
-    Event(Event),
+    Event(Box<Event>),
     Interrupt,
     Tick,
     Closed,
@@ -91,7 +91,7 @@ pub(crate) async fn next_step(
         _ = interrupt.wait() => Step::Interrupt,
         _ = sleep => Step::Tick,
         result = stream.recv() => match result {
-            Ok(event) => Step::Event(event),
+            Ok(event) => Step::Event(Box::new(event)),
             Err(EventStreamError::ResyncRequired { .. }) => Step::Lost,
             Err(EventStreamError::Closed) => Step::Closed,
         },
@@ -130,7 +130,7 @@ pub(crate) async fn shutdown_and_wait(
     loop {
         match next_step(stream, Some(deadline), interrupt).await {
             Step::Event(event) => {
-                handle_event(tracker, event, out, print);
+                handle_event(tracker, *event, out, print);
                 if tracker.shutdown_complete {
                     return true;
                 }

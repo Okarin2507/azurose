@@ -29,7 +29,7 @@ mod types;
 mod tests;
 
 pub use apply::{gc_after_import, import_backup_bundle};
-pub use device_local::DEVICE_LOCAL_SETTINGS_KEYS;
+pub use device_local::{DEVICE_LOCAL_SETTINGS_KEYS, is_device_local_key};
 pub use export::{
     export_backup_bundle, export_backup_zip_file, export_playlist_backup_bundle,
     export_playlist_zip_file, listen_files_for_backup,

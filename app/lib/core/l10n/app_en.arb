@@ -101,6 +101,148 @@
   "@playerSeek": {
     "description": "Accessibility label of the seek slider."
   },
+  "playerTabPlaying": "Playing",
+  "@playerTabPlaying": {
+    "description": "Cover tab of the compact full player (UX_SPEC §4.7, UX-D21)."
+  },
+  "playerAudio": "Audio",
+  "@playerAudio": {
+    "description": "Audio tab of the compact full player and the wide layer's audio button (UX_SPEC §4.7)."
+  },
+  "playerArtistAlbum": "{artist} · {album}",
+  "@playerArtistAlbum": {
+    "description": "Artist and album line of the full player (UX_SPEC §4.7).",
+    "placeholders": {
+      "artist": {
+        "type": "String",
+        "example": "The Lanterns"
+      },
+      "album": {
+        "type": "String",
+        "example": "Afterglow"
+      }
+    }
+  },
+  "fullPlayerTitle": "Now playing · {album}",
+  "@fullPlayerTitle": {
+    "description": "Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).",
+    "placeholders": {
+      "album": {
+        "type": "String",
+        "example": "Afterglow"
+      }
+    }
+  },
+  "playerCloseFull": "Close full player (Esc)",
+  "@playerCloseFull": {
+    "description": "Tooltip of the full player's close button (UX_SPEC §4.7)."
+  },
+  "playerNothingPlayingBody": "Play something from your library and it will show here.",
+  "@playerNothingPlayingBody": {
+    "description": "Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11)."
+  },
+  "playerPlaybackFailed": "Can't play this file",
+  "@playerPlaybackFailed": {
+    "description": "Error state of the full player when playback of the current file failed (UX_SPEC §8.1 S11)."
+  },
+  "playerSkipTrack": "Skip",
+  "@playerSkipTrack": {
+    "description": "Action of the playback-failed state: skip to the next track (UX_SPEC §8.1 S11)."
+  },
+  "playerSpecStream": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecStream": {
+    "description": "Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).",
+    "placeholders": {
+      "codec": {
+        "type": "String",
+        "example": "AAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "256"
+      }
+    }
+  },
+  "playerSpecLocalFull": "{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps",
+  "@playerSpecLocalFull": {
+    "description": "Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).",
+    "placeholders": {
+      "codec": {
+        "type": "String",
+        "example": "FLAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bits": {
+        "type": "int",
+        "example": "16"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "124"
+      }
+    }
+  },
+  "playerSpecLocalNoBitrate": "{codec} · {rate} kHz · {bits}-bit",
+  "@playerSpecLocalNoBitrate": {
+    "description": "Spec chip for a local file with known bit depth but unknown bitrate (D-28).",
+    "placeholders": {
+      "codec": {
+        "type": "String",
+        "example": "FLAC"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bits": {
+        "type": "int",
+        "example": "16"
+      }
+    }
+  },
+  "playerSpecLocalLossy": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecLocalLossy": {
+    "description": "Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).",
+    "placeholders": {
+      "codec": {
+        "type": "String",
+        "example": "MP3"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      },
+      "bitrate": {
+        "type": "int",
+        "example": "320"
+      }
+    }
+  },
+  "playerSpecLocalRateOnly": "{codec} · {rate} kHz",
+  "@playerSpecLocalRateOnly": {
+    "description": "Spec chip for a local file with only codec and sample rate known (D-28).",
+    "placeholders": {
+      "codec": {
+        "type": "String",
+        "example": "WAV"
+      },
+      "rate": {
+        "type": "String",
+        "example": "44.1"
+      }
+    }
+  },
+  "playerCoverSwipeHint": "Swipe sideways to change track, down to close",
+  "@playerCoverSwipeHint": {
+    "description": "Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes)."
+  },
   "placeholderTitle": "Coming soon",
   "@placeholderTitle": {
     "description": "Heading of a destination placeholder in P4; P5 builds the real screen."
@@ -122,6 +264,93 @@
   "searchHint": "Search your library",
   "@searchHint": {
     "description": "Hint text of the search field (UX_SPEC §2.5)."
+  },
+  "searchFilterAll": "All",
+  "@searchFilterAll": {
+    "description": "The type chip that shows every search group (UX_SPEC §4.5)."
+  },
+  "searchCompactHint": "Search tracks, albums, artists",
+  "@searchCompactHint": {
+    "description": "Hint text of the Search page field on Compact (UX_SPEC §4.5)."
+  },
+  "searchGroupHeading": "{name} ({count})",
+  "@searchGroupHeading": {
+    "description": "Heading of one search result group, with its hit count (UX_SPEC §4.5).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Tracks"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchShowAll": "Show all {count}",
+  "@searchShowAll": {
+    "description": "Expands one search group to all its returned hits (UX_SPEC §4.5).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchNothingMatches": "Nothing matches “{query}”",
+  "@searchNothingMatches": {
+    "description": "No-hits title of global search (UX_SPEC §8.1 S8).",
+    "placeholders": {
+      "query": {
+        "type": "String",
+        "example": "ast"
+      }
+    }
+  },
+  "searchTryFewerWords": "Try fewer words",
+  "@searchTryFewerWords": {
+    "description": "Body of the search no-hits state (UX_SPEC §8.1 S8)."
+  },
+  "searchFailed": "Search failed",
+  "@searchFailed": {
+    "description": "Error title of global search (UX_SPEC §8.1 S8)."
+  },
+  "searchTruncated": "Showing the first {count}. Refine your search.",
+  "@searchTruncated": {
+    "description": "Partial state of a search group the engine capped (UX_SPEC §4.5, §8.1 S8).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchRecentTitle": "Recent searches",
+  "@searchRecentTitle": {
+    "description": "Heading of the recent-searches list on the idle Search page (UX_SPEC §4.5)."
+  },
+  "searchClearRecents": "Clear recent searches",
+  "@searchClearRecents": {
+    "description": "Clears every recent search (UX_SPEC §4.5)."
+  },
+  "searchRemoveRecent": "Remove recent search",
+  "@searchRemoveRecent": {
+    "description": "Tooltip of one recent search's remove button (UX_SPEC §4.5)."
+  },
+  "searchKeyboardHint": "{play} the top hit · {queue} adds it to the queue · {down} moves into the results",
+  "@searchKeyboardHint": {
+    "description": "Keyboard hint under the search results; each placeholder is a formatted shortcut (UX_SPEC §4.5).",
+    "placeholders": {
+      "play": {
+        "type": "String",
+        "example": "Enter"
+      },
+      "queue": {
+        "type": "String",
+        "example": "Shift+Enter"
+      },
+      "down": {
+        "type": "String",
+        "example": "↓"
+      }
+    }
   },
   "playerShuffle": "Shuffle",
   "@playerShuffle": {
@@ -151,6 +380,193 @@
   "@paneLyrics": {
     "description": "Supporting-pane tab name (UX_SPEC §2.4)."
   },
+  "dialogCancel": "Cancel",
+  "@dialogCancel": {
+    "description": "Cancel button of a dialog (UX_SPEC §4.6 save-queue dialog)."
+  },
+  "queueNowPlaying": "Now playing",
+  "@queueNowPlaying": {
+    "description": "Heading of the current-track block in the Up next pane (UX_SPEC §4.6)."
+  },
+  "queuePlayNextHeading": "Play next · {count}",
+  "@queuePlayNextHeading": {
+    "description": "Heading of the user section of the queue, with its upcoming count (UX_SPEC §4.6, O-15).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueNextFromHeading": "Next from {source} · {cursor} of {total}",
+  "@queueNextFromHeading": {
+    "description": "Heading of the source section of the queue: source title, cursor and length (UX_SPEC §4.6, O-15).",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "cursor": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "queueNextUpHeading": "Next up",
+  "@queueNextUpHeading": {
+    "description": "Source-section heading when the engine reported no source title (UX_SPEC §4.6)."
+  },
+  "queueClearShort": "Clear",
+  "@queueClearShort": {
+    "description": "Clear button in the Play next heading (UX_SPEC §4.6)."
+  },
+  "queueClearPlayNext": "Clear play next",
+  "@queueClearPlayNext": {
+    "description": "Pane menu action clearing only the user section (UX_SPEC §4.6)."
+  },
+  "queueGoToCurrent": "Go to current track",
+  "@queueGoToCurrent": {
+    "description": "Pane menu action scrolling back to the playing row (UX_SPEC §4.6)."
+  },
+  "actionSaveQueueAsPlaylist": "Save queue as playlist…",
+  "@actionSaveQueueAsPlaylist": {
+    "description": "Pane menu action opening the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queueSaveAsPlaylist": "Save as playlist",
+  "@queueSaveAsPlaylist": {
+    "description": "Footer button of the Up next pane saving the queue (UX_SPEC §4.6)."
+  },
+  "queueSaveDialogTitle": "Save queue as playlist",
+  "@queueSaveDialogTitle": {
+    "description": "Title of the save-queue name dialog (UX_SPEC §4.6)."
+  },
+  "queueSaveAction": "Save",
+  "@queueSaveAction": {
+    "description": "Confirm button of the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queuePlaylistNameLabel": "Playlist name",
+  "@queuePlaylistNameLabel": {
+    "description": "Text field label of the save-queue dialog (UX_SPEC §4.6)."
+  },
+  "queueEmptyTitle": "Nothing in the queue",
+  "@queueEmptyTitle": {
+    "description": "Empty state of the Up next pane (UX_SPEC §8.1 S9)."
+  },
+  "queueEmptyAction": "Play something from your library",
+  "@queueEmptyAction": {
+    "description": "Call to action of the empty queue state, opening the Library (UX_SPEC §8.1 S9)."
+  },
+  "queueLoadError": "Can't load the queue",
+  "@queueLoadError": {
+    "description": "Error state of the Up next pane (UX_SPEC §8.1 S9)."
+  },
+  "queueSaveDefaultName": "Queue · {date}",
+  "@queueSaveDefaultName": {
+    "description": "Default name prefilled in the save-queue dialog: the date formatted for the locale (UX_SPEC §4.6).",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "queueFooterTracks": "{count, plural, =1{1 track} other{{count} tracks}}",
+  "@queueFooterTracks": {
+    "description": "Upcoming-track count in the Up next pane footer (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueFooterSummary": "{count, plural, =1{1 track} other{{count} tracks}} · {duration}",
+  "@queueFooterSummary": {
+    "description": "Up next footer when every upcoming track is loaded: count plus total duration (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsLoadError": "Can't read the lyrics file",
+  "@lyricsLoadError": {
+    "description": "Error state of the Lyrics tab when loading the lyrics failed (UX_SPEC §8.1 S10)."
+  },
+  "queueShowMore": "Show more",
+  "@queueShowMore": {
+    "description": "Button loading the next page of a long queue section (UX_SPEC §4.6)."
+  },
+  "queueSelectedCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@queueSelectedCount": {
+    "description": "Selection count in the queue selection bar (UX_SPEC §4.6).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueRemoveSelected": "Remove",
+  "@queueRemoveSelected": {
+    "description": "Button removing the selected queue rows (UX_SPEC §4.6)."
+  },
+  "queueClearSelection": "Clear selection",
+  "@queueClearSelection": {
+    "description": "Tooltip of the queue selection bar's clear button (UX_SPEC §4.6)."
+  },
+  "queueDragHandle": "Drag to reorder",
+  "@queueDragHandle": {
+    "description": "Semantics label of a queue row's drag handle (UX_SPEC §4.6)."
+  },
+  "queueOpenMenu": "Queue options",
+  "@queueOpenMenu": {
+    "description": "Tooltip of the Up next pane's overflow menu (UX_SPEC §4.6)."
+  },
+  "lyricsLoading": "Loading lyrics",
+  "@lyricsLoading": {
+    "description": "Loading state of the Lyrics tab (UX_SPEC §8.1 S10)."
+  },
+  "lyricsNoneTitle": "No lyrics for this track",
+  "@lyricsNoneTitle": {
+    "description": "Empty state of the Lyrics tab (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSearchOnline": "Search online",
+  "@lyricsSearchOnline": {
+    "description": "Button fetching lyrics online for the current track (UX_SPEC §4.6, §8.1 S10)."
+  },
+  "lyricsReload": "Reload",
+  "@lyricsReload": {
+    "description": "Button reloading the current track's lyrics (UX_SPEC §4.6)."
+  },
+  "lyricsSynced": "Synced",
+  "@lyricsSynced": {
+    "description": "Sync state of synced lyrics in the Lyrics tab header (UX_SPEC §4.6)."
+  },
+  "lyricsNotSynced": "Not synced",
+  "@lyricsNotSynced": {
+    "description": "Sync state of plain lyrics in the Lyrics tab header (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSourceLine": "Source: {source} · {state}",
+  "@lyricsSourceLine": {
+    "description": "Header line of the Lyrics tab: lyrics source and sync state (UX_SPEC §4.6).",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsSearchNone": "No lyrics found online",
+  "@lyricsSearchNone": {
+    "description": "Snackbar when an online lyrics search finds nothing to apply (UX_SPEC §8.1 S10)."
+  },
+  "lyricsSearchUnreachable": "Can't reach the lyrics providers",
+  "@lyricsSearchUnreachable": {
+    "description": "Snackbar when the lyrics providers cannot be reached (UX_SPEC §8.1 S10 offline)."
+  },
   "shortcutsSheet": "Keyboard shortcuts",
   "@shortcutsSheet": {
     "description": "Title of the ? shortcuts sheet (UX_SPEC §9)."
@@ -174,5 +590,3393 @@
   "engineDisconnectedHint": "Try again. If it keeps happening, restart Azurose; details are in native-error.log.",
   "@engineDisconnectedHint": {
     "description": "Body of the engine disconnect state (UX_SPEC §8 rules: one sentence plus a retry)."
+  },
+  "albumCardSubtitle": "{artist} · {year}",
+  "@albumCardSubtitle": {
+    "description": "The artist and year line under an album's title (UX_SPEC §4.2).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "trackPlaying": "Playing",
+  "@trackPlaying": {
+    "description": "Accessibility label of the equalizer glyph on the playing track row."
+  },
+  "actionMoreOptions": "More options",
+  "@actionMoreOptions": {
+    "description": "Tooltip of a row or card overflow menu (UX_SPEC §7, O1)."
+  },
+  "actionPlayNext": "Play next",
+  "@actionPlayNext": {
+    "description": "Track, album, artist and playlist action (UX_SPEC §7.1)."
+  },
+  "actionAddToQueue": "Add to queue",
+  "@actionAddToQueue": {
+    "description": "Track, album, artist and playlist action (UX_SPEC §7.1)."
+  },
+  "actionAddToFavorites": "Add to favorites",
+  "@actionAddToFavorites": {
+    "description": "Add the item to the Favorites collection."
+  },
+  "actionRemoveFromFavorites": "Remove from favorites",
+  "@actionRemoveFromFavorites": {
+    "description": "Remove the item from the Favorites collection."
+  },
+  "actionAddToPlaylist": "Add to playlist…",
+  "@actionAddToPlaylist": {
+    "description": "Open the add-to-playlist picker (UX_SPEC O3)."
+  },
+  "actionRemoveFromPlaylist": "Remove from this playlist",
+  "@actionRemoveFromPlaylist": {
+    "description": "Remove a row from the playlist it is shown in."
+  },
+  "actionRemoveFromQueue": "Remove from queue",
+  "@actionRemoveFromQueue": {
+    "description": "Remove a row from the queue."
+  },
+  "actionMoveUp": "Move up",
+  "@actionMoveUp": {
+    "description": "Move a queue or playlist row up (Alt+Up)."
+  },
+  "actionMoveDown": "Move down",
+  "@actionMoveDown": {
+    "description": "Move a queue or playlist row down (Alt+Down)."
+  },
+  "actionPlayNow": "Play now",
+  "@actionPlayNow": {
+    "description": "Jump to a queue row and start it."
+  },
+  "actionGoToAlbum": "Go to album",
+  "@actionGoToAlbum": {
+    "description": "Open the album of the selected track."
+  },
+  "actionGoToArtist": "Go to artist",
+  "@actionGoToArtist": {
+    "description": "Open the artist of the selected album or track."
+  },
+  "actionEditTags": "Edit tags…",
+  "@actionEditTags": {
+    "description": "Open the track tag editor (UX_SPEC O5)."
+  },
+  "actionEditAlbumTags": "Edit album tags…",
+  "@actionEditAlbumTags": {
+    "description": "Open the album tag editor (UX_SPEC O5)."
+  },
+  "actionRemoveFromLibrary": "Remove from library…",
+  "@actionRemoveFromLibrary": {
+    "description": "The album danger action; it confirms first (UX_SPEC §8.3)."
+  },
+  "actionOpen": "Open",
+  "@actionOpen": {
+    "description": "Open the item's detail page."
+  },
+  "actionNewPlaylist": "New playlist…",
+  "@actionNewPlaylist": {
+    "description": "Create a custom playlist (UX_SPEC O7)."
+  },
+  "actionNewSmartPlaylist": "New smart playlist…",
+  "@actionNewSmartPlaylist": {
+    "description": "Create a smart playlist (UX_SPEC O7)."
+  },
+  "actionRename": "Rename",
+  "@actionRename": {
+    "description": "Rename a custom playlist (F2)."
+  },
+  "actionChangeCover": "Change cover…",
+  "@actionChangeCover": {
+    "description": "Pick a cover for a custom playlist."
+  },
+  "actionRemoveCover": "Remove cover",
+  "@actionRemoveCover": {
+    "description": "Remove a custom playlist's cover."
+  },
+  "actionEditRules": "Edit rules…",
+  "@actionEditRules": {
+    "description": "Open the smart playlist editor (Ctrl+E)."
+  },
+  "actionExportM3U8": "Export as M3U8",
+  "@actionExportM3U8": {
+    "description": "Export a playlist as an M3U8 file."
+  },
+  "actionExportZip": "Export as ZIP",
+  "@actionExportZip": {
+    "description": "Export a custom playlist as a ZIP file."
+  },
+  "actionDeletePlaylist": "Delete playlist",
+  "@actionDeletePlaylist": {
+    "description": "Delete a custom or smart playlist (danger)."
+  },
+  "actionChangePicture": "Change picture…",
+  "@actionChangePicture": {
+    "description": "Pick an artist picture (GAP-B3)."
+  },
+  "actionResetPicture": "Reset picture",
+  "@actionResetPicture": {
+    "description": "Reset an artist picture to the letter tile (GAP-B3)."
+  },
+  "actionClearQueue": "Clear queue",
+  "@actionClearQueue": {
+    "description": "Clear the queue while the current track keeps playing (UX_SPEC §7.1, §10.4)."
+  },
+  "snackUndo": "Undo",
+  "@snackUndo": {
+    "description": "The single action of an undoable snackbar (UX_SPEC §10.4)."
+  },
+  "snackAddedToQueue": "{count, plural, =1{Added to queue} other{{count} tracks added to queue}}",
+  "@snackAddedToQueue": {
+    "description": "Confirmation after Add to queue (UX_SPEC §10.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snackPlaysNext": "{count, plural, =1{Plays next} other{{count} tracks play next}}",
+  "@snackPlaysNext": {
+    "description": "Confirmation after Play next (UX_SPEC §10.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snackRemovedFromQueue": "Removed “{title}” from the queue",
+  "@snackRemovedFromQueue": {
+    "description": "Confirmation after removing one queue row (UX_SPEC §10.4).",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "snackMovedInQueue": "Moved in the queue",
+  "@snackMovedInQueue": {
+    "description": "Confirmation after reordering a queue row (UX_SPEC §4.6)."
+  },
+  "snackClearedQueue": "Cleared the queue",
+  "@snackClearedQueue": {
+    "description": "Confirmation after clearing the queue (UX_SPEC §10.4)."
+  },
+  "snackRemovedFromPlaylist": "Removed from “{name}”",
+  "@snackRemovedFromPlaylist": {
+    "description": "Confirmation after removing a track from a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackDeletedPlaylist": "Deleted “{name}”",
+  "@snackDeletedPlaylist": {
+    "description": "Confirmation after deleting a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackAddedToPlaylist": "Added to “{name}”",
+  "@snackAddedToPlaylist": {
+    "description": "Confirmation after adding tracks to a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "snackSavedQueue": "Saved “{name}”",
+  "@snackSavedQueue": {
+    "description": "Confirmation after saving the queue as a playlist (UX_SPEC §10.4).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "windowMinimize": "Minimize",
+  "@windowMinimize": {
+    "description": "Tooltip of the borderless title bar's minimize button (UX_SPEC §4.1)."
+  },
+  "windowMaximize": "Maximize",
+  "@windowMaximize": {
+    "description": "Tooltip of the borderless title bar's maximize button (UX_SPEC §4.1)."
+  },
+  "windowRestore": "Restore",
+  "@windowRestore": {
+    "description": "Tooltip of the borderless title bar's restore button, shown while maximized."
+  },
+  "windowClose": "Close",
+  "@windowClose": {
+    "description": "Tooltip of the borderless title bar's close button (UX_SPEC §4.1)."
+  },
+  "titleSearchTooltip": "Search (Ctrl+F)",
+  "@titleSearchTooltip": {
+    "description": "Tooltip of the title-bar search field on wide windows (UX_SPEC §2.5)."
+  },
+  "sidebarCollapse": "Collapse sidebar",
+  "@sidebarCollapse": {
+    "description": "Tooltip of the Large rail's menu button while the rail is extended (UX-D2)."
+  },
+  "sidebarExpand": "Expand sidebar",
+  "@sidebarExpand": {
+    "description": "Tooltip of the Large rail's menu button while the rail is collapsed (UX-D2)."
+  },
+  "paneClose": "Close pane",
+  "@paneClose": {
+    "description": "Tooltip of the supporting pane's close button (UX_SPEC §4.6)."
+  },
+  "playerQueueTooltip": "Up next (Q)",
+  "@playerQueueTooltip": {
+    "description": "Tooltip of the player bar's queue button (UX_SPEC §2.4, §9.2)."
+  },
+  "playerLyricsTooltip": "Lyrics (L)",
+  "@playerLyricsTooltip": {
+    "description": "Tooltip of the player bar's lyrics button (UX_SPEC §2.4, §9.2)."
+  },
+  "playerUnmute": "Unmute",
+  "@playerUnmute": {
+    "description": "Tooltip of the player bar's mute button while muted."
+  },
+  "outputChipTooltip": "Audio output",
+  "@outputChipTooltip": {
+    "description": "Tooltip of the player bar's output / bit-perfect chip (UX_SPEC §2.4)."
+  },
+  "outputBitPerfect": "Bit-perfect · {bits}/{rate}",
+  "@outputBitPerfect": {
+    "description": "Output chip text for a bit-perfect stream (UX_SPEC §2.4): source bit depth / rate in kHz.",
+    "placeholders": {
+      "bits": {
+        "type": "int"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "outputDirect": "Direct · {bits}/{rate}",
+  "@outputDirect": {
+    "description": "Output chip text for a lossy source decoded straight to the card (direct, not bit-perfect).",
+    "placeholders": {
+      "bits": {
+        "type": "int"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "outputBitPerfectPlain": "Bit-perfect",
+  "@outputBitPerfectPlain": {
+    "description": "Output chip text when the stream's bit depth or rate is unknown."
+  },
+  "outputDirectPlain": "Direct",
+  "@outputDirectPlain": {
+    "description": "Output chip text for direct output when the stream's bit depth or rate is unknown."
+  },
+  "outputNotBitPerfect": "Not bit-perfect",
+  "@outputNotBitPerfect": {
+    "description": "Output chip text when the signal is changed before it reaches the device (UX_SPEC §2.4)."
+  },
+  "outputNotBitPerfectHint": "Azurose changes the signal before it reaches the device.",
+  "@outputNotBitPerfectHint": {
+    "description": "Tooltip of the output chip in the not-bit-perfect state (UX_SPEC §2.4)."
+  },
+  "outputShared": "Shared output",
+  "@outputShared": {
+    "description": "Output chip text for the shared (system mixer) output (UX_SPEC §2.4)."
+  },
+  "playerArtistBitPerfect": "{artist} · Bit-perfect",
+  "@playerArtistBitPerfect": {
+    "description": "Mini-player artist line while a bit-perfect stream plays (UX_SPEC §2.4).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      }
+    }
+  },
+  "playerArtistDirect": "{artist} · Direct",
+  "@playerArtistDirect": {
+    "description": "Mini-player artist line while a lossy source plays direct (never labelled bit-perfect).",
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      }
+    }
+  },
+  "commonCancel": "Cancel",
+  "@commonCancel": {
+    "description": "Shared cancel button label (UX_SPEC §10.1: buttons name the result; Cancel pairs with an action)."
+  },
+  "settingsSearchHint": "Search settings",
+  "@settingsSearchHint": {
+    "description": "Hint text of the settings search field at the top of Settings (UX_SPEC §4.8 S13)."
+  },
+  "settingsSearchResultPrefix": "{group} · {title}",
+  "@settingsSearchResultPrefix": {
+    "description": "Prefix above a settings search result row naming its group and setting (UX_SPEC §4.8).",
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsClearSearch": "Clear search",
+  "@settingsClearSearch": {
+    "description": "Tooltip of the settings search field's clear button."
+  },
+  "settingsSearchNoResults": "No settings match “{query}”",
+  "@settingsSearchNoResults": {
+    "description": "Empty state of settings search when no row matches (UX_SPEC §8.1 S13).",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSaveFailed": "Couldn't save settings.",
+  "@settingsSaveFailed": {
+    "description": "Snackbar shown when a settings save fails (UX_SPEC §8.1 S13: save failed)."
+  },
+  "settingsLoadFailed": "Can't read your settings",
+  "@settingsLoadFailed": {
+    "description": "Error state title when the settings read fails (UX_SPEC §8.1 S13)."
+  },
+  "settingsLoadFailedHint": "Try again. If it keeps happening, restart Azurose.",
+  "@settingsLoadFailedHint": {
+    "description": "Error state body when the settings read fails: what happened, then what to do (UX_SPEC §8.2)."
+  },
+  "settingsGroupPlayback": "Playback",
+  "@settingsGroupPlayback": {
+    "description": "Settings group 1 title: ReplayGain and crossfade (UX_SPEC §6.1)."
+  },
+  "settingsGroupPlaybackSummary": "Crossfade, ReplayGain",
+  "@settingsGroupPlaybackSummary": {
+    "description": "One-line summary of the Playback group shown in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAudioOutput": "Audio output",
+  "@settingsGroupAudioOutput": {
+    "description": "Settings group 2 title: output device and direct output (UX_SPEC §6.1)."
+  },
+  "settingsGroupAudioOutputSummary": "Output device, bit-perfect",
+  "@settingsGroupAudioOutputSummary": {
+    "description": "One-line summary of the Audio output group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupEqualizer": "Equalizer",
+  "@settingsGroupEqualizer": {
+    "description": "Settings group 3 title: the parametric equalizer page (UX_SPEC §6.1)."
+  },
+  "settingsGroupEqualizerSummary": "Parametric EQ and profiles",
+  "@settingsGroupEqualizerSummary": {
+    "description": "One-line summary of the Equalizer group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupLibrary": "Library",
+  "@settingsGroupLibrary": {
+    "description": "Settings group 4 title: library folders and scanning (UX_SPEC §6.1)."
+  },
+  "settingsGroupLibrarySummary": "Folders, scanning",
+  "@settingsGroupLibrarySummary": {
+    "description": "One-line summary of the Library group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAppearance": "Appearance",
+  "@settingsGroupAppearance": {
+    "description": "Settings group 5 title: theme and window chrome (UX_SPEC §6.1)."
+  },
+  "settingsGroupAppearanceSummary": "Theme, accent, animations",
+  "@settingsGroupAppearanceSummary": {
+    "description": "One-line summary of the Appearance group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupOnline": "Online sources",
+  "@settingsGroupOnline": {
+    "description": "Settings group 6 title: artwork, artist picture and lyrics providers (UX_SPEC §6.1)."
+  },
+  "settingsGroupOnlineSummary": "Artwork, artist pictures, lyrics",
+  "@settingsGroupOnlineSummary": {
+    "description": "One-line summary of the Online sources group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupIntegrations": "Integrations",
+  "@settingsGroupIntegrations": {
+    "description": "Settings group 7 title: tray and Discord (UX_SPEC §6.1)."
+  },
+  "settingsGroupIntegrationsSummary": "Tray, Discord",
+  "@settingsGroupIntegrationsSummary": {
+    "description": "One-line summary of the Integrations group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupHistory": "History and recaps",
+  "@settingsGroupHistory": {
+    "description": "Settings group 8 title: listening history tools (UX_SPEC §6.1)."
+  },
+  "settingsGroupHistorySummary": "Listening history, recaps",
+  "@settingsGroupHistorySummary": {
+    "description": "One-line summary of the History and recaps group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupBackup": "Backup and restore",
+  "@settingsGroupBackup": {
+    "description": "Settings group 9 title: backup export and import (UX_SPEC §6.1)."
+  },
+  "settingsGroupBackupSummary": "Backup, playlist import and export",
+  "@settingsGroupBackupSummary": {
+    "description": "One-line summary of the Backup and restore group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAdvanced": "Advanced",
+  "@settingsGroupAdvanced": {
+    "description": "Settings group 10 title: graphics and platform options (UX_SPEC §6.1)."
+  },
+  "settingsGroupAdvancedSummary": "Graphics, battery",
+  "@settingsGroupAdvancedSummary": {
+    "description": "One-line summary of the Advanced group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsGroupAbout": "About",
+  "@settingsGroupAbout": {
+    "description": "Settings group 11 title: version, licenses and shortcuts (UX_SPEC §6.1)."
+  },
+  "settingsGroupAboutSummary": "Version, licenses, shortcuts",
+  "@settingsGroupAboutSummary": {
+    "description": "One-line summary of the About group in the compact settings index (UX_SPEC §6.1)."
+  },
+  "settingsReplayGain": "ReplayGain",
+  "@settingsReplayGain": {
+    "description": "Playback setting label: the ReplayGain mode (UX_SPEC §6.2 group 1)."
+  },
+  "settingsReplayGainDescription": "Match loudness between tracks.",
+  "@settingsReplayGainDescription": {
+    "description": "One-line description of the ReplayGain setting (UX_SPEC §10.5)."
+  },
+  "settingsReplayGainOff": "Off",
+  "@settingsReplayGainOff": {
+    "description": "ReplayGain segmented option: no loudness matching."
+  },
+  "settingsReplayGainTrack": "Track",
+  "@settingsReplayGainTrack": {
+    "description": "ReplayGain segmented option: match loudness per track."
+  },
+  "settingsReplayGainAlbum": "Album",
+  "@settingsReplayGainAlbum": {
+    "description": "ReplayGain segmented option: match loudness per album."
+  },
+  "settingsCrossfade": "Crossfade",
+  "@settingsCrossfade": {
+    "description": "Playback setting label: fade duration between tracks (UX_SPEC §6.2 group 1)."
+  },
+  "settingsCrossfadeDescription": "Fade between tracks. Skipped inside an album.",
+  "@settingsCrossfadeDescription": {
+    "description": "One-line description of the crossfade setting (UX_SPEC §10.5)."
+  },
+  "settingsCrossfadeDirectHint": "Not available with direct output.",
+  "@settingsCrossfadeDirectHint": {
+    "description": "Subtitle of the disabled crossfade control while direct output is active (UX_SPEC §6.2 group 1)."
+  },
+  "settingsCrossfadeOff": "Off",
+  "@settingsCrossfadeOff": {
+    "description": "Crossfade segment and menu label for no fade."
+  },
+  "settingsPeqLoadFailed": "Can't read the equalizer",
+  "@settingsPeqLoadFailed": {
+    "description": "Error state title when the PEQ profiles cannot be read (UX_SPEC §8.1 S13)."
+  },
+  "settingsCrossfadeValue": "{seconds} s",
+  "@settingsCrossfadeValue": {
+    "description": "Crossfade segment or menu label for a non-zero fade length.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsAutoReplayGain": "Scan ReplayGain automatically",
+  "@settingsAutoReplayGain": {
+    "description": "Playback setting label: automatic ReplayGain scanning (UX_SPEC §6.2 group 1)."
+  },
+  "settingsAutoReplayGainDescription": "Write ReplayGain tags when tracks are added or updated.",
+  "@settingsAutoReplayGainDescription": {
+    "description": "One-line description of the automatic ReplayGain scan setting (UX_SPEC §10.5)."
+  },
+  "settingsScanReplayGainNow": "Scan ReplayGain now",
+  "@settingsScanReplayGainNow": {
+    "description": "Playback action: start a library-wide ReplayGain scan (UX_SPEC §6.2 group 1)."
+  },
+  "settingsScanReplayGainNowDescription": "Measure the loudness of every track and write the tags.",
+  "@settingsScanReplayGainNowDescription": {
+    "description": "One-line description of the Scan ReplayGain now action (UX_SPEC §10.5)."
+  },
+  "settingsOutputDevice": "Output device",
+  "@settingsOutputDevice": {
+    "description": "Audio output setting label: the playback device (UX_SPEC §6.2 group 2)."
+  },
+  "settingsOutputDeviceDescription": "Where sound is played.",
+  "@settingsOutputDeviceDescription": {
+    "description": "One-line description of the output device setting (UX_SPEC §10.5)."
+  },
+  "settingsOutputSystemDefault": "System default (shared)",
+  "@settingsOutputSystemDefault": {
+    "description": "Output device entry for the system default shared output (UX_SPEC §6.2 group 2)."
+  },
+  "settingsOutputBitPerfectTag": "Bit-perfect",
+  "@settingsOutputBitPerfectTag": {
+    "description": "Tag appended to direct output device names that can play bit-perfect (UX_SPEC §6.2 group 2)."
+  },
+  "settingsRefreshDevices": "Refresh",
+  "@settingsRefreshDevices": {
+    "description": "Button that re-queries the available output devices (UX_SPEC §6.2 group 2)."
+  },
+  "settingsDirectVolumeBridge": "Volume keys with direct output",
+  "@settingsDirectVolumeBridge": {
+    "description": "Audio output setting label: how system volume keys behave with a direct device (UX_SPEC §6.2 group 2)."
+  },
+  "settingsDirectVolumeBridgeDescription": "System volume keys control a direct ALSA device through a PipeWire bridge.",
+  "@settingsDirectVolumeBridgeDescription": {
+    "description": "One-line description of the direct volume bridge setting: the ALSA and PipeWire explanation (UX_SPEC §6.2 group 2, §10.5)."
+  },
+  "settingsDirectVolumeBridgeVirtualSink": "PipeWire bridge",
+  "@settingsDirectVolumeBridgeVirtualSink": {
+    "description": "Direct volume bridge option: expose a temporary PipeWire sink while a direct ALSA device plays."
+  },
+  "settingsDirectVolumeBridgeHardwareOnly": "Hardware mixer only",
+  "@settingsDirectVolumeBridgeHardwareOnly": {
+    "description": "Direct volume bridge option: only Azurose's own volume knob and the DAC's buttons."
+  },
+  "settingsEqualizer": "Equalizer",
+  "@settingsEqualizer": {
+    "description": "Equalizer page title and switch label: the parametric EQ on/off (UX_SPEC §6.2 group 3)."
+  },
+  "settingsEqualizerDescription": "Adjust sound by frequency.",
+  "@settingsEqualizerDescription": {
+    "description": "One-line description of the equalizer switch (UX_SPEC §10.5)."
+  },
+  "settingsPeqProfile": "Profile",
+  "@settingsPeqProfile": {
+    "description": "Equalizer profile picker label (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqSaveAs": "Save as…",
+  "@settingsPeqSaveAs": {
+    "description": "Equalizer action: save the current bands under a profile name (UX_SPEC §4.8)."
+  },
+  "settingsPeqProfileName": "Profile name",
+  "@settingsPeqProfileName": {
+    "description": "Label of the text field that names a profile being saved (UX_SPEC §4.8)."
+  },
+  "settingsPeqImport": "Import…",
+  "@settingsPeqImport": {
+    "description": "Equalizer action: import a profile from an APO or AutoEQ file (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqExport": "Export…",
+  "@settingsPeqExport": {
+    "description": "Equalizer action: export the current profile as an APO file (UX_SPEC §6.2 group 3)."
+  },
+  "settingsPeqReset": "Reset",
+  "@settingsPeqReset": {
+    "description": "Equalizer action: reset the editor bands to the flat profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqDelete": "Delete",
+  "@settingsPeqDelete": {
+    "description": "Equalizer action: delete the named profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqPreamp": "Preamp",
+  "@settingsPeqPreamp": {
+    "description": "Equalizer slider label: the preamp gain before the bands (UX_SPEC §4.8)."
+  },
+  "settingsPeqAutoPreamp": "Auto preamp",
+  "@settingsPeqAutoPreamp": {
+    "description": "Equalizer switch label: compute the preamp from the bands (UX_SPEC §4.8)."
+  },
+  "settingsPeqAutoPreampDescription": "Set the preamp from the strongest band boost.",
+  "@settingsPeqAutoPreampDescription": {
+    "description": "One-line description of the auto preamp switch (UX_SPEC §10.5)."
+  },
+  "settingsPeqBand": "Band {number}",
+  "@settingsPeqBand": {
+    "description": "Numbered band heading in the PEQ editor table (UX_SPEC §4.8).",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsPeqType": "Type",
+  "@settingsPeqType": {
+    "description": "Band column heading: the filter type (UX_SPEC §4.8)."
+  },
+  "settingsPeqFrequency": "Frequency",
+  "@settingsPeqFrequency": {
+    "description": "Band column heading: the center frequency (UX_SPEC §4.8)."
+  },
+  "settingsPeqGain": "Gain",
+  "@settingsPeqGain": {
+    "description": "Band column heading: the gain in decibels (UX_SPEC §4.8)."
+  },
+  "settingsPeqQ": "Q",
+  "@settingsPeqQ": {
+    "description": "Band column heading: the Q factor (UX_SPEC §4.8)."
+  },
+  "settingsPeqAddBand": "Add band",
+  "@settingsPeqAddBand": {
+    "description": "Equalizer action: add a band to the profile (UX_SPEC §4.8)."
+  },
+  "settingsPeqRemoveBand": "Remove band",
+  "@settingsPeqRemoveBand": {
+    "description": "Tooltip of a band's remove button in the PEQ editor (UX_SPEC §4.8)."
+  },
+  "settingsPeqEnableBand": "Enable band",
+  "@settingsPeqEnableBand": {
+    "description": "Semantics label of a band's on/off switch in the PEQ editor."
+  },
+  "settingsPeqFilterPk": "Peaking",
+  "@settingsPeqFilterPk": {
+    "description": "PEQ filter type: peaking filter (core PeqFilterType::Pk)."
+  },
+  "settingsPeqFilterLsq": "Low shelf",
+  "@settingsPeqFilterLsq": {
+    "description": "PEQ filter type: low shelf filter (core PeqFilterType::Lsq)."
+  },
+  "settingsPeqFilterHsq": "High shelf",
+  "@settingsPeqFilterHsq": {
+    "description": "PEQ filter type: high shelf filter (core PeqFilterType::Hsq)."
+  },
+  "settingsPeqFilterLp": "Low pass",
+  "@settingsPeqFilterLp": {
+    "description": "PEQ filter type: low pass filter (core PeqFilterType::Lp)."
+  },
+  "settingsPeqFilterHp": "High pass",
+  "@settingsPeqFilterHp": {
+    "description": "PEQ filter type: high pass filter (core PeqFilterType::Hp)."
+  },
+  "settingsPeqGraphLabel": "Equalizer response graph",
+  "@settingsPeqGraphLabel": {
+    "description": "Semantics label of the PEQ response graph drawn from the Rust curve points (UX_SPEC §4.8)."
+  },
+  "settingsPeqDirectOutputNotice": "Equalizer bypassed by bit-perfect output",
+  "@settingsPeqDirectOutputNotice": {
+    "description": "Title of the notice shown in the equalizer while bit-perfect (direct) output is active (D-28)."
+  },
+  "settingsPeqDirectOutputHint": "Direct output plays the signal unchanged, so equalizer edits have no effect. Your saved profile is kept.",
+  "@settingsPeqDirectOutputHint": {
+    "description": "One-sentence explanation under the bit-perfect notice in the equalizer: direct output bypasses the equalizer and the stored profile is kept (D-28)."
+  },
+  "settingsFilePath": "File path",
+  "@settingsFilePath": {
+    "description": "Label of the path text field in the interim file path dialog (no picker plugin yet)."
+  },
+  "settingsLibraryFolders": "Library folders",
+  "@settingsLibraryFolders": {
+    "description": "Library setting label: the folders Azurose scans (UX_SPEC §6.2 group 4)."
+  },
+  "settingsLibraryFoldersDescription": "Folders Azurose scans for music.",
+  "@settingsLibraryFoldersDescription": {
+    "description": "One-line description of the library folders list (UX_SPEC §10.5)."
+  },
+  "settingsAddFolders": "Add folders…",
+  "@settingsAddFolders": {
+    "description": "Library action: add folders to scan (UX_SPEC §6.2 group 4)."
+  },
+  "settingsAddFiles": "Add files…",
+  "@settingsAddFiles": {
+    "description": "Library action: add audio files to the library (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveFolder": "Remove folder",
+  "@settingsRemoveFolder": {
+    "description": "Tooltip of a library folder row's remove button (UX_SPEC §6.2 group 4)."
+  },
+  "settingsWatchFolders": "Watch folders for changes",
+  "@settingsWatchFolders": {
+    "description": "Library setting label: watch folders for file changes (UX_SPEC §6.2 group 4)."
+  },
+  "settingsWatchFoldersDescription": "Scan again when files in these folders change.",
+  "@settingsWatchFoldersDescription": {
+    "description": "One-line description of the folder watching setting (UX_SPEC §10.5)."
+  },
+  "settingsScanOnStartup": "Scan on startup",
+  "@settingsScanOnStartup": {
+    "description": "Library setting label: scan on startup (UX_SPEC §6.2 group 4)."
+  },
+  "settingsScanOnStartupDescription": "Scan the library every time Azurose starts.",
+  "@settingsScanOnStartupDescription": {
+    "description": "One-line description of the scan on startup setting (UX_SPEC §10.5)."
+  },
+  "settingsRescanLibrary": "Rescan library",
+  "@settingsRescanLibrary": {
+    "description": "Library action: rescan every library folder (UX_SPEC §6.2 group 4, F5)."
+  },
+  "settingsRescanLibraryDescription": "Scan every library folder again.",
+  "@settingsRescanLibraryDescription": {
+    "description": "One-line description of the rescan action (UX_SPEC §10.5)."
+  },
+  "settingsCancelScan": "Cancel scan",
+  "@settingsCancelScan": {
+    "description": "Library action: stop a running scan (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveMissingTracks": "Remove missing tracks…",
+  "@settingsRemoveMissingTracks": {
+    "description": "Library action: prune tracks whose files are gone (UX_SPEC §6.2 group 4)."
+  },
+  "settingsRemoveMissingTracksHint": "Available after a scan finds missing tracks.",
+  "@settingsRemoveMissingTracksHint": {
+    "description": "Subtitle of the disabled remove-missing-tracks action before any scan reported missing files (UX_SPEC §6.2 group 4)."
+  },
+  "settingsTheme": "Theme",
+  "@settingsTheme": {
+    "description": "Appearance setting label: the color scheme preference (UX_SPEC §6.2 group 5)."
+  },
+  "settingsThemeDescription": "Light or dark colors, or follow the system.",
+  "@settingsThemeDescription": {
+    "description": "One-line description of the theme setting (UX_SPEC §10.5)."
+  },
+  "settingsThemeSystem": "System",
+  "@settingsThemeSystem": {
+    "description": "Theme option: follow the desktop's color scheme preference."
+  },
+  "settingsThemeLight": "Light",
+  "@settingsThemeLight": {
+    "description": "Theme option: light colors."
+  },
+  "settingsThemeDark": "Dark",
+  "@settingsThemeDark": {
+    "description": "Theme option: dark colors."
+  },
+  "settingsAccentFromCover": "Use the cover's color",
+  "@settingsAccentFromCover": {
+    "description": "Appearance setting label: derive the accent color from the playing cover (UX_SPEC §6.2 group 5)."
+  },
+  "settingsAccentFromCoverDescription": "Tint the app from the current album cover.",
+  "@settingsAccentFromCoverDescription": {
+    "description": "One-line description of the accent-from-cover setting (UX_SPEC §10.5)."
+  },
+  "settingsEnableAnimations": "Animations",
+  "@settingsEnableAnimations": {
+    "description": "Appearance setting label: interface animations (UX_SPEC §6.2 group 5)."
+  },
+  "settingsEnableAnimationsDescription": "Also follows your system's reduce-motion setting.",
+  "@settingsEnableAnimationsDescription": {
+    "description": "One-line description of the animations setting (UX_SPEC §6.2 group 5)."
+  },
+  "settingsShowTitlebar": "Show window buttons",
+  "@settingsShowTitlebar": {
+    "description": "Appearance setting label: minimize, maximize and close buttons (UX_SPEC §6.2 group 5)."
+  },
+  "settingsShowTitlebarDescription": "Minimize, maximize and close buttons in the title bar.",
+  "@settingsShowTitlebarDescription": {
+    "description": "One-line description of the window buttons setting (UX_SPEC §10.5)."
+  },
+  "settingsLanguage": "Language",
+  "@settingsLanguage": {
+    "description": "The UI language setting (WP5.17, D-24(10)): a row in the Appearance group (no General group exists in UX_SPEC §6.1)."
+  },
+  "settingsLanguageDescription": "The language of the app. System follows your desktop.",
+  "@settingsLanguageDescription": {
+    "description": "One-line description of the language setting."
+  },
+  "settingsLanguageSystem": "System",
+  "@settingsLanguageSystem": {
+    "description": "Language choice 1: follow the platform locale."
+  },
+  "settingsLanguageEnglish": "English",
+  "@settingsLanguageEnglish": {
+    "description": "Language choice 2: English. The endonym is the same in every locale."
+  },
+  "settingsLanguageVietnamese": "Tiếng Việt",
+  "@settingsLanguageVietnamese": {
+    "description": "Language choice 3: Vietnamese, shown as its endonym in every locale."
+  },
+  "settingsArtworkProviders": "Album artwork",
+  "@settingsArtworkProviders": {
+    "description": "Online sources subheading: which services may supply album covers (UX_SPEC §6.2 group 6)."
+  },
+  "settingsArtworkProvidersDescription": "Azurose can fetch missing album covers from these services.",
+  "@settingsArtworkProvidersDescription": {
+    "description": "One-line description above the album artwork provider switches (UX_SPEC §10.5)."
+  },
+  "settingsArtworkItunes": "iTunes",
+  "@settingsArtworkItunes": {
+    "description": "Album artwork provider switch: iTunes artwork (proper noun)."
+  },
+  "settingsArtworkDeezer": "Deezer",
+  "@settingsArtworkDeezer": {
+    "description": "Album artwork provider switch: Deezer artwork (proper noun)."
+  },
+  "settingsArtworkMusicbrainz": "MusicBrainz",
+  "@settingsArtworkMusicbrainz": {
+    "description": "Album artwork provider switch: MusicBrainz cover art (proper noun)."
+  },
+  "settingsArtworkDiscogs": "Discogs",
+  "@settingsArtworkDiscogs": {
+    "description": "Album artwork provider switch: Discogs artwork (proper noun)."
+  },
+  "settingsResyncCovers": "Resync covers",
+  "@settingsResyncCovers": {
+    "description": "Online sources action: drop cached covers and extract them from the files again (UX_SPEC §6.2 group 6)."
+  },
+  "settingsResyncCoversDescription": "Drop cached covers and extract them again from the files.",
+  "@settingsResyncCoversDescription": {
+    "description": "One-line description of the resync covers action (UX_SPEC §10.5)."
+  },
+  "settingsArtistPictures": "Artist pictures",
+  "@settingsArtistPictures": {
+    "description": "Online sources subheading: which services may supply artist photos (UX_SPEC §6.2 group 6)."
+  },
+  "settingsArtistPicturesDescription": "Azurose can fetch artist photos from these services.",
+  "@settingsArtistPicturesDescription": {
+    "description": "One-line description above the artist picture provider switches (UX_SPEC §10.5)."
+  },
+  "settingsArtistDeezer": "Deezer",
+  "@settingsArtistDeezer": {
+    "description": "Artist picture provider switch: Deezer artist images (proper noun)."
+  },
+  "settingsArtistNetease": "NetEase",
+  "@settingsArtistNetease": {
+    "description": "Artist picture provider switch: NetEase artist images (proper noun)."
+  },
+  "settingsArtistTheaudiodb": "TheAudioDB",
+  "@settingsArtistTheaudiodb": {
+    "description": "Artist picture provider switch: TheAudioDB artist images (proper noun)."
+  },
+  "settingsArtistFanart": "fanart.tv",
+  "@settingsArtistFanart": {
+    "description": "Artist picture provider switch: fanart.tv artist images (proper noun)."
+  },
+  "settingsArtistDiscogs": "Discogs",
+  "@settingsArtistDiscogs": {
+    "description": "Artist picture provider switch: Discogs artist images (proper noun)."
+  },
+  "settingsRefreshArtistPictures": "Refresh artist pictures",
+  "@settingsRefreshArtistPictures": {
+    "description": "Online sources action: forget fetched artist photos and look them up again (UX_SPEC §6.2 group 6)."
+  },
+  "settingsRefreshArtistPicturesDescription": "Forget fetched artist photos and look them up again. Your own pictures stay.",
+  "@settingsRefreshArtistPicturesDescription": {
+    "description": "One-line description of the refresh artist pictures action (UX_SPEC §10.5)."
+  },
+  "settingsLyricsProviders": "Lyrics",
+  "@settingsLyricsProviders": {
+    "description": "Online sources subheading: which services may supply lyrics (UX_SPEC §6.2 group 6)."
+  },
+  "settingsLyricsProvidersDescription": "Azurose can fetch lyrics from these services.",
+  "@settingsLyricsProvidersDescription": {
+    "description": "One-line description above the lyrics provider switches (UX_SPEC §10.5)."
+  },
+  "settingsLyricsLrclib": "LRCLIB",
+  "@settingsLyricsLrclib": {
+    "description": "Lyrics provider switch: LRCLIB (proper noun)."
+  },
+  "settingsLyricsNetease": "NetEase",
+  "@settingsLyricsNetease": {
+    "description": "Lyrics provider switch: NetEase lyrics (proper noun)."
+  },
+  "settingsLyricsKugou": "Kugou",
+  "@settingsLyricsKugou": {
+    "description": "Lyrics provider switch: Kugou lyrics (proper noun)."
+  },
+  "settingsLyricsOvh": "Lyrics.ovh",
+  "@settingsLyricsOvh": {
+    "description": "Lyrics provider switch: Lyrics.ovh (proper noun)."
+  },
+  "settingsApiKeys": "API keys",
+  "@settingsApiKeys": {
+    "description": "Online sources expander title: service API keys (UX_SPEC §6.2 group 6)."
+  },
+  "settingsApiKeysDescription": "Your own keys are optional where a built-in key exists.",
+  "@settingsApiKeysDescription": {
+    "description": "One-line description of the API keys expander (UX_SPEC §10.5)."
+  },
+  "settingsDiscogsToken": "Discogs token",
+  "@settingsDiscogsToken": {
+    "description": "API key field label: the Discogs access token."
+  },
+  "settingsTheaudiodbKey": "TheAudioDB key",
+  "@settingsTheaudiodbKey": {
+    "description": "API key field label: the user's TheAudioDB key."
+  },
+  "settingsFanartKey": "fanart.tv key",
+  "@settingsFanartKey": {
+    "description": "API key field label: the user's fanart.tv key."
+  },
+  "settingsKeyUsingYours": "Using your key",
+  "@settingsKeyUsingYours": {
+    "description": "Helper text under an API key field holding a user value (UX_SPEC §6.2 group 6)."
+  },
+  "settingsKeyUsingBuiltin": "Using the built-in key",
+  "@settingsKeyUsingBuiltin": {
+    "description": "Helper text under a blank API key field whose provider ships a built-in key (UX_SPEC §6.2 group 6)."
+  },
+  "settingsKeyNeedsKey": "Needs a key",
+  "@settingsKeyNeedsKey": {
+    "description": "Helper text under a blank API key field with no built-in key (UX_SPEC §6.2 group 6)."
+  },
+  "settingsEnableTray": "Show a tray icon",
+  "@settingsEnableTray": {
+    "description": "Integrations setting label: the system tray icon (UX_SPEC §6.2 group 7)."
+  },
+  "settingsEnableTrayDescription": "Keep Azurose one click away in the system tray.",
+  "@settingsEnableTrayDescription": {
+    "description": "One-line description of the tray icon setting (UX_SPEC §10.5)."
+  },
+  "settingsMinimizeToTray": "When closing the window",
+  "@settingsMinimizeToTray": {
+    "description": "Integrations setting label: what closing the window does (UX_SPEC §6.2 group 7)."
+  },
+  "settingsMinimizeToTrayDescription": "What happens when you close the window.",
+  "@settingsMinimizeToTrayDescription": {
+    "description": "One-line description of the close behavior setting (UX_SPEC §10.5)."
+  },
+  "settingsCloseAsk": "Ask",
+  "@settingsCloseAsk": {
+    "description": "Close behavior option: ask the first time the window closes."
+  },
+  "settingsCloseMinimizeToTray": "Minimize to tray",
+  "@settingsCloseMinimizeToTray": {
+    "description": "Close behavior option: hide to the tray and keep playing."
+  },
+  "settingsCloseQuit": "Quit",
+  "@settingsCloseQuit": {
+    "description": "Close behavior option: quit the app."
+  },
+  "closePromptTitle": "Background play",
+  "@closePromptTitle": {
+    "description": "Title of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptBody": "Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.",
+  "@closePromptBody": {
+    "description": "Body of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptRemember": "Remember my choice",
+  "@closePromptRemember": {
+    "description": "Checkbox of the first-close prompt: persist the chosen close behavior."
+  },
+  "closePromptMinimize": "Minimize",
+  "@closePromptMinimize": {
+    "description": "Minimize button of the first-close prompt."
+  },
+  "closePromptQuit": "Quit",
+  "@closePromptQuit": {
+    "description": "Quit button of the first-close prompt."
+  },
+  "settingsPickerFailed": "Couldn't open the file picker.",
+  "@settingsPickerFailed": {
+    "description": "Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1)."
+  },
+  "settingsEnableDiscordRpc": "Show what I'm playing on Discord",
+  "@settingsEnableDiscordRpc": {
+    "description": "Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7)."
+  },
+  "settingsEnableDiscordRpcDescription": "Share the current track with Discord.",
+  "@settingsEnableDiscordRpcDescription": {
+    "description": "One-line description of the Discord presence setting (UX_SPEC §10.5)."
+  },
+  "settingsDiscordConnected": "Connected to Discord.",
+  "@settingsDiscordConnected": {
+    "description": "Subtitle of the Discord switch while rich presence is connected."
+  },
+  "settingsDiscordWaiting": "Waiting for Discord.",
+  "@settingsDiscordWaiting": {
+    "description": "Subtitle of the Discord switch while Discord is not reachable yet."
+  },
+  "settingsDiscordRejected": "Discord rejected the connection.",
+  "@settingsDiscordRejected": {
+    "description": "Subtitle of the Discord switch after Discord rejected the connection."
+  },
+  "settingsDiscordFetchArtwork": "Show album covers on Discord",
+  "@settingsDiscordFetchArtwork": {
+    "description": "Integrations setting label: album covers in Discord presence (UX_SPEC §6.2 group 7)."
+  },
+  "settingsDiscordFetchArtworkDescription": "Uses the artwork providers in Online sources.",
+  "@settingsDiscordFetchArtworkDescription": {
+    "description": "One-line description of the Discord artwork setting (UX_SPEC §6.2 group 7)."
+  },
+  "settingsListeningStats": "Keep listening history",
+  "@settingsListeningStats": {
+    "description": "History setting label: record listening history (UX_SPEC §6.2 group 8)."
+  },
+  "settingsListeningStatsDescription": "Record what you listen to for stats and recaps.",
+  "@settingsListeningStatsDescription": {
+    "description": "One-line description of the listening history setting (UX_SPEC §10.5)."
+  },
+  "settingsRecapPopups": "Show monthly and yearly recaps",
+  "@settingsRecapPopups": {
+    "description": "History setting label: automatic recap cards (UX_SPEC §6.2 group 8)."
+  },
+  "settingsRecapPopupsDescription": "Show a recap when one is due.",
+  "@settingsRecapPopupsDescription": {
+    "description": "One-line description of the recap popups setting (UX_SPEC §10.5)."
+  },
+  "settingsRecapPopupsDisabledHint": "Turn on listening history first.",
+  "@settingsRecapPopupsDisabledHint": {
+    "description": "Subtitle of the recap popups switch while listening history is off (UX_SPEC §6.2 group 8)."
+  },
+  "settingsImportHistory": "Import history…",
+  "@settingsImportHistory": {
+    "description": "History action: import listening history from a file (UX_SPEC §6.2 group 8)."
+  },
+  "settingsImportHistoryDescription": "Merge listening history from a JSONL or CSV file.",
+  "@settingsImportHistoryDescription": {
+    "description": "One-line description of the import history action (UX_SPEC §10.5)."
+  },
+  "settingsExportHistory": "Export history…",
+  "@settingsExportHistory": {
+    "description": "History action: save the listening history to a file (UX_SPEC §6.2 group 8)."
+  },
+  "settingsExportHistoryDescription": "Save your listening history to a file.",
+  "@settingsExportHistoryDescription": {
+    "description": "One-line description of the export history action (UX_SPEC §10.5)."
+  },
+  "settingsClearHistory": "Clear history…",
+  "@settingsClearHistory": {
+    "description": "History action: delete all recorded listens (UX_SPEC §6.2 group 8, confirms first)."
+  },
+  "settingsClearHistoryDescription": "Delete all recorded listens.",
+  "@settingsClearHistoryDescription": {
+    "description": "One-line description of the clear history action (UX_SPEC §10.5)."
+  },
+  "settingsClearHistoryTitle": "Clear listening history?",
+  "@settingsClearHistoryTitle": {
+    "description": "Title of the clear-history confirmation dialog (UX_SPEC §8.3)."
+  },
+  "settingsClearHistoryBody": "{count, plural, =0{This deletes all recorded listens. Export first if you want a copy.} =1{This deletes your 1 recorded listen. Export first if you want a copy.} other{This deletes all {count} recorded listens. Export first if you want a copy.}}",
+  "@settingsClearHistoryBody": {
+    "description": "Body of the clear-history confirmation: irreversible data loss (UX_SPEC §8.3).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsOutputBitPerfectDevice": "{label} · Bit-perfect",
+  "@settingsOutputBitPerfectDevice": {
+    "description": "Output device entry label for a direct (bit-perfect capable) device (UX_SPEC §6.2 group 2).",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPeqDecibels": "{value} dB",
+  "@settingsPeqDecibels": {
+    "description": "Preamp or band gain value with its unit, formatted by the caller with intl.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPeqHertz": "{value} Hz",
+  "@settingsPeqHertz": {
+    "description": "Band frequency value with its unit, formatted by the caller with intl.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDeleteHistory": "Delete history",
+  "@settingsDeleteHistory": {
+    "description": "Confirm action of the clear-history dialog (UX_SPEC §8.3)."
+  },
+  "settingsHistoryFormat": "Format",
+  "@settingsHistoryFormat": {
+    "description": "Label of the export format dropdown in the history export dialog."
+  },
+  "settingsHistoryFormatJsonl": "JSON Lines (.jsonl)",
+  "@settingsHistoryFormatJsonl": {
+    "description": "History export format option: one JSON object per line."
+  },
+  "settingsHistoryFormatCsv": "CSV (.csv)",
+  "@settingsHistoryFormatCsv": {
+    "description": "History export format option: comma-separated values."
+  },
+  "settingsExportBackup": "Export backup…",
+  "@settingsExportBackup": {
+    "description": "Backup action: write a full backup ZIP (UX_SPEC §6.2 group 9)."
+  },
+  "settingsExportBackupDescription": "Save playlists, favorites, settings and listening history to one file.",
+  "@settingsExportBackupDescription": {
+    "description": "One-line description of the export backup action (UX_SPEC §10.5)."
+  },
+  "settingsImportBackup": "Import backup or playlist…",
+  "@settingsImportBackup": {
+    "description": "Backup action: import a backup ZIP or a playlist file (UX_SPEC §6.2 group 9, one entry)."
+  },
+  "settingsImportBackupDescription": "Add a backup ZIP or a playlist file (M3U8).",
+  "@settingsImportBackupDescription": {
+    "description": "One-line description of the import backup action (UX_SPEC §10.5)."
+  },
+  "settingsImportUnsupportedFile": "Azurose can't import that file.",
+  "@settingsImportUnsupportedFile": {
+    "description": "Snackbar when the import path is neither a ZIP backup nor an M3U8 playlist (UX_SPEC §6.2 group 9)."
+  },
+  "settingsGpuPreference": "Graphics processor",
+  "@settingsGpuPreference": {
+    "description": "Advanced setting label: which GPU the window uses (UX_SPEC §6.2 group 10)."
+  },
+  "settingsGpuIntegrated": "Integrated GPU",
+  "@settingsGpuIntegrated": {
+    "description": "Graphics processor option: pin rendering to the integrated GPU."
+  },
+  "settingsGpuDiscrete": "Discrete GPU",
+  "@settingsGpuDiscrete": {
+    "description": "Graphics processor option: prefer the discrete GPU."
+  },
+  "settingsAppliesAfterRestart": "Applies after restart.",
+  "@settingsAppliesAfterRestart": {
+    "description": "Subtitle suffix note for restart-bound settings (UX_SPEC §4.8)."
+  },
+  "settingsDisplayBackend": "Display backend",
+  "@settingsDisplayBackend": {
+    "description": "Advanced setting label: the windowing backend (UX_SPEC §6.2 group 10)."
+  },
+  "settingsDisplayAuto": "Automatic",
+  "@settingsDisplayAuto": {
+    "description": "Display backend option: choose automatically."
+  },
+  "settingsDisplayWayland": "Wayland",
+  "@settingsDisplayWayland": {
+    "description": "Display backend option: native Wayland (proper noun)."
+  },
+  "settingsDisplayX11": "X11",
+  "@settingsDisplayX11": {
+    "description": "Display backend option: X11 (proper noun)."
+  },
+  "settingsAboutVersion": "Version {version}",
+  "@settingsAboutVersion": {
+    "description": "About row: the app version, from the single version source (UX_SPEC §6.2 group 11).",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutLicense": "License",
+  "@settingsAboutLicense": {
+    "description": "About row title: the app license (UX_SPEC §6.2 group 11)."
+  },
+  "settingsAboutLicenseValue": "EUPL-1.2",
+  "@settingsAboutLicenseValue": {
+    "description": "About row value: the license identifier."
+  },
+  "settingsOpenSourceLicenses": "Open source licenses",
+  "@settingsOpenSourceLicenses": {
+    "description": "About action: open the official licenses page (UX_SPEC §6.2 group 11)."
+  },
+  "settingsOpenSourceLicensesDescription": "Licenses of the software Azurose uses.",
+  "@settingsOpenSourceLicensesDescription": {
+    "description": "One-line description of the licenses action (UX_SPEC §10.5)."
+  },
+  "settingsProject": "Project",
+  "@settingsProject": {
+    "description": "About row title: the project home (UX_SPEC §6.2 group 11)."
+  },
+  "settingsProjectUrl": "github.com/Okarin2507/azurose",
+  "@settingsProjectUrl": {
+    "description": "About row value: the public repository path."
+  },
+  "settingsKeyboardShortcuts": "Keyboard shortcuts",
+  "@settingsKeyboardShortcuts": {
+    "description": "About row title: the keyboard shortcut table (UX_SPEC §6.2 group 11, §9)."
+  },
+  "settingsKeyboardShortcutsDescription": "Keys for playing, navigating and editing.",
+  "@settingsKeyboardShortcutsDescription": {
+    "description": "One-line description of the shortcuts table (UX_SPEC §10.5)."
+  },
+  "settingsShortcutsGlobal": "Global",
+  "@settingsShortcutsGlobal": {
+    "description": "Keyboard shortcuts table section heading: global keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutsPlayback": "Playback",
+  "@settingsShortcutsPlayback": {
+    "description": "Keyboard shortcuts table section heading: transport keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutsLists": "Lists and search",
+  "@settingsShortcutsLists": {
+    "description": "Keyboard shortcuts table section heading: list, grid and search keys (UX_SPEC §9.3)."
+  },
+  "settingsShortcutPlayPause": "Play or pause",
+  "@settingsShortcutPlayPause": {
+    "description": "Shortcuts table row: toggle playback (UX_SPEC §9.2)."
+  },
+  "settingsShortcutPreviousTrack": "Previous track",
+  "@settingsShortcutPreviousTrack": {
+    "description": "Shortcuts table row: previous track (UX_SPEC §9.2)."
+  },
+  "settingsShortcutNextTrack": "Next track",
+  "@settingsShortcutNextTrack": {
+    "description": "Shortcuts table row: next track (UX_SPEC §9.2)."
+  },
+  "settingsShortcutSeekBack": "Seek back 10 seconds",
+  "@settingsShortcutSeekBack": {
+    "description": "Shortcuts table row: seek back (UX_SPEC §9.2)."
+  },
+  "settingsShortcutSeekForward": "Seek forward 10 seconds",
+  "@settingsShortcutSeekForward": {
+    "description": "Shortcuts table row: seek forward (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeUp": "Volume up",
+  "@settingsShortcutVolumeUp": {
+    "description": "Shortcuts table row: volume up (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeDown": "Volume down",
+  "@settingsShortcutVolumeDown": {
+    "description": "Shortcuts table row: volume down (UX_SPEC §9.2)."
+  },
+  "settingsShortcutVolumeUpDown": "Volume up / down",
+  "@settingsShortcutVolumeUpDown": {
+    "description": "Shortcuts table row: both volume directions on plain and chorded keys (UX_SPEC §9.2)."
+  },
+  "settingsShortcutFocusRegions": "Move focus between regions",
+  "@settingsShortcutFocusRegions": {
+    "description": "Shortcuts table row: F6 cycles title bar, navigation, content, pane and player bar (UX_SPEC §9.2)."
+  },
+  "settingsShortcutMute": "Mute",
+  "@settingsShortcutMute": {
+    "description": "Shortcuts table row: mute toggle (UX_SPEC §9.2)."
+  },
+  "settingsShortcutShuffle": "Shuffle",
+  "@settingsShortcutShuffle": {
+    "description": "Shortcuts table row: shuffle toggle (UX_SPEC §9.2)."
+  },
+  "settingsShortcutRepeat": "Repeat",
+  "@settingsShortcutRepeat": {
+    "description": "Shortcuts table row: cycle repeat (UX_SPEC §9.2)."
+  },
+  "settingsShortcutFocusSearch": "Focus search",
+  "@settingsShortcutFocusSearch": {
+    "description": "Shortcuts table row: focus the search field (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoLibrary": "Go to Library",
+  "@settingsShortcutGoLibrary": {
+    "description": "Shortcuts table row: open the Library destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoPlaylists": "Go to Playlists",
+  "@settingsShortcutGoPlaylists": {
+    "description": "Shortcuts table row: open the Playlists destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoSearch": "Go to Search",
+  "@settingsShortcutGoSearch": {
+    "description": "Shortcuts table row: open the Search destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoStats": "Go to Stats",
+  "@settingsShortcutGoStats": {
+    "description": "Shortcuts table row: open the Stats destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutGoSettings": "Go to Settings",
+  "@settingsShortcutGoSettings": {
+    "description": "Shortcuts table row: open the Settings destination (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryTabs": "Library tab: {albums}, {artists}, {tracks}",
+  "@settingsShortcutLibraryTabs": {
+    "description": "Shortcuts table row naming the three Library tabs in order (UX_SPEC §9.2).",
+    "placeholders": {
+      "albums": {
+        "type": "String"
+      },
+      "artists": {
+        "type": "String"
+      },
+      "tracks": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsShortcutLibraryAlbums": "Library tab: Albums",
+  "@settingsShortcutLibraryAlbums": {
+    "description": "Shortcuts table row: switch the Library tab to Albums (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryArtists": "Library tab: Artists",
+  "@settingsShortcutLibraryArtists": {
+    "description": "Shortcuts table row: switch the Library tab to Artists (UX_SPEC §9.2)."
+  },
+  "settingsShortcutLibraryTracks": "Library tab: Tracks",
+  "@settingsShortcutLibraryTracks": {
+    "description": "Shortcuts table row: switch the Library tab to Tracks (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleQueuePane": "Toggle the Up next pane",
+  "@settingsShortcutToggleQueuePane": {
+    "description": "Shortcuts table row: toggle the Up next pane (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleLyricsPane": "Toggle the lyrics pane",
+  "@settingsShortcutToggleLyricsPane": {
+    "description": "Shortcuts table row: toggle the lyrics pane (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleFullPlayer": "Toggle the full player",
+  "@settingsShortcutToggleFullPlayer": {
+    "description": "Shortcuts table row: toggle the full player (UX_SPEC §9.2)."
+  },
+  "settingsShortcutToggleMiniPlayer": "Toggle the mini player",
+  "@settingsShortcutToggleMiniPlayer": {
+    "description": "Shortcuts table row: toggle the mini-player window (UX_SPEC §9.2)."
+  },
+  "settingsShortcutRescanLibrary": "Rescan the library",
+  "@settingsShortcutRescanLibrary": {
+    "description": "Shortcuts table row: rescan the library (UX_SPEC §9.2)."
+  },
+  "settingsShortcutShortcutsSheet": "Show keyboard shortcuts",
+  "@settingsShortcutShortcutsSheet": {
+    "description": "Shortcuts table row: open this shortcuts reference (UX_SPEC §9.2)."
+  },
+  "settingsShortcutQuit": "Quit",
+  "@settingsShortcutQuit": {
+    "description": "Shortcuts table row: quit the app (UX_SPEC §9.2)."
+  },
+  "settingsShortcutBack": "Back",
+  "@settingsShortcutBack": {
+    "description": "Shortcuts table row: the one back rule (UX_SPEC §9.2, §2.3)."
+  },
+  "settingsShortcutUndo": "Undo the last edit",
+  "@settingsShortcutUndo": {
+    "description": "Shortcuts table row: undo while its snackbar shows (UX_SPEC §9.2)."
+  },
+  "settingsShortcutCloseLayer": "Close the top layer",
+  "@settingsShortcutCloseLayer": {
+    "description": "Shortcuts table row: Esc closes one transient layer (UX_SPEC §9.2)."
+  },
+  "settingsShortcutPlayItem": "Play the focused item",
+  "@settingsShortcutPlayItem": {
+    "description": "Shortcuts table row: play from a list, grid or search hit (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToQueue": "Add to queue",
+  "@settingsShortcutAddToQueue": {
+    "description": "Shortcuts table row: add the focused item to the queue (UX_SPEC §9.3)."
+  },
+  "settingsShortcutPlayNext": "Play next",
+  "@settingsShortcutPlayNext": {
+    "description": "Shortcuts table row: play the focused item next (UX_SPEC §9.3)."
+  },
+  "settingsShortcutOpenItem": "Open the focused item",
+  "@settingsShortcutOpenItem": {
+    "description": "Shortcuts table row: open a card or row detail (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToFavorites": "Add to or remove from favorites",
+  "@settingsShortcutAddToFavorites": {
+    "description": "Shortcuts table row: toggle favorites for the focused item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutAddToPlaylist": "Add to playlist",
+  "@settingsShortcutAddToPlaylist": {
+    "description": "Shortcuts table row: open the add-to-playlist picker (UX_SPEC §9.3)."
+  },
+  "settingsShortcutEditTags": "Edit tags",
+  "@settingsShortcutEditTags": {
+    "description": "Shortcuts table row: open the tag editor (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRemoveItem": "Remove the focused item",
+  "@settingsShortcutRemoveItem": {
+    "description": "Shortcuts table row: remove a queue or playlist item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRemoveFromLibrary": "Remove from the library",
+  "@settingsShortcutRemoveFromLibrary": {
+    "description": "Shortcuts table row: remove an album from the library (UX_SPEC §9.3)."
+  },
+  "settingsShortcutSelectAll": "Select all shown",
+  "@settingsShortcutSelectAll": {
+    "description": "Shortcuts table row: select every visible item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutContextMenu": "Open the context menu",
+  "@settingsShortcutContextMenu": {
+    "description": "Shortcuts table row: open the context menu on the focused item (UX_SPEC §9.3)."
+  },
+  "settingsShortcutMoveItemUpDown": "{up} / {down}",
+  "@settingsShortcutMoveItemUpDown": {
+    "description": "Shortcuts table row joining the move-up and move-down actions with their keys (UX_SPEC §9.3).",
+    "placeholders": {
+      "up": {
+        "type": "String"
+      },
+      "down": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsShortcutMoveItemUp": "Move the focused item up",
+  "@settingsShortcutMoveItemUp": {
+    "description": "Shortcuts table row: move a queue or playlist item up (UX_SPEC §9.3)."
+  },
+  "settingsShortcutMoveItemDown": "Move the focused item down",
+  "@settingsShortcutMoveItemDown": {
+    "description": "Shortcuts table row: move a queue or playlist item down (UX_SPEC §9.3)."
+  },
+  "settingsShortcutRenamePlaylist": "Rename the playlist",
+  "@settingsShortcutRenamePlaylist": {
+    "description": "Shortcuts table row: rename a playlist (UX_SPEC §9.3)."
+  },
+  "libraryFilterAlbumsHint": "Filter albums",
+  "@libraryFilterAlbumsHint": {
+    "description": "Hint of the Albums tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryFilterArtistsHint": "Filter artists",
+  "@libraryFilterArtistsHint": {
+    "description": "Hint of the Artists tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryFilterTracksHint": "Filter tracks",
+  "@libraryFilterTracksHint": {
+    "description": "Hint of the Tracks tab filter field (UX_SPEC §4.2)."
+  },
+  "libraryClearFilter": "Clear filter",
+  "@libraryClearFilter": {
+    "description": "Tooltip of the filter field's clear button."
+  },
+  "libraryClearFilters": "Clear filters",
+  "@libraryClearFilters": {
+    "description": "Action of the no-matches state and the chip row's reset (UX_SPEC §5.5, §8.1)."
+  },
+  "libraryNoAlbumsMatch": "No albums match these filters",
+  "@libraryNoAlbumsMatch": {
+    "description": "Albums tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryNoArtistsMatch": "No artists match these filters",
+  "@libraryNoArtistsMatch": {
+    "description": "Artists tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryNoTracksMatch": "No tracks match these filters",
+  "@libraryNoTracksMatch": {
+    "description": "Tracks tab state when the filter matches nothing (UX_SPEC §8.1 S2 filtered)."
+  },
+  "libraryRescan": "Rescan library",
+  "@libraryRescan": {
+    "description": "Action that starts a library rescan (UX_SPEC §7.1 App)."
+  },
+  "libraryCancelScan": "Cancel scan",
+  "@libraryCancelScan": {
+    "description": "Action of the scan banner (UX_SPEC §8.4)."
+  },
+  "scanScanning": "{phase, select, discovering {Finding files} scanning {Reading tags} covers {Finding covers} replaygain {Measuring ReplayGain} other {Scanning files}} · {scanned} of {total}",
+  "@scanScanning": {
+    "description": "Scan banner while a scan runs (UX_SPEC §8.4); the phase select maps the engine's phase names (discovering/scanning/covers/replaygain) to localized words, never shown raw.",
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      },
+      "scanned": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "scanUpToDate": "Library up to date · {count, plural, =1{1 track} other{{count} tracks}}",
+  "@scanUpToDate": {
+    "description": "Scan banner after a finished scan (UX_SPEC §8.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "scanCancelled": "Scan cancelled",
+  "@scanCancelled": {
+    "description": "Scan banner after a cancelled scan (UX_SPEC §8.4)."
+  },
+  "libraryFilterFavorites": "Favorites",
+  "@libraryFilterFavorites": {
+    "description": "Chip: liked tracks, or albums containing one (UX_SPEC §5.5 UX-D10)."
+  },
+  "libraryFilterHiRes": "Hi-res",
+  "@libraryFilterHiRes": {
+    "description": "Chip: lossless above 16 bit or 48 kHz (UX_SPEC §5.5)."
+  },
+  "libraryFilterLossless": "Lossless",
+  "@libraryFilterLossless": {
+    "description": "Chip: lossless codecs (UX_SPEC §5.5)."
+  },
+  "libraryFilterDsd": "DSD",
+  "@libraryFilterDsd": {
+    "description": "Chip: DSD files (UX_SPEC §5.5)."
+  },
+  "libraryFilterRecentlyAdded": "Recently added",
+  "@libraryFilterRecentlyAdded": {
+    "description": "Chip: added within the last 30 days (UX_SPEC §5.5)."
+  },
+  "librarySortDateAdded": "Date added",
+  "@librarySortDateAdded": {
+    "description": "Sort field: when an album or track entered the library."
+  },
+  "librarySortName": "Name",
+  "@librarySortName": {
+    "description": "Sort field: the item's name."
+  },
+  "librarySortArtist": "Artist",
+  "@librarySortArtist": {
+    "description": "Sort field: the artist name."
+  },
+  "librarySortYear": "Year",
+  "@librarySortYear": {
+    "description": "Sort field: the release year."
+  },
+  "librarySortLastPlayed": "Last played",
+  "@librarySortLastPlayed": {
+    "description": "Sort field: when the item was last played."
+  },
+  "librarySortPlayCount": "Play count",
+  "@librarySortPlayCount": {
+    "description": "Sort field: how often the item was played."
+  },
+  "librarySortAscending": "Sort ascending",
+  "@librarySortAscending": {
+    "description": "Tooltip of the sort direction button while the list sorts ascending."
+  },
+  "librarySortDescending": "Sort descending",
+  "@librarySortDescending": {
+    "description": "Tooltip of the sort direction button while the list sorts descending."
+  },
+  "libraryViewGrid": "Grid",
+  "@libraryViewGrid": {
+    "description": "Segment of the Albums view toggle (UX_SPEC §4.2)."
+  },
+  "libraryViewList": "List",
+  "@libraryViewList": {
+    "description": "Segment of the Albums view toggle (UX_SPEC §4.2)."
+  },
+  "libraryNothingToPlay": "Nothing to play",
+  "@libraryNothingToPlay": {
+    "description": "Disabled reason of the library Play and Shuffle buttons when nothing matches."
+  },
+  "libraryPlayAlbumsShown": "{count, plural, =1{Play the 1 album shown} other{Play the {count} albums shown}}",
+  "@libraryPlayAlbumsShown": {
+    "description": "Play tooltip on the Albums tab; the count is the filtered album count (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryShuffleAlbumsShown": "{count, plural, =1{Shuffle the 1 album shown} other{Shuffle the {count} albums shown}}",
+  "@libraryShuffleAlbumsShown": {
+    "description": "Shuffle tooltip on the Albums tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryPlayTracksShown": "{count, plural, =1{Play the 1 track shown} other{Play the {count} tracks shown}}",
+  "@libraryPlayTracksShown": {
+    "description": "Play tooltip on the Tracks tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryShuffleTracksShown": "{count, plural, =1{Shuffle the 1 track shown} other{Shuffle the {count} tracks shown}}",
+  "@libraryShuffleTracksShown": {
+    "description": "Shuffle tooltip on the Tracks tab (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "librarySelectedCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@librarySelectedCount": {
+    "description": "Selection bar label (UX_SPEC §4.2).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryClearSelection": "Clear selection",
+  "@libraryClearSelection": {
+    "description": "Tooltip of the selection bar's close button (UX_SPEC §4.2)."
+  },
+  "albumDisc": "Disc {number}",
+  "@albumDisc": {
+    "description": "Section header for one disc of a multi-disc album (UX_SPEC §4.3).",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "artistAlbumCount": "{count, plural, =1{1 album} other{{count} albums}}",
+  "@artistAlbumCount": {
+    "description": "Artist album count on master rows and the artist header.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "artistMostPlayed": "Most played",
+  "@artistMostPlayed": {
+    "description": "Heading of the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistShowAll": "Show all",
+  "@artistShowAll": {
+    "description": "Expands the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistShowLess": "Show less",
+  "@artistShowLess": {
+    "description": "Collapses the artist detail's most-played list (UX_SPEC §4.3)."
+  },
+  "artistNotFound": "This artist is not in your library any more",
+  "@artistNotFound": {
+    "description": "Artist detail error state for a stale key (UX_SPEC §8.1 S4)."
+  },
+  "artistNoAlbums": "No albums",
+  "@artistNoAlbums": {
+    "description": "Artist detail empty state (UX_SPEC §8.1 S4)."
+  },
+  "actionRefreshPicture": "Refresh picture",
+  "@actionRefreshPicture": {
+    "description": "Artist action: re-fetch the artist picture online (GAP-B3)."
+  },
+  "actionScanReplayGain": "Scan ReplayGain",
+  "@actionScanReplayGain": {
+    "description": "Album action: scan this album for ReplayGain (GAP-E7)."
+  },
+  "onboardingTitle": "Add your music",
+  "@onboardingTitle": {
+    "description": "First-run onboarding title (UX_SPEC §4.10 S16)."
+  },
+  "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
+  "@onboardingBody": {
+    "description": "First-run onboarding body sentence (UX_SPEC §4.10 S16)."
+  },
+  "onboardingChooseFolders": "Choose folders",
+  "@onboardingChooseFolders": {
+    "description": "First-run primary action: open the folder picker (UX_SPEC §4.10 S16)."
+  },
+  "onboardingSkip": "Skip for now",
+  "@onboardingSkip": {
+    "description": "First-run secondary action: leave onboarding and show the empty library (UX_SPEC §4.10 S16)."
+  },
+  "onboardingPickFailedBody": "Azurose couldn't open the folder picker. Try again.",
+  "@onboardingPickFailedBody": {
+    "description": "Onboarding body shown when the folder picker itself fails (UX_SPEC §8.1 S16 error column is the Android permission case; the desktop picker failure reuses the same screen)."
+  },
+  "onboardingPickerUnavailableBody": "The system folder picker isn't available here. Skip for now — you can add music later.",
+  "@onboardingPickerUnavailableBody": {
+    "description": "Onboarding body when no system folder picker exists (no FileChooser portal): no useless retry is offered, only Skip (WP5.13 review)."
+  },
+  "libraryEmptyScanning": "Scanning",
+  "@libraryEmptyScanning": {
+    "description": "Empty-library title while the first scan runs (UX_SPEC §4.10: the Albums empty state shows \"Scanning\" instead of \"Add music\")."
+  },
+  "libraryEmptyScanningBody": "Your music appears here as the scan finds it.",
+  "@libraryEmptyScanningBody": {
+    "description": "Body of the scanning empty state (UX_SPEC §4.10, §8.1 S2 partial)."
+  },
+  "libraryLoadErrorBody": "Try again. Restart Azurose if this keeps happening.",
+  "@libraryLoadErrorBody": {
+    "description": "Second sentence of the library read-failure error state (UX_SPEC §8.1 S2, §8.2 rule 2)."
+  },
+  "commonCopyDetails": "Copy details",
+  "@commonCopyDetails": {
+    "description": "Copies the technical detail behind an error state to the clipboard (UX_SPEC §8.2 rule 2)."
+  },
+  "commonDismiss": "Dismiss",
+  "@commonDismiss": {
+    "description": "Dismisses a one-time dialog without taking its main action (UX_SPEC §8.4)."
+  },
+  "restoredTitle": "Library restored from a backup",
+  "@restoredTitle": {
+    "description": "Title of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredBody": "Your library file was damaged, so Azurose restored the last good copy. Rescan to pick up recent changes.",
+  "@restoredBody": {
+    "description": "Body of the restored-from-backup dialog (UX_SPEC §8.4)."
+  },
+  "restoredRescan": "Rescan",
+  "@restoredRescan": {
+    "description": "Dialog action that rescans after a restore (UX_SPEC §8.4)."
+  },
+  "libraryAddMusicFailed": "Azurose couldn't open the folder picker. Try again.",
+  "@libraryAddMusicFailed": {
+    "description": "Snackbar when the Library empty state's folder picker fails (WP5.13 review; Library has no Skip, so this is Library-specific copy)."
+  },
+  "libraryAddMusicUnavailable": "The system folder picker isn't available here.",
+  "@libraryAddMusicUnavailable": {
+    "description": "Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip)."
+  },
+  "statsRangeWeek": "Week",
+  "@statsRangeWeek": {
+    "description": "Stats rolling range: this week (UX_SPEC §4.9)."
+  },
+  "statsRange4Weeks": "4 weeks",
+  "@statsRange4Weeks": {
+    "description": "Stats rolling range: the last four weeks (UX_SPEC §4.9)."
+  },
+  "statsRange6Months": "6 months",
+  "@statsRange6Months": {
+    "description": "Stats rolling range: the last six months (UX_SPEC §4.9)."
+  },
+  "statsRangeLifetime": "Lifetime",
+  "@statsRangeLifetime": {
+    "description": "Stats rolling range: all recorded listening (UX_SPEC §4.9)."
+  },
+  "statsPickMonthOrYear": "Pick month or year…",
+  "@statsPickMonthOrYear": {
+    "description": "Button that opens the month/year picker (UX_SPEC §4.9)."
+  },
+  "statsPickTitle": "Pick month or year",
+  "@statsPickTitle": {
+    "description": "Title of the month/year picker dialog (UX_SPEC §4.9)."
+  },
+  "statsMonthLabel": "Month",
+  "@statsMonthLabel": {
+    "description": "Month dropdown label in the stats picker."
+  },
+  "statsYearLabel": "Year",
+  "@statsYearLabel": {
+    "description": "Year dropdown label in the stats picker."
+  },
+  "statsPreviousMonth": "Previous month",
+  "@statsPreviousMonth": {
+    "description": "Stats chip stepper: previous month (UX_SPEC §4.9 wireframe)."
+  },
+  "statsNextMonth": "Next month",
+  "@statsNextMonth": {
+    "description": "Stats chip stepper: next month (UX_SPEC §4.9 wireframe)."
+  },
+  "statsPreviousYear": "Previous year",
+  "@statsPreviousYear": {
+    "description": "Stats chip stepper: previous year (UX_SPEC §4.9 wireframe)."
+  },
+  "statsNextYear": "Next year",
+  "@statsNextYear": {
+    "description": "Stats chip stepper: next year (UX_SPEC §4.9 wireframe)."
+  },
+  "statsShow": "Show",
+  "@statsShow": {
+    "description": "Confirm action of the month/year picker dialog."
+  },
+  "statsTabOverview": "Overview",
+  "@statsTabOverview": {
+    "description": "Stats tab: the overview (UX_SPEC §4.9)."
+  },
+  "statsTabTracks": "Tracks",
+  "@statsTabTracks": {
+    "description": "Stats tab: top tracks (UX_SPEC §4.9)."
+  },
+  "statsTabArtists": "Artists",
+  "@statsTabArtists": {
+    "description": "Stats tab: top artists (UX_SPEC §4.9)."
+  },
+  "statsTabAlbums": "Albums",
+  "@statsTabAlbums": {
+    "description": "Stats tab: top albums (UX_SPEC §4.9)."
+  },
+  "statsTabHistory": "History",
+  "@statsTabHistory": {
+    "description": "Stats tab: recent listens (UX_SPEC §4.9)."
+  },
+  "statsOpenRecap": "Open recap",
+  "@statsOpenRecap": {
+    "description": "Button that opens the recap story (UX_SPEC §4.9)."
+  },
+  "statsDueRecapTitle": "{period} recap",
+  "@statsDueRecapTitle": {
+    "description": "Title of the due-recap card on Stats (UX_SPEC §4.9).",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsKpiListenTime": "Listening time",
+  "@statsKpiListenTime": {
+    "description": "Stats KPI tile: total listening time in the period."
+  },
+  "statsKpiPlays": "Plays",
+  "@statsKpiPlays": {
+    "description": "Stats KPI tile: play count in the period."
+  },
+  "statsKpiTracks": "Tracks",
+  "@statsKpiTracks": {
+    "description": "Stats KPI tile: distinct tracks in the period."
+  },
+  "statsKpiArtists": "Artists",
+  "@statsKpiArtists": {
+    "description": "Stats KPI tile: distinct artists in the period."
+  },
+  "statsKpiAlbums": "Albums",
+  "@statsKpiAlbums": {
+    "description": "Stats KPI tile: distinct albums in the period."
+  },
+  "statsKpiActiveDays": "Active days",
+  "@statsKpiActiveDays": {
+    "description": "Stats KPI tile: days with listening in the period."
+  },
+  "statsKpiBestStreak": "{count}-day best streak",
+  "@statsKpiBestStreak": {
+    "description": "Stats KPI sub-line: longest run of active days.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaVsPrevious": "{change} vs previous period",
+  "@statsDeltaVsPrevious": {
+    "description": "Stats KPI sub-line: change against the previous period, preformatted with its sign.",
+    "placeholders": {
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "statsActivity": "Activity",
+  "@statsActivity": {
+    "description": "Stats chart panel: listening time over the period (UX_SPEC §4.9)."
+  },
+  "statsActivityPerDay": "Listening time per day",
+  "@statsActivityPerDay": {
+    "description": "Stats activity chart caption for day-granularity periods."
+  },
+  "statsActivityPerMonth": "Listening time per month",
+  "@statsActivityPerMonth": {
+    "description": "Stats activity chart caption for month-granularity periods."
+  },
+  "statsActivityPerYear": "Listening time per year",
+  "@statsActivityPerYear": {
+    "description": "Stats activity chart caption for lifetime periods."
+  },
+  "statsWhenYouListen": "When you listen",
+  "@statsWhenYouListen": {
+    "description": "Stats chart panel: listening time by hour of day (UX_SPEC §4.9)."
+  },
+  "statsWeekdays": "Weekdays",
+  "@statsWeekdays": {
+    "description": "Stats chart panel: listening time by weekday (UX_SPEC §4.9)."
+  },
+  "statsTopArtists": "Top artists",
+  "@statsTopArtists": {
+    "description": "Stats panel: the period's most played artists."
+  },
+  "statsTopTracks": "Top tracks",
+  "@statsTopTracks": {
+    "description": "Stats panel: the period's most played tracks."
+  },
+  "statsTopAlbums": "Top albums",
+  "@statsTopAlbums": {
+    "description": "Stats panel: the period's most played albums."
+  },
+  "statsSeeAll": "See all",
+  "@statsSeeAll": {
+    "description": "Stats overview: open the full ranked list tab."
+  },
+  "statsPlaysLine": "{plays, plural, =1{1 play} other{{plays} plays}} · {time}",
+  "@statsPlaysLine": {
+    "description": "Ranked row sub-line: plays and listening time, time preformatted.",
+    "placeholders": {
+      "plays": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsListenerType": "Listener type",
+  "@statsListenerType": {
+    "description": "Stats panel title for the derived listener persona."
+  },
+  "statsBusiestDay": "Busiest day: {date} · {time}",
+  "@statsBusiestDay": {
+    "description": "Stats persona panel line: the period's busiest day, both parts preformatted.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsNewArtists": "{count, plural, =1{1 new artist discovered} other{{count} new artists discovered}}",
+  "@statsNewArtists": {
+    "description": "Stats persona panel line: artists first heard in the period.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsSources": "Sources",
+  "@statsSources": {
+    "description": "Stats panel: where the period's listens came from."
+  },
+  "statsSourceLine": "{source} · {count} ({pct}%)",
+  "@statsSourceLine": {
+    "description": "Stats sources legend line; numbers preformatted by the caller.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      },
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "statsSourcesLabel": "Where your listens come from",
+  "@statsSourcesLabel": {
+    "description": "Semantics label for the sources segmented bar."
+  },
+  "statsPersonaNightOwl": "Night owl",
+  "@statsPersonaNightOwl": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaNightOwlDescription": "Most of your music plays after dark.",
+  "@statsPersonaNightOwlDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaEarlyBird": "Early bird",
+  "@statsPersonaEarlyBird": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaEarlyBirdDescription": "You start the day with music already playing.",
+  "@statsPersonaEarlyBirdDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaLoyalist": "The loyalist",
+  "@statsPersonaLoyalist": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaLoyalistDescription": "You know what you love and you keep coming back to it.",
+  "@statsPersonaLoyalistDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaExplorer": "The explorer",
+  "@statsPersonaExplorer": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaExplorerDescription": "Always digging for something you haven't heard.",
+  "@statsPersonaExplorerDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaMarathoner": "The marathoner",
+  "@statsPersonaMarathoner": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaMarathonerDescription": "Long sessions, barely a pause.",
+  "@statsPersonaMarathonerDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaEclectic": "The eclectic",
+  "@statsPersonaEclectic": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaEclecticDescription": "No single sound holds you for long.",
+  "@statsPersonaEclecticDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsSourceLocal": "Azurose",
+  "@statsSourceLocal": {
+    "description": "Listen source label: played in Azurose (engine ListenSource::Local)."
+  },
+  "statsSourceSpotify": "Spotify",
+  "@statsSourceSpotify": {
+    "description": "Listen source label: imported from Spotify."
+  },
+  "statsSourceAppleMusic": "Apple Music",
+  "@statsSourceAppleMusic": {
+    "description": "Listen source label: imported from Apple Music."
+  },
+  "statsSourceLastFm": "Last.fm",
+  "@statsSourceLastFm": {
+    "description": "Listen source label: imported from Last.fm."
+  },
+  "statsSourceListenBrainz": "ListenBrainz",
+  "@statsSourceListenBrainz": {
+    "description": "Listen source label: imported from ListenBrainz."
+  },
+  "statsSourceYouTubeMusic": "YouTube Music",
+  "@statsSourceYouTubeMusic": {
+    "description": "Listen source label: imported from YouTube Music."
+  },
+  "statsCalculating": "Calculating…",
+  "@statsCalculating": {
+    "description": "Stats loading line for a big history (UX_SPEC §8.1)."
+  },
+  "statsNoListensTitle": "No listens yet",
+  "@statsNoListensTitle": {
+    "description": "Stats empty state title: the history holds no listens (UX_SPEC §8.1)."
+  },
+  "statsNoListensBody": "A listen counts when you play at least half of a track or four minutes of it. Plays in Azurose are recorded here automatically, or import your history from another service.",
+  "@statsNoListensBody": {
+    "description": "Stats empty state body: when a listen counts and how to fill the page (UX_SPEC §8.1)."
+  },
+  "statsNoListensPeriodTitle": "Nothing here",
+  "@statsNoListensPeriodTitle": {
+    "description": "Stats period-empty panel title: no listens in the chosen period."
+  },
+  "statsNoListensPeriodBody": "No listens in this period. Pick another period above.",
+  "@statsNoListensPeriodBody": {
+    "description": "Stats period-empty panel body."
+  },
+  "statsHistoryOffTitle": "Listening history is off",
+  "@statsHistoryOffTitle": {
+    "description": "Stats history-off state title (UX_SPEC §8.1)."
+  },
+  "statsHistoryOffBody": "Turn it on to see your stats. New plays are not recorded while it is off; existing history stays.",
+  "@statsHistoryOffBody": {
+    "description": "Stats history-off state body (UX_SPEC §8.1)."
+  },
+  "statsTurnOnHistory": "Turn on listening history",
+  "@statsTurnOnHistory": {
+    "description": "Stats history-off action: writes the ListeningStats setting (UX_SPEC §8.1)."
+  },
+  "statsErrorTitle": "Can't read your history",
+  "@statsErrorTitle": {
+    "description": "Stats error state title (UX_SPEC §8.1)."
+  },
+  "statsErrorBody": "Your listening history could not be read. Try again.",
+  "@statsErrorBody": {
+    "description": "Stats error state body (UX_SPEC §8.2 rule 2)."
+  },
+  "statsImporting": "Importing {file}…",
+  "@statsImporting": {
+    "description": "Stats banner while a history import runs (UX_SPEC §8.1).",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecentListens": "Recent listens",
+  "@statsRecentListens": {
+    "description": "Stats History tab panel title."
+  },
+  "statsNoRecentListens": "No listens yet.",
+  "@statsNoRecentListens": {
+    "description": "Stats History tab: the period holds no listens to list."
+  },
+  "statsImportedListens": "Imported listens",
+  "@statsImportedListens": {
+    "description": "Stats History tab section: per-source imported listens with a remove action (UX_SPEC §4.9)."
+  },
+  "statsClearSourceAction": "Remove",
+  "@statsClearSourceAction": {
+    "description": "Stats History tab: remove one source's imported listens."
+  },
+  "statsClearSourceTitle": "Remove imported listens?",
+  "@statsClearSourceTitle": {
+    "description": "Confirmation title for clearing one source's imported listens."
+  },
+  "statsClearSourceBody": "This deletes {count, plural, =1{your 1 listen} other{all {count} listens}} imported from {source}. Export first if you want a copy.",
+  "@statsClearSourceBody": {
+    "description": "Confirmation body for a per-source clear: count and source preformatted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "statsClearSourceBodyAll": "This deletes all listens imported from {source} across your whole history. Export first if you want a copy.",
+  "@statsClearSourceBodyAll": {
+    "description": "Confirmation body for a per-source clear when the all-time count is not loaded yet.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "statsLastImport": "Last import",
+  "@statsLastImport": {
+    "description": "Stats panel heading above the latest import report."
+  },
+  "statsImportFileUnknownFormat": "unknown format",
+  "@statsImportFileUnknownFormat": {
+    "description": "Import report line: a file whose format the engine did not detect."
+  },
+  "statsImportFileLine": "{name} · {format} · {listens, plural, =1{1 listen} other{{listens} listens}} · {skipped} skipped",
+  "@statsImportFileLine": {
+    "description": "Import report per-file line; numbers preformatted by the caller.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "format": {
+        "type": "String"
+      },
+      "listens": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "statsImportSummary": "{added, plural, =1{1 added} other{{added} added}} · {duplicates, plural, =1{1 duplicate} other{{duplicates} duplicates}} · {matched} linked to library tracks",
+  "@statsImportSummary": {
+    "description": "Import report totals line; numbers preformatted by the caller.",
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "duplicates": {
+        "type": "int"
+      },
+      "matched": {
+        "type": "int"
+      }
+    }
+  },
+  "statsJustNow": "just now",
+  "@statsJustNow": {
+    "description": "Recent-listen relative time: under a minute ago."
+  },
+  "statsMinutesAgo": "{minutes} min ago",
+  "@statsMinutesAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsHoursAgo": "{hours} h ago",
+  "@statsHoursAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDaysAgo": "{days} d ago",
+  "@statsDaysAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWeekdayMon": "Mon",
+  "@statsWeekdayMon": {
+    "description": "Short weekday label (chart tick), Monday first."
+  },
+  "statsWeekdayTue": "Tue",
+  "@statsWeekdayTue": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayWed": "Wed",
+  "@statsWeekdayWed": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayThu": "Thu",
+  "@statsWeekdayThu": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayFri": "Fri",
+  "@statsWeekdayFri": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdaySat": "Sat",
+  "@statsWeekdaySat": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdaySun": "Sun",
+  "@statsWeekdaySun": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsActivityChartLabel": "Activity chart: listening time per {unit}. Busiest: {peak}.",
+  "@statsActivityChartLabel": {
+    "description": "Semantics label for the activity bar chart; unit and peak preformatted.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      },
+      "peak": {
+        "type": "String"
+      }
+    }
+  },
+  "statsClockChartLabel": "Listening clock chart: busiest hour {hour}, {time}.",
+  "@statsClockChartLabel": {
+    "description": "Semantics label for the hour-of-day chart; both parts preformatted.",
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsWeekdaysChartLabel": "Weekdays chart: busiest day {day}, {time}.",
+  "@statsWeekdaysChartLabel": {
+    "description": "Semantics label for the weekday chart; both parts preformatted.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapPreparing": "Preparing your recap",
+  "@statsRecapPreparing": {
+    "description": "Recap loading state (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapEmptyTitle": "Not enough listening yet",
+  "@statsRecapEmptyTitle": {
+    "description": "Recap empty state title (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapEmptyBody": "Play some music and your recap fills in.",
+  "@statsRecapEmptyBody": {
+    "description": "Recap empty state body."
+  },
+  "statsRecapErrorTitle": "Couldn't build the recap",
+  "@statsRecapErrorTitle": {
+    "description": "Recap error state title (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapErrorBody": "Your recap could not be prepared. Try again.",
+  "@statsRecapErrorBody": {
+    "description": "Recap error state body."
+  },
+  "statsRecapProgressLabel": "Recap slide {current} of {total}",
+  "@statsRecapProgressLabel": {
+    "description": "Semantics label for the story progress strip.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRecapPreviousSlide": "Previous slide",
+  "@statsRecapPreviousSlide": {
+    "description": "Recap story: go to the previous slide (also the left tap zone's label)."
+  },
+  "statsRecapNextSlide": "Next slide",
+  "@statsRecapNextSlide": {
+    "description": "Recap story: go to the next slide (also the right tap zone's label)."
+  },
+  "statsRecapCloseTooltip": "Close recap",
+  "@statsRecapCloseTooltip": {
+    "description": "Recap story close button tooltip; Esc closes too (UX_SPEC §4.9)."
+  },
+  "statsRecapYourRecap": "Your {period} recap",
+  "@statsRecapYourRecap": {
+    "description": "Recap story intro title; period preformatted.",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapIntroBody": "{plays, plural, =1{1 play} other{{plays} plays}} across {artists, plural, =1{1 artist} other{{artists} artists}}. Here is how your {period} sounded.",
+  "@statsRecapIntroBody": {
+    "description": "Recap story intro line; numbers and period preformatted.",
+    "placeholders": {
+      "plays": {
+        "type": "int"
+      },
+      "artists": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapTapHint": "Tap right to continue, left to go back. Esc closes.",
+  "@statsRecapTapHint": {
+    "description": "Recap story hint under the intro slide (UX_SPEC §4.9)."
+  },
+  "statsRecapMinutesLabel": "Minutes listened",
+  "@statsRecapMinutesLabel": {
+    "description": "Recap minutes slide kicker."
+  },
+  "statsRecapDaysOfMusic": "that's {days} days of music",
+  "@statsRecapDaysOfMusic": {
+    "description": "Recap minutes slide sub-line; days preformatted with one decimal.",
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapHoursOfMusic": "that's {hours} hours of music",
+  "@statsRecapHoursOfMusic": {
+    "description": "Recap minutes slide sub-line; hours preformatted with one decimal.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapDifferentTracks": "{count, plural, =1{1 different track} other{{count} different tracks}}",
+  "@statsRecapDifferentTracks": {
+    "description": "Recap minutes slide line; count preformatted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRecapFirstListenKicker": "First listen",
+  "@statsRecapFirstListenKicker": {
+    "description": "Recap first-listen slide kicker."
+  },
+  "statsRecapTopArtistKicker": "Your most played artist",
+  "@statsRecapTopArtistKicker": {
+    "description": "Recap top-artist slide kicker."
+  },
+  "statsRecapTopTrackKicker": "Your most played track",
+  "@statsRecapTopTrackKicker": {
+    "description": "Recap top-track slide kicker."
+  },
+  "statsRecapTopAlbumsKicker": "Top albums",
+  "@statsRecapTopAlbumsKicker": {
+    "description": "Recap top-albums slide kicker."
+  },
+  "statsRecapMonthByMonthKicker": "Month by month",
+  "@statsRecapMonthByMonthKicker": {
+    "description": "Recap monthly-top slide kicker."
+  },
+  "statsRecapBiggestMonth": "{name} was your biggest month",
+  "@statsRecapBiggestMonth": {
+    "description": "Recap monthly-top slide headline; month name preformatted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapClockKicker": "Listening clock",
+  "@statsRecapClockKicker": {
+    "description": "Recap clock slide kicker."
+  },
+  "statsRecapClockBody": "You listen most around {hour}:00",
+  "@statsRecapClockBody": {
+    "description": "Recap clock slide line; hour preformatted two-digit.",
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapHabitsKicker": "How you listened",
+  "@statsRecapHabitsKicker": {
+    "description": "Recap habits slide kicker."
+  },
+  "statsHabitBusiestDay": "busiest day · {time}",
+  "@statsHabitBusiestDay": {
+    "description": "Recap habit tile label; time preformatted.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsHabitLongestStreak": "longest streak in a row",
+  "@statsHabitLongestStreak": {
+    "description": "Recap habit tile label."
+  },
+  "statsHabitDaysWithMusic": "days with music",
+  "@statsHabitDaysWithMusic": {
+    "description": "Recap habit tile label."
+  },
+  "statsHabitNewArtists": "new artists discovered",
+  "@statsHabitNewArtists": {
+    "description": "Recap habit tile label."
+  },
+  "statsRecapInReview": "{period} in review",
+  "@statsRecapInReview": {
+    "description": "Recap summary slide kicker; period preformatted.",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapOpenStats": "Open stats",
+  "@statsRecapOpenStats": {
+    "description": "Recap summary slide action: close the story and show Stats."
+  },
+  "statsRecapDone": "Done",
+  "@statsRecapDone": {
+    "description": "Recap summary slide action: close the story."
+  },
+  "statsDismissRecapCard": "Dismiss recap",
+  "@statsDismissRecapCard": {
+    "description": "Tooltip of the due-recap card's dismiss button; also marks it seen (UX_SPEC §4.9)."
+  },
+  "statsTurnOnFailed": "Couldn't turn on listening history. Try again.",
+  "@statsTurnOnFailed": {
+    "description": "Snackbar when writing the ListeningStats setting from Stats fails."
+  },
+  "statsActionFailed": "That didn't work. Try again.",
+  "@statsActionFailed": {
+    "description": "Generic snackbar for a failed history tool action on Stats."
+  },
+  "statsUnitDay": "day",
+  "@statsUnitDay": {
+    "description": "Unit word in the activity chart semantics label for day-granularity periods."
+  },
+  "statsUnitMonth": "month",
+  "@statsUnitMonth": {
+    "description": "Unit word in the activity chart semantics label for month-granularity periods."
+  },
+  "statsUnitYear": "year",
+  "@statsUnitYear": {
+    "description": "Unit word in the activity chart semantics label for lifetime periods."
+  },
+  "statsPeriodThisWeek": "This week",
+  "@statsPeriodThisWeek": {
+    "description": "Period label for the this-week recap range."
+  },
+  "statsPeriodLast4Weeks": "Last 4 weeks",
+  "@statsPeriodLast4Weeks": {
+    "description": "Period label for the last-four-weeks recap range."
+  },
+  "statsPeriodLast6Months": "Last 6 months",
+  "@statsPeriodLast6Months": {
+    "description": "Period label for the last-six-months recap range."
+  },
+  "statsDurationHours": "{hours} h",
+  "@statsDurationHours": {
+    "description": "Listening-duration unit for whole hours; the number is preformatted.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "statsDurationMinutes": "{minutes} min",
+  "@statsDurationMinutes": {
+    "description": "Listening-duration unit for minutes; the number is preformatted.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "commonSave": "Save",
+  "@commonSave": {
+    "description": "Saves the dialog's edits."
+  },
+  "commonCreate": "Create",
+  "@commonCreate": {
+    "description": "Creates the item the dialog describes."
+  },
+  "commonKeep": "Keep",
+  "@commonKeep": {
+    "description": "Leaves the files in the library (O9 Review)."
+  },
+  "commonRemove": "Remove",
+  "@commonRemove": {
+    "description": "Removes the listed items (O9 Review)."
+  },
+  "commonDiscard": "Discard",
+  "@commonDiscard": {
+    "description": "Discards unsaved edits (O5)."
+  },
+  "commonClose": "Close",
+  "@commonClose": {
+    "description": "Closes the dialog without changes."
+  },
+  "commonReset": "Reset",
+  "@commonReset": {
+    "description": "Restores the default (cover, picture)."
+  },
+  "commonChooseImage": "Choose image…",
+  "@commonChooseImage": {
+    "description": "Opens the native image picker."
+  },
+  "commonSearchOnline": "Search online",
+  "@commonSearchOnline": {
+    "description": "Runs a provider search."
+  },
+  "commonAdded": "Added",
+  "@commonAdded": {
+    "description": "The O3 picker's row state after adding."
+  },
+  "commonRemoved": "Removed",
+  "@commonRemoved": {
+    "description": "The O3 picker's row state after removing."
+  },
+  "commonNoMatches": "No matches",
+  "@commonNoMatches": {
+    "description": "An empty search result line."
+  },
+  "commonSaveFailed": "Something went wrong. Try again.",
+  "@commonSaveFailed": {
+    "description": "Fallback failure line for an overlay action."
+  },
+  "missingTracksBanner": "{count, plural, =1{1 track is missing from your folders} other{{count} tracks are missing from your folders}}",
+  "@missingTracksBanner": {
+    "description": "The O9 banner line after a scan found missing files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "missingTracksReview": "Review",
+  "@missingTracksReview": {
+    "description": "Opens the O9 Review dialog."
+  },
+  "missingTracksDialogTitle": "Remove missing tracks?",
+  "@missingTracksDialogTitle": {
+    "description": "O9 Review dialog title (UX_SPEC §4.11)."
+  },
+  "missingTracksDialogBody": "Azurose can't find these files any more. Removing them also removes them from playlists. Your other files are not touched.",
+  "@missingTracksDialogBody": {
+    "description": "O9 Review dialog body (UX_SPEC §4.11)."
+  },
+  "missingTracksRoots": "Searched these folders:",
+  "@missingTracksRoots": {
+    "description": "Label above the roots the engine reported."
+  },
+  "missingTracksKept": "Missing tracks kept",
+  "@missingTracksKept": {
+    "description": "Confirmation after Keep."
+  },
+  "coverPickerTitle": "Change cover",
+  "@coverPickerTitle": {
+    "description": "O5 album cover picker title."
+  },
+  "coverPickerArtist": "Artist",
+  "@coverPickerArtist": {
+    "description": "Cover picker artist field."
+  },
+  "coverPickerAlbum": "Album",
+  "@coverPickerAlbum": {
+    "description": "Cover picker album field."
+  },
+  "coverPickerSearch": "Search the enabled services for this album's cover",
+  "@coverPickerSearch": {
+    "description": "Cover picker search button tooltip."
+  },
+  "coverPickerSearching": "Searching…",
+  "@coverPickerSearching": {
+    "description": "Cover picker while a search runs."
+  },
+  "coverPickerFound": "{count, plural, =0{No covers found} =1{1 cover found} other{{count} covers found}}",
+  "@coverPickerFound": {
+    "description": "Cover picker result count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "coverPickerChooseFile": "Choose image…",
+  "@coverPickerChooseFile": {
+    "description": "Cover picker: use a local image file."
+  },
+  "coverPickerReset": "Reset cover",
+  "@coverPickerReset": {
+    "description": "Cover picker: remove the cached cover."
+  },
+  "coverPickerResetDescription": "Removes the cached cover so the file's own art is used again.",
+  "@coverPickerResetDescription": {
+    "description": "Cover picker reset description."
+  },
+  "coverPickerApplyFailed": "Could not set the cover.",
+  "@coverPickerApplyFailed": {
+    "description": "Cover picker failure line."
+  },
+  "lyricPickerTitle": "Choose lyrics",
+  "@lyricPickerTitle": {
+    "description": "O5 track lyric picker title."
+  },
+  "lyricPickerNoResults": "No lyrics found for this track.",
+  "@lyricPickerNoResults": {
+    "description": "Lyric picker empty state."
+  },
+  "lyricPickerSynced": "Synced",
+  "@lyricPickerSynced": {
+    "description": "Candidate carries timestamps."
+  },
+  "lyricPickerPlain": "Plain text",
+  "@lyricPickerPlain": {
+    "description": "Candidate has no timestamps."
+  },
+  "lyricPickerInstrumental": "Instrumental",
+  "@lyricPickerInstrumental": {
+    "description": "Candidate is marked instrumental."
+  },
+  "lyricPickerApply": "Use these lyrics",
+  "@lyricPickerApply": {
+    "description": "Applies the chosen candidate."
+  },
+  "lyricPickerApplied": "Lyrics saved",
+  "@lyricPickerApplied": {
+    "description": "Confirmation after applying lyrics."
+  },
+  "lyricPickerFailed": "Could not save the lyrics.",
+  "@lyricPickerFailed": {
+    "description": "Lyric picker failure line."
+  },
+  "lyricPickerFetch": "Fetch lyrics…",
+  "@lyricPickerFetch": {
+    "description": "Opens the O5 lyric picker."
+  },
+  "lyricsBatchTitle": "Fetch lyrics for the library",
+  "@lyricsBatchTitle": {
+    "description": "O6 lyrics batch dialog title."
+  },
+  "lyricsBatchBody": "Azurose searches the enabled providers for every track in these folders.",
+  "@lyricsBatchBody": {
+    "description": "O6 description."
+  },
+  "lyricsBatchFolders": "Folders",
+  "@lyricsBatchFolders": {
+    "description": "O6 targets label."
+  },
+  "lyricsBatchAddFolder": "Add folder…",
+  "@lyricsBatchAddFolder": {
+    "description": "O6 target picker button."
+  },
+  "lyricsBatchNoProviders": "Enable at least one lyrics provider in Online sources first.",
+  "@lyricsBatchNoProviders": {
+    "description": "O6 with no provider enabled."
+  },
+  "lyricsBatchNoTargets": "Add at least one folder.",
+  "@lyricsBatchNoTargets": {
+    "description": "O6 validation line."
+  },
+  "lyricsBatchSaveTarget": "Write lyrics to",
+  "@lyricsBatchSaveTarget": {
+    "description": "O6 save target label."
+  },
+  "lyricsBatchSidecar": "A .lrc file beside each track",
+  "@lyricsBatchSidecar": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchEmbed": "The file's lyrics tag",
+  "@lyricsBatchEmbed": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchBoth": "Both",
+  "@lyricsBatchBoth": {
+    "description": "O6 save mode."
+  },
+  "lyricsBatchSkip": "Skip tracks that already have lyrics",
+  "@lyricsBatchSkip": {
+    "description": "O6 option."
+  },
+  "lyricsBatchStart": "Start",
+  "@lyricsBatchStart": {
+    "description": "O6 start button."
+  },
+  "lyricsBatchCancel": "Cancel batch",
+  "@lyricsBatchCancel": {
+    "description": "O6 cancel button."
+  },
+  "lyricsBatchDiscovering": "Discovering audio files…",
+  "@lyricsBatchDiscovering": {
+    "description": "O6 phase line."
+  },
+  "lyricsBatchProgress": "{processed} of {total}",
+  "@lyricsBatchProgress": {
+    "description": "O6 progress line.",
+    "placeholders": {
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchRunning": "Fetching lyrics · {processed} of {total}",
+  "@lyricsBatchRunning": {
+    "description": "O6 banner line while running.",
+    "placeholders": {
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchFinishedTitle": "Lyrics batch finished",
+  "@lyricsBatchFinishedTitle": {
+    "description": "O6 summary title."
+  },
+  "lyricsBatchCancelledTitle": "Lyrics batch cancelled",
+  "@lyricsBatchCancelledTitle": {
+    "description": "O6 summary title when cancelled."
+  },
+  "lyricsBatchSummary": "{synced} synced · {plain} plain · {skipped} skipped · {notFound} not found · {failed} failed",
+  "@lyricsBatchSummary": {
+    "description": "O6 summary counts.",
+    "placeholders": {
+      "synced": {
+        "type": "int"
+      },
+      "plain": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      },
+      "notFound": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "lyricsBatchMinimize": "Minimize",
+  "@lyricsBatchMinimize": {
+    "description": "O6 hides the dialog into a banner."
+  },
+  "tagEditorTitle": "Edit tags",
+  "@tagEditorTitle": {
+    "description": "O5 tag editor title."
+  },
+  "tagEditorTitleCount": "Edit tags · {count} tracks",
+  "@tagEditorTitleCount": {
+    "description": "O5 tag editor title for an album.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagEditorDescription": "Only changed fields are written into the files.",
+  "@tagEditorDescription": {
+    "description": "O5 helper line."
+  },
+  "tagFieldTitle": "Title",
+  "@tagFieldTitle": {
+    "description": "O5 field label."
+  },
+  "tagFieldArtist": "Artist",
+  "@tagFieldArtist": {
+    "description": "O5 field label."
+  },
+  "tagFieldAlbum": "Album",
+  "@tagFieldAlbum": {
+    "description": "O5 field label."
+  },
+  "tagFieldAlbumArtist": "Album artist",
+  "@tagFieldAlbumArtist": {
+    "description": "O5 field label."
+  },
+  "tagFieldYear": "Year",
+  "@tagFieldYear": {
+    "description": "O5 field label."
+  },
+  "tagFieldTrack": "Track number",
+  "@tagFieldTrack": {
+    "description": "O5 field label."
+  },
+  "tagFieldDisc": "Disc number",
+  "@tagFieldDisc": {
+    "description": "O5 field label."
+  },
+  "tagFieldCover": "Cover",
+  "@tagFieldCover": {
+    "description": "O5 field group label."
+  },
+  "tagFieldLyrics": "Lyrics",
+  "@tagFieldLyrics": {
+    "description": "O5 field group label."
+  },
+  "tagLyricsClear": "Clear lyrics",
+  "@tagLyricsClear": {
+    "description": "O5 clears the staged lyrics."
+  },
+  "tagSaveFailed": "Some files could not be saved:",
+  "@tagSaveFailed": {
+    "description": "O5 lists per-file failures."
+  },
+  "tagSaved": "{count, plural, =1{Tag saved} other{# tags saved}}",
+  "@tagSaved": {
+    "description": "O5 confirmation.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagDiscardTitle": "Discard your changes?",
+  "@tagDiscardTitle": {
+    "description": "O5 discard confirmation title (§8.3)."
+  },
+  "tagDiscardBody": "Unsaved edits will be lost.",
+  "@tagDiscardBody": {
+    "description": "O5 discard confirmation body."
+  },
+  "tagDiscardKeep": "Keep editing",
+  "@tagDiscardKeep": {
+    "description": "O5 discard confirmation: stay."
+  },
+  "tagInvalidNumber": "Enter a whole number.",
+  "@tagInvalidNumber": {
+    "description": "O5 numeric field error."
+  },
+  "tagNothingChanged": "Nothing to save.",
+  "@tagNothingChanged": {
+    "description": "O5 with no edits."
+  },
+  "smartEditorNew": "New smart playlist",
+  "@smartEditorNew": {
+    "description": "S7 title."
+  },
+  "smartEditorEdit": "Edit smart playlist",
+  "@smartEditorEdit": {
+    "description": "S7 title when editing."
+  },
+  "smartName": "Name",
+  "@smartName": {
+    "description": "S7 name field."
+  },
+  "smartNameRequired": "Enter a name",
+  "@smartNameRequired": {
+    "description": "S7 validation under the name field."
+  },
+  "smartMatch": "Match",
+  "@smartMatch": {
+    "description": "S7 match-all/any label."
+  },
+  "smartMatchAll": "All",
+  "@smartMatchAll": {
+    "description": "S7 match all."
+  },
+  "smartMatchAny": "Any",
+  "@smartMatchAny": {
+    "description": "S7 match any."
+  },
+  "smartMatchSuffix": "of these rules",
+  "@smartMatchSuffix": {
+    "description": "S7 after the match choice."
+  },
+  "smartAddRule": "Add rule",
+  "@smartAddRule": {
+    "description": "S7 button."
+  },
+  "smartRemoveRule": "Remove this rule",
+  "@smartRemoveRule": {
+    "description": "S7 per-rule button."
+  },
+  "smartOrder": "Order",
+  "@smartOrder": {
+    "description": "S7 sort label."
+  },
+  "smartLimit": "Limit",
+  "@smartLimit": {
+    "description": "S7 limit label."
+  },
+  "smartLimitNone": "None",
+  "@smartLimitNone": {
+    "description": "S7 limit placeholder."
+  },
+  "smartSortAlbum": "Album order",
+  "@smartSortAlbum": {
+    "description": "S7 sort option."
+  },
+  "smartSortAddedDesc": "Recently added",
+  "@smartSortAddedDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortPlaysDesc": "Most played",
+  "@smartSortPlaysDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortPlayedDesc": "Recently played",
+  "@smartSortPlayedDesc": {
+    "description": "S7 sort option."
+  },
+  "smartSortTitle": "Title (A–Z)",
+  "@smartSortTitle": {
+    "description": "S7 sort option."
+  },
+  "smartSortRandom": "Random",
+  "@smartSortRandom": {
+    "description": "S7 sort option."
+  },
+  "smartFieldTitle": "Title",
+  "@smartFieldTitle": {
+    "description": "Smart rule field."
+  },
+  "smartFieldArtist": "Artist",
+  "@smartFieldArtist": {
+    "description": "Smart rule field."
+  },
+  "smartFieldAlbum": "Album",
+  "@smartFieldAlbum": {
+    "description": "Smart rule field."
+  },
+  "smartFieldCodec": "Format",
+  "@smartFieldCodec": {
+    "description": "Smart rule field."
+  },
+  "smartFieldBits": "Bit depth",
+  "@smartFieldBits": {
+    "description": "Smart rule field."
+  },
+  "smartFieldRate": "Sample rate",
+  "@smartFieldRate": {
+    "description": "Smart rule field."
+  },
+  "smartFieldYear": "Year",
+  "@smartFieldYear": {
+    "description": "Smart rule field."
+  },
+  "smartFieldDuration": "Length",
+  "@smartFieldDuration": {
+    "description": "Smart rule field."
+  },
+  "smartFieldPlays": "Plays",
+  "@smartFieldPlays": {
+    "description": "Smart rule field."
+  },
+  "smartFieldPlayed": "Last played",
+  "@smartFieldPlayed": {
+    "description": "Smart rule field."
+  },
+  "smartFieldAdded": "Added",
+  "@smartFieldAdded": {
+    "description": "Smart rule field."
+  },
+  "smartFieldLiked": "Favorite",
+  "@smartFieldLiked": {
+    "description": "Smart rule field."
+  },
+  "smartOpContains": "contains",
+  "@smartOpContains": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNotContains": "does not contain",
+  "@smartOpNotContains": {
+    "description": "Smart rule operator."
+  },
+  "smartOpIs": "is",
+  "@smartOpIs": {
+    "description": "Smart rule operator."
+  },
+  "smartOpIsNot": "is not",
+  "@smartOpIsNot": {
+    "description": "Smart rule operator."
+  },
+  "smartOpGte": "at least",
+  "@smartOpGte": {
+    "description": "Smart rule operator."
+  },
+  "smartOpLte": "at most",
+  "@smartOpLte": {
+    "description": "Smart rule operator."
+  },
+  "smartOpEq": "equals",
+  "@smartOpEq": {
+    "description": "Smart rule operator."
+  },
+  "smartOpWithin": "within",
+  "@smartOpWithin": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNotWithin": "not within",
+  "@smartOpNotWithin": {
+    "description": "Smart rule operator."
+  },
+  "smartOpNever": "never",
+  "@smartOpNever": {
+    "description": "Smart rule operator."
+  },
+  "smartOpYes": "yes",
+  "@smartOpYes": {
+    "description": "Smart rule operator for the favorite field."
+  },
+  "smartOpNo": "no",
+  "@smartOpNo": {
+    "description": "Smart rule operator for the favorite field."
+  },
+  "smartRuleValue": "Value",
+  "@smartRuleValue": {
+    "description": "Smart rule value field."
+  },
+  "playlistsSmartSection": "Smart playlists",
+  "@playlistsSmartSection": {
+    "description": "S5 master list section heading."
+  },
+  "playlistsCustomSection": "Playlists",
+  "@playlistsCustomSection": {
+    "description": "S5 master list section heading."
+  },
+  "playlistsEmpty": "No playlists yet",
+  "@playlistsEmpty": {
+    "description": "S5 empty state title."
+  },
+  "playlistsEmptyBody": "Create one with New playlist.",
+  "@playlistsEmptyBody": {
+    "description": "S5 empty state body."
+  },
+  "playlistCreateTitle": "New playlist",
+  "@playlistCreateTitle": {
+    "description": "O7 create dialog title."
+  },
+  "playlistRenameTitle": "Rename playlist",
+  "@playlistRenameTitle": {
+    "description": "O7 rename dialog title."
+  },
+  "playlistName": "Playlist name",
+  "@playlistName": {
+    "description": "O7 name field."
+  },
+  "playlistDeleteTitle": "Delete “{name}”?",
+  "@playlistDeleteTitle": {
+    "description": "§8.3 delete-playlist confirmation title.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistDeleteBody": "The playlist is removed; your music files stay where they are.",
+  "@playlistDeleteBody": {
+    "description": "§8.3 delete-playlist confirmation body."
+  },
+  "playlistSongs": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}}",
+  "@playlistSongs": {
+    "description": "Playlist row subtitle.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shortcutsDialogTitle": "Keyboard shortcuts",
+  "@shortcutsDialogTitle": {
+    "description": "O10 dialog title."
+  },
+  "shortcutsSearch": "Search shortcuts",
+  "@shortcutsSearch": {
+    "description": "O10 search field."
+  },
+  "shortcutsNoMatches": "No matching shortcuts",
+  "@shortcutsNoMatches": {
+    "description": "O10 empty search result."
+  },
+  "shortcutsOpen": "Open the shortcuts sheet",
+  "@shortcutsOpen": {
+    "description": "Settings → About action label."
+  },
+  "shortcutsSheetDescription": "Every action, in one searchable list.",
+  "@shortcutsSheetDescription": {
+    "description": "Settings → About description."
+  },
+  "audioPanelTitle": "Audio",
+  "@audioPanelTitle": {
+    "description": "O4 audio panel title."
+  },
+  "audioPanelBitPerfect": "Bit-perfect status",
+  "@audioPanelBitPerfect": {
+    "description": "O4 status line label."
+  },
+  "audioPanelRefresh": "Refresh devices",
+  "@audioPanelRefresh": {
+    "description": "O4 device refresh button."
+  },
+  "audioPanelEqualizer": "Open the equalizer",
+  "@audioPanelEqualizer": {
+    "description": "O4 link to Settings → Equalizer."
+  },
+  "audioPanelOpenSettings": "Audio settings",
+  "@audioPanelOpenSettings": {
+    "description": "O4 full settings link."
+  },
+  "audioPanelNotDirect": "Shared output",
+  "@audioPanelNotDirect": {
+    "description": "O4 when the output is not direct."
+  },
+  "audioPanelDirect": "Direct output",
+  "@audioPanelDirect": {
+    "description": "O4 when the output is direct."
+  },
+  "lyricsBatchOpen": "Fetch lyrics…",
+  "@lyricsBatchOpen": {
+    "description": "Settings → Online sources action label."
+  },
+  "lyricsBatchOpenDescription": "Search the enabled providers for every track in your folders.",
+  "@lyricsBatchOpenDescription": {
+    "description": "Settings → Online sources action description."
+  },
+  "confirmRemoveAlbumsTitle": "Remove {count, plural, =1{this album} other{# albums}} from your library?",
+  "@confirmRemoveAlbumsTitle": {
+    "description": "§8.3 remove-from-library title.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirmRemoveAlbumsBody": "Your music files stay where they are. If the folder is still in your library, a rescan adds them back.",
+  "@confirmRemoveAlbumsBody": {
+    "description": "§8.3 remove-from-library body."
+  },
+  "addToPlaylistTitle": "Add to playlist",
+  "@addToPlaylistTitle": {
+    "description": "O3 picker title."
+  },
+  "addToPlaylistNew": "New playlist…",
+  "@addToPlaylistNew": {
+    "description": "O3 first row."
+  },
+  "addToPlaylistSearch": "Search playlists",
+  "@addToPlaylistSearch": {
+    "description": "O3 search field."
+  },
+  "addToPlaylistAdded": "Added “{name}”",
+  "@addToPlaylistAdded": {
+    "description": "O3 polite announcement.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addToPlaylistRemoved": "Removed from “{name}”",
+  "@addToPlaylistRemoved": {
+    "description": "O3 polite announcement.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonDelete": "Delete",
+  "@commonDelete": {
+    "description": "Confirms the destructive action."
+  },
+  "playlistDeleted": "Deleted “{name}”",
+  "@playlistDeleted": {
+    "description": "Undo snackbar text after deleting a playlist.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistsFavorites": "Favorites",
+  "@playlistsFavorites": {
+    "description": "The S5 Favorites row title."
+  },
+  "pickerTypeImagePath": "Enter the image path",
+  "@pickerTypeImagePath": {
+    "description": "Typed-path fallback title when the image picker is unavailable."
+  },
+  "pickerImagePathLabel": "Image path",
+  "@pickerImagePathLabel": {
+    "description": "Field label for the typed image path."
+  },
+  "pickerTypeFolderPath": "Enter the folder path",
+  "@pickerTypeFolderPath": {
+    "description": "Typed-path fallback title when the folder picker is unavailable."
+  },
+  "pickerFolderPathLabel": "Folder path",
+  "@pickerFolderPathLabel": {
+    "description": "Field label for the typed folder path."
+  },
+  "pickerUnavailableBody": "The system picker isn't available here.",
+  "@pickerUnavailableBody": {
+    "description": "Shown before the typed-path fallback."
+  },
+  "coverPickerSearchFailed": "Could not search for covers.",
+  "@coverPickerSearchFailed": {
+    "description": "Cover picker when the provider search failed."
+  },
+  "lyricPickerSearchFailed": "Could not search for lyrics.",
+  "@lyricPickerSearchFailed": {
+    "description": "Lyric picker when the provider search failed."
+  },
+  "bitPerfectReasonVolume": "Volume is applied digitally",
+  "@bitPerfectReasonVolume": {
+    "description": "O4 reason: the volume stage alters the signal."
+  },
+  "bitPerfectReasonEqualizer": "Equalizer is active",
+  "@bitPerfectReasonEqualizer": {
+    "description": "O4 reason: the equalizer alters the signal."
+  },
+  "bitPerfectReasonReplayGain": "ReplayGain is applied",
+  "@bitPerfectReasonReplayGain": {
+    "description": "O4 reason: ReplayGain alters the level."
+  },
+  "bitPerfectReasonResampling": "The sample rate is resampled",
+  "@bitPerfectReasonResampling": {
+    "description": "O4 reason: resampling alters the stream."
+  },
+  "bitPerfectReasonChannelMixing": "Channels are mixed",
+  "@bitPerfectReasonChannelMixing": {
+    "description": "O4 reason: channel mixing alters the stream."
+  },
+  "bitPerfectReasonBitDepthReduction": "The bit depth is reduced",
+  "@bitPerfectReasonBitDepthReduction": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonLossyCodec": "The source is lossy",
+  "@bitPerfectReasonLossyCodec": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonSharedOutput": "The output is shared",
+  "@bitPerfectReasonSharedOutput": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonHardwareUnavailable": "Direct hardware is unavailable",
+  "@bitPerfectReasonHardwareUnavailable": {
+    "description": "O4 reason."
+  },
+  "bitPerfectReasonOther": "Another stage alters the signal",
+  "@bitPerfectReasonOther": {
+    "description": "O4 reason fallback."
+  },
+  "playlistReorderHandle": "Drag to reorder",
+  "@playlistReorderHandle": {
+    "description": "S6 row drag handle tooltip."
+  },
+  "playlistDetailSubtitle": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}} · {duration}",
+  "@playlistDetailSubtitle": {
+    "description": "S6 header subtitle: track count then total duration."
+  },
+  "playlistSmartBadge": "Smart playlist",
+  "@playlistSmartBadge": {
+    "description": "S6 smart playlist badge."
+  },
+  "playlistDetailLoadError": "Can't load this playlist",
+  "@playlistDetailLoadError": {
+    "description": "S6 error title."
+  },
+  "playlistDetailLoadErrorBody": "Check that the music folders are readable, then try again.",
+  "@playlistDetailLoadErrorBody": {
+    "description": "S6 error body."
+  },
+  "playlistDetailNotFound": "This playlist is not here any more",
+  "@playlistDetailNotFound": {
+    "description": "S6 not-found title."
+  },
+  "playlistDetailNotFoundBody": "It was deleted or the collections file changed.",
+  "@playlistDetailNotFoundBody": {
+    "description": "S6 not-found body."
+  },
+  "playlistDetailEmpty": "This playlist is empty",
+  "@playlistDetailEmpty": {
+    "description": "S6 empty title."
+  },
+  "playlistDetailEmptyBody": "Add songs from your library to fill it.",
+  "@playlistDetailEmptyBody": {
+    "description": "S6 empty body for custom and Favorites."
+  },
+  "playlistDetailEmptySmartBody": "No tracks match these rules yet.",
+  "@playlistDetailEmptySmartBody": {
+    "description": "S6 empty body for a smart playlist."
+  },
+  "playlistDetailAddSongs": "Add songs",
+  "@playlistDetailAddSongs": {
+    "description": "S6 empty state action; opens Library."
+  },
+  "playlistLinkImportTitle": "Import from a link",
+  "@playlistLinkImportTitle": {
+    "description": "GAP-B4 dialog title."
+  },
+  "playlistLinkImportBody": "Paste a public Spotify or YouTube Music playlist link. Tracks already in your library are matched; the rest are skipped.",
+  "@playlistLinkImportBody": {
+    "description": "GAP-B4 dialog body."
+  },
+  "playlistLinkUrlLabel": "Playlist link",
+  "@playlistLinkUrlLabel": {
+    "description": "GAP-B4 URL field."
+  },
+  "playlistLinkNameHelper": "Leave empty to use the playlist's own name.",
+  "@playlistLinkNameHelper": {
+    "description": "GAP-B4 optional name field helper."
+  },
+  "playlistLinkUrlRequired": "Enter a playlist link",
+  "@playlistLinkUrlRequired": {
+    "description": "GAP-B4 validation error."
+  },
+  "playlistLinkImportEmpty": "No tracks from this link are in your library",
+  "@playlistLinkImportEmpty": {
+    "description": "GAP-B4 error when nothing matched."
+  },
+  "playlistLinkDefaultName": "Imported playlist",
+  "@playlistLinkDefaultName": {
+    "description": "GAP-B4 fallback name when the link has none."
+  },
+  "playlistLinkImportFailed": "Couldn't import from this link",
+  "@playlistLinkImportFailed": {
+    "description": "GAP-B4 failure message."
+  },
+  "playlistLinkImporting": "Matching tracks…",
+  "@playlistLinkImporting": {
+    "description": "GAP-B4 progress label."
+  },
+  "playlistLinkImportAction": "Import",
+  "@playlistLinkImportAction": {
+    "description": "GAP-B4 confirm button."
+  },
+  "playlistBackupImportTitle": "Import this backup?",
+  "@playlistBackupImportTitle": {
+    "description": "GAP-B5 backup ZIP dialog title."
+  },
+  "playlistBackupImportBody": "The backup holds {playlists, plural, =1{1 playlist} other{{playlists} playlists}} and {liked, plural, =1{1 favorite} other{{liked} favorites}}.",
+  "@playlistBackupImportBody": {
+    "description": "GAP-B5 backup ZIP summary."
+  },
+  "playlistBackupMerge": "Merge",
+  "@playlistBackupMerge": {
+    "description": "GAP-B5 merge action."
+  },
+  "playlistBackupReplace": "Replace",
+  "@playlistBackupReplace": {
+    "description": "GAP-B5 replace action and confirm button."
+  },
+  "playlistBackupReplaceTitle": "Replace your favorites and playlists with the backup?",
+  "@playlistBackupReplaceTitle": {
+    "description": "§8.3 replace-on-import confirmation title."
+  },
+  "playlistBackupReplaceBody": "This replaces every collection with the backup's. Your music files stay where they are.",
+  "@playlistBackupReplaceBody": {
+    "description": "§8.3 replace-on-import confirmation body."
+  },
+  "playlistImportFile": "Import playlist or backup…",
+  "@playlistImportFile": {
+    "description": "S5 header menu entry for an M3U/M3U8 or ZIP file."
+  },
+  "playlistImportLink": "Import from Spotify or YouTube Music link…",
+  "@playlistImportLink": {
+    "description": "S5 header menu entry for GAP-B4."
+  },
+  "playlistsBackupRestore": "Backup and restore…",
+  "@playlistsBackupRestore": {
+    "description": "S5 header menu entry; opens Settings → Backup and restore."
+  },
+  "playlistImportPickerFailed": "Couldn't open the file picker",
+  "@playlistImportPickerFailed": {
+    "description": "S5 import when the native picker is unavailable."
+  },
+  "playlistImportStarted": "Importing…",
+  "@playlistImportStarted": {
+    "description": "S5 confirmation while the engine imports a file."
+  },
+  "playlistImportUnsupportedFile": "Choose an M3U8 playlist or a ZIP backup",
+  "@playlistImportUnsupportedFile": {
+    "description": "S5 import with an unsupported file type."
+  },
+  "playlistImportFailed": "Couldn't read that file",
+  "@playlistImportFailed": {
+    "description": "S5 import when the archive is unreadable."
+  },
+  "playlistsLoadError": "Can't load your playlists",
+  "@playlistsLoadError": {
+    "description": "S5 collections read failure title."
+  },
+  "playlistsLoadErrorBody": "The collections file could not be read.",
+  "@playlistsLoadErrorBody": {
+    "description": "S5 collections read failure body."
+  },
+  "playlistsSelectPrompt": "Select a playlist",
+  "@playlistsSelectPrompt": {
+    "description": "Expanded S5 detail pane with no selection."
   }
 }

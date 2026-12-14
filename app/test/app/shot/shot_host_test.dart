@@ -162,6 +162,31 @@ void main() {
     );
   });
 
+  testWidgets('the WP5.1 shell steps capture the pane states', (
+    WidgetTester tester,
+  ) async {
+    final ({FakeBridge bridge, List<int> exits, List<String> pngs}) result =
+        await pumpShot(
+          tester,
+          steps: <ShotStep>[
+            const ShotStep('lib', settle: Duration.zero),
+            const ShotStep('pane', settle: Duration.zero),
+            const ShotStep('pane-lyrics', settle: Duration.zero),
+            const ShotStep('player', settle: Duration.zero),
+          ],
+          snapshot: testSnapshot(libraryGeneration: 1, albumCount: 1),
+          albums: const <AlbumSummary>[testAlbum],
+        );
+
+    expect(result.exits, isEmpty);
+    expect(result.pngs, <String>[
+      '${directory.path}/1-lib.png',
+      '${directory.path}/2-pane.png',
+      '${directory.path}/3-pane-lyrics.png',
+      '${directory.path}/4-player.png',
+    ]);
+  });
+
   testWidgets('a swallowed play command fails instead of saving a blank bar', (
     WidgetTester tester,
   ) async {

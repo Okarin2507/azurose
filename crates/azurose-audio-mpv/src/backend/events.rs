@@ -69,6 +69,7 @@ impl BackendWorker {
                 self.emit(BackendEvent::StreamInfo(StreamInfo {
                     audio_path: path,
                     alteration: self.direct.alteration(),
+                    bit_perfect_reasons: self.direct.bit_perfect_reasons(),
                 }));
             }
         }

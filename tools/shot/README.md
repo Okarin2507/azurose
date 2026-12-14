@@ -49,7 +49,10 @@ records the child's status and treats a missing status file as failure).
 | `play` | play the first album |
 | `toggle` | play / pause; use `--audio` (the silent backend has no pause event). A silent run logs the no-op and keeps the current state; `--audio` really pauses |
 | `next` | next track |
+| `pane` / `pane-lyrics` | supporting pane open on Up next / Lyrics (wide windows) |
+| `player` | full player: the wide content layer at ≥ 840 dp, the `/player` route below (WP5.3) |
 | `search` | Search destination |
+| `onboarding` | First-run welcome screen (WP5.13); needs a fresh `AZUROSE_APPDIR` with no library folders and no tracks — on a seeded library the router gate redirects it to Library and the step fails verification. For the compact size, pass `--width 400` to `run-headless.sh` |
 | `light` / `dark` | force the colour scheme |
 
 The run waits up to 20 s for the first library snapshot (a timeout fails the run), settles after

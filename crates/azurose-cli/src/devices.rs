@@ -57,7 +57,7 @@ pub(crate) async fn devices(args: DevicesArgs, interrupt: &Interrupt) -> Result<
     while !tracker.devices_seen {
         match next_step(&mut stream, Some(deadline), interrupt).await {
             Step::Event(event) => {
-                handle_event(&mut tracker, event, &mut out, false);
+                handle_event(&mut tracker, *event, &mut out, false);
             }
             Step::Tick => {
                 shutdown_startup_failure(&engine);

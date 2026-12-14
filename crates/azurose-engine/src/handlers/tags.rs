@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use crate::coordinator::Coordinator;
 use crate::protocol::command::tags::Command as TagsCommand;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 pub(crate) struct TagBatchResult {
     pub(crate) first_path: Option<PathBuf>,
@@ -71,7 +71,12 @@ impl Coordinator {
     ) {
         let first_path = paths.first().cloned();
         let reject = |this: &Self, msg: String| {
-            this.notice(NoticeKind::Error, msg.clone());
+            this.notice_coded(
+                NoticeKind::Error,
+                msg.clone(),
+                Some(NoticeCode::TagsSaveFailed),
+                vec![NoticeParam::new("error", msg.clone())],
+            );
             this.emit(EventKind::Tags(event::tags::Event::Saved {
                 first_path: first_path.clone(),
                 written: 0,
@@ -327,22 +332,37 @@ impl Coordinator {
                 }
             }
             if res.failed.is_empty() {
-                self.notice(
+                self.notice_coded(
                     NoticeKind::Success,
                     format!("Tags saved · {} file(s)", res.written),
+                    Some(NoticeCode::TagsSaved),
+                    vec![
+                        NoticeParam::new("written", res.written.to_string()),
+                        NoticeParam::new("failed", "0"),
+                    ],
                 );
             } else {
-                self.notice(
+                self.notice_coded(
                     NoticeKind::Error,
                     format!(
                         "Tags saved · {} written, {} failed",
                         res.written,
                         res.failed.len()
                     ),
+                    Some(NoticeCode::TagsSaved),
+                    vec![
+                        NoticeParam::new("written", res.written.to_string()),
+                        NoticeParam::new("failed", res.failed.len().to_string()),
+                    ],
                 );
             }
         } else if let Some(first) = res.failed.first() {
-            self.notice(NoticeKind::Error, format!("Tag write failed · {first}"));
+            self.notice_coded(
+                NoticeKind::Error,
+                format!("Tag write failed · {first}"),
+                Some(NoticeCode::TagsSaveFailed),
+                vec![NoticeParam::new("error", first.clone())],
+            );
         }
         if !invalidated.is_empty() {
             self.emit(EventKind::Library(

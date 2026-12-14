@@ -19,7 +19,7 @@ use tracing::warn;
 use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
-use crate::protocol::types::NoticeKind;
+use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
 
 pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
     let raw = raw.trim();
@@ -219,7 +219,12 @@ impl Coordinator {
             cancelled,
         }));
         if cancelled {
-            self.notice(NoticeKind::Info, "Scan cancelled · no changes applied");
+            self.notice_coded(
+                NoticeKind::Info,
+                "Scan cancelled · no changes applied",
+                Some(NoticeCode::ScanCancelled),
+                Vec::new(),
+            );
         }
         let resynced = job
             .as_ref()
@@ -261,7 +266,12 @@ impl Coordinator {
                 }
             }
             Some(Err(err)) => {
-                self.notice(NoticeKind::Error, format!("Scan failed · {err}"));
+                self.notice_coded(
+                    NoticeKind::Error,
+                    format!("Scan failed · {err}"),
+                    Some(NoticeCode::ScanFailed),
+                    vec![NoticeParam::new("error", err.to_string())],
+                );
             }
             None => {}
         }
@@ -337,8 +347,19 @@ impl Coordinator {
         }
         if self.replaygain.pending_full {
             self.replaygain.pending_full = false;
+            self.replaygain.pending_manual_paths.clear();
             self.replaygain.pending_paths.clear();
             self.start_replay_gain(crate::handlers::replaygain::ReplayGainKind::Manual, None);
+            return;
+        }
+        if !self.replaygain.pending_manual_paths.is_empty() {
+            let batch: HashSet<PathBuf> = std::mem::take(&mut self.replaygain.pending_manual_paths)
+                .into_iter()
+                .collect();
+            self.start_replay_gain(
+                crate::handlers::replaygain::ReplayGainKind::Manual,
+                Some(batch),
+            );
             return;
         }
         if !self.replaygain.pending_paths.is_empty() {
@@ -495,4 +516,26 @@ impl Coordinator {
             }))));
         });
     }
+}
+
+pub(crate) fn scan_summary(r: &ScanResult) -> String {
+    let mut parts = Vec::new();
+    if r.added_tracks > 0 {
+        parts.push(format!("{} new", r.added_tracks));
+    }
+    if r.updated_tracks > 0 {
+        parts.push(format!("{} updated", r.updated_tracks));
+    }
+    if r.removed_tracks > 0 {
+        parts.push(format!("{} removed", r.removed_tracks));
+    } else if r.removed_albums > 0 {
+        parts.push(format!("{} empty albums removed", r.removed_albums));
+    }
+    if r.covers > 0 {
+        parts.push(format!("{} covers", r.covers));
+    }
+    if r.merged_albums > 0 {
+        parts.push(format!("{} split albums joined", r.merged_albums));
+    }
+    parts.join(", ")
 }

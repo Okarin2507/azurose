@@ -6,7 +6,7 @@ use std::sync::Arc;
 use azurose_core::{Album, CollectionsData, PlayStats, SmartPlaylistData, UNKNOWN_ALBUM};
 
 use super::{album, cache, feed, feed_with};
-use crate::protocol::query::{AlbumFilter, LibrarySort, TrackScope, album_key};
+use crate::protocol::query::{AlbumFilter, LibrarySort, TrackFilter, TrackScope, album_key};
 use crate::queries::cache::{CacheState, LibraryFeed};
 use crate::queries::pages;
 
@@ -36,7 +36,7 @@ fn albums_with_the_same_name_have_distinct_keys_and_scopes() {
 
     let dataset = state.dataset(&feed);
     let order = state.album_order(&feed, LibrarySort::NameAsc);
-    let page = pages::albums_page(&dataset, &order, &AlbumFilter::all(), 0, 10, 1);
+    let page = pages::albums_page(&dataset, &order, &AlbumFilter::all(), &feed, 0, 10, 1);
     let greatest: Vec<_> = page
         .items
         .iter()
@@ -65,6 +65,7 @@ fn albums_with_the_same_name_have_distinct_keys_and_scopes() {
             &feed,
             &TrackScope::Album(album_key(name, artist)),
             LibrarySort::NameAsc,
+            &TrackFilter::all(),
             0,
             10,
         );
@@ -99,6 +100,7 @@ fn smart_playlist_pages_share_one_evaluation() {
         &feed,
         &TrackScope::SmartPlaylist(11),
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         2,
     );
@@ -107,6 +109,7 @@ fn smart_playlist_pages_share_one_evaluation() {
         &feed,
         &TrackScope::SmartPlaylist(11),
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         2,
         2,
     );
@@ -127,6 +130,7 @@ fn smart_playlist_pages_share_one_evaluation() {
         &feed,
         &TrackScope::SmartPlaylist(11),
         LibrarySort::NameAsc,
+        &TrackFilter::all(),
         0,
         2,
     );

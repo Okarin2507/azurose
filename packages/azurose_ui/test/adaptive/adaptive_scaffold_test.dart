@@ -23,12 +23,16 @@ class _Harness extends StatelessWidget {
     this.selectedIndex = 0,
     this.body,
     this.bottomBar,
+    this.railCollapsed = false,
+    this.onRailMenuPressed,
   });
 
   final ValueChanged<int> onSelected;
   final int selectedIndex;
   final Widget? body;
   final Widget? bottomBar;
+  final bool railCollapsed;
+  final VoidCallback? onRailMenuPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +42,8 @@ class _Harness extends StatelessWidget {
         destinations: _destinations,
         selectedIndex: selectedIndex,
         onDestinationSelected: onSelected,
+        railCollapsed: railCollapsed,
+        onRailMenuPressed: onRailMenuPressed,
         body:
             body ??
             const ColoredBox(
@@ -87,6 +93,8 @@ void main() {
     int selectedIndex = 0,
     Widget? body,
     Widget? bottomBar,
+    bool railCollapsed = false,
+    VoidCallback? onRailMenuPressed,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -97,6 +105,8 @@ void main() {
         selectedIndex: selectedIndex,
         body: body,
         bottomBar: bottomBar,
+        railCollapsed: railCollapsed,
+        onRailMenuPressed: onRailMenuPressed,
       ),
     );
     await tester.pumpAndSettle();
@@ -166,6 +176,52 @@ void main() {
     expect(rail.extended, isTrue);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(NavigationDrawer), findsNothing);
+    // The official extended width (UX_SPEC carried over from P4: 256 dp,
+    // not the spec draft's 220 dp).
+    expect(tester.getSize(find.byType(NavigationRail)).width, 256);
+  });
+
+  testWidgets('a collapsed rail falls back to the labelled 80 dp rail', (
+    WidgetTester tester,
+  ) async {
+    var menuPresses = 0;
+    await pumpAtWidth(
+      tester,
+      1440,
+      railCollapsed: true,
+      onRailMenuPressed: () {
+        menuPresses++;
+      },
+    );
+
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.extended, isFalse);
+    expect(rail.labelType, NavigationRailLabelType.all);
+    // Content-sized labelled rail (official NavigationRail): at least the
+    // 80 dp minimum, under the 256 dp extended width.
+    final double width = tester.getSize(find.byType(NavigationRail)).width;
+    expect(width, greaterThanOrEqualTo(80));
+    expect(width, lessThan(256));
+
+    await tester.tap(find.byIcon(AzuroseIcons.menu));
+    await tester.pump();
+    expect(menuPresses, 1);
+  });
+
+  testWidgets('the menu button exists only with a callback, on Large', (
+    WidgetTester tester,
+  ) async {
+    // No callback at Large: no leading menu button.
+    await pumpAtWidth(tester, 1440);
+    expect(find.byIcon(AzuroseIcons.menu), findsNothing);
+
+    // Callback at Expanded: the rail is not extended, so no menu button.
+    await pumpAtWidth(tester, 900, onRailMenuPressed: () {});
+    expect(find.byIcon(AzuroseIcons.menu), findsNothing);
+
+    // Callback at Large extended: menu button at the rail top.
+    await pumpAtWidth(tester, 1440, onRailMenuPressed: () {});
+    expect(find.byIcon(AzuroseIcons.menu), findsOneWidget);
   });
 
   testWidgets('the bottom slot spans the window at every size class', (

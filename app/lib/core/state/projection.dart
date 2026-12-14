@@ -14,66 +14,22 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection_providers.dart';
+import 'package:azurose/core/state/projection_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Loading / ready / stopped / failed, as far as the shell cares.
-enum ProjectionStatus { loading, ready, stopped, failed }
-
-/// The projection store's state.
-final class ProjectionState {
-  const ProjectionState.loading()
-    : status = ProjectionStatus.loading,
-      snapshot = null,
-      error = null,
-      notice = null,
-      quitRequested = false,
-      engineStopped = false;
-
-  const ProjectionState.ready(
-    AppSnapshot this.snapshot, {
-    this.notice,
-    this.quitRequested = false,
-    this.engineStopped = false,
-  }) : status = ProjectionStatus.ready,
-       error = null;
-
-  /// The engine stopped before a snapshot arrived (an early SIGTERM before Dart attached).
-  ///
-  /// There is no state to show; the app's shutdown observer sees [engineStopped] and exits. This
-  /// is deliberately not [failed]: nothing broke and retrying cannot revive the engine.
-  const ProjectionState.stopped()
-    : status = ProjectionStatus.stopped,
-      snapshot = null,
-      error = null,
-      notice = null,
-      quitRequested = false,
-      engineStopped = true;
-
-  const ProjectionState.failed(String this.error)
-    : status = ProjectionStatus.failed,
-      snapshot = null,
-      notice = null,
-      quitRequested = false,
-      engineStopped = false;
-
-  final ProjectionStatus status;
-  final AppSnapshot? snapshot;
-  final String? error;
-
-  /// The last engine notice (errors, scan results, …); P5 renders them.
-  final Notice? notice;
-
-  /// The engine asked the host to close (`WindowCommand(Quit)`).
-  final bool quitRequested;
-
-  /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
-  final bool engineStopped;
-}
+export 'package:azurose/core/state/projection_providers.dart';
+export 'package:azurose/core/state/projection_state.dart';
 
 /// Applies the first snapshot item, then folds every event in sequence order.
 final class ProjectionController extends Notifier<ProjectionState> {
   StreamSubscription<ProjectionEvent>? _subscription;
+
+  /// Clears [ProjectionState.scanFinishedCancelled] five seconds after a scan
+  /// finishes, so the banner's finished line expires even while Library is
+  /// unmounted (the store outlives every page).
+  Timer? _scanFinishTimer;
   int _appliedSeq = 0;
   bool _resyncing = false;
   bool _disposed = false;
@@ -82,6 +38,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
   ProjectionState build() {
     ref.onDispose(() {
       _disposed = true;
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
       unawaited(_subscription?.cancel());
       _subscription = null;
     });
@@ -109,6 +67,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
     if (_disposed) {
       return;
     }
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = null;
     state = const ProjectionState.loading();
     _resyncing = false;
     unawaited(_resubscribe());
@@ -142,9 +102,48 @@ final class ProjectionController extends Notifier<ProjectionState> {
     _appliedSeq = snapshot.seq;
     _resyncing = false;
     _setPosition(snapshot.playback.positionS);
+    // A resync's snapshot carries no lyrics: keep the announced doc only
+    // when it belongs to the snapshot's current track, else it would show
+    // for the wrong track until the engine reloads (WP5.4 review).
+    final LyricsUpdated? lyrics =
+        state.lyrics?.trackId != null &&
+            state.lyrics!.trackId == snapshot.playback.current?.key
+        ? state.lyrics
+        : null;
     state = ProjectionState.ready(
       snapshot,
+      notice: state.notice,
+      lyrics: lyrics,
+      undo: state.undo,
+      // A failure recorded for another track is stale after a resync.
+      playbackFailedTrackKey:
+          state.playbackFailedTrackKey == snapshot.playback.current?.key
+          ? state.playbackFailedTrackKey
+          : null,
+      playbackFailedDismissed:
+          state.playbackFailedTrackKey == snapshot.playback.current?.key &&
+          state.playbackFailedDismissed,
+      // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
+      scanFinishedCancelled: state.scanFinishedCancelled,
+      // The O9 banner is engine state reported after a scan; a resync keeps it until the user
+      // reviews or dismisses it.
+      missingTracks: state.missingTracks,
+      tagSaved: state.tagSaved,
+      tagSavedSeq: state.tagSavedSeq,
+      lyricsBatchJobId: state.lyricsBatchJobId,
+      lyricsBatchProgress: state.lyricsBatchProgress,
+      lyricsBatchFinished: state.lyricsBatchFinished,
+      artistPictureChanged: state.artistPictureChanged,
+      listensVersion: state.listensVersion,
+      listensCount: state.listensCount,
+      recapDue: state.recapDue,
+      recapReady: state.recapReady,
+      listenImportDone: state.listenImportDone,
       quitRequested: state.quitRequested,
+      // A snapshot carries no window action: the last one (and its count) survives a
+      // resync so the observer neither replays it nor loses the edge count.
+      windowAction: state.windowAction,
+      windowActionSeq: state.windowActionSeq,
       engineStopped: state.engineStopped,
     );
   }
@@ -184,6 +183,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
     final AppSnapshot snapshot = state.snapshot!;
     _appliedSeq = event.seq;
+    if (event.scanProgress != null) {
+      _scanFinishTimer?.cancel();
+      _scanFinishTimer = null;
+    } else if (event.scanFinishedCancelled != null) {
+      _scheduleScanFinishClear();
+    }
 
     final PlaybackState playback = snapshot.playback.copyWith(
       current: event.current,
@@ -198,11 +203,36 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
 
     final bool quitRequested = state.quitRequested || event.quitRequested;
+    final WindowAction? windowAction = event.windowAction ?? state.windowAction;
+    final int windowActionSeq =
+        state.windowActionSeq + (event.windowAction != null ? 1 : 0);
     final bool engineStopped = state.engineStopped || event.engineStopped;
+    UndoAvailable? undo = state.undo;
+    int? undoExpiredToken = state.undoExpiredToken;
+    if (event.undo != null) {
+      undo = event.undo;
+      undoExpiredToken = null;
+    }
+    if (event.undoExpiredToken != null) {
+      if (undo?.token == event.undoExpiredToken) {
+        undo = null;
+      }
+      undoExpiredToken = event.undoExpiredToken;
+    }
+
+    // O5: only a Tags::Saved bumps this counter, so an unrelated event can never complete a
+    // later save with the previous report (WP5.6 review r1, finding 1).
+    final int tagSavedSeq =
+        state.tagSavedSeq + (event.tagSaved != null ? 1 : 0);
+    // O6: a progress event for a new job invalidates the previous run's summary.
+    final int? progressJobId = event.lyricsBatchProgress?.jobId;
+    final int? lyricsBatchJobId = progressJobId ?? state.lyricsBatchJobId;
+    final bool staleSummary =
+        progressJobId != null && progressJobId != state.lyricsBatchJobId;
 
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
     // no provider rebuild runs four times a second (§7.3 rule 4).
-    if (!_changesState(event)) {
+    if (!eventChangesProjectionState(event)) {
       return;
     }
 
@@ -220,14 +250,46 @@ final class ProjectionController extends Notifier<ProjectionState> {
             : audio.bitPerfectStatus,
         isDirect: patch.isDirect ?? audio.isDirect,
         bitPerfectKind: patch.bitPerfectKind ?? audio.bitPerfectKind,
+        bitPerfectReasons: patch.bitPerfectReasons ?? audio.bitPerfectReasons,
       );
+    }
+
+    // Lyrics: a fresh `Lyrics::Updated` replaces the doc; a track change
+    // clears it until the engine loads the new track's lyrics.
+    final LyricsUpdated? lyrics = event.lyricsChanged
+        ? event.lyrics
+        : (event.currentChanged ? null : state.lyrics);
+
+    // Playback-failure record (round 1) and its clearing (round 2, fix 1):
+    // a fresh `playbackFailed` notice records the track current *now*
+    // (the previous current when this same event already auto-advanced).
+    // The record clears when the current track changes away from it, and
+    // when `playing` goes true after the failure — the user pressed play
+    // on the output-failed track and the retry started. Verified against
+    // the engine: `activate_playing_track` emits playing:true when a
+    // load *starts*, before any failure, so a failing attempt never sends
+    // playing:true after its notice (`handle_output_failure` emits
+    // playing:false; `skip_failed_track` advances or stops).
+    String? failedKey = state.playbackFailedTrackKey;
+    bool failedDismissed = state.playbackFailedDismissed;
+    if (event.notice?.code == NoticeCode.playbackFailed) {
+      failedKey = event.currentChanged
+          ? snapshot.playback.current?.key
+          : playback.current?.key;
+      failedDismissed = false;
+    } else if (failedKey != null &&
+        (playback.current?.key != failedKey || event.playing == true)) {
+      failedKey = null;
+      failedDismissed = false;
     }
 
     state = ProjectionState.ready(
       snapshot.copyWith(
         seq: event.seq,
         playback: playback,
-        queue: event.queue,
+        queue: event.queue == null
+            ? null
+            : mergeProjectionQueue(event.queue!, snapshot.queue),
         audio: audio,
         libraryMeta: event.libraryMeta,
         settingsGeneration: event.settingsChanged
@@ -239,28 +301,100 @@ final class ProjectionController extends Notifier<ProjectionState> {
         statsGeneration: event.statsChanged
             ? snapshot.statsGeneration + 1
             : null,
+        platform: snapshot.platform.copyWith(
+          devices: event.devices,
+          directStatus: event.directStatus,
+          streamInfo: event.streamInfo,
+          clearStreamInfo: event.streamInfoChanged && event.streamInfo == null,
+          systemDark: event.systemDark,
+          trayAvailable: event.trayAvailable,
+          accent: event.accent,
+          power: event.power,
+          discordStatus: event.discordStatus,
+        ),
       ),
       notice: event.notice ?? state.notice,
+      playbackFailedTrackKey: failedKey,
+      playbackFailedDismissed: failedDismissed,
+      lyrics: lyrics,
+      outputDeviceLost: _nextOutputDeviceLost(event),
+      undo: undo,
+      undoExpiredToken: undoExpiredToken,
+      scanProgress:
+          event.scanProgress ??
+          (event.scanFinishedCancelled != null ? null : state.scanProgress),
+      scanFinishedCancelled: event.scanProgress != null
+          ? null
+          : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
+      // GAP-E5: a new scan or its finish clears the previous banner; the engine emits
+      // `MissingTracks` only when the new scan actually found some.
+      missingTracks:
+          event.scanProgress != null || event.scanFinishedCancelled != null
+          ? null
+          : (event.missingTracks ?? state.missingTracks),
+      tagSaved: event.tagSaved ?? state.tagSaved,
+      tagSavedSeq: tagSavedSeq,
+      lyricsBatchJobId: lyricsBatchJobId,
+      lyricsBatchProgress: event.lyricsBatchFinished != null
+          ? null
+          : (event.lyricsBatchProgress ?? state.lyricsBatchProgress),
+      lyricsBatchFinished:
+          event.lyricsBatchFinished ??
+          (staleSummary ? null : state.lyricsBatchFinished),
+      artistPictureChanged:
+          event.artistPictureChanged ?? state.artistPictureChanged,
+      listensVersion: event.listensChanged?.version ?? state.listensVersion,
+      listensCount: event.listensChanged?.count ?? state.listensCount,
+      recapDue: event.recapDue ?? state.recapDue,
+      recapReady: event.recapReady ?? state.recapReady,
+      listenImportDone: event.listenImportDone ?? state.listenImportDone,
       quitRequested: quitRequested,
+      windowAction: windowAction,
+      windowActionSeq: windowActionSeq,
       engineStopped: engineStopped,
     );
   }
 
-  /// Whether an event updates anything the shell observes through a provider.
-  bool _changesState(ProjectionEvent event) =>
-      event.currentChanged ||
-      event.playing != null ||
-      event.durationS != null ||
-      event.buffering != null ||
-      event.queue != null ||
-      event.audio != null ||
-      event.libraryMeta != null ||
-      event.settingsChanged ||
-      event.collectionsChanged ||
-      event.statsChanged ||
-      event.notice != null ||
-      event.quitRequested ||
-      event.engineStopped;
+  OutputDeviceLost? _nextOutputDeviceLost(ProjectionEvent event) {
+    if (event.outputDeviceLost != null) {
+      return event.outputDeviceLost;
+    }
+    final OutputDeviceLost? prev = state.outputDeviceLost;
+    if (prev == null) {
+      return null;
+    }
+    // Clear once the user switches output, a direct path becomes active, or
+    // the lost device reappears in DevicesUpdated (review WP5.16d I1).
+    if (event.audio != null &&
+        event.audio!.outputChanged &&
+        (event.audio!.outputLabel != prev.deviceId ||
+            event.audio!.isDirect == true)) {
+      return null;
+    }
+    if (event.devices != null &&
+        event.devices!.any((DeviceOption d) => d.id == prev.deviceId)) {
+      return null;
+    }
+    return prev;
+  }
+
+  /// Expires the finished-scan line after five seconds (UX_SPEC §8.4), even
+  /// if Library is unmounted meanwhile: the store owns the deadline, so
+  /// returning to Library never resurrects an expired banner.
+  void _scheduleScanFinishClear() {
+    _scanFinishTimer?.cancel();
+    _scanFinishTimer = Timer(const Duration(seconds: 5), () {
+      _scanFinishTimer = null;
+      if (_disposed || state.status != ProjectionStatus.ready) {
+        return;
+      }
+      final ProjectionState current = state;
+      if (current.scanFinishedCancelled == null) {
+        return;
+      }
+      state = current.withScanFinishCleared();
+    });
+  }
 
   void _onStreamError(Object error) {
     if (_disposed || state.engineStopped) {
@@ -280,6 +414,39 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = const ProjectionState.failed('the engine event stream ended');
   }
 
+  /// Dismisses the playback-failure surface for the currently recorded
+  /// failed track (WP5.3 review round 1). Kept in store state so closing
+  /// and reopening the player cannot resurrect it; a new failure (new
+  /// notice) resets it in [_applyEvent].
+  void dismissPlaybackFailure() {
+    final ProjectionState current = state;
+    if (current.status != ProjectionStatus.ready ||
+        current.playbackFailedTrackKey == null ||
+        current.playbackFailedDismissed) {
+      return;
+    }
+    state = current.withPlaybackFailureDismissed();
+  }
+
+  /// Dismisses the O9 missing-tracks banner until the next scan reports missing files again.
+  void dismissMissingTracks() {
+    final ProjectionState current = state;
+    if (current.status != ProjectionStatus.ready ||
+        current.missingTracks == null) {
+      return;
+    }
+    state = current.withoutMissingTracks();
+  }
+
+  /// Applies [token]; the engine answers with `UndoExpired`.
+  Future<void> undo(int token) async {
+    try {
+      await ref.read(bridgeProvider).undo(token);
+    } on Object catch (error) {
+      debugPrint('ProjectionController.undo failed: $error');
+    }
+  }
+
   void _setPosition(double seconds) {
     ref.read(playbackPositionProvider).value = seconds;
   }
@@ -292,31 +459,4 @@ projectionProvider = NotifierProvider<ProjectionController, ProjectionState>(
   // Engine commands are not idempotent: never retry them behind the user's back.
   retry: (int retryCount, Object error) => null,
   name: 'projection',
-);
-
-/// The snapshot once the store attached, or null while loading / after a failure.
-final Provider<AppSnapshot?> snapshotProvider = Provider<AppSnapshot?>(
-  (Ref ref) => ref.watch(projectionProvider).snapshot,
-  name: 'snapshot',
-);
-
-/// The live playback position in seconds.
-///
-/// A `ValueNotifier` on purpose: the engine emits ticks up to four times a second, and rebuilding
-/// the player bar for each is exactly what §7.3 rule 4 forbids.
-final Provider<ValueNotifier<double>> playbackPositionProvider =
-    Provider<ValueNotifier<double>>((Ref ref) {
-      final ValueNotifier<double> notifier = ValueNotifier<double>(0);
-      ref.onDispose(notifier.dispose);
-      return notifier;
-    }, name: 'playbackPosition');
-
-/// The library generation; the album grid reloads when it changes.
-final Provider<int> libraryGenerationProvider = Provider<int>(
-  (Ref ref) => ref.watch(
-    projectionProvider.select(
-      (ProjectionState s) => s.snapshot?.libraryMeta.generation ?? 0,
-    ),
-  ),
-  name: 'libraryGeneration',
 );

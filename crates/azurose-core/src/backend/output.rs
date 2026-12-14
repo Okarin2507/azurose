@@ -109,11 +109,42 @@ pub enum BitPerfectKind {
     Inactive,
 }
 
+/// One coded reason the signal is not bit-perfect (GAP-E8).
+///
+/// The UI localizes these instead of parsing the English `text` the chip also carries, so the
+/// variants are stable across releases. `Other` covers alteration steps a backend cannot yet
+/// classify (its text still says what happened).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BitPerfectReason {
+    /// A volume stage (software volume, mute, …) touched the samples.
+    Volume,
+    /// An equalizer / audio filter (`af`) is in the chain.
+    Equalizer,
+    /// ReplayGain is applied.
+    ReplayGain,
+    /// The sample rate was converted (including a playback-speed change).
+    Resampling,
+    /// Channels were mixed or remapped.
+    ChannelMixing,
+    /// The source bit depth was reduced to fit the output format.
+    BitDepthReduction,
+    /// The source is lossy, so decoding alone means it cannot be bit-perfect.
+    LossyCodec,
+    /// Playback goes through a shared (system-mixed) output.
+    SharedOutput,
+    /// The direct hardware path is unavailable (not held, not opened).
+    HardwareUnavailable,
+    /// Anything else; the accompanying text carries the detail.
+    Other,
+}
+
 /// A bit-perfect verdict with the text the output chip shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BitPerfectStatus {
     pub kind: BitPerfectKind,
     pub text: String,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty for `Perfect`/`Unknown`.
+    pub reasons: Vec<BitPerfectReason>,
 }
 
 impl BitPerfectStatus {
@@ -121,6 +152,19 @@ impl BitPerfectStatus {
         Self {
             kind,
             text: text.into(),
+            reasons: Vec::new(),
+        }
+    }
+
+    pub fn with_reasons(
+        kind: BitPerfectKind,
+        text: impl Into<String>,
+        reasons: Vec<BitPerfectReason>,
+    ) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+            reasons,
         }
     }
 }
@@ -131,6 +175,8 @@ pub struct StreamInfo {
     pub audio_path: AudioPathInfo,
     /// `None` when nothing alters the samples; otherwise the reason (filter, volume, …).
     pub alteration: Option<String>,
+    /// Coded form of `alteration` (GAP-E8) so hosts need not parse the English text.
+    pub bit_perfect_reasons: Vec<BitPerfectReason>,
 }
 
 /// Everything the output chip needs, produced by the backend.

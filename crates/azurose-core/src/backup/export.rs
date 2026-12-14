@@ -22,7 +22,7 @@ use crate::playlist_io::{
 use crate::settings::AppSettings;
 use crate::stats::PlayStats;
 
-use super::{BackupError, DEVICE_LOCAL_SETTINGS_KEYS};
+use super::{BackupError, device_local::is_device_local_key};
 
 const FILE_COLLECTIONS: &str = "native-collections.json";
 const FILE_STATS: &str = "native-stats.json";
@@ -51,9 +51,7 @@ fn settings_json_for_backup(settings: &AppSettings) -> Result<String, BackupErro
         message: e.to_string(),
     })?;
     if let Value::Object(map) = &mut value {
-        for key in DEVICE_LOCAL_SETTINGS_KEYS {
-            map.remove(key);
-        }
+        map.retain(|key, _| !is_device_local_key(key));
     }
     json_pretty_checked(FILE_SETTINGS, &value)
 }
