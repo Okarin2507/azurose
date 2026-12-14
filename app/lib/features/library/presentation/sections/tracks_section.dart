@@ -148,7 +148,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
       if (width >= 600 && track.album.isNotEmpty) track.album,
       if (width >= 600 && quality.isNotEmpty) quality,
     ].join(' · ');
-    final String? artistKey = libraryArtistKey(track.artist);
+    final String? artistKey = track.artistKey;
     final TagEditorSeed seed = TagEditorSeed(
       title: track.title,
       artist: track.artist,

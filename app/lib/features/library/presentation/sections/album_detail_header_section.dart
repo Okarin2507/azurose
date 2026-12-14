@@ -69,7 +69,7 @@ class _AlbumDetailHeaderSectionState
       l10n.albumTrackCount(state.total),
       if (allLoaded && totalDuration > 0) formatDuration(totalDuration),
     ].join(' · ');
-    final String? artistKey = libraryArtistKey(artist);
+    final String? artistKey = summary?.artistKey ?? first.artistKey;
     void play({bool shuffle = false}) => ref
         .read(libraryPlaybackProvider)
         .playAlbum(widget.albumKey, shuffle: shuffle)
