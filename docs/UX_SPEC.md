@@ -931,6 +931,15 @@ Flutter app and records the result in this file; WP6.5 does the Compact column.
 | T6 | Change any setting by name | search + ≤ 1 | no search; 2 to 4 + scroll; some not in Settings | **2 + type**: Settings (or `Ctrl+,`), type, act on the result row | Settings + scroll + control = 3 | **3, no scroll**: Settings, tap a group, control. With search: Settings, tap the field, type, act = **3 + type**. **Exception:** Compose is 2 steps + a scroll; counting the scroll as a step they are equal, counting steps only this is +1 (note below) |
 | T7 | Keyboard coverage of the catalogue | 100 % | 0 of about 20 | **100 %** (§7.1, §9: every action has a shortcut or is reachable through `Menu` / `Shift+F10`) | n/a | n/a (hardware keyboards follow §9, not measured) |
 
+**WP5.15 Measured Results (Expanded, 1920×1080, Flutter release + `app/test/ux_acceptance/ux_metrics_test.dart`, 2026-12-14):**
+All **11/11 §3.7 tasks pass** (13 test cases, 0 skipped):
+- **T1:** 1 (target 1) ✅ · **T2:** 2 + type (target 2 + type, focus asserted) ✅
+- **T3a:** 2 via player-bar `(+pl)` + pick & global `Ctrl+P` (target 2) ✅ · **T3b:** 2 via row hover `(+)` + pick (target 2) ✅ · **T3c:** 2 via `SelectionBar` "Add to playlist…" + pick (target 2) ✅
+- **T4a:** 1 open / 2 closed + Undo verified ✅ · **T4b:** 1 drag + Undo verified ✅ · **T4c:** 2 open / 3 closed + Undo verified ✅
+- **T5:** 2 (3 raw presses including `DropdownMenu` open, target 2) ✅ · **T6:** 2 + type (focus asserted, target 2 + type) ✅
+- **T7:** 29/29 distinct actions (**100 %**), real keyboard menu/chord verification across all 6 catalogue surfaces + detail/player surfaces (53/53 entries wired after `QueueRowTile` `onGoToAlbum`/`onGoToArtist`) ✅
+- **§7 release build (headless GPU, Skia/GL, 983 tracks):** cold start median **432.5 ms** (≤ 639 ms), idle PSS **221.2 MB** (< 270 MB), playing 16/44.1 FLAC PSS **237.0 MB** (< 327 MB), fullscreen PSS **178.2 MB** (< 441 MB, WP5.3), idle CPU **0.00 %** (< 1 %), release bundle **45.95 MiB**.
+
 **Equal, not better, by design.** Expanded: T2 (no pointer needed), T3a, T3b, T4a when the pane is closed, T4c with the
 pane open (it can be undone and keeps playing) and T5. Compact: T1, T3b, T4c and T5. The gain on those rows is not step
 count: it is keyboard reach, Undo, or an always-visible chip.

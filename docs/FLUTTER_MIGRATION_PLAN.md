@@ -61,12 +61,12 @@
 | P2 | Core unification and contract lock | Done (merged into `dev`) | 2026-12-12 | 2026-12-12 |
 | P3 | Engine extraction and crate restructure | Done (merged into `dev`) | 2026-12-12 | 2026-12-13 |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Done (merged into `dev`) | 2026-12-13 | 2026-12-13 |
-| P5 | Linux parity with the new UX | In progress (branch `phase/p5`) | 2026-12-13 | |
-| P6 | Android parity | Not started | | |
+| P5 | Linux parity with the new UX | Done (merged into `dev`, awaiting dogfood, D-24) | 2026-12-13 | 2026-12-14 |
+| P6 | Android parity | In progress (branch `phase/p6`) | 2026-12-14 | |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
 | P9 | iOS (free sideload) | Not started | | |
-| P10 | YouTube Music port | Not started | | |
+| P10 | YouTube Music port | In progress (branch `phase/p10`) | 2026-12-14 | |
 
 **Execution order (D-27, D-29, 2026-12-14):** P5 → **P10 (YTM) starts right after P5** (Linux first; Android YTM once WP6.5 has the compact UI; the rest of P6 runs in parallel in free implementer slots) → P6 done → **P7 (cutover 2.0.0 with YTM)** → P9 (iOS) → **P8 (Windows, last)**. Phase numbers and WP IDs are kept; only the order changes.
 
@@ -1201,7 +1201,7 @@ from `docs/UX_SPEC.md`.
   - a non-blocking scan banner
   - empty, error and partial states as listed in the `UX_SPEC.md` states catalogue
 - [x] **WP5.14 Drag and drop (desktop):** tracks and albums can be dropped onto playlist navigation items and onto the queue pane.
-- [ ] **WP5.15 UX acceptance.** Measure every §3.7 metric task on the Flutter app, compare it with the WP4.8 baselines,
+- [x] **WP5.15 UX acceptance.** Measure every §3.7 metric task on the Flutter app, compare it with the WP4.8 baselines,
   and record the results in `UX_SPEC.md`.
 
 - [x] **WP5.16 Engine, core and bridge gaps** (`docs/UX_SPEC.md` §15). One owner for the shared engine enums at a time
@@ -1882,6 +1882,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-14 | **WP5.11 merged** into `phase/p5` (ticked): Appendix B Linux parity audit (`9e60e67d`) — removed the `libraryArtistKey` Dart mirror carry-over across all 4 library surfaces in favour of the engine `artist_key` DTO, added 18 parity regression tests in `app/test/parity/`, and filled the Appendix B Linux column. Audit surfaced a real P5 parity gap: S6 `PlaylistDetailPage` is still a `PlaceholderBody`, plus 4 unexposed playlist bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`) and Playlists header import / GAP-B4 link-import UI → spawned **WP5.18** to close rows 10/12/28/34/35 before P5 exit. Review r1 (Gemini 4 Hydrogen high): 1 one-line important (`album_detail_header_section.dart:72` `summary != null ? summary.artistKey : first.artistKey` so collaboration albums don't fall back to the first track's solo artist) + 1 nit (header + `TracksSection` tests in `artist_key_test.dart`), both fixed by the coordinator at merge. Verified on the merged tree: `flutter analyze`, full `app` test suite, Dart/README lints clean. |
 | 2026-12-14 | **WP5.15b merged** into `phase/p5` (UX T3a/T3b/T3c polish, `ef6a86b1`): added heart & `(+pl)` buttons to `DesktopPlayerBar` (overflow-free across 840–1920 dp; volume slider breakpoint adjusted 1100→1200 dp; `AzuroseIcons.playlistPlay` used until `playlist_add` is added to the symbol subset), global `Ctrl+P`/`Ctrl+L`/`Ctrl+E` current-track fallback (focused catalogue items keep precedence), hover `(+)` on `TracksSection` rows, un-gapped `SelectionActions` (`addToFavorites`/`addToPlaylist`/`editTags`) + `QueueActions.addToPlaylist`, added explicit "Add to playlist…" button to `SelectionBar`, and regenerated affected player-bar goldens. Review r1 (Gemini 4 Hydrogen high): 0 blockers, 1 important (`QueueRowTile` `Ctrl+P` `CatalogueKeyShortcuts` wrap so focused queue rows don't bubble to the current track) + 1 nit (1100/1200 dp & `current: null` disabled tests), both fixed by the coordinator at merge. Verified: `flutter analyze`, `up_next_tab_test` + `player_bar_test` (51/51), Dart/README lints clean. |
 | 2026-12-14 | **WP5.18 merged** into `phase/p5` (ticked; closed Appendix B rows 10/12/23/28/34/35): full S6 Playlist Detail (Favorites with `SetLikedOrder` + unlike, Custom with drag/`Alt+↑↓` reorder, `Delete` row remove + Undo, `F2` rename, cover change/remove, M3U8/ZIP export via `pick_playlist_export_file(is_zip)`, `Ctrl+E` edit tags; Smart read-only + Edit rules; wide master-detail defaulting to Favorites; loading/empty/not-found/error states), 7 new Rust bridge calls (`set/remove_playlist_cover`, `export_playlist_m3u8/zip`, `set_playlist_order`, `set_liked_order`, `pick_playlist_export_file`) + FRB 2.13.0 regen, S5 header import menu + GAP-B4 Spotify/YTM link import dialog, S5 row `CatalogueKeyShortcuts` (`Enter` Play, `Alt+Enter` Open, `Shift+F10` menu, `F2`, `Delete`, `Ctrl+Enter`, `Shift+Enter`, `Ctrl+E`), and 37 ARB keys in both `en` and `vi`. Reviews (Gemini 4 Hydrogen high): round 1 5 important + 3 nits fixed in `0dc07c75`; round 2 1 important (sanitize `suggestedName` + `.m3u8`/`.zip` extension before portal picker while keeping portal `dest` unchanged) + 2 nits (`playlistLinkImportFailed` on `!created`; plain `Enter` plays focused S5 rows), all fixed by the coordinator at merge. Verified on the merged tree: workspace `cargo test`, `clippy -D warnings`, `check_frb_codegen.sh`, `flutter analyze`, full `app` test suite, Dart/Rust/README lints clean. |
+| 2026-12-14 | **WP5.15 merged & P5 closed** (`phase/p5` → `dev`, awaiting dogfood per D-24): UX acceptance (`app/test/ux_acceptance/ux_metrics_test.dart`, 13/13 passed, 0 skipped; all 11/11 §3.7 tasks pass on Expanded 1920×1080, recorded in `UX_SPEC.md` §5.1; T7 non-tautological real keyboard/menu verification across all 6 catalogue surfaces + detail/player; coordinator wired `queue.goToAlbum`/`queue.goToArtist` in `queue_row_tile.dart` for 53/53 entry coverage and scoped `playlist_management_test.dart`). §7 release build (headless GPU, Skia/GL, 983 tracks): cold start 432.5 ms (≤639), idle PSS 221.2 MB (<270), playing FLAC PSS 237.0 MB (<327), fullscreen PSS 178.2 MB (<441), idle CPU 0.00%, bundle 45.95 MiB. Review r2 (Gemini 4 Hydrogen high): MERGEABLE with no findings. Appendix B Linux column 100% complete (only S12 mini-player window remains an open owner question). Next: start **P10 (YouTube Music, Linux first, D-29)** on `phase/p10` and merge `dev` → `phase/p6` for **WP6.5** mobile UI in parallel. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
@@ -2001,7 +2002,7 @@ excluded until P10.
 | UX (§3.7) | Output / bit-perfect status chip in the player bar | ☑ | ☐ | ☐ | n/a |
 | UX (§3.7) | First run, plus empty, error and partial states for every screen | ☑ | ☐ | ☐ | ☐ |
 | UX (§3.7) | Desktop multi-select, drag and drop, 100 % keyboard coverage of the action catalogue | ☑ | n/a | ☐ | n/a |
-| UX (§3.7) | Acceptance metrics met (Linux: WP5.15; Android: WP6.5; Windows: P8 exit; iOS: P9 exit) | ☐ (WP5.15 running) | ☐ | ☐ | ☐ |
+| UX (§3.7) | Acceptance metrics met (Linux: WP5.15; Android: WP6.5; Windows: P8 exit; iOS: P9 exit) | ☑ | ☐ | ☐ | ☐ |
 | YTM (P10) | streaming, sign-in, radio, video | — | — | — | — |
 
 ---
