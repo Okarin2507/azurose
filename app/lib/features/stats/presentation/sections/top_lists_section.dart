@@ -109,7 +109,7 @@ class _TopArtistsPanel extends StatelessWidget {
                         title: artist.name,
                         subtitle: l10n.statsPlaysLine(
                           artist.plays,
-                          statsListeningDuration(artist.ms, locale),
+                          statsListeningDuration(artist.ms, locale, l10n),
                         ),
                         coverPath: artist.sampleId == null
                             ? null
@@ -204,7 +204,7 @@ class _TopAlbumsPanel extends StatelessWidget {
                         title: album.title,
                         subtitle: l10n.statsPlaysLine(
                           album.plays,
-                          statsListeningDuration(album.ms, locale),
+                          statsListeningDuration(album.ms, locale, l10n),
                         ),
                         coverPath: album.id == null
                             ? null

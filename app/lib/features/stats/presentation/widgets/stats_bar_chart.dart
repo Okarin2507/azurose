@@ -8,6 +8,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 /// One bar chart: [values] are listening milliseconds, [tickLabels] the label under each
@@ -151,13 +152,14 @@ class _BarChartPainter extends CustomPainter {
           plot.bottom + 3,
         ),
       );
+      painter.dispose();
     }
   }
 
   @override
   bool shouldRepaint(_BarChartPainter oldDelegate) =>
-      !identical(values, oldDelegate.values) ||
-      !identical(tickLabels, oldDelegate.tickLabels) ||
+      !listEquals(values, oldDelegate.values) ||
+      !listEquals(tickLabels, oldDelegate.tickLabels) ||
       barColor != oldDelegate.barColor ||
       axisColor != oldDelegate.axisColor ||
       labelStyle != oldDelegate.labelStyle;

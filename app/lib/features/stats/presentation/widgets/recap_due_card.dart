@@ -71,7 +71,7 @@ class RecapDueCard extends StatelessWidget {
               )
             else ...<Widget>[
               Text(
-                '${statsListeningDuration(s.totalMs, locale)} · '
+                '${statsListeningDuration(s.totalMs, locale, l10n)} · '
                 '${statsThousands(s.listens, locale)}',
                 style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
               ),
@@ -81,10 +81,10 @@ class RecapDueCard extends StatelessWidget {
                   if (delta != null) l10n.statsDeltaVsPrevious(delta),
                   if (s.topArtists.isNotEmpty)
                     '${l10n.statsRecapTopArtistKicker}: ${s.topArtists.first.name} · '
-                        '${statsListeningDuration(s.topArtists.first.ms, locale)}',
+                        '${statsListeningDuration(s.topArtists.first.ms, locale, l10n)}',
                   if (s.topTracks.isNotEmpty)
                     '${l10n.statsRecapTopTrackKicker}: ${s.topTracks.first.title} · '
-                        '${l10n.statsPlaysLine(s.topTracks.first.plays, statsListeningDuration(s.topTracks.first.ms, locale))}',
+                        '${l10n.statsPlaysLine(s.topTracks.first.plays, statsListeningDuration(s.topTracks.first.ms, locale, l10n))}',
                 ].join('\n'),
                 style: text.bodyMedium?.copyWith(
                   color: scheme.onSurfaceVariant,

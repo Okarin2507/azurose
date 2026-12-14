@@ -38,6 +38,13 @@ class RecapStorySection extends ConsumerStatefulWidget {
 
 class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
   final FocusNode _focus = FocusNode(debugLabel: 'recap-story');
+
+  /// Explicit nodes for the footer controls: the story's Enter/Space guard
+  /// (§9.1 focused-widget-wins) needs to tell a focused button from the story
+  /// node itself, and tests focus these directly.
+  final FocusNode _previousFocus = FocusNode(debugLabel: 'recap-previous');
+  final FocusNode _nextFocus = FocusNode(debugLabel: 'recap-next');
+  final FocusNode _doneFocus = FocusNode(debugLabel: 'recap-done');
   int _index = 0;
   bool _closing = false;
 
@@ -59,14 +66,21 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
   @override
   void dispose() {
     _focus.dispose();
+    _previousFocus.dispose();
+    _nextFocus.dispose();
+    _doneFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _close({required bool completed}) async {
+  Future<void> _close({required bool completed, bool openStats = false}) async {
     if (_closing) {
       return;
     }
     _closing = true;
+    if (openStats) {
+      // "Open stats" (1.0 parity): show this recap's period on the Stats page.
+      ref.read(statsControllerProvider.notifier).setPeriod(widget.period);
+    }
     await _controller.close(completed: completed);
     if (!mounted) {
       return;
@@ -108,9 +122,23 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
       _close(completed: false);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.enter) {
+    // Advance/back keys only count on a ready story with slides: while loading
+    // or failed, an empty slide list must never read as "finished" (r1
+    // important 4). Enter/Space additionally fire only when the story node
+    // itself holds primary focus — a focused button (Close, Previous, Done)
+    // keeps its own activation, per the focused-widget-wins rule (§9.1).
+    final bool ready = state.phase == RecapPhase.ready && slides.isNotEmpty;
+    if (!ready) {
+      return KeyEventResult.ignored;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _next(slides, finish: true);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
+      if (!_focus.hasPrimaryFocus) {
+        return KeyEventResult.ignored;
+      }
       _next(slides, finish: true);
       return KeyEventResult.handled;
     }
@@ -142,35 +170,6 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
         color: scheme.surface,
         child: Stack(
           children: <Widget>[
-            // Tap zones behind the content: left third back, the rest forward (§4.9).
-            Row(
-              children: <Widget>[
-                Expanded(
-                  flex: 1,
-                  child: Semantics(
-                    button: true,
-                    label: l10n.statsRecapPreviousSlide,
-                    child: InkWell(
-                      onTap: _index == 0 ? null : _previous,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Semantics(
-                    button: true,
-                    label: l10n.statsRecapNextSlide,
-                    child: InkWell(
-                      onTap: slides.isEmpty
-                          ? null
-                          : () => _next(slides, finish: isLast),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -228,12 +227,14 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
                   child: Row(
                     children: <Widget>[
                       TextButton(
+                        focusNode: _previousFocus,
                         onPressed: _index == 0 ? null : _previous,
                         child: Text(l10n.statsRecapPreviousSlide),
                       ),
                       const Spacer(),
                       if (!isLast)
                         FilledButton(
+                          focusNode: _nextFocus,
                           onPressed: slides.isEmpty
                               ? null
                               : () => _next(slides, finish: false),
@@ -241,13 +242,13 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
                         )
                       else if (slides.isNotEmpty) ...<Widget>[
                         TextButton(
-                          onPressed: () {
-                            _close(completed: true);
-                          },
+                          onPressed: () =>
+                              _close(completed: true, openStats: true),
                           child: Text(l10n.statsRecapOpenStats),
                         ),
                         const SizedBox(width: 8),
                         FilledButton(
+                          focusNode: _doneFocus,
                           onPressed: () => _close(completed: true),
                           child: Text(l10n.statsRecapDone),
                         ),
@@ -292,23 +293,59 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
       RecapPhase.ready =>
         state.summary == null || slides.isEmpty
             ? const SizedBox.shrink()
-            : LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) =>
-                    SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: RecapSlides(
-                            kind: slides[_index],
-                            summary: state.summary!,
-                            coverByTrackId: state.coverByTrackId,
+            : Stack(
+                children: <Widget>[
+                  LayoutBuilder(
+                    builder:
+                        (BuildContext context, BoxConstraints constraints) =>
+                            SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: constraints.maxHeight,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 24,
+                                  ),
+                                  child: RecapSlides(
+                                    kind: slides[_index],
+                                    summary: state.summary!,
+                                    coverByTrackId: state.coverByTrackId,
+                                  ),
+                                ),
+                              ),
+                            ),
+                  ),
+                  // Tap zones over the slide (§4.9): left third back, the rest
+                  // forward. They sit above the scroll view so slide taps land
+                  // (r1 important 5); drags still scroll.
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        flex: 1,
+                        child: Semantics(
+                          button: true,
+                          label: l10n.statsRecapPreviousSlide,
+                          child: InkWell(
+                            onTap: _index == 0 ? null : _previous,
+                            child: const SizedBox.expand(),
                           ),
                         ),
                       ),
-                    ),
+                      Expanded(
+                        flex: 2,
+                        child: Semantics(
+                          button: true,
+                          label: l10n.statsRecapNextSlide,
+                          child: InkWell(
+                            onTap: () => _next(slides, finish: isLast),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
     };
   }

@@ -107,7 +107,6 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   Future<void> _removeSource(ListenSource source, RecapSummary summary) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String locale = Localizations.localeOf(context).languageCode;
     final String label = switch (source) {
       ListenSource.local => l10n.statsSourceLocal,
       ListenSource.spotify => l10n.statsSourceSpotify,
@@ -116,7 +115,11 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
       ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
     };
-    final int count = summary.sources
+    // The confirmation names the ALL-TIME count for this source: removing it
+    // deletes from the whole history, not just the selected period (r1 blocker 3).
+    final List<RecapSourceCount> pool =
+        ref.read(statsControllerProvider).lifetimeSources ?? summary.sources;
+    final int count = pool
         .firstWhere(
           (RecapSourceCount s) => s.source == source,
           orElse: () =>
@@ -127,7 +130,6 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       context,
       sourceLabel: label,
       count: count,
-      locale: locale,
     );
     if (!confirmed || !mounted) {
       return;
@@ -295,7 +297,12 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   Widget _body(StatsState state) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    if (state.failed && state.summary == null) {
+    final RecapSummary? summary = state.summary;
+    // A summary computed for another period must never pass as this period's
+    // data (review r1 important 7): while it mismatches, a compute is either
+    // pending (progress line above the stale body) or failed (error state).
+    final bool mismatch = summary != null && summary.period != state.period;
+    if (state.failed && (summary == null || mismatch)) {
       return StateMessage(
         icon: AzuroseIcons.history,
         title: l10n.statsErrorTitle,
@@ -322,7 +329,6 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
         onAction: () => unawaited(_importHistory()),
       );
     }
-    final RecapSummary? summary = state.summary;
     if (summary == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -337,8 +343,9 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
         ],
       );
     }
+    final Widget content;
     if (summary.listens == 0 && state.tab != StatsTab.history) {
-      return Card(
+      content = Card(
         margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -357,26 +364,64 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
           ),
         ),
       );
+    } else {
+      content = switch (state.tab) {
+        StatsTab.overview => OverviewSection(
+          summary: summary,
+          coverByTrackId: state.coverByTrackId,
+          onSeeAll: _controller.setTab,
+          onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
+        ),
+        StatsTab.tracks ||
+        StatsTab.artists ||
+        StatsTab.albums => RankingsSection(
+          tab: state.tab,
+          summary: summary,
+          coverByTrackId: state.coverByTrackId,
+          onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
+        ),
+        StatsTab.history => HistorySection(
+          summary: summary,
+          lastImport: state.lastImport,
+          allTimeSources: state.lifetimeSources,
+          onRemoveSource: (ListenSource source) =>
+              unawaited(_removeSource(source, summary)),
+        ),
+      };
     }
-    return switch (state.tab) {
-      StatsTab.overview => OverviewSection(
-        summary: summary,
-        coverByTrackId: state.coverByTrackId,
-        onSeeAll: _controller.setTab,
-        onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
-      ),
-      StatsTab.tracks || StatsTab.artists || StatsTab.albums => RankingsSection(
-        tab: state.tab,
-        summary: summary,
-        coverByTrackId: state.coverByTrackId,
-        onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
-      ),
-      StatsTab.history => HistorySection(
-        summary: summary,
-        lastImport: state.lastImport,
-        onRemoveSource: (ListenSource source) =>
-            unawaited(_removeSource(source, summary)),
-      ),
-    };
+    if ((state.pending && mismatch) || state.failed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (state.pending && mismatch) ...<Widget>[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 12),
+          ],
+          if (state.failed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      l10n.statsErrorTitle,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(_controller.retry()),
+                    child: Text(l10n.libraryRetry),
+                  ),
+                ],
+              ),
+            ),
+          content,
+        ],
+      );
+    }
+    return content;
   }
 }

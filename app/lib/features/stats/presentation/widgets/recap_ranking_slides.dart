@@ -81,7 +81,7 @@ class RecapRankingTracksSlide extends StatelessWidget {
                 Text(
                   l10n.statsPlaysLine(
                     top[i].plays,
-                    statsListeningDuration(top[i].ms, locale),
+                    statsListeningDuration(top[i].ms, locale, l10n),
                   ),
                   style: text.bodyMedium,
                 ),
@@ -151,7 +151,7 @@ class RecapRankingAlbumsSlide extends StatelessWidget {
                   Text(
                     l10n.statsPlaysLine(
                       album.plays,
-                      statsListeningDuration(album.ms, locale),
+                      statsListeningDuration(album.ms, locale, l10n),
                     ),
                     style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
@@ -222,7 +222,7 @@ class RecapMonthsSlide extends StatelessWidget {
                   Text(
                     l10n.statsPlaysLine(
                       month.track.plays,
-                      statsListeningDuration(month.track.ms, locale),
+                      statsListeningDuration(month.track.ms, locale, l10n),
                     ),
                     style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,

@@ -97,16 +97,13 @@ Future<bool> showStatsClearSourceDialog(
   BuildContext context, {
   required String sourceLabel,
   required int count,
-  required String locale,
 }) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final bool? confirmed = await showDialog<bool>(
     context: context,
     builder: (BuildContext context) => AlertDialog(
       title: Text(l10n.statsClearSourceTitle),
-      content: Text(
-        l10n.statsClearSourceBody(statsThousands(count, locale), sourceLabel),
-      ),
+      content: Text(l10n.statsClearSourceBody(count, sourceLabel)),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),

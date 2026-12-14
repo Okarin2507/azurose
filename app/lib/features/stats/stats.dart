@@ -4,6 +4,7 @@ library;
 import 'package:azurose/core/bridge/stats_models.dart';
 
 export 'package:azurose/features/stats/presentation/pages/stats_page.dart';
+export 'package:azurose/features/stats/presentation/pages/recap_not_found_page.dart';
 export 'package:azurose/features/stats/presentation/pages/recap_page.dart';
 
 /// Stats' routes (UX_SPEC §3.1 S14/S15).

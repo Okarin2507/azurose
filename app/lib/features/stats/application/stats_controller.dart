@@ -16,111 +16,20 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The Stats page's tabs (UX_SPEC §4.9).
-enum StatsTab { overview, tracks, artists, albums, history }
+import 'package:azurose/features/stats/application/recap_controller.dart'
+    show nextRecapRequestId;
+import 'package:azurose/features/stats/application/stats_state.dart';
 
-/// Immutable page state.
-final class StatsState {
-  const StatsState({
-    required this.period,
-    required this.tab,
-    this.summary,
-    this.pending = false,
-    this.showProgress = false,
-    this.failed = false,
-    this.listeningStatsOn,
-    this.totalListens,
-    this.recapDue,
-    this.dueSummary,
-    this.importingFile,
-    this.lastImport,
-    this.coverByTrackId = const <String, String?>{},
-  });
-
-  /// The selected period (rolling range or the picked month/year chip).
-  final RecapPeriod period;
-  final StatsTab tab;
-
-  /// The selected period's summary; null until the first compute lands.
-  final RecapSummary? summary;
-
-  /// A compute for [period] is in flight.
-  final bool pending;
-
-  /// The pending compute has run long enough for the thin progress line (§8.1).
-  final bool showProgress;
-
-  /// The last compute (or settings/total read) failed.
-  final bool failed;
-
-  /// Whether listening history is on; null while the settings read is in flight.
-  final bool? listeningStatsOn;
-
-  /// How many listens the whole history holds; null while unread.
-  final int? totalListens;
-
-  /// The recap period the engine offered and the user has not dismissed/completed.
-  final RecapPeriod? recapDue;
-
-  /// The due card's own summary, once its compute lands.
-  final RecapSummary? dueSummary;
-
-  /// Basename of the file an import is currently merging, or null when idle.
-  final String? importingFile;
-
-  /// The latest import report, shown on the History tab.
-  final ListenImportDone? lastImport;
-
-  /// Album-cover paths by ranked track id, resolved in the application layer.
-  final Map<String, String?> coverByTrackId;
-
-  bool get hasNoHistory => totalListens == 0;
-
-  StatsState copyWith({
-    RecapPeriod? period,
-    StatsTab? tab,
-    RecapSummary? summary,
-    bool clearSummary = false,
-    bool? pending,
-    bool? showProgress,
-    bool? failed,
-    bool? listeningStatsOn,
-    int? totalListens,
-    RecapPeriod? recapDue,
-    bool clearRecapDue = false,
-    RecapSummary? dueSummary,
-    bool clearDueSummary = false,
-    String? importingFile,
-    bool clearImporting = false,
-    ListenImportDone? lastImport,
-    Map<String, String?>? coverByTrackId,
-  }) => StatsState(
-    period: period ?? this.period,
-    tab: tab ?? this.tab,
-    summary: clearSummary ? null : (summary ?? this.summary),
-    pending: pending ?? this.pending,
-    showProgress: showProgress ?? this.showProgress,
-    failed: failed ?? this.failed,
-    listeningStatsOn: listeningStatsOn ?? this.listeningStatsOn,
-    totalListens: totalListens ?? this.totalListens,
-    recapDue: clearRecapDue ? null : (recapDue ?? this.recapDue),
-    dueSummary: clearDueSummary ? null : (dueSummary ?? this.dueSummary),
-    importingFile: clearImporting
-        ? null
-        : (importingFile ?? this.importingFile),
-    lastImport: lastImport ?? this.lastImport,
-    coverByTrackId: coverByTrackId ?? this.coverByTrackId,
-  );
-}
+export 'package:azurose/features/stats/application/stats_state.dart';
 
 /// Owns the Stats page: period computes, due-recap offers, history tools.
 final class StatsController extends Notifier<StatsState> {
   Bridge get _bridge => ref.read(bridgeProvider);
 
-  int _nextRequest = 0;
   int _periodGeneration = 0;
   int? _pendingPeriodRequest;
   int? _pendingDueRequest;
+  int? _pendingLifetimeRequest;
   Timer? _progressTimer;
   bool _disposed = false;
 
@@ -138,7 +47,14 @@ final class StatsController extends Notifier<StatsState> {
       projectionProvider.select((ProjectionState s) => s.listensVersion),
       (int? previous, int next) {
         if (previous != null && next != previous) {
+          if (!_disposed) {
+            state = state.copyWith(clearLifetimeSources: true);
+          }
+          _pendingLifetimeRequest = null;
           unawaited(_reloadTotalsAndSummary());
+          if (!_disposed && state.tab == StatsTab.history) {
+            _ensureLifetimeSources();
+          }
         }
       },
     );
@@ -184,16 +100,23 @@ final class StatsController extends Notifier<StatsState> {
     unawaited(_loadSettingsFlag());
     unawaited(_reloadTotalsAndSummary());
     // A due recap announced before this page mounted (engine start-up check) is already
-    // in the projection state; offer it without waiting for the next event.
+    // in the projection state; offer it without waiting for the next event. The due
+    // field rides the returned initial state and its compute starts on a microtask,
+    // after build() has installed that state (review r1 blocker 1).
     final RecapPeriod? due = ref.read(
       projectionProvider.select((ProjectionState s) => s.recapDue),
     );
     if (due != null) {
-      _offerDue(due);
+      scheduleMicrotask(() {
+        if (!_disposed) {
+          _startDueCompute(due);
+        }
+      });
     }
-    return const StatsState(
-      period: RecapPeriod.last4Weeks(),
+    return StatsState(
+      period: const RecapPeriod.last4Weeks(),
       tab: StatsTab.overview,
+      recapDue: due,
     );
   }
 
@@ -206,11 +129,25 @@ final class StatsController extends Notifier<StatsState> {
     unawaited(_compute(period));
   }
 
-  /// Selects a tab (UI state only).
+  /// Selects a tab. Opening History also (re)computes the all-time per-source
+  /// counts its removal rows and confirmation name (review r1 blocker 3).
   void setTab(StatsTab tab) {
     if (tab != state.tab) {
       state = state.copyWith(tab: tab);
+      if (tab == StatsTab.history) {
+        _ensureLifetimeSources();
+      }
     }
+  }
+
+  /// Computes the Lifetime summary once for its all-time source counts.
+  void _ensureLifetimeSources() {
+    if (_disposed || _pendingLifetimeRequest != null) {
+      return;
+    }
+    final int request = nextRecapRequestId();
+    _pendingLifetimeRequest = request;
+    unawaited(_runCompute(request, const RecapPeriod.lifetime()));
   }
 
   /// Re-runs the current period's compute (the error state's "Try again").
@@ -322,10 +259,17 @@ final class StatsController extends Notifier<StatsState> {
       return;
     }
     state = state.copyWith(recapDue: period, clearDueSummary: true);
-    // Even ids; the recap story controller uses odd ones (shared engine cache).
-    final int request = (++_nextRequest) * 2;
+    _startDueCompute(period);
+  }
+
+  /// Sends the due card's compute; the pending id routes its answer back.
+  void _startDueCompute(RecapPeriod period) {
+    if (_disposed || state.recapDue != period) {
+      return;
+    }
+    final int request = nextRecapRequestId();
     _pendingDueRequest = request;
-    unawaited(_runCompute(request, period, isDue: true));
+    unawaited(_runCompute(request, period));
   }
 
   Future<void> _reloadTotalsAndSummary() async {
@@ -353,7 +297,7 @@ final class StatsController extends Notifier<StatsState> {
 
   Future<void> _compute(RecapPeriod period) async {
     final int generation = ++_periodGeneration;
-    final int request = (++_nextRequest) * 2;
+    final int request = nextRecapRequestId();
     _pendingPeriodRequest = request;
     _progressTimer?.cancel();
     if (!_disposed) {
@@ -381,11 +325,7 @@ final class StatsController extends Notifier<StatsState> {
     }
   }
 
-  Future<void> _runCompute(
-    int request,
-    RecapPeriod period, {
-    required bool isDue,
-  }) async {
+  Future<void> _runCompute(int request, RecapPeriod period) async {
     try {
       await _bridge.computeRecap(request: request, period: period);
     } on Object catch (error) {
@@ -402,7 +342,8 @@ final class StatsController extends Notifier<StatsState> {
     }
     final bool isDue = ready.request == _pendingDueRequest;
     final bool isPeriod = ready.request == _pendingPeriodRequest;
-    if (!isDue && !isPeriod) {
+    final bool isLifetime = ready.request == _pendingLifetimeRequest;
+    if (!isDue && !isPeriod && !isLifetime) {
       return;
     }
     try {
@@ -413,6 +354,10 @@ final class StatsController extends Notifier<StatsState> {
       if (isDue && _pendingDueRequest == ready.request) {
         _pendingDueRequest = null;
         state = state.copyWith(dueSummary: summary);
+      }
+      if (isLifetime && _pendingLifetimeRequest == ready.request) {
+        _pendingLifetimeRequest = null;
+        state = state.copyWith(lifetimeSources: summary.sources);
       }
       if (isPeriod && _pendingPeriodRequest == ready.request) {
         _pendingPeriodRequest = null;
@@ -439,6 +384,9 @@ final class StatsController extends Notifier<StatsState> {
   }
 
   /// Resolves album covers for the summary's ranked ids (bounded: this period's lists).
+  ///
+  /// Fresh entries merge into whatever the map holds when the loop finishes, so two
+  /// overlapping resolutions never overwrite each other's entries (review r1 nit).
   Future<void> _resolveCovers(RecapSummary summary) async {
     final Set<String> ids = <String>{
       for (final RankedTrack track in summary.topTracks)
@@ -448,12 +396,9 @@ final class StatsController extends Notifier<StatsState> {
       for (final RankedAlbum album in summary.topAlbums)
         if (album.id != null) album.id!,
     };
-    final Map<String, String?> resolved = <String, String?>{
-      ...state.coverByTrackId,
-    };
-    bool changed = false;
+    final Map<String, String?> fresh = <String, String?>{};
     for (final String id in ids) {
-      if (resolved.containsKey(id)) {
+      if (state.coverByTrackId.containsKey(id) || fresh.containsKey(id)) {
         continue;
       }
       String? path;
@@ -465,11 +410,12 @@ final class StatsController extends Notifier<StatsState> {
       if (_disposed) {
         return;
       }
-      resolved[id] = path;
-      changed = true;
+      fresh[id] = path;
     }
-    if (changed && !_disposed) {
-      state = state.copyWith(coverByTrackId: resolved);
+    if (fresh.isNotEmpty && !_disposed) {
+      state = state.copyWith(
+        coverByTrackId: <String, String?>{...state.coverByTrackId, ...fresh},
+      );
     }
   }
 

@@ -47,9 +47,13 @@ class RecapActivitySlide extends StatelessWidget {
         semanticsLabel: peak < 0
             ? l10n.statsActivity
             : l10n.statsActivityChartLabel(
-                l10n.statsUnitDay,
+                switch (grain) {
+                  StatsGrain.week || StatsGrain.day => l10n.statsUnitDay,
+                  StatsGrain.month => l10n.statsUnitMonth,
+                  StatsGrain.year => l10n.statsUnitYear,
+                },
                 '${statsShortDate(context, summary.buckets[peak].startMs)}, '
-                '${statsListeningDuration(summary.buckets[peak].ms, locale)}',
+                '${statsListeningDuration(summary.buckets[peak].ms, locale, l10n)}',
               ),
         height: 180,
       ),
@@ -86,7 +90,7 @@ class RecapClockSlide extends StatelessWidget {
                 ? l10n.statsRecapClockKicker
                 : l10n.statsClockChartLabel(
                     peak.toString().padLeft(2, '0'),
-                    statsListeningDuration(summary.hours[peak], locale),
+                    statsListeningDuration(summary.hours[peak], locale, l10n),
                   ),
             height: 160,
           ),
@@ -107,7 +111,9 @@ List<(String, String)> _habitTileValues(
     tiles.add((
       DateFormat.MMMd(locale)
           .format(DateTime.fromMillisecondsSinceEpoch(busiest.startMs)),
-      l10n.statsHabitBusiestDay(statsListeningDuration(busiest.ms, locale)),
+      l10n.statsHabitBusiestDay(
+        statsListeningDuration(busiest.ms, locale, l10n),
+      ),
     ));
   }
   if (summary.longestStreakDays > 0) {
@@ -210,12 +216,12 @@ class RecapSummarySlide extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          RecapSlideBig(statsListeningDuration(summary.totalMs, locale)),
+          RecapSlideBig(statsListeningDuration(summary.totalMs, locale, l10n)),
           const SizedBox(height: 8),
           Text(
             l10n.statsPlaysLine(
               summary.listens,
-              statsListeningDuration(summary.totalMs, locale),
+              statsListeningDuration(summary.totalMs, locale, l10n),
             ),
             style: text.bodyLarge,
           ),

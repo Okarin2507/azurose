@@ -54,6 +54,15 @@ final class RecapState {
   );
 }
 
+/// The feature-wide recap request-id allocator (review r1 blocker 2): every
+/// compute — Stats page periods, due cards, lifetime sources, story recaps —
+/// takes the next id from this one counter, so no two controllers can ever
+/// claim the same engine cache slot.
+int _nextRecapRequestId = 0;
+
+/// The next recap compute request id.
+int nextRecapRequestId() => ++_nextRecapRequestId;
+
 /// Computes and holds one period's recap summary.
 final class RecapController extends Notifier<RecapState> {
   RecapController(this.period);
@@ -84,7 +93,7 @@ final class RecapController extends Notifier<RecapState> {
         if (next == null || identical(previous, next)) {
           return;
         }
-        if (next.request == _engineRequest) {
+        if (next.request == _engineRequest && next.period == period) {
           unawaited(_load(next.request));
         }
       },
@@ -122,9 +131,7 @@ final class RecapController extends Notifier<RecapState> {
   Future<void> _start() async {
     _request++;
     final int local = _request;
-    // Request ids share the engine's per-process cache with the Stats page's; odd ids
-    // here and even ids there keep the two controllers apart without coordination.
-    final int engineRequest = _requestFor(local);
+    final int engineRequest = nextRecapRequestId();
     _engineRequest = engineRequest;
     // No state write here: build() calls _start before the initial loading state
     // exists, and retry() sets loading itself.
@@ -138,49 +145,13 @@ final class RecapController extends Notifier<RecapState> {
     }
   }
 
-  int _requestFor(int local) => local * 2 + 1;
-
-  /// Resolves the few covers the slides show (top artist/track/albums).
-  Future<void> _resolveCovers(RecapSummary summary) async {
-    final Set<String> ids = <String>{
-      if (summary.topArtists.isNotEmpty &&
-          summary.topArtists.first.sampleId != null)
-        summary.topArtists.first.sampleId!,
-      for (final RankedTrack track in summary.topTracks.take(3))
-        if (track.id != null) track.id!,
-      for (final RankedAlbum album in summary.topAlbums.take(3))
-        if (album.id != null) album.id!,
-      if (summary.firstListen?.id != null) summary.firstListen!.id!,
-    };
-    final Map<String, String?> resolved = <String, String?>{
-      ...state.coverByTrackId,
-    };
-    bool changed = false;
-    for (final String id in ids) {
-      if (resolved.containsKey(id)) {
-        continue;
-      }
-      String? path;
-      try {
-        path = await _bridge.trackCoverPath(id);
-      } on Object catch (error) {
-        debugPrint('RecapController.trackCoverPath failed: $error');
-      }
-      if (_disposed) {
-        return;
-      }
-      resolved[id] = path;
-      changed = true;
-    }
-    if (changed && !_disposed) {
-      state = state.copyWith(coverByTrackId: resolved);
-    }
-  }
-
   Future<void> _load(int engineRequest) async {
     try {
       final RecapSummary? summary = await _bridge.recapSummary(engineRequest);
-      if (_disposed || summary == null || engineRequest != _engineRequest) {
+      if (_disposed ||
+          summary == null ||
+          engineRequest != _engineRequest ||
+          (summary.period != null && summary.period != period)) {
         return;
       }
       state = state.copyWith(phase: RecapPhase.ready, summary: summary);
@@ -192,11 +163,48 @@ final class RecapController extends Notifier<RecapState> {
       }
     }
   }
+
+  /// Resolves the few covers the slides show (top artist/track/albums).
+  ///
+  /// Fresh entries merge into the current map at write time (review r1 nit).
+  Future<void> _resolveCovers(RecapSummary summary) async {
+    final Set<String> ids = <String>{
+      if (summary.topArtists.isNotEmpty &&
+          summary.topArtists.first.sampleId != null)
+        summary.topArtists.first.sampleId!,
+      for (final RankedTrack track in summary.topTracks.take(3))
+        if (track.id != null) track.id!,
+      for (final RankedAlbum album in summary.topAlbums.take(3))
+        if (album.id != null) album.id!,
+      if (summary.firstListen?.id != null) summary.firstListen!.id!,
+    };
+    final Map<String, String?> fresh = <String, String?>{};
+    for (final String id in ids) {
+      if (state.coverByTrackId.containsKey(id) || fresh.containsKey(id)) {
+        continue;
+      }
+      String? path;
+      try {
+        path = await _bridge.trackCoverPath(id);
+      } on Object catch (error) {
+        debugPrint('RecapController.trackCoverPath failed: $error');
+      }
+      if (_disposed) {
+        return;
+      }
+      fresh[id] = path;
+    }
+    if (fresh.isNotEmpty && !_disposed) {
+      state = state.copyWith(
+        coverByTrackId: <String, String?>{...state.coverByTrackId, ...fresh},
+      );
+    }
+  }
 }
 
 /// One period's recap story state.
-final recapControllerProvider =
-    NotifierProvider.family<RecapController, RecapState, RecapPeriod>(
+final recapControllerProvider = NotifierProvider.autoDispose
+    .family<RecapController, RecapState, RecapPeriod>(
       RecapController.new,
       retry: (int retryCount, Object error) => null,
       name: 'recap',

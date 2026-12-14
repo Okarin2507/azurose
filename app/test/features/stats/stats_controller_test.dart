@@ -123,6 +123,31 @@ void main() {
     );
   });
 
+  test('a due recap announced before Stats opens is offered without throwing', () async {
+    final FakeBridge bridge = _bridge();
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+    container.listen(projectionProvider, (_, _) {});
+    await _waitFor(
+      () => container.read(projectionProvider).status == ProjectionStatus.ready,
+      'the projection snapshot',
+    );
+    const RecapPeriod due = RecapPeriod.month(2026, 2);
+    bridge.emitRecapDue(due);
+    await _waitFor(
+      () => container.read(projectionProvider).recapDue == due,
+      'the due in projection state',
+    );
+    // Stats opens only now: build() must offer the already-announced due recap.
+    container.listen(statsControllerProvider, (_, _) {});
+    await _waitFor(
+      () => container.read(statsControllerProvider).recapDue == due,
+      'the due offer',
+    );
+  });
+
   test('a due recap offers its card and dismissing marks it seen', () async {
     final FakeBridge bridge = _bridge();
     final ProviderContainer container = _container(bridge);

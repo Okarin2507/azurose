@@ -199,15 +199,31 @@ void main() {
     containerOf(tester)
         .read(statsControllerProvider.notifier)
         .setPeriod(const RecapPeriod.month(2026, 2));
-    await tester.pumpAndSettle();
-    // Answer the month compute (the last computeRecap call is the month's).
+    // Bounded pumps: the mismatch progress line never settles until answered.
+    for (int i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      if (bridge.calls
+              .where((BridgeCall c) => c.name == 'computeRecap')
+              .length >=
+          2) {
+        break;
+      }
+    }
     bridge.answerLastRecap(
       fixtureSummary(period: const RecapPeriod.month(2026, 2)),
     );
     await tester.pumpAndSettle();
     expect(find.text('February 2026'), findsOneWidget);
     await tester.tap(find.byTooltip('Next month'));
-    await tester.pumpAndSettle();
+    for (int i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      if (bridge.calls
+              .where((BridgeCall c) => c.name == 'computeRecap')
+              .length >=
+          3) {
+        break;
+      }
+    }
     bridge.answerLastRecap(
       fixtureSummary(period: const RecapPeriod.month(2026, 3)),
     );

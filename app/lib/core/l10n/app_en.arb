@@ -2443,12 +2443,12 @@
   "@statsClearSourceTitle": {
     "description": "Confirmation title for clearing one source's imported listens."
   },
-  "statsClearSourceBody": "This deletes all {count} listens imported from {source}. Export first if you want a copy.",
+  "statsClearSourceBody": "This deletes {count, plural, =1{your 1 listen} other{all {count} listens}} imported from {source}. Export first if you want a copy.",
   "@statsClearSourceBody": {
     "description": "Confirmation body for a per-source clear: count and source preformatted.",
     "placeholders": {
       "count": {
-        "type": "String"
+        "type": "int"
       },
       "source": {
         "type": "String"
@@ -2463,7 +2463,7 @@
   "@statsImportFileUnknownFormat": {
     "description": "Import report line: a file whose format the engine did not detect."
   },
-  "statsImportFileLine": "{name} · {format} · {listens} listens · {skipped} skipped",
+  "statsImportFileLine": "{name} · {format} · {listens, plural, =1{1 listen} other{{listens} listens}} · {skipped} skipped",
   "@statsImportFileLine": {
     "description": "Import report per-file line; numbers preformatted by the caller.",
     "placeholders": {
@@ -2474,25 +2474,25 @@
         "type": "String"
       },
       "listens": {
-        "type": "String"
+        "type": "int"
       },
       "skipped": {
-        "type": "String"
+        "type": "int"
       }
     }
   },
-  "statsImportSummary": "{added} added · {duplicates} duplicates · {matched} linked to library tracks",
+  "statsImportSummary": "{added, plural, =1{1 added} other{{added} added}} · {duplicates, plural, =1{1 duplicate} other{{duplicates} duplicates}} · {matched} linked to library tracks",
   "@statsImportSummary": {
     "description": "Import report totals line; numbers preformatted by the caller.",
     "placeholders": {
       "added": {
-        "type": "String"
+        "type": "int"
       },
       "duplicates": {
-        "type": "String"
+        "type": "int"
       },
       "matched": {
-        "type": "String"
+        "type": "int"
       }
     }
   },
@@ -2644,15 +2644,15 @@
       }
     }
   },
-  "statsRecapIntroBody": "{plays} plays across {artists} artists. Here is how your {period} sounded.",
+  "statsRecapIntroBody": "{plays, plural, =1{1 play} other{{plays} plays}} across {artists, plural, =1{1 artist} other{{artists} artists}}. Here is how your {period} sounded.",
   "@statsRecapIntroBody": {
     "description": "Recap story intro line; numbers and period preformatted.",
     "placeholders": {
       "plays": {
-        "type": "String"
+        "type": "int"
       },
       "artists": {
-        "type": "String"
+        "type": "int"
       },
       "period": {
         "type": "String"
@@ -2685,12 +2685,12 @@
       }
     }
   },
-  "statsRecapDifferentTracks": "{count} different tracks",
+  "statsRecapDifferentTracks": "{count, plural, =1{1 different track} other{{count} different tracks}}",
   "@statsRecapDifferentTracks": {
     "description": "Recap minutes slide line; count preformatted.",
     "placeholders": {
       "count": {
-        "type": "String"
+        "type": "int"
       }
     }
   },
@@ -2813,5 +2813,23 @@
   "statsPeriodLast6Months": "Last 6 months",
   "@statsPeriodLast6Months": {
     "description": "Period label for the last-six-months recap range."
+  },
+  "statsDurationHours": "{hours} h",
+  "@statsDurationHours": {
+    "description": "Listening-duration unit for whole hours; the number is preformatted.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "statsDurationMinutes": "{minutes} min",
+  "@statsDurationMinutes": {
+    "description": "Listening-duration unit for minutes; the number is preformatted.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
   }
 }

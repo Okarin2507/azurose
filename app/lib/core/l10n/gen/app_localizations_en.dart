@@ -1882,8 +1882,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statsClearSourceTitle => 'Remove imported listens?';
 
   @override
-  String statsClearSourceBody(String count, String source) {
-    return 'This deletes all $count listens imported from $source. Export first if you want a copy.';
+  String statsClearSourceBody(int count, String source) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'all $count listens',
+      one: 'your 1 listen',
+    );
+    return 'This deletes $_temp0 imported from $source. Export first if you want a copy.';
   }
 
   @override
@@ -1896,15 +1902,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String statsImportFileLine(
     String name,
     String format,
-    String listens,
-    String skipped,
+    int listens,
+    int skipped,
   ) {
-    return '$name · $format · $listens listens · $skipped skipped';
+    String _temp0 = intl.Intl.pluralLogic(
+      listens,
+      locale: localeName,
+      other: '$listens listens',
+      one: '1 listen',
+    );
+    return '$name · $format · $_temp0 · $skipped skipped';
   }
 
   @override
-  String statsImportSummary(String added, String duplicates, String matched) {
-    return '$added added · $duplicates duplicates · $matched linked to library tracks';
+  String statsImportSummary(int added, int duplicates, int matched) {
+    String _temp0 = intl.Intl.pluralLogic(
+      added,
+      locale: localeName,
+      other: '$added added',
+      one: '1 added',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      duplicates,
+      locale: localeName,
+      other: '$duplicates duplicates',
+      one: '1 duplicate',
+    );
+    return '$_temp0 · $_temp1 · $matched linked to library tracks';
   }
 
   @override
@@ -1997,8 +2021,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String statsRecapIntroBody(String plays, String artists, String period) {
-    return '$plays plays across $artists artists. Here is how your $period sounded.';
+  String statsRecapIntroBody(int plays, int artists, String period) {
+    String _temp0 = intl.Intl.pluralLogic(
+      plays,
+      locale: localeName,
+      other: '$plays plays',
+      one: '1 play',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      artists,
+      locale: localeName,
+      other: '$artists artists',
+      one: '1 artist',
+    );
+    return '$_temp0 across $_temp1. Here is how your $period sounded.';
   }
 
   @override
@@ -2019,8 +2055,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String statsRecapDifferentTracks(String count) {
-    return '$count different tracks';
+  String statsRecapDifferentTracks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count different tracks',
+      one: '1 different track',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -2106,4 +2148,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statsPeriodLast6Months => 'Last 6 months';
+
+  @override
+  String statsDurationHours(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String statsDurationMinutes(String minutes) {
+    return '$minutes min';
+  }
 }

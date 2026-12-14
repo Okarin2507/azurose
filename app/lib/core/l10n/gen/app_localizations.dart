@@ -3290,8 +3290,8 @@ abstract class AppLocalizations {
   /// Confirmation body for a per-source clear: count and source preformatted.
   ///
   /// In en, this message translates to:
-  /// **'This deletes all {count} listens imported from {source}. Export first if you want a copy.'**
-  String statsClearSourceBody(String count, String source);
+  /// **'This deletes {count, plural, =1{your 1 listen} other{all {count} listens}} imported from {source}. Export first if you want a copy.'**
+  String statsClearSourceBody(int count, String source);
 
   /// Stats panel heading above the latest import report.
   ///
@@ -3308,19 +3308,19 @@ abstract class AppLocalizations {
   /// Import report per-file line; numbers preformatted by the caller.
   ///
   /// In en, this message translates to:
-  /// **'{name} · {format} · {listens} listens · {skipped} skipped'**
+  /// **'{name} · {format} · {listens, plural, =1{1 listen} other{{listens} listens}} · {skipped} skipped'**
   String statsImportFileLine(
     String name,
     String format,
-    String listens,
-    String skipped,
+    int listens,
+    int skipped,
   );
 
   /// Import report totals line; numbers preformatted by the caller.
   ///
   /// In en, this message translates to:
-  /// **'{added} added · {duplicates} duplicates · {matched} linked to library tracks'**
-  String statsImportSummary(String added, String duplicates, String matched);
+  /// **'{added, plural, =1{1 added} other{{added} added}} · {duplicates, plural, =1{1 duplicate} other{{duplicates} duplicates}} · {matched} linked to library tracks'**
+  String statsImportSummary(int added, int duplicates, int matched);
 
   /// Recent-listen relative time: under a minute ago.
   ///
@@ -3469,8 +3469,8 @@ abstract class AppLocalizations {
   /// Recap story intro line; numbers and period preformatted.
   ///
   /// In en, this message translates to:
-  /// **'{plays} plays across {artists} artists. Here is how your {period} sounded.'**
-  String statsRecapIntroBody(String plays, String artists, String period);
+  /// **'{plays, plural, =1{1 play} other{{plays} plays}} across {artists, plural, =1{1 artist} other{{artists} artists}}. Here is how your {period} sounded.'**
+  String statsRecapIntroBody(int plays, int artists, String period);
 
   /// Recap story hint under the intro slide (UX_SPEC §4.9).
   ///
@@ -3499,8 +3499,8 @@ abstract class AppLocalizations {
   /// Recap minutes slide line; count preformatted.
   ///
   /// In en, this message translates to:
-  /// **'{count} different tracks'**
-  String statsRecapDifferentTracks(String count);
+  /// **'{count, plural, =1{1 different track} other{{count} different tracks}}'**
+  String statsRecapDifferentTracks(int count);
 
   /// Recap first-listen slide kicker.
   ///
@@ -3651,6 +3651,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last 6 months'**
   String get statsPeriodLast6Months;
+
+  /// Listening-duration unit for whole hours; the number is preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String statsDurationHours(String hours);
+
+  /// Listening-duration unit for minutes; the number is preformatted.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String statsDurationMinutes(String minutes);
 }
 
 class _AppLocalizationsDelegate

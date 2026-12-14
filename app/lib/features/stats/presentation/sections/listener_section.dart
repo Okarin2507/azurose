@@ -114,7 +114,7 @@ class _PersonaPanel extends StatelessWidget {
                     summary.busiestDay!.startMs,
                   ),
                 ),
-                statsListeningDuration(summary.busiestDay!.ms, locale),
+                statsListeningDuration(summary.busiestDay!.ms, locale, l10n),
               ),
               style: muted,
             ),
@@ -196,36 +196,36 @@ class _SourcesPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 6,
-            children: <Widget>[
-              for (int i = 0; i < summary.sources.length; i++)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: colors[i % colors.length],
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      l10n.statsSourceLine(
-                        _sourceLabel(l10n, summary.sources[i].source),
-                        statsThousands(summary.sources[i].listens, locale),
-                        (summary.sources[i].listens * 100 + total ~/ 2) ~/
-                            total,
-                      ),
-                      style: text.bodySmall,
-                    ),
-                  ],
+          // One legend row per source (full width): at 200% text a wrapping
+          // row of chips overflows instead of ellipsizing (review r1).
+          for (int i = 0; i < summary.sources.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: colors[i % colors.length],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-            ],
-          ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    l10n.statsSourceLine(
+                      _sourceLabel(l10n, summary.sources[i].source),
+                      statsThousands(summary.sources[i].listens, locale),
+                      (summary.sources[i].listens * 100 + total ~/ 2) ~/ total,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -130,6 +130,85 @@ RecapSummary fixtureSummary({
 RecapSummary fixtureYearSummary() =>
     fixtureSummary(period: const RecapPeriod.year(2026));
 
+/// A lifetime summary's all-time sources (review r1 blocker 3): Spotify has 400
+/// listens all-time but only 40 in the fixture period above; Last.fm appears only
+/// all-time.
+List<RecapSourceCount> fixtureLifetimeSources() => const <RecapSourceCount>[
+  RecapSourceCount(source: ListenSource.local, listens: 5000),
+  RecapSourceCount(source: ListenSource.spotify, listens: 400),
+  RecapSourceCount(source: ListenSource.lastFm, listens: 25),
+];
+
+/// The lifetime summary whose sources the History tab's per-source rows use.
+RecapSummary fixtureLifetimeSummary() {
+  final RecapSummary rich = fixtureSummary(
+    period: const RecapPeriod.lifetime(),
+  );
+  return RecapSummary(
+    period: rich.period,
+    fromMs: rich.fromMs,
+    toMs: rich.toMs,
+    listens: rich.listens,
+    totalMs: rich.totalMs,
+    distinctTracks: rich.distinctTracks,
+    distinctArtists: rich.distinctArtists,
+    distinctAlbums: rich.distinctAlbums,
+    topTracks: rich.topTracks,
+    topArtists: rich.topArtists,
+    topAlbums: rich.topAlbums,
+    hours: rich.hours,
+    weekdays: rich.weekdays,
+    buckets: rich.buckets,
+    busiestDay: rich.busiestDay,
+    activeDays: rich.activeDays,
+    longestStreakDays: rich.longestStreakDays,
+    newArtists: rich.newArtists,
+    firstListen: rich.firstListen,
+    firstListenTs: rich.firstListenTs,
+    monthlyTop: rich.monthlyTop,
+    prevTotalMs: rich.prevTotalMs,
+    persona: rich.persona,
+    sources: fixtureLifetimeSources(),
+    recent: rich.recent,
+  );
+}
+
+/// A one-listen summary for the plural-form tests.
+RecapSummary fixtureSingularSummary() {
+  final RecapSummary rich = fixtureSummary(
+    period: const RecapPeriod.year(2026),
+  );
+  return RecapSummary(
+    period: rich.period,
+    fromMs: rich.fromMs,
+    toMs: rich.toMs,
+    listens: 1,
+    totalMs: 200000,
+    distinctTracks: 1,
+    distinctArtists: 1,
+    distinctAlbums: 1,
+    topTracks: rich.topTracks.take(1).toList(),
+    topArtists: rich.topArtists.take(1).toList(),
+    topAlbums: rich.topAlbums.take(1).toList(),
+    hours: rich.hours,
+    weekdays: rich.weekdays,
+    buckets: rich.buckets,
+    busiestDay: rich.busiestDay,
+    activeDays: 1,
+    longestStreakDays: 1,
+    newArtists: 0,
+    firstListen: rich.firstListen,
+    firstListenTs: rich.firstListenTs,
+    monthlyTop: rich.monthlyTop,
+    prevTotalMs: null,
+    persona: rich.persona,
+    sources: const <RecapSourceCount>[
+      RecapSourceCount(source: ListenSource.local, listens: 1),
+    ],
+    recent: rich.recent.take(1).toList(),
+  );
+}
+
 /// An empty summary: the period holds no listens.
 RecapSummary fixtureEmptySummary({
   RecapPeriod period = const RecapPeriod.last4Weeks(),

@@ -15,11 +15,18 @@ class HistorySection extends StatelessWidget {
     required this.summary,
     required this.lastImport,
     required this.onRemoveSource,
+    this.allTimeSources,
     super.key,
   });
 
   final RecapSummary summary;
   final ListenImportDone? lastImport;
+
+  /// All-time per-source counts (the Lifetime summary's sources): the removal
+  /// rows and their confirmations name these, because removing a source deletes
+  /// its listens from the whole history, not just the selected period
+  /// (review r1 blocker 3). Falls back to the period's sources while null.
+  final List<RecapSourceCount>? allTimeSources;
 
   /// Asks to remove one source's imported listens (the layout confirms first).
   final ValueChanged<ListenSource> onRemoveSource;
@@ -27,9 +34,17 @@ class HistorySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final List<RecapSourceCount> imported = summary.sources
-        .where((RecapSourceCount s) => s.source != ListenSource.local)
+    final List<RecapSourceCount> allSources = allTimeSources ?? summary.sources;
+    final List<RecapSourceCount> imported = allSources
+        .where(
+          (RecapSourceCount s) =>
+              s.source != ListenSource.local && s.listens > 0,
+        )
         .toList(growable: false);
+    final int sourceTotal = allSources.fold<int>(
+      0,
+      (int sum, RecapSourceCount s) => sum + s.listens,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -59,7 +74,9 @@ class HistorySection extends StatelessWidget {
                 for (final RecapSourceCount entry in imported)
                   _ImportedSourceRow(
                     entry: entry,
-                    totalListens: summary.listens,
+                    totalListens: sourceTotal > 0
+                        ? sourceTotal
+                        : summary.listens,
                     onRemove: onRemoveSource,
                   ),
               ],
@@ -133,7 +150,7 @@ String _when(AppLocalizations l10n, String locale, int tsMs, int nowMs) {
     return l10n.statsDaysAgo(secs ~/ 86400);
   }
   final DateTime at = DateTime.fromMillisecondsSinceEpoch(tsMs);
-  return '${at.day} ${DateFormat.MMM(locale).format(at)} ${at.year}';
+  return DateFormat.yMMMd(locale).format(at);
 }
 
 class _ListenRow extends StatelessWidget {
@@ -248,7 +265,6 @@ class _ImportReport extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String locale = Localizations.localeOf(context).languageCode;
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextStyle muted = text.bodySmall!.copyWith(
@@ -267,8 +283,8 @@ class _ImportReport extends StatelessWidget {
                   : l10n.statsImportFileLine(
                       file.name,
                       file.format ?? l10n.statsImportFileUnknownFormat,
-                      statsThousands(file.listens, locale),
-                      statsThousands(file.skipped, locale),
+                      file.listens,
+                      file.skipped,
                     ),
               style: file.error == null
                   ? muted
@@ -276,11 +292,7 @@ class _ImportReport extends StatelessWidget {
             ),
           ),
         Text(
-          l10n.statsImportSummary(
-            statsThousands(done.added, locale),
-            statsThousands(done.duplicates, locale),
-            statsThousands(done.matched, locale),
-          ),
+          l10n.statsImportSummary(done.added, done.duplicates, done.matched),
           style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
         ),
       ],

@@ -5,6 +5,7 @@
 /// time in minutes below ten hours, whole hours above.
 library;
 
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:intl/intl.dart';
 
 /// `1234567` -> `1,234,567` in [locale].
@@ -12,12 +13,13 @@ String statsThousands(int value, String locale) =>
     NumberFormat.decimalPattern(locale).format(value);
 
 /// Listening time: minutes, or whole hours from 600 minutes up (1.0 `duration`).
-String statsListeningDuration(int ms, String locale) {
+/// The unit words come from ARB; the numbers are grouped for [locale].
+String statsListeningDuration(int ms, String locale, AppLocalizations l10n) {
   final int minutes = ms ~/ 60000;
   if (minutes >= 600) {
-    return '${statsThousands(minutes ~/ 60, locale)} h';
+    return l10n.statsDurationHours(statsThousands(minutes ~/ 60, locale));
   }
-  return '${statsThousands(minutes, locale)} min';
+  return l10n.statsDurationMinutes(statsThousands(minutes, locale));
 }
 
 /// Whole minutes of [ms], grouped (the recap minutes slide's big number).

@@ -179,7 +179,6 @@ class _IntroSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String locale = Localizations.localeOf(context).languageCode;
     final String periodLabel = summary.period == null
         ? ''
         : statsPeriodLabel(context, summary.period!);
@@ -191,8 +190,8 @@ class _IntroSlide extends StatelessWidget {
         children: <Widget>[
           RecapSlideBig(
             l10n.statsRecapIntroBody(
-              statsThousands(summary.listens, locale),
-              statsThousands(summary.distinctArtists, locale),
+              summary.listens,
+              summary.distinctArtists,
               periodLabel,
             ),
           ),
@@ -269,8 +268,8 @@ class _MinutesSlide extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            '${l10n.statsPlaysLine(summary.listens, statsListeningDuration(summary.totalMs, locale))}'
-            ' · ${l10n.statsRecapDifferentTracks(statsThousands(summary.distinctTracks, locale))}',
+            '${l10n.statsPlaysLine(summary.listens, statsListeningDuration(summary.totalMs, locale, l10n))}'
+            ' · ${l10n.statsRecapDifferentTracks(summary.distinctTracks)}',
             style: text.bodyLarge,
           ),
           if (delta != null)
@@ -342,7 +341,7 @@ class _FirstSlide extends StatelessWidget {
           RecapSlideBig(first.title),
           const SizedBox(height: 8),
           Text(
-            '${first.artist} · ${l10n.statsPlaysLine(first.plays, statsListeningDuration(first.ms, locale))}',
+            '${first.artist} · ${l10n.statsPlaysLine(first.plays, statsListeningDuration(first.ms, locale, l10n))}',
             style: text.bodyLarge,
           ),
           if (summary.firstListenTs != null)
@@ -387,7 +386,7 @@ class _ArtistSlide extends StatelessWidget {
           Text(
             l10n.statsPlaysLine(
               artist.plays,
-              statsListeningDuration(artist.ms, locale),
+              statsListeningDuration(artist.ms, locale, l10n),
             ),
             style: text.bodyLarge,
           ),

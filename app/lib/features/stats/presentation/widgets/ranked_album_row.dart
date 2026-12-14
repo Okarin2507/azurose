@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ class RankedAlbumRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
     final String locale = Localizations.localeOf(context).languageCode;
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -78,7 +80,7 @@ class RankedAlbumRow extends StatelessWidget {
                 style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
               ),
               Text(
-                statsListeningDuration(album.ms, locale),
+                statsListeningDuration(album.ms, locale, l10n),
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],

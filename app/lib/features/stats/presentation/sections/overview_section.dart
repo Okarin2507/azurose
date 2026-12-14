@@ -102,7 +102,7 @@ class _KpiGrid extends StatelessWidget {
     final List<_KpiTile> tiles = <_KpiTile>[
       _KpiTile(
         l10n.statsKpiListenTime,
-        statsListeningDuration(summary.totalMs, locale),
+        statsListeningDuration(summary.totalMs, locale, l10n),
         delta == null ? null : l10n.statsDeltaVsPrevious(delta),
       ),
       _KpiTile(
@@ -142,61 +142,79 @@ class _KpiGrid extends StatelessWidget {
             : constraints.maxWidth >= 600
             ? 3
             : 2;
-        return GridView.count(
-          crossAxisCount: columns,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.9,
-          children: <Widget>[
-            for (final _KpiTile tile in tiles)
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        tile.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
+        // Rows of natural-height tiles (review r1 important 8): a fixed
+        // aspect ratio clips at narrow widths and 200% text; rows size to
+        // their content instead.
+        final List<Widget> rows = <Widget>[];
+        for (int start = 0; start < tiles.length; start += columns) {
+          final List<_KpiTile> chunk = tiles
+              .skip(start)
+              .take(columns)
+              .toList(growable: false);
+          if (rows.isNotEmpty) {
+            rows.add(const SizedBox(height: 10));
+          }
+          rows.add(
+            Row(
+              children: <Widget>[
+                for (int i = 0; i < chunk.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              chunk[i].value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              chunk[i].label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (chunk[i].sub != null)
+                              Text(
+                                chunk[i].sub!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodySmall?.copyWith(
+                                  color:
+                                      chunk[i].label == l10n.statsKpiListenTime
+                                      ? (statsDeltaIsUp(
+                                              summary.totalMs,
+                                              summary.prevTotalMs,
+                                            )
+                                            ? scheme.primary
+                                            : scheme.error)
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      Text(
-                        tile.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (tile.sub != null)
-                        Text(
-                          tile.sub!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(
-                            color: tile.label == l10n.statsKpiListenTime
-                                ? (statsDeltaIsUp(
-                                        summary.totalMs,
-                                        summary.prevTotalMs,
-                                      )
-                                      ? scheme.primary
-                                      : scheme.error)
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-          ],
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: rows,
         );
       },
     );
@@ -237,7 +255,7 @@ class _ActivityPanel extends StatelessWidget {
     final String peakText = peak < 0
         ? ''
         : '${DateFormat.yMMMd(locale).format(DateTime.fromMillisecondsSinceEpoch(summary.buckets[peak].startMs))}, '
-              '${statsListeningDuration(summary.buckets[peak].ms, locale)}';
+              '${statsListeningDuration(summary.buckets[peak].ms, locale, l10n)}';
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return StatsPanel(
       title: l10n.statsActivity,
@@ -291,7 +309,7 @@ class _ClockPanel extends StatelessWidget {
             ? l10n.statsWhenYouListen
             : l10n.statsClockChartLabel(
                 peak.toString().padLeft(2, '0'),
-                statsListeningDuration(summary.hours[peak], locale),
+                statsListeningDuration(summary.hours[peak], locale, l10n),
               ),
         height: 110,
       ),
@@ -319,7 +337,7 @@ class _WeekdaysPanel extends StatelessWidget {
             ? l10n.statsWeekdays
             : l10n.statsWeekdaysChartLabel(
                 names[peak],
-                statsListeningDuration(summary.weekdays[peak], locale),
+                statsListeningDuration(summary.weekdays[peak], locale, l10n),
               ),
         height: 110,
       ),

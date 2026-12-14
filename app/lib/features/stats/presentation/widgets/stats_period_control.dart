@@ -30,7 +30,8 @@ class StatsPeriodControl extends ConsumerWidget {
     final bool rolling =
         period.kind == RecapPeriodKind.thisWeek ||
         period.kind == RecapPeriodKind.last4Weeks ||
-        period.kind == RecapPeriodKind.last6Months;
+        period.kind == RecapPeriodKind.last6Months ||
+        period.kind == RecapPeriodKind.lifetime;
     final Set<RecapPeriodKind> selected = rolling
         ? <RecapPeriodKind>{period.kind}
         : <RecapPeriodKind>{};
@@ -62,6 +63,10 @@ class StatsPeriodControl extends ConsumerWidget {
                 value: RecapPeriodKind.last6Months,
                 label: Text(l10n.statsRange6Months),
               ),
+              ButtonSegment<RecapPeriodKind>(
+                value: RecapPeriodKind.lifetime,
+                label: Text(l10n.statsRangeLifetime),
+              ),
             ],
             selected: selected,
             onSelectionChanged: (Set<RecapPeriodKind> selection) {
@@ -71,6 +76,7 @@ class StatsPeriodControl extends ConsumerWidget {
               controller.setPeriod(switch (selection.first) {
                 RecapPeriodKind.thisWeek => const RecapPeriod.thisWeek(),
                 RecapPeriodKind.last6Months => const RecapPeriod.last6Months(),
+                RecapPeriodKind.lifetime => const RecapPeriod.lifetime(),
                 _ => const RecapPeriod.last4Weeks(),
               });
             },
