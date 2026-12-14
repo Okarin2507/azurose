@@ -58,14 +58,29 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
   @override
   void didUpdateWidget(PeqBandEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Sync fields a profile switch changed underneath us, but never the field being edited.
-    if (!_freqFocus.hasFocus && _freq.text != _plain(widget.band.freq)) {
+    if (!widget.enabled) {
+      if (_freqFocus.hasFocus) {
+        _freqFocus.unfocus();
+      }
+      if (_gainFocus.hasFocus) {
+        _gainFocus.unfocus();
+      }
+      if (_qFocus.hasFocus) {
+        _qFocus.unfocus();
+      }
+    }
+    // Sync fields a profile switch changed underneath us, but never the field being edited
+    // while enabled; disabling always reverts uncommitted text.
+    if ((!widget.enabled || !_freqFocus.hasFocus) &&
+        _freq.text != _plain(widget.band.freq)) {
       _freq.text = _plain(widget.band.freq);
     }
-    if (!_gainFocus.hasFocus && _gain.text != _plain(widget.band.gain)) {
+    if ((!widget.enabled || !_gainFocus.hasFocus) &&
+        _gain.text != _plain(widget.band.gain)) {
       _gain.text = _plain(widget.band.gain);
     }
-    if (!_qFocus.hasFocus && _q.text != _plain(widget.band.q)) {
+    if ((!widget.enabled || !_qFocus.hasFocus) &&
+        _q.text != _plain(widget.band.q)) {
       _q.text = _plain(widget.band.q);
     }
     // The sync above is done: this State now edits the band it was handed (possibly the

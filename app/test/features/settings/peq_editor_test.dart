@@ -742,4 +742,84 @@ void main() {
       expect(bridge.peqCurrent.bands[1].gain, 6);
     },
   );
+
+  testWidgets(
+    'direct output during pending debounced edit resyncs draft to engine profile',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await _openEqualizer(tester);
+      final double storedGain = bridge.peqCurrent.bands[1].gain;
+      final PeqController controller = containerOf(
+        tester,
+      ).read(peqControllerProvider.notifier);
+
+      // Start a debounced edit, then activate direct output before the 200 ms debounce fires.
+      final PeqProfile currentDraft = containerOf(
+        tester,
+      ).read(peqControllerProvider).value!.draft;
+      controller.editDraft(
+        currentDraft.withBand(
+          1,
+          currentDraft.bands[1].copyWith(gain: storedGain + 6),
+        )!,
+      );
+      expect(
+        containerOf(tester).read(peqControllerProvider).value!.draft.bands[1].gain,
+        storedGain + 6,
+      );
+
+      bridge.emit(
+        ProjectionEvent(seq: 2, directStatus: _directStatus(active: true)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        bridge.peqCurrent.bands[1].gain,
+        storedGain,
+        reason: 'debounced apply must be cancelled on direct output',
+      );
+      expect(
+        containerOf(tester).read(peqControllerProvider).value!.draft.bands[1].gain,
+        storedGain,
+        reason: 'draft must resync to the authoritative engine profile',
+      );
+    },
+  );
+
+  testWidgets(
+    'direct output reverts uncommitted text in a focused band field',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await _openEqualizer(tester);
+      final Finder freqField = find
+          .descendant(
+            of: find.byType(PeqBandEditor).at(1),
+            matching: find.byType(TextField),
+          )
+          .at(1);
+      final String originalFreq = tester
+          .widget<TextField>(freqField)
+          .controller!
+          .text;
+
+      // Focus and type uncommitted text without blurring or pressing Enter.
+      await tester.tap(freqField);
+      await tester.pump();
+      await tester.enterText(freqField, '999');
+      await tester.pump();
+      expect(tester.widget<TextField>(freqField).controller!.text, '999');
+
+      // Direct output disables the editor: uncommitted text must revert.
+      bridge.emit(
+        ProjectionEvent(seq: 2, directStatus: _directStatus(active: true)),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        tester.widget<TextField>(freqField).controller!.text,
+        originalFreq,
+        reason: 'focused band field must revert to stored band frequency',
+      );
+    },
+  );
 }

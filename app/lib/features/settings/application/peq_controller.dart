@@ -52,6 +52,9 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
         _directActive = next;
         if (next) {
           _invalidatePendingApply();
+          if (_state != null) {
+            unawaited(_syncFromEngine(force: true));
+          }
         }
       },
     );
@@ -268,6 +271,9 @@ final class PeqController extends AsyncNotifier<PeqEditorState> {
   /// Resets the draft to the flat profile and applies it (via [selectProfile],
   /// so it is refused while direct output is active like every profile write).
   Future<bool> resetDraft() async {
+    if (_directActive) {
+      return false;
+    }
     try {
       final PeqProfile flat = await _bridge.flatPeqProfile();
       final bool selected = await selectProfile(flat);

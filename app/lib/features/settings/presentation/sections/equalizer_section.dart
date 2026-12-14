@@ -47,7 +47,9 @@ class EqualizerSection extends ConsumerWidget {
     // Bit-perfect (direct) output bypasses the equalizer (D-28): every interactive
     // control below renders disabled under a notice; the curve/profile stay visible
     // read-only and the stored profile is untouched.
-    final bool directActive = directOutputActive(ref.watch(snapshotProvider));
+    final bool directActive = ref.watch(
+      snapshotProvider.select(directOutputActive),
+    );
     final bool enabled = !directActive;
 
     return Column(
