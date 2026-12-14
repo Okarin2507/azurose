@@ -22,6 +22,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
@@ -39,6 +44,11 @@ final class ProjectionState {
     this.scanProgress,
     this.scanFinishedCancelled,
     this.artistPictureChanged,
+    this.listensVersion = 0,
+    this.listensCount,
+    this.recapDue,
+    this.recapReady,
+    this.listenImportDone,
     this.quitRequested = false,
     this.windowAction,
     this.windowActionSeq = 0,
@@ -64,6 +74,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
@@ -82,6 +97,11 @@ final class ProjectionState {
       scanProgress = null,
       scanFinishedCancelled = null,
       artistPictureChanged = null,
+      listensVersion = 0,
+      listensCount = null,
+      recapDue = null,
+      recapReady = null,
+      listenImportDone = null,
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
@@ -133,6 +153,25 @@ final class ProjectionState {
   /// closing and reopening the player does not resurrect it).
   final bool playbackFailedDismissed;
 
+  /// The listening-history store version (`History::ListensChanged`, WP5.7); stats
+  /// surfaces reload their summary when it changes.
+  final int listensVersion;
+
+  /// The history store length from the last `ListensChanged`, or null before the first.
+  final int? listensCount;
+
+  /// The latest `History::RecapDue` period (WP5.7), kept until a newer due replaces it;
+  /// the Stats surface decides whether it is still unseen.
+  final RecapPeriod? recapDue;
+
+  /// The latest `History::RecapReady` (WP5.7): a compute request finished; the summary is
+  /// read with the recap query.
+  final RecapReady? recapReady;
+
+  /// The latest `History::ListenImportDone` (WP5.7), kept so a mounted Stats page can
+  /// show the import report and clear its importing banner.
+  final ListenImportDone? listenImportDone;
+
   /// The engine asked the host to close (`WindowCommand(Quit)`).
   final bool quitRequested;
 
@@ -145,4 +184,87 @@ final class ProjectionState {
 
   /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
   final bool engineStopped;
+
+  /// Returns a ready copy with [playbackFailedDismissed] set to true, preserving
+  /// every other field.
+  ProjectionState withPlaybackFailureDismissed() => ProjectionState.ready(
+    snapshot!,
+    notice: notice,
+    lyrics: lyrics,
+    outputDeviceLost: outputDeviceLost,
+    undo: undo,
+    undoExpiredToken: undoExpiredToken,
+    playbackFailedTrackKey: playbackFailedTrackKey,
+    playbackFailedDismissed: true,
+    scanProgress: scanProgress,
+    scanFinishedCancelled: scanFinishedCancelled,
+    artistPictureChanged: artistPictureChanged,
+    listensVersion: listensVersion,
+    listensCount: listensCount,
+    recapDue: recapDue,
+    recapReady: recapReady,
+    listenImportDone: listenImportDone,
+    quitRequested: quitRequested,
+    windowAction: windowAction,
+    windowActionSeq: windowActionSeq,
+    engineStopped: engineStopped,
+  );
 }
+
+/// Whether [event] updates anything the shell observes through a provider.
+bool eventChangesProjectionState(ProjectionEvent event) =>
+    event.currentChanged ||
+    event.playing != null ||
+    event.durationS != null ||
+    event.buffering != null ||
+    event.queue != null ||
+    event.lyricsChanged ||
+    event.audio != null ||
+    event.libraryMeta != null ||
+    event.scanProgress != null ||
+    event.scanFinishedCancelled != null ||
+    event.artistPictureChanged != null ||
+    event.settingsChanged ||
+    event.collectionsChanged ||
+    event.statsChanged ||
+    event.listensChanged != null ||
+    event.recapDue != null ||
+    event.recapReady != null ||
+    event.listenImportDone != null ||
+    event.notice != null ||
+    event.outputDeviceLost != null ||
+    event.undo != null ||
+    event.undoExpiredToken != null ||
+    event.quitRequested ||
+    event.windowAction != null ||
+    event.engineStopped ||
+    event.devices != null ||
+    event.directStatus != null ||
+    event.streamInfoChanged ||
+    event.accent != null ||
+    event.systemDark != null ||
+    event.trayAvailable != null ||
+    event.power != null ||
+    event.discordStatus != null;
+
+/// Merges a `QueueChanged` event's queue with the snapshot's.
+///
+/// The event is authoritative for counts, the current ref and the upcoming
+/// source start (WP5.4 review). Its source summary, when present
+/// (`sourceKnown`), replaces the title/cursor wholesale — including a null
+/// title (an untitled source must not inherit the previous source's name,
+/// round 2); summaries the event omits preserve the snapshot's. A null current
+/// ref clears the highlight.
+QueueState mergeProjectionQueue(QueueState eventQueue, QueueState previous) =>
+    eventQueue.copyWith(
+      sourceTitle:
+          eventQueue.sourceTitle ??
+          (eventQueue.sourceKnown ? null : previous.sourceTitle),
+      clearSourceTitle:
+          eventQueue.sourceKnown && eventQueue.sourceTitle == null,
+      sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
+      upcomingSourceStart: eventQueue.upcomingSourceStart,
+      sourceKnown: eventQueue.sourceKnown || previous.sourceKnown,
+      currentRef: eventQueue.currentRef,
+      clearCurrentRef: eventQueue.currentRef == null,
+    );

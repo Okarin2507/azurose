@@ -2194,5 +2194,771 @@
   "libraryAddMusicUnavailable": "The system folder picker isn't available here.",
   "@libraryAddMusicUnavailable": {
     "description": "Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip)."
+  },
+  "statsRangeWeek": "Week",
+  "@statsRangeWeek": {
+    "description": "Stats rolling range: this week (UX_SPEC §4.9)."
+  },
+  "statsRange4Weeks": "4 weeks",
+  "@statsRange4Weeks": {
+    "description": "Stats rolling range: the last four weeks (UX_SPEC §4.9)."
+  },
+  "statsRange6Months": "6 months",
+  "@statsRange6Months": {
+    "description": "Stats rolling range: the last six months (UX_SPEC §4.9)."
+  },
+  "statsRangeLifetime": "Lifetime",
+  "@statsRangeLifetime": {
+    "description": "Stats rolling range: all recorded listening (UX_SPEC §4.9)."
+  },
+  "statsPickMonthOrYear": "Pick month or year…",
+  "@statsPickMonthOrYear": {
+    "description": "Button that opens the month/year picker (UX_SPEC §4.9)."
+  },
+  "statsPickTitle": "Pick month or year",
+  "@statsPickTitle": {
+    "description": "Title of the month/year picker dialog (UX_SPEC §4.9)."
+  },
+  "statsMonthLabel": "Month",
+  "@statsMonthLabel": {
+    "description": "Month dropdown label in the stats picker."
+  },
+  "statsYearLabel": "Year",
+  "@statsYearLabel": {
+    "description": "Year dropdown label in the stats picker."
+  },
+  "statsPreviousMonth": "Previous month",
+  "@statsPreviousMonth": {
+    "description": "Stats chip stepper: previous month (UX_SPEC §4.9 wireframe)."
+  },
+  "statsNextMonth": "Next month",
+  "@statsNextMonth": {
+    "description": "Stats chip stepper: next month (UX_SPEC §4.9 wireframe)."
+  },
+  "statsPreviousYear": "Previous year",
+  "@statsPreviousYear": {
+    "description": "Stats chip stepper: previous year (UX_SPEC §4.9 wireframe)."
+  },
+  "statsNextYear": "Next year",
+  "@statsNextYear": {
+    "description": "Stats chip stepper: next year (UX_SPEC §4.9 wireframe)."
+  },
+  "statsShow": "Show",
+  "@statsShow": {
+    "description": "Confirm action of the month/year picker dialog."
+  },
+  "statsTabOverview": "Overview",
+  "@statsTabOverview": {
+    "description": "Stats tab: the overview (UX_SPEC §4.9)."
+  },
+  "statsTabTracks": "Tracks",
+  "@statsTabTracks": {
+    "description": "Stats tab: top tracks (UX_SPEC §4.9)."
+  },
+  "statsTabArtists": "Artists",
+  "@statsTabArtists": {
+    "description": "Stats tab: top artists (UX_SPEC §4.9)."
+  },
+  "statsTabAlbums": "Albums",
+  "@statsTabAlbums": {
+    "description": "Stats tab: top albums (UX_SPEC §4.9)."
+  },
+  "statsTabHistory": "History",
+  "@statsTabHistory": {
+    "description": "Stats tab: recent listens (UX_SPEC §4.9)."
+  },
+  "statsOpenRecap": "Open recap",
+  "@statsOpenRecap": {
+    "description": "Button that opens the recap story (UX_SPEC §4.9)."
+  },
+  "statsDueRecapTitle": "{period} recap",
+  "@statsDueRecapTitle": {
+    "description": "Title of the due-recap card on Stats (UX_SPEC §4.9).",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsKpiListenTime": "Listening time",
+  "@statsKpiListenTime": {
+    "description": "Stats KPI tile: total listening time in the period."
+  },
+  "statsKpiPlays": "Plays",
+  "@statsKpiPlays": {
+    "description": "Stats KPI tile: play count in the period."
+  },
+  "statsKpiTracks": "Tracks",
+  "@statsKpiTracks": {
+    "description": "Stats KPI tile: distinct tracks in the period."
+  },
+  "statsKpiArtists": "Artists",
+  "@statsKpiArtists": {
+    "description": "Stats KPI tile: distinct artists in the period."
+  },
+  "statsKpiAlbums": "Albums",
+  "@statsKpiAlbums": {
+    "description": "Stats KPI tile: distinct albums in the period."
+  },
+  "statsKpiActiveDays": "Active days",
+  "@statsKpiActiveDays": {
+    "description": "Stats KPI tile: days with listening in the period."
+  },
+  "statsKpiBestStreak": "{count}-day best streak",
+  "@statsKpiBestStreak": {
+    "description": "Stats KPI sub-line: longest run of active days.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaVsPrevious": "{change} vs previous period",
+  "@statsDeltaVsPrevious": {
+    "description": "Stats KPI sub-line: change against the previous period, preformatted with its sign.",
+    "placeholders": {
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "statsActivity": "Activity",
+  "@statsActivity": {
+    "description": "Stats chart panel: listening time over the period (UX_SPEC §4.9)."
+  },
+  "statsActivityPerDay": "Listening time per day",
+  "@statsActivityPerDay": {
+    "description": "Stats activity chart caption for day-granularity periods."
+  },
+  "statsActivityPerMonth": "Listening time per month",
+  "@statsActivityPerMonth": {
+    "description": "Stats activity chart caption for month-granularity periods."
+  },
+  "statsActivityPerYear": "Listening time per year",
+  "@statsActivityPerYear": {
+    "description": "Stats activity chart caption for lifetime periods."
+  },
+  "statsWhenYouListen": "When you listen",
+  "@statsWhenYouListen": {
+    "description": "Stats chart panel: listening time by hour of day (UX_SPEC §4.9)."
+  },
+  "statsWeekdays": "Weekdays",
+  "@statsWeekdays": {
+    "description": "Stats chart panel: listening time by weekday (UX_SPEC §4.9)."
+  },
+  "statsTopArtists": "Top artists",
+  "@statsTopArtists": {
+    "description": "Stats panel: the period's most played artists."
+  },
+  "statsTopTracks": "Top tracks",
+  "@statsTopTracks": {
+    "description": "Stats panel: the period's most played tracks."
+  },
+  "statsTopAlbums": "Top albums",
+  "@statsTopAlbums": {
+    "description": "Stats panel: the period's most played albums."
+  },
+  "statsSeeAll": "See all",
+  "@statsSeeAll": {
+    "description": "Stats overview: open the full ranked list tab."
+  },
+  "statsPlaysLine": "{plays, plural, =1{1 play} other{{plays} plays}} · {time}",
+  "@statsPlaysLine": {
+    "description": "Ranked row sub-line: plays and listening time, time preformatted.",
+    "placeholders": {
+      "plays": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsListenerType": "Listener type",
+  "@statsListenerType": {
+    "description": "Stats panel title for the derived listener persona."
+  },
+  "statsBusiestDay": "Busiest day: {date} · {time}",
+  "@statsBusiestDay": {
+    "description": "Stats persona panel line: the period's busiest day, both parts preformatted.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsNewArtists": "{count, plural, =1{1 new artist discovered} other{{count} new artists discovered}}",
+  "@statsNewArtists": {
+    "description": "Stats persona panel line: artists first heard in the period.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsSources": "Sources",
+  "@statsSources": {
+    "description": "Stats panel: where the period's listens came from."
+  },
+  "statsSourceLine": "{source} · {count} ({pct}%)",
+  "@statsSourceLine": {
+    "description": "Stats sources legend line; numbers preformatted by the caller.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      },
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "statsSourcesLabel": "Where your listens come from",
+  "@statsSourcesLabel": {
+    "description": "Semantics label for the sources segmented bar."
+  },
+  "statsPersonaNightOwl": "Night owl",
+  "@statsPersonaNightOwl": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaNightOwlDescription": "Most of your music plays after dark.",
+  "@statsPersonaNightOwlDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaEarlyBird": "Early bird",
+  "@statsPersonaEarlyBird": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaEarlyBirdDescription": "You start the day with music already playing.",
+  "@statsPersonaEarlyBirdDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaLoyalist": "The loyalist",
+  "@statsPersonaLoyalist": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaLoyalistDescription": "You know what you love and you keep coming back to it.",
+  "@statsPersonaLoyalistDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaExplorer": "The explorer",
+  "@statsPersonaExplorer": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaExplorerDescription": "Always digging for something you haven't heard.",
+  "@statsPersonaExplorerDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaMarathoner": "The marathoner",
+  "@statsPersonaMarathoner": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaMarathonerDescription": "Long sessions, barely a pause.",
+  "@statsPersonaMarathonerDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsPersonaEclectic": "The eclectic",
+  "@statsPersonaEclectic": {
+    "description": "Listener persona name (engine-derived)."
+  },
+  "statsPersonaEclecticDescription": "No single sound holds you for long.",
+  "@statsPersonaEclecticDescription": {
+    "description": "Listener persona blurb."
+  },
+  "statsSourceLocal": "Azurose",
+  "@statsSourceLocal": {
+    "description": "Listen source label: played in Azurose (engine ListenSource::Local)."
+  },
+  "statsSourceSpotify": "Spotify",
+  "@statsSourceSpotify": {
+    "description": "Listen source label: imported from Spotify."
+  },
+  "statsSourceAppleMusic": "Apple Music",
+  "@statsSourceAppleMusic": {
+    "description": "Listen source label: imported from Apple Music."
+  },
+  "statsSourceLastFm": "Last.fm",
+  "@statsSourceLastFm": {
+    "description": "Listen source label: imported from Last.fm."
+  },
+  "statsSourceListenBrainz": "ListenBrainz",
+  "@statsSourceListenBrainz": {
+    "description": "Listen source label: imported from ListenBrainz."
+  },
+  "statsSourceYouTubeMusic": "YouTube Music",
+  "@statsSourceYouTubeMusic": {
+    "description": "Listen source label: imported from YouTube Music."
+  },
+  "statsCalculating": "Calculating…",
+  "@statsCalculating": {
+    "description": "Stats loading line for a big history (UX_SPEC §8.1)."
+  },
+  "statsNoListensTitle": "No listens yet",
+  "@statsNoListensTitle": {
+    "description": "Stats empty state title: the history holds no listens (UX_SPEC §8.1)."
+  },
+  "statsNoListensBody": "A listen counts when you play at least half of a track or four minutes of it. Plays in Azurose are recorded here automatically, or import your history from another service.",
+  "@statsNoListensBody": {
+    "description": "Stats empty state body: when a listen counts and how to fill the page (UX_SPEC §8.1)."
+  },
+  "statsNoListensPeriodTitle": "Nothing here",
+  "@statsNoListensPeriodTitle": {
+    "description": "Stats period-empty panel title: no listens in the chosen period."
+  },
+  "statsNoListensPeriodBody": "No listens in this period. Pick another period above.",
+  "@statsNoListensPeriodBody": {
+    "description": "Stats period-empty panel body."
+  },
+  "statsHistoryOffTitle": "Listening history is off",
+  "@statsHistoryOffTitle": {
+    "description": "Stats history-off state title (UX_SPEC §8.1)."
+  },
+  "statsHistoryOffBody": "Turn it on to see your stats. New plays are not recorded while it is off; existing history stays.",
+  "@statsHistoryOffBody": {
+    "description": "Stats history-off state body (UX_SPEC §8.1)."
+  },
+  "statsTurnOnHistory": "Turn on listening history",
+  "@statsTurnOnHistory": {
+    "description": "Stats history-off action: writes the ListeningStats setting (UX_SPEC §8.1)."
+  },
+  "statsErrorTitle": "Can't read your history",
+  "@statsErrorTitle": {
+    "description": "Stats error state title (UX_SPEC §8.1)."
+  },
+  "statsErrorBody": "Your listening history could not be read. Try again.",
+  "@statsErrorBody": {
+    "description": "Stats error state body (UX_SPEC §8.2 rule 2)."
+  },
+  "statsImporting": "Importing {file}…",
+  "@statsImporting": {
+    "description": "Stats banner while a history import runs (UX_SPEC §8.1).",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecentListens": "Recent listens",
+  "@statsRecentListens": {
+    "description": "Stats History tab panel title."
+  },
+  "statsNoRecentListens": "No listens yet.",
+  "@statsNoRecentListens": {
+    "description": "Stats History tab: the period holds no listens to list."
+  },
+  "statsImportedListens": "Imported listens",
+  "@statsImportedListens": {
+    "description": "Stats History tab section: per-source imported listens with a remove action (UX_SPEC §4.9)."
+  },
+  "statsClearSourceAction": "Remove",
+  "@statsClearSourceAction": {
+    "description": "Stats History tab: remove one source's imported listens."
+  },
+  "statsClearSourceTitle": "Remove imported listens?",
+  "@statsClearSourceTitle": {
+    "description": "Confirmation title for clearing one source's imported listens."
+  },
+  "statsClearSourceBody": "This deletes {count, plural, =1{your 1 listen} other{all {count} listens}} imported from {source}. Export first if you want a copy.",
+  "@statsClearSourceBody": {
+    "description": "Confirmation body for a per-source clear: count and source preformatted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "statsClearSourceBodyAll": "This deletes all listens imported from {source} across your whole history. Export first if you want a copy.",
+  "@statsClearSourceBodyAll": {
+    "description": "Confirmation body for a per-source clear when the all-time count is not loaded yet.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "statsLastImport": "Last import",
+  "@statsLastImport": {
+    "description": "Stats panel heading above the latest import report."
+  },
+  "statsImportFileUnknownFormat": "unknown format",
+  "@statsImportFileUnknownFormat": {
+    "description": "Import report line: a file whose format the engine did not detect."
+  },
+  "statsImportFileLine": "{name} · {format} · {listens, plural, =1{1 listen} other{{listens} listens}} · {skipped} skipped",
+  "@statsImportFileLine": {
+    "description": "Import report per-file line; numbers preformatted by the caller.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "format": {
+        "type": "String"
+      },
+      "listens": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "statsImportSummary": "{added, plural, =1{1 added} other{{added} added}} · {duplicates, plural, =1{1 duplicate} other{{duplicates} duplicates}} · {matched} linked to library tracks",
+  "@statsImportSummary": {
+    "description": "Import report totals line; numbers preformatted by the caller.",
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "duplicates": {
+        "type": "int"
+      },
+      "matched": {
+        "type": "int"
+      }
+    }
+  },
+  "statsJustNow": "just now",
+  "@statsJustNow": {
+    "description": "Recent-listen relative time: under a minute ago."
+  },
+  "statsMinutesAgo": "{minutes} min ago",
+  "@statsMinutesAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsHoursAgo": "{hours} h ago",
+  "@statsHoursAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDaysAgo": "{days} d ago",
+  "@statsDaysAgo": {
+    "description": "Recent-listen relative time.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWeekdayMon": "Mon",
+  "@statsWeekdayMon": {
+    "description": "Short weekday label (chart tick), Monday first."
+  },
+  "statsWeekdayTue": "Tue",
+  "@statsWeekdayTue": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayWed": "Wed",
+  "@statsWeekdayWed": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayThu": "Thu",
+  "@statsWeekdayThu": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdayFri": "Fri",
+  "@statsWeekdayFri": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdaySat": "Sat",
+  "@statsWeekdaySat": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsWeekdaySun": "Sun",
+  "@statsWeekdaySun": {
+    "description": "Short weekday label (chart tick)."
+  },
+  "statsActivityChartLabel": "Activity chart: listening time per {unit}. Busiest: {peak}.",
+  "@statsActivityChartLabel": {
+    "description": "Semantics label for the activity bar chart; unit and peak preformatted.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      },
+      "peak": {
+        "type": "String"
+      }
+    }
+  },
+  "statsClockChartLabel": "Listening clock chart: busiest hour {hour}, {time}.",
+  "@statsClockChartLabel": {
+    "description": "Semantics label for the hour-of-day chart; both parts preformatted.",
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsWeekdaysChartLabel": "Weekdays chart: busiest day {day}, {time}.",
+  "@statsWeekdaysChartLabel": {
+    "description": "Semantics label for the weekday chart; both parts preformatted.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapPreparing": "Preparing your recap",
+  "@statsRecapPreparing": {
+    "description": "Recap loading state (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapEmptyTitle": "Not enough listening yet",
+  "@statsRecapEmptyTitle": {
+    "description": "Recap empty state title (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapEmptyBody": "Play some music and your recap fills in.",
+  "@statsRecapEmptyBody": {
+    "description": "Recap empty state body."
+  },
+  "statsRecapErrorTitle": "Couldn't build the recap",
+  "@statsRecapErrorTitle": {
+    "description": "Recap error state title (UX_SPEC §8.1 S15)."
+  },
+  "statsRecapErrorBody": "Your recap could not be prepared. Try again.",
+  "@statsRecapErrorBody": {
+    "description": "Recap error state body."
+  },
+  "statsRecapProgressLabel": "Recap slide {current} of {total}",
+  "@statsRecapProgressLabel": {
+    "description": "Semantics label for the story progress strip.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRecapPreviousSlide": "Previous slide",
+  "@statsRecapPreviousSlide": {
+    "description": "Recap story: go to the previous slide (also the left tap zone's label)."
+  },
+  "statsRecapNextSlide": "Next slide",
+  "@statsRecapNextSlide": {
+    "description": "Recap story: go to the next slide (also the right tap zone's label)."
+  },
+  "statsRecapCloseTooltip": "Close recap",
+  "@statsRecapCloseTooltip": {
+    "description": "Recap story close button tooltip; Esc closes too (UX_SPEC §4.9)."
+  },
+  "statsRecapYourRecap": "Your {period} recap",
+  "@statsRecapYourRecap": {
+    "description": "Recap story intro title; period preformatted.",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapIntroBody": "{plays, plural, =1{1 play} other{{plays} plays}} across {artists, plural, =1{1 artist} other{{artists} artists}}. Here is how your {period} sounded.",
+  "@statsRecapIntroBody": {
+    "description": "Recap story intro line; numbers and period preformatted.",
+    "placeholders": {
+      "plays": {
+        "type": "int"
+      },
+      "artists": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapTapHint": "Tap right to continue, left to go back. Esc closes.",
+  "@statsRecapTapHint": {
+    "description": "Recap story hint under the intro slide (UX_SPEC §4.9)."
+  },
+  "statsRecapMinutesLabel": "Minutes listened",
+  "@statsRecapMinutesLabel": {
+    "description": "Recap minutes slide kicker."
+  },
+  "statsRecapDaysOfMusic": "that's {days} days of music",
+  "@statsRecapDaysOfMusic": {
+    "description": "Recap minutes slide sub-line; days preformatted with one decimal.",
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapHoursOfMusic": "that's {hours} hours of music",
+  "@statsRecapHoursOfMusic": {
+    "description": "Recap minutes slide sub-line; hours preformatted with one decimal.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapDifferentTracks": "{count, plural, =1{1 different track} other{{count} different tracks}}",
+  "@statsRecapDifferentTracks": {
+    "description": "Recap minutes slide line; count preformatted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRecapFirstListenKicker": "First listen",
+  "@statsRecapFirstListenKicker": {
+    "description": "Recap first-listen slide kicker."
+  },
+  "statsRecapTopArtistKicker": "Your most played artist",
+  "@statsRecapTopArtistKicker": {
+    "description": "Recap top-artist slide kicker."
+  },
+  "statsRecapTopTrackKicker": "Your most played track",
+  "@statsRecapTopTrackKicker": {
+    "description": "Recap top-track slide kicker."
+  },
+  "statsRecapTopAlbumsKicker": "Top albums",
+  "@statsRecapTopAlbumsKicker": {
+    "description": "Recap top-albums slide kicker."
+  },
+  "statsRecapMonthByMonthKicker": "Month by month",
+  "@statsRecapMonthByMonthKicker": {
+    "description": "Recap monthly-top slide kicker."
+  },
+  "statsRecapBiggestMonth": "{name} was your biggest month",
+  "@statsRecapBiggestMonth": {
+    "description": "Recap monthly-top slide headline; month name preformatted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapClockKicker": "Listening clock",
+  "@statsRecapClockKicker": {
+    "description": "Recap clock slide kicker."
+  },
+  "statsRecapClockBody": "You listen most around {hour}:00",
+  "@statsRecapClockBody": {
+    "description": "Recap clock slide line; hour preformatted two-digit.",
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapHabitsKicker": "How you listened",
+  "@statsRecapHabitsKicker": {
+    "description": "Recap habits slide kicker."
+  },
+  "statsHabitBusiestDay": "busiest day · {time}",
+  "@statsHabitBusiestDay": {
+    "description": "Recap habit tile label; time preformatted.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "statsHabitLongestStreak": "longest streak in a row",
+  "@statsHabitLongestStreak": {
+    "description": "Recap habit tile label."
+  },
+  "statsHabitDaysWithMusic": "days with music",
+  "@statsHabitDaysWithMusic": {
+    "description": "Recap habit tile label."
+  },
+  "statsHabitNewArtists": "new artists discovered",
+  "@statsHabitNewArtists": {
+    "description": "Recap habit tile label."
+  },
+  "statsRecapInReview": "{period} in review",
+  "@statsRecapInReview": {
+    "description": "Recap summary slide kicker; period preformatted.",
+    "placeholders": {
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecapOpenStats": "Open stats",
+  "@statsRecapOpenStats": {
+    "description": "Recap summary slide action: close the story and show Stats."
+  },
+  "statsRecapDone": "Done",
+  "@statsRecapDone": {
+    "description": "Recap summary slide action: close the story."
+  },
+  "statsDismissRecapCard": "Dismiss recap",
+  "@statsDismissRecapCard": {
+    "description": "Tooltip of the due-recap card's dismiss button; also marks it seen (UX_SPEC §4.9)."
+  },
+  "statsTurnOnFailed": "Couldn't turn on listening history. Try again.",
+  "@statsTurnOnFailed": {
+    "description": "Snackbar when writing the ListeningStats setting from Stats fails."
+  },
+  "statsActionFailed": "That didn't work. Try again.",
+  "@statsActionFailed": {
+    "description": "Generic snackbar for a failed history tool action on Stats."
+  },
+  "statsUnitDay": "day",
+  "@statsUnitDay": {
+    "description": "Unit word in the activity chart semantics label for day-granularity periods."
+  },
+  "statsUnitMonth": "month",
+  "@statsUnitMonth": {
+    "description": "Unit word in the activity chart semantics label for month-granularity periods."
+  },
+  "statsUnitYear": "year",
+  "@statsUnitYear": {
+    "description": "Unit word in the activity chart semantics label for lifetime periods."
+  },
+  "statsPeriodThisWeek": "This week",
+  "@statsPeriodThisWeek": {
+    "description": "Period label for the this-week recap range."
+  },
+  "statsPeriodLast4Weeks": "Last 4 weeks",
+  "@statsPeriodLast4Weeks": {
+    "description": "Period label for the last-four-weeks recap range."
+  },
+  "statsPeriodLast6Months": "Last 6 months",
+  "@statsPeriodLast6Months": {
+    "description": "Period label for the last-six-months recap range."
+  },
+  "statsDurationHours": "{hours} h",
+  "@statsDurationHours": {
+    "description": "Listening-duration unit for whole hours; the number is preformatted.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "statsDurationMinutes": "{minutes} min",
+  "@statsDurationMinutes": {
+    "description": "Listening-duration unit for minutes; the number is preformatted.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
   }
 }

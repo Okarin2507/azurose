@@ -25,6 +25,7 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/search.dart';
+import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,6 +81,12 @@ final class ShotDriver {
         _ref.read(searchControllerProvider.notifier).setQuery('a');
       case 'onboarding':
         _router.go(OnboardingRoutes.onboarding);
+      case 'stats':
+        _router.go(StatsRoutes.stats);
+      case 'stats-recap':
+        _router.go(
+          StatsRoutes.recapFor(RecapPeriod.year(DateTime.now().year - 1)),
+        );
       case 'pane':
         _openPane(SupportingPaneTab.upNext);
       case 'pane-lyrics':
@@ -157,6 +164,12 @@ final class ShotDriver {
         _expectPath(SearchRoutes.search);
       case 'onboarding':
         _expectPath(OnboardingRoutes.onboarding);
+      case 'stats':
+        _expectPath(StatsRoutes.stats);
+      case 'stats-recap':
+        if (!_currentPath.startsWith('${StatsRoutes.stats}/recap/')) {
+          throw StateError('stats-recap did not open a recap route');
+        }
       case 'pane':
         _expectPane(SupportingPaneTab.upNext);
       case 'pane-lyrics':

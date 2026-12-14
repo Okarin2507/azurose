@@ -465,7 +465,16 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `EngineEventDto` carries `UndoAvailableDto { kind, token, expires_at_ms }` and the withdrawn
   token. Library, queue and stats pages are clamped to
   500 rows at the bridge (`MAX_PAGE_ROWS`) on top of the engine caps; collections and recaps are
-  bounded payloads. The bridge never reads `library.json`.
+  bounded payloads. The bridge never reads `library.json`. The WP5.7 stats surface in
+  `api/stats.rs` adds `compute_recap(request, period)` (`History::ComputeRecap`; the summary is
+  read back with `recap(request)` after `History::RecapReady`), `mark_recap_seen(period)`
+  (`History::MarkRecapSeen`), and `clear_listens_from(source)` (the per-source
+  `History::ClearListens` filter the Stats History tab removes with), alongside the existing
+  paged `stats()`, `import_listens`/`export_listens` and whole-history `clear_listens`. The
+  Dart projection store folds the bridge's `history` event payload
+  (`api/event/history.rs`: `ListensChanged`, `RecapDue`, `RecapReady`, `ListenImportDone`)
+  into its state, so the Stats page and recap story reload and offer recaps from events
+  alone; aggregation stays off-thread in the engine (`RecapSummary`), and Dart only formats.
 - **Settings.** `settings()`, `peq_profiles()`, `peq_enabled()` and `color_preferences()` read
   through `Engine::settings()`, an actor query answered from the coordinator's in-memory
   `AppSettings`; `response_curve` returns `PeqCurve { points, effective_preamp }` (the sampled

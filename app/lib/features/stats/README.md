@@ -1,17 +1,24 @@
 # Stats
 
-**Purpose.** Listening statistics and recaps (UX_SPEC §2.1 destination 4, §3.1 S14/S15, §4.9).
+**Purpose.** Listening statistics and recaps (UX_SPEC §2.1 destination 4, §3.1 S14/S15, §4.9):
+one time control (rolling ranges or a picked month/year chip), Overview/Tracks/Artists/
+Albums/History tabs, KPI tiles, `CustomPainter` bar charts, and the fullscreen recap story.
 
-**Routes.** `/stats`; `/stats/recap/:period` arrives with P5.
+**Routes.** `/stats`; `/stats/recap/:period` (`m2026-03`, `y2026`, `week`, `4w`, `6m`,
+`lifetime`, optional `?fromDue=1`) as a fullscreen dialog page.
 
-**Commands sent.** None in P4. P5 calls `stats()` and `recap(request)` after `RecapReady`.
+**Commands sent.** `computeRecap` + `recapSummary` (off-thread aggregation in Rust),
+`markRecapSeen`, `importListens`/`exportListens`/`clearListens`/`clearListensSource`,
+`settings()`+`saveSettings` (turn history on), `playTracks` (a ranked track row),
+`trackCoverPath` (ranked covers). No bridge call from a widget.
 
-**Events read.** `Collections::StatsUpdated` (generation bump), `History::ListensChanged`,
-`History::RecapReady`.
+**Events read.** `History::ListensChanged` (reload), `History::RecapReady` (summary lands),
+`History::RecapDue` (due card), `History::ListenImportDone` (banner clears, report shows);
+settings generation (history on/off flag).
 
-**Selectors.** `projectionProvider` (the stats generation), then the P5 stats providers.
+**Selectors.** `statsControllerProvider` (page state), `recapControllerProvider` (story,
+family by period), `projectionProvider` (history events above).
 
-**Structure.** P4 has the page only; P5 adds `application/` and the chart sections.
-
-**P5 TODO.** Overview KPIs, Tracks/Artists/Albums/History tabs, the recap story, history on/off
-states (UX_SPEC §8.1).
+**Structure.** `application/` two controllers; `presentation/layouts` the page frame with
+the time control and §8 states; `sections/` overview, rankings, history and the story;
+`widgets/` bar chart + chart data, ranked rows, due card, dialogs, formatting.

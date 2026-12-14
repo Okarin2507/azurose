@@ -126,6 +126,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
       artistPictureChanged: state.artistPictureChanged,
+      listensVersion: state.listensVersion,
+      listensCount: state.listensCount,
+      recapDue: state.recapDue,
+      recapReady: state.recapReady,
+      listenImportDone: state.listenImportDone,
       quitRequested: state.quitRequested,
       // A snapshot carries no window action: the last one (and its count) survives a
       // resync so the observer neither replays it nor loses the edge count.
@@ -209,7 +214,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
 
     // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
     // no provider rebuild runs four times a second (§7.3 rule 4).
-    if (!_changesState(event)) {
+    if (!eventChangesProjectionState(event)) {
       return;
     }
 
@@ -266,7 +271,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
         playback: playback,
         queue: event.queue == null
             ? null
-            : _mergeQueue(event.queue!, snapshot.queue),
+            : mergeProjectionQueue(event.queue!, snapshot.queue),
         audio: audio,
         libraryMeta: event.libraryMeta,
         settingsGeneration: event.settingsChanged
@@ -305,6 +310,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
           : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
       artistPictureChanged:
           event.artistPictureChanged ?? state.artistPictureChanged,
+      listensVersion: event.listensChanged?.version ?? state.listensVersion,
+      listensCount: event.listensChanged?.count ?? state.listensCount,
+      recapDue: event.recapDue ?? state.recapDue,
+      recapReady: event.recapReady ?? state.recapReady,
+      listenImportDone: event.listenImportDone ?? state.listenImportDone,
       quitRequested: quitRequested,
       windowAction: windowAction,
       windowActionSeq: windowActionSeq,
@@ -360,6 +370,11 @@ final class ProjectionController extends Notifier<ProjectionState> {
         playbackFailedDismissed: current.playbackFailedDismissed,
         scanProgress: current.scanProgress,
         artistPictureChanged: current.artistPictureChanged,
+        listensVersion: current.listensVersion,
+        listensCount: current.listensCount,
+        recapDue: current.recapDue,
+        recapReady: current.recapReady,
+        listenImportDone: current.listenImportDone,
         quitRequested: current.quitRequested,
         windowAction: current.windowAction,
         windowActionSeq: current.windowActionSeq,
@@ -367,38 +382,6 @@ final class ProjectionController extends Notifier<ProjectionState> {
       );
     });
   }
-
-  /// Whether an event updates anything the shell observes through a provider.
-  bool _changesState(ProjectionEvent event) =>
-      event.currentChanged ||
-      event.playing != null ||
-      event.durationS != null ||
-      event.buffering != null ||
-      event.queue != null ||
-      event.lyricsChanged ||
-      event.audio != null ||
-      event.libraryMeta != null ||
-      event.scanProgress != null ||
-      event.scanFinishedCancelled != null ||
-      event.artistPictureChanged != null ||
-      event.settingsChanged ||
-      event.collectionsChanged ||
-      event.statsChanged ||
-      event.notice != null ||
-      event.outputDeviceLost != null ||
-      event.undo != null ||
-      event.undoExpiredToken != null ||
-      event.quitRequested ||
-      event.windowAction != null ||
-      event.engineStopped ||
-      event.devices != null ||
-      event.directStatus != null ||
-      event.streamInfoChanged ||
-      event.accent != null ||
-      event.systemDark != null ||
-      event.trayAvailable != null ||
-      event.power != null ||
-      event.discordStatus != null;
 
   void _onStreamError(Object error) {
     if (_disposed || state.engineStopped) {
@@ -418,28 +401,6 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = const ProjectionState.failed('the engine event stream ended');
   }
 
-  /// Merges a `QueueChanged` event's queue with the snapshot's.
-  ///
-  /// The event is authoritative for counts, the current ref and the
-  /// upcoming source start (WP5.4 review). Its source summary, when
-  /// present (`sourceKnown`), replaces the title/cursor wholesale —
-  /// including a null title (an untitled source must not inherit the
-  /// previous source's name, round 2); summaries the event omits preserve
-  /// the snapshot's. A null current ref clears the highlight.
-  QueueState _mergeQueue(QueueState eventQueue, QueueState previous) =>
-      eventQueue.copyWith(
-        sourceTitle:
-            eventQueue.sourceTitle ??
-            (eventQueue.sourceKnown ? null : previous.sourceTitle),
-        clearSourceTitle:
-            eventQueue.sourceKnown && eventQueue.sourceTitle == null,
-        sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
-        upcomingSourceStart: eventQueue.upcomingSourceStart,
-        sourceKnown: eventQueue.sourceKnown || previous.sourceKnown,
-        currentRef: eventQueue.currentRef,
-        clearCurrentRef: eventQueue.currentRef == null,
-      );
-
   /// Dismisses the playback-failure surface for the currently recorded
   /// failed track (WP5.3 review round 1). Kept in store state so closing
   /// and reopening the player cannot resurrect it; a new failure (new
@@ -451,21 +412,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
         current.playbackFailedDismissed) {
       return;
     }
-    state = ProjectionState.ready(
-      current.snapshot!,
-      notice: current.notice,
-      lyrics: current.lyrics,
-      outputDeviceLost: current.outputDeviceLost,
-      undo: current.undo,
-      undoExpiredToken: current.undoExpiredToken,
-      playbackFailedTrackKey: current.playbackFailedTrackKey,
-      playbackFailedDismissed: true,
-      scanProgress: current.scanProgress,
-      scanFinishedCancelled: current.scanFinishedCancelled,
-      artistPictureChanged: current.artistPictureChanged,
-      quitRequested: current.quitRequested,
-      engineStopped: current.engineStopped,
-    );
+    state = current.withPlaybackFailureDismissed();
   }
 
   /// Applies [token]; the engine answers with `UndoExpired`.

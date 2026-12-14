@@ -7,10 +7,11 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_models.dart';
+import 'package:azurose/core/bridge/bridge_settings_api.dart';
+import 'package:azurose/core/bridge/bridge_stats_api.dart';
 import 'package:azurose/core/bridge/event_models.dart';
 import 'package:azurose/core/bridge/library_models.dart';
 import 'package:azurose/core/bridge/online_models.dart';
-import 'package:azurose/core/bridge/bridge_settings_api.dart';
 import 'package:azurose/core/bridge/track_scope.dart';
 
 /// Engine lifecycle and the attach stream.
@@ -337,4 +338,5 @@ abstract interface class Bridge
         PlayerBridge,
         OnlineBridge,
         PortalBridge,
-        SettingsBridge {}
+        SettingsBridge,
+        StatsBridge {}

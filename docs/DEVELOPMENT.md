@@ -491,6 +491,8 @@ non-zero before the bridge starts.
 | `pane` | supporting pane open on "Up next" (WP5.1) |
 | `pane-lyrics` | supporting pane open on "Lyrics" (WP5.1) |
 | `player` | full-player route (WP5.1) |
+| `stats` | Stats destination (WP5.7) |
+| `stats-recap` | last year's recap story (WP5.7) |
 
 Window size is not a step: the Linux runner sizes the window once and has no resize channel.
 It opens maximized, falling back to the monitor work area when no window manager honours the

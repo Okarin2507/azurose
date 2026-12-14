@@ -13,7 +13,8 @@
 /// `settings` (Settings index) and `settings-eq` (Equalizer group), plus the WP5.2
 /// library tabs `lib-artists`/`lib-tracks` and the first artist's detail (`artist`), plus
 /// WP5.13's `onboarding` (the first-run welcome screen; needs a fresh app dir
-/// with no library folders and no tracks, or the router gate sends it back).
+/// with no library folders and no tracks, or the router gate sends it back), plus
+/// WP5.7's `stats` (the Stats destination) and `stats-recap` (last year's recap story).
 /// Window-size steps are not offered: the Linux runner has no resize channel yet (WP4.3 only
 /// sizes the GTK window once), so the goldens cover the size classes instead.
 library;
@@ -89,6 +90,8 @@ const Set<String> shotStepNames = <String>{
   'lib-tracks',
   'artist',
   'onboarding',
+  'stats',
+  'stats-recap',
 };
 
 /// Parses `AZUROSE_SHOT_STEPS` (`step,step@ms,…`).
