@@ -28,6 +28,7 @@ import 'package:azurose/features/search/application/search_activation_controller
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_logo.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -48,11 +49,13 @@ final Provider<FocusNode> titleSearchFocusProvider = Provider<FocusNode>((
   return node;
 }, name: 'titleSearchFocus');
 
-/// The borderless title bar: app name, wide search field, window buttons.
+/// The borderless title bar: app logo and name, wide search field, window
+/// buttons.
 class TitleBar extends ConsumerStatefulWidget {
   const TitleBar({
     required this.showWindowButtons,
     this.showSearchField = true,
+    this.isSearchActive = false,
     super.key,
   });
 
@@ -68,6 +71,11 @@ class TitleBar extends ConsumerStatefulWidget {
   /// Esc), so the route's bar is drag + window buttons only (WP5.3
   /// review round 1).
   final bool showSearchField;
+
+  /// Whether the current route is Search, so the search pill highlights as
+  /// the active destination (WP5.19a: the desktop rail has no Search item,
+  /// so the pill carries the selection). Set by the shell from the location.
+  final bool isSearchActive;
 
   /// The bar's height in dp (UX_SPEC §4.1 wireframe).
   static const double height = 48;
@@ -326,6 +334,13 @@ class _TitleBarState extends ConsumerState<TitleBar> {
             Row(
               children: <Widget>[
                 const SizedBox(width: 16),
+                // The logo joins the name from 480 dp up; below that (with
+                // 200 % text) name + window buttons already fill the bar, so
+                // the bare name keeps the compact bar overflow-free.
+                if (width >= 480) ...<Widget>[
+                  const AzuroseLogo(size: 22),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   l10n.appTitle,
                   style: text.titleSmall?.copyWith(color: scheme.onSurface),
@@ -343,7 +358,18 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                             controller: _searchController,
                             focusNode: searchFocus,
                             hintText: l10n.searchHint,
-                            leading: const Icon(AzuroseIcons.search),
+                            // On /search the pill is the selected destination
+                            // (the rail has no Search item): secondaryContainer
+                            // fill + filled glyph, both official theme APIs.
+                            backgroundColor: widget.isSearchActive
+                                ? WidgetStatePropertyAll<Color?>(
+                                    scheme.secondaryContainer,
+                                  )
+                                : null,
+                            leading: Icon(
+                              AzuroseIcons.search,
+                              fill: widget.isSearchActive ? 1 : 0,
+                            ),
                             trailing: <Widget>[
                               ListenableBuilder(
                                 listenable: _searchController,

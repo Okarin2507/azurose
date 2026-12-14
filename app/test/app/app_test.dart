@@ -5,6 +5,7 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/player.dart';
@@ -28,6 +29,9 @@ void main() {
     );
 
     expect(find.byType(NavigationBar), findsOneWidget);
+    // The compact bar keeps all five destinations, Search included.
+    final NavigationBar bar = tester.widget(find.byType(NavigationBar));
+    expect(bar.destinations, hasLength(5));
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(LibraryPage), findsOneWidget);
     // The mini player is part of the shell at compact width.
@@ -92,18 +96,31 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1000, 800));
 
-    // The title bar's field carries the same glyph (WP5.1); the rail item is
-    // the destination tap.
-    await tester.tap(
+    // WP5.19a: the desktop rail has no Search item (Library, Playlists,
+    // Stats, Settings only) — the title-bar field is the Search entry point.
+    NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.destinations, hasLength(4));
+    expect(
       find.descendant(
         of: find.byType(NavigationRail),
         matching: find.byIcon(AzuroseIcons.search),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(TitleBar),
+        matching: find.byType(SearchBar),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.byType(SearchPage), findsOneWidget);
     expect(find.byType(LibraryPage), findsNothing);
+    // Nothing in the rail is highlighted on /search.
+    rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.selectedIndex, isNull);
   });
 
   testWidgets('an unknown location falls back to Library', (

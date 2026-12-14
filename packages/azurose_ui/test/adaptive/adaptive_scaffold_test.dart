@@ -23,7 +23,11 @@ class _Harness extends StatelessWidget {
     this.selectedIndex = 0,
     this.body,
     this.bottomBar,
+    this.railDestinations,
+    this.railSelectedIndex,
+    this.onRailSelected,
     this.railCollapsed = false,
+    this.showRailToggle = true,
     this.onRailMenuPressed,
   });
 
@@ -31,7 +35,11 @@ class _Harness extends StatelessWidget {
   final int selectedIndex;
   final Widget? body;
   final Widget? bottomBar;
+  final List<AdaptiveDestination>? railDestinations;
+  final int? railSelectedIndex;
+  final ValueChanged<int>? onRailSelected;
   final bool railCollapsed;
+  final bool showRailToggle;
   final VoidCallback? onRailMenuPressed;
 
   @override
@@ -42,7 +50,11 @@ class _Harness extends StatelessWidget {
         destinations: _destinations,
         selectedIndex: selectedIndex,
         onDestinationSelected: onSelected,
+        railDestinations: railDestinations,
+        railSelectedIndex: railSelectedIndex,
+        onRailDestinationSelected: onRailSelected,
         railCollapsed: railCollapsed,
+        showRailToggle: showRailToggle,
         onRailMenuPressed: onRailMenuPressed,
         body:
             body ??
@@ -93,7 +105,11 @@ void main() {
     int selectedIndex = 0,
     Widget? body,
     Widget? bottomBar,
+    List<AdaptiveDestination>? railDestinations,
+    int? railSelectedIndex,
+    ValueChanged<int>? onRailSelected,
     bool railCollapsed = false,
+    bool showRailToggle = true,
     VoidCallback? onRailMenuPressed,
   }) async {
     tester.view.physicalSize = Size(width, 900);
@@ -105,7 +121,11 @@ void main() {
         selectedIndex: selectedIndex,
         body: body,
         bottomBar: bottomBar,
+        railDestinations: railDestinations,
+        railSelectedIndex: railSelectedIndex,
+        onRailSelected: onRailSelected,
         railCollapsed: railCollapsed,
+        showRailToggle: showRailToggle,
         onRailMenuPressed: onRailMenuPressed,
       ),
     );
@@ -222,6 +242,79 @@ void main() {
     // Callback at Large extended: menu button at the rail top.
     await pumpAtWidth(tester, 1440, onRailMenuPressed: () {});
     expect(find.byIcon(AzuroseIcons.menu), findsOneWidget);
+  });
+
+  testWidgets('rail destinations replace the rail set, never the bar set', (
+    WidgetTester tester,
+  ) async {
+    const List<AdaptiveDestination> railOnly = <AdaptiveDestination>[
+      AdaptiveDestination(icon: Icon(AzuroseIcons.home), label: 'Home'),
+      AdaptiveDestination(icon: Icon(AzuroseIcons.settings), label: 'Settings'),
+    ];
+    final List<int> barTaps = <int>[];
+    final List<int> railTaps = <int>[];
+
+    // Compact: the bar keeps every destination, Library included, and
+    // reports indices into the full list.
+    await pumpAtWidth(
+      tester,
+      500,
+      onSelected: barTaps.add,
+      onRailSelected: railTaps.add,
+      selectedIndex: 1,
+      railDestinations: railOnly,
+    );
+    NavigationBar bar = tester.widget(find.byType(NavigationBar));
+    expect(bar.destinations, hasLength(3));
+    expect(bar.selectedIndex, 1);
+    expect(find.text('Library'), findsOneWidget);
+
+    // Rail width: only the rail set shows; a null rail index (the current
+    // route has no rail item) highlights nothing instead of falling back
+    // to selectedIndex, and taps report rail indices to the rail callback.
+    await pumpAtWidth(
+      tester,
+      900,
+      onSelected: barTaps.add,
+      onRailSelected: railTaps.add,
+      selectedIndex: 1,
+      railDestinations: railOnly,
+    );
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.destinations, hasLength(2));
+    expect(rail.selectedIndex, isNull);
+    expect(find.text('Library'), findsNothing);
+
+    await tester.tap(find.byIcon(AzuroseIcons.settings));
+    await tester.pumpAndSettle();
+    expect(railTaps, <int>[1]);
+    expect(barTaps, isEmpty);
+
+    // A non-null rail index highlights within the rail list.
+    await pumpAtWidth(
+      tester,
+      900,
+      selectedIndex: 1,
+      railDestinations: railOnly,
+      railSelectedIndex: 1,
+    );
+    final NavigationRail selected = tester.widget(find.byType(NavigationRail));
+    expect(selected.selectedIndex, 1);
+  });
+
+  testWidgets('showRailToggle false hides the menu button at Large', (
+    WidgetTester tester,
+  ) async {
+    await pumpAtWidth(
+      tester,
+      1440,
+      showRailToggle: false,
+      onRailMenuPressed: () {},
+    );
+
+    expect(find.byIcon(AzuroseIcons.menu), findsNothing);
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.leading, isNull);
   });
 
   testWidgets('the bottom slot spans the window at every size class', (

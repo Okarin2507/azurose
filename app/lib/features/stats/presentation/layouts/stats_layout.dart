@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/skeleton_box.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/history_section.dart';
@@ -338,6 +339,8 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       );
     }
     if (summary == null) {
+      // Initial load (WP5.19a): the calculating line stays, with skeleton
+      // tiles/chart below it instead of a blank tab body.
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -348,6 +351,18 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
             l10n.statsCalculating,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
+          const SizedBox(height: 16),
+          const Row(
+            children: <Widget>[
+              Expanded(child: SkeletonBox(height: 96)),
+              SizedBox(width: 16),
+              Expanded(child: SkeletonBox(height: 96)),
+              SizedBox(width: 16),
+              Expanded(child: SkeletonBox(height: 96)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const SkeletonBox(height: 240),
         ],
       );
     }
