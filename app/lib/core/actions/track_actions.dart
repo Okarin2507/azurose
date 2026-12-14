@@ -61,8 +61,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.close,
     group: CatalogueGroup.library,
     shortcut: 'Delete',
-    // TODO(GAP-B1): no bridge wrapper for `Collections::RemoveTrackFromPlaylist`.
-    gap: 'GAP-B1: Collections::RemoveTrackFromPlaylist bridge call',
   );
   static const CatalogueAction removeFromQueue = CatalogueAction(
     id: 'track.removeFromQueue',
@@ -171,6 +169,8 @@ abstract final class TrackActions {
           unawaited(commands.toggleLikeTracks(<String>[target.trackKey])),
       if (target.onAddToPlaylist != null)
         addToPlaylist.id: target.onAddToPlaylist!,
+      if (target.onRemoveFromPlaylist != null)
+        removeFromPlaylist.id: target.onRemoveFromPlaylist!,
       if (target.onEditTags != null) editTags.id: target.onEditTags!,
       if (target.onGoToAlbum != null) goToAlbum.id: target.onGoToAlbum!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,

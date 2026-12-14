@@ -29,6 +29,11 @@ class CatalogueKeyShortcuts extends StatefulWidget {
     this.onPlayNext,
     this.onAddToQueue,
     this.onRemove,
+    this.onOpenMenu,
+    this.onRename,
+    this.onDelete,
+    this.onMoveUp,
+    this.onMoveDown,
     super.key,
   });
 
@@ -54,6 +59,21 @@ class CatalogueKeyShortcuts extends StatefulWidget {
 
   /// `Shift+Delete`: remove from the library (with its confirmation).
   final VoidCallback? onRemove;
+
+  /// `Menu` / `Shift+F10`: open the item's catalogue menu.
+  final VoidCallback? onOpenMenu;
+
+  /// `F2`: rename a playlist.
+  final VoidCallback? onRename;
+
+  /// `Delete`: delete a playlist (Undo-only).
+  final VoidCallback? onDelete;
+
+  /// `Alt+↑`: move the row up (queue and playlist rows).
+  final VoidCallback? onMoveUp;
+
+  /// `Alt+↓`: move the row down (queue and playlist rows).
+  final VoidCallback? onMoveDown;
 
   @override
   State<CatalogueKeyShortcuts> createState() => _CatalogueKeyShortcutsState();
@@ -124,6 +144,24 @@ class _CatalogueKeyShortcutsState extends State<CatalogueKeyShortcuts> {
           (
             const SingleActivator(LogicalKeyboardKey.delete, shift: true),
             widget.onRemove,
+          ),
+          (
+            const SingleActivator(LogicalKeyboardKey.contextMenu),
+            widget.onOpenMenu,
+          ),
+          (
+            const SingleActivator(LogicalKeyboardKey.f10, shift: true),
+            widget.onOpenMenu,
+          ),
+          (const SingleActivator(LogicalKeyboardKey.f2), widget.onRename),
+          (const SingleActivator(LogicalKeyboardKey.delete), widget.onDelete),
+          (
+            const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true),
+            widget.onMoveUp,
+          ),
+          (
+            const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true),
+            widget.onMoveDown,
           ),
         ];
     for (final (SingleActivator activator, VoidCallback? callback)

@@ -122,6 +122,31 @@ pub async fn pick_listen_history_files() -> Result<Vec<String>, BridgeError> {
     }
 }
 
+/// Opens the native save dialog for a playlist export (`None` = cancelled).
+///
+/// [is_zip] selects the ZIP filter and title (a playlist ZIP vs an M3U8 file); the portal
+/// returns the granted destination path, which the caller passes back unchanged so the
+/// sandboxed portal grant stays valid.
+#[frb]
+pub async fn pick_playlist_export_file(
+    suggested_name: String,
+    is_zip: bool,
+) -> Result<Option<String>, BridgeError> {
+    #[cfg(target_os = "linux")]
+    {
+        azurose_platform_linux::pick_playlist_export_file(suggested_name, is_zip)
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(picker_error(
+            "no file picker on this platform".to_owned(),
+        ))
+    }
+}
+
 /// Opens the native save dialog for a listening-history export (`None` = cancelled).
 #[frb]
 pub async fn pick_listen_export_file(

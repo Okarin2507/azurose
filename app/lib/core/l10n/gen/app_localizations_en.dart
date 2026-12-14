@@ -2859,4 +2859,148 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bitPerfectReasonOther => 'Another stage alters the signal';
+
+  @override
+  String get playlistReorderHandle => 'Drag to reorder';
+
+  @override
+  String playlistDetailSubtitle(num count, Object duration) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks',
+      one: '1 track',
+      zero: 'No tracks',
+    );
+    return '$_temp0 · $duration';
+  }
+
+  @override
+  String get playlistSmartBadge => 'Smart playlist';
+
+  @override
+  String get playlistDetailLoadError => 'Can\'t load this playlist';
+
+  @override
+  String get playlistDetailLoadErrorBody =>
+      'Check that the music folders are readable, then try again.';
+
+  @override
+  String get playlistDetailNotFound => 'This playlist is not here any more';
+
+  @override
+  String get playlistDetailNotFoundBody =>
+      'It was deleted or the collections file changed.';
+
+  @override
+  String get playlistDetailEmpty => 'This playlist is empty';
+
+  @override
+  String get playlistDetailEmptyBody =>
+      'Add songs from your library to fill it.';
+
+  @override
+  String get playlistDetailEmptySmartBody => 'No tracks match these rules yet.';
+
+  @override
+  String get playlistDetailAddSongs => 'Add songs';
+
+  @override
+  String get playlistLinkImportTitle => 'Import from a link';
+
+  @override
+  String get playlistLinkImportBody =>
+      'Paste a public Spotify or YouTube Music playlist link. Tracks already in your library are matched; the rest are skipped.';
+
+  @override
+  String get playlistLinkUrlLabel => 'Playlist link';
+
+  @override
+  String get playlistLinkNameHelper =>
+      'Leave empty to use the playlist\'s own name.';
+
+  @override
+  String get playlistLinkUrlRequired => 'Enter a playlist link';
+
+  @override
+  String get playlistLinkImportEmpty =>
+      'No tracks from this link are in your library';
+
+  @override
+  String get playlistLinkDefaultName => 'Imported playlist';
+
+  @override
+  String get playlistLinkImportFailed => 'Couldn\'t import from this link';
+
+  @override
+  String get playlistLinkImporting => 'Matching tracks…';
+
+  @override
+  String get playlistLinkImportAction => 'Import';
+
+  @override
+  String get playlistBackupImportTitle => 'Import this backup?';
+
+  @override
+  String playlistBackupImportBody(num liked, num playlists) {
+    String _temp0 = intl.Intl.pluralLogic(
+      playlists,
+      locale: localeName,
+      other: '$playlists playlists',
+      one: '1 playlist',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      liked,
+      locale: localeName,
+      other: '$liked favorites',
+      one: '1 favorite',
+    );
+    return 'The backup holds $_temp0 and $_temp1.';
+  }
+
+  @override
+  String get playlistBackupMerge => 'Merge';
+
+  @override
+  String get playlistBackupReplace => 'Replace';
+
+  @override
+  String get playlistBackupReplaceTitle =>
+      'Replace your favorites and playlists with the backup?';
+
+  @override
+  String get playlistBackupReplaceBody =>
+      'This replaces every collection with the backup\'s. Your music files stay where they are.';
+
+  @override
+  String get playlistImportFile => 'Import playlist or backup…';
+
+  @override
+  String get playlistImportLink => 'Import from Spotify or YouTube Music link…';
+
+  @override
+  String get playlistsBackupRestore => 'Backup and restore…';
+
+  @override
+  String get playlistImportPickerFailed => 'Couldn\'t open the file picker';
+
+  @override
+  String get playlistImportStarted => 'Importing…';
+
+  @override
+  String get playlistImportUnsupportedFile =>
+      'Choose an M3U8 playlist or a ZIP backup';
+
+  @override
+  String get playlistImportFailed => 'Couldn\'t read that file';
+
+  @override
+  String get playlistsLoadError => 'Can\'t load your playlists';
+
+  @override
+  String get playlistsLoadErrorBody =>
+      'The collections file could not be read.';
+
+  @override
+  String get playlistsSelectPrompt => 'Select a playlist';
 }

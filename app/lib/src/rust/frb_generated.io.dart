@@ -899,6 +899,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlaylistDataDto dco_decode_playlist_data_dto(dynamic raw);
 
   @protected
+  PlaylistExportKind dco_decode_playlist_export_kind(dynamic raw);
+
+  @protected
   PlaylistHit dco_decode_playlist_hit(dynamic raw);
 
   @protected
@@ -2208,6 +2211,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaylistDataDto sse_decode_playlist_data_dto(SseDeserializer deserializer);
+
+  @protected
+  PlaylistExportKind sse_decode_playlist_export_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PlaylistHit sse_decode_playlist_hit(SseDeserializer deserializer);
@@ -3852,6 +3860,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_playlist_data_dto(
     PlaylistDataDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_playlist_export_kind(
+    PlaylistExportKind self,
     SseSerializer serializer,
   );
 

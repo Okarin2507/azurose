@@ -157,6 +157,35 @@ abstract interface class LibraryBridge {
   /// Removes one track from one playlist.
   Future<void> removeTrackFromPlaylist(int playlistId, String trackId);
 
+  /// Reorders one custom playlist (`Collections::SetPlaylistOrder`); [trackIds] is the shown order.
+  Future<void> setPlaylistOrder(int playlistId, List<String> trackIds);
+
+  /// Reorders Favorites (`Collections::SetLikedOrder`); [trackIds] is the shown order.
+  Future<void> setLikedOrder(List<String> trackIds);
+
+  /// Sets a custom playlist's cover from a local image (`Collections::SetPlaylistCover`).
+  Future<void> setPlaylistCover({
+    required int playlistId,
+    required String imagePath,
+  });
+
+  /// Removes a custom playlist's cover (`Collections::RemovePlaylistCover`).
+  Future<void> removePlaylistCover(int playlistId);
+
+  /// Exports one playlist as M3U8 (`Playlists::ExportPlaylistM3u8`); [playlistId] is ignored
+  /// for [PlaylistExportKind.liked].
+  Future<void> exportPlaylistM3u8({
+    required PlaylistExportKind kind,
+    int? playlistId,
+    required String dest,
+  });
+
+  /// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
+  Future<void> exportPlaylistZip({
+    required int playlistId,
+    required String dest,
+  });
+
   /// Toggles tracks in Favorites (the full player's heart, "Add to favorites").
   Future<void> toggleLikeTracks(List<String> trackIds);
 
@@ -375,6 +404,14 @@ abstract interface class PortalBridge {
 
   /// Opens the native save dialog for a backup ZIP; null means cancelled.
   Future<String?> pickBackupExportFile(String suggestedName);
+
+  /// Opens the native save dialog for a playlist export; [isZip] selects the ZIP filter (a
+  /// custom-playlist ZIP) instead of M3U8. Null means cancelled. The returned path is already
+  /// the portal-granted destination and must be passed to the engine unchanged.
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  });
 
   /// Opens the native listening-history import picker; an empty list means cancelled.
   Future<List<String>> pickListenHistoryFiles();

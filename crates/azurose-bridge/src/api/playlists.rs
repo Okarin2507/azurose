@@ -6,6 +6,7 @@
 //! data.
 
 use azurose_engine::protocol::command::{collections, playlists as playlists_command, Command};
+use azurose_engine::protocol::types::PlaylistExportTarget;
 use flutter_rust_bridge::frb;
 
 use crate::api::engine::{BridgeError, BridgeErrorCode, engine, send_or_closed};
@@ -14,6 +15,16 @@ pub use azurose_core::ZipArchiveSummary;
 pub use azurose_engine::protocol::query::{
     LinkImportSource, MatchedRemoteTrack, RemotePlaylistPreview, UnmatchedRemoteTrack,
 };
+
+/// Which playlist a bridge export call writes (a fieldless mirror of the engine's
+/// `PlaylistExportTarget`, which the bridge API cannot expose directly because FRB would
+/// require `freezed` for a variant with fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistExportKind {
+    Liked,
+    Custom,
+    Smart,
+}
 
 /// All custom playlists, smart playlists and the liked list, plus the generation.
 pub async fn collections() -> Result<CollectionsSnapshotDto, BridgeError> {
@@ -215,6 +226,78 @@ pub fn remove_track_from_playlist(
         Command::Collections(collections::Command::RemoveTrackFromPlaylist {
             playlist_id,
             track_id,
+        }),
+    )
+}
+
+/// Reorders one custom playlist (`Collections::SetPlaylistOrder`): `track_ids` is the list as
+/// shown after the drag, and the engine keeps every id the new order omitted.
+pub fn set_playlist_order(playlist_id: i64, track_ids: Vec<String>) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::SetPlaylistOrder {
+            playlist_id,
+            track_ids,
+        }),
+    )
+}
+
+/// Reorders Favorites (`Collections::SetLikedOrder`): `track_ids` is the list as shown.
+pub fn set_liked_order(track_ids: Vec<String>) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::SetLikedOrder(track_ids)),
+    )
+}
+
+/// Sets a custom playlist's cover from a local image (`Collections::SetPlaylistCover`).
+pub fn set_playlist_cover(playlist_id: i64, image_path: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::SetPlaylistCover {
+            playlist_id,
+            image_path: image_path.into(),
+        }),
+    )
+}
+
+/// Removes a custom playlist's cover (`Collections::RemovePlaylistCover`).
+pub fn remove_playlist_cover(playlist_id: i64) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Collections(collections::Command::RemovePlaylistCover(playlist_id)),
+    )
+}
+
+/// Exports one playlist (Favorites, custom or smart) as an M3U8 file (`Playlists::ExportPlaylistM3u8`).
+///
+/// [playlist_id] is ignored for [`PlaylistExportKind::Liked`].
+pub fn export_playlist_m3u8(
+    kind: PlaylistExportKind,
+    playlist_id: i64,
+    dest: String,
+) -> Result<(), BridgeError> {
+    let target = match kind {
+        PlaylistExportKind::Liked => PlaylistExportTarget::Liked,
+        PlaylistExportKind::Custom => PlaylistExportTarget::Custom(playlist_id),
+        PlaylistExportKind::Smart => PlaylistExportTarget::Smart(playlist_id),
+    };
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::ExportPlaylistM3u8 {
+            target,
+            dest: dest.into(),
+        }),
+    )
+}
+
+/// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
+pub fn export_playlist_zip(playlist_id: i64, dest: String) -> Result<(), BridgeError> {
+    send_or_closed(
+        &engine()?,
+        Command::Playlists(playlists_command::Command::ExportPlaylistZip {
+            playlist_id,
+            dest: dest.into(),
         }),
     )
 }

@@ -97,6 +97,51 @@ mixin FrbOverlayBridge implements Bridge {
       );
 
   @override
+  Future<void> setPlaylistOrder(int playlistId, List<String> trackIds) =>
+      rust_playlists.setPlaylistOrder(
+        playlistId: playlistId,
+        trackIds: trackIds,
+      );
+
+  @override
+  Future<void> setLikedOrder(List<String> trackIds) =>
+      rust_playlists.setLikedOrder(trackIds: trackIds);
+
+  @override
+  Future<void> setPlaylistCover({
+    required int playlistId,
+    required String imagePath,
+  }) => rust_playlists.setPlaylistCover(
+    playlistId: playlistId,
+    imagePath: imagePath,
+  );
+
+  @override
+  Future<void> removePlaylistCover(int playlistId) =>
+      rust_playlists.removePlaylistCover(playlistId: playlistId);
+
+  @override
+  Future<void> exportPlaylistM3u8({
+    required PlaylistExportKind kind,
+    int? playlistId,
+    required String dest,
+  }) => rust_playlists.exportPlaylistM3U8(
+    kind: switch (kind) {
+      PlaylistExportKind.liked => rust_playlists.PlaylistExportKind.liked,
+      PlaylistExportKind.custom => rust_playlists.PlaylistExportKind.custom,
+      PlaylistExportKind.smart => rust_playlists.PlaylistExportKind.smart,
+    },
+    playlistId: playlistId ?? 0,
+    dest: dest,
+  );
+
+  @override
+  Future<void> exportPlaylistZip({
+    required int playlistId,
+    required String dest,
+  }) => rust_playlists.exportPlaylistZip(playlistId: playlistId, dest: dest);
+
+  @override
   Future<void> toggleLikeTracks(List<String> trackIds) =>
       rust_playlists.toggleLikeTracks(trackIds: trackIds);
 
