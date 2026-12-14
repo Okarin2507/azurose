@@ -6,20 +6,21 @@
 /// grid or control consumes the keys it owns, so the plain-key transport (`Space`, arrows,
 /// `Shift+arrow`) and `/` are disabled whenever primary focus is on an interactive widget — or a
 /// modal dialog/menu/sheet is open above the page (WP5.3 review round 1, fix 2; see
-/// `focus_guards.dart`). A disabled action makes `Shortcuts` ignore the key, which then falls
+/// `core/actions/focus_guards.dart`). A disabled action makes `Shortcuts` ignore the key, which then falls
 /// through to `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transport chords
 /// (`Ctrl+Space`, `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a
 /// text field, where they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
 ///
 /// `Q` / `L` toggle the supporting pane (WP5.1) and switch the matching
 /// full-player tab while the player is open (§9.2); `F` toggles the full
-/// player (WP5.3). `Ctrl+M` (mini-player window) and `?` (shortcuts sheet)
-/// arrive with WP5.8/WP5.9. Handlers live in `shortcut_handlers.dart`.
+/// player (WP5.3); the transport extras (volume, mute, shuffle, repeat),
+/// `F5`, `Ctrl+Q`, `Ctrl+Z`, `Alt+1…3` and the O10 `?` sheet land with WP5.9.
+/// `Ctrl+M` stays unbound until the mini-player window exists (owner question,
+/// UX-D8); the sheet does not claim it. Handlers live in
+/// `shortcut_handlers.dart`.
 library;
 
-import 'dart:async';
-
-import 'package:azurose/app/shortcuts/focus_guards.dart';
+import 'package:azurose/app/shortcuts/shortcut_actions.dart';
 import 'package:azurose/app/shortcuts/shortcut_handlers.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
@@ -96,123 +97,59 @@ class AppShortcuts extends ConsumerWidget {
     ),
     // F toggles the full player (tier 1, shell focus only; §9.2).
     SingleActivator(LogicalKeyboardKey.keyF): ToggleFullPlayerIntent(),
+    // Volume and mute (§9.2): ↑/↓ and K/J are tier 1, the Ctrl chords are tier 2.
+    SingleActivator(LogicalKeyboardKey.arrowUp): VolumeStepIntent(
+      1,
+      tier1: true,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowUp, control: true):
+        VolumeStepIntent(1),
+    SingleActivator(LogicalKeyboardKey.arrowDown): VolumeStepIntent(
+      -1,
+      tier1: true,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowDown, control: true):
+        VolumeStepIntent(-1),
+    SingleActivator(LogicalKeyboardKey.keyK): VolumeStepIntent(1, tier1: true),
+    SingleActivator(LogicalKeyboardKey.keyJ): VolumeStepIntent(-1, tier1: true),
+    SingleActivator(LogicalKeyboardKey.keyM): ToggleMuteIntent(),
+    // Shuffle and repeat (§9.2) are chords, so they also work from a list.
+    SingleActivator(LogicalKeyboardKey.keyS, control: true):
+        ToggleShuffleIntent(),
+    SingleActivator(LogicalKeyboardKey.keyR, control: true):
+        CycleRepeatIntent(),
+    // Library tabs (§9.2): Alt+1…3 only act while Library is the current destination.
+    SingleActivator(LogicalKeyboardKey.digit1, alt: true): GoToLibraryTabIntent(
+      0,
+    ),
+    SingleActivator(LogicalKeyboardKey.digit2, alt: true): GoToLibraryTabIntent(
+      1,
+    ),
+    SingleActivator(LogicalKeyboardKey.digit3, alt: true): GoToLibraryTabIntent(
+      2,
+    ),
+    // Rescan (§9.2): F5 never fires over a text field or an open modal layer.
+    SingleActivator(LogicalKeyboardKey.f5): RescanLibraryIntent(),
+    // Undo while the engine's single slot is live (§9.2).
+    SingleActivator(LogicalKeyboardKey.keyZ, control: true): UndoIntent(),
+    // Ctrl+Q always initiates the clean quit, even below a layer (legacy parity).
+    SingleActivator(LogicalKeyboardKey.keyQ, control: true): QuitIntent(),
     // ? opens the one shortcuts sheet (O10, §9.2); a text field keeps its `?`.
-    SingleActivator(LogicalKeyboardKey.question): ShowShortcutsIntent(),
+    // The character activator matches Shift+/ on layouts where `?` is Shift+/.
+    CharacterActivator('?'): ShowShortcutsIntent(),
     // Esc closes one transient layer, never a destination (§2.3).
     SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
   };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final PlayerController player = ref.read(playerControllerProvider);
     final ShortcutHandlers handlers = ShortcutHandlers(context, ref);
-
-    // The tier-1 key only fires from the shell; the tier-2 chord works anywhere except in a
-    // text field (UX_SPEC §9.1 rule 2).
-    bool transportEnabled(bool tier1) =>
-        tier1 ? shellHasFocus() : notInTextField();
-
     return Shortcuts(
       shortcuts: bindings,
       child: Actions(
-        actions: <Type, Action<Intent>>{
-          TogglePlayPauseIntent: _GuardedAction<TogglePlayPauseIntent>(
-            enabled: (TogglePlayPauseIntent intent) =>
-                transportEnabled(intent.tier1),
-            onInvoke: (TogglePlayPauseIntent intent) =>
-                player.togglePlayPause().ignore(),
-          ),
-          NextTrackIntent: _GuardedAction<NextTrackIntent>(
-            enabled: (NextTrackIntent intent) => transportEnabled(intent.tier1),
-            onInvoke: (NextTrackIntent intent) => player.next().ignore(),
-          ),
-          PreviousTrackIntent: _GuardedAction<PreviousTrackIntent>(
-            enabled: (PreviousTrackIntent intent) =>
-                transportEnabled(intent.tier1),
-            onInvoke: (PreviousTrackIntent intent) =>
-                player.previous().ignore(),
-          ),
-          SeekIntent: _GuardedAction<SeekIntent>(
-            enabled: (SeekIntent intent) => transportEnabled(intent.tier1),
-            onInvoke: (SeekIntent intent) =>
-                player.seekBy(intent.deltaS).ignore(),
-          ),
-          // Ctrl+F always works; `/` is tier 1 (I3).
-          FocusSearchIntent: _GuardedAction<FocusSearchIntent>(
-            onInvoke: (FocusSearchIntent intent) {
-              handlers.focusSearch();
-              return null;
-            },
-          ),
-          SlashSearchIntent: _GuardedAction<SlashSearchIntent>(
-            enabled: (SlashSearchIntent intent) => shellHasFocus(),
-            onInvoke: (SlashSearchIntent intent) {
-              handlers.focusSearch();
-              return null;
-            },
-          ),
-          GoToDestinationIntent: _GuardedAction<GoToDestinationIntent>(
-            onInvoke: (GoToDestinationIntent intent) {
-              handlers.goToDestination(intent.index);
-              return null;
-            },
-          ),
-          BackIntent: _GuardedAction<BackIntent>(
-            onInvoke: (BackIntent intent) {
-              handlers.back();
-              return null;
-            },
-          ),
-          TogglePaneIntent: _GuardedAction<TogglePaneIntent>(
-            enabled: (TogglePaneIntent intent) => shellHasFocus(),
-            onInvoke: (TogglePaneIntent intent) {
-              handlers.togglePane(intent.tab);
-              return null;
-            },
-          ),
-          ToggleFullPlayerIntent: _GuardedAction<ToggleFullPlayerIntent>(
-            enabled: (ToggleFullPlayerIntent intent) => shellHasFocus(),
-            onInvoke: (ToggleFullPlayerIntent intent) {
-              handlers.toggleFullPlayer();
-              return null;
-            },
-          ),
-          ShowShortcutsIntent: _GuardedAction<ShowShortcutsIntent>(
-            enabled: (ShowShortcutsIntent intent) =>
-                handlers.showShortcutsEnabled(),
-            onInvoke: (ShowShortcutsIntent intent) {
-              handlers.showShortcuts();
-              return null;
-            },
-          ),
-          CloseTopLayerIntent: _GuardedAction<CloseTopLayerIntent>(
-            enabled: (CloseTopLayerIntent intent) =>
-                handlers.closeTopLayerEnabled(),
-            onInvoke: (CloseTopLayerIntent intent) {
-              handlers.closeTopLayer();
-              return null;
-            },
-          ),
-        },
+        actions: buildShortcutActions(ref, handlers),
         child: child,
       ),
     );
   }
-}
-
-/// A `CallbackAction` that can be disabled, so `Shortcuts` falls through to the focused widget.
-///
-/// `CallbackAction` always reports itself enabled; overriding `isEnabled` is the documented way to
-/// let a key reach the focused control or the outer default shortcuts (UX_SPEC §9.1 rule 1).
-final class _GuardedAction<I extends Intent> extends Action<I> {
-  _GuardedAction({required this.onInvoke, this.enabled});
-
-  final Object? Function(I intent) onInvoke;
-  final bool Function(I intent)? enabled;
-
-  @override
-  bool isEnabled(I intent) => enabled?.call(intent) ?? true;
-
-  @override
-  Object? invoke(I intent) => onInvoke(intent);
 }

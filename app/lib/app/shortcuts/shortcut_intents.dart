@@ -94,3 +94,54 @@ class CloseTopLayerIntent extends Intent {
 class ShowShortcutsIntent extends Intent {
   const ShowShortcutsIntent();
 }
+
+/// M (tier 1): `Audio::ToggleMute` (UX_SPEC §9.2).
+class ToggleMuteIntent extends Intent {
+  const ToggleMuteIntent();
+}
+
+/// ↑ / ↓, K / J and their Ctrl chords (`Audio::SetVolume`, UX_SPEC §9.2).
+///
+/// One 1/15 step per press, like the iced app's `step_volume`; holding the key repeats it.
+class VolumeStepIntent extends Intent {
+  const VolumeStepIntent(this.direction, {this.tier1 = false});
+
+  /// +1 for up, -1 for down.
+  final int direction;
+
+  /// True for the plain key (tier 1), false for the `Ctrl` chord (tier 2).
+  final bool tier1;
+}
+
+/// Ctrl+S: `Transport::ToggleShuffle` (UX_SPEC §9.2).
+class ToggleShuffleIntent extends Intent {
+  const ToggleShuffleIntent();
+}
+
+/// Ctrl+R: `Transport::CycleRepeat` (UX_SPEC §9.2).
+class CycleRepeatIntent extends Intent {
+  const CycleRepeatIntent();
+}
+
+/// F5: rescan the configured music folders (UX_SPEC §9.2).
+class RescanLibraryIntent extends Intent {
+  const RescanLibraryIntent();
+}
+
+/// Ctrl+Q: flush and quit (UX_SPEC §9.2).
+class QuitIntent extends Intent {
+  const QuitIntent();
+}
+
+/// Ctrl+Z: undo the last undoable edit while its slot is live (UX_SPEC §9.2).
+class UndoIntent extends Intent {
+  const UndoIntent();
+}
+
+/// Alt+1 … Alt+3: the Albums / Artists / Tracks tab, only on Library (UX_SPEC §9.2).
+class GoToLibraryTabIntent extends Intent {
+  const GoToLibraryTabIntent(this.index);
+
+  /// 0 = Albums, 1 = Artists, 2 = Tracks.
+  final int index;
+}

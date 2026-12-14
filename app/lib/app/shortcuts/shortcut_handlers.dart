@@ -15,9 +15,17 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
-import 'package:azurose/app/shortcuts/focus_guards.dart';
+import 'package:azurose/core/actions/focus_guards.dart';
+import 'package:azurose/core/actions/undo_coordinator.dart';
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/state/projection_providers.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/application/library_tab_controller.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
@@ -28,6 +36,9 @@ import 'package:go_router/go_router.dart';
 /// Keyboard-map handlers bound to one `AppShortcuts` element.
 final class ShortcutHandlers {
   ShortcutHandlers(this._context, this._ref);
+
+  /// Volume step count: iced's `step_volume` moves in 1/15ths.
+  static const int _volumeSteps = 15;
 
   final BuildContext _context;
   final WidgetRef _ref;
@@ -181,7 +192,74 @@ final class ShortcutHandlers {
   /// its own keys (the guard in the action is the same rule as tier 1).
   bool showShortcutsEnabled() => notInTextField() && !modalLayerOpen();
 
-  void showShortcuts() => showShortcutsDialog(_context);
+  void showShortcuts() {
+    // The handler's own context sits above the Navigator (`AppShortcuts`
+    // wraps it), so the sheet opens through the router's navigator key.
+    final BuildContext? navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext != null) {
+      showShortcutsDialog(navigatorContext);
+    }
+  }
+
+  /// Alt+1 … Alt+3 (§9.2): switch the Library tab through the shared request,
+  /// only on the Library destination itself — never on a detail route or the
+  /// full-player route.
+  void goToLibraryTab(int index) {
+    if (_onPlayerRoute || _currentPath != LibraryRoutes.library) {
+      return;
+    }
+    _closeLayerExplicitly();
+    _ref.read(libraryTabProvider.notifier).select(index);
+  }
+
+  /// M (§9.2): mute without losing the volume level.
+  void toggleMute() =>
+      _ref.read(playerControllerProvider).toggleMute().ignore();
+
+  /// ↑ / ↓, K / J and their Ctrl chords (§9.2): one 1/15 step like the iced app.
+  void stepVolume(int direction) {
+    final AppSnapshot? snapshot = _ref.read(snapshotProvider);
+    final double current = snapshot?.audio.volume ?? 0;
+    final double target =
+        ((current * _volumeSteps).round() + direction) / _volumeSteps;
+    _ref
+        .read(playerControllerProvider)
+        .setVolume(target.clamp(0, 1).toDouble())
+        .ignore();
+  }
+
+  /// Ctrl+S (§9.2): toggle shuffle.
+  void toggleShuffle() =>
+      _ref.read(playerControllerProvider).toggleShuffle().ignore();
+
+  /// Ctrl+R (§9.2): cycle Off → All → One.
+  void cycleRepeat() =>
+      _ref.read(playerControllerProvider).cycleRepeat().ignore();
+
+  /// F5 (§9.2): rescan the configured music folders.
+  void rescanLibrary() =>
+      _ref.read(libraryPlaybackProvider).rescanLibrary().ignore();
+
+  /// Ctrl+Z (§9.2): only while the engine's undo slot is live and no text
+  /// field or modal layer owns the key.
+  bool undoEnabled() =>
+      notInTextField() &&
+      !modalLayerOpen() &&
+      _ref.read(undoCoordinatorProvider).canUndo;
+
+  void undo() => _ref.read(undoCoordinatorProvider).undoLast().ignore();
+
+  /// Ctrl+Q (§9.2): send the clean shutdown command; the shutdown observer
+  /// exits once the engine reports `ShutdownComplete`, like the title-bar close.
+  void quit() => _quit().ignore();
+
+  Future<void> _quit() async {
+    try {
+      await _ref.read(bridgeProvider).shutdown();
+    } on Object catch (error) {
+      debugPrint('ShortcutHandlers.quit failed: $error');
+    }
+  }
 
   /// Esc closes one transient layer and never switches destination —
   /// except the full-player route, which it exits to Library when there

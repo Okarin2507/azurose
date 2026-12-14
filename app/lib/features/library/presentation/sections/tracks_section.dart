@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
@@ -148,59 +149,85 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
       if (width >= 600 && quality.isNotEmpty) quality,
     ].join(' · ');
     final String? artistKey = libraryArtistKey(track.artist);
-    return ui.TrackRow(
+    final TagEditorSeed seed = TagEditorSeed(
       title: track.title,
-      subtitle: subtitle,
-      coverPath: track.coverThumbPath,
-      coverLetter: track.album,
-      durationLabel: formatDuration(track.durationS),
-      isSelected: _selection.contains(index),
-      isPlaying: playingKey == track.key,
-      playingSemanticLabel: l10n.trackPlaying,
-      onTap: () => _onRowTap(index),
-      onPlay: () => _playFrom(state, index),
-      onToggleSelected: () =>
-          setState(() => _selection = _selection.toggled(index)),
-      onPlayNext: () => unawaited(
-        commands.playNext(<String>[
-          track.key,
-        ], confirmation: l10n.snackPlaysNext(1)),
-      ),
-      onAddToQueue: () => unawaited(
-        commands.addToQueue(<String>[
-          track.key,
-        ], confirmation: l10n.snackAddedToQueue(1)),
-      ),
-      menuController: _menuControllerFor(track.key),
-      menu: ActionMenuButton(
-        controller: _menuControllerFor(track.key),
-        tooltip: l10n.actionMoreOptions,
-        sections: TrackActions.menu(
-          commands,
-          l10n,
-          TrackTarget(
-            trackKey: track.key,
-            title: track.title,
-            onPlay: () => _playFrom(state, index),
-            onGoToArtist: artistKey == null
-                ? null
-                : () => context.go(LibraryRoutes.artist(artistKey)),
-            onAddToPlaylist: () => unawaited(
-              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
-            ),
-            onEditTags: () => unawaited(
-              showTagEditor(
-                context,
-                paths: <String>[track.key],
-                seed: TagEditorSeed(
-                  title: track.title,
-                  artist: track.artist,
-                  album: track.album,
-                  year: track.year > 0 ? track.year : null,
-                  track: track.trackNumber > 0 ? track.trackNumber : null,
-                  disc: track.discNumber > 0 ? track.discNumber : null,
-                ),
-              ),
+      artist: track.artist,
+      album: track.album,
+      year: track.year > 0 ? track.year : null,
+      track: track.trackNumber > 0 ? track.trackNumber : null,
+      disc: track.discNumber > 0 ? track.discNumber : null,
+    );
+
+    /// §9.3: the selected rows when multi-select is active, else the focused
+    /// row. The selection bar's actions use the same order.
+    List<String> actionKeys() {
+      final List<String> selected = <String>[
+        for (final int i in _selection.ordered)
+          if (i >= 0 && i < state.tracks.length) state.tracks[i].key,
+      ];
+      return selected.isEmpty ? <String>[track.key] : selected;
+    }
+
+    void addToPlaylist() =>
+        unawaited(showAddToPlaylist(context, ref, trackKeys: actionKeys()));
+    void editTags() {
+      final List<String> keys = actionKeys();
+      unawaited(
+        showTagEditor(
+          context,
+          paths: keys,
+          seed: keys.length == 1 ? seed : null,
+          trackCount: keys.length,
+        ),
+      );
+    }
+
+    return CatalogueKeyShortcuts(
+      // §9.3 chords a track row does not consume itself; Enter, Space and
+      // Shift/Ctrl+Enter stay on `TrackRow`.
+      onAddToFavorites: () =>
+          unawaited(commands.toggleLikeTracks(actionKeys())),
+      onAddToPlaylist: addToPlaylist,
+      onEditTags: editTags,
+      child: ui.TrackRow(
+        title: track.title,
+        subtitle: subtitle,
+        coverPath: track.coverThumbPath,
+        coverLetter: track.album,
+        durationLabel: formatDuration(track.durationS),
+        isSelected: _selection.contains(index),
+        isPlaying: playingKey == track.key,
+        playingSemanticLabel: l10n.trackPlaying,
+        onTap: () => _onRowTap(index),
+        onPlay: () => _playFrom(state, index),
+        onToggleSelected: () =>
+            setState(() => _selection = _selection.toggled(index)),
+        onPlayNext: () => unawaited(
+          commands.playNext(<String>[
+            track.key,
+          ], confirmation: l10n.snackPlaysNext(1)),
+        ),
+        onAddToQueue: () => unawaited(
+          commands.addToQueue(<String>[
+            track.key,
+          ], confirmation: l10n.snackAddedToQueue(1)),
+        ),
+        menuController: _menuControllerFor(track.key),
+        menu: ActionMenuButton(
+          controller: _menuControllerFor(track.key),
+          tooltip: l10n.actionMoreOptions,
+          sections: TrackActions.menu(
+            commands,
+            l10n,
+            TrackTarget(
+              trackKey: track.key,
+              title: track.title,
+              onPlay: () => _playFrom(state, index),
+              onGoToArtist: artistKey == null
+                  ? null
+                  : () => context.go(LibraryRoutes.artist(artistKey)),
+              onAddToPlaylist: addToPlaylist,
+              onEditTags: editTags,
             ),
           ),
         ),

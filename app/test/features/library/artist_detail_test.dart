@@ -5,6 +5,12 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
+import 'package:azurose/features/library/presentation/widgets/artist_track_row.dart';
+import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/tag_editor/presentation/widgets/tag_editor_dialog.dart';
+import 'package:azurose_ui/widgets/album_card.dart';
+import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
@@ -63,6 +69,61 @@ Future<FakeBridge> _pumpArtist(
 
 BridgeCall _call(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).single;
+
+/// The topmost focus node inside [item] (the item's own row/card node).
+FocusNode _nodeIn(WidgetTester tester, Finder item) {
+  final Element itemElement = tester.element(item);
+  bool inside(FocusNode? node) {
+    final BuildContext? context = node?.context;
+    if (context == null) {
+      return false;
+    }
+    bool found = false;
+    context.visitAncestorElements((Element ancestor) {
+      if (ancestor == itemElement) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  for (final FocusNode node
+      in FocusManager.instance.rootScope.traversalDescendants) {
+    if (inside(node) && !inside(node.parent)) {
+      return node;
+    }
+  }
+  throw StateError('no focus node inside $item');
+}
+
+Future<void> _focus(WidgetTester tester, Finder item) async {
+  _nodeIn(tester, item).requestFocus();
+  await tester.pump();
+}
+
+Future<void> _press(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  bool control = false,
+  bool shift = false,
+}) async {
+  if (control) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  }
+  if (shift) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  }
+  await tester.sendKeyEvent(key);
+  if (shift) {
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  }
+  if (control) {
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('the artist page shows header, most played and albums', (
@@ -264,5 +325,54 @@ void main() {
     final Map<String, Object> lastArgument =
         trackCalls.last.argument! as Map<String, Object>;
     expect(lastArgument['limit'], 100, reason: 'the expanded page size');
+  });
+
+  testWidgets('most-played rows answer Ctrl+L, Ctrl+P and Ctrl+E', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpArtist(tester);
+    expect(find.byType(ArtistTrackRow), findsNWidgets(2));
+    final Finder rows = find.byType(ui.TrackRow);
+    expect(rows, findsNWidgets(2));
+
+    await _focus(tester, rows.at(0));
+    await _press(tester, LogicalKeyboardKey.keyL, control: true);
+    expect(_call(bridge, 'toggleLikeTracks').argument, <String>[
+      '/music/one.flac',
+    ]);
+
+    await _press(tester, LogicalKeyboardKey.keyP, control: true);
+    expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+    await _press(tester, LogicalKeyboardKey.escape);
+
+    await _focus(tester, rows.at(0));
+    await _press(tester, LogicalKeyboardKey.keyE, control: true);
+    expect(find.byType(TagEditorDialog), findsOneWidget);
+  });
+
+  testWidgets('artist album cards answer Ctrl/Shift+Enter and Shift+Delete', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpArtist(tester);
+    final Finder cards = find.descendant(
+      of: find.byType(ArtistDetailSection),
+      matching: find.byType(AlbumCard),
+    );
+    expect(cards, findsOneWidget);
+
+    await _focus(tester, cards.at(0));
+    await _press(tester, LogicalKeyboardKey.enter, control: true);
+    expect(_call(bridge, 'insertPlayNextAlbum').argument, testAlbum.key);
+
+    await _focus(tester, cards.at(0));
+    await _press(tester, LogicalKeyboardKey.enter, shift: true);
+    expect(_call(bridge, 'addAlbumToQueue').argument, testAlbum.key);
+
+    await _focus(tester, cards.at(0));
+    await _press(tester, LogicalKeyboardKey.delete, shift: true);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(_call(bridge, 'deleteAlbums').argument, isNotEmpty);
   });
 }
