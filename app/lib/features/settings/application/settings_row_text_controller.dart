@@ -120,6 +120,10 @@ SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
         title: l10n.settingsShowTitlebar,
         description: l10n.settingsShowTitlebarDescription,
       ),
+      'language' => (
+        title: l10n.settingsLanguage,
+        description: l10n.settingsLanguageDescription,
+      ),
       'artworkItunes' => (
         title: l10n.settingsArtworkItunes,
         description: l10n.settingsArtworkProvidersDescription,

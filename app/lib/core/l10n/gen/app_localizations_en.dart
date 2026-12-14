@@ -960,6 +960,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Minimize, maximize and close buttons in the title bar.';
 
   @override
+  String get settingsLanguage => 'Language';
+
+  @override
+  String get settingsLanguageDescription =>
+      'The language of the app. System follows your desktop.';
+
+  @override
+  String get settingsLanguageSystem => 'System';
+
+  @override
+  String get settingsLanguageEnglish => 'English';
+
+  @override
+  String get settingsLanguageVietnamese => 'Tiếng Việt';
+
+  @override
   String get settingsArtworkProviders => 'Album artwork';
 
   @override

@@ -207,6 +207,20 @@ const List<SettingsRowDef> settingsCatalog = <SettingsRowDef>[
     ],
     visible: _desktop,
   ),
+  // WP5.17: the UI language. UX_SPEC §6.1 has no General group, so the row lives
+  // with the other live UI preferences in Appearance.
+  SettingsRowDef(
+    'language',
+    SettingsGroupId.appearance,
+    keywords: <String>[
+      'language',
+      'locale',
+      'english',
+      'vietnamese',
+      'ngôn ngữ',
+      'tiếng việt',
+    ],
+  ),
   // 6 Online sources (§6.2): providers in their fixed priority order.
   SettingsRowDef(
     'artworkItunes',

@@ -569,7 +569,10 @@ are real and results do not depend on the machine. Non-Latin scripts use the sys
 through fontconfig; the app ships [`app/linux/azurose-fonts.conf`](../app/linux/azurose-fonts.conf)
 (installed to `data/fontconfig/`), which includes the system config and rejects non-scalable
 (bitmap PCF) fonts, so fontconfig falls through to the installed outline Noto fonts for Thai,
-Arabic, Devanagari, Ethiopic and Tibetan. `main.cc` sets `FONTCONFIG_FILE` to it before GTK or
+Arabic, Devanagari, Ethiopic and Tibetan. Since WP5.17 it also ranks the Japanese-form CJK
+families ahead of the Chinese-form faces for untagged CJK (the owner's library is mostly
+Japanese), keeping the Latin families first, so Han and kana render Japanese forms. `main.cc`
+sets `FONTCONFIG_FILE` to it before GTK or
 Flutter initialise, unless the user already set that variable. The theme deliberately has no
 family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
 800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`

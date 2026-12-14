@@ -4,6 +4,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_control_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
@@ -25,6 +26,7 @@ class AppearanceSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final AppLanguage language = ref.watch(appLanguageProvider);
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
@@ -96,6 +98,35 @@ class AppearanceSection extends ConsumerWidget {
               () => actions.apply(
                 (AppSettings s) => s.copyWith(showTitlebar: value),
               ),
+            ),
+          ),
+        if (_show('language'))
+          SettingsControlRow(
+            title: l10n.settingsLanguage,
+            description: l10n.settingsLanguageDescription,
+            child: SegmentedButton<AppLanguage>(
+              segments: <ButtonSegment<AppLanguage>>[
+                ButtonSegment<AppLanguage>(
+                  value: AppLanguage.system,
+                  label: Text(l10n.settingsLanguageSystem),
+                ),
+                ButtonSegment<AppLanguage>(
+                  value: AppLanguage.english,
+                  label: Text(l10n.settingsLanguageEnglish),
+                ),
+                ButtonSegment<AppLanguage>(
+                  value: AppLanguage.vietnamese,
+                  label: Text(l10n.settingsLanguageVietnamese),
+                ),
+              ],
+              selected: <AppLanguage>{language},
+              onSelectionChanged: (Set<AppLanguage> selected) =>
+                  runSettingsSave(
+                    context,
+                    () => ref
+                        .read(appLanguageProvider.notifier)
+                        .select(selected.single),
+                  ),
             ),
           ),
       ],

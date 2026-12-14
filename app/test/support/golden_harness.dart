@@ -407,6 +407,7 @@ Future<GoldenApp> pumpGoldenApp(
   Map<int, RecapSummary> recapSummaries = const <int, RecapSummary>{},
   int listensTotal = 0,
   AppSettings? appSettings,
+  Map<String, String> uiState = const <String, String>{},
 }) async {
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: snapshot ?? testSnapshot(),
@@ -419,6 +420,7 @@ Future<GoldenApp> pumpGoldenApp(
   );
   bridge.recapSummaries.addAll(recapSummaries);
   bridge.listensTotalValue = listensTotal;
+  bridge.uiStateStore.addAll(uiState);
   if (appSettings != null) {
     bridge.appSettings = appSettings;
   }

@@ -10,6 +10,7 @@ import 'package:azurose/app/shell/app_snackbar_host.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -34,6 +35,8 @@ class AzuroseApp extends ConsumerWidget {
     // System preference follows the platform's reported dark mode when the
     // engine has one (the portal report can precede Flutter's own).
     final AppThemeState effective = ref.watch(appThemeProvider(themeSetup));
+    // WP5.17: the UI language is UI state (`ui.locale`); null follows the system.
+    final Locale? locale = ref.watch(appLanguageProvider).locale;
     // WP5.8 power tier: animations follow the setting, the announced render tier
     // (power-saver pauses them, legacy parity) and the system's reduce-motion flag.
     // The engine already applies the tier's poll interval and scan threads; the
@@ -84,6 +87,7 @@ class AzuroseApp extends ConsumerWidget {
           },
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
           routerConfig: ref.watch(routerProvider),
           debugShowCheckedModeBanner: false,
           // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
