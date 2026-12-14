@@ -18,7 +18,8 @@ pub use artist::{ArtistPicture, ArtistSources, THEAUDIODB_FREE_KEY, fanart_built
 pub use cache::{ArtworkCache, CacheLookup};
 pub use discogs::strip_discogs_disambig;
 pub use normalize::{
-    clean_album_title, contains_cjk, escape_lucene, is_generic_album, is_generic_artist,
+    clean_album_title, clean_track_title, contains_cjk, escape_lucene, is_generic_album,
+    is_generic_artist,
     is_valid_mbid, normalize_ytm_artwork_url, now_unix_u64, primary_artist, provider_for_url,
     upgrade_itunes_artwork_url, validate_artwork_url, validate_ytm_download_url,
 };

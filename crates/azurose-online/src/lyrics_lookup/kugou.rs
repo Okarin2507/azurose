@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 use tracing::debug;
 
-use crate::artwork_lookup::normalize::{clean_album_title, is_generic_artist, primary_artist};
+use crate::artwork_lookup::normalize::{
+    clean_album_title, clean_track_title, is_generic_artist, primary_artist,
+};
 
 use super::{
     FetchLyricsError, LyricCandidate, LyricQuery, MIN_AUTO_SCORE, MIN_META_PREFILTER,
@@ -188,8 +190,14 @@ fn search_ranked_songs(
     }
 
     if songs.is_empty() {
-        let cleaned = clean_album_title(&query.title);
-        if !cleaned.is_empty() && cleaned != query.title {
+        // Track-cleaned title first (Android parity, WP6.6), album-cleaned as last fallback.
+        for cleaned in [
+            clean_track_title(&query.title),
+            clean_album_title(&query.title),
+        ] {
+            if !songs.is_empty() || cleaned.is_empty() || cleaned == query.title {
+                continue;
+            }
             let kw = if has_artist {
                 format!("{primary} {cleaned}")
             } else {

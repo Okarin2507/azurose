@@ -90,7 +90,10 @@ pub fn is_generic_album(s: &str) -> bool {
                 | "various"
                 | "none"
                 | "n/a"
+                | "untitled"
+                | "no album"
                 | "downloads"
+                | "download"
                 | "music"
         )
 }
@@ -106,6 +109,8 @@ pub fn is_generic_artist(s: &str) -> bool {
                 | "various"
                 | "v.a."
                 | "va"
+                | "v/a"
+                | "compilation"
                 | "none"
                 | "n/a"
         )
@@ -142,6 +147,109 @@ pub fn clean_album_title(album: &str) -> String {
         break;
     }
     current
+}
+
+/// Keywords that mark a bracketed track annotation (`(feat. X)`, `[Remastered]`, …) for
+/// removal by [`clean_track_title`]. Compared against the lowercased inner text.
+const TRACK_BRACKET_KEYWORDS: &[&str] = &[
+    "tv size",
+    "short ver",
+    "feat.",
+    "feat",
+    "ft.",
+    "ft",
+    "featuring",
+    "remastered",
+    "remaster",
+    "official",
+    "audio",
+    "lyric",
+    "ver.",
+    "ver",
+    "version",
+    "live",
+];
+
+fn bracket_is_track_noise(inner: &str) -> bool {
+    let lower = inner.trim().to_lowercase();
+    TRACK_BRACKET_KEYWORDS.iter().any(|kw| {
+        lower == *kw
+            || lower
+                .strip_prefix(kw)
+                .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
+/// Strips feat./remaster/live annotations from a song title for broader lyric and cover
+/// search recall (the Android `LookupNormalize.cleanTrackTitle` port, WP6.6): bracketed
+/// annotations anywhere in the title go first, then a trailing `- remaster…`/`- live at…`
+/// suffix. Falls back to the collapsed title when nothing would remain.
+pub fn clean_track_title(title: &str) -> String {
+    let collapsed = collapse_spaces(title);
+    let mut current = collapsed.clone();
+    loop {
+        let mut next: Option<String> = None;
+        let bytes: Vec<(usize, char)> = current.char_indices().collect();
+        for &(pos, ch) in &bytes {
+            let close = match ch {
+                '(' => ')',
+                '[' => ']',
+                _ => continue,
+            };
+            let Some(end) = current[pos..].find(close) else {
+                continue;
+            };
+            let end = pos + end;
+            let inner = &current[pos + ch.len_utf8()..end];
+            if bracket_is_track_noise(inner) {
+                let mut stripped = String::with_capacity(current.len());
+                stripped.push_str(&current[..pos]);
+                stripped.push_str(&current[end + close.len_utf8()..]);
+                next = Some(collapse_spaces(&stripped));
+                break;
+            }
+        }
+        match next {
+            Some(stripped) if !stripped.is_empty() && stripped != current => {
+                current = stripped;
+            }
+            _ => break,
+        }
+    }
+    if let Some(idx) = trailing_track_dash_suffix(&current) {
+        let stripped = collapse_spaces(&current[..idx]);
+        if !stripped.is_empty() {
+            current = stripped;
+        }
+    }
+    if current.is_empty() {
+        collapsed
+    } else {
+        current
+    }
+}
+
+/// Byte index of a trailing ` - …`/` – …`/` — …` suffix that only carries a track-noise
+/// keyword (`remastered 2011`, `single version`, `radio edit`, `live at Wembley`).
+fn trailing_track_dash_suffix(s: &str) -> Option<usize> {
+    for dash in ['-', '–', '—'] {
+        let needle = format!(" {dash} ");
+        if let Some(idx) = s.rfind(&needle) {
+            let tail = s[idx + needle.len()..].trim().to_lowercase();
+            let words: Vec<&str> = tail.split_whitespace().collect();
+            let is_noise = (!words.is_empty()
+                && (words[0] == "remaster" || words[0] == "remastered")
+                && words.len() <= 2)
+                || tail == "single version"
+                || tail == "radio edit"
+                || words.first() == Some(&"live")
+                    && (words.len() == 1 || words.get(1) == Some(&"at"));
+            if is_noise {
+                return Some(idx);
+            }
+        }
+    }
+    None
 }
 
 fn strip_trailing_bracket_edition(s: &str, open: char, close: char) -> Option<&str> {
@@ -308,8 +416,8 @@ pub fn validate_ytm_download_url(raw: &str) -> Option<String> {
 
 pub(super) fn normalize_https(raw: &str) -> String {
     let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("http://") {
-        format!("https://{rest}")
+    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        format!("https://{}", &trimmed[7..])
     } else {
         trimmed.to_owned()
     }
@@ -412,149 +520,4 @@ pub(crate) fn normalize_for_match(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::artwork_lookup::ArtworkQuery;
-
-    #[test]
-    fn normalizes_metadata_keys_editions_and_primary_artist() {
-        assert!(
-            is_generic_album("")
-                && is_generic_album("Unknown Album (Ado)")
-                && !is_generic_album("Kyougen")
-        );
-        assert!(is_generic_artist("Various Artists") && !is_generic_artist("Ado"));
-
-        let q_album = ArtworkQuery::from_metadata("Ado", "  Kyougen ", "Usseewa").unwrap();
-        assert!(q_album.use_album);
-        assert_eq!(q_album.cache_key, "album::ado::kyougen");
-        let q_track = ArtworkQuery::from_metadata("Ado", "Unknown Album (Ado)", "Usseewa").unwrap();
-        assert!(!q_track.use_album);
-        assert_eq!(q_track.cache_key, "track::ado::usseewa");
-        let q_va = ArtworkQuery::from_metadata("Various Artists", "Arcane OST", "Enemy").unwrap();
-        assert_eq!(q_va.cache_key, "album_only::arcane ost");
-        assert!(ArtworkQuery::from_metadata("Unknown Artist", "Unknown Album", "Intro").is_none());
-        assert!(
-            ArtworkQuery::from_metadata("Various Artists", "Greatest Hits", "Track 1").is_none()
-        );
-
-        assert_eq!(primary_artist("Ado; B'z"), "Ado");
-        assert_eq!(primary_artist("战双帕弥什/GhostFinal"), "战双帕弥什");
-        assert_eq!(primary_artist("AC/DC"), "AC/DC");
-        assert_eq!(
-            primary_artist("Robert del Naja feat. Someone"),
-            "Robert del Naja"
-        );
-        assert_eq!(primary_artist("Simon & Garfunkel"), "Simon & Garfunkel");
-
-        assert_eq!(
-            clean_album_title("Kyougen (Deluxe Edition) [FLAC]"),
-            "Kyougen"
-        );
-        assert_eq!(clean_album_title("Hibana Disc 1"), "Hibana");
-        assert_eq!(
-            clean_album_title("Lone Trail (Part 2)"),
-            "Lone Trail (Part 2)"
-        );
-    }
-
-    #[test]
-    fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
-        let up =
-            upgrade_itunes_artwork_url("http://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg")
-                .unwrap();
-        assert_eq!(
-            up,
-            "https://is1-ssl.mzstatic.com/image/thumb/a/512x512bb.jpg"
-        );
-
-        assert!(
-            validate_artwork_url("https://archive.org/download/mbid-123/thumb500.jpg").is_some()
-        );
-        assert!(validate_artwork_url("http://is1-ssl.mzstatic.com/a.jpg").is_none());
-        assert!(validate_artwork_url("https://evil.example.com/cover.jpg").is_none());
-        assert!(validate_artwork_url("https://user@is1-ssl.mzstatic.com/a.jpg").is_none());
-        assert!(validate_artwork_url("https://is1-ssl.mzstatic.com:443/a.jpg").is_some());
-        assert!(validate_artwork_url("https://is1-ssl.mzstatic.com:bad:1/a.jpg").is_none());
-        assert!(
-            validate_artwork_url(&format!(
-                "https://is1-ssl.mzstatic.com/{}.jpg",
-                "a".repeat(240)
-            ))
-            .is_none()
-        );
-
-        let dg_long = format!("https://i.discogs.com/{}/cover.jpeg", "x".repeat(260));
-        assert!(validate_artwork_url(&dg_long).is_none());
-        assert_eq!(
-            validate_download_url(&dg_long).as_deref(),
-            Some(dg_long.as_str())
-        );
-
-        assert!(is_valid_mbid("aa997ea0-2936-40bd-884d-3af8a0e064dc"));
-        assert!(!is_valid_mbid("not-a-uuid"));
-        assert_eq!(
-            escape_lucene("Ado: (Live!) [2025]"),
-            "Ado\\: \\(Live\\!\\) \\[2025\\]"
-        );
-
-        // YTM artwork hosts remain separate from general artwork provider hosts.
-        let lh3 = "http://lh3.googleusercontent.com/abcDEF_12345=w60-h60-l90-rj";
-        assert!(validate_artwork_url("https://lh3.googleusercontent.com/abc=w512-h512-l90-rj").is_none());
-        assert!(validate_artwork_url("https://yt3.googleusercontent.com/abc=w512-h512-l90-rj").is_none());
-        assert_eq!(
-            normalize_ytm_artwork_url(lh3).as_deref(),
-            Some("https://lh3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url("https://lh3.googleusercontent.com/noSuffix").as_deref(),
-            Some("https://lh3.googleusercontent.com/noSuffix=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url(
-                "https://yt3.googleusercontent.com/abcDEF_12345=w60-h60-l90-rj"
-            )
-            .as_deref(),
-            Some("https://yt3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            validate_ytm_download_url("https://yt3.googleusercontent.com/noSuffix").as_deref(),
-            Some("https://yt3.googleusercontent.com/noSuffix=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url("https://yt3.ggpht.com/abc123=s900-c-k-c0x00ffffff-no-rj")
-                .as_deref(),
-            Some("https://yt3.ggpht.com/abc123=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url("https://lh3.ggpht.com/abc123=w120-h120").as_deref(),
-            Some("https://lh3.ggpht.com/abc123=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg").as_deref(),
-            Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg")
-        );
-        assert!(normalize_ytm_artwork_url("https://evil.example.com/a=w60-h60").is_none());
-        assert!(normalize_ytm_artwork_url("https://evil.googleusercontent.com/a=w60-h60").is_none());
-        assert!(normalize_ytm_artwork_url("https://www.youtube.com/img/a.jpg").is_none());
-        assert!(normalize_ytm_artwork_url("https://yt3.ggpht.com.evil.com/abc=w60-h60").is_none());
-        assert!(normalize_ytm_artwork_url("https://yt3.ggpht.com@evil.com/abc=w60-h60").is_none());
-        assert_eq!(
-            normalize_ytm_artwork_url("https://YT3.GGPHT.COM/abc123=w60-h60").as_deref(),
-            Some("https://YT3.GGPHT.COM/abc123=w512-h512-l90-rj")
-        );
-        assert_eq!(
-            normalize_ytm_artwork_url("https://yt3.googleusercontent.com/abc=w60-h60?foo=1")
-                .as_deref(),
-            Some("https://yt3.googleusercontent.com/abc=w512-h512-l90-rj?foo=1")
-        );
-        let already_norm = "https://yt3.googleusercontent.com/abcDEF_12345=w512-h512-l90-rj";
-        assert_eq!(normalize_ytm_artwork_url(already_norm).as_deref(), Some(already_norm));
-        assert_eq!(validate_ytm_download_url(already_norm).as_deref(), Some(already_norm));
-        // Post-normalization length limit (> 256) rejects overly long Google URLs for Discord.
-        let near_limit = format!("https://yt3.googleusercontent.com/{}=w60", "x".repeat(215));
-        assert!(near_limit.len() <= 256);
-        assert!(normalize_ytm_artwork_url(&near_limit).is_none());
-        assert!(validate_ytm_download_url(&near_limit).is_some());
-    }
-}
+mod tests;

@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 
 use super::normalize::{
-    clean_album_title, normalize_for_match, normalize_https, primary_artist, validate_artwork_url,
-    validate_download_url,
+    clean_album_title, clean_track_title, normalize_for_match, normalize_https, primary_artist,
+    validate_artwork_url, validate_download_url,
 };
 use super::scoring::score_candidate;
 use super::{
@@ -176,10 +176,21 @@ impl OnlineArtworkResolver {
             } else {
                 query.title.clone()
             };
-            (
-                DeezerEntity::Track,
-                self.deezer_search(DeezerEntity::Track, &term, 12, cancel)?,
-            )
+            let mut results = self.deezer_search(DeezerEntity::Track, &term, 12, cancel)?;
+            if results.is_empty() {
+                // Song mode: retry with the track-cleaned title (Android parity, WP6.6).
+                let cleaned = clean_track_title(&query.title);
+                if cleaned != query.title {
+                    let clean_term = if query.has_searchable_artist() {
+                        format!("{} {cleaned}", primary_artist(&query.artist))
+                    } else {
+                        cleaned
+                    };
+                    results =
+                        self.deezer_search(DeezerEntity::Track, &clean_term, 12, cancel)?;
+                }
+            }
+            (DeezerEntity::Track, results)
         };
 
         let best = pick_best_deezer_artwork(&results, query, entity);

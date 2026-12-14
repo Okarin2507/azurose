@@ -4,8 +4,8 @@ use serde_json::Value;
 use tracing::debug;
 
 use super::normalize::{
-    clean_album_title, normalize_https, primary_artist, upgrade_itunes_artwork_url,
-    validate_artwork_url, validate_download_url,
+    clean_album_title, clean_track_title, normalize_https, primary_artist,
+    upgrade_itunes_artwork_url, validate_artwork_url, validate_download_url,
 };
 use super::scoring::score_candidate;
 use super::{
@@ -113,6 +113,24 @@ impl OnlineArtworkResolver {
         if results.is_empty() && query.use_album {
             let cleaned = clean_album_title(&query.album);
             if cleaned != query.album {
+                let clean_term = match artist_prefix {
+                    Some(a) => format!("{a} {cleaned}"),
+                    None => cleaned,
+                };
+                results = self.itunes_results(
+                    &clean_term,
+                    entity,
+                    None,
+                    12,
+                    MAX_SEARCH_BODY_BYTES,
+                    cancel,
+                )?;
+            }
+        }
+        if results.is_empty() && !query.use_album {
+            // Song mode: retry with the track-cleaned title (Android parity, WP6.6).
+            let cleaned = clean_track_title(&query.title);
+            if cleaned != query.title {
                 let clean_term = match artist_prefix {
                     Some(a) => format!("{a} {cleaned}"),
                     None => cleaned,

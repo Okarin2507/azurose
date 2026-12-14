@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 use tracing::debug;
 
-use crate::artwork_lookup::normalize::{clean_album_title, is_generic_artist, primary_artist};
+use crate::artwork_lookup::normalize::{
+    clean_album_title, clean_track_title, is_generic_artist, primary_artist,
+};
 
 use super::{
     FetchLyricsError, LyricCandidate, LyricQuery, OnlineLyricsResolver, parse_retry_after,
@@ -139,10 +141,16 @@ pub(super) fn search(
     }
 
     if all.is_empty() {
-        let cleaned = clean_album_title(&query.title);
-        if !cleaned.is_empty() && cleaned != query.title {
-            let fallback_artist = artist_opt.map(primary_artist);
-            all = search_once(resolver, &cleaned, fallback_artist, cancel, wait_cooldown)?;
+        // Android searched with the track-cleaned title first (feat./remaster stripped);
+        // the album-title cleaning stays as the last fallback (WP6.6 parity).
+        let fallback_artist = artist_opt.map(primary_artist);
+        for cleaned in [
+            clean_track_title(&query.title),
+            clean_album_title(&query.title),
+        ] {
+            if all.is_empty() && !cleaned.is_empty() && cleaned != query.title {
+                all = search_once(resolver, &cleaned, fallback_artist, cancel, wait_cooldown)?;
+            }
         }
     }
 
