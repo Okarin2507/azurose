@@ -628,6 +628,8 @@ const Set<String> _queueRowMenu = <String>{
   'queue.moveUp',
   'queue.moveDown',
   'queue.addToPlaylist',
+  'queue.goToAlbum',
+  'queue.goToArtist',
 };
 
 const Set<String> _fullPlayerMenu = <String>{
