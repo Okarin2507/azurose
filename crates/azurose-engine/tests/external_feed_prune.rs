@@ -408,3 +408,33 @@ fn startup_scan_without_feed_snapshot_keeps_empty_folder_tracks() {
     );
     shutdown(&engine);
 }
+
+/// Finding 1 (exception): a volume root the user configured as a library folder is walked
+/// by regular scans, so the confirmation walks it too — same import set, no surprise.
+#[test]
+fn prune_missing_still_walks_a_configured_volume_root() {
+    let _guard = lock_app_dir();
+    let dir = TempDir::new("configured-volume");
+    let v = TwoVolumes::seed(&dir);
+    let mut settings = plain_settings();
+    settings.library_folders = vec![v.internal.to_string_lossy().into_owned()];
+    let engine = start_feed_engine(&dir, settings);
+
+    std::fs::remove_dir_all(&v.card).unwrap();
+    let mut feed = v.feed(false);
+    feed.add_volume_root(v.card.to_string_lossy().into_owned(), RootStatus::Complete);
+    push_feed(&engine, feed);
+    assert!(
+        engine.send(Command::Library(library::Command::PruneMissing {
+            roots: vec![v.internal.clone(), v.card.clone()],
+        }))
+    );
+    wait_scan_finished(&engine);
+
+    assert_eq!(
+        library_track_paths(),
+        v.ids(&[&v.song, &v.ringtone]),
+        "a configured volume root is walked like in a regular scan"
+    );
+    shutdown(&engine);
+}
