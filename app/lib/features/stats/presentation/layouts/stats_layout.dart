@@ -41,7 +41,11 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: StatsTab.values.length, vsync: this);
+    _tabs = TabController(
+      length: StatsTab.values.length,
+      initialIndex: ref.read(statsControllerProvider).tab.index,
+      vsync: this,
+    );
     _tabs.addListener(_onTabChanged);
   }
 
@@ -105,7 +109,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
     }
   }
 
-  Future<void> _removeSource(ListenSource source, RecapSummary summary) async {
+  Future<void> _removeSource(ListenSource source) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String label = switch (source) {
       ListenSource.local => l10n.statsSourceLocal,
@@ -116,16 +120,20 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
     };
     // The confirmation names the ALL-TIME count for this source: removing it
-    // deletes from the whole history, not just the selected period (r1 blocker 3).
-    final List<RecapSourceCount> pool =
-        ref.read(statsControllerProvider).lifetimeSources ?? summary.sources;
-    final int count = pool
-        .firstWhere(
-          (RecapSourceCount s) => s.source == source,
-          orElse: () =>
-              const RecapSourceCount(source: ListenSource.local, listens: 0),
-        )
-        .listens;
+    // deletes from the whole history, not just the selected period. Never fall
+    // back to the selected period's counts when lifetimeSources is still null.
+    final List<RecapSourceCount>? lifetime = ref
+        .read(statsControllerProvider)
+        .lifetimeSources;
+    int? count;
+    if (lifetime != null) {
+      for (final RecapSourceCount entry in lifetime) {
+        if (entry.source == source) {
+          count = entry.listens;
+          break;
+        }
+      }
+    }
     final bool confirmed = await showStatsClearSourceDialog(
       context,
       sourceLabel: label,
@@ -385,7 +393,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
           lastImport: state.lastImport,
           allTimeSources: state.lifetimeSources,
           onRemoveSource: (ListenSource source) =>
-              unawaited(_removeSource(source, summary)),
+              unawaited(_removeSource(source)),
         ),
       };
     }

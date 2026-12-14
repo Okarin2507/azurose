@@ -184,4 +184,87 @@ final class ProjectionState {
 
   /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
   final bool engineStopped;
+
+  /// Returns a ready copy with [playbackFailedDismissed] set to true, preserving
+  /// every other field.
+  ProjectionState withPlaybackFailureDismissed() => ProjectionState.ready(
+    snapshot!,
+    notice: notice,
+    lyrics: lyrics,
+    outputDeviceLost: outputDeviceLost,
+    undo: undo,
+    undoExpiredToken: undoExpiredToken,
+    playbackFailedTrackKey: playbackFailedTrackKey,
+    playbackFailedDismissed: true,
+    scanProgress: scanProgress,
+    scanFinishedCancelled: scanFinishedCancelled,
+    artistPictureChanged: artistPictureChanged,
+    listensVersion: listensVersion,
+    listensCount: listensCount,
+    recapDue: recapDue,
+    recapReady: recapReady,
+    listenImportDone: listenImportDone,
+    quitRequested: quitRequested,
+    windowAction: windowAction,
+    windowActionSeq: windowActionSeq,
+    engineStopped: engineStopped,
+  );
 }
+
+/// Whether [event] updates anything the shell observes through a provider.
+bool eventChangesProjectionState(ProjectionEvent event) =>
+    event.currentChanged ||
+    event.playing != null ||
+    event.durationS != null ||
+    event.buffering != null ||
+    event.queue != null ||
+    event.lyricsChanged ||
+    event.audio != null ||
+    event.libraryMeta != null ||
+    event.scanProgress != null ||
+    event.scanFinishedCancelled != null ||
+    event.artistPictureChanged != null ||
+    event.settingsChanged ||
+    event.collectionsChanged ||
+    event.statsChanged ||
+    event.listensChanged != null ||
+    event.recapDue != null ||
+    event.recapReady != null ||
+    event.listenImportDone != null ||
+    event.notice != null ||
+    event.outputDeviceLost != null ||
+    event.undo != null ||
+    event.undoExpiredToken != null ||
+    event.quitRequested ||
+    event.windowAction != null ||
+    event.engineStopped ||
+    event.devices != null ||
+    event.directStatus != null ||
+    event.streamInfoChanged ||
+    event.accent != null ||
+    event.systemDark != null ||
+    event.trayAvailable != null ||
+    event.power != null ||
+    event.discordStatus != null;
+
+/// Merges a `QueueChanged` event's queue with the snapshot's.
+///
+/// The event is authoritative for counts, the current ref and the upcoming
+/// source start (WP5.4 review). Its source summary, when present
+/// (`sourceKnown`), replaces the title/cursor wholesale — including a null
+/// title (an untitled source must not inherit the previous source's name,
+/// round 2); summaries the event omits preserve the snapshot's. A null current
+/// ref clears the highlight.
+QueueState mergeProjectionQueue(QueueState eventQueue, QueueState previous) =>
+    eventQueue.copyWith(
+      sourceTitle:
+          eventQueue.sourceTitle ??
+          (eventQueue.sourceKnown ? null : previous.sourceTitle),
+      clearSourceTitle:
+          eventQueue.sourceKnown && eventQueue.sourceTitle == null,
+      sourceCursor: eventQueue.sourceCursor ?? previous.sourceCursor,
+      upcomingSourceStart: eventQueue.upcomingSourceStart,
+      sourceKnown: eventQueue.sourceKnown || previous.sourceKnown,
+      currentRef: eventQueue.currentRef,
+      clearCurrentRef: eventQueue.currentRef == null,
+    );

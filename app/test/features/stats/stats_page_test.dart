@@ -343,14 +343,23 @@ void main() {
     final FakeBridge bridge = await _openStats(tester, fixtureSummary());
     await tester.tap(find.text('History'));
     await tester.pumpAndSettle();
+    for (int i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      if (bridge.calls.where((BridgeCall c) => c.name == 'computeRecap').length >=
+          2) {
+        break;
+      }
+    }
+    bridge.answerLastRecap(fixtureLifetimeSummary());
+    await tester.pumpAndSettle();
     expect(find.text('Recent listens'), findsOneWidget);
     expect(find.text('Imported Tune'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Remove'),
+      find.text('Remove').first,
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Remove'));
+    await tester.tap(find.text('Remove').first);
     await tester.pumpAndSettle();
     expect(find.text('Remove imported listens?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Remove').last);

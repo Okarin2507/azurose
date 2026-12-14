@@ -155,59 +155,63 @@ class _KpiGrid extends StatelessWidget {
             rows.add(const SizedBox(height: 10));
           }
           rows.add(
-            Row(
-              children: <Widget>[
-                for (int i = 0; i < chunk.length; i++) ...<Widget>[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              chunk[i].value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              chunk[i].label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                            if (chunk[i].sub != null)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (int i = 0; i < chunk.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
                               Text(
-                                chunk[i].sub!,
+                                chunk[i].value,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: text.bodySmall?.copyWith(
-                                  color:
-                                      chunk[i].label == l10n.statsKpiListenTime
-                                      ? (statsDeltaIsUp(
-                                              summary.totalMs,
-                                              summary.prevTotalMs,
-                                            )
-                                            ? scheme.primary
-                                            : scheme.error)
-                                      : scheme.onSurfaceVariant,
+                                style: text.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                          ],
+                              Text(
+                                chunk[i].label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              if (chunk[i].sub != null)
+                                Text(
+                                  chunk[i].sub!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodySmall?.copyWith(
+                                    color:
+                                        chunk[i].label ==
+                                            l10n.statsKpiListenTime
+                                        ? (statsDeltaIsUp(
+                                                summary.totalMs,
+                                                summary.prevTotalMs,
+                                              )
+                                              ? scheme.primary
+                                              : scheme.error)
+                                        : scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         }

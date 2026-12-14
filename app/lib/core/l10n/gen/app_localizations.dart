@@ -3413,6 +3413,12 @@ abstract class AppLocalizations {
   /// **'This deletes {count, plural, =1{your 1 listen} other{all {count} listens}} imported from {source}. Export first if you want a copy.'**
   String statsClearSourceBody(int count, String source);
 
+  /// Confirmation body for a per-source clear when the all-time count is not loaded yet.
+  ///
+  /// In en, this message translates to:
+  /// **'This deletes all listens imported from {source} across your whole history. Export first if you want a copy.'**
+  String statsClearSourceBodyAll(String source);
+
   /// Stats panel heading above the latest import report.
   ///
   /// In en, this message translates to:

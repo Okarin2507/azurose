@@ -266,4 +266,107 @@ void main() {
     );
     expect(container.read(statsControllerProvider).summary, isNull);
   });
+
+  test(
+    'recapSummary failing after an earlier summary lands in the error state',
+    () async {
+      final FakeBridge bridge = _bridge();
+      final ProviderContainer container = _container(bridge);
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').isNotEmpty,
+        'the initial compute',
+      );
+      bridge.answerLastRecap(fixtureSummary());
+      await _waitFor(
+        () => container.read(statsControllerProvider).summary != null,
+        'the initial summary',
+      );
+      container
+          .read(statsControllerProvider.notifier)
+          .setPeriod(const RecapPeriod.thisWeek());
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').length == 2,
+        'the second compute',
+      );
+      // computeRecap succeeded; now recapSummary throws when RecapReady lands.
+      final Map<String, Object> args =
+          _calls(bridge, 'computeRecap').last.argument! as Map<String, Object>;
+      final int reqId = args['request']! as int;
+      bridge.failStats = true;
+      bridge.emitRecapReady(reqId, period: const RecapPeriod.thisWeek());
+      await _waitFor(
+        () => container.read(statsControllerProvider).failed,
+        'the recapSummary failure',
+      );
+      final StatsState state = container.read(statsControllerProvider);
+      expect(state.pending, isFalse);
+      expect(state.showProgress, isFalse);
+      expect(state.failed, isTrue);
+    },
+  );
+
+  test(
+    'recapSummary returning null for a period request lands in the error state',
+    () async {
+      final FakeBridge bridge = _bridge();
+      final ProviderContainer container = _container(bridge);
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').isNotEmpty,
+        'the initial compute',
+      );
+      final Map<String, Object> args =
+          _calls(bridge, 'computeRecap').last.argument! as Map<String, Object>;
+      final int reqId = args['request']! as int;
+      // Do not populate recapSummaries[reqId], so recapSummary returns null.
+      bridge.emitRecapReady(reqId);
+      await _waitFor(
+        () => container.read(statsControllerProvider).failed,
+        'the null-summary failure',
+      );
+      final StatsState state = container.read(statsControllerProvider);
+      expect(state.pending, isFalse);
+      expect(state.showProgress, isFalse);
+      expect(state.failed, isTrue);
+    },
+  );
+
+  test(
+    'a failed lifetime compute clears pending state so History can retry',
+    () async {
+      final FakeBridge bridge = _bridge();
+      final ProviderContainer container = _container(bridge);
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').isNotEmpty,
+        'the initial compute',
+      );
+      bridge.answerLastRecap(fixtureSummary());
+      await _waitFor(
+        () => container.read(statsControllerProvider).summary != null,
+        'the initial summary',
+      );
+      final StatsController controller = container.read(
+        statsControllerProvider.notifier,
+      );
+      bridge.failStats = true;
+      controller.setTab(StatsTab.history);
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').length == 2,
+        'the failed lifetime compute',
+      );
+      // Let the failed future settle and clear _pendingLifetimeRequest.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      bridge.failStats = false;
+      controller.setTab(StatsTab.overview);
+      controller.setTab(StatsTab.history);
+      await _waitFor(
+        () => _calls(bridge, 'computeRecap').length == 3,
+        'the retried lifetime compute',
+      );
+      bridge.answerLastRecap(fixtureLifetimeSummary());
+      await _waitFor(
+        () => container.read(statsControllerProvider).lifetimeSources != null,
+        'the lifetime sources',
+      );
+    },
+  );
 }

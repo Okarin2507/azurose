@@ -24,8 +24,8 @@ class HistorySection extends StatelessWidget {
 
   /// All-time per-source counts (the Lifetime summary's sources): the removal
   /// rows and their confirmations name these, because removing a source deletes
-  /// its listens from the whole history, not just the selected period
-  /// (review r1 blocker 3). Falls back to the period's sources while null.
+  /// its listens from the whole history, not just the selected period. Never
+  /// falls back to the selected period's sources while null.
   final List<RecapSourceCount>? allTimeSources;
 
   /// Asks to remove one source's imported listens (the layout confirms first).
@@ -34,7 +34,8 @@ class HistorySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final List<RecapSourceCount> allSources = allTimeSources ?? summary.sources;
+    final List<RecapSourceCount> allSources =
+        allTimeSources ?? const <RecapSourceCount>[];
     final List<RecapSourceCount> imported = allSources
         .where(
           (RecapSourceCount s) =>

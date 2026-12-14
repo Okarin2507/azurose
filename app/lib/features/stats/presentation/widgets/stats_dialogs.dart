@@ -34,35 +34,10 @@ Future<String?> _showPathDialog(
   required String title,
   required String confirmLabel,
 }) {
-  final AppLocalizations l10n = AppLocalizations.of(context);
-  final TextEditingController controller = TextEditingController();
   return showDialog<String>(
     context: context,
-    builder: (BuildContext context) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        key: const ValueKey<String>('statsHistoryPath'),
-        controller: controller,
-        autofocus: true,
-        decoration: InputDecoration(labelText: l10n.settingsFilePath),
-        textInputAction: TextInputAction.done,
-        onSubmitted: (String value) {
-          if (value.trim().isNotEmpty) {
-            Navigator.of(context).pop(value.trim());
-          }
-        },
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.commonCancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          child: Text(confirmLabel),
-        ),
-      ],
-    ),
+    builder: (BuildContext context) =>
+        _StatsPathDialog(title: title, confirmLabel: confirmLabel),
   );
 }
 
@@ -96,14 +71,17 @@ Future<bool> showStatsClearDialog(
 Future<bool> showStatsClearSourceDialog(
   BuildContext context, {
   required String sourceLabel,
-  required int count,
+  int? count,
 }) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
+  final String body = count != null
+      ? l10n.statsClearSourceBody(count, sourceLabel)
+      : l10n.statsClearSourceBodyAll(sourceLabel);
   final bool? confirmed = await showDialog<bool>(
     context: context,
     builder: (BuildContext context) => AlertDialog(
       title: Text(l10n.statsClearSourceTitle),
-      content: Text(l10n.statsClearSourceBody(count, sourceLabel)),
+      content: Text(body),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -129,6 +107,56 @@ Future<RecapPeriod?> showStatsPeriodPicker(
     builder: (BuildContext context) =>
         _StatsPeriodPickerDialog(initial: initial),
   );
+}
+
+class _StatsPathDialog extends StatefulWidget {
+  const _StatsPathDialog({required this.title, required this.confirmLabel});
+
+  final String title;
+  final String confirmLabel;
+
+  @override
+  State<_StatsPathDialog> createState() => _StatsPathDialogState();
+}
+
+class _StatsPathDialogState extends State<_StatsPathDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const ValueKey<String>('statsHistoryPath'),
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(labelText: l10n.settingsFilePath),
+        textInputAction: TextInputAction.done,
+        onSubmitted: (String value) {
+          if (value.trim().isNotEmpty) {
+            Navigator.of(context).pop(value.trim());
+          }
+        },
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
 }
 
 class _StatsExportDialog extends StatefulWidget {

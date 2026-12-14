@@ -1970,6 +1970,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String statsClearSourceBodyAll(String source) {
+    return 'This deletes all listens imported from $source across your whole history. Export first if you want a copy.';
+  }
+
+  @override
   String get statsLastImport => 'Last import';
 
   @override

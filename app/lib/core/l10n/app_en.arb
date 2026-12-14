@@ -2567,6 +2567,15 @@
       }
     }
   },
+  "statsClearSourceBodyAll": "This deletes all listens imported from {source} across your whole history. Export first if you want a copy.",
+  "@statsClearSourceBodyAll": {
+    "description": "Confirmation body for a per-source clear when the all-time count is not loaded yet.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "statsLastImport": "Last import",
   "@statsLastImport": {
     "description": "Stats panel heading above the latest import report."

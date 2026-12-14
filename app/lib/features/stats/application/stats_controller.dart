@@ -315,6 +315,9 @@ final class StatsController extends Notifier<StatsState> {
       // The ready event may still arrive for the due request; a failed send for the
       // page period settles as the error state when nothing is on screen yet.
       if (!_disposed && generation == _periodGeneration) {
+        if (_pendingPeriodRequest == request) {
+          _pendingPeriodRequest = null;
+        }
         _progressTimer?.cancel();
         state = state.copyWith(
           pending: false,
@@ -329,9 +332,12 @@ final class StatsController extends Notifier<StatsState> {
     try {
       await _bridge.computeRecap(request: request, period: period);
     } on Object catch (error) {
-      debugPrint('StatsController.computeRecap(due) failed: $error');
+      debugPrint('StatsController.computeRecap($period) failed: $error');
       if (!_disposed && _pendingDueRequest == request) {
         _pendingDueRequest = null;
+      }
+      if (!_disposed && _pendingLifetimeRequest == request) {
+        _pendingLifetimeRequest = null;
       }
     }
   }
@@ -348,7 +354,25 @@ final class StatsController extends Notifier<StatsState> {
     }
     try {
       final RecapSummary? summary = await _bridge.recapSummary(ready.request);
-      if (_disposed || summary == null) {
+      if (_disposed) {
+        return;
+      }
+      if (summary == null) {
+        if (isDue && _pendingDueRequest == ready.request) {
+          _pendingDueRequest = null;
+        }
+        if (isLifetime && _pendingLifetimeRequest == ready.request) {
+          _pendingLifetimeRequest = null;
+        }
+        if (isPeriod && _pendingPeriodRequest == ready.request) {
+          _pendingPeriodRequest = null;
+          _progressTimer?.cancel();
+          state = state.copyWith(
+            pending: false,
+            showProgress: false,
+            failed: true,
+          );
+        }
         return;
       }
       if (isDue && _pendingDueRequest == ready.request) {
@@ -364,6 +388,9 @@ final class StatsController extends Notifier<StatsState> {
         _progressTimer?.cancel();
         state = state.copyWith(
           summary: summary,
+          lifetimeSources: summary.period == const RecapPeriod.lifetime()
+              ? summary.sources
+              : null,
           pending: false,
           showProgress: false,
           failed: false,
@@ -372,7 +399,17 @@ final class StatsController extends Notifier<StatsState> {
       }
     } on Object catch (error) {
       debugPrint('StatsController.recapSummary failed: $error');
-      if (!_disposed && isPeriod && state.summary == null) {
+      if (_disposed) {
+        return;
+      }
+      if (isDue && _pendingDueRequest == ready.request) {
+        _pendingDueRequest = null;
+      }
+      if (isLifetime && _pendingLifetimeRequest == ready.request) {
+        _pendingLifetimeRequest = null;
+      }
+      if (isPeriod && _pendingPeriodRequest == ready.request) {
+        _pendingPeriodRequest = null;
         _progressTimer?.cancel();
         state = state.copyWith(
           pending: false,

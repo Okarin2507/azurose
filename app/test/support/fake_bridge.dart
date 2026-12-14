@@ -1704,6 +1704,19 @@ final class FakeBridge implements Bridge {
     );
   }
 
+  /// WP5.7 test helper: emits a `RecapReady` for [request] without registering a summary.
+  void emitRecapReady(
+    int request, {
+    RecapPeriod period = const RecapPeriod.last4Weeks(),
+  }) {
+    emit(
+      ProjectionEvent(
+        seq: ++_autoSeq,
+        recapReady: RecapReady(request: request, period: period),
+      ),
+    );
+  }
+
   /// WP5.7 test helper: emits a `RecapDue` for [period].
   void emitRecapDue(RecapPeriod period) {
     emit(ProjectionEvent(seq: ++_autoSeq, recapDue: period));

@@ -6,13 +6,23 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_dialogs.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show FilledButton, LinearProgressIndicator, TextButton;
+    show
+        Card,
+        FilledButton,
+        InkWell,
+        LinearProgressIndicator,
+        SingleChildScrollView,
+        TabBar,
+        TextButton,
+        TextField;
 
 import '../../support/fake_bridge.dart';
 import '../../support/golden_harness.dart';
@@ -278,4 +288,171 @@ void main() {
       findsWidgets,
     );
   });
+
+  testWidgets(
+    'recap story scrolls on a small viewport, taps advance, and zones do not take focus',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(800, 600),
+        snapshot: goldenLibrarySnapshot(),
+      );
+      bridge.listensTotalValue = 340;
+      containerOf(tester)
+          .read(routerProvider)
+          .go(StatsRoutes.recapFor(const RecapPeriod.month(2026, 2)));
+      await _pumpUntil(tester, () => _computeCount(bridge) >= 1);
+      bridge.answerLastRecap(
+        fixtureSummary(period: const RecapPeriod.month(2026, 2)),
+      );
+      await tester.pumpAndSettle();
+
+      // Shrink viewport height so the Top tracks slide overflows vertically.
+      tester.view.physicalSize = const Size(800, 320);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpAndSettle();
+
+      // Tap zones must not steal Tab focus.
+      final List<InkWell> zones = tester
+          .widgetList<InkWell>(find.byType(InkWell))
+          .where((InkWell w) => w.child is SizedBox)
+          .toList();
+      expect(zones, hasLength(2));
+      for (final InkWell zone in zones) {
+        expect(zone.canRequestFocus, isFalse);
+      }
+
+      // Advance to the Top tracks slide (intro -> minutes -> first -> artist -> tracks),
+      // which overflows a 320 dp viewport and requires scrolling.
+      for (int i = 0; i < 4; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
+      final Finder scrollFinder = find.byType(SingleChildScrollView);
+      expect(scrollFinder, findsOneWidget);
+      final ScrollableState scrollable = tester.state<ScrollableState>(
+        find.descendant(
+          of: scrollFinder,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable.position.maxScrollExtent, greaterThan(0));
+      expect(scrollable.position.pixels, 0);
+
+      // Dragging vertically must scroll the slide rather than being eaten by tap zones.
+      await tester.drag(scrollFinder, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(scrollable.position.pixels, greaterThan(0));
+
+      // Tapping the right two-thirds still advances to the next slide (albums).
+      await tester.tapAt(const Offset(600, 160));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('TOP ALBUMS'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'History tab does not show period counts while lifetimeSources is null',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await _openStats(tester, fixtureSummary());
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      // Lifetime compute has not been answered yet: period count (40) must NOT appear.
+      expect(find.text('Recent listens'), findsOneWidget);
+      expect(find.text('Remove'), findsNothing);
+      expect(find.textContaining('40 listens'), findsNothing);
+
+      // Once Lifetime finishes, the all-time count (400) appears.
+      await _pumpUntil(tester, () => _computeCount(bridge) >= 2);
+      bridge.answerLastRecap(fixtureLifetimeSummary());
+      await tester.pumpAndSettle();
+      expect(find.text('Remove'), findsWidgets);
+      expect(find.textContaining('400'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'showStatsClearSourceDialog without a count shows the all-history message',
+    (WidgetTester tester) async {
+      await _openStats(tester, fixtureSummary());
+      final BuildContext context = tester.element(find.text('Overview'));
+      final Future<bool> result = showStatsClearSourceDialog(
+        context,
+        sourceLabel: 'Spotify',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('all listens imported from Spotify across your whole history'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    },
+  );
+
+  testWidgets(
+    'StatsLayout initializes TabController from the persisted controller tab',
+    (WidgetTester tester) async {
+      await _openStats(tester, fixtureSummary());
+      await tester.tap(
+        find.descendant(
+          of: find.byType(TabBar),
+          matching: find.text('Artists'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        containerOf(tester).read(statsControllerProvider).tab,
+        StatsTab.artists,
+      );
+      // Navigate away so StatsLayout unmounts, then return.
+      containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
+      await tester.pumpAndSettle();
+      containerOf(tester).read(routerProvider).go(StatsRoutes.stats);
+      await tester.pumpAndSettle();
+      final TabBar tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(tabBar.controller?.index, StatsTab.artists.index);
+    },
+  );
+
+  testWidgets(
+    'KPI cards in the same row share equal height when only one has a subtitle',
+    (WidgetTester tester) async {
+      await _openStats(tester, fixtureSummary());
+      final Finder listenTimeCard = find.ancestor(
+        of: find.text('Listening time'),
+        matching: find.byType(Card),
+      );
+      final Finder playsCard = find.ancestor(
+        of: find.text('Plays'),
+        matching: find.byType(Card),
+      );
+      expect(
+        tester.getSize(listenTimeCard).height,
+        tester.getSize(playsCard).height,
+      );
+    },
+  );
+
+  testWidgets(
+    'showStatsImportDialog disposes its TextEditingController after closing',
+    (WidgetTester tester) async {
+      await _openStats(tester, fixtureSummary());
+      final BuildContext context = tester.element(find.text('Overview'));
+      final Future<String?> result = showStatsImportDialog(context);
+      await tester.pumpAndSettle();
+      final TextField field = tester.widget<TextField>(
+        find.byKey(const ValueKey<String>('statsHistoryPath')),
+      );
+      final TextEditingController controller = field.controller!;
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await result, isNull);
+      expect(
+        () => controller.addListener(() {}),
+        throwsA(isA<FlutterError>()),
+      );
+    },
+  );
 }
