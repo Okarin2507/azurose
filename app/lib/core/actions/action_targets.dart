@@ -164,6 +164,7 @@ final class QueueTarget {
     this.canMoveDown = true,
     this.onGoToAlbum,
     this.onGoToArtist,
+    this.onAddToPlaylist,
   });
 
   final String title;
@@ -173,6 +174,10 @@ final class QueueTarget {
   final bool canMoveDown;
   final VoidCallback? onGoToAlbum;
   final VoidCallback? onGoToArtist;
+
+  /// Opens the O3 picker for this queue row's track (WP5.15b). Null hides the
+  /// entry on surfaces without the picker.
+  final VoidCallback? onAddToPlaylist;
 }
 
 /// A multi-selection of tracks or of albums (UX_SPEC §7.1 "Selection").
@@ -183,6 +188,9 @@ final class SelectionTarget {
     required this.trackKeys,
     this.albumKeys = const <String>[],
     this.albumTrackCount = 0,
+    this.onAddToFavorites,
+    this.onAddToPlaylist,
+    this.onEditTags,
   });
 
   final List<String> trackKeys;
@@ -192,4 +200,14 @@ final class SelectionTarget {
 
   /// Total tracks in the selected albums, for queue confirmations.
   final int albumTrackCount;
+
+  /// Toggles every selected track in Favorites (WP5.15b). Null hides the entry
+  /// on an album selection, which has no track keys in Dart.
+  final VoidCallback? onAddToFavorites;
+
+  /// Opens the O3 picker for every selected track (WP5.15b).
+  final VoidCallback? onAddToPlaylist;
+
+  /// Opens the O5 tag editor for one or many selected tracks (WP5.15b).
+  final VoidCallback? onEditTags;
 }

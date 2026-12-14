@@ -79,7 +79,6 @@ abstract final class QueueActions {
     icon: AzuroseIcons.playlistPlay,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
-    gap: 'bridge Collections::AddTracksToPlaylist',
   );
   static const CatalogueAction editTags = CatalogueAction(
     id: 'queue.editTags',
@@ -147,6 +146,8 @@ abstract final class QueueActions {
         ),
       if (target.onGoToAlbum != null) goToAlbum.id: target.onGoToAlbum!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,
+      if (target.onAddToPlaylist != null)
+        addToPlaylist.id: target.onAddToPlaylist!,
     },
   );
 

@@ -11,10 +11,10 @@
 ///
 /// WP5.1 adds the current track's cover (looked up in the bridge by
 /// `currentCoverProvider`), the output / bit-perfect chip, shuffle / repeat /
-/// volume transport and the queue / lyrics toggles. The shell owns what those
-/// toggles do: open the supporting pane on wide windows, the full-player tabs
-/// elsewhere (§2.2). Like and add-to-playlist wait for WP5.4's catalogue
-/// wiring (the bridge has no favourites toggle yet).
+/// volume transport and the queue / lyrics toggles. WP5.15b adds the like and
+/// add-to-playlist buttons (§2.4 item 1), so T3a is two steps: (+pl), pick.
+/// The shell owns what the pane toggles do: open the supporting pane on wide
+/// windows, the full-player tabs elsewhere (§2.2).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';

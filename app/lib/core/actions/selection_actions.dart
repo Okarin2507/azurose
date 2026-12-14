@@ -1,8 +1,9 @@
 /// The selection catalogue (WP5.0, UX_SPEC §7.1 "Selection").
 ///
-/// A multi-selection of tracks is one command with all keys; the favourite,
-/// playlist and tag entries wait for their bridge wrappers. A selection has no
-/// "Go to…" because it has no single target.
+/// A multi-selection of tracks is one command with all keys; WP5.15b wires the
+/// favorite, playlist and tag entries now that the bridge and the dialogs
+/// exist, so a pointer multi-select reaches "Add to playlist" in two steps.
+/// A selection has no "Go to…" because it has no single target.
 library;
 
 import 'dart:async';
@@ -47,7 +48,6 @@ abstract final class SelectionActions {
     icon: AzuroseIcons.favorite,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+L',
-    gap: 'GAP-B1: Collections::ToggleLikeTracks bridge call',
   );
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'selection.addToPlaylist',
@@ -55,7 +55,6 @@ abstract final class SelectionActions {
     icon: AzuroseIcons.playlistPlay,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
-    gap: 'GAP-B1: Collections::AddTracksToPlaylist bridge call',
   );
   static const CatalogueAction editTags = CatalogueAction(
     id: 'selection.editTags',
@@ -63,7 +62,6 @@ abstract final class SelectionActions {
     icon: AzuroseIcons.tune,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+E',
-    gap: 'WP5.6: Tags::Save through the tag editor',
   );
   static const CatalogueAction removeFromLibrary = CatalogueAction(
     id: 'selection.removeFromLibrary',
@@ -107,6 +105,11 @@ abstract final class SelectionActions {
           confirmation: l10n.snackAddedToQueue(target.trackKeys.length),
         ),
       ),
+      if (target.onAddToFavorites != null)
+        addToFavorites.id: target.onAddToFavorites!,
+      if (target.onAddToPlaylist != null)
+        addToPlaylist.id: target.onAddToPlaylist!,
+      if (target.onEditTags != null) editTags.id: target.onEditTags!,
     },
   );
 
@@ -136,6 +139,11 @@ abstract final class SelectionActions {
             confirmation: l10n.snackAddedToQueue(target.albumTrackCount),
           ),
         ),
+        if (target.onAddToFavorites != null)
+          addToFavorites.id: target.onAddToFavorites!,
+        if (target.onAddToPlaylist != null)
+          addToPlaylist.id: target.onAddToPlaylist!,
+        if (target.onEditTags != null) editTags.id: target.onEditTags!,
       },
     );
   }

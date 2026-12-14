@@ -10,7 +10,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// "[x] N selected   [Play] [Play next] [Add to queue] (⋮) (x)".
+/// "[x] N selected   [Play] [Play next] [Add to queue] [Add to playlist] (⋮) (x)".
 class SelectionBar extends StatelessWidget {
   const SelectionBar({
     required this.count,
@@ -18,6 +18,7 @@ class SelectionBar extends StatelessWidget {
     this.onPlay,
     this.onPlayNext,
     this.onAddToQueue,
+    this.onAddToPlaylist,
     this.menu,
     super.key,
   });
@@ -27,6 +28,9 @@ class SelectionBar extends StatelessWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onPlayNext;
   final VoidCallback? onAddToQueue;
+
+  /// §4.2 selection bar: the O3 picker in one pointer step (T3c, WP5.15b).
+  final VoidCallback? onAddToPlaylist;
 
   /// The catalogue overflow (`SelectionActions.menu`), when it has entries.
   final Widget? menu;
@@ -62,6 +66,12 @@ class SelectionBar extends StatelessWidget {
                 onPressed: onAddToQueue,
                 icon: const Icon(AzuroseIcons.queueMusic),
                 label: Text(l10n.actionAddToQueue),
+              ),
+            if (onAddToPlaylist != null)
+              FilledButton.tonalIcon(
+                onPressed: onAddToPlaylist,
+                icon: const Icon(AzuroseIcons.playlistPlay),
+                label: Text(l10n.actionAddToPlaylist),
               ),
             ?menu,
             IconButton(

@@ -10,12 +10,15 @@
 /// source position number, or the music-note fallback in "Play next".
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/queue_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -92,6 +95,9 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
             index: rowRef.index,
             canMoveUp: widget.canMoveUp,
             canMoveDown: widget.canMoveDown,
+            onAddToPlaylist: () => unawaited(
+              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+            ),
           ),
         ),
       ),
