@@ -68,13 +68,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final SettingsGroupId? effective = routed != null && groups.contains(routed)
         ? routed
         : (groups.isEmpty ? null : groups.first);
-    final bool wide = MediaQuery.sizeOf(context).width >= 840;
     final bool searching = _query.trim().isNotEmpty;
 
-    final Widget searchField = SettingsSearchField(
+    Widget buildSearchField({required bool autofocus}) => SettingsSearchField(
       controller: _queryController,
       focusNode: _searchFocus,
-      autofocus: wide,
+      autofocus: autofocus,
       onChanged: (String value) => setState(() => _query = value),
       onClear: _clearQuery,
     );
@@ -113,7 +112,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       // list would squeeze the detail rows to nothing (WP5.19a).
       return LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          if (constraints.maxWidth >= 840) {
+          final bool wide = constraints.maxWidth >= 840;
+          final Widget searchField = buildSearchField(autofocus: wide);
+          if (wide) {
             return SettingsWideLayout(
               groupList: SettingsGroupList(
                 groups: groups,
@@ -191,7 +192,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: const <Widget>[
-                    SkeletonBox(width: 180, height: 32),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SkeletonBox(width: 180, height: 32),
+                    ),
                     SizedBox(height: 16),
                     SkeletonBox(height: 56),
                     SizedBox(height: 24),

@@ -177,19 +177,24 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     final Widget scaffold = AdaptiveScaffold(
       destinations: buildDestinations(l10n),
-      // The compact bar keeps all five; the rail drops Search (the title-bar
-      // field owns it on desktop) and highlights nothing while on /search.
-      railDestinations: buildRailDestinations(l10n),
-      railSelectedIndex: railDestinationIndexFor(widget.location),
+      // Desktop keeps Search in the title bar only and drops it from the rail
+      // (highlighting nothing on /search). Non-desktop (mobile/tablet ≥ 600 dp
+      // without TitleBar) keeps all five destinations on its rail.
+      railDestinations: isDesktop ? buildRailDestinations(l10n) : null,
+      railSelectedIndex: isDesktop
+          ? railDestinationIndexFor(widget.location)
+          : null,
       selectedIndex: selected,
       onDestinationSelected: (int index) {
         ref.read(fullPlayerProvider.notifier).closeLayer();
         context.go(destinationPaths[index]);
       },
-      onRailDestinationSelected: (int index) {
-        ref.read(fullPlayerProvider.notifier).closeLayer();
-        context.go(railDestinationPaths[index]);
-      },
+      onRailDestinationSelected: isDesktop
+          ? (int index) {
+              ref.read(fullPlayerProvider.notifier).closeLayer();
+              context.go(railDestinationPaths[index]);
+            }
+          : null,
       // Fixed compact rail: never extended, and no hamburger toggle.
       railCollapsed: true,
       showRailToggle: false,

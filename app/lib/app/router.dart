@@ -50,6 +50,9 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             path: LibraryRoutes.library,
             pageBuilder: (BuildContext context, GoRouterState state) =>
                 NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
                   child: LibraryPage(
                     initialTab: state.uri.queryParameters['tab'],
                   ),
@@ -76,7 +79,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: PlaylistsRoutes.playlists,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                const NoTransitionPage<void>(child: PlaylistsPage()),
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const PlaylistsPage(),
+                ),
             routes: <RouteBase>[
               GoRoute(
                 path: 'liked',
@@ -126,17 +134,32 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: SearchRoutes.search,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                const NoTransitionPage<void>(child: SearchPage()),
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const SearchPage(),
+                ),
           ),
           GoRoute(
             path: StatsRoutes.stats,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                const NoTransitionPage<void>(child: StatsPage()),
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const StatsPage(),
+                ),
           ),
           GoRoute(
             path: SettingsRoutes.settings,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                const NoTransitionPage<void>(child: SettingsPage()),
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const SettingsPage(),
+                ),
             routes: <RouteBase>[
               GoRoute(
                 path: ':group',
