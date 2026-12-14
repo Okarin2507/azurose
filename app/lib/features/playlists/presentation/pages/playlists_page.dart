@@ -3,16 +3,23 @@
 ///
 /// The list is the WP5.6 surface for O3/O7/S7: create and rename use the one-field dialog, delete
 /// goes through the catalogue's Undo-only path (GAP-E4 landed), and a smart row opens the S7
-/// editor. Every row menu is `PlaylistActions.menu` (§7 principle 9).
+/// editor. Every row menu is `PlaylistActions.menu` (§7 principle 9). WP5.14 adds the desktop
+/// drop targets: a row takes dragged tracks or albums (the Favorites row only adds), and a smart
+/// row refuses every drop because its contents come from rules.
 library;
+
+import 'dart:async';
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/playlist_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/util/catalogue_drop_target.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlist_drop.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_rule_row.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -119,16 +126,21 @@ class PlaylistsPage extends ConsumerWidget {
               data.smart ?? const <SmartPlaylistData>[];
           return ListView(
             children: <Widget>[
-              ListTile(
-                leading: Icon(
-                  AzuroseIcons.favorite,
-                  color: Theme.of(context).colorScheme.primary,
+              CatalogueDropTarget(
+                onAccept: (CatalogueDrag drag) => unawaited(
+                  dropOnFavorites(ref: ref, l10n: l10n, data: data, drag: drag),
                 ),
-                title: Text(l10n.playlistsFavorites),
-                subtitle: Text(l10n.playlistSongs(data.liked.length)),
-                onTap: () => ref
-                    .read(catalogueCommandsProvider)
-                    .playScope(const TrackScope.liked()),
+                child: ListTile(
+                  leading: Icon(
+                    AzuroseIcons.favorite,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(l10n.playlistsFavorites),
+                  subtitle: Text(l10n.playlistSongs(data.liked.length)),
+                  onTap: () => ref
+                      .read(catalogueCommandsProvider)
+                      .playScope(const TrackScope.liked()),
+                ),
               ),
               const Divider(),
               Padding(
@@ -148,27 +160,39 @@ class PlaylistsPage extends ConsumerWidget {
                   ),
                 ),
               for (final PlaylistData playlist in custom)
-                ListTile(
-                  leading: SizedBox.square(
-                    dimension: 40,
-                    child: CoverImage(
-                      path: playlist.coverArt,
-                      letter: playlist.name,
-                      semanticLabel: playlist.name,
+                CatalogueDropTarget(
+                  onAccept: (CatalogueDrag drag) => unawaited(
+                    dropOnPlaylist(
+                      ref: ref,
+                      l10n: l10n,
+                      playlist: playlist,
+                      drag: drag,
                     ),
                   ),
-                  title: Text(playlist.name),
-                  subtitle: Text(l10n.playlistSongs(playlist.trackIds.length)),
-                  onTap: () =>
-                      context.go(PlaylistsRoutes.playlist(playlist.id)),
-                  trailing: _PlaylistMenu(
-                    target: PlaylistTarget(
-                      name: playlist.name,
-                      kind: PlaylistKind.custom,
-                      playlistId: playlist.id,
-                      onOpen: () =>
-                          context.go(PlaylistsRoutes.playlist(playlist.id)),
-                      onRename: () => _rename(context, ref, playlist),
+                  child: ListTile(
+                    leading: SizedBox.square(
+                      dimension: 40,
+                      child: CoverImage(
+                        path: playlist.coverArt,
+                        letter: playlist.name,
+                        semanticLabel: playlist.name,
+                      ),
+                    ),
+                    title: Text(playlist.name),
+                    subtitle: Text(
+                      l10n.playlistSongs(playlist.trackIds.length),
+                    ),
+                    onTap: () =>
+                        context.go(PlaylistsRoutes.playlist(playlist.id)),
+                    trailing: _PlaylistMenu(
+                      target: PlaylistTarget(
+                        name: playlist.name,
+                        kind: PlaylistKind.custom,
+                        playlistId: playlist.id,
+                        onOpen: () =>
+                            context.go(PlaylistsRoutes.playlist(playlist.id)),
+                        onRename: () => _rename(context, ref, playlist),
+                      ),
                     ),
                   ),
                 ),
@@ -189,25 +213,35 @@ class PlaylistsPage extends ConsumerWidget {
                 ),
               ),
               for (final SmartPlaylistData playlist in smart)
-                ListTile(
-                  leading: const Icon(AzuroseIcons.tune),
-                  title: Text(playlist.name),
-                  subtitle: Text(
-                    smartRulesSummary(l10n, playlist.rules),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () =>
-                      showSmartPlaylistDialog(context, existing: playlist),
-                  trailing: _PlaylistMenu(
-                    target: PlaylistTarget(
-                      name: playlist.name,
-                      kind: PlaylistKind.smart,
-                      playlistId: playlist.id,
-                      onOpen: () =>
-                          showSmartPlaylistDialog(context, existing: playlist),
-                      onEditRules: () =>
-                          showSmartPlaylistDialog(context, existing: playlist),
+                CatalogueDropTarget(
+                  // A smart playlist's order and contents are computed from
+                  // its rules, so it refuses every drop (WP5.14, §5.4).
+                  accepts: false,
+                  onAccept: (CatalogueDrag drag) {},
+                  child: ListTile(
+                    leading: const Icon(AzuroseIcons.tune),
+                    title: Text(playlist.name),
+                    subtitle: Text(
+                      smartRulesSummary(l10n, playlist.rules),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () =>
+                        showSmartPlaylistDialog(context, existing: playlist),
+                    trailing: _PlaylistMenu(
+                      target: PlaylistTarget(
+                        name: playlist.name,
+                        kind: PlaylistKind.smart,
+                        playlistId: playlist.id,
+                        onOpen: () => showSmartPlaylistDialog(
+                          context,
+                          existing: playlist,
+                        ),
+                        onEditRules: () => showSmartPlaylistDialog(
+                          context,
+                          existing: playlist,
+                        ),
+                      ),
                     ),
                   ),
                 ),

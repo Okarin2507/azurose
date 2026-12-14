@@ -145,6 +145,15 @@ class AlbumTrackListSection extends ConsumerWidget {
               isSelected: selection.contains(trackIndex),
               onTap: () => onTapRow(trackIndex),
               onToggleSelected: () => onToggleRow(trackIndex),
+              // A selected row drags the whole selection (WP5.14); an
+              // unselected one drags only itself.
+              dragTrackKeys: selection.contains(trackIndex)
+                  ? <String>[
+                      for (final int index in selection.ordered)
+                        if (index < state.tracks.length)
+                          state.tracks[index].key,
+                    ]
+                  : null,
               menuController: menuControllerFor(state.tracks[trackIndex].key),
             ),
           };

@@ -8,6 +8,8 @@ import 'package:azurose/core/actions/album_actions.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/util/catalogue_drag_source.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/album_card.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -92,38 +94,53 @@ class AlbumEntry extends ConsumerWidget {
       ),
     );
     if (grid) {
-      return AlbumCard(
-        title: album.name,
-        subtitle: cardSubtitle,
-        quality: album.quality,
-        coverPath: album.coverThumbPath,
-        letter: album.name,
-        coverSemanticLabel: album.name,
-        playTooltip: l10n.playerPlay,
-        selected: selected,
-        selectionMode: selectionMode,
-        onSelectionChanged: (_) => onToggleSelected(),
-        onOpen: onOpen,
-        onPlay: onPlay,
-        menuController: menuController,
-        menu: menu,
+      return CatalogueDragSource(
+        drag: _drag(l10n),
+        child: AlbumCard(
+          title: album.name,
+          subtitle: cardSubtitle,
+          quality: album.quality,
+          coverPath: album.coverThumbPath,
+          letter: album.name,
+          coverSemanticLabel: album.name,
+          playTooltip: l10n.playerPlay,
+          selected: selected,
+          selectionMode: selectionMode,
+          onSelectionChanged: (_) => onToggleSelected(),
+          onOpen: onOpen,
+          onPlay: onPlay,
+          menuController: menuController,
+          menu: menu,
+        ),
       );
     }
-    return ui.TrackRow(
-      title: album.name,
-      subtitle: listSubtitle,
-      coverPath: album.coverThumbPath,
-      coverLetter: album.name,
-      durationLabel: durationLabel,
-      isSelected: selected,
-      playingSemanticLabel: l10n.trackPlaying,
-      onTap: onOpen,
-      onPlay: onPlay,
-      onToggleSelected: onToggleSelected,
-      onPlayNext: onPlayNext,
-      onAddToQueue: onAddToQueue,
-      menuController: menuController,
-      menu: menu,
+    return CatalogueDragSource(
+      drag: _drag(l10n),
+      child: ui.TrackRow(
+        title: album.name,
+        subtitle: listSubtitle,
+        coverPath: album.coverThumbPath,
+        coverLetter: album.name,
+        durationLabel: durationLabel,
+        isSelected: selected,
+        playingSemanticLabel: l10n.trackPlaying,
+        onTap: onOpen,
+        onPlay: onPlay,
+        onToggleSelected: onToggleSelected,
+        onPlayNext: onPlayNext,
+        onAddToQueue: onAddToQueue,
+        menuController: menuController,
+        menu: menu,
+      ),
     );
   }
+
+  /// The album drag payload (WP5.14): the key resolves at drop time, so the
+  /// payload stays small and no track list is read on the drag start.
+  CatalogueDrag _drag(AppLocalizations l10n) => CatalogueDrag(
+    albumKey: album.key,
+    title: album.name,
+    subtitle: l10n.playlistSongs(album.trackCount),
+    count: album.trackCount,
+  );
 }

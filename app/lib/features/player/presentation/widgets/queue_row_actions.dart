@@ -10,8 +10,10 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/drag_drop_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_drop_target.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
@@ -192,6 +194,25 @@ KeyEventResult handleQueueRowKey({
   );
   return KeyEventResult.handled;
 }
+
+/// Dispatches a desktop drop onto the pane (WP5.14, UX_SPEC §5.4): the
+/// payload joins "Play next" at [playNextIndex] (before that user row), or at
+/// the section's end when null. The engine appends and the new block is moved
+/// up, so one drop leaves one "Added to queue" snackbar.
+Future<void> acceptQueueDrop({
+  required WidgetRef ref,
+  required QueueState? queue,
+  required AppLocalizations l10n,
+  required CatalogueDrag drag,
+  required int? playNextIndex,
+}) => ref
+    .read(dragDropActionsProvider)
+    .addToQueue(
+      drag,
+      playNextLen: queue?.playNextLen ?? 0,
+      playNextIndex: playNextIndex,
+      confirmation: l10n.snackAddedToQueue,
+    );
 
 /// Dispatches a drag reorder through the catalogue (undoable).
 void handleQueueReorder({

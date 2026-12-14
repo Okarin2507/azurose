@@ -15,6 +15,8 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/util/catalogue_drop_target.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
@@ -107,86 +109,92 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
               onClearSelection: () => setState(_selection.clear),
             ),
           Expanded(
-            child: async.hasError && pane == null
-                ? StateMessage(
-                    icon: AzuroseIcons.queueMusic,
-                    title: l10n.queueLoadError,
-                    actionLabel: l10n.libraryRetry,
-                    onAction: () =>
-                        ref.read(queuePaneProvider.notifier).retry(),
-                  )
-                : pane == null
-                ? const _LoadingBar()
-                : queue == null || (current == null && pane.isEmpty)
-                ? StateMessage(
-                    icon: AzuroseIcons.queueMusic,
-                    title: l10n.queueEmptyTitle,
-                    actionLabel: l10n.queueEmptyAction,
-                    onAction: () => context.go(LibraryRoutes.library),
-                  )
-                : QueueEntriesView(
-                    swipeToDismiss: widget.swipeToDismiss,
-                    entries: entries,
-                    queue: queue,
-                    current: current,
-                    pane: pane,
-                    selection: _selection.selection,
-                    scrollController: _scrollController,
-                    onReorderItem: (int oldIndex, int newIndex) =>
-                        handleQueueReorder(
-                          ref: ref,
-                          l10n: l10n,
-                          entries: entries,
-                          oldIndex: oldIndex,
-                          newIndex: newIndex,
-                          queue: queue,
+            child: CatalogueDropTarget(
+              // The pane's background (and its empty/error states) appends
+              // to "Play next"; a row-level target handles the position.
+              onAccept: (CatalogueDrag drag) => _acceptDrop(drag, null),
+              child: async.hasError && pane == null
+                  ? StateMessage(
+                      icon: AzuroseIcons.queueMusic,
+                      title: l10n.queueLoadError,
+                      actionLabel: l10n.libraryRetry,
+                      onAction: () =>
+                          ref.read(queuePaneProvider.notifier).retry(),
+                    )
+                  : pane == null
+                  ? const _LoadingBar()
+                  : queue == null || (current == null && pane.isEmpty)
+                  ? StateMessage(
+                      icon: AzuroseIcons.queueMusic,
+                      title: l10n.queueEmptyTitle,
+                      actionLabel: l10n.queueEmptyAction,
+                      onAction: () => context.go(LibraryRoutes.library),
+                    )
+                  : QueueEntriesView(
+                      swipeToDismiss: widget.swipeToDismiss,
+                      entries: entries,
+                      queue: queue,
+                      current: current,
+                      pane: pane,
+                      selection: _selection.selection,
+                      scrollController: _scrollController,
+                      onReorderItem: (int oldIndex, int newIndex) =>
+                          handleQueueReorder(
+                            ref: ref,
+                            l10n: l10n,
+                            entries: entries,
+                            oldIndex: oldIndex,
+                            newIndex: newIndex,
+                            queue: queue,
+                            pane: pane,
+                          ),
+                      onDropDrag: _acceptDrop,
+                      onTapRow: (QueueRef rowRef) => setState(
+                        () => queueRowTap(
+                          rowRef: rowRef,
                           pane: pane,
-                        ),
-                    onTapRow: (QueueRef rowRef) => setState(
-                      () => queueRowTap(
-                        rowRef: rowRef,
-                        pane: pane,
-                        selection: _selection,
-                        jump: (QueueRef target) => unawaited(
-                          ref
-                              .read(catalogueCommandsProvider)
-                              .jumpToQueue(
-                                section: target.section,
-                                index: target.index,
-                              ),
+                          selection: _selection,
+                          jump: (QueueRef target) => unawaited(
+                            ref
+                                .read(catalogueCommandsProvider)
+                                .jumpToQueue(
+                                  section: target.section,
+                                  index: target.index,
+                                ),
+                          ),
                         ),
                       ),
-                    ),
-                    onToggleRow: (QueueRef rowRef) =>
-                        setState(() => _selection.toggle(rowRef)),
-                    onRemoveRow: (QueueRef rowRef, String title) =>
-                        unawaited(_removeRow(rowRef, title, l10n)),
-                    onRowKey: (KeyEvent event, QueueRef rowRef) =>
-                        handleQueueRowKey(
-                          event: event,
-                          rowRef: rowRef,
-                          queue: queue,
-                          pane: pane,
-                          l10n: l10n,
-                          ref: ref,
-                          titleFor: (QueueRef target) =>
-                              _titleFor(target, queue, current),
-                          removeRow: (QueueRef target, String title) =>
-                              _removeRow(target, title, l10n),
-                        ),
-                    onClearPlayNext: () => unawaited(
-                      ref
-                          .read(catalogueCommandsProvider)
-                          .clearQueue(
-                            QueueClearScope.playNext,
-                            confirmation: l10n.snackClearedQueue,
-                            undoLabel: l10n.snackUndo,
+                      onToggleRow: (QueueRef rowRef) =>
+                          setState(() => _selection.toggle(rowRef)),
+                      onRemoveRow: (QueueRef rowRef, String title) =>
+                          unawaited(_removeRow(rowRef, title, l10n)),
+                      onRowKey: (KeyEvent event, QueueRef rowRef) =>
+                          handleQueueRowKey(
+                            event: event,
+                            rowRef: rowRef,
+                            queue: queue,
+                            pane: pane,
+                            l10n: l10n,
+                            ref: ref,
+                            titleFor: (QueueRef target) =>
+                                _titleFor(target, queue, current),
+                            removeRow: (QueueRef target, String title) =>
+                                _removeRow(target, title, l10n),
                           ),
+                      onClearPlayNext: () => unawaited(
+                        ref
+                            .read(catalogueCommandsProvider)
+                            .clearQueue(
+                              QueueClearScope.playNext,
+                              confirmation: l10n.snackClearedQueue,
+                              undoLabel: l10n.snackUndo,
+                            ),
+                      ),
+                      onShowMore: (QueueSection section) => unawaited(
+                        ref.read(queuePaneProvider.notifier).loadMore(section),
+                      ),
                     ),
-                    onShowMore: (QueueSection section) => unawaited(
-                      ref.read(queuePaneProvider.notifier).loadMore(section),
-                    ),
-                  ),
+            ),
           ),
           if (pane != null &&
               (current != null || !pane.isEmpty) &&
@@ -242,6 +250,21 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
       }
     }
     return '';
+  }
+
+  /// A dropped track, selection or album joins "Play next" (WP5.14,
+  /// UX_SPEC §5.4): at [playNextIndex] when the pointer hovered a user row,
+  /// appended at the section's end everywhere else.
+  void _acceptDrop(CatalogueDrag drag, int? playNextIndex) {
+    unawaited(
+      acceptQueueDrop(
+        ref: ref,
+        queue: ref.read(projectionProvider).snapshot?.queue,
+        l10n: AppLocalizations.of(context),
+        drag: drag,
+        playNextIndex: playNextIndex,
+      ),
+    );
   }
 
   Future<void> _removeRow(
