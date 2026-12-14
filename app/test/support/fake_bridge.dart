@@ -141,6 +141,9 @@ final class FakeBridge implements Bridge {
     smart: <SmartPlaylistData>[],
   );
 
+  /// When set, `collections()` throws it (S5/S6 error-state tests).
+  Object? collectionsError;
+
   /// The path `pickCoverImage` returns; null = cancelled.
   String? pickedCoverImage;
 
@@ -966,6 +969,10 @@ final class FakeBridge implements Bridge {
   @override
   Future<CollectionsSnapshot> collections() async {
     calls.add(const BridgeCall('collections'));
+    final Object? error = collectionsError;
+    if (error != null) {
+      throw error;
+    }
     return collectionsResult;
   }
 
@@ -1013,6 +1020,67 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> removeTrackFromPlaylist(int playlistId, String trackId) async {
     calls.add(BridgeCall('removeTrackFromPlaylist', '<$playlistId:$trackId>'));
+  }
+
+  @override
+  Future<void> setPlaylistOrder(int playlistId, List<String> trackIds) async {
+    calls.add(
+      BridgeCall('setPlaylistOrder', <String, Object>{
+        'playlistId': playlistId,
+        'trackIds': trackIds,
+      }),
+    );
+  }
+
+  @override
+  Future<void> setLikedOrder(List<String> trackIds) async {
+    calls.add(BridgeCall('setLikedOrder', trackIds));
+  }
+
+  @override
+  Future<void> setPlaylistCover({
+    required int playlistId,
+    required String imagePath,
+  }) async {
+    calls.add(
+      BridgeCall('setPlaylistCover', <String, Object>{
+        'playlistId': playlistId,
+        'imagePath': imagePath,
+      }),
+    );
+  }
+
+  @override
+  Future<void> removePlaylistCover(int playlistId) async {
+    calls.add(BridgeCall('removePlaylistCover', playlistId));
+  }
+
+  @override
+  Future<void> exportPlaylistM3u8({
+    required PlaylistExportKind kind,
+    int? playlistId,
+    required String dest,
+  }) async {
+    calls.add(
+      BridgeCall('exportPlaylistM3u8', <String, Object?>{
+        'kind': kind,
+        'playlistId': playlistId,
+        'dest': dest,
+      }),
+    );
+  }
+
+  @override
+  Future<void> exportPlaylistZip({
+    required int playlistId,
+    required String dest,
+  }) async {
+    calls.add(
+      BridgeCall('exportPlaylistZip', <String, Object>{
+        'playlistId': playlistId,
+        'dest': dest,
+      }),
+    );
   }
 
   @override
@@ -1191,6 +1259,16 @@ final class FakeBridge implements Bridge {
   @override
   Future<String?> pickBackupExportFile(String suggestedName) =>
       _picked<String?>('pickBackupExportFile', pickedExportFile, suggestedName);
+
+  @override
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  }) => _picked<String?>(
+    'pickPlaylistExportFile',
+    pickedExportFile,
+    <String, Object>{'suggestedName': suggestedName, 'isZip': isZip},
+  );
 
   @override
   Future<List<String>> pickListenHistoryFiles() =>

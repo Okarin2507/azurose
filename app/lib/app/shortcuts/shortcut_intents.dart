@@ -145,3 +145,25 @@ class GoToLibraryTabIntent extends Intent {
   /// 0 = Albums, 1 = Artists, 2 = Tracks.
   final int index;
 }
+
+/// Ctrl+P (UX_SPEC §9.3): the add-to-playlist picker for the focused catalogue
+/// item, or the current track when no item is focused.
+///
+/// A focused row or card handles the chord in `CatalogueKeyShortcuts` before
+/// the global map sees it, so the fallback only runs when the key reached the
+/// shell (WP5.15b).
+class CatalogueAddToPlaylistIntent extends Intent {
+  const CatalogueAddToPlaylistIntent();
+}
+
+/// Ctrl+L (UX_SPEC §9.3): add to / remove from favorites for the focused
+/// catalogue item, or the current track when no item is focused.
+class CatalogueToggleFavoriteIntent extends Intent {
+  const CatalogueToggleFavoriteIntent();
+}
+
+/// Ctrl+E (UX_SPEC §9.3): edit tags for the focused catalogue item, or the
+/// current local track when no item is focused.
+class CatalogueEditTagsIntent extends Intent {
+  const CatalogueEditTagsIntent();
+}

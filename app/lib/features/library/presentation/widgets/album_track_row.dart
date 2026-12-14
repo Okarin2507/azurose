@@ -69,7 +69,7 @@ class AlbumTrackRow extends ConsumerWidget {
       if (track.artist != albumArtist) track.artist,
       if (mixedQuality && track.quality.isNotEmpty) track.quality,
     ].join(' · ');
-    final String? artistKey = libraryArtistKey(track.artist);
+    final String? artistKey = track.artistKey;
     void play() => ref
         .read(libraryPlaybackProvider)
         .playAlbum(albumKey, start: index)

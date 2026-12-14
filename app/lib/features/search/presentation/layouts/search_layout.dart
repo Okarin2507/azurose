@@ -182,7 +182,12 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
       case SearchHitKind.artist:
         context.go(LibraryRoutes.artist(hit.artist!.key));
       case SearchHitKind.playlist:
-        context.go(PlaylistsRoutes.playlist(hit.playlist!.id));
+        context.go(
+          PlaylistsRoutes.playlist(
+            hit.playlist!.id,
+            smart: hit.playlist!.smart,
+          ),
+        );
       case SearchHitKind.track:
         break;
     }

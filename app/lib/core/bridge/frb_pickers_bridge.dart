@@ -20,6 +20,12 @@ mixin FrbPickersBridge implements Bridge {
       rust.pickBackupExportFile(suggestedName: suggestedName);
 
   @override
+  Future<String?> pickPlaylistExportFile(
+    String suggestedName, {
+    required bool isZip,
+  }) => rust.pickPlaylistExportFile(suggestedName: suggestedName, isZip: isZip);
+
+  @override
   Future<List<String>> pickListenHistoryFiles() =>
       rust.pickListenHistoryFiles();
 

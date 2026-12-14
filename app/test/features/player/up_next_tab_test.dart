@@ -10,6 +10,7 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
@@ -340,6 +341,33 @@ void main() {
     shown!.onAction!();
     await tester.pumpAndSettle();
     expect(_calls(bridge, 'undo').single.argument, 42);
+  });
+
+  testWidgets('row menu Add to playlist opens the picker for that row', (
+    WidgetTester tester,
+  ) async {
+    await _pumpUpNext(tester);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey<QueueRef>(
+            QueueRef(section: QueueSection.playNext, index: 1),
+          ),
+        ),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to playlist…'));
+    await tester.pumpAndSettle();
+
+    final AddToPlaylistPicker picker = tester.widget<AddToPlaylistPicker>(
+      find.byType(AddToPlaylistPicker),
+    );
+    expect(picker.trackKeys, <String>[
+      '/music/user-two.flac',
+    ], reason: 'the queue row menu adds that row, not the current track');
   });
 
   testWidgets('Play next header Clear clears only the user section', (
@@ -701,4 +729,29 @@ void main() {
     expect(saved, isFalse);
     expect(bridge.createdPlaylists, isEmpty);
   });
+
+  testWidgets(
+    'Ctrl+P on a focused queue row opens AddToPlaylistPicker for that row',
+    (WidgetTester tester) async {
+      await _pumpUpNext(tester);
+      _focusRow(
+        tester,
+        const QueueRef(section: QueueSection.playNext, index: 0),
+      );
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+      expect(
+        tester
+            .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
+            .trackKeys,
+        <String>[_playNextTracks[0].key],
+      );
+    },
+  );
 }

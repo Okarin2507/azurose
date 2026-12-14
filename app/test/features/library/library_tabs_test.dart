@@ -9,7 +9,10 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
+import 'package:azurose/features/library/presentation/widgets/selection_bar.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -517,5 +520,100 @@ void main() {
     scope = argument['scope']! as TrackScope;
     expect(scope.key, 'second');
     expect(argument['sort'], isNull);
+  });
+
+  group('Tracks additions (WP5.15b)', () {
+    testWidgets('hovering a Tracks row reveals (+), which opens the picker', (
+      WidgetTester tester,
+    ) async {
+      await _pumpLibrary(tester);
+      await tester.tap(find.text('Tracks'));
+      await tester.pumpAndSettle();
+
+      // The row actions appear only on hover/focus/playing (§4.2).
+      expect(find.byIcon(AzuroseIcons.playlistPlay), findsNothing);
+
+      final TestGesture mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('One')));
+      await tester.pumpAndSettle();
+
+      final Finder plus = find.byIcon(AzuroseIcons.playlistPlay);
+      expect(plus, findsOneWidget);
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+      expect(
+        tester
+            .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
+            .trackKeys,
+        <String>['/music/one.flac'],
+        reason: 'T3b: the hovered row is the target',
+      );
+    });
+
+    testWidgets('the selection bar reaches Add to playlist in one more step', (
+      WidgetTester tester,
+    ) async {
+      await _pumpLibrary(tester);
+      await tester.tap(find.text('Tracks'));
+      await tester.pumpAndSettle();
+
+      // Pointer multi-select: click, then Shift+click (T3c).
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.tap(find.text('Two'), warnIfMissed: false);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('3 selected'), findsOneWidget);
+
+      final Finder addToPlaylist = find.widgetWithText(
+        FilledButton,
+        'Add to playlist…',
+      );
+      expect(addToPlaylist, findsOneWidget);
+      await tester.tap(addToPlaylist);
+      await tester.pumpAndSettle();
+
+      final AddToPlaylistPicker picker = tester.widget<AddToPlaylistPicker>(
+        find.byType(AddToPlaylistPicker),
+      );
+      expect(picker.trackKeys, hasLength(3));
+    });
+
+    testWidgets('the selection menu lists favorites, playlist and tags', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pumpLibrary(tester);
+      await tester.tap(find.text('Tracks'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SelectionBar),
+          matching: find.byIcon(AzuroseIcons.moreVert),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add to favorites'), findsWidgets);
+      expect(find.text('Add to playlist…'), findsWidgets);
+      expect(find.text('Edit tags…'), findsWidgets);
+
+      await tester.tap(find.text('Add to favorites').last);
+      await tester.pumpAndSettle();
+      expect(_call(bridge, 'toggleLikeTracks').argument, <String>[
+        '/music/one.flac',
+      ]);
+    });
   });
 }

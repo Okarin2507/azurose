@@ -71,15 +71,47 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                 const PlaylistsPage(),
             routes: <RouteBase>[
               GoRoute(
-                path: ':id',
+                path: 'liked',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const PlaylistDetailPage(playlist: PlaylistRef.liked()),
+              ),
+              GoRoute(
+                path: 'custom/:id',
                 redirect: (BuildContext context, GoRouterState state) =>
                     int.tryParse(state.pathParameters['id'] ?? '') == null
                     ? PlaylistsRoutes.playlists
                     : null,
                 builder: (BuildContext context, GoRouterState state) =>
                     PlaylistDetailPage(
-                      playlistId: int.parse(state.pathParameters['id']!),
+                      playlist: PlaylistRef.custom(
+                        int.parse(state.pathParameters['id']!),
+                      ),
                     ),
+              ),
+              GoRoute(
+                path: 'smart/:id',
+                redirect: (BuildContext context, GoRouterState state) =>
+                    int.tryParse(state.pathParameters['id'] ?? '') == null
+                    ? PlaylistsRoutes.playlists
+                    : null,
+                builder: (BuildContext context, GoRouterState state) =>
+                    PlaylistDetailPage(
+                      playlist: PlaylistRef.smart(
+                        int.parse(state.pathParameters['id']!),
+                      ),
+                    ),
+              ),
+              // Pre-WP5.18 links (`/playlists/7`) redirect to the custom route.
+              GoRoute(
+                path: ':id',
+                redirect: (BuildContext context, GoRouterState state) {
+                  final int? id = int.tryParse(
+                    state.pathParameters['id'] ?? '',
+                  );
+                  return id == null
+                      ? PlaylistsRoutes.playlists
+                      : PlaylistsRoutes.custom(id);
+                },
               ),
             ],
           ),

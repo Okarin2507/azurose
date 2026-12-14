@@ -2860,4 +2860,136 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get bitPerfectReasonOther =>
       'Một công đoạn khác làm thay đổi tín hiệu';
+
+  @override
+  String get playlistReorderHandle => 'Kéo để sắp xếp';
+
+  @override
+  String playlistDetailSubtitle(num count, Object duration) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count bài hát',
+      zero: 'Không có bài hát',
+    );
+    return '$_temp0 · $duration';
+  }
+
+  @override
+  String get playlistSmartBadge => 'Danh sách phát thông minh';
+
+  @override
+  String get playlistDetailLoadError => 'Không tải được danh sách phát này';
+
+  @override
+  String get playlistDetailLoadErrorBody =>
+      'Hãy kiểm tra thư mục nhạc có đọc được không, rồi thử lại.';
+
+  @override
+  String get playlistDetailNotFound => 'Danh sách phát này không còn ở đây nữa';
+
+  @override
+  String get playlistDetailNotFoundBody =>
+      'Danh sách đã bị xóa hoặc tệp bộ sưu tập đã thay đổi.';
+
+  @override
+  String get playlistDetailEmpty => 'Danh sách phát này trống';
+
+  @override
+  String get playlistDetailEmptyBody =>
+      'Thêm bài hát từ thư viện để lấp đầy danh sách.';
+
+  @override
+  String get playlistDetailEmptySmartBody =>
+      'Chưa có bài hát nào khớp với các quy tắc này.';
+
+  @override
+  String get playlistDetailAddSongs => 'Thêm bài hát';
+
+  @override
+  String get playlistLinkImportTitle => 'Nhập từ liên kết';
+
+  @override
+  String get playlistLinkImportBody =>
+      'Dán liên kết danh sách phát công khai của Spotify hoặc YouTube Music. Các bài hát đã có trong thư viện sẽ được ghép; phần còn lại bị bỏ qua.';
+
+  @override
+  String get playlistLinkUrlLabel => 'Liên kết danh sách phát';
+
+  @override
+  String get playlistLinkNameHelper =>
+      'Để trống để dùng tên của danh sách phát.';
+
+  @override
+  String get playlistLinkUrlRequired => 'Hãy nhập liên kết danh sách phát';
+
+  @override
+  String get playlistLinkImportEmpty =>
+      'Không có bài hát nào từ liên kết này trong thư viện của bạn';
+
+  @override
+  String get playlistLinkDefaultName => 'Danh sách phát đã nhập';
+
+  @override
+  String get playlistLinkImportFailed => 'Không nhập được từ liên kết này';
+
+  @override
+  String get playlistLinkImporting => 'Đang ghép bài hát…';
+
+  @override
+  String get playlistLinkImportAction => 'Nhập';
+
+  @override
+  String get playlistBackupImportTitle => 'Nhập bản sao lưu này?';
+
+  @override
+  String playlistBackupImportBody(num liked, num playlists) {
+    return 'Bản sao lưu có $playlists danh sách phát và $liked mục yêu thích.';
+  }
+
+  @override
+  String get playlistBackupMerge => 'Hợp nhất';
+
+  @override
+  String get playlistBackupReplace => 'Thay thế';
+
+  @override
+  String get playlistBackupReplaceTitle =>
+      'Thay thế yêu thích và danh sách phát bằng bản sao lưu?';
+
+  @override
+  String get playlistBackupReplaceBody =>
+      'Thao tác này thay thế mọi bộ sưu tập bằng bản sao lưu. Các tệp nhạc vẫn giữ nguyên.';
+
+  @override
+  String get playlistImportFile => 'Nhập danh sách phát hoặc bản sao lưu…';
+
+  @override
+  String get playlistImportLink =>
+      'Nhập từ liên kết Spotify hoặc YouTube Music…';
+
+  @override
+  String get playlistsBackupRestore => 'Sao lưu và khôi phục…';
+
+  @override
+  String get playlistImportPickerFailed => 'Không mở được hộp chọn tệp';
+
+  @override
+  String get playlistImportStarted => 'Đang nhập…';
+
+  @override
+  String get playlistImportUnsupportedFile =>
+      'Chọn danh sách phát M3U8 hoặc bản sao lưu ZIP';
+
+  @override
+  String get playlistImportFailed => 'Không đọc được tệp đó';
+
+  @override
+  String get playlistsLoadError => 'Không tải được danh sách phát của bạn';
+
+  @override
+  String get playlistsLoadErrorBody => 'Không đọc được tệp bộ sưu tập.';
+
+  @override
+  String get playlistsSelectPrompt => 'Chọn một danh sách phát';
 }

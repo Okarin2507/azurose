@@ -28,6 +28,7 @@ final class TrackTarget {
     this.onGoToArtist,
     this.onPlay,
     this.onAddToPlaylist,
+    this.onRemoveFromPlaylist,
     this.onEditTags,
   });
 
@@ -66,6 +67,9 @@ final class TrackTarget {
 
   /// Opens the O3 add-to-playlist picker for this track (WP5.6).
   final VoidCallback? onAddToPlaylist;
+
+  /// Removes this row from the playlist it is shown in (playlist rows only).
+  final VoidCallback? onRemoveFromPlaylist;
 
   /// Opens the O5 tag editor for this track (WP5.6).
   final VoidCallback? onEditTags;
@@ -138,6 +142,14 @@ final class PlaylistTarget {
     this.onOpen,
     this.onEditRules,
     this.onRename,
+    this.onPlay,
+    this.onShuffle,
+    this.onPlayNext,
+    this.onAddToQueue,
+    this.onChangeCover,
+    this.onRemoveCover,
+    this.onExportM3u8,
+    this.onExportZip,
   });
 
   final String name;
@@ -152,6 +164,22 @@ final class PlaylistTarget {
 
   /// Custom playlists only: open the O7 rename field (F2).
   final VoidCallback? onRename;
+
+  /// Play / shuffle the playlist from the detail header's actions.
+  final VoidCallback? onPlay;
+  final VoidCallback? onShuffle;
+
+  /// Play next / add to queue the whole playlist (key-based scope playback).
+  final VoidCallback? onPlayNext;
+  final VoidCallback? onAddToQueue;
+
+  /// Custom playlists only: open the cover picker / remove the cover.
+  final VoidCallback? onChangeCover;
+  final VoidCallback? onRemoveCover;
+
+  /// Export the playlist as M3U8 (all kinds) or a custom playlist as a ZIP.
+  final VoidCallback? onExportM3u8;
+  final VoidCallback? onExportZip;
 }
 
 /// One queue row (S9).
@@ -164,6 +192,7 @@ final class QueueTarget {
     this.canMoveDown = true,
     this.onGoToAlbum,
     this.onGoToArtist,
+    this.onAddToPlaylist,
   });
 
   final String title;
@@ -173,6 +202,10 @@ final class QueueTarget {
   final bool canMoveDown;
   final VoidCallback? onGoToAlbum;
   final VoidCallback? onGoToArtist;
+
+  /// Opens the O3 picker for this queue row's track (WP5.15b). Null hides the
+  /// entry on surfaces without the picker.
+  final VoidCallback? onAddToPlaylist;
 }
 
 /// A multi-selection of tracks or of albums (UX_SPEC §7.1 "Selection").
@@ -183,6 +216,9 @@ final class SelectionTarget {
     required this.trackKeys,
     this.albumKeys = const <String>[],
     this.albumTrackCount = 0,
+    this.onAddToFavorites,
+    this.onAddToPlaylist,
+    this.onEditTags,
   });
 
   final List<String> trackKeys;
@@ -192,4 +228,14 @@ final class SelectionTarget {
 
   /// Total tracks in the selected albums, for queue confirmations.
   final int albumTrackCount;
+
+  /// Toggles every selected track in Favorites (WP5.15b). Null hides the entry
+  /// on an album selection, which has no track keys in Dart.
+  final VoidCallback? onAddToFavorites;
+
+  /// Opens the O3 picker for every selected track (WP5.15b).
+  final VoidCallback? onAddToPlaylist;
+
+  /// Opens the O5 tag editor for one or many selected tracks (WP5.15b).
+  final VoidCallback? onEditTags;
 }

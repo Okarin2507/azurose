@@ -6,15 +6,18 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +52,14 @@ class DesktopPlayerBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final bool playing = playback.playing;
     final Track? track = playback.current;
+    // §2.4: the like button reflects the track's Favorites membership, the same
+    // read the full player's heart uses (WP5.15b).
+    final bool liked = track == null
+        ? false
+        : ref.watch(likedTrackProvider(track.key)).value ?? false;
     final AudioState audioState =
         audio ??
         const AudioState(
@@ -78,13 +87,16 @@ class DesktopPlayerBar extends ConsumerWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final double width = constraints.maxWidth;
         // §4.1 collapse rules, in priority order: condensed puts shuffle /
-        // repeat / lyrics / volume into the overflow menu; below 1100 dp the
+        // repeat / lyrics / volume into the overflow menu; below 1200 dp the
         // volume slider drops (mute stays). The spec's medium class starts
         // condensation at 840 dp, but the full row measurably overflows
         // (RenderFlex) between 840 and ~1000 dp (review WP5.1 I6 test at
         // 880 dp), so condensation starts at 1000 dp where the row fits.
+        // WP5.15b adds the like and (+pl) buttons; the bar tightens its
+        // spacing below 1200 dp so 840 dp keeps zero overflow (§2.4 item 1).
         final bool medium = width < 1000;
-        final bool showVolumeSlider = width >= 1100;
+        final bool showVolumeSlider = width >= 1200;
+        final double gap = width < 1200 ? 12 : 16;
 
         final Widget transport = Row(
           mainAxisSize: MainAxisSize.min,
@@ -164,11 +176,14 @@ class DesktopPlayerBar extends ConsumerWidget {
                 maxWidth: PlayerBar.maxContentWidth,
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.symmetric(horizontal: gap),
                 child: Row(
                   children: <Widget>[
                     Expanded(
-                      flex: 3,
+                      // At medium width the two new bar actions squeeze the
+                      // title block, so the cover/title and the seek split the
+                      // row evenly instead of 3:5 (WP5.15b).
+                      flex: medium ? 4 : 3,
                       child: NowPlayingSurface(
                         title: track?.title ?? l10n.playerNothingPlaying,
                         artist: track?.artist,
@@ -177,10 +192,23 @@ class DesktopPlayerBar extends ConsumerWidget {
                         onTap: onCoverTap,
                       ),
                     ),
+                    // §2.4 item 1: like, then the transport.
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.favorite),
+                      isSelected: liked,
+                      tooltip: liked
+                          ? l10n.actionRemoveFromFavorites
+                          : l10n.actionAddToFavorites,
+                      onPressed: track == null
+                          ? null
+                          : () => commands.toggleLikeTracks(<String>[
+                              track.key,
+                            ]).ignore(),
+                    ),
                     transport,
-                    const SizedBox(width: 16),
+                    SizedBox(width: gap),
                     Expanded(
-                      flex: 5,
+                      flex: medium ? 4 : 5,
                       child: SeekBar(
                         controller: controller,
                         trackKey: track?.key ?? '',
@@ -188,7 +216,7 @@ class DesktopPlayerBar extends ConsumerWidget {
                         semanticLabel: l10n.playerSeek,
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    SizedBox(width: gap),
                     OutputChip(
                       status: platform.directStatus,
                       audioKind: audioState.bitPerfectKind,
@@ -197,6 +225,18 @@ class DesktopPlayerBar extends ConsumerWidget {
                       onPressed: () => showAudioPanel(context),
                     ),
                     if (!medium) volumeControls,
+                    // §2.4 item 1: add to playlist after the volume control.
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.playlistPlay),
+                      tooltip: l10n.actionAddToPlaylist,
+                      onPressed: track == null
+                          ? null
+                          : () => showAddToPlaylist(
+                              context,
+                              ref,
+                              trackKeys: <String>[track.key],
+                            ),
+                    ),
                     if (!medium)
                       IconButton(
                         icon: const Icon(AzuroseIcons.lyrics),

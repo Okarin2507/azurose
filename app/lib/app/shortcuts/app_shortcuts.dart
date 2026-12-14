@@ -15,8 +15,10 @@
 /// full-player tab while the player is open (§9.2); `F` toggles the full
 /// player (WP5.3); the transport extras (volume, mute, shuffle, repeat),
 /// `F5`, `Ctrl+Q`, `Ctrl+Z`, `Alt+1…3` and the O10 `?` sheet land with WP5.9.
-/// `Ctrl+M` stays unbound until the mini-player window exists (owner question,
-/// UX-D8); the sheet does not claim it. Handlers live in
+/// `Ctrl+P` / `Ctrl+L` / `Ctrl+E` act on the focused catalogue item; when no
+/// item consumes the chord they fall back to the current track (§9.3,
+/// WP5.15b). `Ctrl+M` stays unbound until the mini-player window exists
+/// (owner question, UX-D8); the sheet does not claim it. Handlers live in
 /// `shortcut_handlers.dart`.
 library;
 
@@ -139,6 +141,15 @@ class AppShortcuts extends ConsumerWidget {
     CharacterActivator('?'): ShowShortcutsIntent(),
     // Esc closes one transient layer, never a destination (§2.3).
     SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
+    // Catalogue chords (§9.3) fall back to the current track when no focused
+    // row or card consumes them; the focused item sits deeper in the focus
+    // chain and handles the key first (WP5.15b).
+    SingleActivator(LogicalKeyboardKey.keyP, control: true):
+        CatalogueAddToPlaylistIntent(),
+    SingleActivator(LogicalKeyboardKey.keyL, control: true):
+        CatalogueToggleFavoriteIntent(),
+    SingleActivator(LogicalKeyboardKey.keyE, control: true):
+        CatalogueEditTagsIntent(),
   };
 
   @override

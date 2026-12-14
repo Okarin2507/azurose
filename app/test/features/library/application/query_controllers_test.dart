@@ -5,7 +5,6 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/features/library/application/artists_controller.dart';
-import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,30 +140,5 @@ void main() {
     expect(scope.kind, TrackScopeKind.all);
     expect(argument['sort'], LibrarySort.playsDesc);
     expect((argument['filter']! as TrackFilter).hiRes, isTrue);
-  });
-
-  test('libraryArtistKey mirrors the engine identity and split set', () {
-    expect(libraryArtistKey('  Beyoncé  '), 'beyoncé');
-    expect(libraryArtistKey('Mira Vale'), 'mira vale');
-    expect(libraryArtistKey('   '), 'unknown artist');
-    // Every split_artists separator (ASCII and fullwidth) yields no key.
-    for (final String name in <String>[
-      'A & B',
-      'A＆B',
-      'A + B',
-      'A, B',
-      'A，B',
-      'A; B',
-      'A；B',
-      'A / B',
-      'A／B',
-      'A、B',
-      'A × B',
-      'Song (feat. Guest)',
-      'Song [ft. Guest]',
-      'A FEAT. B',
-    ]) {
-      expect(libraryArtistKey(name), isNull, reason: name);
-    }
   });
 }

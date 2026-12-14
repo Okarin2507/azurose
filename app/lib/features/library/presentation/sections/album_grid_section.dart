@@ -215,7 +215,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
             confirmation: l10n.snackAddedToQueue(album.trackCount),
           ),
         ),
-        artistKey: libraryArtistKey(album.artist),
+        artistKey: album.artistKey,
         menuController: _menuControllerFor(album.key),
       ),
     );

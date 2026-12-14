@@ -3830,5 +3830,153 @@
   "bitPerfectReasonOther": "Another stage alters the signal",
   "@bitPerfectReasonOther": {
     "description": "O4 reason fallback."
+  },
+  "playlistReorderHandle": "Drag to reorder",
+  "@playlistReorderHandle": {
+    "description": "S6 row drag handle tooltip."
+  },
+  "playlistDetailSubtitle": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}} · {duration}",
+  "@playlistDetailSubtitle": {
+    "description": "S6 header subtitle: track count then total duration."
+  },
+  "playlistSmartBadge": "Smart playlist",
+  "@playlistSmartBadge": {
+    "description": "S6 smart playlist badge."
+  },
+  "playlistDetailLoadError": "Can't load this playlist",
+  "@playlistDetailLoadError": {
+    "description": "S6 error title."
+  },
+  "playlistDetailLoadErrorBody": "Check that the music folders are readable, then try again.",
+  "@playlistDetailLoadErrorBody": {
+    "description": "S6 error body."
+  },
+  "playlistDetailNotFound": "This playlist is not here any more",
+  "@playlistDetailNotFound": {
+    "description": "S6 not-found title."
+  },
+  "playlistDetailNotFoundBody": "It was deleted or the collections file changed.",
+  "@playlistDetailNotFoundBody": {
+    "description": "S6 not-found body."
+  },
+  "playlistDetailEmpty": "This playlist is empty",
+  "@playlistDetailEmpty": {
+    "description": "S6 empty title."
+  },
+  "playlistDetailEmptyBody": "Add songs from your library to fill it.",
+  "@playlistDetailEmptyBody": {
+    "description": "S6 empty body for custom and Favorites."
+  },
+  "playlistDetailEmptySmartBody": "No tracks match these rules yet.",
+  "@playlistDetailEmptySmartBody": {
+    "description": "S6 empty body for a smart playlist."
+  },
+  "playlistDetailAddSongs": "Add songs",
+  "@playlistDetailAddSongs": {
+    "description": "S6 empty state action; opens Library."
+  },
+  "playlistLinkImportTitle": "Import from a link",
+  "@playlistLinkImportTitle": {
+    "description": "GAP-B4 dialog title."
+  },
+  "playlistLinkImportBody": "Paste a public Spotify or YouTube Music playlist link. Tracks already in your library are matched; the rest are skipped.",
+  "@playlistLinkImportBody": {
+    "description": "GAP-B4 dialog body."
+  },
+  "playlistLinkUrlLabel": "Playlist link",
+  "@playlistLinkUrlLabel": {
+    "description": "GAP-B4 URL field."
+  },
+  "playlistLinkNameHelper": "Leave empty to use the playlist's own name.",
+  "@playlistLinkNameHelper": {
+    "description": "GAP-B4 optional name field helper."
+  },
+  "playlistLinkUrlRequired": "Enter a playlist link",
+  "@playlistLinkUrlRequired": {
+    "description": "GAP-B4 validation error."
+  },
+  "playlistLinkImportEmpty": "No tracks from this link are in your library",
+  "@playlistLinkImportEmpty": {
+    "description": "GAP-B4 error when nothing matched."
+  },
+  "playlistLinkDefaultName": "Imported playlist",
+  "@playlistLinkDefaultName": {
+    "description": "GAP-B4 fallback name when the link has none."
+  },
+  "playlistLinkImportFailed": "Couldn't import from this link",
+  "@playlistLinkImportFailed": {
+    "description": "GAP-B4 failure message."
+  },
+  "playlistLinkImporting": "Matching tracks…",
+  "@playlistLinkImporting": {
+    "description": "GAP-B4 progress label."
+  },
+  "playlistLinkImportAction": "Import",
+  "@playlistLinkImportAction": {
+    "description": "GAP-B4 confirm button."
+  },
+  "playlistBackupImportTitle": "Import this backup?",
+  "@playlistBackupImportTitle": {
+    "description": "GAP-B5 backup ZIP dialog title."
+  },
+  "playlistBackupImportBody": "The backup holds {playlists, plural, =1{1 playlist} other{{playlists} playlists}} and {liked, plural, =1{1 favorite} other{{liked} favorites}}.",
+  "@playlistBackupImportBody": {
+    "description": "GAP-B5 backup ZIP summary."
+  },
+  "playlistBackupMerge": "Merge",
+  "@playlistBackupMerge": {
+    "description": "GAP-B5 merge action."
+  },
+  "playlistBackupReplace": "Replace",
+  "@playlistBackupReplace": {
+    "description": "GAP-B5 replace action and confirm button."
+  },
+  "playlistBackupReplaceTitle": "Replace your favorites and playlists with the backup?",
+  "@playlistBackupReplaceTitle": {
+    "description": "§8.3 replace-on-import confirmation title."
+  },
+  "playlistBackupReplaceBody": "This replaces every collection with the backup's. Your music files stay where they are.",
+  "@playlistBackupReplaceBody": {
+    "description": "§8.3 replace-on-import confirmation body."
+  },
+  "playlistImportFile": "Import playlist or backup…",
+  "@playlistImportFile": {
+    "description": "S5 header menu entry for an M3U/M3U8 or ZIP file."
+  },
+  "playlistImportLink": "Import from Spotify or YouTube Music link…",
+  "@playlistImportLink": {
+    "description": "S5 header menu entry for GAP-B4."
+  },
+  "playlistsBackupRestore": "Backup and restore…",
+  "@playlistsBackupRestore": {
+    "description": "S5 header menu entry; opens Settings → Backup and restore."
+  },
+  "playlistImportPickerFailed": "Couldn't open the file picker",
+  "@playlistImportPickerFailed": {
+    "description": "S5 import when the native picker is unavailable."
+  },
+  "playlistImportStarted": "Importing…",
+  "@playlistImportStarted": {
+    "description": "S5 confirmation while the engine imports a file."
+  },
+  "playlistImportUnsupportedFile": "Choose an M3U8 playlist or a ZIP backup",
+  "@playlistImportUnsupportedFile": {
+    "description": "S5 import with an unsupported file type."
+  },
+  "playlistImportFailed": "Couldn't read that file",
+  "@playlistImportFailed": {
+    "description": "S5 import when the archive is unreadable."
+  },
+  "playlistsLoadError": "Can't load your playlists",
+  "@playlistsLoadError": {
+    "description": "S5 collections read failure title."
+  },
+  "playlistsLoadErrorBody": "The collections file could not be read.",
+  "@playlistsLoadErrorBody": {
+    "description": "S5 collections read failure body."
+  },
+  "playlistsSelectPrompt": "Select a playlist",
+  "@playlistsSelectPrompt": {
+    "description": "Expanded S5 detail pane with no selection."
   }
 }

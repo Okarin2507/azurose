@@ -1,0 +1,133 @@
+/// The S5 playlist master list (UX_SPEC §4.4): Favorites, custom playlists and smart playlists in
+/// labelled sections, each row a desktop drop target and a `PlaylistActions.menu`.
+library;
+
+import 'dart:async';
+
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/util/catalogue_drop_target.dart';
+import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlist_drop.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlist_rows.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The playlist master list.
+class PlaylistMasterSection extends ConsumerWidget {
+  const PlaylistMasterSection({
+    required this.data,
+    required this.selected,
+    required this.onSelect,
+    required this.onCreatePlaylist,
+    required this.onCreateSmart,
+    required this.onRename,
+    required this.onEditSmart,
+    super.key,
+  });
+
+  final CollectionsSnapshot data;
+
+  /// The Expanded pane's current row, or null.
+  final PlaylistRef? selected;
+  final ValueChanged<PlaylistRef> onSelect;
+  final VoidCallback onCreatePlaylist;
+  final VoidCallback onCreateSmart;
+  final ValueChanged<PlaylistData> onRename;
+  final ValueChanged<SmartPlaylistData> onEditSmart;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final List<PlaylistData> custom = data.playlists;
+    final List<SmartPlaylistData> smart =
+        data.smart ?? const <SmartPlaylistData>[];
+    return ListView(
+      children: <Widget>[
+        CatalogueDropTarget(
+          onAccept: (CatalogueDrag drag) => unawaited(
+            dropOnFavorites(
+              ref: ref,
+              context: context,
+              l10n: l10n,
+              data: data,
+              drag: drag,
+            ),
+          ),
+          child: PlaylistFavoritesRow(
+            likedCount: data.liked.length,
+            selected: selected == const PlaylistRef.liked(),
+            onSelect: onSelect,
+          ),
+        ),
+        const Divider(),
+        _heading(context, l10n.playlistsCustomSection),
+        if (custom.isEmpty)
+          ListTile(
+            title: Text(l10n.playlistsEmpty),
+            subtitle: Text(l10n.playlistsEmptyBody),
+            trailing: TextButton(
+              onPressed: onCreatePlaylist,
+              child: Text(l10n.actionNewPlaylist),
+            ),
+          ),
+        for (final PlaylistData playlist in custom)
+          CatalogueDropTarget(
+            onAccept: (CatalogueDrag drag) => unawaited(
+              dropOnPlaylist(
+                ref: ref,
+                context: context,
+                l10n: l10n,
+                playlist: playlist,
+                drag: drag,
+              ),
+            ),
+            child: PlaylistCustomRow(
+              playlist: playlist,
+              selected: selected == PlaylistRef.custom(playlist.id),
+              onSelect: onSelect,
+              onRename: onRename,
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(AzuroseIcons.add),
+            label: Text(l10n.actionNewPlaylist),
+            onPressed: onCreatePlaylist,
+          ),
+        ),
+        const Divider(),
+        _heading(context, l10n.playlistsSmartSection),
+        for (final SmartPlaylistData playlist in smart)
+          CatalogueDropTarget(
+            // A smart playlist's order and contents are computed from its
+            // rules, so it refuses every drop (WP5.14, §5.4).
+            accepts: false,
+            onAccept: (CatalogueDrag drag) {},
+            child: PlaylistSmartRow(
+              playlist: playlist,
+              selected: selected == PlaylistRef.smart(playlist.id),
+              onSelect: onSelect,
+              onEditSmart: onEditSmart,
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(AzuroseIcons.add),
+            label: Text(l10n.actionNewSmartPlaylist),
+            onPressed: onCreateSmart,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _heading(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  );
+}
