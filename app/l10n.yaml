@@ -1,5 +1,6 @@
 # `flutter gen-l10n` config (§3.8 Dart rule 5): every user-facing string lives in
-# lib/core/l10n/app_en.arb. English only for now; the generated files are committed.
+# lib/core/l10n/app_en.arb (the template), with app_vi.arb for Vietnamese (D-24(10),
+# WP5.17). Every locale translates every message; the generated files are committed.
 arb-dir: lib/core/l10n
 template-arb-file: app_en.arb
 output-dir: lib/core/l10n/gen

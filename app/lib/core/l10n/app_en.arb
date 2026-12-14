@@ -1363,6 +1363,26 @@
   "@settingsShowTitlebarDescription": {
     "description": "One-line description of the window buttons setting (UX_SPEC §10.5)."
   },
+  "settingsLanguage": "Language",
+  "@settingsLanguage": {
+    "description": "The UI language setting (WP5.17, D-24(10)): a row in the Appearance group (no General group exists in UX_SPEC §6.1)."
+  },
+  "settingsLanguageDescription": "The language of the app. System follows your desktop.",
+  "@settingsLanguageDescription": {
+    "description": "One-line description of the language setting."
+  },
+  "settingsLanguageSystem": "System",
+  "@settingsLanguageSystem": {
+    "description": "Language choice 1: follow the platform locale."
+  },
+  "settingsLanguageEnglish": "English",
+  "@settingsLanguageEnglish": {
+    "description": "Language choice 2: English. The endonym is the same in every locale."
+  },
+  "settingsLanguageVietnamese": "Tiếng Việt",
+  "@settingsLanguageVietnamese": {
+    "description": "Language choice 3: Vietnamese, shown as its endonym in every locale."
+  },
   "settingsArtworkProviders": "Album artwork",
   "@settingsArtworkProviders": {
     "description": "Online sources subheading: which services may supply album covers (UX_SPEC §6.2 group 6)."

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
+import 'app_localizations_vi.dart';
 
 // ignore_for_file: type=lint
 
@@ -89,7 +90,10 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('vi'),
+  ];
 
   /// The application name, used by the window title and the app bar.
   ///
@@ -1722,6 +1726,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Minimize, maximize and close buttons in the title bar.'**
   String get settingsShowTitlebarDescription;
+
+  /// The UI language setting (WP5.17, D-24(10)): a row in the Appearance group (no General group exists in UX_SPEC §6.1).
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get settingsLanguage;
+
+  /// One-line description of the language setting.
+  ///
+  /// In en, this message translates to:
+  /// **'The language of the app. System follows your desktop.'**
+  String get settingsLanguageDescription;
+
+  /// Language choice 1: follow the platform locale.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get settingsLanguageSystem;
+
+  /// Language choice 2: English. The endonym is the same in every locale.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get settingsLanguageEnglish;
+
+  /// Language choice 3: Vietnamese, shown as its endonym in every locale.
+  ///
+  /// In en, this message translates to:
+  /// **'Tiếng Việt'**
+  String get settingsLanguageVietnamese;
 
   /// Online sources subheading: which services may supply album covers (UX_SPEC §6.2 group 6).
   ///
@@ -4858,7 +4892,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['en'].contains(locale.languageCode);
+      <String>['en', 'vi'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -4869,6 +4903,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   switch (locale.languageCode) {
     case 'en':
       return AppLocalizationsEn();
+    case 'vi':
+      return AppLocalizationsVi();
   }
 
   throw FlutterError(
