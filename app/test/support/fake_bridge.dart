@@ -246,6 +246,12 @@ final class FakeBridge implements Bridge {
   /// Thrown by the next `tracksPage` call once its gate completes (a late failed page).
   Object? tracksPageError;
 
+  /// When set, `addTracksToPlaylist` waits for it (a drop that outlives its page).
+  Completer<void>? addTracksToPlaylistGate;
+
+  /// When set, every `moveInQueue` waits for it (the snackbar ordering test).
+  Completer<void>? moveInQueueGate;
+
   StreamController<ProjectionEvent>? _events;
 
   /// Every command call, in order.
@@ -705,6 +711,7 @@ final class FakeBridge implements Bridge {
         'toIndex': toIndex,
       }),
     );
+    await moveInQueueGate?.future;
     final List<Track> from = _queueList(fromSection);
     if (fromIndex < 0 || fromIndex >= from.length) {
       return;
@@ -986,6 +993,7 @@ final class FakeBridge implements Bridge {
     calls.add(
       BridgeCall('addTracksToPlaylist', '<$playlistId:${trackIds.length}>'),
     );
+    await addTracksToPlaylistGate?.future;
   }
 
   @override

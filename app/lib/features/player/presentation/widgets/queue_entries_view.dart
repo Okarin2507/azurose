@@ -6,6 +6,8 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/util/catalogue_drop_target.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_entry_tile.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
@@ -21,6 +23,24 @@ Key queueEntryKey(QueueFlatEntry entry) => switch (entry.kind) {
     'show-more-${entry.section!.name}',
   ),
 };
+
+/// Where a desktop drop lands inside the pane (WP5.14, UX_SPEC §5.4).
+///
+/// A Play next row means "before this row"; its header means "at the top of
+/// the **visible** section", i.e. `pane.playNextStart`, so a drop never lands
+/// in the already-played prefix. Every other entry (Now playing, the source
+/// header, its rows and the show-more button) appends to the user section.
+int? externalQueueDropIndex(QueueFlatEntry entry, QueuePaneState pane) =>
+    switch (entry.kind) {
+      QueueEntryKind.playNextHeader => pane.playNextStart,
+      QueueEntryKind.row =>
+        entry.item!.ref.section == QueueSection.playNext
+            ? entry.item!.ref.index
+            : null,
+      QueueEntryKind.nowPlaying ||
+      QueueEntryKind.sourceHeader ||
+      QueueEntryKind.showMore => null,
+    };
 
 /// The pane's drag-reorderable list.
 class QueueEntriesView extends StatelessWidget {
@@ -39,6 +59,7 @@ class QueueEntriesView extends StatelessWidget {
     required this.onRowKey,
     required this.onClearPlayNext,
     required this.onShowMore,
+    required this.onDropDrag,
     super.key,
   });
 
@@ -58,6 +79,10 @@ class QueueEntriesView extends StatelessWidget {
   final VoidCallback onClearPlayNext;
   final ValueChanged<QueueSection> onShowMore;
 
+  /// A desktop drag dropped on an entry (WP5.14): the payload plus the Play
+  /// next insertion index, or null to append.
+  final void Function(CatalogueDrag drag, int? playNextIndex) onDropDrag;
+
   @override
   Widget build(BuildContext context) {
     return ReorderableListView(
@@ -67,23 +92,27 @@ class QueueEntriesView extends StatelessWidget {
       onReorderItem: onReorderItem,
       children: <Widget>[
         for (int index = 0; index < entries.length; index++)
-          QueueEntryTile(
+          CatalogueDropTarget(
             key: queueEntryKey(entries[index]),
-            swipeToDismiss: swipeToDismiss,
-            entry: entries[index],
-            flatIndex: index,
-            queue: queue,
-            current: current,
-            pane: pane,
-            isSelected:
-                entries[index].item != null &&
-                selection.contains(entries[index].item!.ref),
-            onTapRow: onTapRow,
-            onToggleRow: onToggleRow,
-            onRemoveRow: onRemoveRow,
-            onRowKey: onRowKey,
-            onClearPlayNext: onClearPlayNext,
-            onShowMore: onShowMore,
+            onAccept: (CatalogueDrag drag) =>
+                onDropDrag(drag, externalQueueDropIndex(entries[index], pane)),
+            child: QueueEntryTile(
+              swipeToDismiss: swipeToDismiss,
+              entry: entries[index],
+              flatIndex: index,
+              queue: queue,
+              current: current,
+              pane: pane,
+              isSelected:
+                  entries[index].item != null &&
+                  selection.contains(entries[index].item!.ref),
+              onTapRow: onTapRow,
+              onToggleRow: onToggleRow,
+              onRemoveRow: onRemoveRow,
+              onRowKey: onRowKey,
+              onClearPlayNext: onClearPlayNext,
+              onShowMore: onShowMore,
+            ),
           ),
       ],
     );
