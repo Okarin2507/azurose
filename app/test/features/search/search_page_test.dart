@@ -12,9 +12,11 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose/features/search/presentation/widgets/search_album_tile.dart';
 import 'package:azurose/features/search/search.dart';
+import 'package:azurose/features/tag_editor/presentation/widgets/tag_editor_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 // Hide the animation RepeatMode enum; the bridge model's is meant here.
@@ -765,5 +767,30 @@ void main() {
     final Map<String, Object?> argument =
         _calls(bridge, 'playTracks').single.argument! as Map<String, Object?>;
     expect(argument['start'], 1);
+  });
+
+  testWidgets('catalogue chords act on a focused track hit', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpSearch(tester, size: _wide);
+    await _type(tester, 'aster');
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    final FocusNode topHit = FocusManager.instance.primaryFocus!;
+
+    await _press(tester, LogicalKeyboardKey.keyL, control: true);
+    expect(_calls(bridge, 'toggleLikeTracks').single.argument, <String>[
+      '/music/Aster One.flac',
+    ]);
+
+    topHit.requestFocus();
+    await tester.pump();
+    await _press(tester, LogicalKeyboardKey.keyP, control: true);
+    expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+    await _press(tester, LogicalKeyboardKey.escape);
+
+    topHit.requestFocus();
+    await tester.pump();
+    await _press(tester, LogicalKeyboardKey.keyE, control: true);
+    expect(find.byType(TagEditorDialog), findsOneWidget);
   });
 }

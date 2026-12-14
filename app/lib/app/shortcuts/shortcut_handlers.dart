@@ -15,13 +15,14 @@ import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
-import 'package:azurose/app/shortcuts/focus_guards.dart';
+import 'package:azurose/core/actions/focus_guards.dart';
 import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
@@ -200,16 +201,15 @@ final class ShortcutHandlers {
     }
   }
 
-  /// Alt+1 … Alt+3 (§9.2): switch the Library tab, only while Library is
-  /// the current destination (§9.2 "only on Library").
+  /// Alt+1 … Alt+3 (§9.2): switch the Library tab through the shared request,
+  /// only on the Library destination itself — never on a detail route or the
+  /// full-player route.
   void goToLibraryTab(int index) {
-    if (!_currentPath.startsWith('/library') || index < 0 || index > 2) {
+    if (_onPlayerRoute || _currentPath != LibraryRoutes.library) {
       return;
     }
     _closeLayerExplicitly();
-    _router.go(
-      LibraryRoutes.libraryTab(<String>['albums', 'artists', 'tracks'][index]),
-    );
+    _ref.read(libraryTabProvider.notifier).select(index);
   }
 
   /// M (§9.2): mute without losing the volume level.

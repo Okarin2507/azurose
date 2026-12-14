@@ -13,6 +13,8 @@ import 'dart:async';
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/artist_actions.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
+import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -104,18 +106,24 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final AlbumSummary album = albums.albums[index];
-    return AlbumEntry(
-      album: album,
-      grid: true,
-      cardSubtitle: album.year > 0
-          ? l10n.albumCardSubtitle(album.artist, album.year)
-          : album.artist,
-      listSubtitle: album.artist,
-      durationLabel: formatDuration(album.durationS),
-      onOpen: () => context.go(LibraryRoutes.album(album.key)),
-      onPlay: () =>
-          ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
-      onToggleSelected: () {},
+    Future<void> removeFromLibrary() async {
+      final bool confirmed = await showConfirmDialog(
+        context,
+        title: l10n.confirmRemoveAlbumsTitle(1),
+        body: l10n.confirmRemoveAlbumsBody,
+        confirmLabel: l10n.commonRemove,
+        cancelLabel: l10n.commonCancel,
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+      await commands.deleteAlbums(<({String name, String artist})>[
+        (name: album.name, artist: album.artist),
+      ]);
+    }
+
+    return CatalogueKeyShortcuts(
       onPlayNext: () => unawaited(
         commands.insertPlayNextAlbum(
           album.key,
@@ -128,8 +136,34 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
           confirmation: l10n.snackAddedToQueue(album.trackCount),
         ),
       ),
-      artistKey: artistKey,
-      menuController: _menuControllerFor(album.key),
+      onRemove: () => unawaited(removeFromLibrary()),
+      child: AlbumEntry(
+        album: album,
+        grid: true,
+        cardSubtitle: album.year > 0
+            ? l10n.albumCardSubtitle(album.artist, album.year)
+            : album.artist,
+        listSubtitle: album.artist,
+        durationLabel: formatDuration(album.durationS),
+        onOpen: () => context.go(LibraryRoutes.album(album.key)),
+        onPlay: () =>
+            ref.read(libraryPlaybackProvider).playAlbum(album.key).ignore(),
+        onToggleSelected: () {},
+        onPlayNext: () => unawaited(
+          commands.insertPlayNextAlbum(
+            album.key,
+            confirmation: l10n.snackPlaysNext(album.trackCount),
+          ),
+        ),
+        onAddToQueue: () => unawaited(
+          commands.addAlbumToQueue(
+            album.key,
+            confirmation: l10n.snackAddedToQueue(album.trackCount),
+          ),
+        ),
+        artistKey: artistKey,
+        menuController: _menuControllerFor(album.key),
+      ),
     );
   }
 

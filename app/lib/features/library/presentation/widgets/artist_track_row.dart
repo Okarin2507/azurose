@@ -6,10 +6,13 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter/widgets.dart';
@@ -41,35 +44,66 @@ class ArtistTrackRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    return ui.TrackRow(
-      title: track.title,
-      subtitle: track.album,
-      number: index + 1,
-      coverPath: track.coverThumbPath,
-      coverLetter: track.album,
-      durationLabel: formatDuration(track.durationS),
-      isPlaying: isPlaying,
-      playingSemanticLabel: l10n.trackPlaying,
-      onTap: onPlay,
-      onPlay: onPlay,
-      onPlayNext: () => unawaited(
-        commands.playNext(<String>[
-          track.key,
-        ], confirmation: l10n.snackPlaysNext(1)),
+    void addToPlaylist() => unawaited(
+      showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
+    );
+    void editTags() => unawaited(
+      showTagEditor(
+        context,
+        paths: <String>[track.key],
+        seed: TagEditorSeed(
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          year: track.year > 0 ? track.year : null,
+          track: track.trackNumber > 0 ? track.trackNumber : null,
+          disc: track.discNumber > 0 ? track.discNumber : null,
+        ),
       ),
-      onAddToQueue: () => unawaited(
-        commands.addToQueue(<String>[
-          track.key,
-        ], confirmation: l10n.snackAddedToQueue(1)),
-      ),
-      menuController: menuController,
-      menu: ActionMenuButton(
-        controller: menuController,
-        tooltip: l10n.actionMoreOptions,
-        sections: TrackActions.menu(
-          commands,
-          l10n,
-          TrackTarget(trackKey: track.key, title: track.title, onPlay: onPlay),
+    );
+    return CatalogueKeyShortcuts(
+      onAddToFavorites: () =>
+          unawaited(commands.toggleLikeTracks(<String>[track.key])),
+      onAddToPlaylist: addToPlaylist,
+      onEditTags: editTags,
+      child: ui.TrackRow(
+        title: track.title,
+        subtitle: track.album,
+        number: index + 1,
+        coverPath: track.coverThumbPath,
+        coverLetter: track.album,
+        durationLabel: formatDuration(track.durationS),
+        isPlaying: isPlaying,
+        playingSemanticLabel: l10n.trackPlaying,
+        onTap: onPlay,
+        onPlay: onPlay,
+        onPlayNext: () => unawaited(
+          commands.playNext(<String>[
+            track.key,
+          ], confirmation: l10n.snackPlaysNext(1)),
+        ),
+        onAddToQueue: () => unawaited(
+          commands.addToQueue(<String>[
+            track.key,
+          ], confirmation: l10n.snackAddedToQueue(1)),
+        ),
+        onToggleFavorite: () =>
+            unawaited(commands.toggleLikeTracks(<String>[track.key])),
+        menuController: menuController,
+        menu: ActionMenuButton(
+          controller: menuController,
+          tooltip: l10n.actionMoreOptions,
+          sections: TrackActions.menu(
+            commands,
+            l10n,
+            TrackTarget(
+              trackKey: track.key,
+              title: track.title,
+              onPlay: onPlay,
+              onAddToPlaylist: addToPlaylist,
+              onEditTags: editTags,
+            ),
+          ),
         ),
       ),
     );

@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
@@ -154,29 +155,23 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
       if (album.quality != null && album.quality!.isNotEmpty) album.quality!,
       l10n.albumTrackCount(album.trackCount),
     ].join(' \u00b7 ');
-    return CallbackShortcuts(
-      // §9.3 keys the card itself does not consume: Alt+Enter opens the list
-      // row too, and the album scope answers Ctrl+Enter / Shift+Enter.
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.enter, alt: true): () =>
-            context.go(LibraryRoutes.album(album.key)),
-        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
-            unawaited(
-              commands.insertPlayNextAlbum(
-                album.key,
-                confirmation: l10n.snackPlaysNext(album.trackCount),
-              ),
-            ),
-        const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
-            unawaited(
-              commands.addAlbumToQueue(
-                album.key,
-                confirmation: l10n.snackAddedToQueue(album.trackCount),
-              ),
-            ),
-        const SingleActivator(LogicalKeyboardKey.delete, shift: true): () =>
-            unawaited(_removeFromLibrary(context, album)),
-      },
+    return CatalogueKeyShortcuts(
+      // §9.3 keys the card/list row does not consume itself; the album scope
+      // answers Ctrl+Enter / Shift+Enter and Shift+Delete asks to remove it.
+      onOpen: () => context.go(LibraryRoutes.album(album.key)),
+      onPlayNext: () => unawaited(
+        commands.insertPlayNextAlbum(
+          album.key,
+          confirmation: l10n.snackPlaysNext(album.trackCount),
+        ),
+      ),
+      onAddToQueue: () => unawaited(
+        commands.addAlbumToQueue(
+          album.key,
+          confirmation: l10n.snackAddedToQueue(album.trackCount),
+        ),
+      ),
+      onRemove: () => unawaited(_removeFromLibrary(context, album)),
       child: AlbumEntry(
         album: album,
         grid: _viewMode == LibraryViewMode.grid,

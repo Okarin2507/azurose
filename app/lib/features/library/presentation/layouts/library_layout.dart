@@ -8,23 +8,25 @@
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Library's header, tab bar and tab views.
-class LibraryLayout extends StatefulWidget {
+class LibraryLayout extends ConsumerStatefulWidget {
   const LibraryLayout({this.initialTabIndex = 0, super.key});
 
   /// The tab selected on first build (from the route's `?tab=` query).
   final int initialTabIndex;
 
   @override
-  State<LibraryLayout> createState() => _LibraryLayoutState();
+  ConsumerState<LibraryLayout> createState() => _LibraryLayoutState();
 }
 
-class _LibraryLayoutState extends State<LibraryLayout>
+class _LibraryLayoutState extends ConsumerState<LibraryLayout>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
@@ -55,6 +57,18 @@ class _LibraryLayoutState extends State<LibraryLayout>
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    // §9.2 Alt+1…3 and the tab bar share one request: a request is an edge,
+    // so it also switches after a local tap that never touched the URL.
+    ref.listen<LibraryTabRequest>(libraryTabProvider, (
+      LibraryTabRequest? previous,
+      LibraryTabRequest next,
+    ) {
+      if (next.serial == previous?.serial ||
+          _tabController.index == next.index) {
+        return;
+      }
+      _tabController.animateTo(next.index);
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -71,6 +85,8 @@ class _LibraryLayoutState extends State<LibraryLayout>
           // 1920 px window. Scrollable + start keeps their natural width at every size class.
           isScrollable: true,
           tabAlignment: TabAlignment.start,
+          onTap: (int index) =>
+              ref.read(libraryTabProvider.notifier).select(index),
           tabs: <Widget>[
             Tab(text: l10n.libraryAlbumsTab),
             Tab(text: l10n.libraryArtistsTab),

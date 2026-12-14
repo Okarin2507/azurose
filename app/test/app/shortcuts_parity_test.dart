@@ -3,9 +3,12 @@
 /// modal guard that keeps tier-2 transport out of dialogs.
 library;
 
+import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:azurose_ui/widgets/album_card.dart';
@@ -203,7 +206,9 @@ void main() {
     expect(_calls(bridge, 'undo').single.argument, 7);
   });
 
-  testWidgets('Alt+1…3 switch the Library tabs', (WidgetTester tester) async {
+  testWidgets('Alt+1…3 switch the Library tabs, even after a local tap', (
+    WidgetTester tester,
+  ) async {
     await pumpApp(tester, size: const Size(1000, 800));
 
     TabController controller() =>
@@ -212,11 +217,51 @@ void main() {
     await _press(tester, LogicalKeyboardKey.digit2, alt: true);
     expect(controller().index, 1, reason: 'Alt+2 selects Artists');
 
+    // A local tap moves the controller but never rewrites the URL; Alt+1 must
+    // still reach the tab through the shared request (review round 1).
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
+    expect(controller().index, 2);
+    await _press(tester, LogicalKeyboardKey.digit1, alt: true);
+    expect(controller().index, 0, reason: 'Alt+1 selects Albums after a tap');
+
     await _press(tester, LogicalKeyboardKey.digit3, alt: true);
     expect(controller().index, 2, reason: 'Alt+3 selects Tracks');
+  });
+
+  testWidgets('Alt+1…3 do nothing on a detail route or the player route', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      albums: <AlbumSummary>[testAlbum],
+      albumTracks: <String, List<TrackRow>>{
+        testAlbum.key: <TrackRow>[testTrackRow],
+      },
+    );
+
+    await tester.tap(find.byType(AlbumCard));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlbumDetailPage), findsOneWidget);
+
+    await _press(tester, LogicalKeyboardKey.digit2, alt: true);
+    expect(
+      find.byType(AlbumDetailPage),
+      findsOneWidget,
+      reason: 'Alt+2 on /library/albums/:key never navigates',
+    );
+
+    containerOf(tester).read(routerProvider).go(PlayerRoutes.fullPlayer);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerPage), findsOneWidget);
 
     await _press(tester, LogicalKeyboardKey.digit1, alt: true);
-    expect(controller().index, 0, reason: 'Alt+1 selects Albums');
+    expect(
+      find.byType(FullPlayerPage),
+      findsOneWidget,
+      reason: 'Alt+1 on /player never navigates',
+    );
   });
 
   testWidgets('the ? sheet lists the implemented map and no phantom keys', (
@@ -225,14 +270,18 @@ void main() {
     await pumpApp(tester, size: const Size(1000, 800));
 
     expect(
-      AppShortcuts.bindings[const SingleActivator(LogicalKeyboardKey.question)],
+      AppShortcuts.bindings[const CharacterActivator('?')],
       isA<ShowShortcutsIntent>(),
-      reason: '? is bound to the O10 sheet',
+      reason: '? (Shift+/) is bound to the O10 sheet',
     );
-    Actions.invoke(
-      tester.element(find.byType(Scaffold).first),
-      const ShowShortcutsIntent(),
+    // A real Shift+/ key event, with the character the platform reports.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey.slash,
+      character: '?',
+      physicalKey: PhysicalKeyboardKey.slash,
     );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pumpAndSettle();
     expect(find.byType(ShortcutsDialog), findsOneWidget);
 

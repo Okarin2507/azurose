@@ -291,4 +291,66 @@ void main() {
     await _press(tester, LogicalKeyboardKey.keyE, control: true);
     expect(find.byType(TagEditorDialog), findsOneWidget);
   });
+
+  testWidgets('Ctrl+L and Ctrl+E act on a multi-selection, not one row', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpLibrary(tester);
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
+    final Finder rows = find.byType(ui.TrackRow);
+
+    await tester.tap(rows.at(0));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(rows.at(1));
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await _focus(tester, rows.at(1));
+    await _press(tester, LogicalKeyboardKey.keyL, control: true);
+    // The Tracks tab sorts by name: One, Three, Two.
+    expect(_calls(bridge, 'toggleLikeTracks').single.argument, <String>[
+      '/music/one.flac',
+      '/music/three.flac',
+    ]);
+
+    await _press(tester, LogicalKeyboardKey.keyE, control: true);
+    expect(
+      tester.widget<TagEditorDialog>(find.byType(TagEditorDialog)).paths,
+      <String>['/music/one.flac', '/music/three.flac'],
+    );
+  });
+
+  testWidgets('catalogue chords stay out of an open item menu', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpLibrary(tester);
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
+    final Finder rows = find.byType(ui.TrackRow);
+
+    await _focus(tester, rows.at(0));
+    await _press(tester, LogicalKeyboardKey.contextMenu);
+    await _press(tester, LogicalKeyboardKey.keyL, control: true);
+    expect(
+      _calls(bridge, 'toggleLikeTracks'),
+      isEmpty,
+      reason: 'an open MenuAnchor keeps Ctrl+L',
+    );
+
+    await _press(tester, LogicalKeyboardKey.escape);
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    final Finder cards = find.byType(AlbumCard);
+    await _focus(tester, cards.at(0));
+    await _press(tester, LogicalKeyboardKey.contextMenu);
+    await _press(tester, LogicalKeyboardKey.delete, shift: true);
+    expect(
+      find.byType(AlertDialog),
+      findsNothing,
+      reason: 'an open MenuAnchor keeps Shift+Delete',
+    );
+  });
 }
