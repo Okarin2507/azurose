@@ -1471,6 +1471,18 @@ abstract class AppLocalizations {
   /// **'Equalizer response graph'**
   String get settingsPeqGraphLabel;
 
+  /// Title of the notice shown in the equalizer while bit-perfect (direct) output is active (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'Equalizer bypassed by bit-perfect output'**
+  String get settingsPeqDirectOutputNotice;
+
+  /// One-sentence explanation under the bit-perfect notice in the equalizer: direct output bypasses the equalizer and the stored profile is kept (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'Direct output plays the signal unchanged, so equalizer edits have no effect. Your saved profile is kept.'**
+  String get settingsPeqDirectOutputHint;
+
   /// Label of the path text field in the interim file path dialog (no picker plugin yet).
   ///
   /// In en, this message translates to:
