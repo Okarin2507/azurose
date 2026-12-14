@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use azurose_core::scanner::{
-    DirectoryWalker, Gone, PrunePolicy, RootStatus, ScanOptions, ScanProgress, TrackSource, Walk,
+    DirectoryWalker, ExternalFeed, Gone, PrunePolicy, RootStatus, ScanOptions, ScanProgress, TrackSource, Walk,
     is_root_id, is_saf_path,
 };
 use azurose_core::{Album, CoverPaths, ScanResult, Scanner, deduplicate_and_sweep_covers};
@@ -68,8 +68,10 @@ pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf
 /// Feed-host folder walk (WP6.4 review fix 3): a configured folder that lists but shows
 /// no audio entries (Android 11+ without media permission hides the files) must never be
 /// decisive evidence — downgrade its `Complete` root to `EmptySuspect`, so `Safe` prune
-/// keeps the tracks (the user can still ForceAll-prune via the missing-tracks prompt).
-/// Desktop scans never wrap the walker, so desktop behaviour is unchanged.
+/// keeps the tracks. They count as suspect, and on a feed host a manual scan emits
+/// `MissingTracks` for suspect tracks, so the user can still remove them with a
+/// `PruneMissing` (ForceAll) confirmation. Desktop scans never wrap the walker, so
+/// desktop behaviour is unchanged.
 struct NonDecisiveEmptyWalker {
     inner: DirectoryWalker,
 }
@@ -133,6 +135,24 @@ fn real_walker_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
             !is_saf_path(&s) && !is_root_id(&s)
         })
         .cloned()
+        .collect()
+}
+
+/// Feed volume roots the folder walker must not walk (WP6.4 review round 3, finding 1):
+/// `MissingTracks` carries them so a `PruneMissing` confirmation reaches the feed's
+/// evidence, but walking e.g. `/storage/emulated/0` would import every file MediaStore
+/// excluded (ringtones, recordings). The feed decides those roots. A volume root the user
+/// configured as a library folder stays walkable — regular scans walk it too.
+fn feed_only_volume_roots(feed: &ExternalFeed, folders: &[String]) -> Vec<PathBuf> {
+    let configured: Vec<PathBuf> = folders
+        .iter()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    feed.volume_roots()
+        .iter()
+        .map(|v| PathBuf::from(&v.root))
+        .filter(|root| !configured.contains(root))
         .collect()
 }
 
@@ -385,6 +405,10 @@ impl Coordinator {
         let external_feed = self.library.external_feed.clone();
         let uri_opener = self.library.uri_opener.clone();
         let feed_expected = self.external_feed_expected();
+        let skip_walk = external_feed
+            .as_ref()
+            .map(|feed| feed_only_volume_roots(feed, &self.settings.library_folders))
+            .unwrap_or_default();
 
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now();
@@ -415,7 +439,8 @@ impl Coordinator {
                 if let Some(opener) = uri_opener {
                     feed.set_opener(opener);
                 }
-                let walker_paths = real_walker_paths(&paths);
+                let mut walker_paths = real_walker_paths(&paths);
+                walker_paths.retain(|p| !skip_walk.contains(p));
                 let walker: Box<dyn TrackSource> =
                     if feed_expected {
                         Box::new(NonDecisiveEmptyWalker {

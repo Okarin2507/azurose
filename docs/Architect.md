@@ -472,7 +472,22 @@ opener and pushes the feed without rescanning. Scan roots on a feed host are
 `settings.library_folders` only (declared via `EngineOptions::with_external_feed_expected`
 at init, before the first snapshot): deriving them from stored track parents would prune
 on a revoked MediaStore permission, downgrade a deleted folder to suspect, and import
-files MediaStore excluded. Post-tag-write rescans use a narrowed feed (edited SAF items
+files MediaStore excluded. Prune evidence on a feed host:
+- A feed volume root whose directory is gone (ejected card) counts as *absent* at walk
+  time, even when a stale snapshot still says complete, so its tracks are suspect.
+- An empty configured folder is never decisive: a folder that lists but shows no audio
+  (Android 11+ without media permission) is downgraded to empty-suspect, also in the
+  start-up window before the first snapshot arrives.
+- A manual scan's `MissingTracks` on a feed host fires when suspect tracks remain;
+  `count` is the suspect count (the safe-missing ones were already removed by that `Safe`
+  scan), and `roots` are the scan roots plus every feed volume root. Desktop keeps its
+  rule (`count` = safe-missing).
+- The `PruneMissing` (`ForceAll`) confirmation never walks a feed volume root with the
+  folder walker (that would import every file MediaStore excluded, e.g. ringtones); the
+  feed's evidence decides those roots. A volume root the user configured as a library
+  folder is still walked, as in regular scans.
+
+Post-tag-write rescans use a narrowed feed (edited SAF items
 only, fresh stamps, no roots). Runtime permission prompts stay WP6.5's; the plugin
 manifest declares the media-read permissions plus the API 28–29 storage write (with
 `requestLegacyExternalStorage`) the legacy tag editor relied on.
@@ -712,7 +727,8 @@ track ID itself:
   remembers the volume roots a successful MediaStore query could see in the device-local
   `AndroidKnownVolumeRoots` setting (`settings::KEY_KNOWN_VOLUME_ROOTS`, helpers `known_volume_roots` /
   `remember_volume_roots` in `scanner::source`) and feeds vanished roots back as absent evidence. The key is
-  device-local: the WP2.5 backup layer must never copy it from another device.
+  device-local: the WP2.5 backup layer must never copy it from another device. A remembered volume root whose
+  directory has vanished is reported absent even under a stale complete snapshot.
 
 ---
 

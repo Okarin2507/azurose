@@ -21,6 +21,9 @@ pub enum Event {
     ScanFinished {
         cancelled: bool,
     },
+    /// A manual scan left tracks that a `PruneMissing { roots }` confirmation would remove:
+    /// `count` is the safe-missing count on desktop and the suspect count on a feed host
+    /// (where `roots` also carries every feed volume root).
     MissingTracks {
         count: usize,
         roots: Vec<PathBuf>,

@@ -296,45 +296,8 @@ fn ejected_volume_with_stale_feed_keeps_tracks() {
     shutdown(&engine);
 }
 
-/// Round-2 finding 2: the MissingTracks event must carry the feed's volume roots (the
-/// decisive evidence), not just the scan roots — otherwise PruneMissing scans nothing
-/// on a feed host and the tracks can never be pruned by the user.
-#[test]
-fn missing_tracks_event_carries_feed_volume_roots() {
-    let _guard = lock_app_dir();
-    let dir = TempDir::new("feed-missing-roots");
-    let (_music, song, volume, _song_id) = seed_one_song(&dir);
-    let engine = start_feed_engine(&dir, plain_settings());
-
-    std::fs::remove_file(&song).unwrap();
-    let mut feed = ExternalFeed::new();
-    feed.add_volume_root(volume.clone(), RootStatus::Complete);
-    assert!(engine.send(Command::Library(library::Command::SetExternalFeed(
-        library::ExternalFeedUpdate(feed),
-    ))));
-    assert!(engine.send(Command::Library(library::Command::Rescan)));
-
-    let roots = block_on(async {
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while let Some(event) = engine.next_event().await {
-                if let EventKind::Library(
-                    azurose_engine::protocol::event::library::Event::MissingTracks { roots, .. },
-                ) = event.kind
-                {
-                    return roots;
-                }
-            }
-            panic!("event stream ended before MissingTracks");
-        })
-        .await
-        .expect("timed out waiting for MissingTracks")
-    });
-    assert!(
-        roots.contains(&PathBuf::from(&volume)),
-        "MissingTracks roots must include the feed volume {volume}, got {roots:?}"
-    );
-    shutdown(&engine);
-}
+// Round-2 finding 2 (MissingTracks carries the feed volume roots) is covered, with the
+// round-3 count/emission rule, by `external_feed_prune.rs`.
 
 /// Round-2 finding 3: on a feed host, a configured folder that now lists but shows no
 /// audio files (no media permission on Android 11+) must not be decisive evidence.

@@ -493,9 +493,19 @@ fn scan_folders_and_replay_gain_scan_defer_behind_rg_apply() {
                             engine_rg = true;
                         }
                     }
+                    // Round-3 nit 4: any ScanFinished is not enough (the deferred RG
+                    // scan or another scan could finish first) — the deferred
+                    // ScanFolders scan must actually have imported the new file.
                     EventKind::Library(
                         azurose_engine::protocol::event::library::Event::ScanFinished { .. },
-                    ) => scanned = true,
+                    ) => {
+                        scanned = scanned || LibraryStore::load().unwrap().iter().any(|album| {
+                            album
+                                .tracks
+                                .iter()
+                                .any(|t| Path::new(&t.file_path).ends_with("folder/new.flac"))
+                        });
+                    }
                     _ => {}
                 }
                 if applied && scanned && engine_rg {
