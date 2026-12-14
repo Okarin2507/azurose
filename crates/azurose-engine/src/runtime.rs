@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use azurose_core::platform::{NullPlatform, PlatformServices};
+use azurose_core::platform::{NullPlatform, PlatformEvent, PlatformEventSender, PlatformServices};
 use tokio::runtime::Runtime;
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
@@ -121,6 +121,9 @@ pub struct Engine {
     /// The engine runtime's handle. Blocking query work is spawned here, so a host may drive a
     /// query future from any executor (or a plain thread) and does not need a Tokio context.
     pub(crate) handle: tokio::runtime::Handle,
+    /// The coordinator's platform-event channel, cloned for the host: events sent here take
+    /// the same arm as a platform implementation's own events (WP5.8).
+    platform_events: PlatformEventSender,
     app_dir: PathBuf,
 }
 
@@ -174,6 +177,10 @@ impl Engine {
             }
         };
         signals.early = crate::early_signal::take_early_shutdown_signal();
+        let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
+        let platform_events = PlatformEventSender::new(move |event| {
+            let _ = platform_tx.send(event);
+        });
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
@@ -184,6 +191,8 @@ impl Engine {
                 closed: closed_tx,
                 startup,
                 signals,
+                platform_events: platform_events.clone(),
+                platform_rx,
             },
         ));
 
@@ -198,6 +207,7 @@ impl Engine {
             closed,
             _runtime: RuntimeGuard(Some(runtime)),
             handle,
+            platform_events,
             app_dir,
         })
     }
@@ -205,6 +215,17 @@ impl Engine {
     /// Queues a command. Returns `false` once the coordinator has exited.
     pub fn send(&self, command: Command) -> bool {
         self.commands.send(command).is_ok()
+    }
+
+    /// Delivers a platform event to the coordinator as if the platform implementation had
+    /// sent it (media keys, tray actions, a second launch's forwarded paths or Raise).
+    ///
+    /// The Flutter runner already owns the single-instance socket in its pre-GTK pre-init
+    /// (the bridge builds `LinuxPlatform::without_single_instance`), so forwarded launches
+    /// reach the engine through here instead of through the platform's own listener
+    /// (WP5.8). After the coordinator exits this is a no-op.
+    pub fn inject_platform_event(&self, event: PlatformEvent) {
+        self.platform_events.send(event);
     }
 
     /// Waits for the next sequenced event. Returns `None` once the coordinator exited and the

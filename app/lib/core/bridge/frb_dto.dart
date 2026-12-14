@@ -131,6 +131,10 @@ Track _trackFromDto(rust.TrackRef dto) => Track(
   artist: dto.artist,
   album: dto.album,
   durationS: dto.durationS,
+  codec: dto.codec,
+  sampleRate: dto.sampleRate,
+  bitsPerSample: dto.bitsPerSample,
+  bitrateKbps: dto.bitrateKbps,
 );
 
 BitPerfect _bitPerfect(rust.BitPerfectKind kind) => switch (kind) {
@@ -260,6 +264,11 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     quitRequested:
         platform?.kind == rust_platform.PlatformEventKind.windowCommand &&
         platform?.window == rust_platform.WindowAction.quit,
+    windowAction:
+        platform?.kind == rust_platform.PlatformEventKind.windowCommand &&
+            platform?.window != null
+        ? _windowAction(platform!.window!)
+        : null,
     engineStopped:
         engine?.kind == rust_engine_event.EngineEventKind.shutdownComplete,
     notice: engine?.notice == null

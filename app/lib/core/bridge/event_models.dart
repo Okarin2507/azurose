@@ -179,6 +179,7 @@ final class ProjectionEvent {
     this.undo,
     this.undoExpiredToken,
     this.quitRequested = false,
+    this.windowAction,
     this.engineStopped = false,
     this.devices,
     this.directStatus,
@@ -279,6 +280,12 @@ final class ProjectionEvent {
   /// The engine may already be shutting down: send `Engine::Shutdown` if it has not been sent,
   /// then wait for [engineStopped] before ending the process.
   final bool quitRequested;
+
+  /// `Platform::WindowCommand(action)`: every window request, including Raise / Toggle /
+  /// ToggleMiniPlayer (WP5.8). [quitRequested] stays as the Quit shorthand the shutdown
+  /// observer has always read; the projection store numbers each action so a repeated
+  /// Raise is a fresh edge, not a state that merely stays true.
+  final WindowAction? windowAction;
 
   /// `Engine::ShutdownComplete`: the coordinator flushed the session, listens and settings and
   /// every bridge call now fails with `EngineClosed`. The process may exit cleanly.

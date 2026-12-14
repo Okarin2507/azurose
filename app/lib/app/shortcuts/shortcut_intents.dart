@@ -78,6 +78,12 @@ class TogglePaneIntent extends Intent {
   final SupportingPaneTab tab;
 }
 
+/// F (tier 1): toggle the full player — the wide layer on wide windows,
+/// the route below them (UX_SPEC §4.7, §9.2, WP5.3).
+class ToggleFullPlayerIntent extends Intent {
+  const ToggleFullPlayerIntent();
+}
+
 /// Esc (tier 1): close the top-most transient layer — the supporting pane,
 /// then the full-player route — and never switch destination (§2.3).
 class CloseTopLayerIntent extends Intent {

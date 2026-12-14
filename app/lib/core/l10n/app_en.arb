@@ -101,6 +101,94 @@
   "@playerSeek": {
     "description": "Accessibility label of the seek slider."
   },
+  "playerTabPlaying": "Playing",
+  "@playerTabPlaying": {
+    "description": "Cover tab of the compact full player (UX_SPEC §4.7, UX-D21)."
+  },
+  "playerAudio": "Audio",
+  "@playerAudio": {
+    "description": "Audio tab of the compact full player and the wide layer's audio button (UX_SPEC §4.7)."
+  },
+  "playerArtistAlbum": "{artist} · {album}",
+  "@playerArtistAlbum": {
+    "description": "Artist and album line of the full player (UX_SPEC §4.7).",
+    "placeholders": {
+      "artist": {"type": "String", "example": "The Lanterns"},
+      "album": {"type": "String", "example": "Afterglow"}
+    }
+  },
+  "fullPlayerTitle": "Now playing · {album}",
+  "@fullPlayerTitle": {
+    "description": "Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).",
+    "placeholders": {
+      "album": {"type": "String", "example": "Afterglow"}
+    }
+  },
+  "playerCloseFull": "Close full player (Esc)",
+  "@playerCloseFull": {
+    "description": "Tooltip of the full player's close button (UX_SPEC §4.7)."
+  },
+  "playerNothingPlayingBody": "Play something from your library and it will show here.",
+  "@playerNothingPlayingBody": {
+    "description": "Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11)."
+  },
+  "playerPlaybackFailed": "Can't play this file",
+  "@playerPlaybackFailed": {
+    "description": "Error state of the full player when playback of the current file failed (UX_SPEC §8.1 S11)."
+  },
+  "playerSkipTrack": "Skip",
+  "@playerSkipTrack": {
+    "description": "Action of the playback-failed state: skip to the next track (UX_SPEC §8.1 S11)."
+  },
+  "playerSpecStream": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecStream": {
+    "description": "Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "AAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bitrate": {"type": "int", "example": "256"}
+    }
+  },
+  "playerSpecLocalFull": "{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps",
+  "@playerSpecLocalFull": {
+    "description": "Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "FLAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bits": {"type": "int", "example": "16"},
+      "bitrate": {"type": "int", "example": "124"}
+    }
+  },
+  "playerSpecLocalNoBitrate": "{codec} · {rate} kHz · {bits}-bit",
+  "@playerSpecLocalNoBitrate": {
+    "description": "Spec chip for a local file with known bit depth but unknown bitrate (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "FLAC"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bits": {"type": "int", "example": "16"}
+    }
+  },
+  "playerSpecLocalLossy": "{codec} · {rate} kHz · {bitrate} kbps",
+  "@playerSpecLocalLossy": {
+    "description": "Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "MP3"},
+      "rate": {"type": "String", "example": "44.1"},
+      "bitrate": {"type": "int", "example": "320"}
+    }
+  },
+  "playerSpecLocalRateOnly": "{codec} · {rate} kHz",
+  "@playerSpecLocalRateOnly": {
+    "description": "Spec chip for a local file with only codec and sample rate known (D-28).",
+    "placeholders": {
+      "codec": {"type": "String", "example": "WAV"},
+      "rate": {"type": "String", "example": "44.1"}
+    }
+  },
+  "playerCoverSwipeHint": "Swipe sideways to change track, down to close",
+  "@playerCoverSwipeHint": {
+    "description": "Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes)."
+  },
   "placeholderTitle": "Coming soon",
   "@placeholderTitle": {
     "description": "Heading of a destination placeholder in P4; P5 builds the real screen."
@@ -1343,6 +1431,30 @@
   "settingsCloseQuit": "Quit",
   "@settingsCloseQuit": {
     "description": "Close behavior option: quit the app."
+  },
+  "closePromptTitle": "Background play",
+  "@closePromptTitle": {
+    "description": "Title of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptBody": "Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.",
+  "@closePromptBody": {
+    "description": "Body of the first-close prompt (UX_SPEC overlay O11, legacy wording)."
+  },
+  "closePromptRemember": "Remember my choice",
+  "@closePromptRemember": {
+    "description": "Checkbox of the first-close prompt: persist the chosen close behavior."
+  },
+  "closePromptMinimize": "Minimize",
+  "@closePromptMinimize": {
+    "description": "Minimize button of the first-close prompt."
+  },
+  "closePromptQuit": "Quit",
+  "@closePromptQuit": {
+    "description": "Quit button of the first-close prompt."
+  },
+  "settingsPickerFailed": "Couldn't open the file picker.",
+  "@settingsPickerFailed": {
+    "description": "Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1)."
   },
   "settingsEnableDiscordRpc": "Show what I'm playing on Discord",
   "@settingsEnableDiscordRpc": {

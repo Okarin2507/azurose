@@ -57,6 +57,15 @@ PowerTier _powerTierFromDto(rust_platform.PowerTierDto dto) => PowerTier(
   ),
 );
 
+WindowAction _windowAction(rust_platform.WindowAction action) =>
+    switch (action) {
+      rust_platform.WindowAction.raise => WindowAction.raise,
+      rust_platform.WindowAction.toggle => WindowAction.toggle,
+      rust_platform.WindowAction.toggleMiniPlayer =>
+        WindowAction.toggleMiniPlayer,
+      rust_platform.WindowAction.quit => WindowAction.quit,
+    };
+
 DiscordRpcStatus _discordFromDto(rust_platform.DiscordRpcStatus status) =>
     switch (status) {
       rust_platform.DiscordRpcStatus.disabled => DiscordRpcStatus.disabled,

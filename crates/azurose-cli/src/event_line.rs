@@ -457,6 +457,10 @@ mod tests {
                     album: "Album".to_owned(),
                     duration_s: 1.5,
                     is_local: true,
+                    codec: "WAV".to_owned(),
+                    sample_rate: 44_100,
+                    bits_per_sample: 16,
+                    bitrate_kbps: 1_411,
                 }),
             }),
         };

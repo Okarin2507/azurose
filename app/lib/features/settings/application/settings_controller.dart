@@ -152,6 +152,57 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<bool> addFiles(List<String> paths) =>
       _fire(() => _bridge.scanFiles(paths));
 
+  // ---------------------------------------------------------------------------------------------
+  // Portal pickers (WP5.8): a cancelled dialog returns empty / null; a missing picker throws
+  // [PickerUnavailable] so the surface falls back to typing the path.
+  // ---------------------------------------------------------------------------------------------
+
+  /// Picks library folders to add (multi-select).
+  Future<List<String>> pickFolders() => _pick(_bridge.pickMusicFolders);
+
+  /// Picks music files to add (multi-select).
+  Future<List<String>> pickMusicFiles() => _pick(_bridge.pickMusicFiles);
+
+  /// Picks a playlist / backup file to import.
+  Future<String?> pickPlaylistImportFile() =>
+      _pick(_bridge.pickPlaylistImportFile);
+
+  /// Picks the backup ZIP destination.
+  Future<String?> pickBackupExportFile() =>
+      _pick(() => _bridge.pickBackupExportFile('azurose-backup.zip'));
+
+  /// Picks listening-history files to merge (multi-select).
+  Future<List<String>> pickListenHistoryFiles() =>
+      _pick(_bridge.pickListenHistoryFiles);
+
+  /// Picks the listening-history export destination for [csv]'s format.
+  Future<String?> pickListenExportFile({required bool csv}) => _pick(
+    () => _bridge.pickListenExportFile(
+      csv ? 'azurose-listens.csv' : 'azurose-listens.jsonl',
+      csv: csv,
+    ),
+  );
+
+  /// Picks a PEQ file to import.
+  Future<String?> pickPeqImportFile() => _pick(_bridge.pickPeqImportFile);
+
+  /// Picks the PEQ export destination for a profile named [suggestedName].
+  /// The portal save dialog appends `.txt` itself when missing (review r1), so the
+  /// suggestion carries `.txt` — never `.apo.txt`.
+  Future<String?> pickPeqExportFile(String suggestedName) =>
+      _pick(() => _bridge.pickPeqExportFile('$suggestedName.txt'));
+
+  Future<T> _pick<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on Object catch (error) {
+      if (isFolderPickerUnavailable(error)) {
+        throw const PickerUnavailable();
+      }
+      rethrow;
+    }
+  }
+
   /// Removes one library folder, then re-reads so the list updates at once.
   Future<bool> removeFolder(String path) async {
     if (!await _fire(() => _bridge.removeLibraryFolder(path))) {

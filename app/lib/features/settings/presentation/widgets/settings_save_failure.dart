@@ -8,6 +8,25 @@ import 'dart:async';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Shows the picker-failure snackbar (WP5.8 review r1): the native picker threw for a
+/// reason other than being unavailable, so instead of silently doing nothing the
+/// surface says so and offers to run the picker flow again.
+void showSettingsPickerFailure(
+  BuildContext context,
+  Future<void> Function() retry,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(l10n.settingsPickerFailed),
+      action: SnackBarAction(
+        label: l10n.libraryRetry,
+        onPressed: () => unawaited(retry()),
+      ),
+    ),
+  );
+}
+
 /// Runs [save]; on a false result, shows the failure snackbar with a Retry action that
 /// runs [save] again (every settings operation here is idempotent).
 Future<void> runSettingsSave(

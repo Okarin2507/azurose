@@ -8,10 +8,14 @@
 library;
 
 import 'package:azurose/app/shell/app_shell.dart';
+import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shell/title_bar_settings.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
@@ -22,9 +26,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+/// The root navigator key. The shutdown observer (which lives above `MaterialApp`)
+/// shows the close-to-tray prompt through it (WP5.8).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'appNavigator',
+);
+
 /// The app router (one instance; disposed with the provider container).
 final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
   final GoRouter router = GoRouter(
+    navigatorKey: appNavigatorKey,
     initialLocation: LibraryRoutes.library,
     routes: <RouteBase>[
       ShellRoute(
@@ -114,11 +125,27 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           );
         },
       ),
-      // S11 on compact: the full player is a route, not a layer.
+      // S11 on compact: the full player is a route, not a layer. The
+      // router (app layer) injects the desktop title bar — drag area and
+      // window buttons — because the borderless window has no other
+      // chrome on this route, and features may not import `app/`
+      // (WP5.3 review round 1). No search field: the shell's own title
+      // bar is still in the tree under the pushed route.
       GoRoute(
         path: PlayerRoutes.fullPlayer,
-        builder: (BuildContext context, GoRouterState state) =>
-            const FullPlayerPage(),
+        builder: (BuildContext context, GoRouterState state) => Consumer(
+          builder: (BuildContext context, WidgetRef ref, Widget? child) =>
+              FullPlayerPage(
+                titleBar: ref.watch(capabilitiesProvider).isDesktop
+                    ? TitleBar(
+                        showWindowButtons: ref.watch(
+                          titleBarWindowButtonsProvider,
+                        ),
+                        showSearchField: false,
+                      )
+                    : null,
+              ),
+        ),
       ),
       // S16: onboarding is a bare full screen, outside the shell's chrome.
       GoRoute(
@@ -148,6 +175,37 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       return null;
     },
   );
+  // WP5.3 review round 1 (fix 5): any navigation that is not the player
+  // route closes the wide layer — including navigations made while the
+  // shell sits under a *pushed* `/player` (its Audio button → Settings),
+  // which no shell-side hook can see. Note a pushed route leaves
+  // `uri.path` at the page underneath, so `lastPath` tracks the uri,
+  // and player-originated navigations are exempted (the wide handoff
+  // pops home and opens the layer there; explicit closes in the audio
+  // actions cover player→Settings). Same-location `go` calls fire no
+  // notification; handlers close the layer explicitly for those.
+  String lastPath = router.routerDelegate.currentConfiguration.uri.path;
+  void closeLayerOnNavigation() {
+    final String path = router.routerDelegate.currentConfiguration.uri.path;
+    // Navigations *from* the player route keep the layer state: the
+    // wide-route handoff pops into the shell and opens the layer there,
+    // and explicit same-action closes (Audio button, Ctrl+F,
+    // destinations) cover player→Settings/Search. Every other
+    // navigation away closes it.
+    final bool fromPlayer = lastPath == PlayerRoutes.fullPlayer;
+    lastPath = path;
+    if (!fromPlayer &&
+        path != PlayerRoutes.fullPlayer &&
+        ref.read(fullPlayerProvider).layerOpen) {
+      ref.read(fullPlayerProvider.notifier).closeLayer();
+    }
+  }
+
+  router.routerDelegate.addListener(closeLayerOnNavigation);
+  ref.onDispose(
+    () => router.routerDelegate.removeListener(closeLayerOnNavigation),
+  );
+
   ref.listen<bool>(onboardingRequiredProvider, (bool? previous, bool next) {
     final String current = router.routerDelegate.currentConfiguration.uri.path;
     if (next && current != OnboardingRoutes.onboarding) {

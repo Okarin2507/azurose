@@ -40,6 +40,12 @@ pub(crate) struct CoordinatorStart {
     pub(crate) closed: tokio::sync::watch::Sender<bool>,
     pub(crate) startup: EngineOptions,
     pub(crate) signals: ShutdownSignals,
+    /// The host's way back into the coordinator's platform arm: the same sender the
+    /// platform implementation receives at `start`, cloned into the [`Engine`](crate::Engine)
+    /// handle so a host that owns a single-instance socket (the Flutter runner's pre-init)
+    /// can forward a second launch's paths / Raise after startup (WP5.8).
+    pub(crate) platform_events: PlatformEventSender,
+    pub(crate) platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
 }
 
 pub(crate) async fn run(
@@ -49,7 +55,14 @@ pub(crate) async fn run(
     mut start: CoordinatorStart,
 ) {
     let cold_open_uris = std::mem::take(&mut start.startup.open_uris);
-    let mut coord = build(&mut start.startup, start.emitter, start.feed).await;
+    let mut coord = build(
+        &mut start.startup,
+        start.emitter,
+        start.feed,
+        start.platform_events.clone(),
+        start.platform_rx,
+    )
+    .await;
 
     if let Some(signal) = start.signals.early {
         // Only a signal that landed *between* the pre-registration latch read and the Tokio
@@ -103,6 +116,8 @@ pub(crate) async fn build(
     startup: &mut EngineOptions,
     emitter: Emitter,
     feed: Arc<crate::queries::FeedCell>,
+    platform_events: PlatformEventSender,
+    platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
 ) -> Coordinator {
     let library_task = tokio::task::spawn_blocking(move || {
         if let Err(e) = LibraryStore::recover_stashed_covers() {
@@ -139,11 +154,8 @@ pub(crate) async fn build(
     // The host built the OS integration (`NullPlatform` for tests/headless). The engine hands it
     // one event channel and drains that receiver in a single `select!` arm.
     let mut platform = std::mem::replace(&mut startup.platform, Box::new(NullPlatform));
-    let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
     platform.start(PlatformStartup {
-        events: PlatformEventSender::new(move |event| {
-            let _ = platform_tx.send(event);
-        }),
+        events: platform_events,
         enable_tray: settings.enable_tray,
     });
     // The platform reports the live power profile in its first inbound event; until then the

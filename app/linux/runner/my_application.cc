@@ -99,6 +99,23 @@ static void window_method_call(FlMethodChannel* channel,
       gtk_window_iconify(window);
     }
     result = fl_value_new_null();
+  } else if (strcmp(method, "raiseWindow") == 0) {
+    // WP5.8: tray / media-session Raise and a second launch bring the window back.
+    // Hiding never destroyed it, so showing + presenting is the whole job.
+    if (window != nullptr) {
+      gtk_widget_show(GTK_WIDGET(window));
+      gtk_window_deiconify(window);
+      gtk_window_present(window);
+    }
+    result = fl_value_new_null();
+  } else if (strcmp(method, "hideWindow") == 0) {
+    // WP5.8 close-to-tray: hide without closing. The window object and the Flutter
+    // engine stay alive (the tray's ToggleWindow/Raise bring it back); GtkApplication
+    // keeps running while the hidden window is in its window list.
+    if (window != nullptr) {
+      gtk_widget_hide(GTK_WIDGET(window));
+    }
+    result = fl_value_new_null();
   } else if (strcmp(method, "toggleMaximized") == 0) {
     if (window != nullptr) {
       if (gtk_window_is_maximized(window)) {
@@ -155,6 +172,26 @@ static void window_method_call(FlMethodChannel* channel,
 // state event can touch freed memory (review WP5.1 I3).
 static void window_destroyed(GtkWidget* widget, gpointer user_data) {
   MY_APPLICATION(user_data)->window = nullptr;
+}
+
+// Pushes shown/hidden changes to Dart (WP5.8), so the tray Toggle the engine asks for
+// reads true visibility even when the hide/show came from the window manager.
+static void push_window_visibility(MyApplication* self, gboolean visible) {
+  if (self->window_channel != nullptr) {
+    g_autoptr(FlValue) args = fl_value_new_map();
+    fl_value_set_string_take(args, "visible", fl_value_new_bool(visible));
+    fl_method_channel_invoke_method(self->window_channel,
+                                    "windowVisibilityChanged", args, nullptr,
+                                    nullptr, nullptr);
+  }
+}
+
+static void window_shown(GtkWidget* widget, gpointer user_data) {
+  push_window_visibility(MY_APPLICATION(user_data), TRUE);
+}
+
+static void window_hidden(GtkWidget* widget, gpointer user_data) {
+  push_window_visibility(MY_APPLICATION(user_data), FALSE);
 }
 
 // Pushes maximised changes the window manager makes (keyboard shortcuts,
@@ -289,6 +326,10 @@ static void my_application_activate(GApplication* application) {
                           G_CALLBACK(window_state_event), G_OBJECT(self),
                           static_cast<GConnectFlags>(0));
   g_signal_connect_object(window, "destroy", G_CALLBACK(window_destroyed),
+                          G_OBJECT(self), static_cast<GConnectFlags>(0));
+  g_signal_connect_object(window, "show", G_CALLBACK(window_shown),
+                          G_OBJECT(self), static_cast<GConnectFlags>(0));
+  g_signal_connect_object(window, "hide", G_CALLBACK(window_hidden),
                           G_OBJECT(self), static_cast<GConnectFlags>(0));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

@@ -293,6 +293,43 @@ abstract interface class OnlineBridge {
   });
 }
 
+/// Thrown by a `pick*` controller helper when the platform has no file picker, so the
+/// surface falls back to typing the path (the WP5.5 placeholder flow) instead of doing
+/// nothing. A cancelled picker is not this exception: it returns an empty list / null.
+final class PickerUnavailable implements Exception {
+  const PickerUnavailable();
+}
+
+/// The native file pickers (WP5.8): Linux uses the XDG Desktop Portal dialogs from
+/// `azurose-platform-linux`; cancelling returns an empty list / null, and a missing portal
+/// (or a platform without a picker yet) throws the bridge's folder-picker-unavailable
+/// error, which the settings controller turns into [PickerUnavailable].
+abstract interface class PortalBridge {
+  /// Opens the native music-file picker; an empty list means the user cancelled.
+  Future<List<String>> pickMusicFiles();
+
+  /// Opens the native import picker for a playlist / backup file; null means cancelled.
+  Future<String?> pickPlaylistImportFile();
+
+  /// Opens the native save dialog for a backup ZIP; null means cancelled.
+  Future<String?> pickBackupExportFile(String suggestedName);
+
+  /// Opens the native listening-history import picker; an empty list means cancelled.
+  Future<List<String>> pickListenHistoryFiles();
+
+  /// Opens the native save dialog for a listening-history export; null means cancelled.
+  Future<String?> pickListenExportFile(
+    String suggestedName, {
+    required bool csv,
+  });
+
+  /// Opens the native PEQ import picker; null means cancelled.
+  Future<String?> pickPeqImportFile();
+
+  /// Opens the native save dialog for a PEQ export; null means cancelled.
+  Future<String?> pickPeqExportFile(String suggestedName);
+}
+
 /// The bridge surface the app depends on.
 abstract interface class Bridge
     implements
@@ -300,5 +337,6 @@ abstract interface class Bridge
         LibraryBridge,
         PlayerBridge,
         OnlineBridge,
+        PortalBridge,
         SettingsBridge,
         StatsBridge {}

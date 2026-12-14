@@ -1,18 +1,20 @@
-/// The borderless window's controls channel (O-06, WP5.1).
+/// The borderless window's controls channel (O-06, WP5.1; raise/hide WP5.8).
 ///
 /// The Linux GTK runner owns the window and exposes its chrome operations on
-/// the `azurose/window` method channel: minimise, toggle-maximise, drag-move
-/// and the maximised query, plus native `windowStateChanged` pushes so the
-/// title bar's maximise/restore glyph stays true when the window manager (or
-/// a keyboard shortcut) changes the state. No `window_manager` package: the
-/// runner's GTK calls are the implementation (plan O-06).
+/// the `azurose/window` method channel: minimise, toggle-maximise, drag-move,
+/// the maximised query, raise (show + present) and hide (close-to-tray keeps the
+/// engine and window object alive, invisible), plus native `windowStateChanged`
+/// and `windowVisibilityChanged` pushes so the title bar's maximise/restore glyph
+/// and the tray toggle stay true when the window manager (or a keyboard shortcut)
+/// changes the state. No `window_manager` package: the runner's GTK calls are
+/// the implementation (plan O-06).
 ///
 /// Every call fails soft: on a platform without the channel (tests, Windows
 /// before P8) the invoke raises `MissingPluginException` and the control
 /// becomes a no-op instead of an error surface. Closing is deliberately not
-/// here: the title bar's close button goes through `SystemNavigator.pop`,
-/// which is the embedder's cancelable exit request the shutdown observer
-/// already handles (session flush before exit).
+/// here: the title bar's close button runs the cancelable exit request the
+/// shutdown observer handles (close-to-tray decision, then session flush
+/// before exit; review r1).
 library;
 
 import 'dart:async';
@@ -30,6 +32,10 @@ final class WindowControls {
   /// Whether the window is maximised; the title bar swaps its glyph on this.
   final ValueNotifier<bool> maximized = ValueNotifier<bool>(false);
 
+  /// Whether the window is shown (not hidden to the tray); the tray Toggle reads it.
+  /// Kept true by the runner's visibility pushes and by our own raise/hide calls.
+  final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+
   bool _listening = false;
 
   /// Installs the native-event handler once and queries the current state.
@@ -43,12 +49,13 @@ final class WindowControls {
   }
 
   Future<void> _onNativeCall(MethodCall call) async {
-    if (call.method != 'windowStateChanged') {
-      return;
-    }
     final Object? arguments = call.arguments;
-    if (arguments is Map<dynamic, dynamic>) {
+    if (call.method == 'windowStateChanged' &&
+        arguments is Map<dynamic, dynamic>) {
       maximized.value = arguments['maximized'] == true;
+    } else if (call.method == 'windowVisibilityChanged' &&
+        arguments is Map<dynamic, dynamic>) {
+      visible.value = arguments['visible'] == true;
     }
   }
 
@@ -66,8 +73,30 @@ final class WindowControls {
     }
   }
 
-  /// Minimises the window.
-  Future<void> minimize() => _invoke('minimize');
+  /// Minimises the window. A minimised window counts as not shown for the tray
+  /// Toggle (review r1): clicking the tray then restores it instead of hiding it.
+  /// The runner reports no visibility change for iconify, so track it here; our own
+  /// raise() marks it shown again.
+  Future<void> minimize() async {
+    visible.value = false;
+    await _invoke('minimize');
+  }
+
+  /// Shows, de-iconifies and presents the window (raise / second launch / tray Show).
+  Future<void> raise() async {
+    visible.value = true;
+    await _invoke('raiseWindow');
+  }
+
+  /// Hides the window without closing it (close-to-tray, tray toggle): the engine and
+  /// the Flutter view stay alive, playback continues.
+  Future<void> hide() async {
+    visible.value = false;
+    await _invoke('hideWindow');
+  }
+
+  /// Hides the window when shown, else raises it (the tray's left-click Toggle).
+  Future<void> toggleVisible() => visible.value ? hide() : raise();
 
   /// Maximises, or restores when already maximised.
   Future<void> toggleMaximized() => _invoke('toggleMaximized');
@@ -91,6 +120,7 @@ final class WindowControls {
   void dispose() {
     _channel.setMethodCallHandler(null);
     maximized.dispose();
+    visible.dispose();
   }
 }
 

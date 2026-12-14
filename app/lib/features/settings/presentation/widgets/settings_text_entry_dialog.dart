@@ -1,5 +1,5 @@
-/// A one-field text entry dialog (profile name, file path) used by the settings actions
-/// until a platform file picker exists: the path is typed, the engine validates it.
+/// A one-field text entry dialog (profile name, file path): file paths are typed here
+/// only when the platform has no picker (WP5.8 fallback); the engine validates it.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';

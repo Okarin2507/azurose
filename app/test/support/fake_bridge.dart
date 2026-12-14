@@ -1017,6 +1017,55 @@ final class FakeBridge implements Bridge {
     return pickedFolders;
   }
 
+  /// What the WP5.8 portal pickers return; empty / null simulates cancelling the dialog.
+  List<String> pickedFiles = const <String>[];
+  String? pickedImportFile;
+  String? pickedExportFile;
+  List<String> pickedHistoryFiles = const <String>[];
+
+  /// When set, every WP5.8 picker throws it (the typed-path fallback tests).
+  Object? pickersError;
+
+  Future<T> _picked<T>(String name, T result, [Object? argument]) async {
+    calls.add(BridgeCall(name, argument));
+    final Object? error = pickersError;
+    if (error != null) {
+      throw error;
+    }
+    return result;
+  }
+
+  @override
+  Future<List<String>> pickMusicFiles() =>
+      _picked<List<String>>('pickMusicFiles', pickedFiles);
+
+  @override
+  Future<String?> pickPlaylistImportFile() =>
+      _picked<String?>('pickPlaylistImportFile', pickedImportFile);
+
+  @override
+  Future<String?> pickBackupExportFile(String suggestedName) =>
+      _picked<String?>('pickBackupExportFile', pickedExportFile, suggestedName);
+
+  @override
+  Future<List<String>> pickListenHistoryFiles() =>
+      _picked<List<String>>('pickListenHistoryFiles', pickedHistoryFiles);
+
+  @override
+  Future<String?> pickListenExportFile(
+    String suggestedName, {
+    required bool csv,
+  }) =>
+      _picked<String?>('pickListenExportFile', pickedExportFile, suggestedName);
+
+  @override
+  Future<String?> pickPeqImportFile() =>
+      _picked<String?>('pickPeqImportFile', pickedImportFile);
+
+  @override
+  Future<String?> pickPeqExportFile(String suggestedName) =>
+      _picked<String?>('pickPeqExportFile', pickedExportFile, suggestedName);
+
   @override
   Future<void> scanFolders(List<String> folders) async {
     calls.add(BridgeCall('scanFolders', folders));

@@ -4,31 +4,29 @@
 ///
 /// UX_SPEC §9.1 rule 1: the focused widget wins. A text field consumes editing keys, and a list,
 /// grid or control consumes the keys it owns, so the plain-key transport (`Space`, arrows,
-/// `Shift+arrow`) and `/` are disabled whenever primary focus is on an interactive widget. A
-/// disabled action makes `Shortcuts` ignore the key, which then falls through to
-/// `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transport chords (`Ctrl+Space`,
-/// `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a text field, where
-/// they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
+/// `Shift+arrow`) and `/` are disabled whenever primary focus is on an interactive widget — or a
+/// modal dialog/menu/sheet is open above the page (WP5.3 review round 1, fix 2; see
+/// `focus_guards.dart`). A disabled action makes `Shortcuts` ignore the key, which then falls
+/// through to `DefaultTextEditingShortcuts` or the focused widget. The tier-2 transport chords
+/// (`Ctrl+Space`, `Ctrl+←/→`, `Ctrl+Shift+←/→`) work from lists, grids and controls but stop at a
+/// text field, where they move or select by word (UX_SPEC §9.1 rule 2). `Ctrl+F` always works.
 ///
-/// `Q` / `L` toggle the supporting pane (WP5.1); `F` (full player), `Ctrl+M`
-/// (mini-player window) and `?` (shortcuts sheet) arrive with WP5.3/WP5.8/WP5.9.
+/// `Q` / `L` toggle the supporting pane (WP5.1) and switch the matching
+/// full-player tab while the player is open (§9.2); `F` toggles the full
+/// player (WP5.3). `Ctrl+M` (mini-player window) and `?` (shortcuts sheet)
+/// arrive with WP5.8/WP5.9. Handlers live in `shortcut_handlers.dart`.
 library;
 
-import 'package:azurose/app/router.dart';
-import 'package:azurose/app/shell/destinations.dart';
-import 'package:azurose/app/shell/supporting_pane_controller.dart';
-import 'package:azurose/app/shell/title_bar.dart';
+import 'dart:async';
+
+import 'package:azurose/app/shortcuts/focus_guards.dart';
+import 'package:azurose/app/shortcuts/shortcut_handlers.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
-import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/player/player.dart';
-import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart'
-    show InkResponse, Scaffold, ScaffoldState;
 
 /// Installs the P4 shortcut map. It must sit below `WidgetsApp` (the app's `MaterialApp.builder`
 /// does that) so its bindings are nearer to the focus than `WidgetsApp.defaultShortcuts`.
@@ -96,6 +94,8 @@ class AppShortcuts extends ConsumerWidget {
     SingleActivator(LogicalKeyboardKey.keyL): TogglePaneIntent(
       SupportingPaneTab.lyrics,
     ),
+    // F toggles the full player (tier 1, shell focus only; §9.2).
+    SingleActivator(LogicalKeyboardKey.keyF): ToggleFullPlayerIntent(),
     // Esc closes one transient layer, never a destination (§2.3).
     SingleActivator(LogicalKeyboardKey.escape): CloseTopLayerIntent(),
   };
@@ -103,159 +103,83 @@ class AppShortcuts extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final PlayerController player = ref.read(playerControllerProvider);
-    final GoRouter router = ref.watch(routerProvider);
+    final ShortcutHandlers handlers = ShortcutHandlers(context, ref);
 
-    void focusSearch() {
-      router.go('/search');
-      // §2.5 (review WP5.1 I4): medium/wide desktop has exactly one search
-      // field — the title bar's. Compact/touch uses the Search page's field
-      // (the counter the page listens to).
-      final bool titleField =
-          MediaQuery.sizeOf(context).width >= 600 &&
-          ref.read(capabilitiesProvider).isDesktop;
-      if (titleField) {
-        // Two frames out: the navigation mounts the new route (and its
-        // focus scope, which autofocuses on mount) this frame; focusing
-        // immediately — or even one post-frame — loses to the scope. The
-        // nested callback lands after the scope's own focus move. The node
-        // is captured now (not via ref inside the callback, which may run
-        // after this widget unmounted) and re-checked for attachment.
-        final FocusNode titleNode = ref.read(titleSearchFocusProvider);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted &&
-                (titleNode.context?.mounted ?? false) &&
-                titleNode.enclosingScope != null) {
-              titleNode.requestFocus();
-            }
-          });
-        });
-      } else {
-        ref.read(searchFocusProvider.notifier).request();
-      }
-    }
-
-    Object? togglePane(SupportingPaneTab tab) {
-      // Wide windows toggle the pane; medium/compact open the full player,
-      // whose tabs hold the same Up next / Lyrics (§2.2, WP5.3's layer).
-      if (MediaQuery.sizeOf(context).width >= 840) {
-        ref.read(supportingPaneProvider.notifier).toggle(tab);
-      } else {
-        router.go(PlayerRoutes.fullPlayer);
-      }
-      return null;
-    }
+    // The tier-1 key only fires from the shell; the tier-2 chord works anywhere except in a
+    // text field (UX_SPEC §9.1 rule 2).
+    bool transportEnabled(bool tier1) =>
+        tier1 ? shellHasFocus() : notInTextField();
 
     return Shortcuts(
       shortcuts: bindings,
       child: Actions(
         actions: <Type, Action<Intent>>{
-          // The tier-1 key only fires from the shell; the tier-2 chord works anywhere except in a
-          // text field (UX_SPEC §9.1 rule 2).
           TogglePlayPauseIntent: _GuardedAction<TogglePlayPauseIntent>(
             enabled: (TogglePlayPauseIntent intent) =>
-                intent.tier1 ? _shellFocus() : _notInTextField(),
+                transportEnabled(intent.tier1),
             onInvoke: (TogglePlayPauseIntent intent) =>
                 player.togglePlayPause().ignore(),
           ),
           NextTrackIntent: _GuardedAction<NextTrackIntent>(
-            enabled: (NextTrackIntent intent) =>
-                intent.tier1 ? _shellFocus() : _notInTextField(),
+            enabled: (NextTrackIntent intent) => transportEnabled(intent.tier1),
             onInvoke: (NextTrackIntent intent) => player.next().ignore(),
           ),
           PreviousTrackIntent: _GuardedAction<PreviousTrackIntent>(
             enabled: (PreviousTrackIntent intent) =>
-                intent.tier1 ? _shellFocus() : _notInTextField(),
+                transportEnabled(intent.tier1),
             onInvoke: (PreviousTrackIntent intent) =>
                 player.previous().ignore(),
           ),
           SeekIntent: _GuardedAction<SeekIntent>(
-            // Tier 1 is shell-only; the Ctrl+Shift chord would otherwise steal word selection
-            // in a text field, so it stops there (UX_SPEC §9.1 rule 2).
-            enabled: (SeekIntent intent) =>
-                intent.tier1 ? _shellFocus() : _notInTextField(),
+            enabled: (SeekIntent intent) => transportEnabled(intent.tier1),
             onInvoke: (SeekIntent intent) =>
                 player.seekBy(intent.deltaS).ignore(),
           ),
           // Ctrl+F always works; `/` is tier 1 (I3).
           FocusSearchIntent: _GuardedAction<FocusSearchIntent>(
-            onInvoke: (FocusSearchIntent intent) => focusSearch(),
+            onInvoke: (FocusSearchIntent intent) {
+              handlers.focusSearch();
+              return null;
+            },
           ),
           SlashSearchIntent: _GuardedAction<SlashSearchIntent>(
-            enabled: (SlashSearchIntent intent) => _shellFocus(),
-            onInvoke: (SlashSearchIntent intent) => focusSearch(),
+            enabled: (SlashSearchIntent intent) => shellHasFocus(),
+            onInvoke: (SlashSearchIntent intent) {
+              handlers.focusSearch();
+              return null;
+            },
           ),
           GoToDestinationIntent: _GuardedAction<GoToDestinationIntent>(
-            onInvoke: (GoToDestinationIntent intent) =>
-                router.go(destinationPaths[intent.index]),
+            onInvoke: (GoToDestinationIntent intent) {
+              handlers.goToDestination(intent.index);
+              return null;
+            },
           ),
           BackIntent: _GuardedAction<BackIntent>(
             onInvoke: (BackIntent intent) {
-              // UX_SPEC §2.3: close the top layer first, then pop a detail
-              // route, then go to Library, then nothing on desktop.
-              if (ref.read(supportingPaneProvider).isOpen) {
-                ref.read(supportingPaneProvider.notifier).close();
-              } else if (router.canPop()) {
-                router.pop();
-              } else if (router.routerDelegate.currentConfiguration.uri.path !=
-                  '/library') {
-                router.go('/library');
-              }
+              handlers.back();
               return null;
             },
           ),
           TogglePaneIntent: _GuardedAction<TogglePaneIntent>(
-            enabled: (TogglePaneIntent intent) => _shellFocus(),
-            onInvoke: (TogglePaneIntent intent) => togglePane(intent.tab),
+            enabled: (TogglePaneIntent intent) => shellHasFocus(),
+            onInvoke: (TogglePaneIntent intent) {
+              handlers.togglePane(intent.tab);
+              return null;
+            },
+          ),
+          ToggleFullPlayerIntent: _GuardedAction<ToggleFullPlayerIntent>(
+            enabled: (ToggleFullPlayerIntent intent) => shellHasFocus(),
+            onInvoke: (ToggleFullPlayerIntent intent) {
+              handlers.toggleFullPlayer();
+              return null;
+            },
           ),
           CloseTopLayerIntent: _GuardedAction<CloseTopLayerIntent>(
-            // Review WP5.1 R2 I1: yield Esc to any open PopupRoute (Dialog,
-            // AlertDialog, ModalBottomSheet, PopupMenu) or Scaffold Drawer so
-            // WidgetsApp's default Escape -> DismissIntent closes them first.
-            enabled: (CloseTopLayerIntent intent) {
-              if (!_notInTextField()) {
-                return false;
-              }
-              final BuildContext? focusCtx =
-                  FocusManager.instance.primaryFocus?.context;
-              if (focusCtx != null) {
-                if (ModalRoute.of(focusCtx) is PopupRoute) {
-                  return false;
-                }
-                final ScaffoldState? scaffold = Scaffold.maybeOf(focusCtx);
-                if (scaffold != null &&
-                    (scaffold.isDrawerOpen || scaffold.isEndDrawerOpen)) {
-                  return false;
-                }
-              }
-              return ref.read(supportingPaneProvider).isOpen ||
-                  router
-                          .routerDelegate
-                          .currentConfiguration
-                          .matches
-                          .lastOrNull
-                          ?.matchedLocation ==
-                      PlayerRoutes.fullPlayer;
-            },
+            enabled: (CloseTopLayerIntent intent) =>
+                handlers.closeTopLayerEnabled(),
             onInvoke: (CloseTopLayerIntent intent) {
-              // §2.3: Esc closes one transient layer and never switches
-              // destination — except the full-player route, which it exits
-              // to Library when there is nothing to pop.
-              if (ref.read(supportingPaneProvider).isOpen) {
-                ref.read(supportingPaneProvider.notifier).close();
-              } else if (router
-                      .routerDelegate
-                      .currentConfiguration
-                      .matches
-                      .lastOrNull
-                      ?.matchedLocation ==
-                  PlayerRoutes.fullPlayer) {
-                if (router.canPop()) {
-                  router.pop();
-                } else {
-                  router.go('/library');
-                }
-              }
+              handlers.closeTopLayer();
               return null;
             },
           ),
@@ -281,60 +205,4 @@ final class _GuardedAction<I extends Intent> extends Action<I> {
 
   @override
   Object? invoke(I intent) => onInvoke(intent);
-}
-
-/// True when primary focus is on the shell, not on an interactive widget (UX_SPEC §9.1).
-bool _shellFocus() => !_interactiveFocus();
-
-/// True while a text field has primary focus.
-///
-/// The tier-2 transports stop here because a text field uses the same chords for editing
-/// (Ctrl+←/→ moves by word, Ctrl+Shift+←/→ selects by word); only `Ctrl+F` stays available
-/// (UX_SPEC §9.1 rule 2, UX-D32).
-bool _notInTextField() => !_textFieldFocus();
-
-bool _textFieldFocus() {
-  final BuildContext? context = FocusManager.instance.primaryFocus?.context;
-  if (context == null) {
-    return false;
-  }
-  if (context.widget is EditableText) {
-    return true;
-  }
-  bool inTextField = false;
-  context.visitAncestorElements((Element element) {
-    if (element.widget is EditableText) {
-      inTextField = true;
-      return false;
-    }
-    return true;
-  });
-  return inTextField;
-}
-
-/// Whether the focused widget is a control, list item, grid item or text field.
-///
-/// Flutter's Material controls all sit on one of three focus implementations: `EditableText`
-/// (text fields), `InkResponse` (buttons, list tiles, cards, navigation items) or
-/// `FocusableActionDetector` (sliders and other custom controls). An ancestor check covers the
-/// `Focus` widget each of them builds, whose own context is what `primaryFocus` points at.
-bool _interactiveFocus() {
-  if (_textFieldFocus()) {
-    return true;
-  }
-  final BuildContext? context = FocusManager.instance.primaryFocus?.context;
-  if (context == null) {
-    // No widget has focus (or only the root scope): the shell owns the keys.
-    return false;
-  }
-  bool interactive = false;
-  context.visitAncestorElements((Element element) {
-    final Widget widget = element.widget;
-    if (widget is FocusableActionDetector || widget is InkResponse) {
-      interactive = true;
-      return false;
-    }
-    return true;
-  });
-  return interactive;
 }

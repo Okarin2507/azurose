@@ -14,10 +14,12 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/core/state/projection_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+export 'package:azurose/core/state/projection_providers.dart';
 export 'package:azurose/core/state/projection_state.dart';
 
 /// Applies the first snapshot item, then folds every event in sequence order.
@@ -113,6 +115,14 @@ final class ProjectionController extends Notifier<ProjectionState> {
       notice: state.notice,
       lyrics: lyrics,
       undo: state.undo,
+      // A failure recorded for another track is stale after a resync.
+      playbackFailedTrackKey:
+          state.playbackFailedTrackKey == snapshot.playback.current?.key
+          ? state.playbackFailedTrackKey
+          : null,
+      playbackFailedDismissed:
+          state.playbackFailedTrackKey == snapshot.playback.current?.key &&
+          state.playbackFailedDismissed,
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
       artistPictureChanged: state.artistPictureChanged,
@@ -122,6 +132,10 @@ final class ProjectionController extends Notifier<ProjectionState> {
       recapReady: state.recapReady,
       listenImportDone: state.listenImportDone,
       quitRequested: state.quitRequested,
+      // A snapshot carries no window action: the last one (and its count) survives a
+      // resync so the observer neither replays it nor loses the edge count.
+      windowAction: state.windowAction,
+      windowActionSeq: state.windowActionSeq,
       engineStopped: state.engineStopped,
     );
   }
@@ -181,6 +195,9 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
 
     final bool quitRequested = state.quitRequested || event.quitRequested;
+    final WindowAction? windowAction = event.windowAction ?? state.windowAction;
+    final int windowActionSeq =
+        state.windowActionSeq + (event.windowAction != null ? 1 : 0);
     final bool engineStopped = state.engineStopped || event.engineStopped;
     UndoAvailable? undo = state.undo;
     int? undoExpiredToken = state.undoExpiredToken;
@@ -225,6 +242,29 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ? event.lyrics
         : (event.currentChanged ? null : state.lyrics);
 
+    // Playback-failure record (round 1) and its clearing (round 2, fix 1):
+    // a fresh `playbackFailed` notice records the track current *now*
+    // (the previous current when this same event already auto-advanced).
+    // The record clears when the current track changes away from it, and
+    // when `playing` goes true after the failure — the user pressed play
+    // on the output-failed track and the retry started. Verified against
+    // the engine: `activate_playing_track` emits playing:true when a
+    // load *starts*, before any failure, so a failing attempt never sends
+    // playing:true after its notice (`handle_output_failure` emits
+    // playing:false; `skip_failed_track` advances or stops).
+    String? failedKey = state.playbackFailedTrackKey;
+    bool failedDismissed = state.playbackFailedDismissed;
+    if (event.notice?.code == NoticeCode.playbackFailed) {
+      failedKey = event.currentChanged
+          ? snapshot.playback.current?.key
+          : playback.current?.key;
+      failedDismissed = false;
+    } else if (failedKey != null &&
+        (playback.current?.key != failedKey || event.playing == true)) {
+      failedKey = null;
+      failedDismissed = false;
+    }
+
     state = ProjectionState.ready(
       snapshot.copyWith(
         seq: event.seq,
@@ -256,6 +296,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ),
       ),
       notice: event.notice ?? state.notice,
+      playbackFailedTrackKey: failedKey,
+      playbackFailedDismissed: failedDismissed,
       lyrics: lyrics,
       outputDeviceLost: _nextOutputDeviceLost(event),
       undo: undo,
@@ -274,6 +316,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
       recapReady: event.recapReady ?? state.recapReady,
       listenImportDone: event.listenImportDone ?? state.listenImportDone,
       quitRequested: quitRequested,
+      windowAction: windowAction,
+      windowActionSeq: windowActionSeq,
       engineStopped: engineStopped,
     );
   }
@@ -322,6 +366,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
         outputDeviceLost: current.outputDeviceLost,
         undo: current.undo,
         undoExpiredToken: current.undoExpiredToken,
+        playbackFailedTrackKey: current.playbackFailedTrackKey,
+        playbackFailedDismissed: current.playbackFailedDismissed,
         scanProgress: current.scanProgress,
         artistPictureChanged: current.artistPictureChanged,
         listensVersion: current.listensVersion,
@@ -330,6 +376,8 @@ final class ProjectionController extends Notifier<ProjectionState> {
         recapReady: current.recapReady,
         listenImportDone: current.listenImportDone,
         quitRequested: current.quitRequested,
+        windowAction: current.windowAction,
+        windowActionSeq: current.windowActionSeq,
         engineStopped: current.engineStopped,
       );
     });
@@ -360,6 +408,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       event.undo != null ||
       event.undoExpiredToken != null ||
       event.quitRequested ||
+      event.windowAction != null ||
       event.engineStopped ||
       event.devices != null ||
       event.directStatus != null ||
@@ -410,6 +459,34 @@ final class ProjectionController extends Notifier<ProjectionState> {
         clearCurrentRef: eventQueue.currentRef == null,
       );
 
+  /// Dismisses the playback-failure surface for the currently recorded
+  /// failed track (WP5.3 review round 1). Kept in store state so closing
+  /// and reopening the player cannot resurrect it; a new failure (new
+  /// notice) resets it in [_applyEvent].
+  void dismissPlaybackFailure() {
+    final ProjectionState current = state;
+    if (current.status != ProjectionStatus.ready ||
+        current.playbackFailedTrackKey == null ||
+        current.playbackFailedDismissed) {
+      return;
+    }
+    state = ProjectionState.ready(
+      current.snapshot!,
+      notice: current.notice,
+      lyrics: current.lyrics,
+      outputDeviceLost: current.outputDeviceLost,
+      undo: current.undo,
+      undoExpiredToken: current.undoExpiredToken,
+      playbackFailedTrackKey: current.playbackFailedTrackKey,
+      playbackFailedDismissed: true,
+      scanProgress: current.scanProgress,
+      scanFinishedCancelled: current.scanFinishedCancelled,
+      artistPictureChanged: current.artistPictureChanged,
+      quitRequested: current.quitRequested,
+      engineStopped: current.engineStopped,
+    );
+  }
+
   /// Applies [token]; the engine answers with `UndoExpired`.
   Future<void> undo(int token) async {
     try {
@@ -431,57 +508,4 @@ projectionProvider = NotifierProvider<ProjectionController, ProjectionState>(
   // Engine commands are not idempotent: never retry them behind the user's back.
   retry: (int retryCount, Object error) => null,
   name: 'projection',
-);
-
-/// The snapshot once the store attached, or null while loading / after a failure.
-final Provider<AppSnapshot?> snapshotProvider = Provider<AppSnapshot?>(
-  (Ref ref) => ref.watch(projectionProvider).snapshot,
-  name: 'snapshot',
-);
-
-/// The live playback position in seconds.
-///
-/// A `ValueNotifier` on purpose: the engine emits ticks up to four times a second, and rebuilding
-/// the player bar for each is exactly what §7.3 rule 4 forbids.
-final Provider<ValueNotifier<double>> playbackPositionProvider =
-    Provider<ValueNotifier<double>>((Ref ref) {
-      final ValueNotifier<double> notifier = ValueNotifier<double>(0);
-      ref.onDispose(notifier.dispose);
-      return notifier;
-    }, name: 'playbackPosition');
-
-/// The live undo slot, if any.
-final Provider<UndoAvailable?> undoAvailableProvider = Provider<UndoAvailable?>(
-  (Ref ref) =>
-      ref.watch(projectionProvider.select((ProjectionState s) => s.undo)),
-  name: 'undoAvailable',
-);
-
-/// The current track's lyrics as last announced, or null while none loaded.
-final Provider<LyricsUpdated?> lyricsProvider = Provider<LyricsUpdated?>(
-  (Ref ref) =>
-      ref.watch(projectionProvider.select((ProjectionState s) => s.lyrics)),
-  name: 'lyrics',
-);
-
-/// The collections generation; playlist surfaces reload when it changes
-/// (search re-runs its query so stale playlist hits drop out, WP5.12
-/// round 1).
-final Provider<int> collectionsGenerationProvider = Provider<int>(
-  (Ref ref) => ref.watch(
-    projectionProvider.select(
-      (ProjectionState s) => s.snapshot?.collectionsGeneration ?? 0,
-    ),
-  ),
-  name: 'collectionsGeneration',
-);
-
-/// The library generation; the album grid reloads when it changes.
-final Provider<int> libraryGenerationProvider = Provider<int>(
-  (Ref ref) => ref.watch(
-    projectionProvider.select(
-      (ProjectionState s) => s.snapshot?.libraryMeta.generation ?? 0,
-    ),
-  ),
-  name: 'libraryGeneration',
 );

@@ -29,27 +29,51 @@ class LibrarySection extends ConsumerWidget {
     WidgetRef ref, {
     required bool folders,
   }) async {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String title = folders
-        ? l10n.settingsAddFolders
-        : l10n.settingsAddFiles;
-    final String? path = await SettingsTextEntryDialog.show(
-      context,
-      title: title,
-      label: l10n.settingsFilePath,
-      confirmLabel: title,
-    );
-    if (path == null || !context.mounted) {
-      return;
-    }
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
+    List<String> paths;
+    try {
+      paths = folders
+          ? await actions.pickFolders()
+          : await actions.pickMusicFiles();
+    } on PickerUnavailable {
+      // No portal on this host: the typed-path dialog is the fallback (WP5.5 flow).
+      if (!context.mounted) {
+        return;
+      }
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      final String title = folders
+          ? l10n.settingsAddFolders
+          : l10n.settingsAddFiles;
+      final String? path = await SettingsTextEntryDialog.show(
+        context,
+        title: title,
+        label: l10n.settingsFilePath,
+        confirmLabel: title,
+      );
+      if (path == null) {
+        return;
+      }
+      paths = <String>[path];
+    } on Object catch (error) {
+      // A picker failure that is not "unavailable" (review r1): say so instead of
+      // silently doing nothing.
+      debugPrint('LibrarySection picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(
+          context,
+          () => _addPaths(context, ref, folders: folders),
+        );
+      }
+      return;
+    }
+    if (paths.isEmpty || !context.mounted) {
+      return;
+    }
     await runSettingsSave(
       context,
-      () => folders
-          ? actions.addFolders(<String>[path])
-          : actions.addFiles(<String>[path]),
+      () => folders ? actions.addFolders(paths) : actions.addFiles(paths),
     );
   }
 

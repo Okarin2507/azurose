@@ -149,6 +149,22 @@ final class PowerTier {
 /// Discord rich-presence connection state.
 enum DiscordRpcStatus { disabled, waitingForDiscord, connected, rejected }
 
+/// A window request from the OS (tray click, media session, second launch): the engine
+/// announces it as `Platform::WindowCommand` and the host acts on its own window (WP5.8).
+enum WindowAction {
+  /// Show and focus the main window (a second launch, MPRIS Raise, tray "Show Player").
+  raise,
+
+  /// Hide the window when shown, else show it (tray left click).
+  toggle,
+
+  /// Switch between the main window and the mini player (tray menu, Ctrl+M).
+  toggleMiniPlayer,
+
+  /// The engine (tray, media session, signal handler) asks the host to close.
+  quit,
+}
+
 /// The last platform/audio values the engine announced.
 ///
 /// A fresh UI starts from the snapshot's copy; sporadic events (device list,

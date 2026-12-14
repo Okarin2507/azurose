@@ -235,6 +235,90 @@ abstract class AppLocalizations {
   /// **'Seek'**
   String get playerSeek;
 
+  /// Cover tab of the compact full player (UX_SPEC §4.7, UX-D21).
+  ///
+  /// In en, this message translates to:
+  /// **'Playing'**
+  String get playerTabPlaying;
+
+  /// Audio tab of the compact full player and the wide layer's audio button (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get playerAudio;
+
+  /// Artist and album line of the full player (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · {album}'**
+  String playerArtistAlbum(String artist, String album);
+
+  /// Header title of the wide full player: the now-playing label with the current album (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Now playing · {album}'**
+  String fullPlayerTitle(String album);
+
+  /// Tooltip of the full player's close button (UX_SPEC §4.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Close full player (Esc)'**
+  String get playerCloseFull;
+
+  /// Empty state of the full player when no track is loaded (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Play something from your library and it will show here.'**
+  String get playerNothingPlayingBody;
+
+  /// Error state of the full player when playback of the current file failed (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t play this file'**
+  String get playerPlaybackFailed;
+
+  /// Action of the playback-failed state: skip to the next track (UX_SPEC §8.1 S11).
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get playerSkipTrack;
+
+  /// Spec chip of the full player for a streamed track: codec, sample rate and bitrate (UX_SPEC §4.7, from StreamInfo).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bitrate} kbps'**
+  String playerSpecStream(String codec, String rate, int bitrate);
+
+  /// Spec chip of the full player for a local lossless file: codec, sample rate, bit depth and bitrate (D-28, from TrackRef).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bits}-bit · {bitrate} kbps'**
+  String playerSpecLocalFull(String codec, String rate, int bits, int bitrate);
+
+  /// Spec chip for a local file with known bit depth but unknown bitrate (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bits}-bit'**
+  String playerSpecLocalNoBitrate(String codec, String rate, int bits);
+
+  /// Spec chip for a local lossy file: codec, sample rate and bitrate, no bit depth (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz · {bitrate} kbps'**
+  String playerSpecLocalLossy(String codec, String rate, int bitrate);
+
+  /// Spec chip for a local file with only codec and sample rate known (D-28).
+  ///
+  /// In en, this message translates to:
+  /// **'{codec} · {rate} kHz'**
+  String playerSpecLocalRateOnly(String codec, String rate);
+
+  /// Semantics hint of the compact cover swipes (UX_SPEC §4.7: sideways changes track, down closes).
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe sideways to change track, down to close'**
+  String get playerCoverSwipeHint;
+
   /// Heading of a destination placeholder in P4; P5 builds the real screen.
   ///
   /// In en, this message translates to:
@@ -1854,6 +1938,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quit'**
   String get settingsCloseQuit;
+
+  /// Title of the first-close prompt (UX_SPEC overlay O11, legacy wording).
+  ///
+  /// In en, this message translates to:
+  /// **'Background play'**
+  String get closePromptTitle;
+
+  /// Body of the first-close prompt (UX_SPEC overlay O11, legacy wording).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep music playing in the background? If you choose Minimize, the player will stay active in your system tray when closed. You can toggle this setting anytime from the tray icon right-click menu.'**
+  String get closePromptBody;
+
+  /// Checkbox of the first-close prompt: persist the chosen close behavior.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember my choice'**
+  String get closePromptRemember;
+
+  /// Minimize button of the first-close prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get closePromptMinimize;
+
+  /// Quit button of the first-close prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get closePromptQuit;
+
+  /// Snackbar when the native file picker fails for a reason other than being unavailable (WP5.8 review r1).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the file picker.'**
+  String get settingsPickerFailed;
 
   /// Integrations setting label: Discord rich presence (UX_SPEC §6.2 group 7).
   ///
