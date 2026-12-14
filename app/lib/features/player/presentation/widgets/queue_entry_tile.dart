@@ -229,9 +229,12 @@ class QueueEntryTile extends StatelessWidget {
   /// Row keys (Delete, Alt+↑/↓) apply only while the row itself has
   /// primary focus. Walking up from the primary focus, the first decisive
   /// widget wins: this row's `ListTile` means the keys are the row's;
-  /// an `IconButton` (trailing actions) or `MenuItemButton` (open row
-  /// menu — in the overlay, with no IconButton ancestor) means the keys
-  /// belong to that control (WP5.4 review rounds 1–2).
+  /// an `IconButton` (trailing actions), a `MenuItemButton` or the
+  /// `MenuAnchor` itself means the keys belong to that control. The open
+  /// menu's overlay hangs under its `MenuAnchor` in the element tree, so
+  /// any focus inside it — an item, or the menu's own scope right after a
+  /// ⋮ click, right-click, Shift+F10 or Menu key — stops at the anchor
+  /// before reaching the row's `ListTile` (WP5.4 review rounds 1–3).
   KeyEventResult _scopedRowKey(
     BuildContext rowContext,
     KeyEvent event,
@@ -249,7 +252,8 @@ class QueueEntryTile extends StatelessWidget {
       if (firstDecisive == null &&
           (widget is ListTile ||
               widget is IconButton ||
-              widget is MenuItemButton)) {
+              widget is MenuItemButton ||
+              widget is MenuAnchor)) {
         firstDecisive = widget;
       }
       return firstDecisive == null || !sawRow;

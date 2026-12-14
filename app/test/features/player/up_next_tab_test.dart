@@ -11,6 +11,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -593,6 +594,95 @@ void main() {
     // the menu, not the row behind it.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'removeFromQueue'), isEmpty);
+  });
+
+  testWidgets('Delete right after opening the row menu by ⋮ does not remove', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey<QueueRef>(
+            QueueRef(section: QueueSection.playNext, index: 0),
+          ),
+        ),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play now'), findsOneWidget);
+    bridge.calls.clear();
+    // Focus sits on the open menu's scope (no item focused yet): the key
+    // belongs to the menu, not the row behind it (WP5.4 review round 3).
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'removeFromQueue'), isEmpty);
+  });
+
+  testWidgets('Alt+Down with the row menu open does not move the row', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey<QueueRef>(
+            QueueRef(section: QueueSection.playNext, index: 0),
+          ),
+        ),
+        matching: find.byIcon(AzuroseIcons.moreVert),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play now'), findsOneWidget);
+    bridge.calls.clear();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(_calls(bridge, 'moveInQueue'), isEmpty);
+  });
+
+  testWidgets(
+    'Delete with the row menu opened by right-click does not remove',
+    (WidgetTester tester) async {
+      final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey<QueueRef>(
+              QueueRef(section: QueueSection.playNext, index: 0),
+            ),
+          ),
+          matching: find.byType(ListTile),
+        ),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Play now'), findsOneWidget);
+      bridge.calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(_calls(bridge, 'removeFromQueue'), isEmpty);
+    },
+  );
+
+  testWidgets('Delete with the row menu opened by Shift+F10 does not remove', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    _focusRow(tester, const QueueRef(section: QueueSection.playNext, index: 0));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('Play now'), findsOneWidget);
+    bridge.calls.clear();
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
     await tester.pumpAndSettle();
     expect(_calls(bridge, 'removeFromQueue'), isEmpty);
