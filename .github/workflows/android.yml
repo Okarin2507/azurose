@@ -1,0 +1,395 @@
+name: Android
+
+# WP6.9: the Flutter Android CI. Builds split-per-ABI APKs (arm64-v8a, x86_64 and the
+# universal APK) with the Rust bridge built by Cargokit, runs the Rust Android-target
+# clippy, the azurose_platform Kotlin unit tests and `flutter test`.
+#
+# Signing follows the frozen legacy app (legacy-android-release.yml) in secret names
+# and caution, with one hardening: the release APKs are first built UNSIGNED (no
+# AZUROSE_KEY* variable ever reaches `flutter build apk`, i.e. Gradle, Cargokit or
+# any Rust build script), and a separate step then signs them with `apksigner`.
+# That step alone receives the keystore (decoded from ANDROID_KEYSTORE_BASE64 plus
+# ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD, the legacy
+# secret names) and also reports the keystore certificate's SHA-256, which the
+# verify step compares against every APK's signer certificate.
+#
+# Signing is workflow_dispatch only (as in the legacy release workflow): push and
+# pull-request runs — forks never receive secrets, and same-repo branches must not
+# either — build the debug variant instead (debug-signed, applicationId suffix
+# .dev). On a dispatch, signing is all-or-nothing: a partially configured secret
+# set fails the job; no secrets at all warns and builds debug-signed. Signed
+# builds additionally require the §10.2-style base to clear the legacy maximum:
+# the verify step rejects signed APKs whose universal versionCode is <= 22, so a
+# misconfigured dispatch can never produce a signed 1.0.0-identity APK.
+#
+# TODO (WP6.5+): an emulator job (`integration_test` under an Android emulator) once
+# the app has integration tests and the mobile UI lands. Free GitHub runners can run
+# an x86_64 emulator image, but with no integration tests to run yet — and the
+# current MainActivity not calling the bridge preinit the Linux runner calls — there
+# is nothing reliable to assert. Revisit when WP6.5 adds app/integration_test.
+#
+# Every third-party action is pinned to a full commit SHA (tag in the trailing
+# comment), matching legacy-android-release.yml.
+
+on:
+  push:
+    branches: [main, dev, "phase/**"]
+    paths:
+      - "app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "tools/android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    branches: [main, dev, "phase/**"]
+    paths:
+      - "app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "tools/android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # CI does not need debuginfo; keeps the cache and the build small.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  # The NDK pin shared by app/android, packages/azurose_platform and Flutter itself.
+  NDK_VERSION: "28.2.13676358"
+  FLUTTER_VERSION: "3.50.3"
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The bridge is the crate the Android app actually ships; rust.yml already
+  # check/clippies azurose-core and azurose-usb for the Android targets on the host.
+  # The bridge's C dependencies need the NDK clang wrappers, which cargo-ndk sets up
+  # (the same reason tools/android/generate-uniffi-bindings.sh uses it).
+  rust-android:
+    name: Rust (Android targets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml and the Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup show active-toolchain
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: "ndk;${{ env.NDK_VERSION }}"
+
+      - name: Cache cargo-ndk
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-4.1.2
+
+      - name: Install cargo-ndk (pinned, as in the legacy Android workflows)
+        run: |
+          if ! cargo ndk --version 2>/dev/null | grep -q "4.1.2"; then
+            cargo install cargo-ndk --locked --version 4.1.2
+          fi
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Clippy and check azurose-bridge (both shipped ABIs)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+        run: |
+          for abi in arm64-v8a x86_64; do
+            cargo ndk -t "$abi" clippy -p azurose-bridge --locked --all-targets -- -D warnings
+            cargo ndk -t "$abi" check -p azurose-bridge --locked
+          done
+
+  # packages/azurose_platform/android is a standalone Gradle project for its JVM
+  # unit tests (see its settings.gradle.kts); when the app includes the plugin the
+  # app build below compiles it too, but these tests only run standalone.
+  plugin-tests:
+    name: Platform plugin unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: "platforms;android-37.2 build-tools;36.0.0 ndk;${{ env.NDK_VERSION }}"
+
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # The standalone plugin build puts the Flutter embedding on its compile
+      # classpath from FLUTTER_ROOT (see its build.gradle.kts).
+      - name: Point the plugin build at the Flutter SDK
+        run: echo "FLUTTER_ROOT=$(dirname "$(dirname "$(command -v flutter)")")" >> "$GITHUB_ENV"
+
+      - name: Kotlin unit tests
+        working-directory: packages/azurose_platform/android
+        run: ./gradlew testDebugUnitTest --console=plain
+
+  apk:
+    name: APKs (split per ABI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: "platform-tools platforms;android-37.2 build-tools;36.0.0 ndk;${{ env.NDK_VERSION }}"
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml and the Android targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      # Cargokit builds the bridge with `--target-dir` under app/build, not the
+      # workspace target/, so Swatinem's target cache does not cover the Rust
+      # objects Flutter links (same arrangement as the Linux job in flutter.yml).
+      - name: Cache the Cargokit Rust build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: app/build/rust_lib_azurose/build
+          key: cargokit-android-${{ env.NDK_VERSION }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargokit-android-${{ env.NDK_VERSION }}-
+
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - name: Cache pub
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Pub get
+        run: (cd app && flutter pub get)
+
+      - name: Flutter tests
+        run: (cd app && flutter test)
+
+      # Signing is workflow_dispatch only. On a dispatch, the secret set is
+      # all-or-nothing (a partial set is a typo, not a fallback): no secrets at
+      # all warns and builds debug-signed; a full set decodes the keystore for
+      # the separate signing step below — never for the build itself.
+      - name: Resolve signing (workflow_dispatch only)
+        id: meta
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ "${IS_DISPATCH}" != "true" ]]; then
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=azurose-debug-apk" >> "$GITHUB_OUTPUT"
+            echo "build_mode=debug" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          SET_COUNT=0
+          for secret in "${KEYSTORE_B64}" "${KEYSTORE_PASS}" "${KEYSTORE_ALIAS}" "${KEY_PASS}"; do
+            if [[ -n "${secret}" ]]; then
+              SET_COUNT=$((SET_COUNT + 1))
+            fi
+          done
+          if [[ "${SET_COUNT}" -gt 0 && "${SET_COUNT}" -lt 4 ]]; then
+            echo "error: only ${SET_COUNT}/4 signing secrets are set; ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD must all be set or all be empty" >&2
+            exit 1
+          fi
+          if [[ "${SET_COUNT}" -eq 0 ]]; then
+            echo "::warning::no signing secrets configured; building a debug-signed APK instead of a signed release APK"
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=azurose-debug-apk" >> "$GITHUB_OUTPUT"
+            echo "build_mode=debug" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KS_FILE="${RUNNER_TEMP}/release-keystore.p12"
+          # Pasted base64 often carries spaces / CR / LF; strip them before decoding.
+          printf '%s' "${KEYSTORE_B64}" | tr -d ' \t\r\n' | base64 --decode > "${KS_FILE}"
+          if [[ ! -s "${KS_FILE}" ]]; then
+            echo "error: ANDROID_KEYSTORE_BASE64 decoded to an empty file" >&2
+            exit 1
+          fi
+          # Fail early (and loudly) on a wrong password or alias rather than in the signing step.
+          if ! KT_OUT="$(keytool -list -keystore "${KS_FILE}" -storepass:env KEYSTORE_PASS \
+            -alias "${KEYSTORE_ALIAS}" 2>&1)"; then
+            echo "error: cannot open keystore / alias with the provided secrets: ${KT_OUT}" >&2
+            exit 1
+          fi
+          echo "sign=true" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=${KS_FILE}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=azurose-release-apks" >> "$GITHUB_OUTPUT"
+          echo "build_mode=release" >> "$GITHUB_OUTPUT"
+
+      # The repeated --target-platform flags pin Flutter's split set to the two
+      # shipped ABIs (its default split-per-abi set also includes armeabi-v7a);
+      # app/android/app/build.gradle.kts adds the universal APK and applies the
+      # legacy multi-APK versionCode offsets (base * 10 + universal 0 / x86_64 1 /
+      # arm64 2). No AZUROSE_KEY* variable is set here: the build cannot sign.
+      - name: Build unsigned release APKs (split per ABI)
+        if: steps.meta.outputs.sign == 'true'
+        working-directory: app
+        env:
+          # Build-time key for azurose-online's fanart.tv lookup, as in the legacy
+          # Android build; builds without it simply have no fanart key baked in.
+          AZUROSE_FANART_KEY: ${{ secrets.FANART_KEY }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64 --target-platform android-x64
+
+      - name: Build debug APKs (split per ABI, debug-signed)
+        if: steps.meta.outputs.sign != 'true'
+        working-directory: app
+        run: flutter build apk --debug --split-per-abi --target-platform android-arm64 --target-platform android-x64
+
+      # The only step that receives the signing secrets. Signs each unsigned APK
+      # in place (via a .signed.apk sibling, moved over the original) and reports
+      # the keystore certificate SHA-256 for the verify step to compare against.
+      - name: Sign release APKs (apksigner)
+        id: sign
+        if: steps.meta.outputs.sign == 'true'
+        env:
+          AZUROSE_KEYSTORE_PATH: ${{ steps.meta.outputs.keystore_path }}
+          AZUROSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AZUROSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          AZUROSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)/apksigner"
+          cd app/build/app/outputs/flutter-apk
+          for apk in *.apk; do
+            signed="${apk%.apk}.signed.apk"
+            "${APKSIGNER}" sign \
+              --ks "${AZUROSE_KEYSTORE_PATH}" \
+              --ks-key-alias "${AZUROSE_KEY_ALIAS}" \
+              --ks-pass env:AZUROSE_KEYSTORE_PASSWORD \
+              --key-pass env:AZUROSE_KEY_PASSWORD \
+              --out "${signed}" "${apk}"
+            mv "${signed}" "${apk}"
+          done
+          # The certificate the verify step must find on every signed APK, in the
+          # same colon-free lowercase form apksigner --print-certs reports.
+          CERT_SHA256="$(keytool -list -v -keystore "${AZUROSE_KEYSTORE_PATH}" \
+            -storepass:env AZUROSE_KEYSTORE_PASSWORD -alias "${AZUROSE_KEY_ALIAS}" \
+            | grep -E 'SHA256:' | head -n1 | sed 's/.*SHA256://' | tr -d ': \t' | tr 'A-F' 'a-f')"
+          test -n "${CERT_SHA256}"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "keystore certificate SHA-256: ${CERT_SHA256}"
+
+      - name: Verify the split APKs (files, versionCodes, signatures)
+        env:
+          BUILD_MODE: ${{ steps.meta.outputs.build_mode }}
+          SIGN: ${{ steps.meta.outputs.sign }}
+          EXPECTED_CERT_SHA256: ${{ steps.sign.outputs.cert_sha256 }}
+        run: |
+          set -euo pipefail
+          cd app/build/app/outputs/flutter-apk
+          for abi in arm64-v8a x86_64; do
+            compgen -G "*-${abi}-*.apk" >/dev/null || {
+              echo "error: missing ${abi} APK" >&2
+              exit 1
+            }
+          done
+          compgen -G "app-${BUILD_MODE}.apk" >/dev/null || {
+            echo "error: missing universal app-${BUILD_MODE}.apk" >&2
+            exit 1
+          }
+
+          # versionCode scheme: universal = base*10, x86_64 = base*10+1,
+          # arm64-v8a = base*10+2 (see app/android/app/build.gradle.kts).
+          BUILD_TOOLS="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          version_code() {
+            "${BUILD_TOOLS}/aapt2" dump badging "$1" \
+              | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p" | head -n1
+          }
+          UNI_CODE="$(version_code "app-${BUILD_MODE}.apk")"
+          X86_CODE="$(version_code ./*-x86_64-*.apk)"
+          ARM_CODE="$(version_code ./*-arm64-v8a-*.apk)"
+          echo "versionCodes: universal=${UNI_CODE} x86_64=${X86_CODE} arm64-v8a=${ARM_CODE}"
+          if [[ -z "${UNI_CODE}" || -z "${X86_CODE}" || -z "${ARM_CODE}" ]] \
+            || (( UNI_CODE % 10 != 0 )) \
+            || (( X86_CODE != UNI_CODE + 1 )) \
+            || (( ARM_CODE != UNI_CODE + 2 )); then
+            echo "error: versionCodes do not match base*10 + {0 universal, 1 x86_64, 2 arm64-v8a}" >&2
+            exit 1
+          fi
+          # A signed build must never reuse the legacy 1.0.0/1.0.1 code space:
+          # base*10 has to clear the maximum published legacy versionCode (22).
+          if [[ "${SIGN}" == "true" ]] && (( UNI_CODE <= 22 )); then
+            echo "error: signed build versionCode base*10=${UNI_CODE} does not exceed the legacy maximum 22; bump the version (pubspec) before dispatching a signed build" >&2
+            exit 1
+          fi
+
+          for apk in *.apk; do
+            "${BUILD_TOOLS}/apksigner" verify "${apk}"
+          done
+          if [[ "${SIGN}" == "true" ]]; then
+            for apk in *.apk; do
+              CERT_OUT="$("${BUILD_TOOLS}/apksigner" verify --print-certs "${apk}")"
+              ACTUAL_SHA256="$(printf '%s\n' "${CERT_OUT}" \
+                | sed -n "s/.*certificate SHA-256 digest: //p" | head -n1 | tr -d ':' | tr 'A-F' 'a-f')"
+              if [[ "${ACTUAL_SHA256}" != "${EXPECTED_CERT_SHA256}" ]]; then
+                echo "error: ${apk} signer certificate SHA-256 ${ACTUAL_SHA256} does not match the keystore certificate ${EXPECTED_CERT_SHA256}" >&2
+                exit 1
+              fi
+              echo "certificate verified: ${apk}"
+            done
+          fi
+          ls -lh *.apk
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release-keystore.p12"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: app/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
