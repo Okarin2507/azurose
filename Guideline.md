@@ -10,10 +10,10 @@
 > `azurose-bridge` is the Flutter (frb v2) host. The iced app moved to `legacy/desktop-iced/` and the
 > Compose app to `legacy/android/`; both are frozen, out of the Cargo workspace and built only from
 > their tags (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app,
-> `cargo build -p azurose-app`, the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux
-> packages applies to such a checkout. The Flutter app replaces iced across P4–P5
-> (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in `app/lib/app/shot/` and
-> `tools/shot/`.
+> `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` (`devshot.rs`) harness applies to such a
+> checkout; `packaging/linux/*` now packages the Flutter bundle (WP5.10). The Flutter app replaces
+> iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`); its own screenshot mode lives in
+> `app/lib/app/shot/` and `tools/shot/`.
 
 ---
 
@@ -155,12 +155,16 @@ documented in `docs/DEVELOPMENT.md` §6 and `tools/shot/README.md`.
 ### Building Distribution Packages
 
 ```bash
-# Frozen iced app, tag legacy-desktop-1.0.0 only. Builds target/release/azurose once and produces
-# .tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/
+# Flutter bundle (WP5.10). Builds the bundle once and produces .tar.gz, .deb, .rpm,
+# .pkg.tar.zst + SHA256SUMS.txt in dist/, laid out as /usr/lib/azurose + /usr/bin/azurose.
 packaging/linux/package-all.sh
 
-# Reuse an existing release binary:
+# Reuse an existing app/build/linux/*/release/bundle:
 SKIP_BUILD=1 packaging/linux/package-all.sh
+
+# Verify the layout, bundle tree, GTK3 dependency and install/uninstall path (no root):
+packaging/linux/verify-packaging.sh
 ```
 
-Flutter Linux packaging returns in P7.
+The tag release job (title `Azurose X.Y.Z`) still comes back at P7; until then these scripts
+produce the packages locally.

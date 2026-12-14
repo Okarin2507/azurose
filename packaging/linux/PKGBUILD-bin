@@ -8,7 +8,7 @@ pkgdesc='Native, bit-perfect music player for Linux with 32-band PEQ and Materia
 arch=('x86_64')
 url='https://github.com/Okarin2507/azurose'
 license=('EUPL-1.2')
-depends=('gcc-libs' 'glibc' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
+depends=('gcc-libs' 'glibc' 'gtk3' 'mpv' 'alsa-lib' 'libpipewire' 'hicolor-icon-theme')
 optdepends=(
   'rsgain: ReplayGain 2.0 loudness scanning from Settings'
   'yt-dlp: YouTube Music streaming and browser cookie import'
@@ -24,7 +24,13 @@ sha256sums=('SKIP')
 
 package() {
   cd "$_pkgname-$pkgver-linux-x64"
-  install -Dm755 Azurose "$pkgdir/usr/bin/azurose"
+  install -d "$pkgdir/usr/lib/azurose" "$pkgdir/usr/bin"
+
+  # The release tarball root is the Flutter bundle (azurose, lib/, data/) plus metadata.
+  cp -a azurose lib data "$pkgdir/usr/lib/azurose/"
+  chmod 755 "$pkgdir/usr/lib/azurose/azurose"
+  ln -s ../lib/azurose/azurose "$pkgdir/usr/bin/azurose"
+
   sed 's|@EXEC@|/usr/bin/azurose|' azurose.desktop \
     | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/azurose.desktop"
 

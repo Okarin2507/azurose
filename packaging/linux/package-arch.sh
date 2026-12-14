@@ -1,43 +1,26 @@
 #!/usr/bin/env bash
-# Builds an Arch Linux .pkg.tar.zst package from the release binary:
+# Builds an Arch Linux .pkg.tar.zst from the Flutter Linux release bundle:
 #   packaging/linux/package-arch.sh            -> dist/azurose-<version>-1-<arch>.pkg.tar.zst
 #   SKIP_BUILD=1 packaging/linux/package-arch.sh
+#
+# Layout: /usr/lib/azurose/{azurose,lib/,data/} with /usr/bin/azurose -> ../lib/azurose/azurose.
 set -euo pipefail
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+CALLER_PWD=$PWD
 cd "$ROOT"
+. "$HERE/lib.sh"
+azurose_setup
+azurose_build_bundle
+azurose_require_bundle
 
-if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  cargo build --release --locked -p azurose-app
-fi
-BINARY="$ROOT/target/release/azurose"
-[ -x "$BINARY" ] || { echo "missing $BINARY" >&2; exit 1; }
-
-VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
-[ -n "$VERSION" ] || { echo "workspace version not found in Cargo.toml" >&2; exit 1; }
-ARCH=$(uname -m)
-DIST="$ROOT/dist"
 WORK="$DIST/.arch-work-$$"
 PKG="$WORK/pkg"
-OUT="$DIST/azurose-${VERSION}-1-${ARCH}.pkg.tar.zst"
+OUT="$DIST/azurose-${VERSION}-1-${RAW_ARCH}.pkg.tar.zst"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$DIST" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/licenses/azurose"
+mkdir -p "$PKG"
 
-install -m 755 "$BINARY" "$PKG/usr/bin/azurose"
-sed 's|@EXEC@|/usr/bin/azurose|' "$HERE/azurose.desktop" > "$PKG/usr/share/applications/azurose.desktop"
-chmod 644 "$PKG/usr/share/applications/azurose.desktop"
-
-ICON_FILES="16x16/apps/azurose.png 22x22/apps/azurose.png 24x24/apps/azurose.png
-32x32/apps/azurose.png 48x48/apps/azurose.png 64x64/apps/azurose.png 128x128/apps/azurose.png
-256x256/apps/azurose.png 512x512/apps/azurose.png scalable/apps/azurose.svg
-symbolic/apps/azurose-symbolic.svg"
-for f in $ICON_FILES; do
-  install -D -m 644 "$HERE/icons/hicolor/$f" "$PKG/usr/share/icons/hicolor/$f"
-done
-
-install -m 644 "$ROOT/LICENSE" "$PKG/usr/share/licenses/azurose/LICENSE"
-install -m 644 "$ROOT/NOTICE.md" "$PKG/usr/share/licenses/azurose/NOTICE.md"
-install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$PKG/usr/share/licenses/azurose/Roboto-OFL.txt"
+azurose_stage_root "$PKG" "$PKG/usr/share/licenses/azurose"
 
 SIZE_BYTES=$(du -sb "$PKG" | awk '{print $1}')
 BUILDDATE="${SOURCE_DATE_EPOCH:-$(date +%s)}"
@@ -51,8 +34,9 @@ url = https://github.com/Okarin2507/azurose
 builddate = ${BUILDDATE}
 packager = Azurose Release Builder <azurose@users.noreply.github.com>
 size = ${SIZE_BYTES}
-arch = ${ARCH}
+arch = ${RAW_ARCH}
 license = EUPL-1.2
+depend = gtk3
 depend = mpv
 depend = alsa-lib
 depend = pipewire
