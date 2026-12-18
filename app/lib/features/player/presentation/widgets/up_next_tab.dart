@@ -15,6 +15,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/catalogue_drag.dart';
 import 'package:azurose/core/util/catalogue_drop_target.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -47,17 +48,42 @@ class UpNextTab extends ConsumerStatefulWidget {
 }
 
 class _UpNextTabState extends ConsumerState<UpNextTab> {
+  late final TransientBackController _back;
   final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _back = ref.read(transientBackProvider);
+  }
   final QueueSelectionState _selection = QueueSelectionState();
 
   @override
   void dispose() {
+    _back.unregister(this);
     _scrollController.dispose();
     super.dispose();
   }
 
+  /// Queue selection is a §2.3 transient layer on compact/Android.
+  void _syncBackLayer() {
+    final TransientBackController back = _back;
+    if (_selection.selection.isNotEmpty) {
+      back.register(this, () {
+        if (!mounted) {
+          return false;
+        }
+        setState(_selection.clear);
+        return true;
+      });
+    } else {
+      back.unregister(this);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<QueuePaneState> async = ref.watch(queuePaneProvider);
     final (QueueState? queue, Track? current) = ref.watch(

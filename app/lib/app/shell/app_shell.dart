@@ -32,12 +32,14 @@ import 'package:azurose/features/library/presentation/widgets/missing_tracks_ban
 import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_banner.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/shell_navigation.dart';
+import 'package:azurose/app/shell/system_back_scope.dart';
 import 'package:azurose/app/shell/title_bar_settings.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
@@ -107,7 +109,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
       );
     }
-    final int selected = destinationIndexFor(widget.location);
+    final bool ytmEnabled = ref.watch(ytmEnabledProvider);
+    final int selected = destinationIndexFor(
+      widget.location,
+      ytmEnabled: ytmEnabled,
+    );
     final double width = MediaQuery.sizeOf(context).width;
     final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
     final bool supportsMiniPlayer = ref
@@ -187,7 +193,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
 
     final Widget scaffold = AdaptiveScaffold(
-      destinations: buildDestinations(l10n),
+      destinations: buildDestinations(l10n, ytmEnabled: ytmEnabled),
       // Desktop keeps Search in the title bar only and drops it from the rail
       // (highlighting nothing on /search). Non-desktop (mobile/tablet ≥ 600 dp
       // without TitleBar) keeps all five destinations on its rail.
@@ -198,7 +204,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       selectedIndex: selected,
       onDestinationSelected: (int index) {
         ref.read(fullPlayerProvider.notifier).closeLayer();
-        context.go(destinationPaths[index]);
+        context.go(destinationPathsFor(ytmEnabled: ytmEnabled)[index]);
       },
       onRailDestinationSelected: isDesktop
           ? (int index) {
@@ -209,7 +215,16 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Fixed compact rail: never extended, and no hamburger toggle.
       railCollapsed: true,
       showRailToggle: false,
-      body: body,
+      // WP6.5: edge-to-edge safe area for every shell surface. The top inset
+      // covers the status bar on Android; the NavigationBar/player bar handle
+      // the bottom inset themselves (Scaffold removes body bottom padding).
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        left: true,
+        right: true,
+        child: body,
+      ),
       // The player bar hides while the wide layer shows (§4.7).
       bottomBar: layerVisible
           ? null
@@ -250,12 +265,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     // in the player feature, so it receives the callback through its scope
     // rather than importing app/ (§3.8 rule 1).
     if (!supportsMiniPlayer) {
-      return content;
+      return SystemBackScope(location: widget.location, child: content);
     }
     return PlayerOverflowMenu.provideMiniPlayerToggle(
       onToggle: () =>
           ref.read(miniPlayerModeProvider.notifier).toggle().ignore(),
-      child: content,
+      child: SystemBackScope(location: widget.location, child: content),
     );
   }
 }

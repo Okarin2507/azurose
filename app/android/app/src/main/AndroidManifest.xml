@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The media / cover-art / notification permissions come from the
+         azurose_platform plugin manifest and merge in at build time. -->
     <application
         android:label="Azurose"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

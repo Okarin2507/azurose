@@ -19,24 +19,38 @@ class AlbumGridMetrics {
 
   /// Metrics for a page section whose full width includes its horizontal
   /// padding.
-  factory AlbumGridMetrics.forWidth(double availableWidth) {
+  factory AlbumGridMetrics.forWidth(
+    double availableWidth, {
+    double textScale = 1,
+  }) {
     final double horizontalPadding = availableWidth >= 600 ? 24 : 16;
     final double gridWidth = math.max(
       1,
       availableWidth - horizontalPadding * 2,
     );
-    return AlbumGridMetrics._fromGrid(gridWidth, horizontalPadding);
+    return AlbumGridMetrics._fromGrid(
+      gridWidth,
+      horizontalPadding,
+      textScale: textScale,
+    );
   }
 
   /// Metrics for a grid whose width is already inside its horizontal padding
   /// (for example a sliver grid in a padded detail page).
-  factory AlbumGridMetrics.forGridWidth(double gridWidth) =>
-      AlbumGridMetrics._fromGrid(math.max(1, gridWidth), 0);
+  factory AlbumGridMetrics.forGridWidth(
+    double gridWidth, {
+    double textScale = 1,
+  }) => AlbumGridMetrics._fromGrid(
+    math.max(1, gridWidth),
+    0,
+    textScale: textScale,
+  );
 
   factory AlbumGridMetrics._fromGrid(
     double gridWidth,
-    double horizontalPadding,
-  ) {
+    double horizontalPadding, {
+    double textScale = 1,
+  }) {
     const double spacing = 12;
     final int columns = _columnsFor(gridWidth);
     final double cardWidth = (gridWidth - spacing * (columns - 1)) / columns;
@@ -45,8 +59,10 @@ class AlbumGridMetrics {
       horizontalPadding: horizontalPadding,
       spacing: spacing,
       cardWidth: cardWidth,
-      // AlbumCard: square cover + the fixed 74 dp title/subtitle/quality block.
-      cardHeight: cardWidth + 74,
+      // AlbumCard: square cover + the 74 dp title/subtitle/quality block at
+      // 100% text; scaled up so 200% text never overflows the card.
+      cardHeight:
+          cardWidth + 74 + ((textScale - 1).clamp(0.0, 3.0) * 52),
     );
   }
 

@@ -20,6 +20,10 @@
   "@navStats": {
     "description": "Destination 4: listening statistics (UX_SPEC §2.1)."
   },
+  "navYtMusic": "YT Music",
+  "@navYtMusic": {
+    "description": "Destination 4 slot while YouTube Music is enabled (D-30, UX_SPEC §2.6)."
+  },
   "navSettings": "Settings",
   "@navSettings": {
     "description": "Destination 5: grouped settings (UX_SPEC §2.1)."
@@ -1283,6 +1287,26 @@
   "@settingsLibraryFolders": {
     "description": "Library setting label: the folders Azurose scans (UX_SPEC §6.2 group 4)."
   },
+  "settingsAndroidMusicAccess": "Music access",
+  "@settingsAndroidMusicAccess": {
+    "description": "Android library setting label: runtime media and notification permissions (UX_SPEC §6.2 group 4)."
+  },
+  "settingsAndroidMusicAccessDescription": "Let Azurose read audio, cover art and send media notifications.",
+  "@settingsAndroidMusicAccessDescription": {
+    "description": "One-line description of the Android music access action (UX_SPEC §10.5)."
+  },
+  "settingsAndroidMusicAccessAction": "Allow access",
+  "@settingsAndroidMusicAccessAction": {
+    "description": "Android library action: request the media and notification runtime permissions and rescan."
+  },
+  "settingsAndroidMusicAccessDenied": "Music access was not granted.",
+  "@settingsAndroidMusicAccessDenied": {
+    "description": "Snackbar after Android media access was denied in Settings → Library."
+  },
+  "settingsAndroidMusicRefreshFailed": "Couldn't refresh the music library. Try again.",
+  "@settingsAndroidMusicRefreshFailed": {
+    "description": "Snackbar when the Android library feed refresh failed in Settings → Library."
+  },
   "settingsLibraryFoldersDescription": "Folders Azurose scans for music.",
   "@settingsLibraryFoldersDescription": {
     "description": "One-line description of the library folders list (UX_SPEC §10.5)."
@@ -2245,6 +2269,26 @@
   "onboardingTitle": "Add your music",
   "@onboardingTitle": {
     "description": "First-run onboarding title (UX_SPEC §4.10 S16)."
+  },
+  "onboardingAndroidTitle": "Allow access to your music",
+  "@onboardingAndroidTitle": {
+    "description": "First-run onboarding title on Android (UX_SPEC §4.10 S16)."
+  },
+  "onboardingAndroidBody": "Azurose reads the music on this device and keeps your library up to date.",
+  "@onboardingAndroidBody": {
+    "description": "First-run onboarding body sentence on Android (UX_SPEC §4.10 S16)."
+  },
+  "onboardingAndroidAllow": "Allow access",
+  "@onboardingAndroidAllow": {
+    "description": "First-run primary action on Android: request media and notification access (UX_SPEC §4.10 S16)."
+  },
+  "onboardingAndroidDeniedBody": "Azurose can't read your music without permission. Try again or allow it in Android settings.",
+  "@onboardingAndroidDeniedBody": {
+    "description": "First-run onboarding body on Android after the media permission was denied (UX_SPEC §8.1 S16 error column)."
+  },
+  "onboardingAndroidRefreshFailedBody": "Azurose couldn't refresh your music library. Try again.",
+  "@onboardingAndroidRefreshFailedBody": {
+    "description": "First-run onboarding body on Android when the library feed refresh failed (UX_SPEC §8.1 S16 error column)."
   },
   "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
   "@onboardingBody": {
@@ -3698,6 +3742,15 @@
   "audioPanelEqualizer": "Open the equalizer",
   "@audioPanelEqualizer": {
     "description": "O4 link to Settings → Equalizer."
+  },
+  "audioPanelEqualizerProfile": "Profile: {name}",
+  "@audioPanelEqualizerProfile": {
+    "description": "Subtitle of the O4 audio panel's equalizer switch showing the active PEQ profile name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "audioPanelOpenSettings": "Audio settings",
   "@audioPanelOpenSettings": {

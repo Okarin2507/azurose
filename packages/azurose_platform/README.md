@@ -16,14 +16,17 @@ The Azurose Android platform plugin: everything Android-specific that is **not**
     service calls `engine_init` itself when started without the UI.
   - `dev.okarin.azurose.platform.AzurosePlatformPlugin` — the Flutter plugin class:
     registers the backend singleton on engine attach (before Dart's first bridge
-    `init`, so both faces share the one engine).
+    `init`, so both faces share the one engine) and serves the `ensureEngine`,
+    `engineInstanceId`, `refreshLibraryFeed`, `checkPermissions` and
+    `requestPermissions` method-channel calls.
   - `uniffi/azurose_bridge/` — **generated** Kotlin bindings (uniffi). Regenerate with
     `tools/android/generate-uniffi-bindings.sh` whenever `crates/azurose-bridge`'s
     uniffi surface changes; never edit by hand.
   - Manifest merges the media service, cover provider and USB attach activity into the
     app. The app's `applicationId`, signing and `versionCode` are never touched here.
 - `lib/azurose_platform.dart` — the small Dart surface (`ensureEngine`,
-  `engineInstanceId`).
+  `engineInstanceId`, `refreshLibraryFeed`, `checkPermissions`,
+  `requestPermissions`).
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,
 `WindowReconciler` queue-window logic. YouTube Music stays parked for P10 (no YTM

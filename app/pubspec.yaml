@@ -23,6 +23,9 @@ dependencies:
   # Theme, adaptive scaffold and the Material Symbols subset (§3.6/§3.8).
   azurose_ui:
     path: ../packages/azurose_ui
+  # The Android platform plugin: Media3 service/backend, library feed, runtime permissions.
+  azurose_platform:
+    path: ../packages/azurose_platform
   # The Cargokit build hook for `crates/azurose-bridge`; it bundles the native library.
   rust_lib_azurose:
     path: rust_builder

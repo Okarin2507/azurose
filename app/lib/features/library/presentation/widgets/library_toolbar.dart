@@ -129,9 +129,148 @@ class LibraryToolbar extends StatelessWidget {
     final LibrarySortField field = _fieldForSort(sort);
     final bool descending = _isDescending(sort);
     final bool hasFilterText = filterController.text.trim().isNotEmpty;
+
+    Widget filterField() => TextField(
+      controller: filterController,
+      decoration: InputDecoration(
+        hintText: filterHint,
+        isDense: true,
+        border: const OutlineInputBorder(),
+        suffixIcon: hasFilterText
+            ? IconButton(
+                icon: const Icon(AzuroseIcons.close),
+                tooltip: l10n.libraryClearFilter,
+                onPressed: onClearFilter,
+              )
+            : null,
+      ),
+      onChanged: onFilterChanged,
+    );
+
+    Widget chip(LibraryToolbarChip chip) => FilterChip(
+      label: Text(_chipLabel(l10n, chip)),
+      selected: chipStates[chip] ?? false,
+      onSelected: (bool selected) => onChipChanged?.call(chip, selected),
+    );
+
+    List<Widget> sortRow(double? dropdownWidth) => <Widget>[
+      DropdownMenu<LibrarySortField>(
+        width: dropdownWidth,
+        initialSelection: field,
+        dropdownMenuEntries: <DropdownMenuEntry<LibrarySortField>>[
+          for (final LibrarySortField entry in LibrarySortField.values)
+            DropdownMenuEntry<LibrarySortField>(
+              value: entry,
+              label: _fieldLabel(l10n, entry),
+            ),
+        ],
+        onSelected: (LibrarySortField? selected) {
+          if (selected != null) {
+            onSortChanged(_sortForField(selected, descending: descending));
+          }
+        },
+      ),
+      IconButton(
+        icon: const Icon(AzuroseIcons.sort),
+        tooltip: descending
+            ? l10n.librarySortDescending
+            : l10n.librarySortAscending,
+        onPressed: () =>
+            onSortChanged(_sortForField(field, descending: !descending)),
+      ),
+      if (showViewToggle)
+        SegmentedButton<LibraryViewMode>(
+          segments: <ButtonSegment<LibraryViewMode>>[
+            ButtonSegment<LibraryViewMode>(
+              value: LibraryViewMode.grid,
+              label: Text(l10n.libraryViewGrid),
+            ),
+            ButtonSegment<LibraryViewMode>(
+              value: LibraryViewMode.list,
+              label: Text(l10n.libraryViewList),
+            ),
+          ],
+          selected: <LibraryViewMode>{viewMode},
+          onSelectionChanged: (Set<LibraryViewMode> selected) {
+            if (selected.isNotEmpty) {
+              onViewModeChanged?.call(selected.first);
+            }
+          },
+        ),
+      if (showPlayButtons) ...<Widget>[
+        Tooltip(
+          message: playTooltip,
+          child: FilledButton.icon(
+            onPressed: playEnabled ? onPlay : null,
+            icon: const Icon(AzuroseIcons.playArrow),
+            label: Text(l10n.playerPlay),
+          ),
+        ),
+        Tooltip(
+          message: shuffleTooltip,
+          child: FilledButton.tonalIcon(
+            onPressed: playEnabled ? onShuffle : null,
+            icon: const Icon(AzuroseIcons.shuffle),
+            label: Text(l10n.playerShuffle),
+          ),
+        ),
+      ],
+    ];
+
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
+        final bool compact = constraints.maxWidth < 600;
+        if (compact) {
+          final double contentWidth = constraints.maxWidth - horizontal * 2;
+          // At 200% text scale the wrapped controls can consume the whole
+          // viewport (360 dp @ 2x, Vietnamese); scroll the controls instead.
+          final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
+          final double scaledSortWidth = (contentWidth * 0.72) < 240.0
+              ? contentWidth * 0.72
+              : 240.0;
+          final List<Widget> controls = sortRow(
+            largeText ? scaledSortWidth : null,
+          );
+          return Padding(
+            padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                filterField(),
+                if (showChips) ...<Widget>[
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        for (final LibraryToolbarChip chipValue
+                            in LibraryToolbarChip.values)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: chip(chipValue),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                if (largeText)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(spacing: 8, children: controls),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: controls,
+                  ),
+              ],
+            ),
+          );
+        }
         return Padding(
           padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
           child: Column(
@@ -142,34 +281,11 @@ class LibraryToolbar extends StatelessWidget {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  SizedBox(
-                    width: 280,
-                    child: TextField(
-                      controller: filterController,
-                      decoration: InputDecoration(
-                        hintText: filterHint,
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                        suffixIcon: hasFilterText
-                            ? IconButton(
-                                icon: const Icon(AzuroseIcons.close),
-                                tooltip: l10n.libraryClearFilter,
-                                onPressed: onClearFilter,
-                              )
-                            : null,
-                      ),
-                      onChanged: onFilterChanged,
-                    ),
-                  ),
+                  SizedBox(width: 280, child: filterField()),
                   if (showChips)
-                    for (final LibraryToolbarChip chip
+                    for (final LibraryToolbarChip chipValue
                         in LibraryToolbarChip.values)
-                      FilterChip(
-                        label: Text(_chipLabel(l10n, chip)),
-                        selected: chipStates[chip] ?? false,
-                        onSelected: (bool selected) =>
-                            onChipChanged?.call(chip, selected),
-                      ),
+                      chip(chipValue),
                 ],
               ),
               const SizedBox(height: 8),
@@ -177,72 +293,7 @@ class LibraryToolbar extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  DropdownMenu<LibrarySortField>(
-                    initialSelection: field,
-                    dropdownMenuEntries: <DropdownMenuEntry<LibrarySortField>>[
-                      for (final LibrarySortField entry
-                          in LibrarySortField.values)
-                        DropdownMenuEntry<LibrarySortField>(
-                          value: entry,
-                          label: _fieldLabel(l10n, entry),
-                        ),
-                    ],
-                    onSelected: (LibrarySortField? selected) {
-                      if (selected != null) {
-                        onSortChanged(
-                          _sortForField(selected, descending: descending),
-                        );
-                      }
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(AzuroseIcons.sort),
-                    tooltip: descending
-                        ? l10n.librarySortDescending
-                        : l10n.librarySortAscending,
-                    onPressed: () => onSortChanged(
-                      _sortForField(field, descending: !descending),
-                    ),
-                  ),
-                  if (showViewToggle)
-                    SegmentedButton<LibraryViewMode>(
-                      segments: <ButtonSegment<LibraryViewMode>>[
-                        ButtonSegment<LibraryViewMode>(
-                          value: LibraryViewMode.grid,
-                          label: Text(l10n.libraryViewGrid),
-                        ),
-                        ButtonSegment<LibraryViewMode>(
-                          value: LibraryViewMode.list,
-                          label: Text(l10n.libraryViewList),
-                        ),
-                      ],
-                      selected: <LibraryViewMode>{viewMode},
-                      onSelectionChanged: (Set<LibraryViewMode> selected) {
-                        if (selected.isNotEmpty) {
-                          onViewModeChanged?.call(selected.first);
-                        }
-                      },
-                    ),
-                  if (showPlayButtons) ...<Widget>[
-                    Tooltip(
-                      message: playTooltip,
-                      child: FilledButton.icon(
-                        onPressed: playEnabled ? onPlay : null,
-                        icon: const Icon(AzuroseIcons.playArrow),
-                        label: Text(l10n.playerPlay),
-                      ),
-                    ),
-                    Tooltip(
-                      message: shuffleTooltip,
-                      child: FilledButton.tonalIcon(
-                        onPressed: playEnabled ? onShuffle : null,
-                        icon: const Icon(AzuroseIcons.shuffle),
-                        label: Text(l10n.playerShuffle),
-                      ),
-                    ),
-                  ],
-                ],
+                children: sortRow(null),
               ),
             ],
           ),

@@ -87,6 +87,8 @@ if (flutterRoot != null) {
         val engineVersion = engineStamp.readText().trim()
         dependencies {
             compileOnly("io.flutter:flutter_embedding_release:1.0.0-$engineVersion")
+            // Unit tests construct the plugin and its Activity/MethodChannel fakes.
+            testImplementation("io.flutter:flutter_embedding_release:1.0.0-$engineVersion")
         }
     }
 }

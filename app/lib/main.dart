@@ -11,6 +11,8 @@ import 'package:azurose/app/app.dart';
 import 'package:azurose/app/shot/shot_host.dart';
 import 'package:azurose/app/shot/shot_path.dart';
 import 'package:azurose/app/shot/shot_plan.dart';
+import 'package:azurose/app/system_ui.dart';
+import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/bridge/frb_bridge.dart';
@@ -19,11 +21,20 @@ import 'package:flutter/widgets.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // WP6.5: edge-to-edge on Android (transparent bars, icons follow the theme).
+  await configureAndroidSystemUi();
   // WP4.5: read the shot mode once. Unset means the whole harness is absent from the tree; a typo
   // in the step list exits before the bridge starts instead of capturing the wrong screens.
   final ShotPlan? shotPlan = _readShotPlan();
   // §7.3 rule 3: cap the decoded-image cache; covers are thumbnails, 48 MB is the P4 budget.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+
+  // WP6.5: on Android the platform plugin starts the Media3 service / engine and adopts
+  // this exact engine instance from Dart. A missing plugin (Linux or a test host) is a
+  // soft no-op; the bridge below still opens its own engine.
+  if (Platform.isAndroid) {
+    await AndroidPlatform.ensureEngine();
+  }
 
   final Bridge bridge = FrbBridge();
   try {

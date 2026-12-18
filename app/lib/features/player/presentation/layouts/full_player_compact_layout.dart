@@ -1,13 +1,12 @@
-/// The Compact/Medium full player (WP5.3, UX_SPEC §4.7 S11, UX-D21).
+/// The Compact/Medium full player (WP5.3, WP6.5, UX_SPEC §4.7 S11, UX-D21).
 ///
 /// One `TabBarView` of four tabs — Playing (the cover page), Up next,
 /// Lyrics and Audio — over the shared WP5.4 tab bodies, with the
 /// now-playing strip pinned under the last three so transport is always
 /// one tap away. The selected tab is the controller's last tab (default
-/// Playing); tapping the output chip on Playing jumps to Audio (§4.7).
-/// The header's add-to-playlist button and overflow menu (Go to
-/// album/artist, Edit tags) wait for the WP5.6 picker/editor and the
-/// album/artist keys the playback snapshot does not carry (README).
+/// Playing); the Playing tab's output chip opens the O4 audio sheet directly
+/// (three steps from the mini player, UX_SPEC §5.1 T5). Compact tones come
+/// from `CompactPlayerSurface`; this file owns only the tabs and content.
 library;
 
 import 'dart:async';
@@ -51,7 +50,7 @@ class FullPlayerCompactLayout extends ConsumerStatefulWidget {
   /// Swipe down on the cover (§4.7): close the route.
   final VoidCallback onClose;
 
-  /// The Audio tab's output chip: open the audio settings (O4 in WP5.6).
+  /// The Playing output chip and Audio tab: open the O4 audio sheet.
   final VoidCallback onAudioPressed;
 
   @override
@@ -112,6 +111,8 @@ class _FullPlayerCompactLayoutState
         TabBar(
           controller: _tabs,
           isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          dividerColor: Theme.of(context).colorScheme.outlineVariant,
           tabs: <Widget>[
             Tab(text: l10n.playerTabPlaying),
             Tab(text: l10n.paneUpNext),
@@ -134,9 +135,7 @@ class _FullPlayerCompactLayoutState
                 platform: widget.platform,
                 coverPath: widget.coverPath,
                 onClose: widget.onClose,
-                onChipPressed: () => ref
-                    .read(fullPlayerProvider.notifier)
-                    .selectTab(FullPlayerTab.audio),
+                onAudioPressed: widget.onAudioPressed,
               ),
               const UpNextTab(swipeToDismiss: true),
               const LyricsTab(),
@@ -167,7 +166,7 @@ class _PlayingTab extends StatelessWidget {
     required this.platform,
     required this.coverPath,
     required this.onClose,
-    required this.onChipPressed,
+    required this.onAudioPressed,
   });
 
   final PlaybackState playback;
@@ -178,7 +177,7 @@ class _PlayingTab extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onSwipePrevious;
   final VoidCallback onSwipeNext;
-  final VoidCallback onChipPressed;
+  final VoidCallback onAudioPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -205,7 +204,7 @@ class _PlayingTab extends StatelessWidget {
                 320.0,
               );
               return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
@@ -220,7 +219,7 @@ class _PlayingTab extends StatelessWidget {
                         onSwipeDown: onClose,
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
                     Text(
                       track.title,
                       textAlign: TextAlign.center,
@@ -245,13 +244,14 @@ class _PlayingTab extends StatelessWidget {
                       child: Wrap(
                         spacing: 8,
                         runSpacing: 8,
+                        alignment: WrapAlignment.center,
                         children: <Widget>[
                           StreamSpecChip(label: spec),
                           OutputChip(
                             status: platform.directStatus,
                             audioKind: audio.bitPerfectKind,
                             streamInfo: platform.streamInfo,
-                            onPressed: onChipPressed,
+                            onPressed: onAudioPressed,
                           ),
                         ],
                       ),

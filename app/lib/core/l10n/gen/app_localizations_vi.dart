@@ -25,6 +25,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get navStats => 'Thống kê';
 
   @override
+  String get navYtMusic => 'YT Music';
+
+  @override
   String get navSettings => 'Cài đặt';
 
   @override
@@ -895,6 +898,24 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsLibraryFolders => 'Thư mục thư viện';
 
   @override
+  String get settingsAndroidMusicAccess => 'Quyền truy cập nhạc';
+
+  @override
+  String get settingsAndroidMusicAccessDescription =>
+      'Cho phép Azurose đọc âm thanh, ảnh bìa và gửi thông báo phát nhạc.';
+
+  @override
+  String get settingsAndroidMusicAccessAction => 'Cho phép truy cập';
+
+  @override
+  String get settingsAndroidMusicAccessDenied =>
+      'Quyền truy cập nhạc chưa được cấp.';
+
+  @override
+  String get settingsAndroidMusicRefreshFailed =>
+      'Không làm mới được thư viện nhạc. Hãy thử lại.';
+
+  @override
   String get settingsLibraryFoldersDescription =>
       'Các thư mục Azurose quét để tìm nhạc.';
 
@@ -1665,6 +1686,24 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get onboardingTitle => 'Thêm nhạc của bạn';
+
+  @override
+  String get onboardingAndroidTitle => 'Cho phép truy cập nhạc';
+
+  @override
+  String get onboardingAndroidBody =>
+      'Azurose đọc nhạc trên thiết bị này và giữ thư viện luôn cập nhật.';
+
+  @override
+  String get onboardingAndroidAllow => 'Cho phép truy cập';
+
+  @override
+  String get onboardingAndroidDeniedBody =>
+      'Azurose không thể đọc nhạc khi chưa được cấp quyền. Hãy thử lại hoặc cho phép trong cài đặt Android.';
+
+  @override
+  String get onboardingAndroidRefreshFailedBody =>
+      'Azurose không làm mới được thư viện nhạc. Hãy thử lại.';
 
   @override
   String get onboardingBody =>
@@ -2757,6 +2796,11 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get audioPanelEqualizer => 'Mở bộ cân bằng';
+
+  @override
+  String audioPanelEqualizerProfile(String name) {
+    return 'Cấu hình: $name';
+  }
 
   @override
   String get audioPanelOpenSettings => 'Cài đặt âm thanh';

@@ -1,22 +1,24 @@
 /// Onboarding (S16, UX_SPEC §4.10): the centered first-run screen.
 ///
 /// One shared state message (icon in a tonal surface, title, one sentence,
-/// one FilledButton, one TextButton — §8): "Choose folders" opens the
-/// desktop picker and starts the scan, "Skip for now" lands in Library's
-/// empty state and is not repeated. While the picker is open a thin progress
-/// line tops the screen (§8.2 rule 1); a picker failure swaps the body for
-/// its failure sentence and the same button retries, except when no system
-/// picker exists at all — then there is no useless retry, only Skip.
+/// one FilledButton, one TextButton — §8): on desktop "Choose folders" opens
+/// the picker and starts the scan; on Android (WP6.5) the same slot asks for
+/// media access and refreshes the MediaStore/SAF feed. "Skip for now" lands in
+/// Library's empty state and is not repeated. While the picker / prompt is
+/// open a thin progress line tops the screen (§8.2 rule 1); a failure swaps
+/// the body for its sentence and the same button retries, except when no
+/// system picker exists at all — then there is no useless retry, only Skip.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The first-run folder picker screen.
+/// The first-run folder picker / Android permission screen.
 class OnboardingPage extends ConsumerWidget {
   const OnboardingPage({super.key});
 
@@ -27,31 +29,50 @@ class OnboardingPage extends ConsumerWidget {
     final OnboardingController controller = ref.read(
       onboardingControllerProvider.notifier,
     );
+    final bool android = ref.watch(capabilitiesProvider).isAndroid;
+    final String title = android
+        ? l10n.onboardingAndroidTitle
+        : l10n.onboardingTitle;
+    final String body = android
+        ? (state.androidDenied
+              ? l10n.onboardingAndroidDeniedBody
+              : state.androidRefreshFailed
+              ? l10n.onboardingAndroidRefreshFailedBody
+              : l10n.onboardingAndroidBody)
+        : state.pickUnavailable
+        ? l10n.onboardingPickerUnavailableBody
+        : state.pickFailed
+        ? l10n.onboardingPickFailedBody
+        : l10n.onboardingBody;
     return Scaffold(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (state.picking) const LinearProgressIndicator(),
-          Expanded(
-            child: StateMessage(
-              icon: AzuroseIcons.libraryMusic,
-              title: l10n.onboardingTitle,
-              body: state.pickUnavailable
-                  ? l10n.onboardingPickerUnavailableBody
-                  : state.pickFailed
-                  ? l10n.onboardingPickFailedBody
-                  : l10n.onboardingBody,
-              // No FileChooser portal: a retry cannot work, so only Skip
-              // stays (WP5.13 review).
-              actionLabel: state.pickUnavailable
-                  ? null
-                  : l10n.onboardingChooseFolders,
-              onAction: state.pickUnavailable ? null : controller.pickFolders,
-              secondaryLabel: l10n.onboardingSkip,
-              onSecondary: controller.skip,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (state.picking) const LinearProgressIndicator(),
+            Expanded(
+              child: StateMessage(
+                icon: AzuroseIcons.libraryMusic,
+                title: title,
+                body: body,
+                // No FileChooser portal on desktop: a retry cannot work, so
+                // only Skip stays (WP5.13 review). Android always offers Allow.
+                actionLabel: android
+                    ? l10n.onboardingAndroidAllow
+                    : state.pickUnavailable
+                    ? null
+                    : l10n.onboardingChooseFolders,
+                onAction: android
+                    ? controller.requestAndroidAccess
+                    : state.pickUnavailable
+                    ? null
+                    : controller.pickFolders,
+                secondaryLabel: l10n.onboardingSkip,
+                onSecondary: controller.skip,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
