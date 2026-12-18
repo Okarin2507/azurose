@@ -507,6 +507,14 @@ class UsbDacController(private val context: Context) {
     /** The spec of the stream the DAC clock last locked to (null until one is configured). */
     fun activeStreamSpec(): UsbStreamSpecDto? = synchronized(lock) { lastStreamSpec }
 
+    /**
+     * Forgets the last configured stream spec when the backend rebuilds its USB player (for
+     * example after a DSD routing-mode change), so status reads do not report the old stream.
+     */
+    fun invalidateStreamSpec() {
+        synchronized(lock) { lastStreamSpec = null }
+    }
+
     /** Called by [UsbDirectAudioSink] once the DAC hardware clock locks to a new stream spec. */
     fun onStreamConfigured(spec: UsbStreamSpecDto): UsbStatus? = synchronized(lock) {
         lastStreamSpec = spec

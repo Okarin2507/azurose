@@ -72,6 +72,7 @@ impl MobilePlaybackBackend for MockBackend {
             direct_active: false,
             bit_perfect_kind: super::super::backend_output::BitPerfectKindU::Unknown,
             bit_perfect_text: String::new(),
+            bit_perfect_reasons: Vec::new(),
             volume_hint: String::new(),
             mixer_control: None,
             bridge_node_id: None,

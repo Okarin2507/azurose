@@ -340,8 +340,12 @@ pub fn albums_page(
     limit: u32,
 ) -> Result<AlbumPageU, EngineErrorU> {
     let sort = parse_sort(&sort)?;
+    let filter = match artist_key {
+        Some(key) => crate::api::library::AlbumFilter::artist(key),
+        None => crate::api::library::AlbumFilter::all(),
+    };
     let page = block_on_engine(async move {
-        crate::api::library::albums_page(sort, artist_key, offset, page_limit(limit)).await
+        crate::api::library::albums_page(sort, filter, offset, page_limit(limit)).await
     })?;
     Ok(AlbumPageU {
         items: page.items.into_iter().map(AlbumSummaryU::from).collect(),
@@ -355,8 +359,9 @@ pub fn albums_page(
 #[uniffi::export]
 pub fn artists_page(sort: String, offset: u32, limit: u32) -> Result<ArtistPageU, EngineErrorU> {
     let sort = parse_sort(&sort)?;
+    let filter = crate::api::library::ArtistFilter::all();
     let page = block_on_engine(async move {
-        crate::api::library::artists_page(sort, offset, page_limit(limit)).await
+        crate::api::library::artists_page(sort, filter, offset, page_limit(limit)).await
     })?;
     Ok(ArtistPageU {
         items: page.items.into_iter().map(ArtistSummaryU::from).collect(),
@@ -414,7 +419,13 @@ pub fn tracks_page(
     let page_engine = Arc::clone(&engine);
     let page = block_on_engine(async move {
         page_engine
-            .tracks_page(scope, sort, offset, page_limit(limit))
+            .tracks_page(
+                scope,
+                sort,
+                crate::api::library::TrackFilter::all(),
+                offset,
+                page_limit(limit),
+            )
             .await
             .map_err(crate::api::engine::BridgeError::from)
     })?;

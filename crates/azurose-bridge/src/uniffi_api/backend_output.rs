@@ -2,9 +2,9 @@
 //! `backend_types` (which owns caps/media/DSP) to keep both files inside the size rule.
 
 use azurose_core::backend::{
-    AudioFormatInfo, AudioPathInfo, BitPerfectKind, CrossfadeSwap, FadeStep, OutputChange,
-    OutputError, OutputId, OutputInfo, OutputMode, OutputRequest, OutputStatus, StreamInfo,
-    VolumeApply,
+    AudioFormatInfo, AudioPathInfo, BitPerfectKind, BitPerfectReason, BitPerfectStatus,
+    CrossfadeSwap, FadeStep, OutputChange, OutputError, OutputId, OutputInfo, OutputMode,
+    OutputRequest, OutputStatus, StreamInfo, VolumeApply,
 };
 
 /// An output switch requested by the engine. `id` is the settings string for the output
@@ -172,6 +172,66 @@ impl From<BitPerfectKindU> for BitPerfectKind {
     }
 }
 
+/// One coded reason the signal is not bit-perfect (GAP-E8), mirroring
+/// `azurose_core::backend::BitPerfectReason` so the hosts never parse the English text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BitPerfectReasonU {
+    /// A volume stage (software volume, mute, …) touched the samples.
+    Volume,
+    /// An equalizer / audio filter is in the chain.
+    Equalizer,
+    /// ReplayGain is applied.
+    ReplayGain,
+    /// The sample rate was converted (including a playback-speed change).
+    Resampling,
+    /// Channels were mixed or remapped.
+    ChannelMixing,
+    /// The source bit depth was reduced to fit the output format.
+    BitDepthReduction,
+    /// The source is lossy, so decoding alone means it cannot be bit-perfect.
+    LossyCodec,
+    /// Playback goes through a shared (system-mixed) output.
+    SharedOutput,
+    /// The direct hardware path is unavailable (not held, not opened).
+    HardwareUnavailable,
+    /// Anything else; the accompanying text carries the detail.
+    Other,
+}
+
+impl From<BitPerfectReason> for BitPerfectReasonU {
+    fn from(reason: BitPerfectReason) -> Self {
+        match reason {
+            BitPerfectReason::Volume => Self::Volume,
+            BitPerfectReason::Equalizer => Self::Equalizer,
+            BitPerfectReason::ReplayGain => Self::ReplayGain,
+            BitPerfectReason::Resampling => Self::Resampling,
+            BitPerfectReason::ChannelMixing => Self::ChannelMixing,
+            BitPerfectReason::BitDepthReduction => Self::BitDepthReduction,
+            BitPerfectReason::LossyCodec => Self::LossyCodec,
+            BitPerfectReason::SharedOutput => Self::SharedOutput,
+            BitPerfectReason::HardwareUnavailable => Self::HardwareUnavailable,
+            BitPerfectReason::Other => Self::Other,
+        }
+    }
+}
+
+impl From<BitPerfectReasonU> for BitPerfectReason {
+    fn from(u: BitPerfectReasonU) -> Self {
+        match u {
+            BitPerfectReasonU::Volume => Self::Volume,
+            BitPerfectReasonU::Equalizer => Self::Equalizer,
+            BitPerfectReasonU::ReplayGain => Self::ReplayGain,
+            BitPerfectReasonU::Resampling => Self::Resampling,
+            BitPerfectReasonU::ChannelMixing => Self::ChannelMixing,
+            BitPerfectReasonU::BitDepthReduction => Self::BitDepthReduction,
+            BitPerfectReasonU::LossyCodec => Self::LossyCodec,
+            BitPerfectReasonU::SharedOutput => Self::SharedOutput,
+            BitPerfectReasonU::HardwareUnavailable => Self::HardwareUnavailable,
+            BitPerfectReasonU::Other => Self::Other,
+        }
+    }
+}
+
 /// One side of the audio path (empty format/0 rate when nothing is known).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AudioFormatInfoU {
@@ -207,6 +267,8 @@ pub struct StreamInfoU {
     pub input: Option<AudioFormatInfoU>,
     pub output: Option<AudioFormatInfoU>,
     pub alteration: Option<String>,
+    /// Coded form of `alteration` (GAP-E8) so hosts need not parse the English text.
+    pub bit_perfect_reasons: Vec<BitPerfectReasonU>,
 }
 
 impl From<StreamInfo> for StreamInfoU {
@@ -215,6 +277,11 @@ impl From<StreamInfo> for StreamInfoU {
             input: info.audio_path.input.map(AudioFormatInfoU::from),
             output: info.audio_path.output.map(AudioFormatInfoU::from),
             alteration: info.alteration,
+            bit_perfect_reasons: info
+                .bit_perfect_reasons
+                .into_iter()
+                .map(BitPerfectReasonU::from)
+                .collect(),
         }
     }
 }
@@ -227,6 +294,11 @@ impl From<StreamInfoU> for StreamInfo {
                 output: u.output.map(AudioFormatInfo::from),
             },
             alteration: u.alteration,
+            bit_perfect_reasons: u
+                .bit_perfect_reasons
+                .into_iter()
+                .map(BitPerfectReason::from)
+                .collect(),
         }
     }
 }
@@ -237,6 +309,8 @@ pub struct OutputStatusU {
     pub direct_active: bool,
     pub bit_perfect_kind: BitPerfectKindU,
     pub bit_perfect_text: String,
+    /// Coded reasons the signal is not bit-perfect (GAP-E8); empty for `Perfect`/`Unknown`.
+    pub bit_perfect_reasons: Vec<BitPerfectReasonU>,
     pub volume_hint: String,
     pub mixer_control: Option<String>,
     pub bridge_node_id: Option<u32>,
@@ -250,6 +324,12 @@ impl From<OutputStatus> for OutputStatusU {
             direct_active: status.direct_active,
             bit_perfect_kind: status.bit_perfect.kind.into(),
             bit_perfect_text: status.bit_perfect.text,
+            bit_perfect_reasons: status
+                .bit_perfect
+                .reasons
+                .into_iter()
+                .map(BitPerfectReasonU::from)
+                .collect(),
             volume_hint: status.volume_hint,
             mixer_control: status.mixer_control,
             bridge_node_id: status.bridge_node_id,
@@ -263,9 +343,14 @@ impl From<OutputStatusU> for OutputStatus {
     fn from(u: OutputStatusU) -> Self {
         Self {
             direct_active: u.direct_active,
-            bit_perfect: azurose_core::backend::BitPerfectStatus {
+            bit_perfect: BitPerfectStatus {
                 kind: u.bit_perfect_kind.into(),
                 text: u.bit_perfect_text,
+                reasons: u
+                    .bit_perfect_reasons
+                    .into_iter()
+                    .map(BitPerfectReason::from)
+                    .collect(),
             },
             volume_hint: u.volume_hint,
             mixer_control: u.mixer_control,
@@ -414,5 +499,55 @@ mod tests {
         assert_eq!(u.id, "alsa/hw:CARD=DAC,DEV=0");
         assert_eq!(u.mode, "direct");
         assert_eq!(OutputRequest::from(u), request);
+    }
+
+    #[test]
+    fn bit_perfect_reasons_round_trip_through_status_and_stream_info() {
+        let reasons = vec![
+            BitPerfectReason::Volume,
+            BitPerfectReason::Equalizer,
+            BitPerfectReason::ReplayGain,
+            BitPerfectReason::Resampling,
+            BitPerfectReason::ChannelMixing,
+            BitPerfectReason::BitDepthReduction,
+            BitPerfectReason::LossyCodec,
+            BitPerfectReason::SharedOutput,
+            BitPerfectReason::HardwareUnavailable,
+            BitPerfectReason::Other,
+        ];
+        let status = OutputStatus {
+            direct_active: true,
+            bit_perfect: BitPerfectStatus::with_reasons(
+                BitPerfectKind::Direct,
+                "USB DAC (direct)",
+                reasons.clone(),
+            ),
+            volume_hint: "Samples stay at 100%".to_owned(),
+            mixer_control: None,
+            bridge_node_id: None,
+            audio_path: AudioPathInfo::default(),
+        };
+        let status_u = OutputStatusU::from(status.clone());
+        assert_eq!(
+            status_u.bit_perfect_reasons,
+            reasons
+                .iter()
+                .copied()
+                .map(BitPerfectReasonU::from)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(OutputStatus::from(status_u), status);
+
+        let stream = StreamInfo {
+            audio_path: AudioPathInfo::default(),
+            alteration: Some("ReplayGain".to_owned()),
+            bit_perfect_reasons: vec![BitPerfectReason::ReplayGain],
+        };
+        let stream_u = StreamInfoU::from(stream.clone());
+        assert_eq!(
+            stream_u.bit_perfect_reasons,
+            vec![BitPerfectReasonU::ReplayGain]
+        );
+        assert_eq!(StreamInfo::from(stream_u), stream);
     }
 }

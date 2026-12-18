@@ -26,6 +26,7 @@ import uniffi.azurose_bridge.AudioFormatInfoU
 import uniffi.azurose_bridge.BackendCapsU
 import uniffi.azurose_bridge.BackendEventU
 import uniffi.azurose_bridge.BitPerfectKindU
+import uniffi.azurose_bridge.BitPerfectReasonU
 import uniffi.azurose_bridge.CrossfadeModeU
 import uniffi.azurose_bridge.CrossfadeSwapU
 import uniffi.azurose_bridge.DspChainU
@@ -63,6 +64,28 @@ import dev.okarin.azurose.playback.usb.UsbStatus
 
 /** How a USB direct sink failure should fall back to shared output. */
 internal enum class UsbStreamFailureKind { Disconnected, UnsupportedRate, BackendFailed }
+
+/** One track format on Direct USB; the rejected-format cache keys on rate and channels. */
+internal data class UsbFormatKey(val rate: Int, val channels: Int) {
+    companion object {
+        /** Normalises unknown channel counts (0/negative) to stereo. */
+        fun of(rate: Int, channels: Int): UsbFormatKey =
+            UsbFormatKey(rate, channels.takeIf { it > 0 } ?: 2)
+    }
+}
+
+/** What the main-thread resync/rebuild guard should do for the active track. */
+internal enum class UsbReadyAction { UseUsbPlayer, CloseSession }
+
+/** The bit-perfect verdict crossing the bridge: kind, display text and coded reasons. */
+internal data class BitPerfectVerdict(
+    val kind: BitPerfectKindU,
+    val text: String,
+    val reasons: List<BitPerfectReasonU>,
+)
+
+/** Outcome of swapping a Direct USB handle to the shared player. */
+private data class SharedSwapResult(val swapped: Boolean, val wasPlaying: Boolean)
 
 /**
  * Output stages for one track's ReplayGain offset: the processor boost (boosts only), the
@@ -124,9 +147,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     private var usbDirectPreferred: Boolean = false
 
-    /** Last track rate the open/selected DAC rejected; skips retrying Direct for that same rate. */
+    /** Last track format the open/selected DAC rejected; skips retrying Direct for that format. */
     @Volatile
-    private var rejectedUsbTrackRate: Int = -1
+    private var rejectedUsbFormat: UsbFormatKey? = null
+
+    /** Planned USB session close while the main thread is blocked: ignore sink errors it causes. */
+    @Volatile
+    private var usbTeardownInProgress: Boolean = false
 
     /** Coalesces ReplayGain dB writes for the DAC Feature Unit (EP0 transfers can take ~1 s). */
     private val usbRgLock = Any()
@@ -456,8 +483,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
             // claim/open, detach): they can block and must never interleave.
             onChanged = {
                 // A newly attached DAC (or a freshly granted permission) invalidates any cached
-                // unsupported rate: try Direct USB again for the current track.
-                rejectedUsbTrackRate = -1
+                // unsupported format: try Direct USB again for the current track.
+                rejectedUsbFormat = null
                 submitUsb { resyncUsbSession() }
             },
             onDetachedWhileActive = {
@@ -523,20 +550,26 @@ class AzuroseMobileBackend private constructor(context: Context) :
             live = request.live,
         )
         if (!direct) {
-            ensureSharedPlayer()
-            // Leaving Direct must release the DAC's exclusive claim and reattach the kernel
-            // driver, otherwise system output cannot route to the USB DAC at all (and the DAC
-            // stays claimed by us after the user switched away).
-            submitUsb { usbController.closeSession(reconnectKernel = true) }
+            // Stop the USB sink first, but hold shared playback until the DAC's exclusive claim
+            // is released and the kernel driver reattached: starting system output earlier can
+            // route it to a still-detached USB DAC.
+            val swap = swapToShared(deferPlayback = true)
+            markUsbTeardownIfLive(swap.swapped, "Leaving USB Direct")
+            waitForUsbClose(reconnectKernel = true)
+            if (swap.swapped && swap.wasPlaying) resumeSharedPlayback()
             applyVolumeToCurrentPlayer()
             return OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
         }
         val trackRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
-        val trackChannels = currentDetail?.channels?.takeIf { it > 0 } ?: 2
-        rejectedUsbTrackRate = -1
+        val trackChannels = currentDetail?.channels?.takeIf { it > 0 }
+            ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
+            ?: 2
+        rejectedUsbFormat = null
         val syncStatus = syncUsbOffMain(trackRate, trackChannels, autoRequestPermission = true)
             ?: throw OutputErrorU.Backend("USB controller unavailable")
-        if (syncStatus is UsbStatus.UnsupportedRate) rejectedUsbTrackRate = syncStatus.trackRate
+        if (syncStatus is UsbStatus.UnsupportedRate) {
+            rejectedUsbFormat = UsbFormatKey.of(syncStatus.trackRate, trackChannels)
+        }
         return when (val st = syncStatus) {
             is UsbStatus.Ready, is UsbStatus.Active -> {
                 ensureUsbPlayer()
@@ -640,14 +673,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (detail != null) {
             val rate = detail.sampleRate
             val channels = detail.channels.takeIf { it > 0 } ?: 2
+            // Update the per-track gain before a fallback swap so the shared player gets the
+            // new track's stage, and skip carrying/preparing the old window only to replace it.
+            currentGainDb = gainDbFor(item, detail)
             if (!directUsbAllowsTrack(handle.usbDirect, rate) { usbController.supportsTrack(rate, channels) }) {
                 Log.w(TAG, "USB DAC cannot play ${rate}Hz/${channels}ch; falling back to shared output")
-                rejectedUsbTrackRate = rate
+                rejectedUsbFormat = UsbFormatKey.of(rate, channels)
                 fallbackFromUsb(
                     closeSession = true,
                     reconnectKernel = true,
                     notifyEngine = false,
                     reason = "unsupported track format",
+                    carryWindow = false,
                 )
             }
         }
@@ -679,10 +716,19 @@ class AzuroseMobileBackend private constructor(context: Context) :
         exo.prepare()
         exo.playWhenReady = effectiveAutoplay
         applyVolumeToCurrentPlayer()
-        // A previous track may have fallen back to shared because the DAC rejected its rate:
-        // try Direct USB again for this new track (never retrying a rate still cached rejected).
+        // A previous track may have fallen back to shared because the DAC rejected its format:
+        // try Direct USB again for this new track (never retrying a format still cached rejected).
         val retryRate = detail?.sampleRate ?: 0
-        if (shouldRetryDirectUsb(usbDirectPreferred, handle.usbDirect, retryRate, rejectedUsbTrackRate)) {
+        val retryChannels = detail?.channels?.takeIf { it > 0 } ?: 2
+        if (
+            shouldRetryDirectUsb(
+                usbDirectPreferred,
+                handle.usbDirect,
+                retryRate,
+                retryChannels,
+                rejectedUsbFormat,
+            )
+        ) {
             submitUsb { resyncUsbSession() }
         }
     }
@@ -1252,13 +1298,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
      */
     fun applySettings(newSettings: SettingsU) {
         settings = newSettings
-        if (newSettings.audioDevice == USB_DIRECT_ID) {
-            usbDirectPreferred = true
-        } else if (!handle.usbDirect) {
-            // Do not erase Direct intent while the USB player is already active on a stale
-            // settings read; leaving Direct clears it via selectOutput(live = true).
-            usbDirectPreferred = false
-        }
+        // Only arm Direct intent here; a stale read must never clear it. Leaving Direct is
+        // an explicit live shared switch handled by selectOutput().
+        usbDirectPreferred = settingsDirectPreference(usbDirectPreferred, newSettings.audioDevice)
         applyUsbSettings()
         if (handle.usbDirect) applyDsp(lastDspChain)
         // Settings may load after the engine's initial output selection (or the user may
@@ -1287,6 +1329,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             else -> dev.okarin.azurose.playback.usb.UsbDsdMode.AUTO
         }
         val modeChanged = usbController.dsdMode != newMode
+        if (modeChanged) rejectedUsbFormat = null
         usbController.dsdMode = newMode
         if (handle.usbDirect) {
             if (s.androidUsbKeepAlive) keepAlive.start() else keepAlive.stop()
@@ -1309,16 +1352,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (!usbDirectPreferred) {
             if (usbController.hasOpenSession()) {
                 if (handle.usbDirect) {
-                    ensureSharedPlayer()
+                    markUsbTeardownIfLive(ensureSharedPlayer(), "USB preference change")
                     main.post { if (!released) emitStatusNow() }
                 }
-                usbController.closeSession(reconnectKernel = true)
+                closeUsbSessionResettingReplayGain(reconnectKernel = true)
             }
             return
         }
-        val rate = currentDetail?.sampleRate ?: 0
-        val channels = currentDetail?.channels?.takeIf { it > 0 } ?: 2
-        if (!handle.usbDirect && rate > 0 && rate == rejectedUsbTrackRate) return
+        val rate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
+        val channels = currentDetail?.channels?.takeIf { it > 0 }
+            ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
+            ?: 2
+        if (!handle.usbDirect && rate > 0 && UsbFormatKey.of(rate, channels) == rejectedUsbFormat) return
         val wasDirect = handle.usbDirect
         val st = runCatching {
             usbController.sync(
@@ -1329,14 +1374,49 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 close = ::closeUsbForSessionChange,
             )
         }.getOrNull()
-        if (st is UsbStatus.UnsupportedRate) rejectedUsbTrackRate = st.trackRate
+        if (st is UsbStatus.UnsupportedRate) {
+            rejectedUsbFormat = UsbFormatKey.of(st.trackRate, channels)
+        }
         if (st is UsbStatus.Ready || st is UsbStatus.Active) {
-            rejectedUsbTrackRate = -1
+            rejectedUsbFormat = null
             main.post {
                 if (released || !usbDirectPreferred) return@post
-                if (usbController.hasOpenSession()) {
-                    ensureUsbPlayer()
-                    emitStatusNow()
+                if (!usbController.hasOpenSession()) return@post
+                // The track may have changed while the sync ran on the USB executor: check
+                // the active track's exact (rate, channels) before starting the USB player.
+                val activeRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
+                val activeChannels = currentDetail?.channels?.takeIf { it > 0 }
+                    ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
+                    ?: 2
+                when (
+                    usbReadyAction(activeRate, activeChannels) { r, c ->
+                        usbController.supportsTrack(r, c)
+                    }
+                ) {
+                    UsbReadyAction.UseUsbPlayer -> {
+                        ensureUsbPlayer()
+                        emitStatusNow()
+                    }
+                    UsbReadyAction.CloseSession -> {
+                        if (activeRate > 0) {
+                            rejectedUsbFormat = UsbFormatKey.of(activeRate, activeChannels)
+                        }
+                        Log.w(
+                            TAG,
+                            "USB DAC cannot play ${activeRate}Hz/${activeChannels}ch; closing session",
+                        )
+                        if (handle.usbDirect) {
+                            fallbackFromUsb(
+                                closeSession = true,
+                                reconnectKernel = true,
+                                notifyEngine = false,
+                                reason = "unsupported track format",
+                            )
+                        } else {
+                            submitUsb { closeUsbSessionResettingReplayGain(reconnectKernel = true) }
+                            emitStatusNow()
+                        }
+                    }
                 }
             }
         } else if (wasDirect && !handle.usbDirect) {
@@ -1379,13 +1459,16 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 )
             }.getOrNull()
         }
-        return try {
-            usbController.usbControl.submit(task).get(5, TimeUnit.SECONDS)
-        } catch (_: RejectedExecutionException) {
-            runCatching { task.call() }.getOrNull()
-        } catch (_: Exception) {
-            null
-        }
+        return onUsbControlSync(task)
+    }
+
+    /** Runs [task] on the serial USB executor and waits briefly for its result. */
+    private fun <T> onUsbControlSync(task: Callable<T>): T? = try {
+        usbController.usbControl.submit(task).get(USB_CONTROL_TIMEOUT_S, TimeUnit.SECONDS)
+    } catch (_: RejectedExecutionException) {
+        runCatching { task.call() }.getOrNull()
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -1393,8 +1476,45 @@ class AzuroseMobileBackend private constructor(context: Context) :
      * closeUsbFirst ordering): the sink stops writing before the driver and kernel reattach.
      */
     private fun closeUsbForSessionChange(reconnectKernel: Boolean) {
-        if (handle.usbDirect) ensureSharedPlayer()
+        if (handle.usbDirect) {
+            markUsbTeardownIfLive(ensureSharedPlayer(), "USB session change")
+        }
+        closeUsbSessionResettingReplayGain(reconnectKernel)
+    }
+
+    /**
+     * If the shared-player swap timed out while the USB handle is still live, log and mark
+     * the close as planned teardown so a late sink error does not race a second fallback.
+     * The swap block queued by `onMainSync` still runs before the posted clear.
+     */
+    private fun markUsbTeardownIfLive(swapped: Boolean, context: String) {
+        if (swapped || !handle.usbDirect) return
+        Log.w(TAG, "$context: shared player swap timed out; marking USB teardown before close")
+        usbTeardownInProgress = true
+        main.post { usbTeardownInProgress = false }
+    }
+
+    /** Closes the open USB session, resetting the DAC ReplayGain offset first when it applies. */
+    private fun closeUsbSessionResettingReplayGain(reconnectKernel: Boolean) {
+        if (shouldResetUsbReplayGainBeforeClose(reconnectKernel, usbController.hasHardwareVolume())) {
+            runCatching { usbController.setReplayGainDb(0f) }
+                .onFailure { Log.w(TAG, "USB ReplayGain reset before close failed: ${it.message}") }
+        }
         usbController.closeSession(reconnectKernel)
+    }
+
+    /** Waits briefly on the USB executor for a close to release the DAC and reattach the kernel. */
+    private fun waitForUsbClose(reconnectKernel: Boolean) {
+        val task = Callable { closeUsbSessionResettingReplayGain(reconnectKernel) }
+        val done = try {
+            usbController.usbControl.submit(task).get(USB_CONTROL_TIMEOUT_S, TimeUnit.SECONDS)
+            true
+        } catch (_: RejectedExecutionException) {
+            runCatching { task.call() }.isSuccess
+        } catch (_: Exception) {
+            false
+        }
+        if (!done) Log.w(TAG, "USB session close did not finish in time")
     }
 
     private fun onUsbDetachedWhileActive() {
@@ -1418,10 +1538,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         reconnectKernel: Boolean,
         notifyEngine: Boolean,
         reason: String,
+        carryWindow: Boolean = true,
     ) {
         if (released) return
-        if (handle.usbDirect) ensureSharedPlayer()
-        if (closeSession) submitUsb { usbController.closeSession(reconnectKernel) }
+        if (handle.usbDirect) {
+            markUsbTeardownIfLive(ensureSharedPlayer(carryWindow = carryWindow), "USB fallback")
+        }
+        if (closeSession) submitUsb { closeUsbSessionResettingReplayGain(reconnectKernel) }
         emitStatusNow()
         if (notifyEngine) {
             emit(
@@ -1461,21 +1584,79 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (!swapped) Log.w(TAG, "USB player swap did not run on the main thread in time")
     }
 
-    private fun ensureSharedPlayer() {
-        if (!handle.usbDirect) return
-        val swapped = onMainSync {
-            swapHandle(factory.create(handlesAudioFocus = false))
-            keepAlive.stop()
+    private fun ensureSharedPlayer(carryWindow: Boolean = true): Boolean {
+        val result = swapToShared(carryWindow = carryWindow)
+        if (!result.swapped) Log.w(TAG, "shared player swap did not run on the main thread in time")
+        return result.swapped
+    }
+
+    /**
+     * Swaps a Direct USB handle to the shared player. With [deferPlayback] the shared player
+     * is prepared with playback held until the caller releases the DAC and calls
+     * [resumeSharedPlayback] — system output must not start on a still-detached USB DAC.
+     */
+    private fun swapToShared(
+        carryWindow: Boolean = true,
+        deferPlayback: Boolean = false,
+    ): SharedSwapResult {
+        if (!handle.usbDirect) return SharedSwapResult(swapped = true, wasPlaying = false)
+        var wasPlaying = false
+        var swapped = false
+        val ran = onMainSync {
+            val old = handle
+            if (old.usbDirect) {
+                wasPlaying = old.exo.playWhenReady
+                swapHandle(
+                    factory.create(handlesAudioFocus = false),
+                    carryWindow = carryWindow,
+                    playWhenReadyOverride = if (deferPlayback) false else null,
+                )
+                keepAlive.stop()
+                swapped = true
+            }
         }
-        if (!swapped) Log.w(TAG, "shared player swap did not run on the main thread in time")
+        if (!ran) return SharedSwapResult(swapped = false, wasPlaying = false)
+        return SharedSwapResult(
+            swapped = swapped || !handle.usbDirect,
+            wasPlaying = deferPlayback && wasPlaying,
+        )
+    }
+
+    private fun resumeSharedPlayback() {
+        val resumed = onMainSync {
+            if (!handle.usbDirect) handle.exo.playWhenReady = true
+        }
+        if (!resumed) Log.w(TAG, "shared playback did not resume on the main thread in time")
     }
 
     /** Rebuilds the USB direct player (main), e.g. after the DSD routing mode changed. */
     private fun rebuildUsbDirectPlayerOnMain() {
         if (released || !handle.usbDirect) return
+        val rate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
+        val channels = currentDetail?.channels?.takeIf { it > 0 }
+            ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
+            ?: 2
+        if (
+            usbReadyAction(rate, channels) { r, c -> usbController.supportsTrack(r, c) } ==
+            UsbReadyAction.CloseSession
+        ) {
+            Log.w(
+                TAG,
+                "USB DAC cannot play ${rate}Hz/${channels}ch after DSD mode change; falling back",
+            )
+            fallbackFromUsb(
+                closeSession = true,
+                reconnectKernel = true,
+                notifyEngine = false,
+                reason = "unsupported track format",
+            )
+            return
+        }
+        usbController.invalidateStreamSpec()
         swapHandle(createUsbHandle())
         if (settings?.androidUsbKeepAlive == true) keepAlive.start()
-        emitStatusNow()
+        // Status is emitted when the rebuilt sink configures its new stream
+        // (onStreamConfigured), never with the old route's stale OutputStatusU.
     }
 
     /** Builds a [UsbDirectAudioSink]-backed player, DSD decimation bound to the DAC's PCM route. */
@@ -1510,8 +1691,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     private fun onUsbStreamError(err: Throwable) {
-        if (!handle.usbDirect || released) return // a released player's sink failing late: not ours anymore
+        if (released) return
+        if (usbTeardownInProgress) {
+            Log.w(TAG, "Ignoring USB sink error during planned session teardown", err)
+            return
+        }
+        if (!handle.usbDirect) return // a released player's sink failing late: not ours anymore
         val kind = classifyUsbStreamFailure(err, usbController.hasOpenSession())
+        // Cache the exact failing format before falling back so a later load does not loop
+        // reopening the DAC for the same rejected track.
+        rejectedFormatForStreamFailure(kind, currentTrackFormatKey())?.let {
+            rejectedUsbFormat = it
+        }
         Log.e(TAG, "USB direct sink failed ($kind); falling back to shared output", err)
         when (kind) {
             UsbStreamFailureKind.Disconnected -> fallbackFromUsb(
@@ -1537,14 +1728,40 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
+    /** The current track's format as cached in the rejected-format cache (from metadata/spec). */
+    private fun currentTrackFormatKey(): UsbFormatKey? {
+        val spec = usbController.activeStreamSpec()
+        val rate = currentDetail?.sampleRate?.takeIf { it > 0 }
+            ?: cachedAudioFormatU?.rate?.takeIf { it > 0 }
+            ?: spec?.sampleRate?.toInt()?.takeIf { it > 0 }
+            ?: return null
+        val channels = currentDetail?.channels?.takeIf { it > 0 }
+            ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
+            ?: spec?.channels?.toInt()?.takeIf { it > 0 }
+            ?: 2
+        return UsbFormatKey.of(rate, channels)
+    }
+
     /** Swaps the live handle, carrying the whole window/position/play state across. */
-    private fun swapHandle(newHandle: PlayerHandle) {
+    private fun swapHandle(
+        newHandle: PlayerHandle,
+        carryWindow: Boolean = true,
+        playWhenReadyOverride: Boolean? = null,
+    ) {
         if (fadeActiveMain) abandonFadeOnMain("output changed")
         val old = handle
-        val items = List(old.exo.mediaItemCount) { old.exo.getMediaItemAt(it) }
-        val index = old.exo.currentMediaItemIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-        val position = old.exo.currentPosition
-        val wasPlaying = old.exo.playWhenReady
+        val items = if (carryWindow) {
+            List(old.exo.mediaItemCount) { old.exo.getMediaItemAt(it) }
+        } else {
+            emptyList()
+        }
+        val index = if (items.isEmpty()) {
+            0
+        } else {
+            old.exo.currentMediaItemIndex.coerceIn(0, items.lastIndex)
+        }
+        val position = if (carryWindow) old.exo.currentPosition else 0L
+        val wasPlaying = playWhenReadyOverride ?: old.exo.playWhenReady
         handle = newHandle
         newHandle.exo.addListener(playerListener)
         old.exo.removeListener(playerListener)
@@ -1707,7 +1924,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         val direct = handle.usbDirect
         val spec = if (direct) usbController.activeStreamSpec() else null
         val sourceRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
-        val (kind, text) = bitPerfectFor(
+        val verdict = bitPerfectVerdictFor(
             direct = direct,
             specActive = spec != null,
             dsd = (spec?.dsdRate ?: 0u) > 0u,
@@ -1720,8 +1937,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
         )
         return OutputStatusU(
             directActive = direct,
-            bitPerfectKind = kind,
-            bitPerfectText = text,
+            bitPerfectKind = verdict.kind,
+            bitPerfectText = verdict.text,
+            bitPerfectReasons = verdict.reasons,
             volumeHint = if (direct) {
                 if (usbController.hasHardwareVolume()) "Hardware volume on the DAC" else "Samples stay at 100%"
             } else {
@@ -1759,11 +1977,15 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
-    private fun currentStreamInfoU(): StreamInfoU = StreamInfoU(
-        input = cachedAudioFormatU,
-        output = outputFormatU(if (handle.usbDirect) usbController.activeStreamSpec() else null),
-        alteration = alterationU(),
-    )
+    private fun currentStreamInfoU(): StreamInfoU {
+        val alteration = alterationU()
+        return StreamInfoU(
+            input = cachedAudioFormatU,
+            output = outputFormatU(if (handle.usbDirect) usbController.activeStreamSpec() else null),
+            alteration = alteration,
+            bitPerfectReasons = alterationReasonsU(alteration),
+        )
+    }
 
     /** Caches the decoded format (main thread) and optionally reports it to the engine. */
     private fun cacheAudioFormat(format: Format?, emitEvent: Boolean) {
@@ -1859,6 +2081,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
         /** How long the incoming player may take to become ready before the fade is abandoned. */
         const val SPARE_READY_TIMEOUT_MS = 3_000L
 
+        /** Default wait for a blocking USB controller operation on an engine worker thread. */
+        private const val USB_CONTROL_TIMEOUT_S = 5L
+
         /**
          * The equal-power curve, matching `azurose_core::backend::equal_power_gains` exactly
          * (cos/sin to the cube root, so the two gains keep constant power): `(fadeOut, fadeIn)`
@@ -1894,15 +2119,17 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
         /**
          * Whether a new track should try to reopen Direct USB after an earlier fallback: only
-         * when the user wants Direct, the player is currently shared, the rate is known, and it
-         * is not the rate this DAC just rejected. Pure (unit-testable).
+         * when the user wants Direct, the player is currently shared, the rate is known, and
+         * its exact (rate, channels) format is not the one this DAC just rejected. Pure.
          */
         internal fun shouldRetryDirectUsb(
             preferred: Boolean,
             handleDirect: Boolean,
             trackRate: Int,
-            rejectedRate: Int,
-        ): Boolean = preferred && !handleDirect && trackRate > 0 && trackRate != rejectedRate
+            trackChannels: Int,
+            rejectedFormat: UsbFormatKey?,
+        ): Boolean = preferred && !handleDirect && trackRate > 0 &&
+            UsbFormatKey.of(trackRate, trackChannels) != rejectedFormat
 
         /**
          * Whether a track at [rate] may be prepared on the current output: always on shared,
@@ -1916,6 +2143,33 @@ class AzuroseMobileBackend private constructor(context: Context) :
         ): Boolean = !direct || rate <= 0 || supportsTrack(rate)
 
         /**
+         * The main-thread resync/rebuild guard for an open USB session: use the USB player
+         * only when the active track's exact (rate, channels) is supported. Pure.
+         */
+        internal fun usbReadyAction(
+            rate: Int,
+            channels: Int,
+            supportsTrack: (Int, Int) -> Boolean,
+        ): UsbReadyAction =
+            if (directUsbAllowsTrack(true, rate) { supportsTrack(rate, channels) }) {
+                UsbReadyAction.UseUsbPlayer
+            } else {
+                UsbReadyAction.CloseSession
+            }
+
+        /** Records the failing format only for UnsupportedRate sink failures. Pure. */
+        internal fun rejectedFormatForStreamFailure(
+            kind: UsbStreamFailureKind,
+            format: UsbFormatKey?,
+        ): UsbFormatKey? = if (kind == UsbStreamFailureKind.UnsupportedRate) format else null
+
+        /** A reconnect-kernel close resets the DAC Feature Unit ReplayGain when it exists. Pure. */
+        internal fun shouldResetUsbReplayGainBeforeClose(
+            reconnectKernel: Boolean,
+            hasHardwareVolume: Boolean,
+        ): Boolean = reconnectKernel && hasHardwareVolume
+
+        /**
          * Keeps the user's Direct USB intent across a missing DAC / startup fallback to shared
          * output, while an explicit live switch to a shared output clears it. Pure.
          */
@@ -1925,6 +2179,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 live -> false
                 else -> previous
             }
+
+        /** Settings reads may arm Direct USB intent but never clear it. Pure. */
+        internal fun settingsDirectPreference(previous: Boolean, audioDevice: String): Boolean =
+            previous || audioDevice == USB_DIRECT_ID
 
         /**
          * Classifies a [UsbDirectAudioSink] error: a lost session means the DAC disconnected, an
@@ -1990,6 +2248,41 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 null
             }
 
+        internal fun bitPerfectVerdictFor(
+            direct: Boolean,
+            specActive: Boolean,
+            dsd: Boolean,
+            lossy: Boolean = false,
+            bitDepthTruncated: Boolean = false,
+            dsdToPcm: Boolean = false,
+        ): BitPerfectVerdict {
+            if (!direct) return BitPerfectVerdict(BitPerfectKindU.UNKNOWN, "", emptyList())
+            // Native/DoP DSD reaches the DAC as the DSD stream itself: untouched.
+            if (specActive && dsd) {
+                return BitPerfectVerdict(
+                    BitPerfectKindU.PERFECT,
+                    "Bit-perfect · USB DAC (DSD)",
+                    emptyList(),
+                )
+            }
+            // PCM is perfect only when nothing was lossy-decoded, truncated to the wire
+            // bit depth, or converted from DSD along the way.
+            if (specActive && !lossy && !bitDepthTruncated && !dsdToPcm) {
+                return BitPerfectVerdict(
+                    BitPerfectKindU.PERFECT,
+                    "Bit-perfect · USB DAC",
+                    emptyList(),
+                )
+            }
+            val reasons = buildList {
+                if (lossy) add(BitPerfectReasonU.LOSSY_CODEC)
+                if (bitDepthTruncated) add(BitPerfectReasonU.BIT_DEPTH_REDUCTION)
+                if (dsdToPcm) add(BitPerfectReasonU.RESAMPLING)
+            }
+            return BitPerfectVerdict(BitPerfectKindU.DIRECT, "USB DAC (direct)", reasons)
+        }
+
+        /** Pair-only view kept for existing callers/tests; `bitPerfectVerdictFor` also has reasons. */
         internal fun bitPerfectFor(
             direct: Boolean,
             specActive: Boolean,
@@ -1997,15 +2290,21 @@ class AzuroseMobileBackend private constructor(context: Context) :
             lossy: Boolean = false,
             bitDepthTruncated: Boolean = false,
             dsdToPcm: Boolean = false,
-        ): Pair<BitPerfectKindU, String> = when {
-            !direct -> BitPerfectKindU.UNKNOWN to ""
-            // Native/DoP DSD reaches the DAC as the DSD stream itself: untouched.
-            specActive && dsd -> BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC (DSD)"
-            // PCM is perfect only when nothing was lossy-decoded, truncated to the wire
-            // bit depth, or converted from DSD along the way.
-            specActive && !lossy && !bitDepthTruncated && !dsdToPcm ->
-                BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC"
-            else -> BitPerfectKindU.DIRECT to "USB DAC (direct)"
+        ): Pair<BitPerfectKindU, String> =
+            bitPerfectVerdictFor(
+                direct = direct,
+                specActive = specActive,
+                dsd = dsd,
+                lossy = lossy,
+                bitDepthTruncated = bitDepthTruncated,
+                dsdToPcm = dsdToPcm,
+            ).let { it.kind to it.text }
+
+        /** Coded reasons matching the shared-path alteration string. Pure. */
+        internal fun alterationReasonsU(alteration: String?): List<BitPerfectReasonU> = when (alteration) {
+            "EQ" -> listOf(BitPerfectReasonU.EQUALIZER)
+            "ReplayGain" -> listOf(BitPerfectReasonU.REPLAY_GAIN)
+            else -> emptyList()
         }
 
         @Volatile

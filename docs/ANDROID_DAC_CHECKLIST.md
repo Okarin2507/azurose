@@ -25,8 +25,8 @@ transport and background behaviour that only a real DAC can confirm.
   adb logcat -c
   adb logcat -v time -s AzuroseUsb AzuroseUsbSink AzuroseBackend AzuroseRoute AzuroseKeepAlive AzuroseMediaService
   ```
-- Output selection: **Settings → Audio output → USB DAC · Bit-perfect** (or the player's
-  Audio panel → Output device). The engine stores this as `AudioDevice = usb-direct`.
+- Output selection: **Settings → Audio output → USB DAC (direct) · Bit-perfect** (or the
+  player's Audio panel → Output device). The engine stores this as `AudioDevice = usb-direct`.
 - DSD mode (`auto` / `native` / `dop` / `pcm`), start-up silence and background keep-alive are
   device-local settings (`AndroidUsbDsdMode`, `AndroidUsbWarmupMs`, `AndroidUsbKeepAlive`).
   Use the Settings controls if present; otherwise with the app force-stopped edit
@@ -34,8 +34,8 @@ transport and background behaviour that only a real DAC can confirm.
 
 ## 1. USB Direct Bit-perfect PCM (44.1 / 96 / 192 kHz)
 
-- [ ] Select **USB DAC · Bit-perfect**. Expected: USB permission prompt (first time), then the
-      output chip shows **Bit-perfect** and logcat prints
+- [ ] Select **USB DAC (direct) · Bit-perfect**. Expected: USB permission prompt (first
+      time), then the output chip shows **Bit-perfect** and logcat prints
       `Opened <DAC> (UAC2/HS): rates=[...] bits=[...] ...` and
       `Configured USB DAC bit-perfect: UAC2 <rate> Hz <bits>-bit (<n>B/slot) <ch>ch ...`.
 - [ ] Play the 44.1/16, 96/24 and 192/24 FLACs in turn. For each track:
@@ -68,8 +68,8 @@ and ReplayGain mode **track** with tagged +6 dB / −6 dB files.
       software attenuation, no chip on samples).
 - [ ] Switch from USB Direct to **System default** while playing: PEQ and ReplayGain
       immediately re-engage (audible EQ and gain change; EQ editor becomes editable).
-- [ ] Switch back to **USB DAC · Bit-perfect**: EQ/ReplayGain are bypassed again and the
-      editor disables again. Repeat the toggle once while playing a track to confirm both
+- [ ] Switch back to **USB DAC (direct) · Bit-perfect**: EQ/ReplayGain are bypassed again and
+      the editor disables again. Repeat the toggle once while playing a track to confirm both
       transitions are clean (no crash, no stuck attenuation, no extra stream).
 
 ## 3. DSD64 / DSD128 Routing (Native / DoP / PCM fallback)
@@ -78,8 +78,8 @@ Keep the DAC/headphone volume low while testing DoP: a DAC that does not underst
 play it as noise. `auto` deliberately never chooses DoP.
 
 - [ ] Set `AndroidUsbDsdMode = native`, play the DSD64 and DSD128 files.
-  - Native-capable DAC: log `Configured USB DAC bit-perfect: ... DSD64 Native ...` (or
-    `DSD128 Native`), chip **Bit-perfect** (DSD), DAC shows native DSD rate.
+  - Native-capable DAC: log `Configured USB DAC bit-perfect: ... DSD64 NATIVE, wire ...` (or
+    `DSD128 NATIVE, wire ...`), chip **Bit-perfect** (DSD), DAC shows native DSD rate.
   - Native-unsupported DAC: falls back to PCM decode at a DAC-supported rate (log shows a PCM
     configure, not DSD), chip **Direct** (not Bit-perfect), audio still plays.
 - [ ] Set `AndroidUsbDsdMode = dop`, play DSD64/128.
@@ -169,9 +169,10 @@ play it as noise. `auto` deliberately never chooses DoP.
 - Output selection is the engine's **Audio output** device (`AudioDevice = usb-direct`); the
   legacy `AndroidUsbBitPerfect` toggle is not what enables Direct USB on the ported Android
   backend.
-- `BitPerfectKind` and the status text cross the uniffi bridge (`OutputStatusU`); the coded
-  `BitPerfectReason` list from GAP-E8 still needs the bridge/generated-binding update before
-  Android can populate it (currently the engine falls back to its own `SharedOutput`/status
-  reasons when direct is inactive).
+- `BitPerfectKind`, the status text and the coded GAP-E8 `BitPerfectReason` list cross the
+  uniffi bridge (`OutputStatusU.bit_perfect_reasons`, `StreamInfoU.bit_perfect_reasons`, and
+  generated `BitPerfectReasonU`); Android populates the direct-stream reasons (lossy codec,
+  bit-depth reduction, DSD-to-PCM) and the shared-path alteration reasons, while the engine
+  still adds `SharedOutput` when a saved direct output is inactive.
 - Direct USB deliberately bypasses all software DSP/volume; `Direct` (not `Bit-perfect`) for
   DSD→PCM conversion and lossy decoding is expected, not a regression.

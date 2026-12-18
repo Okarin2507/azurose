@@ -6928,6 +6928,11 @@ data class OutputStatusU (
     , 
     var `bitPerfectText`: kotlin.String
     , 
+    /**
+     * Coded reasons the signal is not bit-perfect (GAP-E8); empty for `Perfect`/`Unknown`.
+     */
+    var `bitPerfectReasons`: List<BitPerfectReasonU>
+    , 
     var `volumeHint`: kotlin.String
     , 
     var `mixerControl`: kotlin.String?
@@ -6956,6 +6961,7 @@ public object FfiConverterTypeOutputStatusU: FfiConverterRustBuffer<OutputStatus
             FfiConverterBoolean.read(buf),
             FfiConverterTypeBitPerfectKindU.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceTypeBitPerfectReasonU.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalUInt.read(buf),
@@ -6968,6 +6974,7 @@ public object FfiConverterTypeOutputStatusU: FfiConverterRustBuffer<OutputStatus
             FfiConverterBoolean.allocationSize(value.`directActive`) +
             FfiConverterTypeBitPerfectKindU.allocationSize(value.`bitPerfectKind`) +
             FfiConverterString.allocationSize(value.`bitPerfectText`) +
+            FfiConverterSequenceTypeBitPerfectReasonU.allocationSize(value.`bitPerfectReasons`) +
             FfiConverterString.allocationSize(value.`volumeHint`) +
             FfiConverterOptionalString.allocationSize(value.`mixerControl`) +
             FfiConverterOptionalUInt.allocationSize(value.`bridgeNodeId`) +
@@ -6979,6 +6986,7 @@ public object FfiConverterTypeOutputStatusU: FfiConverterRustBuffer<OutputStatus
             FfiConverterBoolean.write(value.`directActive`, buf)
             FfiConverterTypeBitPerfectKindU.write(value.`bitPerfectKind`, buf)
             FfiConverterString.write(value.`bitPerfectText`, buf)
+            FfiConverterSequenceTypeBitPerfectReasonU.write(value.`bitPerfectReasons`, buf)
             FfiConverterString.write(value.`volumeHint`, buf)
             FfiConverterOptionalString.write(value.`mixerControl`, buf)
             FfiConverterOptionalUInt.write(value.`bridgeNodeId`, buf)
@@ -7722,6 +7730,11 @@ data class StreamInfoU (
     var `output`: AudioFormatInfoU?
     , 
     var `alteration`: kotlin.String?
+    , 
+    /**
+     * Coded form of `alteration` (GAP-E8) so hosts need not parse the English text.
+     */
+    var `bitPerfectReasons`: List<BitPerfectReasonU>
     
 ){
     
@@ -7741,19 +7754,22 @@ public object FfiConverterTypeStreamInfoU: FfiConverterRustBuffer<StreamInfoU> {
             FfiConverterOptionalTypeAudioFormatInfoU.read(buf),
             FfiConverterOptionalTypeAudioFormatInfoU.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeBitPerfectReasonU.read(buf),
         )
     }
 
     override fun allocationSize(value: StreamInfoU) = (
             FfiConverterOptionalTypeAudioFormatInfoU.allocationSize(value.`input`) +
             FfiConverterOptionalTypeAudioFormatInfoU.allocationSize(value.`output`) +
-            FfiConverterOptionalString.allocationSize(value.`alteration`)
+            FfiConverterOptionalString.allocationSize(value.`alteration`) +
+            FfiConverterSequenceTypeBitPerfectReasonU.allocationSize(value.`bitPerfectReasons`)
     )
 
     override fun write(value: StreamInfoU, buf: ByteBuffer) {
             FfiConverterOptionalTypeAudioFormatInfoU.write(value.`input`, buf)
             FfiConverterOptionalTypeAudioFormatInfoU.write(value.`output`, buf)
             FfiConverterOptionalString.write(value.`alteration`, buf)
+            FfiConverterSequenceTypeBitPerfectReasonU.write(value.`bitPerfectReasons`, buf)
     }
 }
 
@@ -8370,6 +8386,82 @@ public object FfiConverterTypeBitPerfectKindU: FfiConverterRustBuffer<BitPerfect
     override fun allocationSize(value: BitPerfectKindU) = 4UL
 
     override fun write(value: BitPerfectKindU, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * One coded reason the signal is not bit-perfect (GAP-E8), mirroring
+ * `azurose_core::backend::BitPerfectReason` so the hosts never parse the English text.
+ */
+
+enum class BitPerfectReasonU {
+    
+    /**
+     * A volume stage (software volume, mute, …) touched the samples.
+     */
+    VOLUME,
+    /**
+     * An equalizer / audio filter is in the chain.
+     */
+    EQUALIZER,
+    /**
+     * ReplayGain is applied.
+     */
+    REPLAY_GAIN,
+    /**
+     * The sample rate was converted (including a playback-speed change).
+     */
+    RESAMPLING,
+    /**
+     * Channels were mixed or remapped.
+     */
+    CHANNEL_MIXING,
+    /**
+     * The source bit depth was reduced to fit the output format.
+     */
+    BIT_DEPTH_REDUCTION,
+    /**
+     * The source is lossy, so decoding alone means it cannot be bit-perfect.
+     */
+    LOSSY_CODEC,
+    /**
+     * Playback goes through a shared (system-mixed) output.
+     */
+    SHARED_OUTPUT,
+    /**
+     * The direct hardware path is unavailable (not held, not opened).
+     */
+    HARDWARE_UNAVAILABLE,
+    /**
+     * Anything else; the accompanying text carries the detail.
+     */
+    OTHER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBitPerfectReasonU: FfiConverterRustBuffer<BitPerfectReasonU> {
+    override fun read(buf: ByteBuffer) = try {
+        BitPerfectReasonU.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: BitPerfectReasonU) = 4UL
+
+    override fun write(value: BitPerfectReasonU, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -10523,6 +10615,34 @@ public object FfiConverterSequenceTypeTrackDetailU: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTrackDetailU.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBitPerfectReasonU: FfiConverterRustBuffer<List<BitPerfectReasonU>> {
+    override fun read(buf: ByteBuffer): List<BitPerfectReasonU> {
+        val len = buf.getInt()
+        return List<BitPerfectReasonU>(len) {
+            FfiConverterTypeBitPerfectReasonU.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BitPerfectReasonU>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBitPerfectReasonU.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BitPerfectReasonU>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBitPerfectReasonU.write(it, buf)
         }
     }
 }

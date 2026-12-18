@@ -24,7 +24,7 @@ pub(crate) mod online;
 mod scan;
 
 pub(crate) use online::OnlineMsg;
-pub(crate) use scan::{library_roots, resolve_open_uri};
+pub(crate) use scan::resolve_open_uri;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;

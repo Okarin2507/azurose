@@ -2,6 +2,8 @@ package dev.okarin.azurose.playback.usb
 
 import dev.okarin.azurose.playback.AzuroseMobileBackend
 import dev.okarin.azurose.playback.ReplayGainStage
+import dev.okarin.azurose.playback.UsbFormatKey
+import dev.okarin.azurose.playback.UsbReadyAction
 import dev.okarin.azurose.playback.UsbStreamFailureKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +12,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.azurose_bridge.BitPerfectKindU
+import uniffi.azurose_bridge.BitPerfectReasonU
+import uniffi.azurose_bridge.OutputStatusU
+import uniffi.azurose_bridge.StreamInfoU
 import uniffi.azurose_bridge.UsbDriverException
 
 /**
@@ -159,14 +164,112 @@ class UsbBitPerfectPolicyTest {
     }
 
     @Test
-    fun directUsbRetriesAfterUnsupportedRateOnlyForAnotherRate() {
-        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 192_000))
-        // Same rate that just failed is not retried (avoids open/claim churn per track).
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 192_000, 192_000))
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, true, 96_000, 192_000))
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(false, false, 96_000, 192_000))
+    fun directUsbRetriesAfterUnsupportedRateOnlyForAnotherFormat() {
+        val rejected = UsbFormatKey(192_000, 2)
+        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 2, rejected))
+        // Same format that just failed is not retried (avoids open/claim churn per track).
+        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 192_000, 2, rejected))
+        // The rejection cache keys on (rate, channels): 96 kHz / 6ch rejected does not block
+        // the supported 96 kHz / 2ch track.
+        val multichannel = UsbFormatKey(96_000, 6)
+        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 2, multichannel))
+        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 0, multichannel))
+        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 6, multichannel))
+        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, true, 96_000, 2, rejected))
+        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(false, false, 96_000, 2, rejected))
         // Unknown rate waits for metadata before attempting a reopen.
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 0, 192_000))
+        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 0, 2, rejected))
+    }
+
+    @Test
+    fun unsupportedRateStreamErrorCachesTheFailingTrackFormat() {
+        val format = UsbFormatKey(192_000, 2)
+        assertEquals(
+            format,
+            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+                UsbStreamFailureKind.UnsupportedRate,
+                format,
+            ),
+        )
+        // Disconnects and backend failures must not poison the retry cache for the format.
+        assertNull(
+            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+                UsbStreamFailureKind.Disconnected,
+                format,
+            ),
+        )
+        assertNull(
+            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+                UsbStreamFailureKind.BackendFailed,
+                format,
+            ),
+        )
+        assertNull(
+            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+                UsbStreamFailureKind.UnsupportedRate,
+                null,
+            ),
+        )
+    }
+
+    @Test
+    fun resyncTrackChangeGuardChecksActiveRateAndChannels() {
+        val supportsStereo96 = { rate: Int, channels: Int -> rate == 96_000 && channels == 2 }
+        assertEquals(
+            UsbReadyAction.UseUsbPlayer,
+            AzuroseMobileBackend.usbReadyAction(96_000, 2, supportsStereo96),
+        )
+        // The track changed between the USB sync and its main-thread completion: close the
+        // session instead of starting a USB player for an unsupported format.
+        assertEquals(
+            UsbReadyAction.CloseSession,
+            AzuroseMobileBackend.usbReadyAction(96_000, 6, supportsStereo96),
+        )
+        assertEquals(
+            UsbReadyAction.CloseSession,
+            AzuroseMobileBackend.usbReadyAction(192_000, 2, supportsStereo96),
+        )
+        // Unknown rates still defer to the sink's configure error path.
+        assertEquals(
+            UsbReadyAction.UseUsbPlayer,
+            AzuroseMobileBackend.usbReadyAction(0, 2, supportsStereo96),
+        )
+    }
+
+    @Test
+    fun dsdModeRebuildFallsBackWhenNewRouteCannotPlayTheTrack() {
+        val none = { _: Int, _: Int -> false }
+        assertEquals(
+            UsbReadyAction.CloseSession,
+            AzuroseMobileBackend.usbReadyAction(2_822_400, 2, none),
+        )
+        val stereoPcm = { _: Int, channels: Int -> channels == 2 }
+        assertEquals(
+            UsbReadyAction.UseUsbPlayer,
+            AzuroseMobileBackend.usbReadyAction(2_822_400, 2, stereoPcm),
+        )
+        assertEquals(
+            UsbReadyAction.CloseSession,
+            AzuroseMobileBackend.usbReadyAction(2_822_400, 6, stereoPcm),
+        )
+    }
+
+    @Test
+    fun usbCloseResetsHardwareReplayGainBeforeReconnectKernel() {
+        assertTrue(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(true, true))
+        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(true, false))
+        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(false, true))
+        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(false, false))
+    }
+
+    @Test
+    fun settingsReadsNeverClearDirectUsbPreference() {
+        // A stale shared read while Direct is preferred must keep the intent.
+        assertTrue(AzuroseMobileBackend.settingsDirectPreference(previous = true, audioDevice = "auto"))
+        assertTrue(AzuroseMobileBackend.settingsDirectPreference(true, "alsa/hw:CARD=DAC,DEV=0"))
+        // A usb-direct read arms it; only selectOutput(live = true) clears it.
+        assertTrue(AzuroseMobileBackend.settingsDirectPreference(false, "usb-direct"))
+        assertFalse(AzuroseMobileBackend.settingsDirectPreference(false, "auto"))
     }
 
     @Test
@@ -269,5 +372,104 @@ class UsbBitPerfectPolicyTest {
                 ).first,
             )
         }
+    }
+
+    @Test
+    fun bitPerfectVerdictPopulatesCodedReasonsAcrossTheBridge() {
+        val lossy = AzuroseMobileBackend.bitPerfectVerdictFor(
+            direct = true,
+            specActive = true,
+            dsd = false,
+            lossy = true,
+        )
+        assertEquals(BitPerfectKindU.DIRECT, lossy.kind)
+        assertEquals(listOf(BitPerfectReasonU.LOSSY_CODEC), lossy.reasons)
+
+        val truncated = AzuroseMobileBackend.bitPerfectVerdictFor(
+            direct = true,
+            specActive = true,
+            dsd = false,
+            bitDepthTruncated = true,
+        )
+        assertEquals(listOf(BitPerfectReasonU.BIT_DEPTH_REDUCTION), truncated.reasons)
+
+        val dsdToPcm = AzuroseMobileBackend.bitPerfectVerdictFor(
+            direct = true,
+            specActive = true,
+            dsd = false,
+            dsdToPcm = true,
+        )
+        assertEquals(listOf(BitPerfectReasonU.RESAMPLING), dsdToPcm.reasons)
+
+        val combined = AzuroseMobileBackend.bitPerfectVerdictFor(
+            direct = true,
+            specActive = true,
+            dsd = false,
+            lossy = true,
+            bitDepthTruncated = true,
+            dsdToPcm = true,
+        )
+        assertEquals(
+            listOf(
+                BitPerfectReasonU.LOSSY_CODEC,
+                BitPerfectReasonU.BIT_DEPTH_REDUCTION,
+                BitPerfectReasonU.RESAMPLING,
+            ),
+            combined.reasons,
+        )
+
+        // Perfect/DSD-perfect/shared verdicts carry no failure reasons.
+        assertTrue(
+            AzuroseMobileBackend.bitPerfectVerdictFor(
+                direct = true,
+                specActive = true,
+                dsd = false,
+            ).reasons.isEmpty(),
+        )
+        assertTrue(
+            AzuroseMobileBackend.bitPerfectVerdictFor(
+                direct = true,
+                specActive = true,
+                dsd = true,
+            ).reasons.isEmpty(),
+        )
+        assertTrue(
+            AzuroseMobileBackend.bitPerfectVerdictFor(
+                direct = false,
+                specActive = false,
+                dsd = false,
+            ).reasons.isEmpty(),
+        )
+
+        // The generated bridge records carry the list on both status and stream info.
+        val status = OutputStatusU(
+            directActive = true,
+            bitPerfectKind = lossy.kind,
+            bitPerfectText = lossy.text,
+            bitPerfectReasons = lossy.reasons,
+            volumeHint = "Samples stay at 100%",
+            mixerControl = null,
+            bridgeNodeId = null,
+            input = null,
+            output = null,
+        )
+        assertEquals(listOf(BitPerfectReasonU.LOSSY_CODEC), status.bitPerfectReasons)
+
+        assertEquals(
+            listOf(BitPerfectReasonU.EQUALIZER),
+            AzuroseMobileBackend.alterationReasonsU("EQ"),
+        )
+        assertEquals(
+            listOf(BitPerfectReasonU.REPLAY_GAIN),
+            AzuroseMobileBackend.alterationReasonsU("ReplayGain"),
+        )
+        assertTrue(AzuroseMobileBackend.alterationReasonsU(null).isEmpty())
+        val stream = StreamInfoU(
+            input = null,
+            output = null,
+            alteration = "EQ",
+            bitPerfectReasons = AzuroseMobileBackend.alterationReasonsU("EQ"),
+        )
+        assertEquals(listOf(BitPerfectReasonU.EQUALIZER), stream.bitPerfectReasons)
     }
 }
