@@ -55,6 +55,11 @@ bool _always(PlatformCapabilities caps, PlatformState platform, bool ytm) =>
     true;
 bool _desktop(PlatformCapabilities caps, PlatformState platform, bool ytm) =>
     caps.isDesktop;
+bool _desktopOrIos(
+  PlatformCapabilities caps,
+  PlatformState platform,
+  bool ytm,
+) => caps.isDesktop || caps.isIos;
 bool _linux(PlatformCapabilities caps, PlatformState platform, bool ytm) =>
     caps.os == HostOs.linux;
 bool _android(PlatformCapabilities caps, PlatformState platform, bool ytm) =>
@@ -166,8 +171,15 @@ const List<SettingsRowDef> settingsCatalogBeforeYtm = <SettingsRowDef>[
   SettingsRowDef(
     'libraryFolders',
     SettingsGroupId.library,
-    keywords: <String>['folders', 'music folders', 'paths'],
-    visible: _desktop,
+    keywords: <String>[
+      'folders',
+      'music folders',
+      'paths',
+      'ios',
+      'files',
+      'documents',
+    ],
+    visible: _desktopOrIos,
   ),
   // Android 13+ runtime media / notification permissions (WP6.5).
   SettingsRowDef(

@@ -29,9 +29,13 @@ class OnboardingPage extends ConsumerWidget {
     final OnboardingController controller = ref.read(
       onboardingControllerProvider.notifier,
     );
-    final bool android = ref.watch(capabilitiesProvider).isAndroid;
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final bool android = caps.isAndroid;
+    final bool ios = caps.isIos;
     final String title = android
         ? l10n.onboardingAndroidTitle
+        : ios
+        ? l10n.onboardingIosTitle
         : l10n.onboardingTitle;
     final String body = android
         ? (state.androidDenied
@@ -43,7 +47,12 @@ class OnboardingPage extends ConsumerWidget {
         ? l10n.onboardingPickerUnavailableBody
         : state.pickFailed
         ? l10n.onboardingPickFailedBody
+        : ios
+        ? l10n.onboardingIosBody
         : l10n.onboardingBody;
+    final VoidCallback? onChooseFolders = state.pickUnavailable
+        ? null
+        : controller.pickFolders;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -61,12 +70,12 @@ class OnboardingPage extends ConsumerWidget {
                     ? l10n.onboardingAndroidAllow
                     : state.pickUnavailable
                     ? null
+                    : ios
+                    ? l10n.onboardingIosChooseFolder
                     : l10n.onboardingChooseFolders,
                 onAction: android
                     ? controller.requestAndroidAccess
-                    : state.pickUnavailable
-                    ? null
-                    : controller.pickFolders,
+                    : onChooseFolders,
                 secondaryLabel: l10n.onboardingSkip,
                 onSecondary: controller.skip,
               ),

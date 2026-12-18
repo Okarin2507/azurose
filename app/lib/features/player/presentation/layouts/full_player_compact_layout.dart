@@ -107,53 +107,60 @@ class _FullPlayerCompactLayoutState
     });
     final Track? track = widget.playback.current;
     final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        TabBar(
-          controller: _tabs,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          dividerColor: Theme.of(context).colorScheme.outlineVariant,
-          tabs: <Widget>[
-            Tab(text: l10n.playerTabPlaying),
-            Tab(text: l10n.paneUpNext),
-            Tab(text: l10n.paneLyrics),
-            Tab(text: l10n.playerAudio),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
+    // WP9.7: protect the medium route's transport/strip from the Home
+    // Indicator (and landscape side insets) on iPad. Compact wraps the whole
+    // surface in its own SafeArea, which removes the padding for this child,
+    // so there is no double padding; desktop insets are zero.
+    return SafeArea(
+      top: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          TabBar(
             controller: _tabs,
-            children: <Widget>[
-              _PlayingTab(
-                onSwipePrevious: () =>
-                    ref.read(playerControllerProvider).previous().ignore(),
-                onSwipeNext: () =>
-                    ref.read(playerControllerProvider).next().ignore(),
-                playback: widget.playback,
-                queue: widget.queue,
-                audio: widget.audio,
-                platform: widget.platform,
-                coverPath: widget.coverPath,
-                showVideoSurface: showVideoSurface,
-                onClose: widget.onClose,
-                onAudioPressed: widget.onAudioPressed,
-              ),
-              const UpNextTab(swipeToDismiss: true),
-              const LyricsTab(),
-              FullPlayerAudioSection(
-                audio: widget.audio,
-                platform: widget.platform,
-                track: track,
-                onOutputPressed: widget.onAudioPressed,
-              ),
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            dividerColor: Theme.of(context).colorScheme.outlineVariant,
+            tabs: <Widget>[
+              Tab(text: l10n.playerTabPlaying),
+              Tab(text: l10n.paneUpNext),
+              Tab(text: l10n.paneLyrics),
+              Tab(text: l10n.playerAudio),
             ],
           ),
-        ),
-        if (state.tab != FullPlayerTab.playing)
-          NowPlayingStrip(playback: widget.playback, queue: widget.queue),
-      ],
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: <Widget>[
+                _PlayingTab(
+                  onSwipePrevious: () =>
+                      ref.read(playerControllerProvider).previous().ignore(),
+                  onSwipeNext: () =>
+                      ref.read(playerControllerProvider).next().ignore(),
+                  playback: widget.playback,
+                  queue: widget.queue,
+                  audio: widget.audio,
+                  platform: widget.platform,
+                  coverPath: widget.coverPath,
+                  showVideoSurface: showVideoSurface,
+                  onClose: widget.onClose,
+                  onAudioPressed: widget.onAudioPressed,
+                ),
+                const UpNextTab(swipeToDismiss: true),
+                const LyricsTab(),
+                FullPlayerAudioSection(
+                  audio: widget.audio,
+                  platform: widget.platform,
+                  track: track,
+                  onOutputPressed: widget.onAudioPressed,
+                ),
+              ],
+            ),
+          ),
+          if (state.tab != FullPlayerTab.playing)
+            NowPlayingStrip(playback: widget.playback, queue: widget.queue),
+        ],
+      ),
     );
   }
 }

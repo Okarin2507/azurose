@@ -13,6 +13,7 @@ import 'package:azurose/app/shot/shot_path.dart';
 import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/app/system_ui.dart';
 import 'package:azurose/core/platform/android_platform.dart';
+import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/bridge/frb_bridge.dart';
@@ -29,11 +30,15 @@ Future<void> main(List<String> args) async {
   // §7.3 rule 3: cap the decoded-image cache; covers are thumbnails, 48 MB is the P4 budget.
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
 
-  // WP6.5: on Android the platform plugin starts the Media3 service / engine and adopts
-  // this exact engine instance from Dart. A missing plugin (Linux or a test host) is a
-  // soft no-op; the bridge below still opens its own engine.
+  // WP6.5/WP9.7: on Android the platform plugin starts the Media3 service / engine and
+  // adopts this exact engine instance from Dart; on iOS the Swift plugin registers the
+  // AVAudioEngine backend and starts the statically linked Rust engine the same way. A
+  // missing plugin (Linux or a test host) is a soft no-op; the bridge below still opens
+  // its own engine.
   if (Platform.isAndroid) {
     await AndroidPlatform.ensureEngine();
+  } else if (Platform.isIOS) {
+    await IosPlatform.ensureEngine();
   }
 
   final Bridge bridge = FrbBridge();

@@ -116,10 +116,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       ytmEnabled: ytmEnabled,
     );
     final double width = MediaQuery.sizeOf(context).width;
-    final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
-    final bool supportsMiniPlayer = ref
-        .watch(capabilitiesProvider)
-        .supportsMiniPlayerWindow;
+    final PlatformCapabilities capabilities = ref.watch(capabilitiesProvider);
+    final bool isDesktop = capabilities.isDesktop;
+    final bool supportsMiniPlayer = capabilities.supportsMiniPlayerWindow;
     // WP5.20b (S12, D-30): the desktop mini player replaces the whole shell
     // chrome with the compact card surface; the runner has shrunk the window.
     if (supportsMiniPlayer && ref.watch(miniPlayerModeProvider)) {
@@ -220,12 +219,15 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Fixed compact rail: never extended, and no hamburger toggle.
       railCollapsed: true,
       showRailToggle: false,
-      // WP6.5: edge-to-edge safe area for every shell surface. The top inset
-      // covers the status bar on Android; the NavigationBar/player bar handle
-      // the bottom inset themselves (Scaffold removes body bottom padding).
+      // WP6.5/WP9.7: edge-to-edge safe area for every shell surface. The top
+      // inset covers the status bar / notch on Android and iOS. On compact
+      // widths the NavigationBar handles the bottom inset itself; on iPad
+      // (rail layout) the page content takes it too so scrolling never hides
+      // the last row under the Home Indicator, and the wide full-player layer
+      // replaces the player bar so it takes the bottom inset itself.
       body: SafeArea(
         top: true,
-        bottom: false,
+        bottom: layerVisible || (capabilities.isIos && width >= 600),
         left: true,
         right: true,
         child: body,

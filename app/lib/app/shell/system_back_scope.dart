@@ -37,7 +37,11 @@ class SystemBackScope extends ConsumerWidget {
     final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
     final TransientBackController transient = ref.watch(transientBackProvider);
     final double width = MediaQuery.sizeOf(context).width;
-    final bool enabled = caps.isAndroid || width < 600;
+    // iOS has no system back button: detail and full-player routes pop through
+    // the native Cupertino left-edge swipe, which a shell-level PopScope with
+    // canPop: false would block (WP9.7). Keep the interception for Android
+    // (predictive back + exit) and compact non-iOS hosts only.
+    final bool enabled = caps.isAndroid || (width < 600 && !caps.isIos);
     if (!enabled) {
       return child;
     }

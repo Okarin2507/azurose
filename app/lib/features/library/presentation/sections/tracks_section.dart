@@ -173,6 +173,8 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TrackRow track = state.tracks[index];
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final bool unsupported = isIosUnsupportedTrack(caps, track);
     final double width = MediaQuery.sizeOf(context).width;
     final String quality = trackQualityLabel(track);
     final String subtitle = <String>[
@@ -221,63 +223,80 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
           unawaited(commands.toggleLikeTracks(actionKeys())),
       onAddToPlaylist: addToPlaylist,
       onEditTags: editTags,
-      child: ui.TrackRow(
-        title: track.title,
-        subtitle: subtitle,
-        coverPath: track.coverThumbPath,
-        coverLetter: track.album,
-        durationLabel: formatDuration(track.durationS),
-        isSelected: _selection.contains(index),
-        isPlaying: playingKey == track.key,
-        playingSemanticLabel: l10n.trackPlaying,
-        onTap: () => _onRowTap(index),
-        onPlay: () => _playFrom(state, index),
-        onToggleSelected: () =>
-            setState(() => _selection = _selection.toggled(index)),
-        onPlayNext: () => unawaited(
-          commands.playNext(<String>[
-            track.key,
-          ], confirmation: l10n.snackPlaysNext(1)),
-        ),
-        onAddToQueue: () => unawaited(
-          commands.addToQueue(<String>[
-            track.key,
-          ], confirmation: l10n.snackAddedToQueue(1)),
-        ),
-        menuController: _menuControllerFor(track.key),
-        // §4.2: (+) appears on hover/focus, so T3b is two steps for a pointer
-        // user: hover the row, click (+), pick the playlist (WP5.15b).
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(AzuroseIcons.playlistPlay),
-            tooltip: l10n.actionAddToPlaylist,
-            onPressed: () => unawaited(
-              showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
-            ),
+      child: IosTrackSupport(
+        unsupported: unsupported,
+        label: l10n.iosUnsupportedFormatLabel,
+        child: ui.TrackRow(
+          title: track.title,
+          subtitle: iosTrackSubtitle(
+            subtitle,
+            unsupported: unsupported,
+            label: l10n.iosUnsupportedFormatLabel,
           ),
-        ],
-        menu: ActionMenuButton(
-          controller: _menuControllerFor(track.key),
-          tooltip: l10n.actionMoreOptions,
-          sections: TrackActions.menu(
-            commands,
-            l10n,
-            TrackTarget(
-              trackKey: track.key,
-              title: track.title,
-              onPlay: () => _playFrom(state, index),
-              onGoToArtist: artistKey == null
-                  ? null
-                  : () => context.go(LibraryRoutes.artist(artistKey)),
-              onAddToPlaylist: () => unawaited(
+          coverPath: track.coverThumbPath,
+          coverLetter: track.album,
+          durationLabel: formatDuration(track.durationS),
+          isSelected: _selection.contains(index),
+          isPlaying: playingKey == track.key,
+          playingSemanticLabel: l10n.trackPlaying,
+          onTap: unsupported ? null : () => _onRowTap(index),
+          onPlay: unsupported ? null : () => _playFrom(state, index),
+          onToggleSelected: unsupported
+              ? null
+              : () => setState(() => _selection = _selection.toggled(index)),
+          onPlayNext: unsupported
+              ? null
+              : () => unawaited(
+                  commands.playNext(<String>[
+                    track.key,
+                  ], confirmation: l10n.snackPlaysNext(1)),
+                ),
+          onAddToQueue: unsupported
+              ? null
+              : () => unawaited(
+                  commands.addToQueue(<String>[
+                    track.key,
+                  ], confirmation: l10n.snackAddedToQueue(1)),
+                ),
+          menuController: _menuControllerFor(track.key),
+          // §4.2: (+) appears on hover/focus, so T3b is two steps for a pointer
+          // user: hover the row, click (+), pick the playlist (WP5.15b).
+          actions: <Widget>[
+            IconButton(
+              icon: const Icon(AzuroseIcons.playlistPlay),
+              tooltip: l10n.actionAddToPlaylist,
+              onPressed: () => unawaited(
                 showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
               ),
-              onEditTags: () => unawaited(
-                showTagEditor(
-                  context,
-                  paths: <String>[track.key],
-                  seed: seed,
-                  trackCount: 1,
+            ),
+          ],
+          menu: ActionMenuButton(
+            controller: _menuControllerFor(track.key),
+            tooltip: l10n.actionMoreOptions,
+            sections: TrackActions.menu(
+              commands,
+              l10n,
+              TrackTarget(
+                trackKey: track.key,
+                title: track.title,
+                onPlay: unsupported ? null : () => _playFrom(state, index),
+                onGoToArtist: artistKey == null
+                    ? null
+                    : () => context.go(LibraryRoutes.artist(artistKey)),
+                onAddToPlaylist: () => unawaited(
+                  showAddToPlaylist(
+                    context,
+                    ref,
+                    trackKeys: <String>[track.key],
+                  ),
+                ),
+                onEditTags: () => unawaited(
+                  showTagEditor(
+                    context,
+                    paths: <String>[track.key],
+                    seed: seed,
+                    trackCount: 1,
+                  ),
                 ),
               ),
             ),
