@@ -76,6 +76,27 @@ class _AlbumDetailHeaderSectionState
         .read(libraryPlaybackProvider)
         .playAlbum(widget.albumKey, shuffle: shuffle)
         .ignore();
+    void addToQueue() => unawaited(
+      ref
+          .read(catalogueCommandsProvider)
+          .addAlbumToQueue(
+            widget.albumKey,
+            confirmation: l10n.snackAddedToQueue(state.total),
+          ),
+    );
+    void editTags() => unawaited(
+      showTagEditor(
+        context,
+        paths: state.tracks.map((TrackRow t) => t.key).toList(),
+        albumKey: widget.albumKey,
+        trackCount: state.total,
+        seed: TagEditorSeed(
+          album: title,
+          albumArtist: artist,
+          year: year > 0 ? year : null,
+        ),
+      ),
+    );
     Future<void> removeFromLibrary() async {
       final bool confirmed = await showConfirmDialog(
         context,
@@ -102,7 +123,7 @@ class _AlbumDetailHeaderSectionState
       coverPath: summary?.coverFullPath ?? first.coverThumbPath,
       title: title,
       artist: artist,
-      metaSuffix: metaSuffix.isEmpty ? '' : '· $metaSuffix',
+      metaSuffix: metaSuffix,
       quality: quality,
       playEnabled: state.tracks.isNotEmpty,
       onArtistTap: artistKey == null
@@ -110,6 +131,8 @@ class _AlbumDetailHeaderSectionState
           : () => context.go(LibraryRoutes.artist(artistKey)),
       onPlay: () => play(),
       onShuffle: () => play(shuffle: true),
+      onQueue: addToQueue,
+      onEditTags: editTags,
       menu: ActionMenuButton(
         controller: _menuController,
         tooltip: l10n.actionMoreOptions,
@@ -128,17 +151,7 @@ class _AlbumDetailHeaderSectionState
               albumName: title,
               artistName: artist,
             ),
-            onEditTags: () => showTagEditor(
-              context,
-              paths: state.tracks.map((TrackRow t) => t.key).toList(),
-              albumKey: widget.albumKey,
-              trackCount: state.total,
-              seed: TagEditorSeed(
-                album: title,
-                albumArtist: artist,
-                year: year > 0 ? year : null,
-              ),
-            ),
+            onEditTags: editTags,
             onRemoveFromLibrary: () => removeFromLibrary().ignore(),
           ),
         ),

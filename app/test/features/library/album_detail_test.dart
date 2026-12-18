@@ -82,6 +82,21 @@ void main() {
     expect(plays.single.argument, testAlbum.key);
   });
 
+  testWidgets('the album header queue action queues the whole album', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _pumpAlbumPage(tester);
+
+    await tester.tap(find.byTooltip('Add to queue'));
+    await tester.pumpAndSettle();
+
+    final List<BridgeCall> queued = bridge.calls
+        .where((BridgeCall call) => call.name == 'addAlbumToQueue')
+        .toList(growable: false);
+    expect(queued, hasLength(1));
+    expect(queued.single.argument, testAlbum.key);
+  });
+
   testWidgets('an album with no tracks shows the empty state after the load', (
     WidgetTester tester,
   ) async {

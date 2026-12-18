@@ -1,5 +1,6 @@
-/// One ranked track row (WP5.7): rank, cover, title/artist and plays, on a `ListTile`
-/// surface. Tapping (or Enter/Space when focused) plays the track; imported listens with
+/// One ranked track row (WP5.7, aligned to iced 1.0's ranked rows): 40 dp rank
+/// cell, 44 dp cover, title/artist and a fixed-width plays/duration block.
+/// Tapping (or Enter/Space when focused) plays the track; imported listens with
 /// no library id are display-only.
 library;
 
@@ -31,8 +32,9 @@ class RankedTrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String locale = Localizations.localeOf(context).languageCode;
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ThemeData theme = Theme.of(context);
+    final TextTheme text = theme.textTheme;
+    final ColorScheme scheme = theme.colorScheme;
     final String sub = track.album.isEmpty
         ? track.artist
         : '${track.artist} · ${track.album}';
@@ -43,22 +45,26 @@ class RankedTrackRow extends StatelessWidget {
         child: Row(
           children: <Widget>[
             SizedBox(
-              width: 32,
+              width: 40,
               child: Text(
-                '${rank + 1}',
+                '${rank + 1}'.padLeft(2, '0'),
+                textAlign: TextAlign.center,
                 style: text.bodyMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
             ),
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: CoverImage(
-                path: coverPath,
-                letter: track.title.isEmpty
-                    ? null
-                    : track.title[0].toUpperCase(),
+            SizedBox.square(
+              dimension: 44,
+              child: Card.filled(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: CoverImage(
+                  path: coverPath,
+                  letter: track.title.isEmpty
+                      ? null
+                      : track.title[0].toUpperCase(),
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -71,7 +77,7 @@ class RankedTrackRow extends StatelessWidget {
                     track.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodyLarge?.copyWith(
+                    style: text.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -79,7 +85,7 @@ class RankedTrackRow extends StatelessWidget {
                     sub,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodyMedium?.copyWith(
+                    style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
@@ -87,21 +93,28 @@ class RankedTrackRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  statsThousands(track.plays, locale),
-                  style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  statsListeningDuration(track.ms, locale, l10n),
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 96, maxWidth: 144),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    statsThousands(track.plays, locale),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodyMedium,
                   ),
-                ),
-              ],
+                  Text(
+                    statsListeningDuration(track.ms, locale, l10n),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

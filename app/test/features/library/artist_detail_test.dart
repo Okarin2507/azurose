@@ -134,6 +134,10 @@ void main() {
     expect(find.byType(ArtistDetailPage), findsOneWidget);
     expect(find.text('1 album · 2 tracks'), findsOneWidget);
     expect(find.text('Most played'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Change picture…'),
+      findsOneWidget,
+    );
     expect(find.text('One'), findsWidgets);
     expect(find.text('Two'), findsWidgets);
     expect(find.text('Album'), findsWidgets);

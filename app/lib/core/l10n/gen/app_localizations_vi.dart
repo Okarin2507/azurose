@@ -2879,6 +2879,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get playlistSmartBadge => 'Danh sách phát thông minh';
 
   @override
+  String get playlistTypeBadge => 'Danh sách phát';
+
+  @override
   String get playlistDetailLoadError => 'Không tải được danh sách phát này';
 
   @override

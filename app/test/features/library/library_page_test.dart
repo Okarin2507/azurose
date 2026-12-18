@@ -85,6 +85,62 @@ void main() {
     },
   );
 
+  testWidgets('the 1920 px album grid uses iced-like 7-column proportions', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1920, 1080),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 14),
+      albums: _albums(14),
+    );
+
+    final List<AlbumCard> cards = tester
+        .widgetList<AlbumCard>(find.byType(AlbumCard))
+        .toList(growable: false);
+    expect(cards.length, greaterThanOrEqualTo(7));
+    final double firstTop = tester.getTopLeft(find.byType(AlbumCard).first).dy;
+    final int firstRow = <int>[
+      for (int i = 0; i < cards.length; i++)
+        if ((tester.getTopLeft(find.byType(AlbumCard).at(i)).dy - firstTop)
+                .abs() <
+            1)
+          i,
+    ].length;
+    expect(firstRow, 7, reason: '7 columns at the 1920×1080 reference width');
+    final double gridWidth = tester.getSize(find.byType(GridView)).width;
+    final Size cardSize = tester.getSize(find.byType(AlbumCard).first);
+    expect(
+      cardSize.width,
+      closeTo((gridWidth - 24 * 2 - 12 * 6) / 7, 1.5),
+      reason: '24 dp side padding and 12 dp gaps around 7 cards',
+    );
+    expect(
+      cardSize.height,
+      closeTo(cardSize.width + 74, 1.5),
+      reason: 'square cover plus the fixed text block',
+    );
+  });
+
+  testWidgets('the compact album grid stays a two-column grid', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(400, 800),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 4),
+      albums: _albums(4),
+    );
+
+    final double gridWidth = tester.getSize(find.byType(GridView)).width;
+    final Size cardSize = tester.getSize(find.byType(AlbumCard).first);
+    expect(
+      cardSize.width,
+      closeTo((gridWidth - 16 * 2 - 12) / 2, 1.0),
+      reason: '16 dp side padding and two columns on compact',
+    );
+  });
+
   testWidgets('an album with no year omits the year separator', (
     WidgetTester tester,
   ) async {

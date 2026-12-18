@@ -265,8 +265,9 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
               return master;
             }
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                SizedBox(width: 340, child: master),
+                SizedBox(width: 320, child: master),
                 const VerticalDivider(width: 1),
                 Expanded(
                   child: _selected == null
@@ -274,11 +275,17 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                           icon: AzuroseIcons.playlistPlay,
                           title: l10n.playlistsSelectPrompt,
                         )
-                      : PlaylistDetailPage(
-                          playlist: _selected!,
-                          embedded: true,
-                          onResetSelection: () => setState(
-                            () => _selected = const PlaylistRef.liked(),
+                      : Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 960),
+                            child: PlaylistDetailPage(
+                              playlist: _selected!,
+                              embedded: true,
+                              onResetSelection: () => setState(
+                                () => _selected = const PlaylistRef.liked(),
+                              ),
+                            ),
                           ),
                         ),
                 ),

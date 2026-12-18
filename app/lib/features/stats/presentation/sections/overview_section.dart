@@ -152,7 +152,7 @@ class _KpiGrid extends StatelessWidget {
               .take(columns)
               .toList(growable: false);
           if (rows.isNotEmpty) {
-            rows.add(const SizedBox(height: 10));
+            rows.add(const SizedBox(height: 12));
           }
           rows.add(
             IntrinsicHeight(
@@ -160,31 +160,30 @@ class _KpiGrid extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   for (int i = 0; i < chunk.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 10),
+                    if (i > 0) const SizedBox(width: 12),
                     Expanded(
-                      child: Card(
+                      child: Card.filled(
                         margin: EdgeInsets.zero,
                         child: Padding(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Text(
-                                chunk[i].value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
                                 chunk[i].label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: text.bodyMedium?.copyWith(
+                                style: text.bodySmall?.copyWith(
                                   color: scheme.onSurfaceVariant,
                                 ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                chunk[i].value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.headlineSmall,
                               ),
                               if (chunk[i].sub != null)
                                 Text(

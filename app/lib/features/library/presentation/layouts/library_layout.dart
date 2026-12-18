@@ -69,42 +69,47 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       }
       _tabController.animateTo(next.index);
     });
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Text(
-            l10n.navLibrary,
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-        ),
-        TabBar(
-          controller: _tabController,
-          // UX_SPEC §4.2 draws the three in-page tabs left-aligned, not stretched across a
-          // 1920 px window. Scrollable + start keeps their natural width at every size class.
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          onTap: (int index) =>
-              ref.read(libraryTabProvider.notifier).select(index),
-          tabs: <Widget>[
-            Tab(text: l10n.libraryAlbumsTab),
-            Tab(text: l10n.libraryArtistsTab),
-            Tab(text: l10n.libraryTracksTab),
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 0),
+              child: Text(
+                l10n.navLibrary,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+            TabBar(
+              controller: _tabController,
+              // UX_SPEC §4.2 draws the three in-page tabs left-aligned, not stretched across a
+              // 1920 px window. Scrollable + start keeps their natural width at every size class.
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              onTap: (int index) =>
+                  ref.read(libraryTabProvider.notifier).select(index),
+              tabs: <Widget>[
+                Tab(text: l10n.libraryAlbumsTab),
+                Tab(text: l10n.libraryArtistsTab),
+                Tab(text: l10n.libraryTracksTab),
+              ],
+            ),
+            // The scan banner is a shell-level global state (§8.4, WP5.13).
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: const <Widget>[
+                  AlbumGridSection(),
+                  ArtistListSection(),
+                  TracksSection(),
+                ],
+              ),
+            ),
           ],
-        ),
-        // The scan banner is a shell-level global state (§8.4, WP5.13).
-        Expanded(
-          child: TabBarView(
-            controller: _tabController,
-            children: const <Widget>[
-              AlbumGridSection(),
-              ArtistListSection(),
-              TracksSection(),
-            ],
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
