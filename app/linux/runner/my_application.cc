@@ -11,6 +11,7 @@
 #include <clocale>
 
 #include "azurose_preinit.h"
+#include "azurose_video_texture.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -21,6 +22,9 @@ struct _MyApplication {
   // dispose. Neither outlives the application object.
   GtkWindow* window;
   FlMethodChannel* window_channel;
+  // WP10.4: the music-video texture channel/session (created with the view, disposed
+  // on window destroy or application dispose; holds no texture until Dart attaches).
+  AzuroseVideoSession* video_session;
   // WP5.20b (S12): the desktop mini-player mode resizes the same window; the
   // normal geometry (and maximized state) is saved here and restored on exit.
   gboolean mini_mode;
@@ -335,7 +339,12 @@ static void window_method_call(FlMethodChannel* channel,
 // The window is gone: drop the borrowed pointer so no late channel call or
 // state event can touch freed memory (review WP5.1 I3).
 static void window_destroyed(GtkWidget* widget, gpointer user_data) {
-  MY_APPLICATION(user_data)->window = nullptr;
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->window = nullptr;
+  if (self->video_session != nullptr) {
+    azurose_video_session_dispose(self->video_session);
+    self->video_session = nullptr;
+  }
 }
 
 // Pushes shown/hidden changes to Dart (WP5.8), so the tray Toggle the engine asks for
@@ -449,6 +458,13 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
 
+  // WP10.4: the music-video texture channel (`dev.okarin.azurose/video`). It stays idle
+  // (no texture, no timer, no pixel buffer) until Dart attaches while a video is shown.
+  if (self->video_session == nullptr) {
+    self->video_session =
+        azurose_video_session_new(fl_view_get_engine(view));
+  }
+
   // WP4.3: paint the window in the colour scheme the portal reported before the first frame, so
   // a dark desktop does not flash a white window for a hundred milliseconds. These are the two
   // neutral surfaces of the light/dark schemes; the Flutter theme takes over with the first frame.
@@ -549,6 +565,10 @@ static void my_application_dispose(GObject* object) {
                                               nullptr, nullptr);
   }
   g_clear_object(&self->window_channel);
+  if (self->video_session != nullptr) {
+    azurose_video_session_dispose(self->video_session);
+    self->video_session = nullptr;
+  }
   self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
@@ -563,6 +583,7 @@ static void my_application_class_init(MyApplicationClass* klass) {
 }
 
 static void my_application_init(MyApplication* self) {
+  self->video_session = nullptr;
   self->mini_mode = FALSE;
   self->saved_width = 1280;
   self->saved_height = 720;

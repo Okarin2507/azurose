@@ -80,3 +80,18 @@ final class PlayerController {
 /// The player controller.
 final Provider<PlayerController> playerControllerProvider =
     Provider<PlayerController>(PlayerController.new, name: 'playerController');
+
+/// Whether the full player's cover slot shows the music-video-capable surface
+/// (available, loading or shown). False keeps the existing cover widget tree
+/// exactly, so the player goldens are untouched when YTM video is absent.
+final Provider<bool> ytmVideoSurfaceVisibleProvider = Provider<bool>(
+  (Ref ref) => ref.watch(
+    projectionProvider.select(
+      (ProjectionState state) =>
+          state.ytmVideo.available ||
+          state.ytmVideo.shown ||
+          state.ytmVideo.loading,
+    ),
+  ),
+  name: 'ytmVideoSurfaceVisible',
+);

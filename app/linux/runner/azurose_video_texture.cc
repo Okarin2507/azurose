@@ -1,0 +1,397 @@
+#include "azurose_video_texture.h"
+
+#include <dlfcn.h>
+#include <limits.h>
+#include <unistd.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+namespace {
+
+using GenerationFn = uint64_t (*)();
+using CopyRgbaFn = int32_t (*)(uint8_t*, size_t, uint32_t*, uint32_t*, uint64_t*);
+using SetSurfaceSizeFn = void (*)(uint32_t, uint32_t);
+
+constexpr uint32_t kFramePumpMs = 16;
+// Hard cap on a single RGBA frame allocation (16384x16384 is already far beyond video use).
+constexpr size_t kMaxFrameBytes = size_t{512} * 1024 * 1024;
+
+void* open_bridge_library() {
+  char exe[PATH_MAX];
+  const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (length > 0) {
+    exe[length] = '\0';
+    std::string path(exe);
+    const std::string::size_type slash = path.find_last_of('/');
+    if (slash != std::string::npos) {
+      path = path.substr(0, slash) + "/lib/libazurose_bridge.so";
+      if (void* handle = dlopen(path.c_str(), RTLD_LAZY | RTLD_LOCAL)) {
+        return handle;
+      }
+    }
+  }
+  return dlopen("libazurose_bridge.so", RTLD_LAZY | RTLD_LOCAL);
+}
+
+struct VideoApi {
+  GenerationFn generation = nullptr;
+  CopyRgbaFn copy_rgba = nullptr;
+  SetSurfaceSizeFn set_surface_size = nullptr;
+
+  VideoApi() {
+    void* handle = nullptr;
+    const auto resolve = [&handle](const char* name) -> void* {
+      void* symbol = dlsym(RTLD_DEFAULT, name);
+      if (symbol == nullptr) {
+        if (handle == nullptr) {
+          handle = open_bridge_library();
+        }
+        if (handle != nullptr) {
+          symbol = dlsym(handle, name);
+        }
+      }
+      return symbol;
+    };
+    generation = reinterpret_cast<GenerationFn>(resolve("azurose_video_generation"));
+    copy_rgba = reinterpret_cast<CopyRgbaFn>(resolve("azurose_video_copy_rgba"));
+    set_surface_size =
+        reinterpret_cast<SetSurfaceSizeFn>(resolve("azurose_video_set_surface_size"));
+  }
+};
+
+VideoApi& video_api() {
+  // Thread-safe one-time resolution (C++11 static locals); rendering and the main thread may
+  // both reach this on the first frame.
+  static VideoApi api;
+  return api;
+}
+
+bool map_int(FlValue* args, const char* key, int64_t* out) {
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return false;
+  }
+  FlValue* value = fl_value_lookup_string(args, key);
+  if (value == nullptr) {
+    return false;
+  }
+  const FlValueType type = fl_value_get_type(value);
+  if (type == FL_VALUE_TYPE_INT) {
+    *out = fl_value_get_int(value);
+    return true;
+  }
+  if (type == FL_VALUE_TYPE_FLOAT) {
+    const double value_double = fl_value_get_float(value);
+    if (!std::isfinite(value_double) || value_double < 0.0 ||
+        value_double > 16384.0) {
+      return false;
+    }
+    *out = static_cast<int64_t>(value_double);
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+struct _AzuroseVideoTexture {
+  FlPixelBufferTexture parent_instance;
+  GMutex mutex;
+  uint8_t* pixels;
+  size_t capacity;
+  gboolean active;
+};
+
+G_DEFINE_TYPE(AzuroseVideoTexture, azurose_video_texture,
+              fl_pixel_buffer_texture_get_type())
+
+// Implements FlPixelBufferTexture::copy_pixels (called on Flutter's render thread).
+static gboolean azurose_video_texture_copy_pixels(FlPixelBufferTexture* texture,
+                                                  const uint8_t** out_buffer,
+                                                  uint32_t* width,
+                                                  uint32_t* height,
+                                                  GError** error) {
+  (void)error;
+  AzuroseVideoTexture* self = AZUROSE_VIDEO_TEXTURE(texture);
+  VideoApi& api = video_api();
+  static const uint8_t kEmptyPixel[4] = {0, 0, 0, 0};
+
+  g_mutex_lock(&self->mutex);
+  if (self->active && api.copy_rgba != nullptr) {
+    // The C-ABI reports `-required` when our buffer is too small; grow once and retry.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      uint32_t frame_width = 0;
+      uint32_t frame_height = 0;
+      uint64_t generation = 0;
+      const int32_t result = api.copy_rgba(self->pixels, self->capacity,
+                                           &frame_width, &frame_height, &generation);
+      if (result > 0 && self->pixels != nullptr &&
+          static_cast<size_t>(result) <= self->capacity) {
+        *out_buffer = self->pixels;
+        *width = frame_width;
+        *height = frame_height;
+        g_mutex_unlock(&self->mutex);
+        return TRUE;
+      }
+      if (result < -1) {
+        const int64_t signed_required = -static_cast<int64_t>(result);
+        if (signed_required <= 0 ||
+            static_cast<uint64_t>(signed_required) > kMaxFrameBytes) {
+          break;
+        }
+        const size_t required = static_cast<size_t>(signed_required);
+        uint8_t* resized = static_cast<uint8_t*>(g_realloc(self->pixels, required));
+        if (resized == nullptr) {
+          break;
+        }
+        self->pixels = resized;
+        self->capacity = required;
+        continue;
+      }
+      break;
+    }
+  }
+  g_mutex_unlock(&self->mutex);
+
+  // No frame yet (or the API is unavailable): a 1x1 transparent pixel keeps Flutter's
+  // renderer happy without allocating a full RGBA buffer. The texture is only marked when a
+  // new generation exists, so this is a transient frame at worst.
+  *out_buffer = kEmptyPixel;
+  *width = 1;
+  *height = 1;
+  return TRUE;
+}
+
+static void azurose_video_texture_dispose(GObject* object) {
+  AzuroseVideoTexture* self = AZUROSE_VIDEO_TEXTURE(object);
+  azurose_video_texture_clear(self);
+  G_OBJECT_CLASS(azurose_video_texture_parent_class)->dispose(object);
+}
+
+static void azurose_video_texture_finalize(GObject* object) {
+  AzuroseVideoTexture* self = AZUROSE_VIDEO_TEXTURE(object);
+  // Flutter's registrar releases its final reference only after the raster thread is done
+  // reading the buffer returned by copy_pixels; freeing `pixels` here avoids a UAF that
+  // freeing it right after unregister would cause.
+  g_free(self->pixels);
+  self->pixels = nullptr;
+  self->capacity = 0;
+  g_mutex_clear(&self->mutex);
+  G_OBJECT_CLASS(azurose_video_texture_parent_class)->finalize(object);
+}
+
+static void azurose_video_texture_class_init(AzuroseVideoTextureClass* klass) {
+  G_OBJECT_CLASS(klass)->dispose = azurose_video_texture_dispose;
+  G_OBJECT_CLASS(klass)->finalize = azurose_video_texture_finalize;
+  FL_PIXEL_BUFFER_TEXTURE_CLASS(klass)->copy_pixels =
+      azurose_video_texture_copy_pixels;
+}
+
+static void azurose_video_texture_init(AzuroseVideoTexture* self) {
+  g_mutex_init(&self->mutex);
+  self->pixels = nullptr;
+  self->capacity = 0;
+  self->active = TRUE;
+}
+
+AzuroseVideoTexture* azurose_video_texture_new(void) {
+  return AZUROSE_VIDEO_TEXTURE(
+      g_object_new(azurose_video_texture_get_type(), nullptr));
+}
+
+void azurose_video_texture_clear(AzuroseVideoTexture* texture) {
+  if (texture == nullptr) {
+    return;
+  }
+  g_mutex_lock(&texture->mutex);
+  // Only stop publishing frames here: the pixel buffer may still be read by Flutter's
+  // raster thread and is freed in finalize once the registrar drops its reference.
+  texture->active = FALSE;
+  g_mutex_unlock(&texture->mutex);
+}
+
+struct _AzuroseVideoSession {
+  FlMethodChannel* channel;
+  FlTextureRegistrar* registrar;
+  AzuroseVideoTexture* texture;
+  guint timer_id;
+  uint64_t last_generation;
+};
+
+namespace {
+
+void stop_timer(AzuroseVideoSession* self) {
+  if (self->timer_id != 0) {
+    g_source_remove(self->timer_id);
+    self->timer_id = 0;
+  }
+}
+
+void drop_texture(AzuroseVideoSession* self) {
+  stop_timer(self);
+  self->last_generation = 0;
+  if (self->texture == nullptr) {
+    return;
+  }
+  // Stop copy_pixels from touching the buffer before unregistering; the GObject finalizer
+  // frees `pixels` once Flutter's registrar releases the texture.
+  azurose_video_texture_clear(self->texture);
+  if (self->registrar != nullptr) {
+    fl_texture_registrar_unregister_texture(self->registrar,
+                                            FL_TEXTURE(self->texture));
+  }
+  g_clear_object(&self->texture);
+  // Clears the reported surface size so the renderer stops scaling for a detached view.
+  VideoApi& api = video_api();
+  if (api.set_surface_size != nullptr) {
+    api.set_surface_size(0, 0);
+  }
+}
+
+gboolean pump_frame(gpointer user_data) {
+  AzuroseVideoSession* self = static_cast<AzuroseVideoSession*>(user_data);
+  if (self->texture == nullptr) {
+    self->timer_id = 0;
+    return G_SOURCE_REMOVE;
+  }
+  VideoApi& api = video_api();
+  if (api.generation == nullptr) {
+    return G_SOURCE_CONTINUE;
+  }
+  const uint64_t generation = api.generation();
+  if (generation == 0) {
+    // Hidden/pending: reset so showing the same frame again marks it once.
+    self->last_generation = 0;
+    return G_SOURCE_CONTINUE;
+  }
+  if (generation != self->last_generation && self->registrar != nullptr) {
+    if (fl_texture_registrar_mark_texture_frame_available(
+            self->registrar, FL_TEXTURE(self->texture))) {
+      self->last_generation = generation;
+    }
+  }
+  return G_SOURCE_CONTINUE;
+}
+
+void respond_null(FlMethodCall* method_call) {
+  g_autoptr(FlValue) result = fl_value_new_null();
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("azurose/video: failed to respond: %s",
+              error != nullptr ? error->message : "unknown error");
+  }
+}
+
+void video_method_call(FlMethodChannel* channel,
+                       FlMethodCall* method_call,
+                       gpointer user_data) {
+  (void)channel;
+  AzuroseVideoSession* self = static_cast<AzuroseVideoSession*>(user_data);
+  const char* method = fl_method_call_get_name(method_call);
+  FlValue* args = fl_method_call_get_args(method_call);
+
+  if (strcmp(method, "attach") == 0) {
+    g_autoptr(FlValue) result = nullptr;
+    g_autoptr(FlMethodResponse) response = nullptr;
+    if (self->registrar == nullptr) {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "Unavailable", "texture registrar is unavailable", nullptr));
+    } else if (self->texture == nullptr) {
+      AzuroseVideoTexture* texture = azurose_video_texture_new();
+      if (!fl_texture_registrar_register_texture(self->registrar,
+                                                 FL_TEXTURE(texture))) {
+        g_clear_object(&texture);
+        response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+            "Failed", "could not register video texture", nullptr));
+      } else {
+        self->texture = texture;
+        self->last_generation = 0;
+        stop_timer(self);
+        self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
+        result = fl_value_new_int(
+            fl_texture_get_id(FL_TEXTURE(self->texture)));
+        response =
+            FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+      }
+    } else {
+      result = fl_value_new_int(fl_texture_get_id(FL_TEXTURE(self->texture)));
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    }
+    g_autoptr(GError) error = nullptr;
+    if (!fl_method_call_respond(method_call, response, &error)) {
+      g_warning("azurose/video: failed to respond to %s: %s", method,
+                error != nullptr ? error->message : "unknown error");
+    }
+    return;
+  }
+  if (strcmp(method, "setSize") == 0) {
+    int64_t width = 0;
+    int64_t height = 0;
+    if (map_int(args, "width", &width) && map_int(args, "height", &height) &&
+        width > 0 && height > 0 && width <= 16384 && height <= 16384) {
+      VideoApi& api = video_api();
+      if (api.set_surface_size != nullptr) {
+        api.set_surface_size(static_cast<uint32_t>(width),
+                             static_cast<uint32_t>(height));
+      }
+    }
+    respond_null(method_call);
+    return;
+  }
+  if (strcmp(method, "detach") == 0) {
+    drop_texture(self);
+    respond_null(method_call);
+    return;
+  }
+
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("azurose/video: failed to respond to %s: %s", method,
+              error != nullptr ? error->message : "unknown error");
+  }
+}
+
+}  // namespace
+
+AzuroseVideoSession* azurose_video_session_new(FlEngine* engine) {
+  if (engine == nullptr) {
+    return nullptr;
+  }
+  AzuroseVideoSession* self = g_new0(AzuroseVideoSession, 1);
+  if (FlTextureRegistrar* registrar = fl_engine_get_texture_registrar(engine)) {
+    self->registrar = static_cast<FlTextureRegistrar*>(g_object_ref(registrar));
+  }
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(engine), "dev.okarin.azurose/video",
+      FL_METHOD_CODEC(codec));
+  if (self->channel == nullptr) {
+    g_clear_object(&self->registrar);
+    g_free(self);
+    return nullptr;
+  }
+  fl_method_channel_set_method_call_handler(self->channel, video_method_call,
+                                            self, nullptr);
+  return self;
+}
+
+void azurose_video_session_dispose(AzuroseVideoSession* session) {
+  if (session == nullptr) {
+    return;
+  }
+  if (session->channel != nullptr) {
+    fl_method_channel_set_method_call_handler(session->channel, nullptr,
+                                              nullptr, nullptr);
+  }
+  drop_texture(session);
+  g_clear_object(&session->channel);
+  g_clear_object(&session->registrar);
+  g_free(session);
+}

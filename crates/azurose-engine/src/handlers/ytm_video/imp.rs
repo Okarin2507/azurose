@@ -443,6 +443,7 @@ mod tests {
                 FeedCell::new(),
                 platform_events,
                 platform_rx,
+                std::sync::Arc::new(std::sync::RwLock::new(None)),
             )
             .await;
             assert!(coord.ytm_video.want_video);

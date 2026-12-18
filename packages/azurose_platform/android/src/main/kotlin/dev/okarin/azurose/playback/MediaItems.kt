@@ -44,6 +44,26 @@ object ArtworkUris {
     }
 }
 
+
+/**
+ * WP10.4: the stream URLs behind one `StreamWithVideo` item. YouTube Music adaptive formats
+ * deliver video-only and audio-only streams separately; a muxed/identical URL is one stream.
+ * Pure so the merge plan is JVM-testable.
+ */
+internal fun videoStreamParts(videoUrl: String, audioUrl: String): List<String> {
+    val video = videoUrl.trim()
+    val audio = audioUrl.trim()
+    return when {
+        video.isEmpty() && audio.isEmpty() -> emptyList()
+        video.isEmpty() -> listOf(audio)
+        audio.isEmpty() || video == audio -> listOf(video)
+        else -> listOf(video, audio)
+    }
+}
+
+/** Tag carried on a Media3 `MediaItem` through `setMediaSources`/`swapHandle`/`reloadCurrent`. */
+internal data class VideoStreamTag(val parts: List<String>)
+
 /**
  * `mediaId` is the track identity (`TrackDetailU.key` — the absolute path, or the SAF
  * logical id): that is what the engine's queue matches when the backend moves on by itself.
