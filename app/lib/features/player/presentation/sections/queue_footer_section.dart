@@ -42,16 +42,34 @@ class QueueFooterSection extends StatelessWidget {
     final String summary = allLoaded && seconds > 0
         ? l10n.queueFooterSummary(upcoming, formatDuration(seconds))
         : l10n.queueFooterTracks(upcoming);
-    return Row(
-      children: <Widget>[
-        const SizedBox(width: 16),
-        Expanded(child: Text(summary)),
-        TextButton(
-          onPressed: canSave ? onSave : null,
-          child: Text(l10n.queueSaveAsPlaylist),
-        ),
-        const SizedBox(width: 8),
-      ],
+    final Widget save = TextButton(
+      onPressed: canSave ? onSave : null,
+      child: Text(l10n.queueSaveAsPlaylist),
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (MediaQuery.sizeOf(context).width < 600) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(summary),
+                Align(alignment: Alignment.centerRight, child: save),
+              ],
+            ),
+          );
+        }
+        return Row(
+          children: <Widget>[
+            const SizedBox(width: 16),
+            Expanded(child: Text(summary)),
+            save,
+            const SizedBox(width: 8),
+          ],
+        );
+      },
     );
   }
 }

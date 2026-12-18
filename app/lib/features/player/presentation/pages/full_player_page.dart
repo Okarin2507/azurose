@@ -20,6 +20,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/presentation/layouts/compact_player_surface.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_compact_layout.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
@@ -163,6 +164,25 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
       );
     }
     final Track? track = selected.playback.current;
+    // WP6.5: the compact (< 600 dp) route is a full-screen tonal surface with
+    // safe-area-aware chrome (Compose NowPlayingScreen parity); Medium keeps
+    // the existing chrome + compact tab layout.
+    if (width < 600) {
+      return _host(
+        context,
+        width,
+        CompactPlayerSurface(
+          playback: selected.playback,
+          queue: selected.queue,
+          audio: selected.audio,
+          platform: selected.platform,
+          coverPath: coverPath,
+          titleBar: widget.titleBar,
+          onClose: _close,
+          onAudioPressed: _openAudioSettings,
+        ),
+      );
+    }
     return _host(
       context,
       width,

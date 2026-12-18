@@ -48,6 +48,9 @@ final class AudioPanelActions {
   Future<bool> setCrossfadeSeconds(int seconds) =>
       _guard(() => _bridge.setCrossfadeSeconds(seconds), 'setCrossfadeSeconds');
 
+  Future<bool> setEqEnabled(bool enabled) =>
+      _guard(() => _bridge.setEqEnabled(enabled), 'setEqEnabled');
+
   Future<bool> refreshDevices() =>
       _guard(() => _bridge.refreshDevices(), 'refreshDevices');
 

@@ -7,15 +7,20 @@
 /// a first run. "Skip for now" is remembered in the engine's existing
 /// `ui.`-prefixed UI-state store (GAP-U1), not in a new file.
 ///
-/// The folder pick itself goes through the bridge (the Linux portal picker)
+/// Desktop: the folder pick goes through the bridge (the Linux portal picker)
 /// and the resulting folders are sent as `Library::ScanFolders`; the scan
 /// banner and the empty-library states react to the projection from there.
+/// Android (WP6.5): the primary action requests the media/notification runtime
+/// permissions through the platform channel, then asks the plugin to refresh
+/// the MediaStore/SAF feed and rescan; completion is remembered in the same
+/// `ui.` store so an empty library does not re-show the welcome screen.
 library;
 
 import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,17 +28,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// The persisted "Skip for now" flag, as a JSON text in the `ui.` store.
 const String onboardingSkippedUiKey = 'ui.onboarding_skipped';
 
+/// Android permission onboarding completed (persisted UI state; WP6.5).
+const String onboardingAndroidCompletedUiKey = 'ui.android_onboarded';
+
 /// What the onboarding screen and the router gate need to know.
 final class OnboardingState {
   const OnboardingState({
     this.skipped,
     this.foldersChosen = false,
+    this.completed = false,
     this.picking = false,
     this.pickFailed = false,
     this.pickUnavailable = false,
+    this.androidDenied = false,
   });
 
-  /// Null while the persisted skip flag is still loading; then true/false.
+  /// Null while the persisted skip / completion flags are still loading; then true/false.
   final bool? skipped;
 
   /// Folders were picked and a scan was sent this session (the projection's
@@ -41,10 +51,13 @@ final class OnboardingState {
   /// first scan must not bounce the user back here).
   final bool foldersChosen;
 
-  /// The folder picker is open (or its result is being sent).
+  /// Android: permission was granted and the feed refresh started (persisted).
+  final bool completed;
+
+  /// The picker / permission prompt is open (or its result is being sent).
   final bool picking;
 
-  /// The picker failed to open; the screen shows its failure sentence and
+  /// The folder picker failed to open; the screen shows its failure sentence and
   /// the same button retries.
   final bool pickFailed;
 
@@ -53,22 +66,29 @@ final class OnboardingState {
   /// remains (WP5.13 review).
   final bool pickUnavailable;
 
+  /// Android: the media permission was refused; show the recovery sentence.
+  final bool androidDenied;
+
   OnboardingState copyWith({
     bool? skipped,
     bool? foldersChosen,
+    bool? completed,
     bool? picking,
     bool? pickFailed,
     bool? pickUnavailable,
+    bool? androidDenied,
   }) => OnboardingState(
     skipped: skipped ?? this.skipped,
     foldersChosen: foldersChosen ?? this.foldersChosen,
+    completed: completed ?? this.completed,
     picking: picking ?? this.picking,
     pickFailed: pickFailed ?? this.pickFailed,
     pickUnavailable: pickUnavailable ?? this.pickUnavailable,
+    androidDenied: androidDenied ?? this.androidDenied,
   );
 }
 
-/// Owns the skip flag and the folder-pick flow.
+/// Owns the skip/completion flags and the pick / permission flows.
 final class OnboardingController extends Notifier<OnboardingState> {
   bool _disposed = false;
 
@@ -83,16 +103,18 @@ final class OnboardingController extends Notifier<OnboardingState> {
 
   Future<void> _loadSkipped() async {
     bool skipped = false;
+    bool completed = false;
     try {
       final Map<String, String> uiState = await _bridge.uiState();
       skipped = uiState[onboardingSkippedUiKey] == 'true';
+      completed = uiState[onboardingAndroidCompletedUiKey] == 'true';
     } on Object catch (error) {
       // A failed read must not strand a first-run user without onboarding;
       // the projection still gates on folders/track count.
       debugPrint('OnboardingController: ui state read failed: $error');
     }
     if (!_disposed) {
-      state = state.copyWith(skipped: skipped);
+      state = state.copyWith(skipped: skipped, completed: completed);
     }
   }
 
@@ -146,6 +168,42 @@ final class OnboardingController extends Notifier<OnboardingState> {
       );
     }
   }
+
+  /// Android: request media/notification permissions, then refresh the feed.
+  ///
+  /// The plugin's `refreshLibraryFeed` re-gathers MediaStore/SAF, pushes it to
+  /// the engine and sends the rescan; completion is persisted so an empty
+  /// library lands on the normal empty state instead of looping back here.
+  Future<void> requestAndroidAccess() async {
+    if (state.picking) {
+      return;
+    }
+    state = state.copyWith(
+      picking: true,
+      androidDenied: false,
+      pickFailed: false,
+    );
+    final AndroidPermissions? permissions =
+        await AndroidPlatform.requestPermissions();
+    if (_disposed) {
+      return;
+    }
+    if (permissions == null || !permissions.audio) {
+      state = state.copyWith(picking: false, androidDenied: true);
+      return;
+    }
+    await AndroidPlatform.refreshLibraryFeed();
+    try {
+      await _bridge.setUiState(<String, String?>{
+        onboardingAndroidCompletedUiKey: 'true',
+      });
+    } on Object catch (error) {
+      debugPrint('OnboardingController: Android completion persist failed: $error');
+    }
+    if (!_disposed) {
+      state = state.copyWith(picking: false, completed: true);
+    }
+  }
 }
 
 /// The onboarding controller.
@@ -160,9 +218,9 @@ onboardingControllerProvider =
 /// Whether the first-run screen must show now (the router's gate, §4.10).
 ///
 /// True only on a ready projection with no configured library folder, no
-/// tracks, no scan running, no folders chosen this session, and no persisted
-/// skip. While the skip flag is still loading this stays false, so a skipped
-/// user never flashes the welcome screen.
+/// tracks, no scan running, no folders chosen this session, no Android
+/// completion, and no persisted skip. While the skip flag is still loading
+/// this stays false, so a skipped user never flashes the welcome screen.
 final Provider<bool> onboardingRequiredProvider = Provider<bool>((Ref ref) {
   final ProjectionState projection = ref.watch(projectionProvider);
   final OnboardingState onboarding = ref.watch(onboardingControllerProvider);
@@ -170,7 +228,9 @@ final Provider<bool> onboardingRequiredProvider = Provider<bool>((Ref ref) {
   if (projection.status != ProjectionStatus.ready || snapshot == null) {
     return false;
   }
-  if (onboarding.skipped != false || onboarding.foldersChosen) {
+  if (onboarding.skipped != false ||
+      onboarding.foldersChosen ||
+      onboarding.completed) {
     return false;
   }
   final LibraryMeta meta = snapshot.libraryMeta;

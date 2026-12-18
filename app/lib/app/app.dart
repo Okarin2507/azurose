@@ -6,6 +6,7 @@ import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shutdown.dart';
+import 'package:azurose/app/system_ui.dart';
 import 'package:azurose/app/shell/app_snackbar_host.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -16,6 +17,7 @@ import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -101,13 +103,18 @@ class AzuroseApp extends ConsumerWidget {
           // MediaQuery override (WP5.8).
           builder: (BuildContext context, Widget? child) {
             final MediaQueryData mediaQuery = MediaQuery.of(context);
-            return MediaQuery(
-              data: mediaQuery.copyWith(
-                disableAnimations:
-                    mediaQuery.disableAnimations || !animationsEnabled,
-              ),
-              child: AppSnackBarHost(
-                child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+            // WP6.5: transparent system bars with icon brightness matching the
+            // active theme (light surfaces get dark icons, dark surfaces light).
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: systemUiOverlayStyleFor(Theme.of(context).brightness),
+              child: MediaQuery(
+                data: mediaQuery.copyWith(
+                  disableAnimations:
+                      mediaQuery.disableAnimations || !animationsEnabled,
+                ),
+                child: AppSnackBarHost(
+                  child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+                ),
               ),
             );
           },

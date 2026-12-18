@@ -81,8 +81,13 @@ class _SeekBarState extends ConsumerState<SeekBar> {
           final double shown = clampDouble(_dragValue ?? value, 0, max);
           return LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
+              // At larger text scales the remaining label needs more room; drop it
+              // below the scaled threshold so a narrow compact strip never overflows.
+              final double labelScale = MediaQuery.textScalerOf(
+                context,
+              ).scale(1);
               final bool showRemaining =
-                  constraints.maxWidth >= _bothLabelsMinWidth;
+                  constraints.maxWidth >= _bothLabelsMinWidth * labelScale;
               final TextStyle? labelStyle = text.labelSmall?.copyWith(
                 color: widget.labelColor,
               );

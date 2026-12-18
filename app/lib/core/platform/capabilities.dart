@@ -45,6 +45,9 @@ final class PlatformCapabilities {
   /// Linux, Windows: keyboard, hover, right-click, a title bar.
   bool get isDesktop => os == HostOs.linux || os == HostOs.windows;
 
+  /// Android: system back, runtime media permissions and edge-to-edge.
+  bool get isAndroid => os == HostOs.android;
+
   /// Only the desktop app integrates with a StatusNotifierItem tray.
   bool get hasTray => os == HostOs.linux || os == HostOs.windows;
 

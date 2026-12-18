@@ -276,6 +276,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                 : 16;
             final AlbumGridMetrics metrics = AlbumGridMetrics.forGridWidth(
               constraints.maxWidth - horizontalPadding * 2,
+              textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
             );
             return NotificationListener<ScrollNotification>(
               onNotification: (ScrollNotification notification) {

@@ -31,19 +31,49 @@ class SearchGroupSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    // Large text on compact screens needs an ellipsizing heading row; desktop
+    // and 100% compact keep the exact wireframe layout.
+    final bool tightHeading =
+        MediaQuery.sizeOf(context).width < 600 &&
+        MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Text(heading, style: text.titleSmall),
-              const Spacer(),
-              if (showAllLabel != null && onShowAll != null)
-                TextButton(onPressed: onShowAll, child: Text(showAllLabel!)),
-            ],
-          ),
+          if (tightHeading)
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    heading,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleSmall,
+                  ),
+                ),
+                if (showAllLabel != null && onShowAll != null)
+                  Flexible(
+                    child: TextButton(
+                      onPressed: onShowAll,
+                      child: Text(
+                        showAllLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          else
+            Row(
+              children: <Widget>[
+                Text(heading, style: text.titleSmall),
+                const Spacer(),
+                if (showAllLabel != null && onShowAll != null)
+                  TextButton(onPressed: onShowAll, child: Text(showAllLabel!)),
+              ],
+            ),
           ...children,
           if (truncatedLabel != null)
             Padding(

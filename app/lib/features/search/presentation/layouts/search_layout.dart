@@ -14,6 +14,7 @@ import 'dart:async';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_activation_controller.dart';
@@ -39,6 +40,7 @@ class SearchLayout extends ConsumerStatefulWidget {
 }
 
 class _SearchLayoutState extends ConsumerState<SearchLayout> {
+  late final TransientBackController _back;
   final FocusNode _fieldFocusNode = FocusNode(debugLabel: 'search');
   late final TextEditingController _fieldController;
   final Map<String, FocusNode> _rowFocusNodes = <String, FocusNode>{};
@@ -67,6 +69,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   @override
   void initState() {
     super.initState();
+    _back = ref.read(transientBackProvider);
     _fieldFocusNode.addListener(_onFieldFocusChanged);
     _hardwareHandler = _onHardwareKey;
     HardwareKeyboard.instance.addHandler(_hardwareHandler);
@@ -98,13 +101,33 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   /// while the field has focus the top hit is the highlighted one, so
   /// regaining the field resets the highlight to it.
   void _onFieldFocusChanged() {
+    _syncBackLayer();
     if (_fieldFocusNode.hasFocus && _highlightedIndex != 0 && mounted) {
       setState(() => _highlightedIndex = 0);
     }
   }
 
+  /// Search focus is a §2.3 transient layer: system back leaves the field first.
+  void _syncBackLayer() {
+    if (!mounted) {
+      return;
+    }
+    final TransientBackController back = _back;
+    if (_fieldFocusNode.hasFocus) {
+      back.register(this, () {
+        if (_fieldFocusNode.hasFocus) {
+          _fieldFocusNode.unfocus();
+        }
+        return true;
+      });
+    } else {
+      back.unregister(this);
+    }
+  }
+
   @override
   void dispose() {
+    _back.unregister(this);
     _fieldFocusNode.removeListener(_onFieldFocusChanged);
     HardwareKeyboard.instance.removeHandler(_hardwareHandler);
     _fieldFocusNode.dispose();

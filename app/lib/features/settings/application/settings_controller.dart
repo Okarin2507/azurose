@@ -16,6 +16,8 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/android_platform.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -119,8 +121,30 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   /// Re-queries the output devices.
   Future<bool> refreshDevices() => _fire(_bridge.refreshDevices);
 
-  /// Rescans every library folder (also F5).
-  Future<bool> rescanLibrary() => _fire(_bridge.rescanLibrary);
+  /// Rescans every library folder (also F5). On Android every user rescan
+  /// re-gathers the MediaStore/SAF feed first (`refreshLibraryFeed`, WP6.4);
+  /// Linux keeps the bare engine command.
+  Future<bool> rescanLibrary() async {
+    if (ref.read(capabilitiesProvider).isAndroid) {
+      final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
+      if (refreshed != null) {
+        return refreshed;
+      }
+    }
+    return _fire(_bridge.rescanLibrary);
+  }
+
+  /// Android: requests the media/notification runtime permissions, then asks
+  /// the plugin to refresh the library feed and rescan (WP6.5).
+  Future<bool> ensureAndroidAudioAccess() async {
+    final AndroidPermissions? permissions =
+        await AndroidPlatform.requestPermissions();
+    if (permissions == null || !permissions.audio) {
+      return false;
+    }
+    final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
+    return refreshed ?? false;
+  }
 
   /// Stops a running library scan.
   Future<bool> cancelScan() => _fire(_bridge.cancelScan);

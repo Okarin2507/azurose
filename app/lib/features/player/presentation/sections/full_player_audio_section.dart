@@ -61,16 +61,32 @@ class FullPlayerAudioSection extends ConsumerWidget {
             ],
           ),
         ),
-        ListTile(
-          title: Text(l10n.outputChipTooltip),
-          trailing: OutputChip(
-            status: platform.directStatus,
-            audioKind: audio.bitPerfectKind,
-            streamInfo: platform.streamInfo,
-            onPressed: onOutputPressed,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                l10n.outputChipTooltip,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  OutputChip(
+                    status: platform.directStatus,
+                    audioKind: audio.bitPerfectKind,
+                    streamInfo: platform.streamInfo,
+                    onPressed: onOutputPressed,
+                  ),
+                  if (spec != null) StreamSpecChip(label: spec),
+                ],
+              ),
+            ],
           ),
         ),
-        if (spec != null) ListTile(title: StreamSpecChip(label: spec)),
       ],
     );
   }

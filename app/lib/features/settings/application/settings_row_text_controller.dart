@@ -92,6 +92,10 @@ SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
         title: l10n.settingsLibraryFolders,
         description: l10n.settingsLibraryFoldersDescription,
       ),
+      'androidPermissions' => (
+        title: l10n.settingsAndroidMusicAccess,
+        description: l10n.settingsAndroidMusicAccessDescription,
+      ),
       'watchFolders' => (
         title: l10n.settingsWatchFolders,
         description: l10n.settingsWatchFoldersDescription,

@@ -90,7 +90,7 @@ class PlayerBar extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             if (constraints.maxWidth < 600) {
-              return MiniPlayer(
+              return CompactMiniPlayer(
                 playback: playback,
                 audio: audio,
                 platform: platform,

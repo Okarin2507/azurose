@@ -1141,11 +1141,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayerPage), findsOneWidget);
 
-    // AppBar close (not the title bar's window-close X above it).
+    // Compact header back arrow (WP6.5; not the title bar's close X).
     await tester.tap(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.byIcon(AzuroseIcons.close),
+        matching: find.byIcon(AzuroseIcons.arrowBack),
       ),
     );
     await tester.pumpAndSettle();

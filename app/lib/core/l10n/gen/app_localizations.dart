@@ -125,6 +125,12 @@ abstract class AppLocalizations {
   /// **'Stats'**
   String get navStats;
 
+  /// Destination 4 slot while YouTube Music is enabled (D-30, UX_SPEC §2.6).
+  ///
+  /// In en, this message translates to:
+  /// **'YT Music'**
+  String get navYtMusic;
+
   /// Destination 5: grouped settings (UX_SPEC §2.1).
   ///
   /// In en, this message translates to:
@@ -1607,6 +1613,30 @@ abstract class AppLocalizations {
   /// **'Library folders'**
   String get settingsLibraryFolders;
 
+  /// Android library setting label: runtime media and notification permissions (UX_SPEC §6.2 group 4).
+  ///
+  /// In en, this message translates to:
+  /// **'Music access'**
+  String get settingsAndroidMusicAccess;
+
+  /// One-line description of the Android music access action (UX_SPEC §10.5).
+  ///
+  /// In en, this message translates to:
+  /// **'Let Azurose read audio, cover art and send media notifications.'**
+  String get settingsAndroidMusicAccessDescription;
+
+  /// Android library action: request the media and notification runtime permissions and rescan.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access'**
+  String get settingsAndroidMusicAccessAction;
+
+  /// Snackbar after Android media access was denied in Settings → Library.
+  ///
+  /// In en, this message translates to:
+  /// **'Music access was not granted.'**
+  String get settingsAndroidMusicAccessDenied;
+
   /// One-line description of the library folders list (UX_SPEC §10.5).
   ///
   /// In en, this message translates to:
@@ -2912,6 +2942,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add your music'**
   String get onboardingTitle;
+
+  /// First-run onboarding title on Android (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access to your music'**
+  String get onboardingAndroidTitle;
+
+  /// First-run onboarding body sentence on Android (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose reads the music on this device and keeps your library up to date.'**
+  String get onboardingAndroidBody;
+
+  /// First-run primary action on Android: request media and notification access (UX_SPEC §4.10 S16).
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access'**
+  String get onboardingAndroidAllow;
+
+  /// First-run onboarding body on Android after the media permission was denied (UX_SPEC §8.1 S16 error column).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose can\'t read your music without permission. Try again or allow it in Android settings.'**
+  String get onboardingAndroidDeniedBody;
 
   /// First-run onboarding body sentence (UX_SPEC §4.10 S16).
   ///

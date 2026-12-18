@@ -25,6 +25,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navStats => 'Stats';
 
   @override
+  String get navYtMusic => 'YT Music';
+
+  @override
   String get navSettings => 'Settings';
 
   @override
@@ -891,6 +894,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLibraryFolders => 'Library folders';
 
   @override
+  String get settingsAndroidMusicAccess => 'Music access';
+
+  @override
+  String get settingsAndroidMusicAccessDescription =>
+      'Let Azurose read audio, cover art and send media notifications.';
+
+  @override
+  String get settingsAndroidMusicAccessAction => 'Allow access';
+
+  @override
+  String get settingsAndroidMusicAccessDenied =>
+      'Music access was not granted.';
+
+  @override
   String get settingsLibraryFoldersDescription =>
       'Folders Azurose scans for music.';
 
@@ -1665,6 +1682,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingTitle => 'Add your music';
+
+  @override
+  String get onboardingAndroidTitle => 'Allow access to your music';
+
+  @override
+  String get onboardingAndroidBody =>
+      'Azurose reads the music on this device and keeps your library up to date.';
+
+  @override
+  String get onboardingAndroidAllow => 'Allow access';
+
+  @override
+  String get onboardingAndroidDeniedBody =>
+      'Azurose can\'t read your music without permission. Try again or allow it in Android settings.';
 
   @override
   String get onboardingBody =>

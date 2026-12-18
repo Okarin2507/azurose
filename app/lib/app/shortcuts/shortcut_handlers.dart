@@ -13,8 +13,7 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
-import 'package:azurose/app/shell/mini_player_mode_controller.dart';
-import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
 import 'package:azurose/core/actions/focus_guards.dart';
@@ -22,6 +21,7 @@ import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
@@ -126,7 +126,8 @@ final class ShortcutHandlers {
   /// destination already shown changes no location (fix 5).
   void goToDestination(int index) {
     _closeLayerExplicitly();
-    _router.go(destinationPaths[index]);
+    final bool ytmEnabled = _ref.read(ytmEnabledProvider);
+    _router.go(destinationPathsFor(ytmEnabled: ytmEnabled)[index]);
   }
 
   /// Q / L (§2.4, §9.2): toggle the pane on wide windows, select the

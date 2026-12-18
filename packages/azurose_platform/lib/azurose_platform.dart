@@ -1,12 +1,38 @@
 import 'package:flutter/services.dart';
 
-/// Dart face of the Android platform plugin (WP6.2).
+/// The runtime permission state reported by the Android plugin (`AppPermissions.kt`).
+class AndroidPermissions {
+  const AndroidPermissions({required this.audio, required this.notifications});
+
+  /// MediaStore audio access (the library feed needs this).
+  final bool audio;
+
+  /// Notification permission (`POST_NOTIFICATIONS`; always true before Android 13).
+  final bool notifications;
+
+  static AndroidPermissions? fromMap(Object? raw) {
+    if (raw is! Map<Object?, Object?>) {
+      return null;
+    }
+    return AndroidPermissions(
+      audio: raw['audio'] == true,
+      notifications: raw['notifications'] == true,
+    );
+  }
+
+  @override
+  String toString() =>
+      'AndroidPermissions(audio: $audio, notifications: $notifications)';
+}
+
+/// Dart face of the Android platform plugin (WP6.2, WP6.4, WP6.5).
 ///
 /// The plugin does the engine-heavy work natively: `AzurosePlatformPlugin` (Kotlin)
 /// registers the mobile playback backend with the Rust engine the moment the Flutter
 /// engine attaches — before Dart's first bridge `init` — so the service and the UI always
 /// share the one engine (D-12). Dart only needs this channel to make sure the media
-/// service is running before it initializes the bridge:
+/// service is running before it initializes the bridge, and for the Android runtime
+/// media/notification permissions and feed refreshes (WP6.5).
 ///
 /// ```dart
 /// await AzurosePlatform.ensureEngine();
@@ -36,5 +62,25 @@ class AzurosePlatform {
   /// `instanceId()` value: they must match within the process.
   static Future<int?> engineInstanceId() {
     return _channel.invokeMethod<int>('engineInstanceId');
+  }
+
+  /// Reads the current media and notification permission state without prompting.
+  static Future<AndroidPermissions?> checkPermissions() =>
+      _permissions('checkPermissions');
+
+  /// Prompts for the missing media and notification permissions (Android 13+), then
+  /// reports the resulting state as `{audio, notifications}`.
+  static Future<AndroidPermissions?> requestPermissions() =>
+      _permissions('requestPermissions');
+
+  static Future<AndroidPermissions?> _permissions(String method) async {
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(method);
+      return AndroidPermissions.fromMap(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
   }
 }
