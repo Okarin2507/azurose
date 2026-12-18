@@ -208,13 +208,11 @@ class _CoverVideoToggle extends StatelessWidget {
       segments: <ButtonSegment<bool>>[
         ButtonSegment<bool>(
           value: false,
-          // TODO(WP10.2c merge): use l10n.playerVideoCover once the ARB lands.
-          label: Text(l10n.tagFieldCover),
+          label: Text(l10n.playerVideoModeCover),
         ),
-        const ButtonSegment<bool>(
+        ButtonSegment<bool>(
           value: true,
-          // TODO(WP10.2c merge): use l10n.playerVideoVideo once the ARB lands.
-          label: Text('Video'),
+          label: Text(l10n.playerVideoModeVideo),
         ),
       ],
       selected: <bool>{showVideo},
