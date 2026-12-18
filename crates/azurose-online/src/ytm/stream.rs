@@ -246,6 +246,9 @@ fn map_player_status(status: u16, bytes: &[u8], signed: bool) -> Result<(), YtmE
                 Err(YtmError::Permanent("YouTube refused the request".to_owned()))
             }
         }
+        404 => Err(YtmError::Permanent(
+            "This track is not found or private".to_owned(),
+        )),
         429 => Err(YtmError::Transient(
             "YouTube Music is rate limiting requests; try again shortly".to_owned(),
         )),
@@ -567,8 +570,14 @@ impl PlayerSession {
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
-        let solved = solver::solve_cipher(&player.id, Arc::clone(&player.js), cipher)
-            .map_err(|e| YtmError::Transient(format!("signature solver failed: {e}")))?;
+        let solved = solver::solve_cipher(&player.id, Arc::clone(&player.js), cipher, cancel)
+            .map_err(|e| {
+                if e == solver::SOLVER_CANCELLED || cancel.load(Ordering::Relaxed) {
+                    YtmError::Cancelled
+                } else {
+                    YtmError::Transient(format!("signature solver failed: {e}"))
+                }
+            })?;
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
@@ -903,7 +912,9 @@ pub(crate) fn parse_stream_expiry(url: &str, now: SystemTime) -> SystemTime {
     let max_expiry = now + CACHE_MAX_TTL;
     match parse_expire_unix(url) {
         Some(secs) => {
-            let server_exp = UNIX_EPOCH + Duration::from_secs(secs);
+            let Some(server_exp) = UNIX_EPOCH.checked_add(Duration::from_secs(secs)) else {
+                return max_expiry;
+            };
             let safe = server_exp
                 .checked_sub(Duration::from_secs(300))
                 .unwrap_or(now);

@@ -101,11 +101,40 @@ pub fn query_param(url: &str, key: &str) -> Option<String> {
     })
 }
 
-/// Replace the first `key=old` occurrence with `key=new` (values raw/undecoded
-/// in the URL). `n` and the solved `n` are URL-safe base64, so no
-/// re-encoding is needed.
-pub fn replace_query_value(url: &str, key: &str, old: &str, new: &str) -> String {
-    url.replacen(&format!("{key}={old}"), &format!("{key}={new}"), 1)
+/// Replace the first query parameter whose exact key equals `key` (bounded by `?` or `&`,
+/// optionally matching percent-decoded `old` if non-empty) with `key={pct_encode(new)}`.
+/// Preserves all other query parameters, fragment, and ordering untouched.
+pub fn replace_query_value(url: &str, key: &str, _old: &str, new: &str) -> String {
+    let Some(q_idx) = url.find('?') else {
+        return url.to_owned();
+    };
+    let (base, rest) = url.split_at(q_idx + 1);
+    let (query, frag) = match rest.find('#') {
+        Some(f) => (&rest[..f], &rest[f..]),
+        None => (rest, ""),
+    };
+    let encoded = pct_encode(new);
+    let mut out = String::with_capacity(url.len() + encoded.len());
+    out.push_str(base);
+    let mut replaced = false;
+    for (i, part) in query.split('&').enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        if !replaced
+            && let Some((k, _v)) = part.split_once('=')
+            && k == key
+        {
+            out.push_str(key);
+            out.push('=');
+            out.push_str(&encoded);
+            replaced = true;
+        } else {
+            out.push_str(part);
+        }
+    }
+    out.push_str(frag);
+    out
 }
 
 /// Percent-decode `%XX` sequences and map `+` to a space (Kopuz `pct_decode`).

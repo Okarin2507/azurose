@@ -326,3 +326,13 @@
         );
         assert_eq!(extract_signature_timestamp("var x={};"), None);
     }
+
+    #[test]
+    fn replace_query_value_respects_param_boundaries_and_percent_encodes() {
+        let url = "https://r1.googlevideo.com/videoplayback?mn=abc&itag=251&n=a%2Bb#frag";
+        let out = replace_query_value(url, "n", "a+b", "x+y/z=1");
+        assert_eq!(
+            out,
+            "https://r1.googlevideo.com/videoplayback?mn=abc&itag=251&n=x%2By%2Fz%3D1#frag"
+        );
+    }

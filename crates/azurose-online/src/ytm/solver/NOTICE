@@ -2,7 +2,7 @@ Vendored solver scripts
 ========================
 
 `lib.min.js` and `core.min.js` in this directory are vendored verbatim from
-yt-dlp's `yt_dlp_ejs` package and are NOT covered by Kopuz's license.
+yt-dlp's `yt_dlp_ejs` package and are NOT covered by Azurose's license.
 
   Source:  https://github.com/yt-dlp/ejs  (shipped via the yt_dlp_ejs PyPI/pip package)
   License: The Unlicense (public domain dedication)

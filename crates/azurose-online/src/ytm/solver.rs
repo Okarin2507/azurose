@@ -5,10 +5,10 @@
 //! embedded in the binary and executed in-process. One worker is shared process-wide so the
 //! expensive `base.js` extraction is installed once per player revision.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use rquickjs::{CatchResultExt, Context, Runtime, Value};
 
@@ -18,22 +18,25 @@ use super::decipher::{self, SignatureCipher};
 const INSTALL_TIMEOUT_MS: u64 = 45_000;
 /// Matches Kotlin's `SOLVE_TIMEOUT_MS`.
 const SOLVE_TIMEOUT_MS: u64 = 10_000;
+/// Poll cadence while waiting for the solver thread so cancellation wakes quickly.
+const CANCEL_POLL_STEP: Duration = Duration::from_millis(25);
 /// Upper bound for the embedded JS heap. The 3 MB `base.js` AST needs well under this.
 const JS_MEMORY_LIMIT_BYTES: usize = 384 * 1024 * 1024;
+
+pub(crate) const SOLVER_CANCELLED: &str = "cancelled";
 
 enum Command {
     Solve {
         player_id: String,
         base_js: Arc<str>,
         cipher: SignatureCipher,
+        cancel: Arc<AtomicBool>,
         reply: Sender<Result<String, String>>,
     },
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+fn elapsed_ms(origin: Instant) -> u64 {
+    origin.elapsed().as_millis().min(u64::MAX as u128) as u64
 }
 
 fn spawn_worker() -> Result<Sender<Command>, String> {
@@ -56,12 +59,24 @@ fn worker_loop(rx: Receiver<Command>) {
     runtime.set_memory_limit(JS_MEMORY_LIMIT_BYTES);
     // 2 MiB matches the Android sandbox headroom for the recursive AST walker.
     runtime.set_max_stack_size(2 * 1024 * 1024);
+    let origin = Instant::now();
     let deadline = Arc::new(AtomicU64::new(0));
+    let active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::new(Mutex::new(None));
     {
         let deadline = Arc::clone(&deadline);
+        let active_cancel = Arc::clone(&active_cancel);
         runtime.set_interrupt_handler(Some(Box::new(move || {
             let d = deadline.load(Ordering::Relaxed);
-            d != 0 && now_ms() > d
+            if d != 0 && elapsed_ms(origin) > d {
+                return true;
+            }
+            if let Ok(guard) = active_cancel.try_lock()
+                && let Some(flag) = guard.as_ref()
+                && flag.load(Ordering::Relaxed)
+            {
+                return true;
+            }
+            false
         })));
     }
     let context = match Context::full(&runtime) {
@@ -81,17 +96,36 @@ fn worker_loop(rx: Receiver<Command>) {
                 player_id,
                 base_js,
                 cipher,
+                cancel,
                 reply,
             } = cmd;
+            if cancel.load(Ordering::Relaxed) {
+                let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                continue;
+            }
+            {
+                let mut guard = active_cancel
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *guard = Some(Arc::clone(&cancel));
+            }
             let result = solve_with_runtime(
                 &ctx,
+                origin,
                 &deadline,
+                &cancel,
                 &mut bootstrapped,
                 &mut installed_id,
                 &player_id,
                 &base_js,
                 &cipher,
             );
+            {
+                let mut guard = active_cancel
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *guard = None;
+            }
             let _ = reply.send(result);
         }
     });
@@ -105,13 +139,24 @@ fn fail_pending(rx: Receiver<Command>, message: &str) {
 
 fn eval_to_string(
     ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
     deadline: &AtomicU64,
+    cancel: &AtomicBool,
     script: &str,
     timeout_ms: u64,
 ) -> Result<String, String> {
-    deadline.store(now_ms().saturating_add(timeout_ms), Ordering::Relaxed);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SOLVER_CANCELLED.to_owned());
+    }
+    deadline.store(
+        elapsed_ms(origin).saturating_add(timeout_ms).max(1),
+        Ordering::Relaxed,
+    );
     let eval = ctx.eval::<Value, _>(script).catch(ctx);
     deadline.store(0, Ordering::Relaxed);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SOLVER_CANCELLED.to_owned());
+    }
     match eval {
         Ok(value) => value.get::<String>().map_err(|e| {
             format!("signature solver returned a non-string ({e:?}): {}", value.type_name())
@@ -137,30 +182,34 @@ if (typeof globalThis.XMLHttpRequest === "undefined") globalThis.XMLHttpRequest 
 
 fn bootstrap(
     ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
     deadline: &AtomicU64,
+    cancel: &AtomicBool,
     bootstrapped: &mut bool,
 ) -> Result<(), String> {
     if *bootstrapped {
         return Ok(());
     }
     let script = format!("{}\n;\"ok\"", decipher::solver_bootstrap());
-    let out = eval_to_string(ctx, deadline, &script, INSTALL_TIMEOUT_MS)?;
+    let out = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
     if out != "ok" {
         return Err("signature solver bootstrap did not complete".to_owned());
     }
-    let _ = eval_to_string(ctx, deadline, ENV_SETUP, SOLVE_TIMEOUT_MS)?;
+    let _ = eval_to_string(ctx, origin, deadline, cancel, ENV_SETUP, SOLVE_TIMEOUT_MS)?;
     *bootstrapped = true;
     Ok(())
 }
 
 fn install(
     ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
     deadline: &AtomicU64,
+    cancel: &AtomicBool,
     player_id: &str,
     base_js: &str,
 ) -> Result<(), String> {
     let script = decipher::install_program(base_js, player_id)?;
-    let out = eval_to_string(ctx, deadline, &script, INSTALL_TIMEOUT_MS)?;
+    let out = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
     if out.trim_matches('"') != "ok" {
         return Err("signature solver did not install the player".to_owned());
     }
@@ -169,48 +218,56 @@ fn install(
 
 fn eval_solver_program(
     ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
     deadline: &AtomicU64,
+    cancel: &AtomicBool,
     player_id: &str,
     cipher: &SignatureCipher,
 ) -> Result<String, String> {
     let requests = cipher.solver_requests();
     let script = decipher::fast_program(player_id, &requests)?;
-    eval_to_string(ctx, deadline, &script, SOLVE_TIMEOUT_MS)
+    eval_to_string(ctx, origin, deadline, cancel, &script, SOLVE_TIMEOUT_MS)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn solve_with_runtime(
     ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
     deadline: &AtomicU64,
+    cancel: &AtomicBool,
     bootstrapped: &mut bool,
     installed_id: &mut Option<String>,
     player_id: &str,
     base_js: &str,
     cipher: &SignatureCipher,
 ) -> Result<String, String> {
-    bootstrap(ctx, deadline, bootstrapped)?;
+    bootstrap(ctx, origin, deadline, cancel, bootstrapped)?;
     if installed_id.as_deref() != Some(player_id) {
-        install(ctx, deadline, player_id, base_js)?;
+        install(ctx, origin, deadline, cancel, player_id, base_js)?;
         *installed_id = Some(player_id.to_owned());
     }
-    let mut output = eval_solver_program(ctx, deadline, player_id, cipher)?;
+    let mut output = eval_solver_program(ctx, origin, deadline, cancel, player_id, cipher)?;
     if output.trim() == decipher::CACHE_MISS {
         // The isolate lost the installed player (e.g. a fresh worker): install and retry once.
-        install(ctx, deadline, player_id, base_js)?;
+        install(ctx, origin, deadline, cancel, player_id, base_js)?;
         *installed_id = Some(player_id.to_owned());
-        output = eval_solver_program(ctx, deadline, player_id, cipher)?;
+        output = eval_solver_program(ctx, origin, deadline, cancel, player_id, cipher)?;
     }
     let responses = decipher::parse_responses(&output)?;
     decipher::deciphered_url(cipher, &responses)
 }
 
 /// Solve `cipher` with the vendored embedded solver. Blocking; installs `base_js` once per
-/// `player_id` on the shared worker thread.
+/// `player_id` on the shared worker thread and aborts promptly if `cancel` is set.
 pub(crate) fn solve_cipher(
     player_id: &str,
     base_js: Arc<str>,
     cipher: &SignatureCipher,
+    cancel: &AtomicBool,
 ) -> Result<String, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SOLVER_CANCELLED.to_owned());
+    }
     static WORKER: OnceLock<Mutex<Option<Sender<Command>>>> = OnceLock::new();
     let cell = WORKER.get_or_init(|| Mutex::new(None));
     let mut last_err = String::new();
@@ -227,12 +284,14 @@ pub(crate) fn solve_cipher(
         let Some(tx) = tx else {
             return Err("signature solver worker is unavailable".to_owned());
         };
+        let job_cancel = Arc::new(AtomicBool::new(cancel.load(Ordering::Relaxed)));
         let (reply_tx, reply_rx) = mpsc::channel();
         if tx
             .send(Command::Solve {
                 player_id: player_id.to_owned(),
                 base_js: Arc::clone(&base_js),
                 cipher: cipher.clone(),
+                cancel: Arc::clone(&job_cancel),
                 reply: reply_tx,
             })
             .is_err()
@@ -244,17 +303,24 @@ pub(crate) fn solve_cipher(
             *guard = None;
             continue;
         }
-        return match reply_rx.recv() {
-            Ok(res) => res,
-            Err(_) => {
-                last_err = "signature solver worker stopped with a request".to_owned();
-                let mut guard = cell
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = None;
-                Err(last_err)
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                job_cancel.store(true, Ordering::Relaxed);
+                return Err(SOLVER_CANCELLED.to_owned());
             }
-        };
+            match reply_rx.recv_timeout(CANCEL_POLL_STEP) {
+                Ok(res) => return res,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    last_err = "signature solver worker stopped with a request".to_owned();
+                    let mut guard = cell
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = None;
+                    return Err(last_err);
+                }
+            }
+        }
     }
     Err(last_err)
 }

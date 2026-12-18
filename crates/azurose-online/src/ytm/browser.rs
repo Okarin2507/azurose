@@ -428,6 +428,7 @@ fn profile_cookie_dbs(root: &Path, chromium: bool) -> Vec<(PathBuf, SystemTime)>
 
 /// Returns secondary profile directories under `source.profile_root` (newest first, skipping
 /// the newest one that `yt-dlp` already reads from `profile_root`).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn extra_profile_dirs(source: &YtmBrowserSource) -> Vec<PathBuf> {
     let Some(root) = source.profile_root.as_deref() else {
         return Vec::new();
@@ -544,6 +545,7 @@ pub struct DesktopEnv {
     pub kde_session_version: Option<String>,
 }
 
+#[cfg(target_os = "linux")]
 impl DesktopEnv {
     fn from_env() -> Self {
         Self {
@@ -891,11 +893,7 @@ fn run_desktop_query(bin: &str, args: &[&str]) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[cfg(not(target_os = "linux"))]
-fn run_desktop_query(_bin: &str, _args: &[&str]) -> Option<String> {
-    None
-}
-
+#[cfg(any(target_os = "linux", test))]
 fn desktop_prefixes(xdg_current_desktop: Option<&str>) -> Vec<String> {
     let Some(raw) = xdg_current_desktop else {
         return Vec::new();
@@ -915,6 +913,7 @@ fn desktop_prefixes(xdg_current_desktop: Option<&str>) -> Vec<String> {
     out
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn push_mimeapps_pair(out: &mut Vec<PathBuf>, dir: &Path, desktops: &[String]) {
     for d in desktops {
         out.push(dir.join(format!("{d}-mimeapps.list")));
@@ -922,6 +921,7 @@ fn push_mimeapps_pair(out: &mut Vec<PathBuf>, dir: &Path, desktops: &[String]) {
     out.push(dir.join("mimeapps.list"));
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn mimeapps_search_paths_from(
     home: Option<&Path>,
     xdg_config_home_env: Option<&OsStr>,
@@ -971,6 +971,7 @@ fn mimeapps_search_paths_from(
     paths
 }
 
+#[cfg(target_os = "linux")]
 fn mimeapps_search_paths() -> Vec<PathBuf> {
     let home = home_dir();
     let cfg = std::env::var_os("XDG_CONFIG_HOME");
@@ -989,6 +990,7 @@ fn mimeapps_search_paths() -> Vec<PathBuf> {
 }
 
 /// Reads `[Default Applications]` entries for HTTP(S) / HTML handlers from `mimeapps.list` files.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn mimeapps_default_browsers(paths: &[PathBuf]) -> Vec<String> {
     let mut out = Vec::new();
     for path in paths {
@@ -1034,6 +1036,7 @@ pub(crate) fn mimeapps_default_browsers(paths: &[PathBuf]) -> Vec<String> {
 }
 
 /// Extracts the browser command basename from `$BROWSER` (colon-separated command templates).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn browser_env_candidate(raw: &str) -> Option<String> {
     for entry in raw.split(':') {
         let trimmed = entry.trim().trim_matches(|c| c == '\'' || c == '"');
@@ -1053,6 +1056,7 @@ pub(crate) fn browser_env_candidate(raw: &str) -> Option<String> {
     None
 }
 
+#[cfg(target_os = "linux")]
 fn find_default_index(sources: &[YtmBrowserSource]) -> Option<usize> {
     for (bin, args) in [
         ("xdg-settings", &["get", "default-web-browser"][..]),

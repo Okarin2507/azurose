@@ -263,7 +263,6 @@ dependencies = [
  "azurose-core",
  "image",
  "libc",
- "regex",
  "rquickjs",
  "serde",
  "serde_json",
@@ -271,7 +270,6 @@ dependencies = [
  "tokio",
  "tracing",
  "ureq",
- "urlencoding",
  "zbus 6.5.0",
 ]
 
