@@ -1,0 +1,362 @@
+//! C-ABI frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
+//!
+//! mpv renders into the active backend's [`VideoSurface`] (`azurose_audio_mpv::VideoFrameSlot`);
+//! the Linux runner polls [`azurose_video_generation`] from a lightweight 16 ms timer that only
+//! exists while a music video is shown, copies a frame into its own reusable pixel buffer
+//! through [`azurose_video_copy_rgba`] and marks the texture available. The symbols are resolved
+//! dynamically by the runner (`dlsym`), so no hard link to `libazurose_bridge.so` is needed at
+//! CMake link time.
+//!
+//! The CPU RGBA scratch buffer is thread-local and freed on the first `set_surface_size(0, 0)`
+//! (sent by the runner's `detach`) or when no surface is active, keeping the idle path
+//! allocation-free. Every entry point catches panics (D-11): no unwind crosses the C ABI.
+
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use azurose_core::backend::VideoSurface;
+
+thread_local! {
+    /// Reused RGBA staging buffer for the last copied frame; empty until a frame is copied.
+    static RGBA_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+static TEST_SURFACE: std::sync::Mutex<Option<Arc<dyn VideoSurface>>> = std::sync::Mutex::new(None);
+
+/// The active video surface, or `None` while no music video is shown/initialized.
+fn active_surface() -> Option<Arc<dyn VideoSurface>> {
+    #[cfg(test)]
+    if let Some(surface) = TEST_SURFACE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(Arc::clone)
+    {
+        return Some(surface);
+    }
+    crate::api::engine::engine_opt().and_then(|engine| engine.video_surface())
+}
+
+fn release_scratch() {
+    let _ = RGBA_SCRATCH.try_with(|cell| {
+        *cell.borrow_mut() = Vec::new();
+    });
+}
+
+/// Monotonic generation of the current showable video frame; 0 when no video is active or no
+/// full-size frame has been rendered yet. Used by the runner's frame pump to avoid marking the
+/// texture when nothing changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn azurose_video_generation() -> u64 {
+    catch_unwind(|| active_surface().map_or(0, |surface| surface.frame_generation())).unwrap_or(0)
+}
+
+/// Reports the on-screen surface size (physical pixels) to the renderer. Passing a zero width or
+/// height also frees the Rust RGBA scratch buffer (sent on detach so idle memory returns to zero).
+#[unsafe(no_mangle)]
+pub extern "C" fn azurose_video_set_surface_size(width: u32, height: u32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if width == 0 || height == 0 {
+            release_scratch();
+        }
+        match active_surface() {
+            Some(surface) => surface.set_surface_size(width, height),
+            None => release_scratch(),
+        }
+    }));
+}
+
+/// Copies the current frame as tightly packed RGBA into `dst`.
+///
+/// Returns:
+/// * `> 0`: bytes written (always `width * height * 4`);
+/// * `0`: no frame (video hidden/not ready/thumbnail);
+/// * `-required`: `capacity < required` (caller resizes its buffer and calls again);
+/// * `-1`: invalid pointer or no active engine/surface.
+///
+/// Every entry point catches panics; a failure degrades to `0`/`-1`, never unwinds into C++.
+/// The null-pointer checks below are the C-ABI contract; the C++ caller passes buffers of the
+/// reported `capacity`/size.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[unsafe(no_mangle)]
+pub extern "C" fn azurose_video_copy_rgba(
+    dst: *mut u8,
+    capacity: usize,
+    out_width: *mut u32,
+    out_height: *mut u32,
+    out_gen: *mut u64,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if dst.is_null() || out_width.is_null() || out_height.is_null() || out_gen.is_null() {
+            return -1;
+        }
+        let Some(surface) = active_surface() else {
+            release_scratch();
+            return -1;
+        };
+        RGBA_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            let Some((width, height, generation)) = surface.copy_rgba_frame(&mut scratch) else {
+                return 0;
+            };
+            let Some(required) = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+            else {
+                return -1;
+            };
+            let Ok(written) = i32::try_from(required) else {
+                return -1;
+            };
+            if capacity < required {
+                return -written;
+            }
+            if scratch.len() < required {
+                return -1;
+            }
+            // SAFETY: the caller passed `dst` with `capacity >= required` bytes; `scratch` is a
+            // valid buffer of at least `required` bytes and does not overlap the caller's buffer.
+            unsafe {
+                std::ptr::copy_nonoverlapping(scratch.as_ptr(), dst, required);
+                *out_width = width;
+                *out_height = height;
+                *out_gen = generation;
+            }
+            written
+        })
+    }))
+    .unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr;
+
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct OverrideGuard;
+
+    impl OverrideGuard {
+        fn set(surface: Option<Arc<dyn VideoSurface>>) -> Self {
+            *TEST_SURFACE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = surface;
+            Self
+        }
+    }
+
+    impl Drop for OverrideGuard {
+        fn drop(&mut self) {
+            *TEST_SURFACE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        }
+    }
+
+    struct FakeSurface {
+        state: std::sync::Mutex<FakeState>,
+    }
+
+    struct FakeState {
+        generation: u64,
+        hidden: bool,
+        size: Option<(u32, u32)>,
+        frame: Option<(u32, u32, Vec<u8>)>,
+        panic: bool,
+    }
+
+    impl FakeSurface {
+        fn new(frame: Option<(u32, u32, Vec<u8>)>, generation: u64) -> Arc<Self> {
+            Arc::new(Self {
+                state: std::sync::Mutex::new(FakeState {
+                    generation,
+                    hidden: false,
+                    size: None,
+                    frame,
+                    panic: false,
+                }),
+            })
+        }
+
+        fn panicking() -> Arc<Self> {
+            let surface = Self::new(None, 1);
+            surface.state.lock().unwrap().panic = true;
+            surface
+        }
+    }
+
+    impl VideoSurface for FakeSurface {
+        fn set_hidden(&self, hidden: bool) {
+            self.state.lock().unwrap().hidden = hidden;
+        }
+
+        fn set_surface_size(&self, width: u32, height: u32) {
+            self.state.lock().unwrap().size = Some((width, height));
+        }
+
+        fn frame_generation(&self) -> u64 {
+            let state = self.state.lock().unwrap();
+            if state.panic {
+                panic!("fake frame generation panic");
+            }
+            if state.hidden { 0 } else { state.generation }
+        }
+
+        fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
+            let state = self.state.lock().unwrap();
+            if state.panic {
+                panic!("fake copy panic");
+            }
+            if state.hidden {
+                return None;
+            }
+            let (width, height, bytes) = state.frame.as_ref()?;
+            dst.clear();
+            dst.extend_from_slice(bytes);
+            Some((*width, *height, state.generation))
+        }
+    }
+
+    fn out_ptrs() -> (u32, u32, u64) {
+        (0, 0, 0)
+    }
+
+    #[test]
+    fn null_pointers_are_rejected_without_touching_memory() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let surface = FakeSurface::new(Some((1, 1, vec![1, 2, 3, 255])), 1);
+        let _override = OverrideGuard::set(Some(surface));
+        let mut dst = [0u8; 4];
+        let (mut width, mut height, mut generation) = out_ptrs();
+        assert_eq!(
+            azurose_video_copy_rgba(ptr::null_mut(), 4, &mut width, &mut height, &mut generation),
+            -1
+        );
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                4,
+                ptr::null_mut(),
+                &mut height,
+                &mut generation
+            ),
+            -1
+        );
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                4,
+                &mut width,
+                ptr::null_mut(),
+                &mut generation
+            ),
+            -1
+        );
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                4,
+                &mut width,
+                &mut height,
+                ptr::null_mut()
+            ),
+            -1
+        );
+    }
+
+    #[test]
+    fn too_small_buffer_returns_required_and_valid_copy_round_trips() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let surface = FakeSurface::new(Some((2, 1, vec![10, 20, 30, 255, 40, 50, 60, 255])), 7);
+        let handle: Arc<dyn VideoSurface> = surface.clone();
+        let _override = OverrideGuard::set(Some(handle));
+        assert_eq!(azurose_video_generation(), 7);
+
+        let mut small = [0u8; 4];
+        let (mut width, mut height, mut generation) = out_ptrs();
+        assert_eq!(
+            azurose_video_copy_rgba(
+                small.as_mut_ptr(),
+                small.len(),
+                &mut width,
+                &mut height,
+                &mut generation
+            ),
+            -8
+        );
+
+        let mut dst = [0u8; 8];
+        let written = azurose_video_copy_rgba(
+            dst.as_mut_ptr(),
+            dst.len(),
+            &mut width,
+            &mut height,
+            &mut generation,
+        );
+        assert_eq!(written, 8);
+        assert_eq!((width, height, generation), (2, 1, 7));
+        assert_eq!(dst, [10, 20, 30, 255, 40, 50, 60, 255]);
+
+        azurose_video_set_surface_size(640, 360);
+        assert_eq!(surface.state.lock().unwrap().size, Some((640, 360)));
+    }
+
+    #[test]
+    fn hidden_or_empty_frames_return_zero() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let surface = FakeSurface::new(None, 0);
+        let handle: Arc<dyn VideoSurface> = surface.clone();
+        let _override = OverrideGuard::set(Some(handle));
+        let mut dst = [0u8; 4];
+        let (mut width, mut height, mut generation) = out_ptrs();
+        assert_eq!(azurose_video_generation(), 0);
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                dst.len(),
+                &mut width,
+                &mut height,
+                &mut generation,
+            ),
+            0
+        );
+
+        surface.state.lock().unwrap().hidden = true;
+        assert_eq!(azurose_video_generation(), 0);
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                dst.len(),
+                &mut width,
+                &mut height,
+                &mut generation,
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn panics_in_a_surface_never_cross_the_c_abi() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let handle: Arc<dyn VideoSurface> = FakeSurface::panicking();
+        let _override = OverrideGuard::set(Some(handle));
+        assert_eq!(azurose_video_generation(), 0);
+        let mut dst = [0u8; 4];
+        let (mut width, mut height, mut generation) = out_ptrs();
+        assert_eq!(
+            azurose_video_copy_rgba(
+                dst.as_mut_ptr(),
+                dst.len(),
+                &mut width,
+                &mut height,
+                &mut generation,
+            ),
+            -1
+        );
+        // Swallowed panic leaves the process usable.
+        azurose_video_set_surface_size(10, 10);
+    }
+}

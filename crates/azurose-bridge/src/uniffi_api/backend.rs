@@ -28,7 +28,7 @@ use std::time::Duration;
 use azurose_core::backend::{
     BackendCaps, BackendEventSink, BackendFuture, CrossfadeSwap, DspChain, FadeStep, MediaItem,
     OutputChange, OutputError, OutputInfo, OutputRequest, OutputStatus, PlaybackBackend,
-    VolumeApply,
+    VideoSurface, VolumeApply,
 };
 
 use super::backend_event::BackendEventU;
@@ -173,14 +173,28 @@ pub trait MobilePlaybackBackend: Send + Sync {
     fn tick(&self);
     /// Releases the engine and the output hardware. Idempotent.
     fn shutdown(&self);
-    /// Whether the backend can draw decoded video (P10; false until then).
+    /// Whether the backend can draw decoded video (P10).
     fn supports_video(&self) -> bool;
+    /// Enables video output for the current stream at most `max_height` tall. Returns whether
+    /// the platform video surface is ready to accept frames.
+    fn enable_video(&self, max_height: u32) -> Result<bool, ForeignCallErrorU>;
+    /// Disables video output without touching audio playback.
+    fn disable_video(&self);
 }
 
 /// Unit for foreign methods that succeed with no payload (`Result<UnitU, _>` reads better in
 /// Kotlin than a record with no fields).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct UnitU {}
+
+/// The lightweight surface handle returned to the engine when the foreign backend enables
+/// video: on Android/iOS the platform player renders straight into its own `SurfaceProducer`/
+/// layer, so the engine's CPU frame-read methods are deliberately no-ops.
+struct ForeignVideoSurface;
+
+impl VideoSurface for ForeignVideoSurface {
+    fn set_hidden(&self, _hidden: bool) {}
+}
 
 /// [`ForeignBackend`] in a box: what the registry and `EngineOptions` hold.
 pub(crate) type BoxedBackend = Box<dyn PlaybackBackend>;
@@ -450,8 +464,20 @@ impl PlaybackBackend for ForeignBackend {
         self.guard_sync("supports_video", |backend| backend.supports_video())
             .unwrap_or(false)
     }
-    // `enable_video` keeps the core default (`Err`): caps().video is false until P10, and a
-    // foreign backend that one day flips it must also grow a surface channel — WP10's design.
+
+    fn enable_video(&mut self, max_height: u32) -> Result<Arc<dyn VideoSurface>, String> {
+        let result = self.guard_sync("enable_video", |backend| backend.enable_video(max_height));
+        match result {
+            Some(Ok(true)) => Ok(Arc::new(ForeignVideoSurface)),
+            Some(Ok(false)) => Err("video output is not available".to_owned()),
+            Some(Err(err)) => Err(err.to_string()),
+            None => Err(FOREIGN_CALL_FAILED.to_owned()),
+        }
+    }
+
+    fn disable_video(&mut self) {
+        let _ = self.guard_sync("disable_video", |backend| backend.disable_video());
+    }
 }
 
 /// Message for a foreign call that panicked before returning (see `call_on_thread`).

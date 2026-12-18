@@ -15,11 +15,14 @@
 /// Compact too (fixes 6, review round 1).
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/compact_player_surface.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_compact_layout.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
@@ -46,7 +49,21 @@ class FullPlayerPage extends ConsumerStatefulWidget {
 }
 
 class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
+  late final VideoTextureController _videoController;
   bool _handedOff = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _videoController = ref.read(videoTextureControllerProvider.notifier);
+    unawaited(_videoController.openView());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_videoController.closeView());
+    super.dispose();
+  }
 
   /// The width class at the previous build; null until the first build
   /// (an initial wide mount is a deep link, not a widening — fix 4).

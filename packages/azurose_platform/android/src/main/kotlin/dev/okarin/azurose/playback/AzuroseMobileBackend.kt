@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem as Media3MediaItem
@@ -101,6 +102,58 @@ internal data class ReplayGainStage(
 )
 
 /**
+ * WP10.4: video-output state for the backend. Pure and testable: the backend wires the
+ * callbacks to its current ExoPlayer on the main thread. `enable` attaches a surface that is
+ * already present; `setSurface` attaches/clears as the Flutter SurfaceProducer comes and goes;
+ * `disable` clears the player surface without touching audio.
+ */
+internal class VideoOutputController<T>(
+    private val attach: (T) -> Unit,
+    private val detach: () -> Unit,
+) {
+    @Volatile
+    var enabled: Boolean = false
+        private set
+
+    @Volatile
+    var maxHeight: Int = 0
+        private set
+
+    @Volatile
+    var surface: T? = null
+        private set
+
+    fun supportsVideo(): Boolean = true
+
+    fun enable(maxHeight: Int) {
+        this.maxHeight = maxHeight.coerceAtLeast(0)
+        enabled = true
+        surface?.let(attach)
+    }
+
+    fun disable() {
+        enabled = false
+        detach()
+    }
+
+    fun setSurface(surface: T?) {
+        this.surface = surface
+        if (surface == null) {
+            detach()
+        } else if (enabled) {
+            attach(surface)
+        }
+    }
+
+    /** Releases the references on shutdown without calling back into a released player. */
+    fun reset() {
+        enabled = false
+        maxHeight = 0
+        surface = null
+    }
+}
+
+/**
  * The Android `MobilePlaybackBackend`: Media3/ExoPlayer behind the uniffi foreign trait
  * (WP6.2), plus the `EngineEventSink` that keeps the session player's reported state fresh
  * and the `AzurosePlayerHooks` its transport verbs delegate to.
@@ -134,6 +187,21 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private val appContext: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val factory = PlayerFactory(appContext)
+    private val mediaSources = PlaybackMediaSources(appContext)
+    private val videoOutput: VideoOutputController<Surface> = VideoOutputController(
+        attach = { surface ->
+            postToMain {
+                if (!released && videoOutput.enabled && videoOutput.surface === surface) {
+                    handle.exo.setVideoSurface(surface)
+                }
+            }
+        },
+        detach = {
+            postToMain {
+                if (!released) handle.exo.clearVideoSurface()
+            }
+        },
+    )
     private val io = Executors.newSingleThreadExecutor { r ->
         Thread(r, "azurose-backend-io").apply { isDaemon = true }
     }
@@ -516,7 +584,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         peqStage = PeqStageU.BACKEND,
         dsd = DsdModeU.PCM_CONVERT,
         hwVolume = true,
-        video = false,
+        video = true,
     )
 
     override fun start(sink: EngineBackendEventSink) {
@@ -691,14 +759,14 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 )
             }
         }
-        val mediaItem = detail?.toMediaItem() ?: bareMediaItem(item)
+        val mediaItem = mediaItemFor(item, detail)
         // A `setNext` recorded after this load began (the engine syncs the next slot right
         // after `load`, while enrichment is in flight) joins the initial window; one from
         // before this load belonged to the previous track and is dropped.
         val window = mutableListOf(mediaItem)
         if (pendingNextSeq == seq && pendingNextItem != null) {
             val nextItem = pendingNextItem!!
-            window += pendingNextDetail?.toMediaItem() ?: bareMediaItem(nextItem)
+            window += mediaItemFor(nextItem, pendingNextDetail)
             windowNextKey = nextItem.key
         } else {
             clearPendingNext()
@@ -714,7 +782,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // Gain first, then the volume synchronously on `main` before prepare/play: the new
         // item must never sound even a frame at the previous track's ReplayGain attenuation.
         applyReplayGain(item, detail)
-        exo.setMediaItems(window, 0, effectiveStartMs)
+        exo.setMediaSources(mediaSources.sourcesFor(window), 0, effectiveStartMs)
         if (!handle.usbDirect) exo.volume = effectiveVolume()
         exo.prepare()
         exo.playWhenReady = effectiveAutoplay
@@ -792,16 +860,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
         val ci = exo.currentMediaItemIndex.coerceIn(0, exo.mediaItemCount - 1)
         if (ci > 0) exo.removeMediaItems(0, ci)
-        val media = detail?.toMediaItem() ?: bareMediaItem(item)
+        val media = mediaItemFor(item, detail)
         val at = exo.currentMediaItemIndex + 1
-        when {
-            windowNextKey == item.key && exo.mediaItemCount > at -> exo.replaceMediaItem(at, media)
-            exo.mediaItemCount > at -> {
-                exo.removeMediaItems(at, exo.mediaItemCount)
-                exo.addMediaItem(media)
-            }
-            else -> exo.addMediaItem(media)
-        }
+        if (exo.mediaItemCount > at) exo.removeMediaItems(at, exo.mediaItemCount)
+        exo.addMediaSource(mediaSources.sourceFor(media))
         windowNextKey = item.key
     }
 
@@ -1023,7 +1085,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // the same in `startSpare`).
         applyDspTo(spare, lastDspChain)
         spare.exo.volume = 0f
-        spare.exo.setMediaItem(detail?.toMediaItem() ?: bareMediaItem(next), 0L)
+        spare.exo.setMediaSource(
+            mediaSources.sourceFor(mediaItemFor(next, detail)),
+            0L,
+        )
         spare.exo.prepare()
         spare.exo.playWhenReady = true
         spareItemSet = true
@@ -1087,6 +1152,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         // The outgoing player becomes the spare, silent and empty.
         outgoing.exo.playWhenReady = false
         outgoing.exo.stop()
+        outgoing.exo.clearVideoSurface()
+        attachVideoSurfaceToHandleOnMain(incoming)
         outgoing.exo.clearMediaItems()
         outgoing.exo.volume = 1f
         outgoing.replayGain.gain = 1f
@@ -1196,17 +1263,53 @@ class AzuroseMobileBackend private constructor(context: Context) :
         main.removeCallbacks(pollRunnable)
         main.removeCallbacks(fadeTicker)
         main.removeCallbacks(spareStall)
+        videoOutput.reset()
         main.post {
             routeWatcher.stop()
             keepAlive.release()
             usbController.release()
+            spareHandle?.exo?.clearVideoSurface()
             spareHandle?.exo?.release()
             spareHandle = null
+            handle.exo.clearVideoSurface()
             handle.exo.release()
         }
     }
 
-    override fun supportsVideo(): Boolean = false
+    override fun supportsVideo(): Boolean = videoOutput.supportsVideo()
+
+    override fun enableVideo(maxHeight: UInt): Boolean {
+        if (released) return false
+        videoOutput.enable(maxHeight.toInt())
+        return true
+    }
+
+    override fun disableVideo() {
+        videoOutput.disable()
+    }
+
+    /** Called by [AndroidVideoTextureChannel] (thread-safe; attaches on the main thread). */
+    fun setVideoSurface(surface: Surface?) {
+        videoOutput.setSurface(surface)
+    }
+
+    private fun postToMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            main.post(block)
+        }
+    }
+
+    /** Re-attaches the active video surface to a swapped/committed player (main thread). */
+    private fun attachVideoSurfaceToHandleOnMain(target: PlayerHandle) {
+        val surface = videoOutput.surface
+        if (videoOutput.enabled && surface != null) {
+            target.exo.setVideoSurface(surface)
+        } else {
+            target.exo.clearVideoSurface()
+        }
+    }
 
     // ----------------------------------------------------------------------------------
     // EngineEventSink (engine -> session player state)
@@ -1759,6 +1862,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         } else {
             emptyList()
         }
+        val sources = mediaSources.sourcesFor(items)
         val index = if (items.isEmpty()) {
             0
         } else {
@@ -1771,8 +1875,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.removeListener(playerListener)
         lastDspChain?.let { applyDspTo(newHandle, it) }
         applyReplayGainForCurrent()
-        if (items.isNotEmpty()) {
-            newHandle.exo.setMediaItems(items, index, position.coerceAtLeast(0))
+        if (sources.isNotEmpty()) {
+            newHandle.exo.setMediaSources(sources, index, position.coerceAtLeast(0))
             // Synchronous on `main` before prepare/play, so a swapped-in player never
             // sounds at its default volume (see `applyLoad`).
             if (!newHandle.usbDirect) newHandle.exo.volume = effectiveVolume()
@@ -1786,6 +1890,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.setAudioAttributes(PlayerFactory.MUSIC, false)
         old.exo.playWhenReady = false
         old.exo.stop()
+        old.exo.clearVideoSurface()
+        attemptVideoSurfaceAttachOnMain(newHandle)
         onPlayerSwapped?.invoke(newHandle.exo)
         old.exo.release()
         applyVolumeToCurrentPlayer()
@@ -1911,6 +2017,48 @@ class AzuroseMobileBackend private constructor(context: Context) :
             if (handle.usbDirect) return@post // bit-perfect path: the sink never scales samples
             if (fadeActiveMain) return@post // the fade curve owns both volumes until it ends
             handle.exo.volume = effectiveVolume()
+        }
+    }
+
+    private fun attemptVideoSurfaceAttachOnMain(target: PlayerHandle) {
+        if (videoOutput.enabled) {
+            val surface = videoOutput.surface
+            if (surface != null) {
+                target.exo.setVideoSurface(surface)
+            } else {
+                target.exo.clearVideoSurface()
+            }
+        } else {
+            target.exo.clearVideoSurface()
+        }
+    }
+
+    /**
+     * Builds the Media3 item for [item], preserving the stream URLs from the engine instead of
+     * the metadata-only `playUri` for network tracks. `StreamWithVideo` carries both adaptive
+     * URLs in its tag so [PlaybackMediaSources] builds the merged video+audio source.
+     */
+    private fun mediaItemFor(
+        item: MediaItemU,
+        detail: uniffi.azurose_bridge.TrackDetailU?,
+    ): Media3MediaItem {
+        val base = detail?.toMediaItem() ?: bareMediaItem(item)
+        return when (val source = item.source) {
+            is MediaSourceU.Stream -> base.buildUpon()
+                .setUri(Uri.parse(source.url))
+                .setTag(null)
+                .build()
+            is MediaSourceU.StreamWithVideo -> {
+                val parts = videoStreamParts(source.videoUrl, source.audioUrl)
+                val tag = VideoStreamTag(parts).takeIf { parts.isNotEmpty() }
+                val primary = parts.firstOrNull()
+                if (primary != null) {
+                    base.buildUpon().setUri(Uri.parse(primary)).setTag(tag).build()
+                } else {
+                    base.buildUpon().setTag(tag).build()
+                }
+            }
+            else -> base
         }
     }
 

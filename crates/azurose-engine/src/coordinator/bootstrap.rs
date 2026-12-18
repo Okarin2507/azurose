@@ -46,6 +46,10 @@ pub(crate) struct CoordinatorStart {
     /// can forward a second launch's paths / Raise after startup (WP5.8).
     pub(crate) platform_events: PlatformEventSender,
     pub(crate) platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
+    /// Shared active-video surface slot, cloned into the [`Engine`](crate::Engine) handle.
+    pub(crate) video_surface: Arc<
+        std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
+    >,
 }
 
 pub(crate) async fn run(
@@ -61,6 +65,7 @@ pub(crate) async fn run(
         start.feed,
         start.platform_events.clone(),
         start.platform_rx,
+        start.video_surface,
     )
     .await;
 
@@ -118,6 +123,7 @@ pub(crate) async fn build(
     feed: Arc<crate::queries::FeedCell>,
     platform_events: PlatformEventSender,
     platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
+    video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
 ) -> Coordinator {
     let library_task = tokio::task::spawn_blocking(move || {
         if let Err(e) = LibraryStore::recover_stashed_covers() {
@@ -267,6 +273,7 @@ pub(crate) async fn build(
         replaygain: crate::handlers::replaygain::ReplayGainState::new(),
         ytm: crate::handlers::ytm::YtmState::new(),
         ytm_video: crate::handlers::ytm_video::YtmVideoState::new(ytm_video_autoplay),
+        video_surface,
         emitter,
     };
 

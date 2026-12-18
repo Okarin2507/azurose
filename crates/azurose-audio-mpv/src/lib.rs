@@ -14,4 +14,16 @@ impl azurose_core::backend::VideoSurface for VideoFrameSlot {
     fn set_hidden(&self, hidden: bool) {
         VideoFrameSlot::set_hidden(self, hidden);
     }
+
+    fn set_surface_size(&self, width: u32, height: u32) {
+        VideoFrameSlot::set_surface_size(self, width, height);
+    }
+
+    fn frame_generation(&self) -> u64 {
+        VideoFrameSlot::frame_generation(self)
+    }
+
+    fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
+        VideoFrameSlot::copy_rgba_frame(self, dst)
+    }
 }

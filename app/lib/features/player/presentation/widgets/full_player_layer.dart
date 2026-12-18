@@ -7,21 +7,44 @@
 /// `fullPlayerProvider.layerOpen` holds; the shell only mounts it then.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The content-area full-player layer for wide windows.
-class FullPlayerLayer extends ConsumerWidget {
+class FullPlayerLayer extends ConsumerStatefulWidget {
   const FullPlayerLayer({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FullPlayerLayer> createState() => _FullPlayerLayerState();
+}
+
+class _FullPlayerLayerState extends ConsumerState<FullPlayerLayer> {
+  late final VideoTextureController _videoController;
+
+  @override
+  void initState() {
+    super.initState();
+    _videoController = ref.read(videoTextureControllerProvider.notifier);
+    unawaited(_videoController.openView());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_videoController.closeView());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // Select like the player bar (review nit), never the whole snapshot.
     final ({

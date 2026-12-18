@@ -106,8 +106,12 @@ impl MobilePlaybackBackend for MockForeignBackend {
     fn tick(&self) {}
     fn shutdown(&self) {}
     fn supports_video(&self) -> bool {
-        false
+        true
     }
+    fn enable_video(&self, _max_height: u32) -> Result<bool, ForeignCallErrorU> {
+        Ok(true)
+    }
+    fn disable_video(&self) {}
 }
 
 /// One album / one track, in the exact `library.json` shape the scanner publishes.

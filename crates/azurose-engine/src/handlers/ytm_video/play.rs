@@ -2,6 +2,7 @@
 //!
 //! Split from [`super`] to keep files under the 600-line rule.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -37,7 +38,9 @@ impl Coordinator {
         self.ytm_video.cancel_resolve();
         self.ytm_video.hidden_at = None;
         self.ytm_video.ui.shown = false;
-        if self.ytm_video.surface.take().is_some() {
+        if let Some(surface) = self.ytm_video.surface.take() {
+            self.publish_video_surface(None);
+            drop(surface);
             self.backend.disable_video();
         }
     }
@@ -53,7 +56,9 @@ impl Coordinator {
             debug!("Hidden music video expired; turning video off");
             self.ytm_video.hidden_at = None;
             self.ytm_video.ui.shown = false;
-            if self.ytm_video.surface.take().is_some() {
+            if let Some(surface) = self.ytm_video.surface.take() {
+                self.publish_video_surface(None);
+                drop(surface);
                 self.backend.disable_video();
             }
             self.emit_ytm_video();
@@ -299,6 +304,7 @@ impl Coordinator {
         self.ytm_video.hidden_at = None;
         let ok = match self.backend.enable_video(max_height) {
             Ok(slot) => {
+                self.publish_video_surface(Some(Arc::clone(&slot)));
                 self.ytm_video.surface = Some(slot);
                 self.ytm_video.ui.shown = true;
                 true
