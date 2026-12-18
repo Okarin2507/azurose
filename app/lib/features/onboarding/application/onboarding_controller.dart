@@ -41,6 +41,7 @@ final class OnboardingState {
     this.pickFailed = false,
     this.pickUnavailable = false,
     this.androidDenied = false,
+    this.androidRefreshFailed = false,
   });
 
   /// Null while the persisted skip / completion flags are still loading; then true/false.
@@ -69,6 +70,10 @@ final class OnboardingState {
   /// Android: the media permission was refused; show the recovery sentence.
   final bool androidDenied;
 
+  /// Android: the permission was granted but the library feed refresh failed;
+  /// the same button retries instead of leaving onboarding.
+  final bool androidRefreshFailed;
+
   OnboardingState copyWith({
     bool? skipped,
     bool? foldersChosen,
@@ -77,6 +82,7 @@ final class OnboardingState {
     bool? pickFailed,
     bool? pickUnavailable,
     bool? androidDenied,
+    bool? androidRefreshFailed,
   }) => OnboardingState(
     skipped: skipped ?? this.skipped,
     foldersChosen: foldersChosen ?? this.foldersChosen,
@@ -85,6 +91,7 @@ final class OnboardingState {
     pickFailed: pickFailed ?? this.pickFailed,
     pickUnavailable: pickUnavailable ?? this.pickUnavailable,
     androidDenied: androidDenied ?? this.androidDenied,
+    androidRefreshFailed: androidRefreshFailed ?? this.androidRefreshFailed,
   );
 }
 
@@ -181,6 +188,7 @@ final class OnboardingController extends Notifier<OnboardingState> {
     state = state.copyWith(
       picking: true,
       androidDenied: false,
+      androidRefreshFailed: false,
       pickFailed: false,
     );
     final AndroidPermissions? permissions =
@@ -192,13 +200,22 @@ final class OnboardingController extends Notifier<OnboardingState> {
       state = state.copyWith(picking: false, androidDenied: true);
       return;
     }
-    await AndroidPlatform.refreshLibraryFeed();
+    final bool refreshed = await AndroidPlatform.refreshLibraryFeed() ?? false;
+    if (_disposed) {
+      return;
+    }
+    if (!refreshed) {
+      state = state.copyWith(picking: false, androidRefreshFailed: true);
+      return;
+    }
     try {
       await _bridge.setUiState(<String, String?>{
         onboardingAndroidCompletedUiKey: 'true',
       });
     } on Object catch (error) {
-      debugPrint('OnboardingController: Android completion persist failed: $error');
+      debugPrint(
+        'OnboardingController: Android completion persist failed: $error',
+      );
     }
     if (!_disposed) {
       state = state.copyWith(picking: false, completed: true);

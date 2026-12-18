@@ -39,30 +39,26 @@ class AndroidPermissions {
 /// await RustLib.init(); // frb init adopts the registered backend
 /// ```
 class AzurosePlatform {
-  static const MethodChannel _channel = MethodChannel(
-    'dev.okarin.azurose/platform',
-  );
+  static const MethodChannel channel = MethodChannel(channelName);
+
+  /// The platform channel name shared with `AzurosePlatformPlugin.kt`.
+  static const String channelName = 'dev.okarin.azurose/platform';
 
   /// Starts the media service (which calls the uniffi `engine_init` itself if needed) and
   /// returns true when the Rust engine is running afterwards. Returns null on platforms
   /// where the plugin is absent (desktop tests calling through a stub keep working).
-  static Future<bool?> ensureEngine() {
-    return _channel.invokeMethod<bool>('ensureEngine');
-  }
+  static Future<bool?> ensureEngine() => _call<bool>('ensureEngine');
 
   /// Re-gathers the MediaStore/SAF library feed on the Kotlin side, pushes it to the
   /// engine, and rescans through it (WP6.4 review fix 4: every user rescan on Android
   /// must go through here, not a bare engine Rescan, so permission grants and file
   /// changes since start-up are seen). Returns true when a fresh feed is in place.
-  static Future<bool?> refreshLibraryFeed() {
-    return _channel.invokeMethod<bool>('refreshLibraryFeed');
-  }
+  static Future<bool?> refreshLibraryFeed() =>
+      _call<bool>('refreshLibraryFeed');
 
   /// The running engine's instance id on the Kotlin side. Log it next to the frb
   /// `instanceId()` value: they must match within the process.
-  static Future<int?> engineInstanceId() {
-    return _channel.invokeMethod<int>('engineInstanceId');
-  }
+  static Future<int?> engineInstanceId() => _call<int>('engineInstanceId');
 
   /// Reads the current media and notification permission state without prompting.
   static Future<AndroidPermissions?> checkPermissions() =>
@@ -73,14 +69,18 @@ class AzurosePlatform {
   static Future<AndroidPermissions?> requestPermissions() =>
       _permissions('requestPermissions');
 
-  static Future<AndroidPermissions?> _permissions(String method) async {
+  static Future<T?> _call<T>(String method) async {
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(method);
-      return AndroidPermissions.fromMap(raw);
+      return await channel.invokeMethod<T>(method);
     } on MissingPluginException {
       return null;
     } on PlatformException {
       return null;
     }
+  }
+
+  static Future<AndroidPermissions?> _permissions(String method) async {
+    final Object? raw = await _call<Object?>(method);
+    return AndroidPermissions.fromMap(raw);
   }
 }

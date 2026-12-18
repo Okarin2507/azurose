@@ -132,8 +132,9 @@ AZUROSE_KEY_ALIAS=… AZUROSE_KEY_PASSWORD=… \
 - **Plugin unit tests alone** (no app build): `./gradlew testDebugUnitTest` in
   `packages/azurose_platform/android` (standalone project; needs `FLUTTER_ROOT` for the
   embedding compile classpath).
-- `packages/azurose_platform` is **not yet a dependency of `app/`**: the Android scaffold
-  builds and the bridge loads, but the Media3 service plugin is wired into the app by WP6.5.
+- `packages/azurose_platform` is a path dependency of `app/` (WP6.5): the Android
+  plugin registers its Media3 service and channel methods, and its manifest permissions
+  merge into the APK.
 - Compile SDK is pinned to `release(37)` minor 2 (AndroidX/Media3 2026 require ≥ 37.1; same
   pin as the legacy app and the platform plugin); `minSdk` is 28 and `targetSdk` is pinned to
   35 (plan §1, as in the legacy app) — raising either belongs with the WP6.5 mobile work.

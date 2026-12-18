@@ -84,14 +84,17 @@ class LibrarySection extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final bool ok = await ref
+    final AndroidAudioAccessResult result = await ref
         .read(settingsControllerProvider.notifier)
         .ensureAndroidAudioAccess();
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.settingsAndroidMusicAccessDenied)),
-      );
+    if (!context.mounted || result == AndroidAudioAccessResult.granted) {
+      return;
     }
+    final String message = result == AndroidAudioAccessResult.denied
+        ? l10n.settingsAndroidMusicAccessDenied
+        : l10n.settingsAndroidMusicRefreshFailed;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

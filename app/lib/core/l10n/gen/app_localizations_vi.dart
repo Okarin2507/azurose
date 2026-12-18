@@ -912,6 +912,10 @@ class AppLocalizationsVi extends AppLocalizations {
       'Quyền truy cập nhạc chưa được cấp.';
 
   @override
+  String get settingsAndroidMusicRefreshFailed =>
+      'Không làm mới được thư viện nhạc. Hãy thử lại.';
+
+  @override
   String get settingsLibraryFoldersDescription =>
       'Các thư mục Azurose quét để tìm nhạc.';
 
@@ -1684,7 +1688,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get onboardingTitle => 'Thêm nhạc của bạn';
 
   @override
-  String get onboardingAndroidTitle => 'Cho cấp quyền truy cập nhạc';
+  String get onboardingAndroidTitle => 'Cho phép truy cập nhạc';
 
   @override
   String get onboardingAndroidBody =>
@@ -1696,6 +1700,10 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get onboardingAndroidDeniedBody =>
       'Azurose không thể đọc nhạc khi chưa được cấp quyền. Hãy thử lại hoặc cho phép trong cài đặt Android.';
+
+  @override
+  String get onboardingAndroidRefreshFailedBody =>
+      'Azurose không làm mới được thư viện nhạc. Hãy thử lại.';
 
   @override
   String get onboardingBody =>
@@ -2788,6 +2796,11 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get audioPanelEqualizer => 'Mở bộ cân bằng';
+
+  @override
+  String audioPanelEqualizerProfile(String name) {
+    return 'Cấu hình: $name';
+  }
 
   @override
   String get audioPanelOpenSettings => 'Cài đặt âm thanh';

@@ -1637,6 +1637,12 @@ abstract class AppLocalizations {
   /// **'Music access was not granted.'**
   String get settingsAndroidMusicAccessDenied;
 
+  /// Snackbar when the Android library feed refresh failed in Settings → Library.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t refresh the music library. Try again.'**
+  String get settingsAndroidMusicRefreshFailed;
+
   /// One-line description of the library folders list (UX_SPEC §10.5).
   ///
   /// In en, this message translates to:
@@ -2966,6 +2972,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Azurose can\'t read your music without permission. Try again or allow it in Android settings.'**
   String get onboardingAndroidDeniedBody;
+
+  /// First-run onboarding body on Android when the library feed refresh failed (UX_SPEC §8.1 S16 error column).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose couldn\'t refresh your music library. Try again.'**
+  String get onboardingAndroidRefreshFailedBody;
 
   /// First-run onboarding body sentence (UX_SPEC §4.10 S16).
   ///
@@ -4765,6 +4777,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open the equalizer'**
   String get audioPanelEqualizer;
+
+  /// Subtitle of the O4 audio panel's equalizer switch showing the active PEQ profile name.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile: {name}'**
+  String audioPanelEqualizerProfile(String name);
 
   /// O4 full settings link.
   ///

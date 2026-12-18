@@ -21,6 +21,16 @@ final audioPanelSettingsProvider = FutureProvider<AppSettings>(
   name: 'audioPanelSettings',
 );
 
+/// The engine's live PEQ profile, for the panel's equalizer switch subtitle.
+final audioPanelPeqProfileProvider = FutureProvider<PeqProfile>(
+  (Ref ref) {
+    ref.watch(projectionStateSettingsGenerationProvider);
+    return ref.read(bridgeProvider).currentPeqProfile();
+  },
+  retry: (int retryCount, Object error) => null,
+  name: 'audioPanelPeqProfile',
+);
+
 /// The settings generation alone, so the panel rebuilds on a save and not on every event.
 final Provider<int> projectionStateSettingsGenerationProvider = Provider<int>(
   (Ref ref) => ref.watch(

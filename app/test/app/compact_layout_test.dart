@@ -2,11 +2,15 @@
 /// 390×844 and 360×800 at 100% and 200% text scale with zero overflow.
 library;
 
+import 'dart:convert';
+
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
@@ -351,7 +355,117 @@ void main() {
             'player ${tab.name} ${size.width} @ $scale',
           );
         }
+        final Future<void> panel = showAudioPanel(
+          tester.element(find.byType(FullPlayerPage)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPanel), findsOneWidget);
+        await _expectClean(tester, 'audio panel ${size.width} @ $scale');
+        Navigator.of(tester.element(find.byType(AudioPanel))).pop();
+        await tester.pumpAndSettle();
+        await panel;
       }
     }
+  });
+
+  testWidgets('compact Vietnamese screens fit 360x800 at 2x', (
+    WidgetTester tester,
+  ) async {
+    await _setScale(tester, 2.0);
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: _s360,
+      snapshot: testSnapshot(
+        current: _current,
+        playing: true,
+        durationS: 200,
+        libraryGeneration: 1,
+        albumCount: 1,
+        libraryTrackCount: 2,
+        queue: _queue,
+      ),
+      uiState: <String, String>{languageUiKey: jsonEncode('vi')},
+      albums: const <AlbumSummary>[_album],
+      artists: const <ArtistSummary>[_artist],
+      libraryTracks: const <TrackRow>[_trackRow, _trackRowTwo],
+      albumTracks: <String, List<TrackRow>>{
+        _album.key: const <TrackRow>[_trackRow, _trackRowTwo],
+      },
+      artistTracks: <String, List<TrackRow>>{
+        'aster': const <TrackRow>[_trackRow, _trackRowTwo],
+      },
+      searchPlaylists: const <PlaylistHit>[
+        PlaylistHit(id: 7, name: 'Aster Mix', smart: false, trackCount: 2),
+      ],
+    );
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+      const Locale('vi'),
+    );
+
+    await _go(tester, LibraryRoutes.library);
+    await _expectClean(tester, 'vi library albums');
+    await _go(tester, LibraryRoutes.libraryTab('artists'));
+    await _expectClean(tester, 'vi library artists');
+    await _go(tester, LibraryRoutes.libraryTab('tracks'));
+    await _expectClean(tester, 'vi library tracks');
+    await _go(tester, LibraryRoutes.album(_album.key));
+    await _expectClean(tester, 'vi album detail');
+    await _go(tester, LibraryRoutes.artist('aster'));
+    await _expectClean(tester, 'vi artist detail');
+
+    bridge.collectionsResult = const CollectionsSnapshot(
+      generation: 1,
+      liked: <String>['/music/aster-one.flac'],
+      playlists: <PlaylistData>[
+        PlaylistData(
+          id: 7,
+          name: 'Road trip',
+          trackIds: <String>['/music/aster-one.flac', '/music/aster-two.flac'],
+        ),
+      ],
+      smart: <SmartPlaylistData>[],
+    );
+    bridge.playlistTracks[7] = const <TrackRow>[_trackRow, _trackRowTwo];
+    await containerOf(tester).read(collectionsProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    await _go(tester, PlaylistsRoutes.playlists);
+    await _expectClean(tester, 'vi playlists');
+    await _go(tester, PlaylistsRoutes.custom(7));
+    await _expectClean(tester, 'vi playlist detail');
+
+    await _go(tester, SearchRoutes.search);
+    containerOf(tester).read(searchControllerProvider.notifier).setQuery('a');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await _expectClean(tester, 'vi search');
+
+    await _go(tester, SettingsRoutes.settings);
+    await _expectClean(tester, 'vi settings index');
+    for (final SettingsGroupId group in SettingsGroupId.values) {
+      await _go(tester, SettingsRoutes.group(group.slug));
+      await _expectClean(tester, 'vi settings ${group.slug}');
+    }
+
+    await _go(tester, PlayerRoutes.fullPlayer);
+    await _expectClean(tester, 'vi player playing');
+    for (final FullPlayerTab tab in <FullPlayerTab>[
+      FullPlayerTab.upNext,
+      FullPlayerTab.lyrics,
+      FullPlayerTab.audio,
+    ]) {
+      containerOf(tester).read(fullPlayerProvider.notifier).selectTab(tab);
+      await tester.pumpAndSettle();
+      await _expectClean(tester, 'vi player ${tab.name}');
+    }
+    final Future<void> panel = showAudioPanel(
+      tester.element(find.byType(FullPlayerPage)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AudioPanel), findsOneWidget);
+    await _expectClean(tester, 'vi audio panel');
+    Navigator.of(tester.element(find.byType(AudioPanel))).pop();
+    await tester.pumpAndSettle();
+    await panel;
   });
 }

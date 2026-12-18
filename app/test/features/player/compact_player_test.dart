@@ -16,6 +16,7 @@ import 'package:azurose/features/player/presentation/widgets/full_player_backdro
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
 import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
+import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -333,11 +334,49 @@ void main() {
 
       final Finder eqSwitch = find.byType(SwitchListTile).first;
       expect(tester.widget<SwitchListTile>(eqSwitch).title, isA<Text>());
+      expect(find.text('Profile: FLAT'), findsOneWidget);
       await tester.ensureVisible(eqSwitch);
       await tester.pumpAndSettle();
       await tester.tap(eqSwitch);
       await tester.pumpAndSettle();
       expect(_calls(bridge, 'setEqEnabled'), isNotEmpty);
+    });
+
+    testWidgets('direct output disables the panel equalizer switch (D-28)', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await _pump(
+        tester,
+        snapshot: _playing(
+          kind: BitPerfect.direct,
+          direct: _direct(BitPerfect.direct),
+        ),
+      );
+      bridge.peqCurrent = const PeqProfile(
+        name: 'Harman',
+        preamp: 0,
+        autoPreamp: true,
+        effectivePreamp: 0,
+        bands: <PeqBand>[],
+      );
+      containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(OutputChip));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AudioPanel), findsOneWidget);
+      expect(find.text('Profile: Harman'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Direct output plays the signal unchanged, so equalizer edits have no effect.',
+        ),
+        findsOneWidget,
+      );
+      final Finder eqSwitch = find.byType(SwitchListTile).first;
+      expect(tester.widget<SwitchListTile>(eqSwitch).onChanged, isNull);
+      await tester.tap(eqSwitch, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(_calls(bridge, 'setEqEnabled'), isEmpty);
     });
 
     testWidgets('Up next and Audio tabs keep the now-playing strip', (
@@ -352,6 +391,8 @@ void main() {
       expect(find.byType(NowPlayingStrip), findsOneWidget);
       expect(find.text('Up next'), findsWidgets);
 
+      await tester.ensureVisible(find.text('Audio'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Audio'));
       await tester.pumpAndSettle();
       expect(find.byType(NowPlayingStrip), findsOneWidget);

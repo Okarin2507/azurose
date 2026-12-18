@@ -153,8 +153,9 @@ class LibraryToolbar extends StatelessWidget {
       onSelected: (bool selected) => onChipChanged?.call(chip, selected),
     );
 
-    final List<Widget> sortRow = <Widget>[
+    List<Widget> sortRow(double? dropdownWidth) => <Widget>[
       DropdownMenu<LibrarySortField>(
+        width: dropdownWidth,
         initialSelection: field,
         dropdownMenuEntries: <DropdownMenuEntry<LibrarySortField>>[
           for (final LibrarySortField entry in LibrarySortField.values)
@@ -221,6 +222,11 @@ class LibraryToolbar extends StatelessWidget {
         final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
         final bool compact = constraints.maxWidth < 600;
         if (compact) {
+          final double contentWidth = constraints.maxWidth - horizontal * 2;
+          // At 200% text scale the wrapped controls can consume the whole
+          // viewport (360 dp @ 2x, Vietnamese); scroll the controls instead.
+          final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
+          final List<Widget> controls = sortRow(largeText ? contentWidth : null);
           return Padding(
             padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
             child: Column(
@@ -244,12 +250,18 @@ class LibraryToolbar extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: sortRow,
-                ),
+                if (largeText)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(spacing: 8, children: controls),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: controls,
+                  ),
               ],
             ),
           );
@@ -276,7 +288,7 @@ class LibraryToolbar extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: sortRow,
+                children: sortRow(null),
               ),
             ],
           ),

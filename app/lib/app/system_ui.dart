@@ -9,9 +9,11 @@
 library;
 
 import 'dart:io' show Platform;
-import 'package:flutter/services.dart';
 
-const Color _transparent = Color(0x00000000);
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show Colors;
+
+const Color _transparent = Colors.transparent;
 
 /// The transparent overlay style for [brightness]; dark surfaces get light icons.
 SystemUiOverlayStyle systemUiOverlayStyleFor(Brightness brightness) {

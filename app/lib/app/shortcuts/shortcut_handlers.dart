@@ -13,7 +13,8 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
-import 'package:azurose/app/shell/mini_player_mode_controller.dart';import 'package:azurose/app/shell/supporting_pane_controller.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
 import 'package:azurose/core/actions/focus_guards.dart';

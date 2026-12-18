@@ -22,6 +22,16 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Outcome of [SettingsController.ensureAndroidAudioAccess].
+enum AndroidAudioAccessResult {
+  /// Runtime permission was granted and the library feed refreshed.
+  granted,
+  /// The media permission was denied (or the plugin is unavailable).
+  denied,
+  /// Permission was granted, but the library feed refresh failed.
+  refreshFailed,
+}
+
 /// The settings controller.
 final class SettingsController extends AsyncNotifier<AppSettings> {
   Bridge get _bridge => ref.read(bridgeProvider);
@@ -134,16 +144,17 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
     return _fire(_bridge.rescanLibrary);
   }
 
-  /// Android: requests the media/notification runtime permissions, then asks
-  /// the plugin to refresh the library feed and rescan (WP6.5).
-  Future<bool> ensureAndroidAudioAccess() async {
+  /// Android: requests permissions, then refreshes the library feed (WP6.5).
+  Future<AndroidAudioAccessResult> ensureAndroidAudioAccess() async {
     final AndroidPermissions? permissions =
         await AndroidPlatform.requestPermissions();
     if (permissions == null || !permissions.audio) {
-      return false;
+      return AndroidAudioAccessResult.denied;
     }
-    final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
-    return refreshed ?? false;
+    final bool refreshed = await AndroidPlatform.refreshLibraryFeed() ?? false;
+    return refreshed
+        ? AndroidAudioAccessResult.granted
+        : AndroidAudioAccessResult.refreshFailed;
   }
 
   /// Stops a running library scan.

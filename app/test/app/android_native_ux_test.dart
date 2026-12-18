@@ -7,6 +7,8 @@ library;
 import 'dart:io';
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/supporting_pane.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/system_ui.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
@@ -299,6 +301,35 @@ void main() {
       expect(await _systemBack(tester), isTrue);
       expect(find.byType(LibraryPage), findsOneWidget);
     });
+
+    testWidgets('supporting pane closes before exiting on Android tablets', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _playing(),
+        capabilities: _android,
+        albums: const <AlbumSummary>[_album],
+        albumTracks: <String, List<TrackRow>>{
+          _album.key: const <TrackRow>[_track],
+        },
+      );
+      containerOf(tester)
+          .read(supportingPaneProvider.notifier)
+          .toggle(SupportingPaneTab.upNext);
+      await tester.pumpAndSettle();
+      expect(find.byType(SupportingPane), findsOneWidget);
+      expect(containerOf(tester).read(supportingPaneProvider).isOpen, isTrue);
+
+      expect(await _systemBack(tester), isTrue);
+      expect(containerOf(tester).read(supportingPaneProvider).isOpen, isFalse);
+      expect(find.byType(SupportingPane), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+
+      // Only now, at the Library root with no pane, does back exit.
+      expect(await _systemBack(tester), isFalse);
+    });
   });
 
   group('Android permissions and onboarding', () {
@@ -361,6 +392,49 @@ void main() {
       expect(platform.methods, isNot(contains('refreshLibraryFeed')));
     });
 
+    testWidgets('a feed refresh failure keeps onboarding and retries', (
+      WidgetTester tester,
+    ) async {
+      final _PlatformCalls platform = _PlatformCalls()..install(tester);
+      platform.responses = <String, Object?>{
+        'requestPermissions': <String, bool>{
+          'audio': true,
+          'notifications': true,
+        },
+        'refreshLibraryFeed': false,
+      };
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _android,
+      );
+
+      await tester.tap(find.text('Allow access'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OnboardingPage), findsOneWidget);
+      expect(
+        find.text("Azurose couldn't refresh your music library. Try again."),
+        findsOneWidget,
+      );
+      expect(
+        bridge.uiStateStore.containsKey(onboardingAndroidCompletedUiKey),
+        isFalse,
+        reason: 'completion is only persisted after a successful refresh',
+      );
+      expect(
+        platform.methods,
+        containsAllInOrder(<String>['requestPermissions', 'refreshLibraryFeed']),
+      );
+
+      platform.responses['refreshLibraryFeed'] = true;
+      await tester.tap(find.text('Allow access'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(bridge.uiStateStore[onboardingAndroidCompletedUiKey], 'true');
+    });
+
     testWidgets('persisted Android completion suppresses onboarding', (
       WidgetTester tester,
     ) async {
@@ -399,6 +473,53 @@ void main() {
       await tester.tap(find.text('Rescan library').last);
       await tester.pumpAndSettle();
       expect(platform.methods, contains('refreshLibraryFeed'));
+    });
+
+    testWidgets('Settings → Library separates denial from feed failure', (
+      WidgetTester tester,
+    ) async {
+      final _PlatformCalls platform = _PlatformCalls()..install(tester);
+      platform.responses = <String, Object?>{
+        'requestPermissions': <String, bool>{
+          'audio': false,
+          'notifications': false,
+        },
+      };
+      await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        capabilities: _android,
+        snapshot: testSnapshot(libraryFolderCount: 1, albumCount: 1),
+      );
+      await _go(tester, SettingsRoutes.group('library'));
+
+      await tester.tap(find.text('Allow access'));
+      await tester.pumpAndSettle();
+      expect(find.text('Music access was not granted.'), findsOneWidget);
+      expect(platform.methods, isNot(contains('refreshLibraryFeed')));
+
+      ScaffoldMessenger.of(
+        tester.element(find.text('Music access')),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      platform.calls.clear();
+      platform.responses = <String, Object?>{
+        'requestPermissions': <String, bool>{
+          'audio': true,
+          'notifications': false,
+        },
+        'refreshLibraryFeed': false,
+      };
+      await tester.tap(find.text('Allow access').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Couldn't refresh the music library. Try again."),
+        findsOneWidget,
+      );
+      expect(
+        platform.methods,
+        containsAllInOrder(<String>['requestPermissions', 'refreshLibraryFeed']),
+      );
     });
 
     testWidgets('desktop rescans stay on the bridge command', (
@@ -493,12 +614,16 @@ void main() {
     });
   });
 
-  test('Android manifest enables predictive back and declares permissions', () {
+  test('Android manifest enables predictive back; plugin declares permissions', () {
     final String manifest = File(
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();
     expect(manifest, contains('android:enableOnBackInvokedCallback="true"'));
-    expect(manifest, contains('android.permission.READ_MEDIA_AUDIO'));
-    expect(manifest, contains('android.permission.POST_NOTIFICATIONS'));
+    expect(manifest, isNot(contains('READ_MEDIA_AUDIO')));
+    final String pluginManifest = File(
+      '../packages/azurose_platform/android/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    expect(pluginManifest, contains('android.permission.READ_MEDIA_AUDIO'));
+    expect(pluginManifest, contains('android.permission.POST_NOTIFICATIONS'));
   });
 }

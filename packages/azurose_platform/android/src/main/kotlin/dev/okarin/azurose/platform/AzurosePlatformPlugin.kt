@@ -58,11 +58,33 @@ class AzurosePlatformPlugin :
     private lateinit var backend: AzuroseMobileBackend
     // Kept alive for the process: the Rust side holds the foreign callback (WP6.4).
     private lateinit var uriOpener: ContentResolverOpener
-    private lateinit var appContext: Context
-    private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "azurose-plugin-io").apply { isDaemon = true }
+    internal lateinit var appContext: Context
+    private val main: android.os.Handler by lazy {
+        android.os.Handler(Looper.getMainLooper())
     }
+    private val io: java.util.concurrent.ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "azurose-plugin-io").apply { isDaemon = true }
+        }
+    }
+
+    // Test seams (same defaults in production): permission lookup, prompt launch and
+    // the main/IO dispatchers. Unit tests replace them with synchronous fakes.
+    internal var permissionStateReader: (Context) -> Map<String, Boolean> = {
+        permissionState(it)
+    }
+    internal var missingPermissionsReader: (Context) -> List<String> = {
+        AppPermissions.missing(it)
+    }
+    internal var launchPermissionRequest: (Activity, Array<String>, Int) -> Unit = {
+            activity,
+            permissions,
+            requestCode,
+        ->
+        ActivityCompat.requestPermissions(activity, permissions, requestCode)
+    }
+    internal var runOnMain: (() -> Unit) -> Unit = { task -> main.post(task) }
+    internal var runOnIo: (() -> Unit) -> Unit = { task -> io.execute(task) }
 
     // ActivityAware: only a live reference while attached; removed on detach/config changes.
     private var activityBinding: ActivityPluginBinding? = null
@@ -100,27 +122,36 @@ class AzurosePlatformPlugin :
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) = attachActivity(binding)
 
-    override fun onDetachedFromActivityForConfigChanges() = detachActivity()
+    // Configuration changes tear the Activity down and recreate it under the same plugin
+    // instance; keep a pending system permission prompt alive and re-register its listener
+    // on the new binding. Only a real detach/engine teardown answers the Dart caller.
+    override fun onDetachedFromActivityForConfigChanges() = detachActivity(completePending = false)
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
         attachActivity(binding)
 
-    override fun onDetachedFromActivity() = detachActivity()
+    override fun onDetachedFromActivity() = detachActivity(completePending = true)
 
     private fun attachActivity(binding: ActivityPluginBinding) {
-        detachActivity()
+        releaseActivity()
         activityBinding = binding
         activity = binding.activity
         binding.addRequestPermissionsResultListener(this)
     }
 
-    private fun detachActivity() {
+    private fun detachActivity(completePending: Boolean) {
+        releaseActivity()
+        if (completePending) {
+            // A prompt outstanding at a real detach can never report back to the removed
+            // listener; complete it with the current state instead of leaving Dart waiting.
+            completePendingPermissions()
+        }
+    }
+
+    private fun releaseActivity() {
         activityBinding?.removeRequestPermissionsResultListener(this)
         activityBinding = null
         activity = null
-        // A prompt outstanding at detach can never report back to the removed listener;
-        // complete it with the current state instead of leaving Dart waiting forever.
-        completePendingPermissions()
     }
 
     // ---- Runtime permissions -------------------------------------------------------------
@@ -134,55 +165,58 @@ class AzurosePlatformPlugin :
         pendingCode = -1
         val result = pendingResult ?: return true
         pendingResult = null
-        result.success(permissionState(appContext))
+        result.success(readPermissionState())
         return true
     }
 
-    private fun checkPermissions(result: Result) {
+    internal fun checkPermissions(result: Result) {
         // ContextCompat.checkSelfPermission is safe off the main thread; result on main.
-        io.submit {
-            val state = runCatching { permissionState(appContext) }
+        runOnIo {
+            val state = runCatching { readPermissionState() }
                 .getOrElse { emptyPermissionState() }
-            main.post { result.success(state) }
+            runOnMain { result.success(state) }
         }
     }
 
-    private fun requestPermissions(result: Result) {
-        main.post {
+    internal fun requestPermissions(result: Result) {
+        runOnMain {
             val context = appContext
-            val missing = runCatching { AppPermissions.missing(context) }.getOrElse { emptyList() }
+            val missing = runCatching { missingPermissionsReader(context) }
+                .getOrElse { emptyList() }
             if (missing.isEmpty()) {
-                result.success(permissionState(context))
-                return@post
+                result.success(readPermissionState())
+                return@runOnMain
             }
             val current = activity
             if (current == null) {
                 // No foreground Activity (attached without a view, or between config
                 // changes): report the honest current state without crashing.
-                result.success(permissionState(context))
-                return@post
+                result.success(readPermissionState())
+                return@runOnMain
             }
             if (pendingResult != null) {
                 // One system prompt at a time: answer with the current state.
-                result.success(permissionState(context))
-                return@post
+                result.success(readPermissionState())
+                return@runOnMain
             }
             pendingCode = nextRequestCode
             nextRequestCode = if (nextRequestCode >= REQUEST_MAX) REQUEST_BASE else nextRequestCode + 1
             pendingResult = result
             try {
-                ActivityCompat.requestPermissions(
-                    current,
-                    missing.toTypedArray(),
-                    pendingCode,
-                )
+                launchPermissionRequest(current, missing.toTypedArray(), pendingCode)
             } catch (e: Exception) {
                 Log.w(TAG, "requestPermissions failed: ${e.message}")
                 pendingCode = -1
                 pendingResult = null
-                result.success(permissionState(context))
+                result.success(readPermissionState())
             }
         }
+    }
+
+    private fun readPermissionState(): Map<String, Boolean> {
+        if (!::appContext.isInitialized) return emptyPermissionState()
+        return runCatching { permissionStateReader(appContext) }
+            .getOrElse { emptyPermissionState() }
     }
 
     private fun permissionState(context: Context): Map<String, Boolean> {
@@ -204,10 +238,8 @@ class AzurosePlatformPlugin :
         val result = pendingResult
         pendingResult = null
         pendingCode = -1
-        if (result != null && ::appContext.isInitialized) {
-            val state = runCatching { permissionState(appContext) }
-                .getOrElse { emptyPermissionState() }
-            result.success(state)
+        if (result != null) {
+            result.success(readPermissionState())
         }
     }
 
@@ -230,7 +262,7 @@ class AzurosePlatformPlugin :
             startService()
             // engineInit constructs the Rust runtime + coordinator: off the main thread,
             // completing the channel Result back on main (review finding).
-            io.submit {
+            runOnIo {
                 var ok = true
                 try {
                     if (!engineIsRunning()) {
@@ -248,7 +280,7 @@ class AzurosePlatformPlugin :
                     Log.e(TAG, "ensureEngine engineInit failed", e)
                     ok = false
                 }
-                main.post { result.success(ok) }
+                runOnMain { result.success(ok) }
             }
         }
 
@@ -258,13 +290,13 @@ class AzurosePlatformPlugin :
          * Rescan through it (review fix 4). Off the main thread: the SAF walk is slow.
          */
         private fun refreshLibraryFeed(result: Result) {
-            io.submit {
+            runOnIo {
                 val ok = LibraryFeedRefresher.refresh(appContext)
                 if (ok) {
                     runCatching { engineSend(EngineCommandU.RESCAN_LIBRARY) }
                         .onFailure { Log.w(TAG, "rescan after feed refresh failed: ${it.message}") }
                 }
-                main.post { result.success(ok) }
+                runOnMain { result.success(ok) }
             }
         }
 

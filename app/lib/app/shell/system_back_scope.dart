@@ -41,6 +41,9 @@ class SystemBackScope extends ConsumerWidget {
     if (!enabled) {
       return child;
     }
+    final bool supportingPaneOpen = ref.watch(
+      supportingPaneProvider.select((SupportingPaneState s) => s.isOpen),
+    );
     return ListenableBuilder(
       listenable: transient,
       builder: (BuildContext context, Widget? _) {
@@ -49,7 +52,8 @@ class SystemBackScope extends ConsumerWidget {
           ref.watch(fullPlayerProvider),
           width,
         );
-        final bool hasTransient = transient.count > 0 || layerVisible;
+        final bool hasTransient =
+            transient.count > 0 || layerVisible || supportingPaneOpen;
         final bool canExit =
             caps.isAndroid &&
             _atLibraryRoot &&

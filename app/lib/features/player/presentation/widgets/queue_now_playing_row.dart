@@ -40,73 +40,42 @@ class QueueNowPlayingRow extends ConsumerWidget {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
-    final Widget trailing;
-    if (MediaQuery.sizeOf(context).width < 600) {
-      trailing = ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 148),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Flexible(
-              child: ValueListenableBuilder<double>(
-                valueListenable: position,
-                builder:
-                    (
-                      BuildContext context,
-                      double seconds,
-                      Widget? child,
-                    ) => Text(
-                      '${formatDuration(seconds)} / ${formatDuration(track.durationS)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.labelMedium,
-                    ),
-              ),
-            ),
-            ActionMenuButton(
-              tooltip: l10n.actionMoreOptions,
-              sections: TrackActions.menu(
-                ref.read(catalogueCommandsProvider),
-                l10n,
-                TrackTarget(
-                  trackKey: track.key,
-                  title: track.title,
-                  queueSection: currentRef?.section,
-                  queueIndex: currentRef?.index,
-                ),
-              ),
-            ),
-          ],
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final Widget duration = ValueListenableBuilder<double>(
+      valueListenable: position,
+      builder: (BuildContext context, double seconds, Widget? child) => Text(
+        '${formatDuration(seconds)} / ${formatDuration(track.durationS)}',
+        maxLines: compact ? 1 : null,
+        overflow: compact ? TextOverflow.ellipsis : null,
+        style: text.labelMedium,
+      ),
+    );
+    final Widget menu = ActionMenuButton(
+      tooltip: l10n.actionMoreOptions,
+      sections: TrackActions.menu(
+        ref.read(catalogueCommandsProvider),
+        l10n,
+        TrackTarget(
+          trackKey: track.key,
+          title: track.title,
+          queueSection: currentRef?.section,
+          queueIndex: currentRef?.index,
         ),
-      );
-    } else {
-      trailing = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          ValueListenableBuilder<double>(
-            valueListenable: position,
-            builder: (BuildContext context, double seconds, Widget? child) =>
-                Text(
-                  '${formatDuration(seconds)} / ${formatDuration(track.durationS)}',
-                  style: text.labelMedium,
-                ),
-          ),
-          ActionMenuButton(
-            tooltip: l10n.actionMoreOptions,
-            sections: TrackActions.menu(
-              ref.read(catalogueCommandsProvider),
-              l10n,
-              TrackTarget(
-                trackKey: track.key,
-                title: track.title,
-                queueSection: currentRef?.section,
-                queueIndex: currentRef?.index,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
+      ),
+    );
+    final Widget row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (compact) Flexible(child: duration) else duration,
+        menu,
+      ],
+    );
+    final Widget trailing = compact
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 148),
+            child: row,
+          )
+        : row;
     return ListTile(
       selected: true,
       leading: SizedBox(

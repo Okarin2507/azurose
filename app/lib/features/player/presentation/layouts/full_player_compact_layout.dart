@@ -110,6 +110,8 @@ class _FullPlayerCompactLayoutState
       children: <Widget>[
         TabBar(
           controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           dividerColor: Theme.of(context).colorScheme.outlineVariant,
           tabs: <Widget>[
             Tab(text: l10n.playerTabPlaying),

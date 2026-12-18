@@ -57,6 +57,11 @@ class AudioPanel extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final AudioPanelActions actions = ref.read(audioPanelActionsProvider);
     final AppSettings? settings = ref.watch(audioPanelSettingsProvider).value;
+    final String? eqProfileName = ref
+        .watch(audioPanelPeqProfileProvider)
+        .value
+        ?.name
+        .trim();
     final PlatformState platform =
         ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
     final AudioState audio =
@@ -73,6 +78,10 @@ class AudioPanel extends ConsumerWidget {
     final BitPerfect bitPerfectKind =
         platform.directStatus?.bitPerfectKind ?? audio.bitPerfectKind;
     final List<BitPerfectReason> bitPerfectReasons = audio.bitPerfectReasons;
+    final String eqSubtitleBase =
+        eqProfileName != null && eqProfileName.isNotEmpty
+        ? l10n.audioPanelEqualizerProfile(eqProfileName)
+        : l10n.settingsEqualizerDescription;
     final String verdictLabel = switch (bitPerfectKind) {
       BitPerfect.perfect => l10n.outputBitPerfectPlain,
       BitPerfect.direct => l10n.outputDirectPlain,
@@ -153,27 +162,48 @@ class AudioPanel extends ConsumerWidget {
                       l10n.audioPanelBitPerfect,
                       style: theme.textTheme.titleSmall,
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        direct ? AzuroseIcons.speaker : AzuroseIcons.volumeUp,
-                      ),
-                      title: Text(verdictLabel),
-                      subtitle: Text(
-                        (audio.outputLabel ?? '').isEmpty
-                            ? l10n.settingsOutputSystemDefault
-                            : audio.outputLabel!,
-                      ),
-                      trailing: TextButton.icon(
-                        icon: const Icon(AzuroseIcons.speaker),
-                        label: Text(l10n.audioPanelRefresh),
-                        onPressed: () async {
-                          if (!await actions.refreshDevices() &&
-                              context.mounted) {
-                            showAudioPanelFailure(ref, l10n);
-                          }
-                        },
-                      ),
+                    LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                            Future<void> refresh() async {
+                              if (!await actions.refreshDevices() &&
+                                  context.mounted) {
+                                showAudioPanelFailure(ref, l10n);
+                              }
+                            }
+
+                            // At large text scales the labelled refresh button
+                            // alone can consume the whole tile width (360 dp @ 2x);
+                            // keep the icon button with the same tooltip there.
+                            final bool iconOnly =
+                                constraints.maxWidth < 300 ||
+                                MediaQuery.textScalerOf(context).scale(14) > 21;
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                direct
+                                    ? AzuroseIcons.speaker
+                                    : AzuroseIcons.volumeUp,
+                              ),
+                              title: Text(verdictLabel),
+                              subtitle: Text(
+                                (audio.outputLabel ?? '').isEmpty
+                                    ? l10n.settingsOutputSystemDefault
+                                    : audio.outputLabel!,
+                              ),
+                              trailing: iconOnly
+                                  ? IconButton(
+                                      icon: const Icon(AzuroseIcons.speaker),
+                                      tooltip: l10n.audioPanelRefresh,
+                                      onPressed: refresh,
+                                    )
+                                  : TextButton.icon(
+                                      icon: const Icon(AzuroseIcons.speaker),
+                                      label: Text(l10n.audioPanelRefresh),
+                                      onPressed: refresh,
+                                    ),
+                            );
+                          },
                     ),
                     if (bitPerfectReasons.isNotEmpty)
                       Padding(
@@ -196,14 +226,27 @@ class AudioPanel extends ConsumerWidget {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(l10n.settingsEqualizer),
-                      subtitle: Text(l10n.settingsEqualizerDescription),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(eqSubtitleBase),
+                          if (direct) ...<Widget>[
+                            const SizedBox(height: 4),
+                            Text(l10n.settingsPeqDirectOutputHint),
+                          ],
+                        ],
+                      ),
                       value: settings?.eqEnabled ?? false,
-                      onChanged: (bool value) async {
-                        if (!await actions.setEqEnabled(value) &&
-                            context.mounted) {
-                          showAudioPanelFailure(ref, l10n);
-                        }
-                      },
+                      // D-28(3): direct output bypasses the PEQ editor, so the
+                      // switch is disabled with the same explanation.
+                      onChanged: direct
+                          ? null
+                          : (bool value) async {
+                              if (!await actions.setEqEnabled(value) &&
+                                  context.mounted) {
+                                showAudioPanelFailure(ref, l10n);
+                              }
+                            },
                     ),
                     const Divider(),
                     Text(

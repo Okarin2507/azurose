@@ -1303,6 +1303,10 @@
   "@settingsAndroidMusicAccessDenied": {
     "description": "Snackbar after Android media access was denied in Settings → Library."
   },
+  "settingsAndroidMusicRefreshFailed": "Couldn't refresh the music library. Try again.",
+  "@settingsAndroidMusicRefreshFailed": {
+    "description": "Snackbar when the Android library feed refresh failed in Settings → Library."
+  },
   "settingsLibraryFoldersDescription": "Folders Azurose scans for music.",
   "@settingsLibraryFoldersDescription": {
     "description": "One-line description of the library folders list (UX_SPEC §10.5)."
@@ -2281,6 +2285,10 @@
   "onboardingAndroidDeniedBody": "Azurose can't read your music without permission. Try again or allow it in Android settings.",
   "@onboardingAndroidDeniedBody": {
     "description": "First-run onboarding body on Android after the media permission was denied (UX_SPEC §8.1 S16 error column)."
+  },
+  "onboardingAndroidRefreshFailedBody": "Azurose couldn't refresh your music library. Try again.",
+  "@onboardingAndroidRefreshFailedBody": {
+    "description": "First-run onboarding body on Android when the library feed refresh failed (UX_SPEC §8.1 S16 error column)."
   },
   "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
   "@onboardingBody": {
@@ -3734,6 +3742,15 @@
   "audioPanelEqualizer": "Open the equalizer",
   "@audioPanelEqualizer": {
     "description": "O4 link to Settings → Equalizer."
+  },
+  "audioPanelEqualizerProfile": "Profile: {name}",
+  "@audioPanelEqualizerProfile": {
+    "description": "Subtitle of the O4 audio panel's equalizer switch showing the active PEQ profile name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "audioPanelOpenSettings": "Audio settings",
   "@audioPanelOpenSettings": {

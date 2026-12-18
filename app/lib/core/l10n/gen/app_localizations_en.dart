@@ -908,6 +908,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Music access was not granted.';
 
   @override
+  String get settingsAndroidMusicRefreshFailed =>
+      'Couldn\'t refresh the music library. Try again.';
+
+  @override
   String get settingsLibraryFoldersDescription =>
       'Folders Azurose scans for music.';
 
@@ -1696,6 +1700,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get onboardingAndroidDeniedBody =>
       'Azurose can\'t read your music without permission. Try again or allow it in Android settings.';
+
+  @override
+  String get onboardingAndroidRefreshFailedBody =>
+      'Azurose couldn\'t refresh your music library. Try again.';
 
   @override
   String get onboardingBody =>
@@ -2788,6 +2796,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioPanelEqualizer => 'Open the equalizer';
+
+  @override
+  String audioPanelEqualizerProfile(String name) {
+    return 'Profile: $name';
+  }
 
   @override
   String get audioPanelOpenSettings => 'Audio settings';

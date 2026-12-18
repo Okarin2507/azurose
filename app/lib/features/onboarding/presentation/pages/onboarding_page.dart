@@ -36,6 +36,8 @@ class OnboardingPage extends ConsumerWidget {
     final String body = android
         ? (state.androidDenied
               ? l10n.onboardingAndroidDeniedBody
+              : state.androidRefreshFailed
+              ? l10n.onboardingAndroidRefreshFailedBody
               : l10n.onboardingAndroidBody)
         : state.pickUnavailable
         ? l10n.onboardingPickerUnavailableBody

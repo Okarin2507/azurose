@@ -563,16 +563,20 @@ void main() {
       final Finder field = find.widgetWithText(TextField, 'Search settings');
       await steps.tap(field, label: 'tap the Search settings field');
       await steps.type(field, 'crossfade');
-      final Finder crossfade = find.text('Crossfade').first;
-      await tester.ensureVisible(crossfade);
+      expect(find.text('Crossfade'), findsWidgets);
+      final Finder dropdown = find.byType(DropdownMenu<int>);
+      expect(dropdown, findsOneWidget);
+      await tester.ensureVisible(dropdown);
       await tester.pumpAndSettle();
-      await steps.tap(crossfade, label: 'open the Crossfade control');
+      await steps.pickFromDropdown(
+        dropdown,
+        find.text('4 s').last,
+        label: 'pick Crossfade "4 s"',
+      );
 
-      expect(find.byType(DropdownMenu<int>), findsOneWidget);
       expect(
-        _calls(bridge, 'setCrossfadeSeconds'),
-        isEmpty,
-        reason: 'acting on the real control is the next, optional step',
+        _calls(bridge, 'setCrossfadeSeconds').single.argument,
+        4,
       );
       steps.expectAtMost(3);
     });
